@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEPARTMENT_ENUM, normalizeDepartmentCode } = require('../../constants/preschoolEnums');
 
 const DepartmentSchema = new mongoose.Schema({
     tenantId: {
@@ -8,9 +9,15 @@ const DepartmentSchema = new mongoose.Schema({
     code: {
         type: String,
         required: true,
-        unique: true,
         uppercase: true,
         trim: true
+    },
+    categoryCode: {
+        type: String,
+        trim: true,
+        enum: DEPARTMENT_ENUM,
+        set: (v) => normalizeDepartmentCode(v),
+        default: ''
     },
     name: {
         type: String,
@@ -38,6 +45,20 @@ const DepartmentSchema = new mongoose.Schema({
     timestamps: true
 });
 
+DepartmentSchema.pre('validate', function () {
+    if (!this.categoryCode) {
+        this.categoryCode = normalizeDepartmentCode(this.name || this.code);
+    }
+});
+
+DepartmentSchema.index({ tenantId: 1, code: 1 }, {
+    unique: true,
+    partialFilterExpression: { tenantId: { $type: 'objectId' } }
+});
+DepartmentSchema.index({ code: 1 }, {
+    unique: true,
+    partialFilterExpression: { tenantId: null }
+});
 DepartmentSchema.index({ status: 1 });
 
 module.exports = mongoose.model('Department', DepartmentSchema);

@@ -95,7 +95,19 @@ const TenantSchema = new mongoose.Schema({
     useCustomMinStudents: { type: Boolean, default: false },
     customMinBillableStudents: { type: Number, min: 0, max: 5000, default: null },
     discountPercent: { type: Number, min: 0, max: 100, default: 0 },
-    billingNote: { type: String, trim: true, maxlength: 300, default: '' }
+    billingNote: { type: String, trim: true, maxlength: 300, default: '' },
+    // Cho phép SuperAdmin điều chỉnh giá riêng hoặc tặng miễn phí từng gói Add-on cho đúng trường này
+    addonOverrides: [
+      {
+        moduleKey: { type: String, required: true, trim: true },
+        pricingMode: {
+          type: String,
+          enum: ['free', 'per_student_year', 'flat_school_year'],
+          default: 'per_student_year'
+        },
+        price: { type: Number, min: 0, max: 500000000, default: 0 }
+      }
+    ]
   },
   config: {
     type: mongoose.Schema.Types.Mixed,

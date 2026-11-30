@@ -9,6 +9,7 @@ import {
   getUserRoleBadgeLabel,
   isGeneralSupervisorTeacher
 } from '../utils/roleWorkspaceConfig';
+import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
 const todayIso = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -89,31 +90,45 @@ const POSITION_THEME_META = {
 
 export default function StaffOperationalWorkspace() {
   const user = getStoredUser();
-  const tenant = getStoredTenant();
+  const [tenant, setTenant] = useState(() => getStoredTenant());
   const position = getEffectivePosition(user);
   const isSupervisor = isGeneralSupervisorTeacher(user);
   const roleBadge = getUserRoleBadgeLabel(user);
   const today = useMemo(() => todayIso(), []);
+  const hasHr = isTenantModuleEnabled('hr', tenant);
+  const hasNotifications = isTenantModuleEnabled('notifications', tenant);
+  const canOpenTimekeeping = isRouteAllowedByTenant('/timekeeping', tenant);
+  const canOpenNotices = isRouteAllowedByTenant('/internal-notices', tenant);
 
   const [staffing, setStaffing] = useState({ classrooms: [], duties: [] });
   const [notices, setNotices] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const syncTenant = () => setTenant(getStoredTenant());
+    window.addEventListener('tenant-updated', syncTenant);
+    window.addEventListener('storage', syncTenant);
+    return () => {
+      window.removeEventListener('tenant-updated', syncTenant);
+      window.removeEventListener('storage', syncTenant);
+    };
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     Promise.allSettled([
-      api.get('/hr/my-staffing', { params: { date: today } }),
-      api.get('/notifications', { params: { limit: 5 } })
+      hasHr ? api.get('/hr/my-staffing', { params: { date: today } }) : Promise.resolve(null),
+      hasNotifications ? api.get('/notifications', { params: { limit: 5 } }) : Promise.resolve(null)
     ]).then(([staffingRes, noticeRes]) => {
       if (!alive) return;
-      if (staffingRes.status === 'fulfilled') {
+      if (staffingRes.status === 'fulfilled' && staffingRes.value) {
         const d = staffingRes.value.data?.data || staffingRes.value.data || {};
         setStaffing({
           classrooms: Array.isArray(d.classrooms) ? d.classrooms : [],
           duties: Array.isArray(d.duties) ? d.duties : []
         });
       }
-      if (noticeRes.status === 'fulfilled') {
+      if (noticeRes.status === 'fulfilled' && noticeRes.value) {
         setNotices(noticeRes.value.data?.data || []);
       }
       setLoading(false);
@@ -121,14 +136,14 @@ export default function StaffOperationalWorkspace() {
     return () => {
       alive = false;
     };
-  }, [today]);
+  }, [today, hasHr, hasNotifications]);
 
   const meta = POSITION_THEME_META[position] || POSITION_THEME_META.cleaner;
   const fullName = user?.profile?.fullName || user?.username || 'Nhân viên';
   const empCode = user?.employeeInfo?.employeeId || '';
   const campusName = user?.employeeInfo?.campus || tenant?.name || 'Cơ sở chính';
 
-  const quickActions = isSupervisor
+  const rawQuickActions = isSupervisor
     ? [
         {
           to: '/attendance',
@@ -177,6 +192,14 @@ export default function StaffOperationalWorkspace() {
           bg: '#f5f3ff',
           title: 'Chấm công & Phiếu lương cá nhân',
           desc: 'Xem bảng lương tháng của tôi, lịch phân công và gửi đơn xin nghỉ phép'
+        },
+        {
+          to: '/profile',
+          icon: 'users',
+          tone: '#0f766e',
+          bg: '#f0fdfa',
+          title: 'Hồ sơ cá nhân & Bảo mật',
+          desc: 'Xem và cập nhật thông tin cá nhân, liên hệ khẩn cấp và đổi mật khẩu'
         }
       ]
     : [
@@ -211,8 +234,26 @@ export default function StaffOperationalWorkspace() {
           bg: '#f5f3ff',
           title: 'Xem phiếu lương tháng của tôi',
           desc: 'Tra cứu chi tiết số ngày công, phụ cấp và thực lĩnh từng tháng'
+        },
+        {
+          to: '/internal-notices',
+          icon: 'bell',
+          tone: '#0284c7',
+          bg: '#f0f9ff',
+          title: 'Bảng tin Nội bộ Nhà trường',
+          desc: 'Theo dõi thông báo chung và hướng dẫn công việc từ Ban Giám hiệu'
+        },
+        {
+          to: '/profile',
+          icon: 'users',
+          tone: '#0f766e',
+          bg: '#f0fdfa',
+          title: 'Hồ sơ cá nhân & Bảo mật',
+          desc: 'Cập nhật thông tin liên hệ cá nhân và đổi mật khẩu tài khoản'
         }
       ];
+
+  const quickActions = rawQuickActions.filter((item) => isRouteAllowedByTenant(item.to, tenant));
 
   return (
     <AppShell title={meta.heading} subtitle={meta.subtitle}>
@@ -269,12 +310,20 @@ export default function StaffOperationalWorkspace() {
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Link to="/timekeeping" className="button button-primary">
-              <Icon name="clock" size={16} /> Chấm công hôm nay
-            </Link>
-            <Link to="/internal-notices" className="button button-secondary">
-              <Icon name="bell" size={16} /> Bảng tin nhà trường
-            </Link>
+            {canOpenTimekeeping ? (
+              <Link to="/timekeeping" className="button button-primary">
+                <Icon name="clock" size={16} /> Chấm công hôm nay
+              </Link>
+            ) : (
+              <Link to="/profile" className="button button-primary">
+                <Icon name="users" size={16} /> Hồ sơ cá nhân
+              </Link>
+            )}
+            {canOpenNotices && (
+              <Link to="/internal-notices" className="button button-secondary">
+                <Icon name="bell" size={16} /> Bảng tin nhà trường
+              </Link>
+            )}
           </div>
         </section>
 
@@ -341,9 +390,11 @@ export default function StaffOperationalWorkspace() {
                 <p className="card-kicker" style={{ margin: 0 }}>LỊCH LÀM VIỆC HÔM NAY ({today.split('-').reverse().join('/')})</p>
                 <h3 style={{ margin: '4px 0 0', fontSize: 16 }}>Ca trực & Phân công của bạn</h3>
               </div>
-              <Link to="/my-staffing" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
-                Xem theo ngày
-              </Link>
+              {hasHr && (
+                <Link to="/my-staffing" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
+                  Xem theo ngày
+                </Link>
+              )}
             </div>
 
             {loading ? (
@@ -410,52 +461,54 @@ export default function StaffOperationalWorkspace() {
             </div>
           </section>
 
-          <section className="content-card" style={{ padding: '20px 22px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div>
-                <p className="card-kicker" style={{ margin: 0 }}>BẢNG TIN NỘI BỘ</p>
-                <h3 style={{ margin: '4px 0 0', fontSize: 16 }}>Thông báo mới từ Nhà trường</h3>
+          {canOpenNotices && (
+            <section className="content-card" style={{ padding: '20px 22px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div>
+                  <p className="card-kicker" style={{ margin: 0 }}>BẢNG TIN NỘI BỘ</p>
+                  <h3 style={{ margin: '4px 0 0', fontSize: 16 }}>Thông báo mới từ Nhà trường</h3>
+                </div>
+                <Link to="/internal-notices" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
+                  Tất cả
+                </Link>
               </div>
-              <Link to="/internal-notices" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
-                Tất cả
-              </Link>
-            </div>
 
-            {loading ? (
-              <p style={{ color: '#64748b', fontSize: 13 }}>Đang tải thông báo...</p>
-            ) : notices.length > 0 ? (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {notices.map((n) => (
-                  <div
-                    key={n._id}
-                    style={{
-                      padding: '11px 14px',
-                      borderRadius: 10,
-                      background: n.isRead ? '#f8fafc' : '#eff6ff',
-                      border: `1px solid ${n.isRead ? '#e2e8f0' : '#bfdbfe'}`
-                    }}
-                  >
-                    <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>{n.title}</strong>
-                    <span style={{ fontSize: 12.5, color: '#475569' }}>{n.message}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div
-                style={{
-                  padding: '18px 16px',
-                  borderRadius: 10,
-                  background: '#f8fafc',
-                  border: '1px dashed #cbd5e1',
-                  fontSize: 13,
-                  color: '#64748b',
-                  textAlign: 'center'
-                }}
-              >
-                Hiện chưa có thông báo mới. Khi Ban Giám hiệu hoặc Nhân sự gửi thông báo, bạn sẽ nhận được ngay tại đây.
-              </div>
-            )}
-          </section>
+              {loading ? (
+                <p style={{ color: '#64748b', fontSize: 13 }}>Đang tải thông báo...</p>
+              ) : notices.length > 0 ? (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {notices.map((n) => (
+                    <div
+                      key={n._id}
+                      style={{
+                        padding: '11px 14px',
+                        borderRadius: 10,
+                        background: n.isRead ? '#f8fafc' : '#eff6ff',
+                        border: `1px solid ${n.isRead ? '#e2e8f0' : '#bfdbfe'}`
+                      }}
+                    >
+                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>{n.title}</strong>
+                      <span style={{ fontSize: 12.5, color: '#475569' }}>{n.message}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '18px 16px',
+                    borderRadius: 10,
+                    background: '#f8fafc',
+                    border: '1px dashed #cbd5e1',
+                    fontSize: 13,
+                    color: '#64748b',
+                    textAlign: 'center'
+                  }}
+                >
+                  Hiện chưa có thông báo mới. Khi Ban Giám hiệu hoặc Nhân sự gửi thông báo, bạn sẽ nhận được ngay tại đây.
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </AppShell>

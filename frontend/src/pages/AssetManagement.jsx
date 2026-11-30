@@ -49,8 +49,9 @@ const requestStatus = (status) => ({
 export default function AssetManagement() {
   const role = getStoredUser().role;
   const canManageAssets = ['admin', 'principal'].includes(role);
+  const canViewAssetsAndOrders = ['admin', 'principal', 'accountant'].includes(role);
   const canReviewRequests = ['admin', 'principal'].includes(role);
-  const [activeTab, setActiveTab] = useState(canManageAssets ? 'assets' : 'requests');
+  const [activeTab, setActiveTab] = useState(canViewAssetsAndOrders ? 'assets' : 'requests');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState(null);
@@ -83,9 +84,9 @@ export default function AssetManagement() {
     setLoading(true);
     try {
       const [assetRes, requestRes, orderRes] = await Promise.all([
-        canManageAssets ? getAssets() : Promise.resolve({ data: { data: [] } }),
+        canViewAssetsAndOrders ? getAssets() : Promise.resolve({ data: { data: [] } }),
         getProcurementRequests(),
-        canManageAssets ? getPurchaseOrders() : Promise.resolve({ data: { data: [] } })
+        canViewAssetsAndOrders ? getPurchaseOrders() : Promise.resolve({ data: { data: [] } })
       ]);
       setAssets(assetRes.data.data || []);
       setRequests(requestRes.data.data || []);
@@ -96,7 +97,7 @@ export default function AssetManagement() {
     } finally {
       setLoading(false);
     }
-  }, [canManageAssets]);
+  }, [canViewAssetsAndOrders]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { loadData(); }, [loadData]);
@@ -295,7 +296,7 @@ export default function AssetManagement() {
     }
   };
 
-  const tabs = canManageAssets ? [
+  const tabs = canViewAssetsAndOrders ? [
     ['assets', 'Tài sản & thiết bị', 'classes', assets.length],
     ['requests', 'Đề xuất mua sắm', 'grid', summary.pending],
     ['orders', 'Đơn đặt hàng', 'money', orders.length]
@@ -345,7 +346,7 @@ export default function AssetManagement() {
         {loading ? <section className="asset-panel asset-loading"><span className="loading-orb" /> Đang cập nhật dữ liệu vận hành...</section> : <>
           {activeTab === 'assets' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">DANH MỤC TRUNG TÂM</p><h2>Tài sản & thiết bị</h2><p>Mỗi tài sản có vị trí sử dụng, trạng thái và nhật ký bảo trì riêng.</p></div><span className="history-count">{assets.length} tài sản</span></div>
-            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{asset.status !== 'liquidated' && <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => handleLiquidate(asset._id)}>Thanh lý</button></>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action="Thêm tài sản đầu tiên" onAction={() => setShowAssetModal(true)} />}
+            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => handleLiquidate(asset._id)}>Thanh lý</button></> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
           </section>}
 
           {activeTab === 'requests' && <section className="asset-panel">

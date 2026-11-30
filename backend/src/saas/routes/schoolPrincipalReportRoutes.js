@@ -6,13 +6,14 @@ const { getPrincipalWork } = require('../../controllers/principalWorkController'
 const { getPrincipalDecisions } = require('../../controllers/principalDecisionController');
 const { getPrincipalAlerts } = require('../../controllers/principalAlertsController');
 const { createTask, getTasks, updateTaskStatus, getDepartmentStaff } = require('../../controllers/principalTaskController');
-const { getDashboardStats } = require('../../controllers/reportController');
+const { getDashboardStats, getExecutiveSummary } = require('../../controllers/reportController');
 const { getClassQualityReport } = require('../../controllers/classQualityController');
 
 const router = express.Router();
 router.use((req, res, next) => isFinanceAllowed(getRequestSaasMode(req)) ? next() : next('router'));
 router.use(schoolAuthMiddleware);
 
+router.get('/executive-summary', roleCheck(['principal', 'admin']), getExecutiveSummary);
 router.get('/dashboard', roleCheck(['principal', 'admin', 'teacher']), getDashboardStats);
 router.get('/class-quality', roleCheck(['principal', 'admin']), getClassQualityReport);
 router.get('/principal-work', roleCheck(['principal', 'admin']), getPrincipalWork);

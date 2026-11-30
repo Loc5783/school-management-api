@@ -1,4 +1,15 @@
 const mongoose = require('mongoose');
+const {
+  DEPARTMENT_ENUM,
+  normalizeDepartmentCode,
+  ETHNICITY_ENUM,
+  normalizeEthnicity,
+  ID_CARD_ISSUE_PLACE_ENUM,
+  normalizeIdCardIssuePlace,
+  FAMILY_RELATION_ENUM,
+  normalizeFamilyRelationCode,
+  normalizeMaritalStatus
+} = require('../../constants/preschoolEnums');
 
 const UserSchema = new mongoose.Schema({
   username: {
@@ -30,9 +41,68 @@ const UserSchema = new mongoose.Schema({
       type: String,
       required: true
     },
+    gender: {
+      type: String,
+      enum: ['male', 'female', 'other', ''],
+      set: (v) => (['male', 'female', 'other'].includes(String(v || '').trim()) ? String(v).trim() : ''),
+      default: ''
+    },
+    birthDate: {
+      type: Date,
+      default: null
+    },
     phone: String,
     email: String,
-    address: String
+    address: String,
+    hometown: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    ethnicity: {
+      type: String,
+      trim: true,
+      enum: ETHNICITY_ENUM,
+      set: normalizeEthnicity,
+      default: 'Kinh'
+    },
+    idCard: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    idCardIssueDate: {
+      type: Date,
+      default: null
+    },
+    idCardIssuePlace: {
+      type: String,
+      trim: true,
+      enum: ID_CARD_ISSUE_PLACE_ENUM,
+      set: normalizeIdCardIssuePlace,
+      default: ''
+    },
+    familyInfo: {
+      maritalStatus: {
+        type: String,
+        enum: ['single', 'married', 'other', ''],
+        set: normalizeMaritalStatus,
+        default: ''
+      },
+      spouseName: { type: String, trim: true, default: '' },
+      spousePhone: { type: String, trim: true, default: '' },
+      childrenCount: { type: Number, min: 0, max: 20, default: 0 },
+      emergencyContactName: { type: String, trim: true, default: '' },
+      emergencyContactRelation: {
+        type: String,
+        trim: true,
+        enum: FAMILY_RELATION_ENUM,
+        set: normalizeFamilyRelationCode,
+        default: ''
+      },
+      emergencyContactPhone: { type: String, trim: true, default: '' },
+      familyNote: { type: String, trim: true, maxlength: 500, default: '' }
+    }
   },
   employeeInfo: {
     employeeId: {
@@ -42,7 +112,14 @@ const UserSchema = new mongoose.Schema({
     },
     hireDate: Date,
     baseSalary: Number,
-    position: String
+    position: String,
+    departmentCode: {
+      type: String,
+      trim: true,
+      enum: DEPARTMENT_ENUM,
+      set: (v) => normalizeDepartmentCode(v),
+      default: ''
+    }
   },
   parentInfo: {
     studentIds: [{
@@ -86,7 +163,7 @@ const UserSchema = new mongoose.Schema({
   autoCreate: false
 });
 
-// Normalize employeeId: trim and uppercase, if empty string remove/set undefined
+// Normalize employeeId & Enum fields before validation
 UserSchema.pre('validate', function() {
   if (this.employeeInfo?.employeeId !== undefined) {
     if (typeof this.employeeInfo.employeeId === 'string') {
@@ -96,6 +173,21 @@ UserSchema.pre('validate', function() {
       } else {
         this.employeeInfo.employeeId = trimmed;
       }
+    }
+  }
+  if (this.employeeInfo?.departmentCode !== undefined) {
+    this.employeeInfo.departmentCode = normalizeDepartmentCode(
+      this.employeeInfo.departmentCode,
+      this.employeeInfo?.position || ''
+    );
+  }
+  if (this.profile) {
+    this.profile.ethnicity = normalizeEthnicity(this.profile.ethnicity);
+    this.profile.idCardIssuePlace = normalizeIdCardIssuePlace(this.profile.idCardIssuePlace);
+    if (this.profile.familyInfo) {
+      this.profile.familyInfo.emergencyContactRelation = normalizeFamilyRelationCode(
+        this.profile.familyInfo.emergencyContactRelation
+      );
     }
   }
 });

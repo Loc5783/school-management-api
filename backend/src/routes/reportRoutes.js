@@ -1,6 +1,7 @@
 const express = require('express');
 const {
     getDashboardStats,
+    getExecutiveSummary,
     getClassReport,
     getFinanceReport,
     saveReport,
@@ -22,6 +23,7 @@ const router = express.Router();
 router.use(auth);
 
 // Báo cáo thống kê
+router.get('/executive-summary', roleCheck(['principal', 'admin']), getExecutiveSummary);
 router.get('/dashboard', roleCheck(['admin', 'principal', 'teacher']), getDashboardStats);
 router.get('/principal-work', roleCheck(['principal', 'admin']), getPrincipalWork);
 router.get('/principal-decisions', roleCheck(['principal', 'admin']), getPrincipalDecisions);

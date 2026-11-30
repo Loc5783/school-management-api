@@ -539,7 +539,7 @@ export default function StudentTransferManagement() {
                     Học sinh chưa từng chuyển lớp.
                   </div>
                 ) : (
-                  <table className="content-table" style={{ width: '100%' }}>
+                  <table className="data-table" style={{ width: '100%' }}>
                     <thead>
                       <tr>
                         <th>Từ lớp</th>

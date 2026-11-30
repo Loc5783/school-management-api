@@ -5,33 +5,73 @@ const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { getSystemSettings, sanitizeEnabledModules } = require('../../services/superAdminControlService');
 
 /**
- * Ánh xạ đường dẫn API của trường sang khóa Module do SuperAdmin cấp phép.
+ * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
+ * Trả về:
+ * - `null`: Luôn cho phép đối với tài khoản hợp lệ của trường (VD: `/auth/*`, `/system/campuses`, `/hr/audit*`).
+ * - `string`: Mã phân hệ bắt buộc duy nhất.
+ * - `{ anyOf: string[] }`: Cho phép khi trường bật ít nhất 1 trong các phân hệ liên đới.
  */
-const resolveModuleKeyFromBaseUrl = (baseUrl = '', reqPath = '') => {
+const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
   const clean = String(baseUrl || '').replace(/^\/api(\/v1)?\//, '');
   const prefix = clean.split('/')[0];
-  if (prefix === 'system' && String(reqPath || '').startsWith('/accounts')) {
-    return 'accounts';
+  const subPath = String(reqPath || '');
+
+  if (prefix === 'system') {
+    if (subPath.startsWith('/accounts') || subPath.startsWith('/parents')) {
+      return 'accounts';
+    }
+    return null;
   }
+
+  if (prefix === 'class-communication') {
+    if (subPath.startsWith('/care-reports')) {
+      return 'daily_care';
+    }
+    if (subPath.startsWith('/announcements')) {
+      return { anyOf: ['daily_care', 'chat', 'notifications'] };
+    }
+    return 'chat';
+  }
+
+  if (prefix === 'hr') {
+    // Nhật ký kiểm toán hệ thống trường (/audit-logs) luôn mở cho Admin/Hiệu trưởng
+    if (subPath.startsWith('/audit')) {
+      return null;
+    }
+    // Thông báo nội bộ trường (/internal-notices) thuộc gói Core 'notifications'
+    if (subPath.startsWith('/internal/')) {
+      return { anyOf: ['notifications', 'hr'] };
+    }
+    return 'hr';
+  }
+
+  if (prefix === 'reports') {
+    if (subPath.startsWith('/finance') || subPath.startsWith('/accounting-summary')) {
+      return { anyOf: ['finance', 'reports'] };
+    }
+    return 'reports';
+  }
+
+  if (prefix === 'student-profile-change-requests') {
+    // Cập nhật người đón hợp lệ tại /pickups cũng đi qua endpoint này
+    return { anyOf: ['feedback', 'pickups'] };
+  }
+
   const map = {
     students: 'students',
     classrooms: 'classrooms',
     attendance: 'attendance',
     'daily-care': 'daily_care',
     'parent-care': 'daily_care',
-    hr: 'hr',
     timekeeping: 'timekeeping',
     finance: 'finance',
-    reports: 'reports',
     nutrition: 'nutrition',
     notifications: 'notifications',
     chat: 'chat',
-    'class-communication': 'chat',
     pickups: 'pickups',
     guard: 'guard',
     procurement: 'procurement',
-    'parent-feedback': 'feedback',
-    'student-profile-change-requests': 'feedback'
+    'parent-feedback': 'feedback'
   };
   return map[prefix] || null;
 };
@@ -132,7 +172,7 @@ const schoolAuthMiddleware = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         code: 'USER_INACTIVE',
-        message: 'Tài khoản không tồn tại, đã bị khóa hoặc đã hết thời hạn truy cập'
+        message: 'Tài khoản không tồn tại hoặc đã bị khóa (hoặc đã hết thời hạn truy cập)'
       });
     }
 
@@ -186,10 +226,14 @@ const schoolAuthMiddleware = async (req, res, next) => {
     }
 
     if (tenant.config?.moduleGateConfigured) {
-      const requiredModule = resolveModuleKeyFromBaseUrl(req.baseUrl, req.path);
-      if (requiredModule) {
+      const requirement = resolveModuleRequirement(req.baseUrl, req.path);
+      if (requirement) {
         const activeModules = sanitizeEnabledModules(tenant.enabledModules);
-        if (!activeModules.includes(requiredModule)) {
+        const isAllowed =
+          typeof requirement === 'string'
+            ? activeModules.includes(requirement)
+            : Array.isArray(requirement.anyOf) && requirement.anyOf.some((mk) => activeModules.includes(mk));
+        if (!isAllowed) {
           return res.status(403).json({
             success: false,
             code: 'MODULE_DISABLED_BY_SUPERADMIN',

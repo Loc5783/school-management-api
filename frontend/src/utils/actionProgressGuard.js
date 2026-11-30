@@ -31,12 +31,44 @@ const EXCLUDED_CONTROL_SELECTOR = [
   '.method-tabs button',
   '.filter-tabs button',
   '.timekeeping-hub-tabs button',
+  '.report-tabs button',
+  '.asset-tabs button',
+  '.guard-tabs button',
+  '.parent-portal-tabs button',
+  '.parent-child-switcher button',
+  '.attendance-workflow-tab',
+  '.nutrition-archive-list button',
   '.superadmin-report-tab',
   '.sa-role-chip',
+  '.sa-range-segmented button',
+  '.sa-metric-pills button',
+  '.acc-role-chip',
+  '.acc-source-tab',
+  '.acc-role-card',
+  '.acc-subposition-pill',
+  '.acc-candidate-card',
+  '.acc-username-btn',
+  '.bgh-chip',
+  '.bgh-view-pills button',
+  '.hn-profile-tab-btn',
+  '.hr-modal-subtab-btn',
   '.hik-campus-chip',
+  '.hik-filter-pill',
   '.status-option',
   '.chat-list-item',
   '.parent-account',
+  '.student-pagination button',
+  '.student-page-controls button',
+  '.finance-pagination button',
+  '.account-pagination button',
+  '.dashboard-pagination button',
+  '.table-pagination button',
+  '.chat-pagination button',
+  '.nutrition-pagination button',
+  '.hik-pagination-bar button',
+  '.handover-pagination button',
+  '.request-column-pagination button',
+  '.guard-device-pagination button',
   '.password-toggle',
   '.password-field-btn',
   '.sa-password-eye-btn',
@@ -51,7 +83,8 @@ const EXCLUDED_CONTROL_SELECTOR = [
   '.icon-button[aria-label*="Thông báo"]'
 ].join(', ');
 
-const SILENT_BACKGROUND_PATH_PATTERN = /\/(public-meta|notifications\/unread)(\?|$)/i;
+const SILENT_BACKGROUND_PATH_PATTERN = /\/(public-meta|notifications|chat\/unread|live-stream)(\/|\?|$)/i;
+const EXPLICIT_GET_ACTION_LABEL_PATTERN = /(Làm mới|Tải|Quét|Xuất|Đối chiếu|Tính lại|Kiểm tra|Xem phiếu|Xem báo cáo|Xem trước|Chi tiết|Lịch sử|Tìm)/i;
 const VIETNAMESE_IN_PROGRESS_TEXT_PATTERN = /^\s*(Đang\s+|⏳)/i;
 
 const recentButtonClickMap = new WeakMap();
@@ -186,6 +219,18 @@ export function beginTrackedActionNetworkCall(requestMeta = {}) {
   }
 
   const { button, form } = targetCtx;
+  if (reqMethod === 'get') {
+    const alreadyTracking = (trackedButtonStateMap.get(button)?.inFlight || 0) > 0;
+    const labelAndAria = `${button.textContent || ''} ${button.getAttribute('aria-label') || ''}`;
+    const isExplicitGetTrigger =
+      button.dataset.trackGet === 'true' ||
+      EXPLICIT_GET_ACTION_LABEL_PATTERN.test(labelAndAria);
+    // NOTE: Tránh gắn nhầm các truy vấn GET nền (useEffect tải dữ liệu khi mở modal/đổi bộ lọc)
+    // vào các nút mở hộp thoại như "Thêm nhân viên", "Sửa", "Xóa lọc".
+    if (!alreadyTracking && !isExplicitGetTrigger) {
+      return () => {};
+    }
+  }
   let state = trackedButtonStateMap.get(button);
   if (!state) {
     state = { inFlight: 0, startedAt: now, releaseTimer: null };

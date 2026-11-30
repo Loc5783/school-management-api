@@ -144,15 +144,17 @@ const buildHrReport = ({ employees, leaves, overtime, payrolls, handovers, resig
 };
 
 const getHrReport = async (filters, context) => {
+  const { buildTenantFilter } = require('./tenantFilterService');
+  const tenantFilter = context ? buildTenantFilter(context, { throwOnInvalid: true }) : {};
   const months = [];
   for (let index = monthIndex(filters.fromMonth); index <= monthIndex(filters.toMonth); index++) months.push({ year: Math.floor(index / 12), month: index % 12 + 1 });
   const [employees, leaves, overtime, payrolls, handovers, resignations, staffing] = await Promise.all([
-    Employee.find().select('employeeCode fullName payrollRole status startDate endDate userId').populate('userId', 'role status').lean(),
-    LeaveRequest.find({ startDate: { $lt: filters.end }, endDate: { $gte: filters.start } }).select('employeeId employeeCode employeeName leaveType status startDate endDate totalDays workDates').lean(),
-    OvertimeRequest.find({ workDate: { $gte: filters.startDate, $lt: filters.endDate } }).select('employeeId workDate status requestedMinutes approvedMinutes').lean(),
-    Payroll.find({ $or: months }).select('employeeCode employeeName payrollRole year month status grossSalary netSalary allowances deductions overtimePay paidAt').lean(),
-    StaffHandover.find({ status: 'completed', effectiveAt: { $gte: filters.start, $lt: filters.end } }).select('employeeId effectiveAt kind').lean(),
-    AuditLog.find({ action: 'EMPLOYEE_RESIGNED', targetType: 'Employee', occurredAt: { $gte: filters.start, $lt: filters.end } }).select('targetId occurredAt').sort({ occurredAt: -1 }).lean(),
+    Employee.find({ ...tenantFilter }).select('employeeCode fullName payrollRole status startDate endDate userId tenantId').populate({ path: 'userId', match: tenantFilter, select: 'role status tenantId' }).lean(),
+    LeaveRequest.find({ ...tenantFilter, startDate: { $lt: filters.end }, endDate: { $gte: filters.start } }).select('employeeId employeeCode employeeName leaveType status startDate endDate totalDays workDates').lean(),
+    OvertimeRequest.find({ ...tenantFilter, workDate: { $gte: filters.startDate, $lt: filters.endDate } }).select('employeeId workDate status requestedMinutes approvedMinutes').lean(),
+    Payroll.find({ ...tenantFilter, $or: months }).select('employeeCode employeeName payrollRole year month status grossSalary netSalary allowances deductions overtimePay paidAt').lean(),
+    StaffHandover.find({ ...tenantFilter, status: 'completed', effectiveAt: { $gte: filters.start, $lt: filters.end } }).select('employeeId effectiveAt kind').lean(),
+    AuditLog.find({ ...tenantFilter, action: 'EMPLOYEE_RESIGNED', targetType: 'Employee', occurredAt: { $gte: filters.start, $lt: filters.end } }).select('targetId occurredAt').sort({ occurredAt: -1 }).lean(),
     getStaffingSnapshot(filters.staffingDate, context)
   ]);
   return buildHrReport({ employees, leaves, overtime, payrolls, handovers, resignations, staffing }, filters);

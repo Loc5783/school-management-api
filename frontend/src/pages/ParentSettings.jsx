@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import { getStoredTenant } from '../utils/storage';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const statusText = {
   pending: 'Đang chờ xử lý',
@@ -11,6 +13,8 @@ const statusText = {
 };
 
 export default function ParentSettings() {
+  const [tenant, setTenant] = useState(() => getStoredTenant());
+  const hasFeedback = isTenantModuleEnabled('feedback', tenant);
   const [students, setStudents] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [feedbacks, setFeedbacks] = useState([]);
@@ -22,12 +26,26 @@ export default function ParentSettings() {
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdState, setPwdState] = useState({ error: '', notice: '' });
 
+  useEffect(() => {
+    const sync = () => setTenant(getStoredTenant());
+    window.addEventListener('tenant-updated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('tenant-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
   const selected = useMemo(
     () => students.find((student) => student._id === selectedId),
     [students, selectedId]
   );
 
   const loadStudents = useCallback(async () => {
+    if (!hasFeedback) {
+      setState({ loading: false, error: '', notice: '' });
+      return;
+    }
     try {
       const response = await api.get('/students', { params: { status: 'all', limit: 100, sortBy: 'fullName' } });
       const data = response.data.data || [];
@@ -37,10 +55,10 @@ export default function ParentSettings() {
     } catch (error) {
       setState({ loading: false, error: error.response?.data?.message || 'Không thể tải hồ sơ của con.', notice: '' });
     }
-  }, []);
+  }, [hasFeedback]);
 
   const loadFeedbacks = useCallback(async () => {
-    if (!selectedId) return;
+    if (!hasFeedback || !selectedId) return;
     setState((old) => ({ ...old, loading: true, error: '' }));
     try {
       const response = await api.get('/parent-feedback', { params: { studentId: selectedId } });
@@ -49,7 +67,7 @@ export default function ParentSettings() {
     } catch (error) {
       setState((old) => ({ ...old, loading: false, error: error.response?.data?.message || 'Không thể tải các góp ý đã gửi.' }));
     }
-  }, [selectedId]);
+  }, [hasFeedback, selectedId]);
 
   useEffect(() => { void loadStudents(); }, [loadStudents]);
   useEffect(() => { void loadFeedbacks(); }, [loadFeedbacks]);
@@ -74,8 +92,8 @@ export default function ParentSettings() {
   const submitPasswordChange = async (event) => {
     event.preventDefault();
     if (pwdSaving) return;
-    if (pwdForm.newPassword.length < 6) {
-      setPwdState({ error: 'Mật khẩu mới cần có ít nhất 6 ký tự.', notice: '' });
+    if (pwdForm.newPassword.length < 8) {
+      setPwdState({ error: 'Mật khẩu mới cần có ít nhất 8 ký tự.', notice: '' });
       return;
     }
     if (pwdForm.newPassword !== pwdForm.confirmPassword) {
@@ -103,7 +121,14 @@ export default function ParentSettings() {
   };
 
   return (
-    <AppShell title="Cài đặt & Góp ý Phụ huynh" subtitle="Đổi mật khẩu tài khoản gia đình và gửi ý kiến trao đổi trực tiếp với nhà trường.">
+    <AppShell
+      title={hasFeedback ? 'Cài đặt & Góp ý Phụ huynh' : 'Cài đặt Tài khoản Phụ huynh'}
+      subtitle={
+        hasFeedback
+          ? 'Đổi mật khẩu tài khoản gia đình và gửi ý kiến trao đổi trực tiếp với nhà trường.'
+          : 'Quản lý bảo mật và đổi mật khẩu tài khoản gia đình.'
+      }
+    >
       {state.error && <div className="form-error">{state.error}</div>}
       {state.notice && <div className="timekeeping-notice success">{state.notice}</div>}
 
@@ -117,7 +142,7 @@ export default function ParentSettings() {
         </div>
         {pwdState.error && <div className="form-error" style={{ marginBottom: '12px' }}>{pwdState.error}</div>}
         {pwdState.notice && <div className="timekeeping-notice success" style={{ marginBottom: '12px' }}>{pwdState.notice}</div>}
-        <form className="student-form-grid" onSubmit={submitPasswordChange}>
+        <form className="student-form student-form-grid" onSubmit={submitPasswordChange} style={{ padding: 0 }}>
           <label>
             Mật khẩu hiện tại *
             <input
@@ -133,10 +158,10 @@ export default function ParentSettings() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               value={pwdForm.newPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-              placeholder="Tối thiểu 6 ký tự"
+              placeholder="Tối thiểu 8 ký tự"
             />
           </label>
           <label>
@@ -144,7 +169,7 @@ export default function ParentSettings() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               value={pwdForm.confirmPassword}
               onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
               placeholder="Xác nhận mật khẩu mới"
@@ -158,51 +183,52 @@ export default function ParentSettings() {
         </form>
       </section>
 
-      <section className="parent-settings-grid">
-        <article className="content-card parent-settings-card">
-          <div className="card-heading"><div><p className="card-kicker">GÓP Ý RIÊNG</p><h2>Gửi ý kiến tới nhà trường</h2></div></div>
-          <form className="student-form-grid parent-feedback-form" onSubmit={submitFeedback}>
-            <label className="form-wide">
-              Liên quan đến bé
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={state.loading || !students.length}>
-                {students.length
-                  ? students.map((student) => (
+      {hasFeedback && (
+        <section className="parent-settings-grid">
+          <article className="content-card parent-settings-card">
+            <div className="card-heading"><div><p className="card-kicker">GÓP Ý RIÊNG</p><h2>Gửi ý kiến tới nhà trường</h2></div></div>
+            <form className="student-form student-form-grid parent-feedback-form" onSubmit={submitFeedback}>
+              <label className="form-wide">
+                Liên quan đến bé
+                <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={state.loading || !students.length}>
+                  {students.length
+                    ? students.map((student) => (
                       <option key={student._id} value={student._id}>
                         {student.fullName} · {student.currentClassName || student.className || 'Chưa xếp lớp'}
                       </option>
                     ))
-                  : <option>Chưa có hồ sơ liên kết</option>}
-              </select>
-            </label>
-            <label>
-              Nhóm ý kiến
-              <select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
-                <option value="general">Góp ý chung</option>
-                <option value="health">Sức khỏe & Dinh dưỡng</option>
-                <option value="tuition">Học phí</option>
-                <option value="service">Dịch vụ nhà trường</option>
-                <option value="complaint">Phản ánh / Khiếu nại</option>
-              </select>
-            </label>
-            <label>
-              Tiêu đề
-              <input value={form.subject} minLength={3} maxLength={160} required placeholder="Ví dụ: Cần hỗ trợ về giờ đón bé" onChange={(event) => setForm({ ...form, subject: event.target.value })} />
-            </label>
-            <label className="form-wide">
-              Nội dung
-              <textarea value={form.message} minLength={10} maxLength={3000} required placeholder="Nêu rõ nội dung để ban quản lý có thể hỗ trợ." onChange={(event) => setForm({ ...form, message: event.target.value })} />
-            </label>
-            <p className="form-wide parent-feedback-note"><Icon name="shield" size={15} /> Ý kiến này chỉ phụ huynh và ban quản lý nhà trường xem được.</p>
-            <div className="form-actions form-wide"><button className="button button-primary" disabled={saving || !selected}>{saving ? 'Đang gửi...' : 'Gửi ý kiến'}</button></div>
-          </form>
-        </article>
-        <article className="content-card parent-settings-card">
-          <div className="card-heading"><div><p className="card-kicker">LỊCH SỬ PHẢN HỒI</p><h2>Nhà trường đã tiếp nhận</h2></div></div>
-          <div className="parent-feedback-history">
-            {state.loading
-              ? <div className="inline-loader"><span className="loading-orb" />Đang tải...</div>
-              : feedbacks.length
-                ? feedbacks.map((item) => (
+                    : <option>Chưa có hồ sơ liên kết</option>}
+                </select>
+              </label>
+              <label>
+                Nhóm ý kiến
+                <select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
+                  <option value="general">Góp ý chung</option>
+                  <option value="health">Sức khỏe & Dinh dưỡng</option>
+                  <option value="tuition">Học phí</option>
+                  <option value="service">Dịch vụ nhà trường</option>
+                  <option value="complaint">Phản ánh / Khiếu nại</option>
+                </select>
+              </label>
+              <label>
+                Tiêu đề
+                <input value={form.subject} minLength={3} maxLength={160} required placeholder="Ví dụ: Cần hỗ trợ về giờ đón bé" onChange={(event) => setForm({ ...form, subject: event.target.value })} />
+              </label>
+              <label className="form-wide">
+                Nội dung
+                <textarea value={form.message} minLength={10} maxLength={3000} required placeholder="Nêu rõ nội dung để ban quản lý có thể hỗ trợ." onChange={(event) => setForm({ ...form, message: event.target.value })} />
+              </label>
+              <p className="form-wide parent-feedback-note"><Icon name="shield" size={15} /> Ý kiến này chỉ phụ huynh và ban quản lý nhà trường xem được.</p>
+              <div className="form-actions form-wide"><button className="button button-primary" disabled={saving || !selected}>{saving ? 'Đang gửi...' : 'Gửi ý kiến'}</button></div>
+            </form>
+          </article>
+          <article className="content-card parent-settings-card">
+            <div className="card-heading"><div><p className="card-kicker">LỊCH SỬ PHẢN HỒI</p><h2>Nhà trường đã tiếp nhận</h2></div></div>
+            <div className="parent-feedback-history">
+              {state.loading
+                ? <div className="inline-loader"><span className="loading-orb" />Đang tải...</div>
+                : feedbacks.length
+                  ? feedbacks.map((item) => (
                     <article key={item._id}>
                       <div>
                         <b>{item.subject}</b>
@@ -212,10 +238,11 @@ export default function ParentSettings() {
                       {item.response && <p><b>Nhà trường:</b> {item.response}</p>}
                     </article>
                   ))
-                : <p>Chưa có ý kiến riêng nào được gửi.</p>}
-          </div>
-        </article>
-      </section>
+                  : <p>Chưa có ý kiến riêng nào được gửi.</p>}
+            </div>
+          </article>
+        </section>
+      )}
     </AppShell>
   );
 }

@@ -2,10 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import { archiveClassroom, assignHomeroomTeacher, createClassroom, listClassrooms, updateClassroom } from '../api/classrooms';
-import { getStaffAccounts } from '../api/hr';
+import {
+  archiveClassroom,
+  assignHomeroomTeacher,
+  createClassroom,
+  getTeacherCandidates,
+  listClassrooms,
+  updateClassroom
+} from '../api/classrooms';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredUser } from '../utils/storage';
+import { syncStoredTenantModules } from '../utils/tenantModules';
+import { SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 
 const DEFAULT_CAMPUS = 'Cơ sở chính';
 
@@ -58,9 +66,14 @@ export default function ClassroomManagement() {
     try {
       const [response, staffResponse, campusResponse] = await Promise.all([
         listClassrooms(showArchived),
-        canManage ? getStaffAccounts() : Promise.resolve({ data: { data: [] } }),
+        canManage
+          ? getTeacherCandidates().catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
         getSchoolCampuses().catch(() => ({ data: { data: { campuses: [] } } }))
       ]);
+      if (campusResponse.data?.data?.school) {
+        syncStoredTenantModules(campusResponse.data.data.school);
+      }
       setItems(response.data.data || []);
       setDeclaredCampuses(campusResponse.data?.data?.campuses || []);
       setTeacherAccounts((staffResponse.data.data || []).filter((account) => account.role === 'teacher' && account.status === 'active'));
@@ -181,7 +194,11 @@ export default function ClassroomManagement() {
 
   const openTeacherAssignment = (classroom) => {
     const homeroom = classroom.teachers?.find((assignment) => assignment.role === 'homeroom');
-    setTeacherAssignment({ classroom, teacherId: homeroom?.teacherId ? String(homeroom.teacherId) : '' });
+    const fallbackHomeroomId = classroom.homeroomTeacherId?._id || classroom.homeroomTeacherId || '';
+    setTeacherAssignment({
+      classroom,
+      teacherId: homeroom?.teacherId ? String(homeroom.teacherId) : String(fallbackHomeroomId || '')
+    });
     setError('');
     setNotice('');
   };
@@ -268,6 +285,11 @@ export default function ClassroomManagement() {
                   const current = Number(item.statistics?.currentStudents || 0);
                   const percent = Math.min(100, Math.round((current / Math.max(1, Number(item.maxSize || 1))) * 100));
                   const homeroom = item.teachers?.find((assignment) => assignment.role === 'homeroom');
+                  const fallbackTeacherName =
+                    item.homeroomTeacherId?.profile?.fullName ||
+                    item.homeroomTeacherId?.username ||
+                    '';
+                  const homeroomDisplayName = homeroom?.teacherName || fallbackTeacherName;
                   return (
                     <tr key={item._id}>
                       <td>
@@ -296,8 +318,8 @@ export default function ClassroomManagement() {
                         </div>
                       </td>
                       <td>
-                        <span className={homeroom ? 'classroom-subject' : 'classroom-muted'}>
-                          {homeroom?.teacherName || 'Chưa phân công'}
+                        <span className={homeroomDisplayName ? 'classroom-subject' : 'classroom-muted'}>
+                          {homeroomDisplayName || 'Chưa phân công'}
                         </span>
                       </td>
                       <td>
@@ -353,18 +375,14 @@ export default function ClassroomManagement() {
               </label>
               <label>
                 Phân hiệu / Cơ sở
-                <input
-                  list="classroom-campus-suggestions"
-                  maxLength="120"
+                <select
                   value={form.campus}
                   onChange={(event) => set('campus', event.target.value)}
-                  placeholder="Ví dụ: Cơ sở chính, Phân hiệu 2..."
-                />
-                <datalist id="classroom-campus-suggestions">
-                  {campusOptions.map((c) => <option key={c} value={c} />)}
-                  {!campusOptions.includes('Phân hiệu 1') && <option value="Phân hiệu 1" />}
-                  {!campusOptions.includes('Phân hiệu 2') && <option value="Phân hiệu 2" />}
-                </datalist>
+                >
+                  {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
               </label>
               <label>
                 Nhóm tuổi <span className="field-required">*</span>
@@ -380,7 +398,11 @@ export default function ClassroomManagement() {
               </label>
               <label>
                 Năm học <span className="field-required">*</span>
-                <input required pattern="\d{4}-\d{4}" value={form.schoolYear} onChange={(event) => set('schoolYear', event.target.value)} placeholder="2026-2027" />
+                <select value={form.schoolYear} onChange={(event) => set('schoolYear', event.target.value)}>
+                  {[...new Set([...SCHOOL_YEAR_OPTIONS, ...(form.schoolYear ? [form.schoolYear] : [])])].map((yr) => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
+                </select>
               </label>
               <label className="form-wide">
                 Môn học / chương trình phụ trách <span className="field-optional">(không bắt buộc)</span>

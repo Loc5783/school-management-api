@@ -6,6 +6,7 @@ import {
   getSuperAdminSchoolAccounts,
   updateSuperAdminSchoolAccount
 } from '../api/multiSchool';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const ROLE_META = [
   { key: 'all', label: 'Tất cả tài khoản', badgeClass: 'neutral' },
@@ -28,10 +29,11 @@ const STATUS_LABELS = {
   locked: 'Đang khóa'
 };
 
-const generateQuickPassword = () => {
+const generateQuickPassword = (minLen = 12) => {
+  const targetLen = Math.max(12, Number(minLen) || 12);
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   let pass = 'Hn@';
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = pass.length; i < targetLen; i += 1) {
     pass += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return pass;
@@ -281,6 +283,16 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     );
   };
 
+  const targetSchoolObj = schoolMeta || school;
+  const availableCreateRoleOptions = CREATE_ROLE_OPTIONS.filter((r) => {
+    if (editingAcc?.role === r.key) return true;
+    if (r.key === 'chef') return isTenantModuleEnabled('nutrition', targetSchoolObj);
+    if (r.key === 'accountant') return isTenantModuleEnabled('finance', targetSchoolObj);
+    if (r.key === 'hr') return isTenantModuleEnabled('hr', targetSchoolObj);
+    if (r.key === 'guard') return isTenantModuleEnabled('guard', targetSchoolObj);
+    return true;
+  });
+
   return createPortal(
     <div
       className="account-modal-backdrop"
@@ -442,7 +454,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   {editingAcc?.role === 'parent' ? (
                     <option value="parent">Phụ huynh học sinh</option>
                   ) : (
-                    CREATE_ROLE_OPTIONS.map((r) => (
+                    availableCreateRoleOptions.map((r) => (
                       <option key={r.key} value={r.key}>
                         {r.label}
                       </option>

@@ -41,7 +41,8 @@ const STUDENT_SPECIFIC_RESERVED = Object.freeze([
 
 const CLASSROOM_SPECIFIC_RESERVED = Object.freeze([
   'homeroom-teacher',
-  'registration-classrooms'
+  'registration-classrooms',
+  'teacher-candidates'
 ]);
 
 const ATTENDANCE_SPECIFIC_RESERVED = Object.freeze([

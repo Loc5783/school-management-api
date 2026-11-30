@@ -76,6 +76,7 @@ export const getEmployees = (params) => api.get('/hr/employees', { params });
 export const getDepartments = () => api.get('/hr/departments');
 export const getStaffAccounts = () => api.get('/hr/staff-accounts');
 export const syncStaffAccounts = () => api.post('/hr/staff-accounts/sync');
+export const mergeDuplicateEmployees = () => api.post('/hr/employees/merge-duplicates');
 export const createDepartment = (data) => api.post('/hr/departments', data);
 export const updateDepartment = (id, data) => api.put(`/hr/departments/${id}`, data);
 export const createEmployee = (data) => api.post('/hr/employees', data);

@@ -14,6 +14,11 @@ const {
   directHandover,
   undoHandover
 } = require('../../controllers/pickupController');
+const {
+  searchStudents,
+  requestPickupOtp,
+  verifyPickupOtp
+} = require('../../controllers/guardController');
 const { getRequestSaasMode, isPickupAllowed } = require('../utils/saasMode');
 
 // Defense-in-depth: Pickups module gating
@@ -28,6 +33,9 @@ router.use((req, res, next) => {
 router.use(schoolAuthMiddleware);
 
 router.get('/classrooms', roleCheck(['teacher', 'admin', 'principal', 'guard']), listPickupClassrooms);
+router.get('/students-search', roleCheck(['teacher', 'admin', 'principal', 'guard']), searchStudents);
+router.post('/pickup-otp', roleCheck(['teacher', 'admin', 'principal', 'guard']), requestPickupOtp);
+router.post('/pickup-otp/:id/verify', roleCheck(['teacher', 'admin', 'principal', 'guard']), verifyPickupOtp);
 router.get('/class-roster/:classroomId', roleCheck(['teacher', 'admin', 'principal', 'guard']), getClassroomPickupRoster);
 router.post('/direct-handover', roleCheck(['teacher', 'admin', 'principal', 'guard']), directHandover);
 router.post('/:id/undo-handover', roleCheck(['teacher', 'admin', 'principal', 'guard']), undoHandover);

@@ -5,6 +5,12 @@ const AuditLog = require('../models/zone1_system/AuditLog');
 const { canAccessStudent, isParent } = require('../services/studentAccessService');
 const { buildTenantFilter, resolveTenantContext } = require('../services/tenantFilterService');
 const { isValidObjectId } = require('../utils/idValidation');
+const {
+  normalizeEthnicity,
+  normalizeBloodType,
+  normalizePickerRelation,
+  normalizeVehicleType
+} = require('../constants/preschoolEnums');
 
 const PARENT_CHANGE_FIELDS = new Set(['fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'healthInsuranceCode', 'bloodType', 'allergies', 'disease', 'emergencyContact', 'authorizedPickers']);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Người dùng';
@@ -13,7 +19,7 @@ const error = (message, status = 400) => Object.assign(new Error(message), { sta
 const VALID_BLOOD_TYPES = new Set(['', 'A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
 
 const cleanChanges = (body = {}) => {
-  const changes = Object.fromEntries(Object.entries(body).filter(([key]) => PARENT_CHANGE_FIELDS.has(key)));
+  const changes = Object.fromEntries(Object.entries(body || {}).filter(([key]) => PARENT_CHANGE_FIELDS.has(key)));
   if (!Object.keys(changes).length) throw error('Không có thông tin hồ sơ hợp lệ để gửi duyệt');
   if (changes.fullName != null && (!String(changes.fullName).trim() || String(changes.fullName).trim().length > 120)) throw error('Họ và tên không hợp lệ');
   if (changes.birthDate) {
@@ -25,16 +31,55 @@ const cleanChanges = (body = {}) => {
     }
   }
   if (changes.gender && !['male', 'female'].includes(changes.gender)) throw error('Giới tính không hợp lệ');
+  if (changes.ethnicity != null) {
+    changes.ethnicity = normalizeEthnicity(changes.ethnicity);
+  }
   if (changes.bloodType != null) {
-    const cleanBlood = String(changes.bloodType).trim().toUpperCase();
-    if (!VALID_BLOOD_TYPES.has(cleanBlood)) throw error('Nhóm máu không hợp lệ');
-    changes.bloodType = cleanBlood;
+    const rawBlood = String(changes.bloodType).replace(/^nhóm(\s+máu)?\s+/i, '').trim().toUpperCase();
+    if (!VALID_BLOOD_TYPES.has(rawBlood)) throw error('Nhóm máu không hợp lệ');
+    changes.bloodType = normalizeBloodType(rawBlood);
   }
   if (changes.healthInsuranceCode != null) {
     changes.healthInsuranceCode = String(changes.healthInsuranceCode).trim().toUpperCase().slice(0, 30);
   }
+  if (changes.allergies != null) {
+    if (!Array.isArray(changes.allergies)) throw error('Danh sách dị ứng không hợp lệ');
+    changes.allergies = changes.allergies
+      .filter((item) => item && String(item.allergen || item || '').trim())
+      .map((item) => {
+        if (typeof item === 'string') {
+          return { allergen: item.trim(), severity: 'moderate', note: '' };
+        }
+        const sev = String(item.severity || '').trim();
+        return {
+          allergen: String(item.allergen || '').trim(),
+          severity: ['mild', 'moderate', 'severe'].includes(sev) ? sev : 'moderate',
+          note: String(item.note || item.reaction || '').trim()
+        };
+      });
+  }
+  if (changes.emergencyContact && typeof changes.emergencyContact === 'object') {
+    changes.emergencyContact = {
+      name: String(changes.emergencyContact.name || '').trim(),
+      phone: String(changes.emergencyContact.phone || '').trim(),
+      relationship: changes.emergencyContact.relationship
+        ? normalizePickerRelation(changes.emergencyContact.relationship)
+        : ''
+    };
+  }
   if (changes.authorizedPickers != null && (!Array.isArray(changes.authorizedPickers) || changes.authorizedPickers.length > 10 || changes.authorizedPickers.some((item) => !String(item?.fullName || '').trim()))) throw error('Danh sách người được phép đón không hợp lệ');
   if (changes.authorizedPickers?.some((item) => (item.photoURL && (!/^https?:\/\//i.test(item.photoURL) || String(item.photoURL).length > 1000)) || String(item.vehicleType || '').length > 80 || String(item.vehiclePlate || '').length > 20)) throw error('Ảnh hoặc thông tin phương tiện người đón không hợp lệ');
+  if (Array.isArray(changes.authorizedPickers)) {
+    changes.authorizedPickers = changes.authorizedPickers.map((item) => ({
+      ...item,
+      fullName: String(item.fullName || '').trim(),
+      phone: String(item.phone || '').trim(),
+      relationship: normalizePickerRelation(item.relationship),
+      vehicleType: normalizeVehicleType(item.vehicleType),
+      vehiclePlate: String(item.vehiclePlate || '').trim().toUpperCase().slice(0, 20),
+      isActive: item.isActive !== false
+    }));
+  }
   return changes;
 };
 
@@ -66,7 +111,10 @@ const createRequest = async (req, res) => {
     const request = await StudentProfileChangeRequest.create({ ...(tenantId ? { tenantId } : {}), studentId: student._id, studentName: student.fullName, classroomId: student.classroomId, className: student.className || '', requesterId: req.user._id, requesterName: actorName(req.user), changes: cleanChanges(changes), baseUpdatedAt: student.updatedAt });
     await writeAudit(req, 'STUDENT_PROFILE_CHANGE_REQUESTED', request, {}, { fields: Object.keys(request.changes) });
     return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu cập nhật hồ sơ. Nhà trường sẽ phê duyệt trước khi áp dụng.', data: request });
-  } catch (err) { return res.status(err.status || 500).json({ success: false, message: err.message || 'Không thể gửi yêu cầu cập nhật' }); }
+  } catch (err) {
+    const status = err.status || (err.name === 'ValidationError' ? 422 : 500);
+    return res.status(status).json({ success: false, message: status === 422 ? 'Dữ liệu hồ sơ gửi duyệt không hợp lệ' : (err.message || 'Không thể gửi yêu cầu cập nhật') });
+  }
 };
 
 const listRequests = async (req, res) => {
@@ -109,7 +157,10 @@ const reviewRequest = async (req, res) => {
     await writeAudit(req, decision === 'approved' ? 'STUDENT_PROFILE_CHANGE_APPROVED' : 'STUDENT_PROFILE_CHANGE_REJECTED', request, { status: 'pending' }, { status: decision }, request.reviewNote);
     await Notification.create({ ...(tenantId ? { tenantId } : {}), recipientId: request.requesterId, title: `Yêu cầu cập nhật hồ sơ ${decision === 'approved' ? 'đã được duyệt' : 'bị từ chối'}`, message: decision === 'approved' ? `Thông tin của ${request.studentName} đã được cập nhật.` : `Lý do: ${request.reviewNote}`, type: 'info', link: '/parent-portal', createdBy: req.user._id, metadata: { profileChangeRequestId: request._id, studentId: request.studentId } });
     return res.json({ success: true, message: decision === 'approved' ? 'Đã duyệt và cập nhật hồ sơ học sinh' : 'Đã từ chối yêu cầu cập nhật', data: request });
-  } catch (err) { return res.status(err.status || 500).json({ success: false, message: err.message || 'Không thể xử lý yêu cầu' }); }
+  } catch (err) {
+    const status = err.status || (err.name === 'ValidationError' ? 422 : 500);
+    return res.status(status).json({ success: false, message: status === 422 ? 'Dữ liệu hồ sơ không hợp lệ khi áp dụng cập nhật' : (err.message || 'Không thể xử lý yêu cầu') });
+  }
 };
 
 module.exports = { createRequest, listRequests, reviewRequest };

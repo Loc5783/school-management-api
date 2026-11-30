@@ -28,6 +28,12 @@ const SCHOOL_ACTION_LABELS = {
   PARENT_STUDENTS_LINKED: 'Liên kết con cho Phụ huynh',
   EMPLOYEE_CREATED: 'Tạo hồ sơ nhân sự mới',
   EMPLOYEE_UPDATED: 'Cập nhật hồ sơ nhân sự',
+  EMPLOYEE_RESIGNED: 'Nhân sự nghỉ việc / Thu hồi TK',
+  SELF_PROFILE_UPDATED: 'Nhân sự tự cập nhật hồ sơ cá nhân',
+  SUPERADMIN_CREATE_SCHOOL_ACCOUNT: 'SuperAdmin cấp tài khoản cho trường',
+  SUPERADMIN_UPDATE_SCHOOL_ACCOUNT: 'SuperAdmin cập nhật tài khoản trường',
+  TIMEKEEPING_DEVICE_MANAGED: 'Cấu hình máy chấm công / Cầu nối LAN',
+  BIOMETRIC_SYNC_EXECUTED: 'Đồng bộ khuôn mặt 2 chiều với máy chấm công',
   CLASSROOM_STAFF_ASSIGNED: 'Phân công giáo viên phụ trách lớp',
   STUDENT_CREATED: 'Tiếp nhận hồ sơ học sinh mới',
   STUDENT_UPDATED: 'Cập nhật hồ sơ học sinh',
@@ -40,6 +46,20 @@ const SCHOOL_ACTION_LABELS = {
   PROCESSED: 'Đồng bộ chấm công / điểm danh thành công',
   RECEIVED_RAW: 'Đã nhận gói tin (Chờ ánh xạ mã người dùng)',
   FAILED: 'Lỗi xử lý gói tin Webhook'
+};
+
+const ACTOR_ROLE_LABELS = {
+  superadmin: 'Quản trị Tổng',
+  admin: 'Admin trường',
+  principal: 'Ban Giám hiệu',
+  teacher: 'Giáo viên',
+  accountant: 'Kế toán',
+  hr: 'Nhân sự (HR)',
+  chef: 'Bếp ăn',
+  guard: 'Bảo vệ / Vận hành',
+  parent: 'Phụ huynh',
+  device_webhook: 'Máy chấm công (Webhook)',
+  system: 'Hệ thống tự động'
 };
 
 const formatDateTime = (val) => {
@@ -322,7 +342,7 @@ export default function SuperAdminAuditPanel({
                       </td>
                       <td>
                         <strong>{log.logType === 'webhook' ? log.actorUsername : `@${log.actorUsername}`}</strong>
-                        {log.actorRole && <small>{log.actorRole}</small>}
+                        {log.actorRole && <small>{ACTOR_ROLE_LABELS[log.actorRole] || log.actorRole}</small>}
                       </td>
                       <td>
                         <span

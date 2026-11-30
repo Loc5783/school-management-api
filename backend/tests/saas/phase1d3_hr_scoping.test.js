@@ -362,17 +362,18 @@ describe('Task 1D.3: Cách ly nghiệp vụ nhân sự, phòng ban và nghỉ ph
       expect(res.body.message).toContain('đã tồn tại');
     });
 
-    it('A.4: Tenant B tạo trùng code với Tenant A bị chặn bởi global unique index -> trả lỗi 409 có kiểm soát', async () => {
+    it('A.4: Tenant B tạo cùng code với Tenant A được phép độc lập theo compound index { tenantId, code }', async () => {
       const res = await request(saasApp)
         .post('/api/v1/hr/departments')
         .set('Authorization', `Bearer ${adminTokenB}`)
         .send({
-          code: 'DEPT-A-PRIMARY', // code này đã có ở Tenant A
-          name: 'Tổ Thử Trùng Mã Global'
+          code: 'DEPT-A-PRIMARY', // code này đã có ở Tenant A nhưng khác trường nên hoàn toàn độc lập
+          name: 'Tổ Chuyên Môn Cơ Sở B'
         });
 
-      expect(res.status).toBe(409);
-      expect(res.body.message).toContain('đã tồn tại trên hệ thống');
+      expect(res.status).toBe(201);
+      expect(res.body.data.code).toBe('DEPT-A-PRIMARY');
+      expect(String(res.body.data.tenantId)).toBe(String(tenantB._id));
     });
 
     it('A.5: Admin Tenant A cập nhật phòng ban Tenant A thành công (200), không sửa được của Tenant B (404)', async () => {

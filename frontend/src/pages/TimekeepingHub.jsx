@@ -5,19 +5,24 @@ import KioskAttendancePanel from '../components/KioskAttendancePanel';
 import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
 import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
 import { getStoredUser } from '../utils/storage';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const tabs = [
   { id: 'kiosk', label: 'Chấm công bằng mã', icon: 'clock', roles: ['admin', 'principal', 'teacher', 'guard', 'accountant', 'chef', 'hr'], Component: KioskAttendancePanel },
   { id: 'corrections', label: 'Đơn chấm công bù', icon: 'attendance', roles: ['admin', 'principal', 'teacher', 'accountant', 'chef', 'hr'], Component: ManualTimekeepingPanel },
-  { id: 'leave', label: 'Nghỉ phép cá nhân', icon: 'calendar', roles: null, Component: StaffLeaveRequestPanel }
+  { id: 'leave', label: 'Nghỉ phép cá nhân', icon: 'calendar', roles: null, moduleKey: 'hr', Component: StaffLeaveRequestPanel }
 ];
 
 export default function TimekeepingHub() {
   const [searchParams, setSearchParams] = useSearchParams();
   const role = getStoredUser().role;
+  const hasHr = isTenantModuleEnabled('hr');
 
   const visibleTabs = tabs.filter(
-    (tab) => (role !== 'guard' || tab.id !== 'corrections') && (!tab.roles || tab.roles.includes(role))
+    (tab) =>
+      (role !== 'guard' || tab.id !== 'corrections') &&
+      (!tab.roles || tab.roles.includes(role)) &&
+      (!tab.moduleKey || (tab.moduleKey === 'hr' && hasHr))
   );
   const requested = searchParams.get('tab');
   const active = visibleTabs.some((tab) => tab.id === requested) ? requested : visibleTabs[0]?.id;

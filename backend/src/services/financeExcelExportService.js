@@ -1096,11 +1096,15 @@ const buildPayrollWorkbook = (payrolls, { month, year }) => {
     const stdDays = p.standardWorkDays != null ? Number(p.standardWorkDays) : '—';
     const actDays = p.actualWorkDays != null ? Number(p.actualWorkDays) : 0;
 
+    const { STAFF_POSITION_LABELS } = require('../constants/preschoolEnums');
+    const rawPosCode = p.position || (p.employeeId && p.employeeId.position) || p.payrollRole || '';
+    const positionLabel = STAFF_POSITION_LABELS[rawPosCode] || rawPosCode;
+
     const row = worksheet.addRow([
       rowNum,
       sanitizeCell(p.employeeCode || (p.employeeId && p.employeeId.employeeCode) || ''),
       sanitizeCell(p.employeeName || (p.employeeId && p.employeeId.fullName) || ''),
-      sanitizeCell(p.position || p.payrollRole || ''),
+      sanitizeCell(positionLabel),
       base,
       stdDays,
       actDays,

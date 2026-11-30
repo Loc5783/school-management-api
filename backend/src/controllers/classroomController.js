@@ -57,13 +57,13 @@ const ensureHomeroomAssignmentIndex = (tenantId = null) => {
   if (!homeroomIndexPromises.has(modeKey)) {
     const promise = (tenantId
       ? Classroom.collection.createIndex(
-          { tenantId: 1, schoolYear: 1, homeroomTeacherId: 1 },
-          { name: 'tenantId_1_schoolYear_1_homeroomTeacherId_1_unique', unique: true, partialFilterExpression: { status: 'active', homeroomTeacherId: { $type: 'objectId' }, tenantId: { $type: 'objectId' } } }
-        )
+        { tenantId: 1, schoolYear: 1, homeroomTeacherId: 1 },
+        { name: 'tenantId_1_schoolYear_1_homeroomTeacherId_1_unique', unique: true, partialFilterExpression: { status: 'active', homeroomTeacherId: { $type: 'objectId' }, tenantId: { $type: 'objectId' } } }
+      )
       : Classroom.collection.createIndex(
-          { schoolYear: 1, homeroomTeacherId: 1 },
-          { name: 'legacy_schoolYear_1_homeroomTeacherId_1_unique', unique: true, partialFilterExpression: { status: 'active', homeroomTeacherId: { $type: 'objectId' }, tenantId: null } }
-        )
+        { schoolYear: 1, homeroomTeacherId: 1 },
+        { name: 'legacy_schoolYear_1_homeroomTeacherId_1_unique', unique: true, partialFilterExpression: { status: 'active', homeroomTeacherId: { $type: 'objectId' }, tenantId: null } }
+      )
     ).catch((idxErr) => {
       homeroomIndexPromises.delete(modeKey);
       throw idxErr;
@@ -315,4 +315,51 @@ const deleteClassroom = async (req, res) => {
   } catch (err) { console.error(err); respond(res, err); }
 };
 
-module.exports = { createClassroom, getAllClassrooms, getClassroomById, updateClassroom, assignHomeroomTeacher, deleteClassroom };
+/**
+ * Lấy danh sách Giáo viên đang hoạt động trong trường để gán Giáo viên chủ nhiệm cho lớp học
+ * ngay trong phân hệ cốt lõi `classrooms` (hoạt động độc lập ngay cả khi trường chưa mua Add-on `hr`).
+ */
+const listTeacherCandidates = async (req, res) => {
+  try {
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const [teachers, activeEmployees] = await Promise.all([
+      User.find({ ...tenantFilter, role: 'teacher', status: 'active' })
+        .select('_id username role status profile.fullName employeeInfo.position employeeInfo.campus')
+        .sort({ 'profile.fullName': 1, username: 1 })
+        .lean(),
+      Employee.find({ ...tenantFilter, userId: { $ne: null }, status: { $ne: 'resigned' } })
+        .select('userId employeeCode position campus')
+        .lean()
+    ]);
+
+    const empByUserId = new Map(activeEmployees.map((emp) => [String(emp.userId), emp]));
+    const data = teachers
+      .filter((t) => empByUserId.has(String(t._id)))
+      .map((t) => {
+        const emp = empByUserId.get(String(t._id));
+        return {
+          _id: t._id,
+          username: t.username,
+          role: t.role,
+          status: t.status,
+          profile: { fullName: t.profile?.fullName || t.username },
+          employeeCode: emp?.employeeCode || '',
+          campus: emp?.campus || t.employeeInfo?.campus || ''
+        };
+      });
+
+    return res.json({ success: true, data });
+  } catch (err) {
+    respond(res, err);
+  }
+};
+
+module.exports = {
+  createClassroom,
+  getAllClassrooms,
+  getClassroomById,
+  updateClassroom,
+  assignHomeroomTeacher,
+  deleteClassroom,
+  listTeacherCandidates
+};

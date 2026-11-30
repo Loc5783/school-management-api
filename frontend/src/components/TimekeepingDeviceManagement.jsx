@@ -3482,7 +3482,7 @@ export default function TimekeepingDeviceManagement() {
               </div>
 
               {isAdmin && (
-                <form onSubmit={handleSaveMapping} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16 }}>
+                <form className="student-form" onSubmit={handleSaveMapping} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16, padding: 0, border: 0, boxShadow: 'none', background: 'transparent' }}>
                   <input
                     required
                     placeholder="ID trên máy (VD: 101)"

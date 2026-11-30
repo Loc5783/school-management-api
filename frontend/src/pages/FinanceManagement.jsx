@@ -636,7 +636,7 @@ export default function FinanceManagement() {
                   value={periodToMonthInput(filters.period)}
                   onChange={(event) => {
                     const nextPeriod = monthInputToPeriod(event.target.value);
-                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod });
+                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod, page: 1, debtPage: 1 });
                   }}
                 />
               </label>
@@ -1070,7 +1070,7 @@ export default function FinanceManagement() {
                   value={periodToMonthInput(filters.period)}
                   onChange={(e) => {
                     const nextPeriod = monthInputToPeriod(e.target.value);
-                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod, debtPage: 1 });
+                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod, page: 1, debtPage: 1 });
                   }}
                 />
               </label>
@@ -1149,7 +1149,7 @@ export default function FinanceManagement() {
                   value={periodToMonthInput(filters.period)}
                   onChange={(e) => {
                     const nextPeriod = monthInputToPeriod(e.target.value);
-                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod });
+                    if (nextPeriod) setFilters({ ...filters, period: nextPeriod, page: 1, debtPage: 1 });
                   }}
                 />
                 <button type="button" className="button button-secondary" onClick={() => handleExportInvoices({ period: filters.period, format: 'report' })} disabled={exporting}>

@@ -1,6 +1,6 @@
 const { ROLE_LABELS, parseReportFilters, getHrReport } = require('../services/hrReportService');
 
-const statusLabels = { active: 'Đang làm việc', on_leave: 'Đang nghỉ phép', resigned: 'Đã nghỉ việc', unlinked: 'Chưa liên kết', inactive: 'Đã khóa', pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', cancelled: 'Đã hủy', draft: 'Nháp', reviewed: 'Đã đối soát', confirmed: 'Đã duyệt lương', paid: 'Đã ghi nhận chi trả' };
+const statusLabels = { active: 'Đang làm việc', on_leave: 'Đang nghỉ phép', resigned: 'Đã nghỉ việc', unlinked: 'Chưa liên kết', inactive: 'Đã khóa', suspended: 'Tạm khóa', locked: 'Đang khóa', pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', cancelled: 'Đã hủy', draft: 'Nháp', reviewed: 'Đã đối soát', confirmed: 'Đã duyệt lương', paid: 'Đã ghi nhận chi trả' };
 const leaveLabels = { annual: 'Phép năm', sick: 'Ốm', maternity: 'Thai sản', personal: 'Việc riêng', unpaid: 'Không lương', compensatory: 'Nghỉ bù' };
 const movementLabels = { joined: 'Nhận việc', resigned: 'Nghỉ việc', transferred: 'Chuyển công tác' };
 const CSV_COLUMNS = {

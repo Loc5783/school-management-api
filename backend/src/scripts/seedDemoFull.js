@@ -162,10 +162,11 @@ const upsertSchoolUsers = async (tenantId, passwordHash, permMap, definitions) =
       status: 'active'
     };
     if (def.employeeId) {
+      const seedPosMap = { admin: 'principal', guard: 'security' };
       updateDoc.employeeInfo = {
         employeeId: def.employeeId,
         baseSalary: def.baseSalary || 8500000,
-        position: def.position || def.role,
+        position: def.position || seedPosMap[def.role] || def.role,
         hireDate: new Date('2024-08-15')
       };
     }

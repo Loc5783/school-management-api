@@ -6,6 +6,7 @@ import StudentExcelImportModal from "../components/StudentExcelImportModal";
 import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
 import { getStoredUser } from '../utils/storage';
+import { ETHNICITY_OPTIONS, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 
 const ALLERGEN_OPTIONS = [
   { value: "gluten", label: "Gluten / lúa mì" },
@@ -46,7 +47,7 @@ const empty = {
   status: "enrolled",
   address: "",
   nationality: "Việt Nam",
-  ethnicity: "",
+  ethnicity: "Kinh",
   birthPlace: "",
   notes: "",
   allergens: [],
@@ -130,6 +131,7 @@ export default function StudentForm() {
           identityCode: data.identityCode || "",
           healthInsuranceCode: data.healthInsuranceCode || "",
           bloodType: data.bloodType || "",
+          ethnicity: data.ethnicity || "Kinh",
           birthDate: toDate(data.birthDate),
           admissionDate: toDate(data.admissionDate),
           allergens: standardCodes,
@@ -271,7 +273,7 @@ export default function StudentForm() {
       subtitle="Thông tin hồ sơ được kiểm tra và phân quyền tại máy chủ."
     >
       <form className="content-card student-form" onSubmit={submit}>
-        <div className="section-heading">
+        <div className="card-heading" style={{ padding: '0 0 18px' }}>
           <div>
             <p className="card-kicker">HỒ SƠ HỌC SINH</p>
             <h2>{editing ? "Cập nhật thông tin" : "Tạo hồ sơ mới"}</h2>
@@ -389,11 +391,16 @@ export default function StudentForm() {
               </label>
               <label>
                 Năm học
-                <input
-                  value={form.schoolYear}
+                <select
+                  value={form.schoolYear || "2026-2027"}
                   onChange={(e) => set("schoolYear", e.target.value)}
-                  placeholder="Ví dụ: 2026-2027"
-                />
+                >
+                  {[...new Set([form.schoolYear, ...SCHOOL_YEAR_OPTIONS].filter(Boolean))].map((sy) => (
+                    <option key={sy} value={sy}>
+                      {sy}
+                    </option>
+                  ))}
+                </select>
               </label>
               {!editing && (
                 <label className="form-wide">
@@ -434,6 +441,19 @@ export default function StudentForm() {
                   value={form.nationality || ""}
                   onChange={(e) => set("nationality", e.target.value)}
                 />
+              </label>
+              <label>
+                Dân tộc
+                <select
+                  value={form.ethnicity || "Kinh"}
+                  onChange={(e) => set("ethnicity", e.target.value)}
+                >
+                  {[...new Set([form.ethnicity, ...ETHNICITY_OPTIONS].filter(Boolean))].map((eth) => (
+                    <option key={eth} value={eth}>
+                      {eth}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label>
                 Nơi sinh

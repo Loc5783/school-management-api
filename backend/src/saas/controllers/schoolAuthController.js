@@ -103,6 +103,7 @@ const buildSchoolUserPayload = async (user, tenant) => {
       status: tenant.status,
       enabledModules: resolvedModules,
       moduleGateConfigured: Boolean(tenant.config?.moduleGateConfigured),
+      campuses: Array.isArray(tenant.campuses) ? tenant.campuses : [],
       quotas: tenant.quotas || { maxCampuses: 10, maxStudents: 800, maxStaff: 200 }
     },
     user: {
@@ -390,6 +391,7 @@ const getMe = async (req, res) => {
         status: req.tenant.status,
         enabledModules: resolvedModules,
         moduleGateConfigured: Boolean(req.tenant.config?.moduleGateConfigured),
+        campuses: Array.isArray(req.tenant.campuses) ? req.tenant.campuses : [],
         quotas: req.tenant.quotas || { maxCampuses: 10, maxStudents: 800, maxStaff: 200 }
       } : null
     });

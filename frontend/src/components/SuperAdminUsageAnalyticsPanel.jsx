@@ -26,6 +26,39 @@ const METRIC_TABS = [
   { key: 'arr', label: 'Doanh thu ARR' }
 ];
 
+const RECOMMENDED_PRICING_PRESET = {
+  basePricePerStudentYear: 100000,
+  minBillableStudentsPerSchool: 30,
+  modesByKey: {
+    classrooms: { pricingMode: 'included', price: 0 },
+    students: { pricingMode: 'included', price: 0 },
+    attendance: { pricingMode: 'included', price: 0 },
+    accounts: { pricingMode: 'included', price: 0 },
+    reports: { pricingMode: 'included', price: 0 },
+    feedback: { pricingMode: 'included', price: 0 },
+    notifications: { pricingMode: 'included', price: 0 },
+    daily_care: { pricingMode: 'per_student_year', price: 10000 },
+    pickups: { pricingMode: 'per_student_year', price: 15000 },
+    nutrition: { pricingMode: 'per_student_year', price: 20000 },
+    finance: { pricingMode: 'per_student_year', price: 15000 },
+    chat: { pricingMode: 'per_student_year', price: 10000 },
+    timekeeping: { pricingMode: 'flat_school_year', price: 1200000 },
+    hr: { pricingMode: 'flat_school_year', price: 1000000 },
+    guard: { pricingMode: 'flat_school_year', price: 600000 },
+    procurement: { pricingMode: 'flat_school_year', price: 600000 }
+  }
+};
+
+const extractModulePricingList = (saasPricing) => {
+  if (Array.isArray(saasPricing?.allModulePricing) && saasPricing.allModulePricing.length > 0) {
+    return saasPricing.allModulePricing.map((item) => ({ ...item }));
+  }
+  if (Array.isArray(saasPricing?.addonCatalog) && saasPricing.addonCatalog.length > 0) {
+    return saasPricing.addonCatalog.map((item) => ({ ...item }));
+  }
+  return [];
+};
+
 const PLAN_LABELS = {
   professional: 'Gói Toàn diện',
   standard: 'Gói Tiêu chuẩn',
@@ -77,9 +110,9 @@ export default function SuperAdminUsageAnalyticsPanel({
   // Khung cấu hình nhanh Bảng giá Học sinh/năm & Giá bán từng Add-on ngay trên trang Báo cáo
   const [showPricingDrawer, setShowPricingDrawer] = useState(false);
   const [pricingDraft, setPricingDraft] = useState(() => ({
-    basePricePerStudentYear: saasPricing?.basePricePerStudentYear ?? 120000,
+    basePricePerStudentYear: saasPricing?.basePricePerStudentYear ?? 100000,
     minBillableStudentsPerSchool: saasPricing?.minBillableStudentsPerSchool ?? 30,
-    addonCatalog: Array.isArray(saasPricing?.addonCatalog) ? saasPricing.addonCatalog : []
+    modulePricingList: extractModulePricingList(saasPricing)
   }));
   const [savingPricing, setSavingPricing] = useState(false);
   const savingPricingLockRef = useRef(false);
@@ -111,9 +144,9 @@ export default function SuperAdminUsageAnalyticsPanel({
   const openPricingEditor = () => {
     setPricingNotice(null);
     setPricingDraft({
-      basePricePerStudentYear: saasPricing?.basePricePerStudentYear ?? 120000,
+      basePricePerStudentYear: saasPricing?.basePricePerStudentYear ?? 100000,
       minBillableStudentsPerSchool: saasPricing?.minBillableStudentsPerSchool ?? 30,
-      addonCatalog: (saasPricing?.addonCatalog || []).map((item) => ({ ...item }))
+      modulePricingList: extractModulePricingList(saasPricing)
     });
     setShowPricingDrawer((prev) => !prev);
   };
@@ -121,14 +154,40 @@ export default function SuperAdminUsageAnalyticsPanel({
   const handleAddonDraftChange = (moduleKey, field, value) => {
     setPricingDraft((prev) => ({
       ...prev,
-      addonCatalog: prev.addonCatalog.map((item) =>
-        item.moduleKey === moduleKey
-          ? {
-              ...item,
-              [field]: field === 'price' ? Math.max(0, Number(value) || 0) : value
-            }
-          : item
-      )
+      modulePricingList: prev.modulePricingList.map((item) => {
+        if (item.moduleKey !== moduleKey) return item;
+        if (field === 'pricingMode') {
+          const nextMode = value;
+          const preset = RECOMMENDED_PRICING_PRESET.modesByKey[moduleKey];
+          const nextPrice =
+            nextMode === 'included'
+              ? 0
+              : item.price > 0
+                ? item.price
+                : preset?.price > 0
+                  ? preset.price
+                  : nextMode === 'flat_school_year'
+                    ? 600000
+                    : 15000;
+          return { ...item, pricingMode: nextMode, price: nextPrice };
+        }
+        return {
+          ...item,
+          price: item.pricingMode === 'included' ? 0 : Math.max(0, Number(value) || 0)
+        };
+      })
+    }));
+  };
+
+  const handleApplyRecommendedPricing = () => {
+    setPricingDraft((prev) => ({
+      basePricePerStudentYear: RECOMMENDED_PRICING_PRESET.basePricePerStudentYear,
+      minBillableStudentsPerSchool: RECOMMENDED_PRICING_PRESET.minBillableStudentsPerSchool,
+      modulePricingList: prev.modulePricingList.map((item) => {
+        const rec = RECOMMENDED_PRICING_PRESET.modesByKey[item.moduleKey];
+        if (!rec) return item;
+        return { ...item, pricingMode: rec.pricingMode, price: rec.price };
+      })
     }));
   };
 
@@ -143,10 +202,10 @@ export default function SuperAdminUsageAnalyticsPanel({
         saasPricing: {
           basePricePerStudentYear: Math.max(0, Math.round(Number(pricingDraft.basePricePerStudentYear) || 0)),
           minBillableStudentsPerSchool: Math.max(0, Math.round(Number(pricingDraft.minBillableStudentsPerSchool) || 0)),
-          addonCatalog: pricingDraft.addonCatalog.map((a) => ({
+          allModulePricing: pricingDraft.modulePricingList.map((a) => ({
             moduleKey: a.moduleKey,
             pricingMode: a.pricingMode,
-            price: Math.max(0, Math.round(Number(a.price) || 0))
+            price: a.pricingMode === 'included' ? 0 : Math.max(0, Math.round(Number(a.price) || 0))
           }))
         }
       });
@@ -258,8 +317,9 @@ export default function SuperAdminUsageAnalyticsPanel({
 
   const rs = growthData.rangeSummary || {};
   const activeRangeLabel = RANGE_OPTIONS.find((r) => r.key === range)?.label || '12 tháng';
-  const basePriceDisplay = saasPricing?.basePricePerStudentYear ?? 120000;
+  const basePriceDisplay = saasPricing?.basePricePerStudentYear ?? 100000;
   const minStuDisplay = saasPricing?.minBillableStudentsPerSchool ?? 30;
+  const totalCoreModulesCount = saasPricing?.coreModules?.length || 7;
 
   return (
     <div>
@@ -319,17 +379,27 @@ export default function SuperAdminUsageAnalyticsPanel({
                 Cấu hình Công thức Thu phí theo Học sinh/năm &amp; Giá bán các Module Add-on
               </strong>
               <div style={{ fontSize: 12.5, color: '#475569', marginTop: 2 }}>
-                Thay đổi tại đây áp dụng làm bảng giá chuẩn cho mọi trường (bạn vẫn có thể đặt giá ưu đãi / chiết khấu riêng cho từng trường trong mục Cấu hình gói của trường đó).
+                Đặt mức giá chuẩn cho từng phân hệ (chuyển linh hoạt giữa <strong>Gói Nền 0đ</strong>, <strong>đ/HS/năm</strong> hoặc <strong>Trọn gói/trường/năm</strong>). Bạn cũng có thể chỉnh giá riêng cho từng trường trong mục Cấu hình gói của trường đó.
               </div>
             </div>
-            <button
-              type="button"
-              className="button button-secondary"
-              data-no-progress="true"
-              onClick={() => setShowPricingDrawer(false)}
-            >
-              Đóng
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                data-no-progress="true"
+                onClick={handleApplyRecommendedPricing}
+              >
+                ↺ Bảng giá khuyến nghị Mầm non
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                data-no-progress="true"
+                onClick={() => setShowPricingDrawer(false)}
+              >
+                Đóng
+              </button>
+            </div>
           </div>
 
           {pricingNotice && (
@@ -362,7 +432,7 @@ export default function SuperAdminUsageAnalyticsPanel({
                 <span className="hn-input-suffix-tag">đ/HS/năm</span>
               </div>
               <span className="hn-field-hint">
-                Bao gồm 6 phân hệ Gói Nền: Lớp học, Hồ sơ HS, Điểm danh, Tài khoản, Báo cáo &amp; Thông báo
+                Áp dụng cho toàn bộ các module đang chọn ở chế độ &quot;Đi kèm Gói Nền (0 đ)&quot; bên dưới
               </span>
             </div>
 
@@ -391,32 +461,37 @@ export default function SuperAdminUsageAnalyticsPanel({
           </div>
 
           <div className="sa-addon-pricing-grid">
-            {pricingDraft.addonCatalog.map((addon) => (
-              <div key={addon.moduleKey} className="sa-addon-pricing-item">
-                <div className="sa-addon-pricing-title">
-                  <strong>{addon.label}</strong>
-                  <small>{addon.desc}</small>
+            {pricingDraft.modulePricingList.map((addon) => {
+              const isIncluded = addon.pricingMode === 'included';
+              return (
+                <div key={addon.moduleKey} className="sa-addon-pricing-item">
+                  <div className="sa-addon-pricing-title">
+                    <strong>{addon.label}</strong>
+                    <small>{addon.desc}</small>
+                  </div>
+                  <div className="sa-addon-pricing-controls">
+                    <select
+                      value={addon.pricingMode}
+                      onChange={(e) =>
+                        handleAddonDraftChange(addon.moduleKey, 'pricingMode', e.target.value)
+                      }
+                    >
+                      <option value="included">Đi kèm Gói Nền (0 đ)</option>
+                      <option value="per_student_year">Add-on: đ / HS / năm</option>
+                      <option value="flat_school_year">Add-on: đ / Trường / năm</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={isIncluded}
+                      step={addon.pricingMode === 'flat_school_year' ? 50000 : 1000}
+                      value={isIncluded ? 0 : addon.price}
+                      onChange={(e) => handleAddonDraftChange(addon.moduleKey, 'price', e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div className="sa-addon-pricing-controls">
-                  <select
-                    value={addon.pricingMode}
-                    onChange={(e) =>
-                      handleAddonDraftChange(addon.moduleKey, 'pricingMode', e.target.value)
-                    }
-                  >
-                    <option value="per_student_year">Cộng theo đ / HS / năm</option>
-                    <option value="flat_school_year">Trọn gói đ / Trường / năm</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    step={addon.pricingMode === 'flat_school_year' ? 100000 : 5000}
-                    value={addon.price}
-                    onChange={(e) => handleAddonDraftChange(addon.moduleKey, 'price', e.target.value)}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -688,7 +763,7 @@ export default function SuperAdminUsageAnalyticsPanel({
 
                       <td style={{ minWidth: 220 }}>
                         <div style={{ marginBottom: 5 }}>
-                          <strong>{bill.activeCoreCount || 6}/6</strong> module Gói Nền ·{' '}
+                          <strong>{bill.activeCoreCount || totalCoreModulesCount}/{totalCoreModulesCount}</strong> module Gói Nền ·{' '}
                           <strong style={{ color: '#15803d' }}>{activeAddons.length} Add-on</strong>
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>

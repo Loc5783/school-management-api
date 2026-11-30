@@ -66,8 +66,10 @@ export default function Login() {
       } else {
         localStorage.removeItem('tenant');
       }
+      window.dispatchEvent(new Event('user-updated'));
+      window.dispatchEvent(new Event('tenant-updated'));
 
-      navigate(getHomePathForUser(res.data.user));
+      navigate(getHomePathForUser(res.data.user, res.data.tenant || null));
     } catch (err) {
       const errCode = err.response?.data?.code;
       if (errCode === 'SCHOOL_CODE_REQUIRED') {

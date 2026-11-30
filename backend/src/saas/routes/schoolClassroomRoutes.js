@@ -8,14 +8,16 @@ const {
   assignHomeroomTeacher,
   createClassroom,
   updateClassroom,
-  deleteClassroom
+  deleteClassroom,
+  listTeacherCandidates
 } = require('../../controllers/classroomController');
 const { isReservedClassroomSegment } = require('../utils/reservedRoutes');
 const {
   getRequestSaasMode,
   isReadModuleAllowed,
   isHomeroomAssignmentAllowed,
-  isStudentMutationAllowed
+  isStudentMutationAllowed,
+  isFinanceAllowed
 } = require('../utils/saasMode');
 
 // Defense-in-depth: Read modules are enabled only in approved phase1b, 1c, 1d, 1e
@@ -37,6 +39,13 @@ router.param('id', (req, res, next, id) => {
 
 // Approved 1B read routes for Classrooms
 router.get('/', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), getAllClassrooms);
+router.get('/teacher-candidates', (req, res, next) => {
+  const saasMode = getRequestSaasMode(req);
+  if (!isFinanceAllowed(saasMode)) {
+    return next('router');
+  }
+  next();
+}, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), listTeacherCandidates);
 router.get('/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
 
 // Approved 1D route for homeroom teacher assignment

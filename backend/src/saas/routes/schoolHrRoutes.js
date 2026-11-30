@@ -71,7 +71,8 @@ router.put('/departments/:id', roleCheck(['admin']), hrController.updateDepartme
 router.get('/staff-accounts', roleCheck(['admin', 'principal', 'hr']), hrController.getStaffAccounts);
 router.post('/staff-accounts/sync', roleCheck(['admin', 'hr']), hrController.syncStaffAccounts);
 
-// 3. Employees (6 endpoints)
+// 3. Employees (7 endpoints)
+router.post('/employees/merge-duplicates', roleCheck(['admin', 'hr']), hrController.mergeDuplicateEmployees);
 router.get('/employees', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployees);
 router.get('/employees/:id/history', roleCheck(['admin', 'principal', 'hr']), hrController.getEmployeeHistory);
 router.get('/employees/:id', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployeeById);

@@ -1,4 +1,21 @@
 const mongoose = require('mongoose');
+const {
+    DEPARTMENT_ENUM,
+    DEFAULT_DEPARTMENT_BY_POSITION,
+    getDepartmentLabel,
+    normalizeDepartmentCode,
+    DEGREE_ENUM,
+    normalizeDegreeCode,
+    FAMILY_RELATION_ENUM,
+    normalizeFamilyRelationCode,
+    normalizeMaritalStatus,
+    ID_CARD_ISSUE_PLACE_ENUM,
+    normalizeIdCardIssuePlace,
+    BANK_ENUM,
+    normalizeBankCode,
+    ETHNICITY_ENUM,
+    normalizeEthnicity
+} = require('../../constants/preschoolEnums');
 
 const EmployeeSchema = new mongoose.Schema({
     tenantId: {
@@ -22,7 +39,8 @@ const EmployeeSchema = new mongoose.Schema({
     },
     gender: {
         type: String,
-        enum: ['male', 'female'],
+        enum: ['male', 'female', 'other', null],
+        set: (v) => (v === '' || v == null ? null : String(v).trim()),
         default: null
     },
     birthDate: Date,
@@ -36,10 +54,75 @@ const EmployeeSchema = new mongoose.Schema({
         lowercase: true
     },
     address: String,
-    idCard: String,
+    hometown: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    ethnicity: {
+        type: String,
+        trim: true,
+        enum: ETHNICITY_ENUM,
+        set: normalizeEthnicity,
+        default: 'Kinh'
+    },
+    idCard: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    idCardIssueDate: {
+        type: Date,
+        default: null
+    },
+    idCardIssuePlace: {
+        type: String,
+        trim: true,
+        enum: ID_CARD_ISSUE_PLACE_ENUM,
+        set: normalizeIdCardIssuePlace,
+        default: ''
+    },
+    taxCode: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    socialInsuranceNumber: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    familyInfo: {
+        maritalStatus: {
+            type: String,
+            enum: ['single', 'married', 'other', ''],
+            set: normalizeMaritalStatus,
+            default: ''
+        },
+        spouseName: { type: String, trim: true, default: '' },
+        spousePhone: { type: String, trim: true, default: '' },
+        childrenCount: { type: Number, min: 0, max: 20, default: 0 },
+        emergencyContactName: { type: String, trim: true, default: '' },
+        emergencyContactRelation: {
+            type: String,
+            trim: true,
+            enum: FAMILY_RELATION_ENUM,
+            set: normalizeFamilyRelationCode,
+            default: ''
+        },
+        emergencyContactPhone: { type: String, trim: true, default: '' },
+        familyNote: { type: String, trim: true, maxlength: 500, default: '' }
+    },
     departmentId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Department'
+    },
+    departmentCode: {
+        type: String,
+        trim: true,
+        enum: DEPARTMENT_ENUM,
+        set: (v) => normalizeDepartmentCode(v),
+        default: ''
     },
     departmentName: String,
     // Phân hiệu / Cơ sở làm việc chính trong trường (hỗ trợ đồng bộ máy chấm công theo từng phân hiệu)
@@ -82,13 +165,14 @@ const EmployeeSchema = new mongoose.Schema({
         default: 'teacher'
     },
     qualification: {
-        degree: { type: String, default: '' },
+        degree: { type: String, enum: DEGREE_ENUM, set: normalizeDegreeCode, default: '' },
         major: { type: String, default: '' },
         graduationYear: Number
     },
     contractType: {
         type: String,
-        enum: ['probation', 'fixed_1_year', 'fixed_3_year', 'indefinite'],
+        enum: ['probation', 'fixed_1_year', 'fixed_3_year', 'indefinite', null],
+        set: (v) => (v === '' || v == null ? null : String(v).trim()),
         default: null
     },
     contractNumber: { type: String, trim: true },
@@ -106,7 +190,7 @@ const EmployeeSchema = new mongoose.Schema({
         positionAllowance: { type: Number, default: 0 },
         lunchAllowance: { type: Number, default: 0 },
         bankAccount: {
-            bankName: String,
+            bankName: { type: String, enum: BANK_ENUM, set: normalizeBankCode, default: '' },
             accountNumber: String,
             accountHolder: String
         }
@@ -118,6 +202,33 @@ const EmployeeSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true
+});
+
+// Tự động chuẩn hóa các trường Enum để không bao giờ xảy ra lỗi sai lệch tên Tổ/Bộ phận, Bằng cấp, Quan hệ hay Ngân hàng
+EmployeeSchema.pre('validate', function () {
+    const resolvedDept = normalizeDepartmentCode(
+        this.departmentCode || this.departmentName,
+        this.position || DEFAULT_DEPARTMENT_BY_POSITION.teacher
+    );
+    this.departmentCode = resolvedDept;
+    if (resolvedDept && !this.departmentId) {
+        this.departmentName = getDepartmentLabel(resolvedDept, this.position);
+    }
+    this.ethnicity = normalizeEthnicity(this.ethnicity);
+    this.idCardIssuePlace = normalizeIdCardIssuePlace(this.idCardIssuePlace);
+    if (this.qualification) {
+        this.qualification.degree = normalizeDegreeCode(this.qualification.degree);
+    }
+    if (this.familyInfo) {
+        this.familyInfo.emergencyContactRelation = normalizeFamilyRelationCode(
+            this.familyInfo.emergencyContactRelation
+        );
+    }
+    if (this.salaryConfig?.bankAccount) {
+        this.salaryConfig.bankAccount.bankName = normalizeBankCode(
+            this.salaryConfig.bankAccount.bankName
+        );
+    }
 });
 
 EmployeeSchema.index({ tenantId: 1, employeeCode: 1 }, {

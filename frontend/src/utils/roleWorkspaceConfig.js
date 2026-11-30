@@ -12,6 +12,8 @@
  *   Bảo vệ cổng, Nhân viên Y tế, Lao công/Tạp vụ, Kỹ thuật bảo trì và Tài xế đưa đón.
  */
 
+import { isRouteAllowedByTenant, isTenantModuleEnabled } from './tenantModules';
+
 export const POSITION_LABELS = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó Hiệu trưởng',
@@ -57,28 +59,28 @@ export const PROVISIONING_ROLE_GROUPS = [
     adminOnly: true,
     icon: 'chart',
     tone: 'violet',
-    title: 'Ban Giám hiệu / Hiệu trưởng',
-    shortDesc: 'Điều hành toàn trường, duyệt lương, chi phí & giám sát chất lượng',
-    homeLabel: 'Sổ điều hành Giám đốc (/principal)',
+    title: 'Ban Giám hiệu (Hiệu trưởng & Phó HT)',
+    shortDesc: 'Tách riêng Báo cáo Toàn trường (Hiệu trưởng) và Chuyên môn – Bán trú (Phó HT)',
+    homeLabel: 'Báo cáo & Điều hành BGH (/principal)',
     positions: [
       {
         value: 'principal',
         label: 'Hiệu trưởng',
-        duty: 'Phê duyệt bảng lương, hoàn học phí, chi vận hành, giao việc & điều hành chung toàn phân hiệu.'
+        duty: 'Xem Báo cáo Toàn trường (Thu–Chi–Công nợ, Sĩ số, Quỹ lương, Bán trú) & Phê duyệt chốt cuối Lương, Hoàn phí, Chi vận hành.'
       },
       {
         value: 'vice_principal',
         label: 'Phó Hiệu trưởng',
-        duty: 'Phụ trách chuyên môn giảng dạy, chất lượng chăm sóc bán trú, duyệt đơn nghỉ & phản hồi phụ huynh.'
+        duty: 'Điều hành Chuyên môn & Bán trú hàng ngày: Điểm danh các lớp, Sổ bé, Thực đơn – Lưu mẫu 24h, Duyệt nghỉ phép GV & Phản hồi phụ huynh (Ẩn Sổ quỹ & Duyệt lương).'
       }
     ],
     allowedModules: [
-      'Sổ điều hành & Cảnh báo vận hành',
-      'Phê duyệt Lương, Hoàn phí & Chi vận hành',
-      'Giám sát Hồ sơ Học sinh, Lớp học & Nhân sự',
-      'Báo cáo tổng hợp toàn trường'
+      'Hiệu trưởng: Báo cáo Tài chính, Sĩ số, Quỹ lương & Phê duyệt chốt cuối',
+      'Phó Hiệu trưởng: Giám sát Điểm danh lớp, Sổ chăm sóc bé & Bếp bán trú 24h',
+      'Duyệt nghỉ phép Giáo viên, Hồ sơ Học sinh & Phản hồi Phụ huynh',
+      'Menu tinh gọn 8 mục cốt lõi đúng chức trách'
     ],
-    isolatedNote: 'Tách biệt khỏi màn hình cấu hình phần cứng kỹ thuật của Admin phân hiệu.'
+    isolatedNote: 'Phó Hiệu trưởng được ẩn Sổ quỹ thu-chi và Bảng lương tổng; cả hai tách biệt khỏi cấu hình kỹ thuật của Admin trường.'
   },
   {
     groupKey: 'general_supervisor',
@@ -291,6 +293,11 @@ export function getEffectivePosition(userOrAccount) {
   return DEFAULT_POSITION_BY_ROLE[userOrAccount.role] || '';
 }
 
+export function isVicePrincipal(userOrAccount) {
+  if (!userOrAccount || userOrAccount.role !== 'principal') return false;
+  return getEffectivePosition(userOrAccount) === 'vice_principal';
+}
+
 export function isNonSecuritySupportStaff(userOrAccount) {
   if (!userOrAccount || userOrAccount.role !== 'guard') return false;
   const pos = getEffectivePosition(userOrAccount);
@@ -303,32 +310,81 @@ export function isGeneralSupervisorTeacher(userOrAccount) {
   return pos === 'youth_leader' || pos === 'head_teacher';
 }
 
-export function getHomePathForUser(userOrAccount) {
+export function getHomePathForUser(userOrAccount, tenantObj = undefined) {
   const role = typeof userOrAccount === 'string' ? userOrAccount : userOrAccount?.role;
   const pos = typeof userOrAccount === 'object' ? getEffectivePosition(userOrAccount) : '';
 
-  switch (role) {
-    case 'superadmin':
-      return '/multi-school';
-    case 'admin':
-      return '/campuses';
-    case 'principal':
-      return '/principal';
-    case 'teacher':
-      return pos === 'youth_leader' ? '/staff-workspace' : '/dashboard';
-    case 'chef':
-      return '/kitchen';
-    case 'accountant':
-      return '/accounting';
-    case 'hr':
-      return '/hr';
-    case 'guard':
-      return SUPPORT_NON_SECURITY_POSITIONS.includes(pos) ? '/staff-workspace' : '/guard';
-    case 'parent':
-      return '/parent-dashboard';
-    default:
-      return '/login';
+  if (role === 'superadmin') return '/multi-school';
+  if (role === 'admin') return '/campuses';
+  if (!role) return '/login';
+  if (role === 'parent') return '/parent-dashboard';
+
+  // Thứ tự trang chủ ưu tiên cho từng vai trò: nếu Add-on chính chưa được cấp cho trường,
+  // tự động chuyển êm xuống không gian làm việc hoặc Hồ sơ cá nhân (/profile) để tránh vòng lặp redirect.
+  const candidatePaths = (() => {
+    switch (role) {
+      case 'principal':
+        return ['/principal', '/dashboard', '/students', '/classrooms', '/campuses', '/profile'];
+      case 'teacher':
+        return pos === 'youth_leader'
+          ? ['/staff-workspace', '/dashboard', '/attendance', '/students', '/profile']
+          : ['/dashboard', '/attendance', '/students', '/staff-workspace', '/profile'];
+      case 'chef':
+        return ['/kitchen', '/nutrition', '/staff-workspace', '/profile'];
+      case 'accountant':
+        return ['/accounting', '/finance', '/reports', '/staff-workspace', '/profile'];
+      case 'hr':
+        return ['/hr', '/accounts', '/students', '/staff-workspace', '/profile'];
+      case 'guard':
+        return SUPPORT_NON_SECURITY_POSITIONS.includes(pos)
+          ? ['/staff-workspace', '/profile']
+          : ['/guard', '/staff-workspace', '/profile'];
+      default:
+        return ['/profile'];
+    }
+  })();
+
+  for (const path of candidatePaths) {
+    if (isRouteAllowedByTenant(path, tenantObj)) {
+      return path;
+    }
   }
+  return '/profile';
+}
+
+const ROLE_GROUP_MODULE_MAP = {
+  finance: 'finance',
+  hr: 'hr',
+  chef: 'nutrition'
+};
+
+/**
+ * Lọc danh sách Nhóm vai trò & Vị trí công việc khi cấp tài khoản nội bộ theo đúng các Add-on trường đang mở,
+ * nhưng vẫn giữ nguyên nhóm vai trò hiện tại nếu đang chỉnh sửa một tài khoản đã tạo từ trước.
+ */
+export function filterRoleGroupsByTenantModules(groups = [], tenantObj = undefined, currentEditingRole = '') {
+  return groups
+    .map((group) => {
+      if (currentEditingRole && group.role === currentEditingRole) {
+        return group;
+      }
+      const requiredMod = ROLE_GROUP_MODULE_MAP[group.groupKey];
+      if (requiredMod && !isTenantModuleEnabled(requiredMod, tenantObj)) {
+        return null;
+      }
+      if (group.groupKey === 'guard_and_ops' && !isTenantModuleEnabled('guard', tenantObj)) {
+        const filteredPositions = (group.positions || []).filter((p) => p.value !== 'security');
+        if (!filteredPositions.length) return null;
+        return {
+          ...group,
+          defaultPosition: filteredPositions[0].value,
+          title: 'Nhân viên Vận hành (Y tế, Tạp vụ, Kỹ thuật...)',
+          positions: filteredPositions
+        };
+      }
+      return group;
+    })
+    .filter(Boolean);
 }
 
 export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
@@ -372,7 +428,10 @@ export function getWorkspaceSummaryForAccount(account) {
   if (account.role === 'principal') {
     return {
       badgeLabel,
-      workspaceLabel: 'Sổ điều hành Giám đốc & Phê duyệt',
+      workspaceLabel:
+        pos === 'vice_principal'
+          ? 'Chuyên môn Lớp học, Sổ bé & Bán trú 24h'
+          : 'Báo cáo Toàn trường & Phê duyệt Tài chính – Lương',
       tone: 'violet',
       groupKey: 'principal'
     };

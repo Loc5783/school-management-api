@@ -92,6 +92,7 @@ router.post('/departments', roleCheck(['admin']), controller.createDepartment);
 router.put('/departments/:id', roleCheck(['admin']), controller.updateDepartment);
 router.get('/staff-accounts', roleCheck(['admin', 'principal', 'hr']), controller.getStaffAccounts);
 router.post('/staff-accounts/sync', roleCheck(['admin', 'hr']), controller.syncStaffAccounts);
+router.post('/employees/merge-duplicates', roleCheck(['admin', 'hr']), controller.mergeDuplicateEmployees);
 router.get('/employees', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getEmployees);
 router.get('/employees/:id', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getEmployeeById);
 router.get('/employees/:id/history', roleCheck(['admin', 'principal', 'hr']), controller.getEmployeeHistory);

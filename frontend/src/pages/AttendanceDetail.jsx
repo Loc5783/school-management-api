@@ -5,6 +5,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import PickupManagement from './PickupManagement';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const statuses = [
   { value: 'present', short: 'Có mặt' },
@@ -21,8 +22,9 @@ export default function AttendanceDetail() {
   const { classroomId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const hasPickups = isTenantModuleEnabled('pickups');
 
-  const activeTab = searchParams.get('tab') === 'departure' ? 'departure' : 'arrival';
+  const activeTab = hasPickups && searchParams.get('tab') === 'departure' ? 'departure' : 'arrival';
   const urlDate = searchParams.get('date');
 
   const [students, setStudents] = useState([]);
@@ -80,6 +82,7 @@ export default function AttendanceDetail() {
   };
 
   const handleDateChange = (newDate) => {
+    setPage(1);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (newDate) {
@@ -220,8 +223,12 @@ export default function AttendanceDetail() {
 
   return (
     <AppShell
-      title="Điểm danh & Đón trả trẻ"
-      subtitle="Tiếp nhận học sinh đến lớp (đón trẻ) và xác minh bàn giao khi ra về (trả trẻ)."
+      title={hasPickups ? 'Điểm danh & Đón trả trẻ' : 'Điểm danh lớp học'}
+      subtitle={
+        hasPickups
+          ? 'Tiếp nhận học sinh đến lớp (đón trẻ) và xác minh bàn giao khi ra về (trả trẻ).'
+          : 'Ghi nhận sĩ số học sinh có mặt, đi muộn hoặc nghỉ có phép theo từng ngày.'
+      }
     >
       {notice && (
         <div className={`timekeeping-notice ${notice.type === 'success' ? 'success' : 'error'}`}>
@@ -229,29 +236,31 @@ export default function AttendanceDetail() {
         </div>
       )}
 
-      {/* Tab Switcher: Đón trẻ vs Trả trẻ */}
-      <div className="attendance-workflow-tabs" role="tablist" aria-label="Luồng đón và trả trẻ">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'arrival'}
-          className={`attendance-workflow-tab ${activeTab === 'arrival' ? 'active' : ''}`}
-          onClick={() => setTab('arrival')}
-        >
-          <Icon name="attendance" size={17} />
-          <span>Đón trẻ (Tiếp nhận đến lớp)</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'departure'}
-          className={`attendance-workflow-tab ${activeTab === 'departure' ? 'active' : ''}`}
-          onClick={() => setTab('departure')}
-        >
-          <Icon name="users" size={17} />
-          <span>Trả trẻ (Bàn giao người đón)</span>
-        </button>
-      </div>
+      {/* Tab Switcher: chỉ hiển thị tab Trả trẻ khi trường kích hoạt gói Add-on Đón trả trẻ ('pickups') */}
+      {hasPickups && (
+        <div className="attendance-workflow-tabs" role="tablist" aria-label="Luồng đón và trả trẻ">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'arrival'}
+            className={`attendance-workflow-tab ${activeTab === 'arrival' ? 'active' : ''}`}
+            onClick={() => setTab('arrival')}
+          >
+            <Icon name="attendance" size={17} />
+            <span>Đón trẻ (Tiếp nhận đến lớp)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'departure'}
+            className={`attendance-workflow-tab ${activeTab === 'departure' ? 'active' : ''}`}
+            onClick={() => setTab('departure')}
+          >
+            <Icon name="users" size={17} />
+            <span>Trả trẻ (Bàn giao người đón)</span>
+          </button>
+        </div>
+      )}
 
       <div className="attendance-topline">
         <button className="back-link" onClick={() => navigate(`/attendance?list=1${urlDate ? `&date=${urlDate}` : ''}`)}>

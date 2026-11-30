@@ -14,6 +14,7 @@
 
 const mongoose = require('mongoose');
 const Notification = require('../models/zone1_system/Notification');
+const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
@@ -23,6 +24,7 @@ const ParentFeedback = require('../models/zone3_school/ParentFeedback');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const { getTeacherClassroomIds } = require('./schoolDataAccessService');
+const { ALL_ENABLED_MODULES, sanitizeEnabledModules } = require('./superAdminControlService');
 
 // Bộ đệm ngắn 45 giây theo từng user trong trường để không truy vấn lặp mỗi lần polling chuông 5 giây
 const SYNC_THROTTLE_MS = 45 * 1000;
@@ -64,12 +66,22 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   const tenantObjectId = hasValidTenant ? new mongoose.Types.ObjectId(String(tenantId)) : null;
   const tenantFilter = tenantObjectId ? { tenantId: tenantObjectId } : { tenantId: { $in: [null, undefined] } };
 
+  // Chỉ sinh cảnh báo và thông báo chuông cho các phân hệ / Add-on đang được cấp phép tại trường
+  let enabledSet = new Set(ALL_ENABLED_MODULES);
+  const resolvedTenant =
+    req?.tenant ||
+    (tenantObjectId ? await Tenant.findById(tenantObjectId).select('enabledModules config').lean() : null);
+  if (resolvedTenant?.config?.moduleGateConfigured) {
+    enabledSet = new Set(sanitizeEnabledModules(resolvedTenant.enabledModules));
+  }
+  const hasMod = (mk) => enabledSet.has(mk);
+
   const { todayKey, startOfToday, endOfToday, isWeekend } = getVietnamTodayContext();
   const role = user.role;
   const alerts = [];
 
   // 1. Nhắc điểm danh học sinh hôm nay (dành cho Ban Giám đốc / Hiệu trưởng & Giáo viên — KHÔNG gửi cho Admin kỹ thuật trường)
-  if (!isWeekend && ['principal', 'teacher'].includes(role)) {
+  if (hasMod('attendance') && !isWeekend && ['principal', 'teacher'].includes(role)) {
     let classScopeFilter = {};
     if (role === 'teacher') {
       const teacherClassIds = await getTeacherClassroomIds(user, req);
@@ -118,7 +130,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
 
   // 2. Nhắc đơn xin nghỉ phép của học sinh đang chờ duyệt (Ban Giám đốc / Hiệu trưởng & Giáo viên)
-  if (['principal', 'teacher'].includes(role)) {
+  if (hasMod('attendance') && ['principal', 'teacher'].includes(role)) {
     let leaveScope = {};
     if (role === 'teacher') {
       const teacherClassIds = await getTeacherClassroomIds(user, req);
@@ -142,7 +154,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
 
   // 3. Cảnh báo mẫu lưu thức ăn 24h tại bếp của trường (Ban Giám đốc / Hiệu trưởng & Đầu bếp)
-  if (['principal', 'chef'].includes(role)) {
+  if (hasMod('nutrition') && ['principal', 'chef'].includes(role)) {
     const alertSampleCount = await FoodSample.countDocuments({
       ...tenantFilter,
       status: { $in: ['sent_to_lab', 'investigating'] }
@@ -160,7 +172,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
 
   // 4. Nhắc phản hồi phụ huynh gửi riêng cho trường (dành cho Ban Giám đốc / Hiệu trưởng)
-  if (role === 'principal') {
+  if (hasMod('feedback') && role === 'principal') {
     const openFeedbackCount = await ParentFeedback.countDocuments({
       ...tenantFilter,
       status: { $in: ['pending', 'in_progress'] }
@@ -178,7 +190,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
 
   // 5. Nhắc tài khoản Phụ huynh chờ kích hoạt / gắn con (dành riêng cho Admin hệ thống của trường)
-  if (role === 'admin') {
+  if (hasMod('accounts') && role === 'admin') {
     const pendingParentsCount = await User.countDocuments({
       ...tenantFilter,
       role: 'parent',
@@ -197,7 +209,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
 
   // 6. Nhắc sự kiện máy chấm công của trường chưa ánh xạ hồ sơ (Admin hệ thống trường & HR)
-  if (['admin', 'hr'].includes(role)) {
+  if (hasMod('timekeeping') && (role === 'admin' || (role === 'hr' && hasMod('hr')))) {
     const unmappedCount = await RawAttendanceEvent.countDocuments({
       ...tenantFilter,
       mappingStatus: 'UNMAPPED'

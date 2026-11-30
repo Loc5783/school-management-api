@@ -14,6 +14,7 @@ const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const crypto = require('crypto');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { DEFAULT_SCHOOL_TIMEZONE, getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
 const {
@@ -156,6 +157,10 @@ const searchStudents = async (req, res) => {
     if (!Number.isSafeInteger(page) || page < 1) throw fail('Trang tìm kiếm không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
     const filter = { status: 'enrolled', ...tenantFilter };
+    if (req.user?.role === 'teacher') {
+      const teacherClassIds = await getTeacherClassroomIds(req.user, req);
+      filter.classroomId = { $in: teacherClassIds };
+    }
     if (query) filter.$or = [{ fullName: { $regex: escapeRegex(query), $options: 'i' } }, { studentCode: { $regex: escapeRegex(query), $options: 'i' } }, { attendanceCardId: query.toUpperCase() }];
     const total = await Student.countDocuments(filter);
     const students = await Student.find(filter).select('fullName studentCode avatar classroomId className authorizedPickers emergencyContact attendanceCardId').sort({ fullName: 1, _id: 1 }).skip((page - 1) * 10).limit(10).lean();
@@ -720,6 +725,9 @@ const requestPickupOtp = async (req, res) => {
     const tenantId = req.tenantId || req.user?.tenantId;
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName classroomId className');
     if (!student) throw fail('Không tìm thấy học sinh đang theo học', 404);
+    if (req.user?.role === 'teacher' && !(await canAccessClassroom(req.user, student.classroomId, req))) {
+      throw fail('Bạn chỉ được gửi OTP đón trả cho học sinh thuộc lớp mình phụ trách', 403);
+    }
     const parents = await User.find({ role: 'parent', status: 'active', 'parentInfo.studentIds': student._id, ...tenantFilter }).select('_id profile.fullName').lean();
     if (!parents.length) throw fail('Học sinh chưa có tài khoản phụ huynh đang hoạt động để nhận OTP', 409);
     await PickupOtpChallenge.updateMany({ studentId: student._id, pickupDate: today(), status: 'pending', ...tenantFilter }, { $set: { status: 'cancelled' } });

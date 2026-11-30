@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import { getMyInternalAnnouncements, getMyTimesheets, respondMonthlyTimesheet } from '../api/hr';
 import api from '../api/axiosConfig';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '—';
 const formatDateVN = (dateStr) => {
@@ -18,8 +19,10 @@ const formatDateVN = (dateStr) => {
 
 export default function InternalNotices() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const canShowTimesheets = isTenantModuleEnabled('hr') || isTenantModuleEnabled('timekeeping');
   const requestedTab = searchParams.get('tab');
-  const tab = ['announcements', 'timesheets', 'reminders'].includes(requestedTab) ? requestedTab : 'announcements';
+  const validTabs = ['announcements', ...(canShowTimesheets ? ['timesheets'] : []), 'reminders'];
+  const tab = validTabs.includes(requestedTab) ? requestedTab : 'announcements';
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ data: [], pagination: { page: 1, totalPages: 1 } });
   const [reply, setReply] = useState(null);
@@ -114,7 +117,9 @@ export default function InternalNotices() {
       <section className="content-card internal-panel">
         <div className="timekeeping-hub-tabs">
           <button type="button" className={tab === 'announcements' ? 'active' : ''} onClick={() => changeTab('announcements')}>Thông báo</button>
-          <button type="button" className={tab === 'timesheets' ? 'active' : ''} onClick={() => changeTab('timesheets')}>Bảng công của tôi</button>
+          {canShowTimesheets && (
+            <button type="button" className={tab === 'timesheets' ? 'active' : ''} onClick={() => changeTab('timesheets')}>Bảng công của tôi</button>
+          )}
           <button type="button" className={tab === 'reminders' ? 'active' : ''} onClick={() => changeTab('reminders')}>Nhắc việc & giấy tờ</button>
         </div>
       </section>

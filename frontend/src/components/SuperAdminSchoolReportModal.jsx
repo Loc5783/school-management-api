@@ -418,9 +418,11 @@ export default function SuperAdminSchoolReportModal({
                             <div>
                               <strong>✓ {ad.label}</strong>
                               <small style={{ display: 'block', color: '#64748b' }}>
-                                {ad.pricingMode === 'flat_school_year'
-                                  ? `Trọn gói ${formatCurrency(ad.unitPrice)}/trường/năm`
-                                  : `${formatCurrency(ad.unitPrice)}/HS/năm × ${billing.billableStudents} HS`}
+                                {ad.pricingMode === 'free'
+                                  ? 'Tặng kèm miễn phí (0 đ)'
+                                  : ad.pricingMode === 'flat_school_year'
+                                    ? `Trọn gói ${formatCurrency(ad.unitPrice)}/trường/năm${ad.isCustomOverride ? ' · Giá riêng của trường' : ''}`
+                                    : `${formatCurrency(ad.unitPrice)}/HS/năm × ${billing.billableStudents} HS${ad.isCustomOverride ? ' · Giá riêng của trường' : ''}`}
                               </small>
                             </div>
                             <strong style={{ color: '#15803d' }}>{formatCurrency(ad.annualAmount)}/năm</strong>
@@ -461,13 +463,19 @@ export default function SuperAdminSchoolReportModal({
                         Module Gói Nền đang bật:
                       </small>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {school.enabledModules
-                          .filter((k) => moduleMap.get(k)?.tier === 'core')
-                          .map((k) => (
+                        {(() => {
+                          const dynamicCoreSet = new Set(report?.saasContract?.pricingPolicy?.coreModules || []);
+                          const coreItems = school.enabledModules.filter((k) =>
+                            dynamicCoreSet.size > 0
+                              ? dynamicCoreSet.has(k)
+                              : (moduleMap.get(k)?.tier === 'core' || ['classrooms', 'students', 'attendance', 'accounts', 'notifications', 'reports', 'feedback'].includes(k))
+                          );
+                          return coreItems.map((k) => (
                             <span key={k} className="sa-addon-mini-chip">
                               {moduleMap.get(k)?.label || k}
                             </span>
-                          ))}
+                          ));
+                        })()}
                       </div>
                     </div>
                   </section>

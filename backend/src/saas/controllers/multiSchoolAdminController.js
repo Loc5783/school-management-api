@@ -92,13 +92,34 @@ const parseSaasBillingInput = (rawBilling, existingBilling = {}) => {
     ? String(rawBilling.billingNote).trim().slice(0, 300)
     : (existingBilling.billingNote || '');
 
+  const validModuleSet = new Set(ALL_ENABLED_MODULES);
+  const validOverrideModes = ['free', 'per_student_year', 'flat_school_year'];
+  let addonOverrides = Array.isArray(existingBilling.addonOverrides)
+    ? [...existingBilling.addonOverrides]
+    : [];
+
+  if (Array.isArray(rawBilling.addonOverrides)) {
+    const dedup = new Map();
+    for (const item of rawBilling.addonOverrides) {
+      const mk = String(item?.moduleKey || '').trim();
+      const mode = String(item?.pricingMode || '').trim();
+      if (!validModuleSet.has(mk) || !validOverrideModes.includes(mode)) continue;
+      const cleanPrice = mode === 'free'
+        ? 0
+        : Math.max(0, Math.min(500000000, Math.round(Number(item?.price) || 0)));
+      dedup.set(mk, { moduleKey: mk, pricingMode: mode, price: cleanPrice });
+    }
+    addonOverrides = [...dedup.values()];
+  }
+
   return {
     useCustomBasePrice,
     customBasePricePerStudentYear,
     useCustomMinStudents,
     customMinBillableStudents,
     discountPercent,
-    billingNote
+    billingNote,
+    addonOverrides
   };
 };
 
@@ -1054,6 +1075,7 @@ const enterSchoolWorkspace = async (req, res) => {
         status: tenant.status,
         enabledModules: resolvedModules,
         moduleGateConfigured: Boolean(tenant.config?.moduleGateConfigured),
+        campuses: Array.isArray(tenant.campuses) ? tenant.campuses : [],
         quotas: tenant.quotas || { maxCampuses: 10, maxStudents: 800, maxStaff: 200 }
       },
       user: {

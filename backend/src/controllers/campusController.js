@@ -13,7 +13,10 @@
  */
 
 const Tenant = require('../models/zone1_system/Tenant');
+const User = require('../models/zone1_system/User');
 const AuditLog = require('../models/zone1_system/AuditLog');
+const Employee = require('../models/zone2_hr/Employee');
+const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const { buildTenantFilter } = require('../services/tenantFilterService');
@@ -95,7 +98,7 @@ const listCampuses = async (req, res) => {
             },
             classroomIds: { $push: '$_id' },
             classCount: { $sum: 1 },
-            totalCapacity: { $sum: { $ifNull: ['$capacity', 30] } }
+            totalCapacity: { $sum: { $ifNull: ['$maxSize', { $ifNull: ['$capacity', 30] }] } }
           }
         }
       ])
@@ -445,11 +448,29 @@ const updateCampus = async (req, res) => {
               tenantId,
               campus: { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' }
             };
-        await Classroom.updateMany(
-          campusMatchFilter,
-          { $set: { campus: nextName } },
-          session ? { session } : undefined
-        );
+        const userCampusMatchFilter = isMainCampus
+          ? {
+              tenantId,
+              role: { $ne: 'parent' },
+              $or: [
+                { 'employeeInfo.campus': { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' } },
+                { 'employeeInfo.campus': '' },
+                { 'employeeInfo.campus': null },
+                { 'employeeInfo.campus': { $exists: false } }
+              ]
+            }
+          : {
+              tenantId,
+              role: { $ne: 'parent' },
+              'employeeInfo.campus': { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' }
+            };
+        const sessionOpt = session ? { session } : undefined;
+        await Promise.all([
+          Classroom.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
+          Employee.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
+          TimekeepingDevice.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
+          User.updateMany(userCampusMatchFilter, { $set: { 'employeeInfo.campus': nextName } }, sessionOpt)
+        ]);
       }
 
       return tenant.campuses[idx];

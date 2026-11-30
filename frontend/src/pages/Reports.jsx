@@ -6,6 +6,7 @@ import StudentPagination from '../components/StudentPagination';
 import api from '../api/axiosConfig';
 import { getClassReport, getDashboardStats, getFinanceReport, getSavedReports, saveReport } from '../api/reports';
 import { getStoredUser } from '../utils/storage';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const formatMoney = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const formatDate = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
@@ -23,7 +24,9 @@ const attendanceStatus = (status) => ({
 export default function Reports() {
   const currentRole = getStoredUser().role;
   const isAccountant = currentRole === 'accountant';
-  const [activeTab, setActiveTab] = useState(isAccountant ? 'finance' : 'overview');
+  const hasFinance = isTenantModuleEnabled('finance');
+  const hasAttendance = isTenantModuleEnabled('attendance');
+  const [activeTab, setActiveTab] = useState(isAccountant && hasFinance ? 'finance' : 'overview');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [dashboardData, setDashboardData] = useState(null);
@@ -115,9 +118,9 @@ export default function Reports() {
   const collectionRate = financeData?.totalAmount ? Math.round((financeData.totalPaid / financeData.totalAmount) * 100) : 0;
 
   const tabs = [
-    ...(!isAccountant ? [['overview', 'Tổng quan vận hành', 'grid']] : []),
-    ['attendance', 'Chuyên cần theo lớp', 'attendance'],
-    ['finance', 'Thu chi & học phí', 'money'],
+    ...(!isAccountant || !hasFinance ? [['overview', 'Tổng quan vận hành', 'grid']] : []),
+    ...(hasAttendance ? [['attendance', 'Chuyên cần theo lớp', 'attendance']] : []),
+    ...(hasFinance ? [['finance', 'Thu chi & học phí', 'money']] : []),
     ['saved', 'Kho báo cáo', 'classes']
   ];
 
@@ -135,28 +138,28 @@ export default function Reports() {
         </nav>
 
         {loading ? <div className="report-loading"><span className="loading-orb" /> Đang tổng hợp dữ liệu báo cáo...</div> : <>
-          {activeTab === 'overview' && <Overview summary={summary} attendances={attendanceItems} />}
-          {activeTab === 'attendance' && <AttendanceReport
+          {activeTab === 'overview' && <Overview summary={summary} attendances={attendanceItems} hasFinance={hasFinance} />}
+          {activeTab === 'attendance' && hasAttendance && <AttendanceReport
             classrooms={classrooms} selectedClassId={selectedClassId} setSelectedClassId={setSelectedClassId}
             selectedDate={selectedDate} setSelectedDate={setSelectedDate} data={classReportData}
             rate={attendanceRate} onRefresh={loadTabData}
           />}
-          {activeTab === 'finance' && <FinanceReport financeMonth={financeMonth} setFinanceMonth={setFinanceMonth} data={financeData} rate={collectionRate} onRefresh={loadTabData} />}
+          {activeTab === 'finance' && hasFinance && <FinanceReport financeMonth={financeMonth} setFinanceMonth={setFinanceMonth} data={financeData} rate={collectionRate} onRefresh={loadTabData} />}
           {activeTab === 'saved' && <SavedReports reports={savedReports} />}
         </>}
       </section>
 
-      {showSaveModal && <div className="report-modal-backdrop"><section className="report-modal"><header><p className="card-kicker">KHO BÁO CÁO</p><h2>Lưu kỳ báo cáo</h2><p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p></header><form onSubmit={handleSaveReport} className="report-form"><label>Tên báo cáo<input value={newReportTitle} onChange={(event) => setNewReportTitle(event.target.value)} placeholder="Ví dụ: Báo cáo chuyên cần tháng 09/2026" required /></label><label>Phân loại<select value={newReportType} onChange={(event) => setNewReportType(event.target.value)}><option value="attendance">Chuyên cần học sinh</option><option value="finance">Thu chi tài chính</option><option value="student">Đánh giá học sinh</option><option value="class">Tổng hợp lớp học</option></select></label><div className="report-modal-actions"><button type="button" className="button button-secondary" onClick={() => setShowSaveModal(false)}>Hủy</button><button className="button button-primary">Lưu báo cáo</button></div></form></section></div>}
+      {showSaveModal && <div className="report-modal-backdrop"><section className="report-modal"><header><p className="card-kicker">KHO BÁO CÁO</p><h2>Lưu kỳ báo cáo</h2><p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p></header><form onSubmit={handleSaveReport} className="report-form"><label>Tên báo cáo<input value={newReportTitle} onChange={(event) => setNewReportTitle(event.target.value)} placeholder="Ví dụ: Báo cáo chuyên cần tháng 09/2026" required /></label><label>Phân loại<select value={newReportType} onChange={(event) => setNewReportType(event.target.value)}><option value="attendance">Chuyên cần học sinh</option>{hasFinance && <option value="finance">Thu chi tài chính</option>}<option value="student">Đánh giá học sinh</option><option value="class">Tổng hợp lớp học</option></select></label><div className="report-modal-actions"><button type="button" className="button button-secondary" onClick={() => setShowSaveModal(false)}>Hủy</button><button className="button button-primary">Lưu báo cáo</button></div></form></section></div>}
     </AppShell>
   );
 }
 
-function Overview({ summary, attendances }) {
+function Overview({ summary, attendances, hasFinance }) {
   const cards = [
     ['students', 'Học sinh đang theo học', summary.totalStudents || 0, 'Toàn trường', 'blue'],
     ['classes', 'Lớp đang hoạt động', summary.totalClassrooms || 0, 'Trong năm học', 'orange'],
     ['attendance', 'Tỷ lệ có mặt hôm nay', `${summary.attendanceRate || 0}%`, `${summary.attendedToday || 0} học sinh có mặt`, 'green'],
-    ['money', 'Doanh thu ghi nhận hôm nay', formatMoney(summary.todayRevenue), 'Cập nhật trong ngày', 'violet']
+    ...(hasFinance ? [['money', 'Doanh thu ghi nhận hôm nay', formatMoney(summary.todayRevenue), 'Cập nhật trong ngày', 'violet']] : [])
   ];
   return <div className="report-overview">
     <section className="report-hero"><div><p className="card-kicker">BỨC TRANH HÔM NAY</p><h2>Trường học vận hành ổn định</h2><p>Dữ liệu được tổng hợp từ điểm danh, hồ sơ lớp học và các khoản thu trong ngày.</p></div><div className="report-hero-rate"><span>CHUYÊN CẦN</span><b>{summary.attendanceRate || 0}%</b><small>{summary.attendedToday || 0}/{summary.totalStudents || 0} học sinh có mặt</small></div></section>
@@ -173,7 +176,7 @@ function AttendanceReport({ classrooms, selectedClassId, setSelectedClassId, sel
   const cards = [
     ['Sĩ số lớp', data?.totalStudents || 0, 'blue'], ['Có mặt', data?.present || 0, 'green'], ['Đi muộn', data?.late || 0, 'orange'], ['Vắng / có phép', (data?.absent || 0) + (data?.absentPermission || 0), 'red']
   ];
-  return <div className="report-section"><section className="report-filter-card"><div><label>Lớp học<select value={selectedClassId} onChange={(event) => setSelectedClassId(event.target.value)}>{classrooms.length ? classrooms.map((item) => <option key={item._id} value={item._id}>{item.name}</option>) : <option>Chưa có lớp học</option>}</select></label><label>Ngày báo cáo<input type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label></div><button className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>
+  return <div className="report-section"><section className="report-filter-card"><div><label>Lớp học<select value={selectedClassId} onChange={(event) => { setSelectedClassId(event.target.value); setPage(1); }}>{classrooms.length ? classrooms.map((item) => <option key={item._id} value={item._id}>{item.name}</option>) : <option>Chưa có lớp học</option>}</select></label><label>Ngày báo cáo<input type="date" value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setPage(1); }} /></label></div><button type="button" className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>
     {data ? <><section className="attendance-report-hero"><div><p className="card-kicker">BÁO CÁO CHUYÊN CẦN</p><h2>{data.className || 'Lớp học'}</h2><p>{formatDate(data.date || selectedDate)} · Tổng hợp sĩ số và tình trạng đến lớp.</p></div><div className="attendance-rate"><div style={{ '--rate': `${rate}%` }}><b>{rate}%</b></div><span>Tỷ lệ có mặt</span></div></section><section className="attendance-summary-grid">{cards.map(([label, value, tone]) => <article key={label} className={tone}><small>{label}</small><strong>{value}</strong></article>)}</section><section className="report-panel"><div className="report-panel-heading"><div><p className="card-kicker">CHI TIẾT THEO HỌC SINH</p><h2>Danh sách điểm danh</h2></div><span>{data.details?.length || 0} học sinh</span></div><div className="report-table-wrap"><table className="report-table"><thead><tr><th>HỌC SINH</th><th>TRẠNG THÁI</th><th>GIỜ ĐẾN</th><th>GHI CHÚ</th></tr></thead><tbody>{data.details?.slice((currentPage - 1) * 10, currentPage * 10).map((item) => { const [label, tone] = attendanceStatus(item.status); return <tr key={item.studentId}><td><span className="report-avatar">{item.studentName?.charAt(0) || 'H'}</span><strong>{item.studentName}</strong></td><td><span className={`report-status ${tone}`}>{label}</span></td><td>{item.checkInTime ? new Date(item.checkInTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{item.note || '—'}</td></tr>; })}</tbody></table></div><StudentPagination total={data.details?.length || 0} page={currentPage} onChange={setPage} /></section></> : <section className="report-panel"><ReportEmpty icon="attendance" title="Chọn lớp để xem báo cáo" text="Chọn lớp học và ngày cần xem; hệ thống sẽ tổng hợp dữ liệu chuyên cần." /></section>}
   </div>;
 }

@@ -1,10 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
+import { formatFullVnd } from '../utils/currencyFormatters';
 import {
   changeSuperAdminPassword,
   getSuperAdminSystemSettings,
   updateSuperAdminSystemSettings
 } from '../api/multiSchool';
+
+const RECOMMENDED_SAAS_MODULE_PRICING = {
+  classrooms: { pricingMode: 'included', price: 0 },
+  students: { pricingMode: 'included', price: 0 },
+  attendance: { pricingMode: 'included', price: 0 },
+  accounts: { pricingMode: 'included', price: 0 },
+  reports: { pricingMode: 'included', price: 0 },
+  feedback: { pricingMode: 'included', price: 0 },
+  notifications: { pricingMode: 'included', price: 0 },
+  daily_care: { pricingMode: 'per_student_year', price: 10000 },
+  pickups: { pricingMode: 'per_student_year', price: 15000 },
+  nutrition: { pricingMode: 'per_student_year', price: 20000 },
+  finance: { pricingMode: 'per_student_year', price: 15000 },
+  chat: { pricingMode: 'per_student_year', price: 10000 },
+  timekeeping: { pricingMode: 'flat_school_year', price: 1200000 },
+  hr: { pricingMode: 'flat_school_year', price: 1000000 },
+  guard: { pricingMode: 'flat_school_year', price: 600000 },
+  procurement: { pricingMode: 'flat_school_year', price: 600000 }
+};
 
 const emptySettings = {
   branding: {
@@ -32,11 +52,21 @@ const emptySettings = {
     sessionTimeoutHours: 8,
     minPasswordLength: 6,
     antiBotShieldEnabled: true
+  },
+  saasPricing: {
+    basePricePerStudentYear: 100000,
+    minBillableStudentsPerSchool: 30,
+    allModulePricing: []
   }
 };
 
 const mergeWithDefaults = (raw) => {
   if (!raw) return emptySettings;
+  const rawModuleList = Array.isArray(raw.saasPricing?.allModulePricing)
+    ? raw.saasPricing.allModulePricing
+    : Array.isArray(raw.saasPricing?.addonCatalog)
+      ? raw.saasPricing.addonCatalog
+      : [];
   return {
     branding: { ...emptySettings.branding, ...(raw.branding || {}) },
     systemBanner: {
@@ -48,7 +78,21 @@ const mergeWithDefaults = (raw) => {
     },
     maintenanceMode: { ...emptySettings.maintenanceMode, ...(raw.maintenanceMode || {}) },
     preschoolStandards: { ...emptySettings.preschoolStandards, ...(raw.preschoolStandards || {}) },
-    securityPolicy: { ...emptySettings.securityPolicy, ...(raw.securityPolicy || {}) }
+    securityPolicy: { ...emptySettings.securityPolicy, ...(raw.securityPolicy || {}) },
+    saasPricing: {
+      basePricePerStudentYear:
+        raw.saasPricing?.basePricePerStudentYear ?? emptySettings.saasPricing.basePricePerStudentYear,
+      minBillableStudentsPerSchool:
+        raw.saasPricing?.minBillableStudentsPerSchool ?? emptySettings.saasPricing.minBillableStudentsPerSchool,
+      allModulePricing: rawModuleList.map((m) => ({
+        moduleKey: m.moduleKey,
+        label: m.label || m.moduleKey,
+        group: m.group || '',
+        desc: m.desc || '',
+        pricingMode: m.pricingMode || 'per_student_year',
+        price: m.pricingMode === 'included' ? 0 : Math.max(0, Number(m.price) || 0)
+      }))
+    }
   };
 };
 
@@ -148,6 +192,52 @@ export default function SuperAdminSettingsPanel({
     if (saving) return;
     setForm(savedSnapshot);
     setNotice(null);
+  };
+
+  const handleModulePricingChange = (moduleKey, field, value) => {
+    setForm((prev) => ({
+      ...prev,
+      saasPricing: {
+        ...prev.saasPricing,
+        allModulePricing: (prev.saasPricing.allModulePricing || []).map((item) => {
+          if (item.moduleKey !== moduleKey) return item;
+          if (field === 'pricingMode') {
+            const nextMode = value;
+            const rec = RECOMMENDED_SAAS_MODULE_PRICING[moduleKey];
+            const nextPrice =
+              nextMode === 'included'
+                ? 0
+                : item.price > 0
+                  ? item.price
+                  : rec?.price > 0
+                    ? rec.price
+                    : nextMode === 'flat_school_year'
+                      ? 600000
+                      : 15000;
+            return { ...item, pricingMode: nextMode, price: nextPrice };
+          }
+          return {
+            ...item,
+            price: item.pricingMode === 'included' ? 0 : Math.max(0, Math.round(Number(value) || 0))
+          };
+        })
+      }
+    }));
+  };
+
+  const handleApplyRecommendedPricing = () => {
+    setForm((prev) => ({
+      ...prev,
+      saasPricing: {
+        ...prev.saasPricing,
+        basePricePerStudentYear: 100000,
+        minBillableStudentsPerSchool: 30,
+        allModulePricing: (prev.saasPricing.allModulePricing || []).map((item) => {
+          const rec = RECOMMENDED_SAAS_MODULE_PRICING[item.moduleKey];
+          return rec ? { ...item, pricingMode: rec.pricingMode, price: rec.price } : item;
+        })
+      }
+    }));
   };
 
   const handleSubmit = async (e) => {
@@ -511,14 +601,141 @@ export default function SuperAdminSettingsPanel({
             </div>
           </section>
 
-          {/* KHỐI 3: HẠN MỨC GÓI MẶC ĐỊNH & CHÍNH SÁCH BẢO MẬT HẠ TẦNG */}
+          {/* KHỐI 3: BẢNG GIÁ CHUẨN BẢN QUYỀN HỌC SINH/NĂM & CÁC GÓI ADD-ON */}
+          <section className="hn-form-section-card">
+            <div className="hn-section-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                <span className="hn-section-icon green">
+                  <Icon name="money" size={20} />
+                </span>
+                <div>
+                  <h3>3. Bảng giá Bản quyền Chuẩn (/HS/năm) &amp; Định giá từng Gói Add-on</h3>
+                  <p>
+                    Thiết lập đơn giá Gói Nền theo học sinh/năm và mức giá bán chuẩn cho từng phân hệ Add-on (Bếp ăn, Đón trả trẻ QR, Máy chấm công, Kế toán...). Khi cần ưu đãi cho riêng 1 trường, bạn chỉnh trực tiếp trong hộp thoại Cấu hình gói của trường đó.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="sa-preset-btn"
+                data-no-progress="true"
+                onClick={handleApplyRecommendedPricing}
+              >
+                ↺ Áp mức giá khuyến nghị hợp lý
+              </button>
+            </div>
+
+            <div className="hn-fields-stack">
+              <div className="hn-grid-2">
+                <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-base-price-stu">
+                    Đơn giá Gói Nền chuẩn / 1 Học sinh / Năm <span className="hn-field-req">*</span>
+                  </label>
+                  <div className="hn-input-suffix-wrap">
+                    <input
+                      id="sa-base-price-stu"
+                      type="number"
+                      min={0}
+                      step={5000}
+                      required
+                      value={form.saasPricing.basePricePerStudentYear}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          saasPricing: {
+                            ...form.saasPricing,
+                            basePricePerStudentYear: Number(e.target.value)
+                          }
+                        })
+                      }
+                    />
+                    <span className="hn-input-suffix-tag">đ/HS/năm</span>
+                  </div>
+                  <span className="hn-field-hint">
+                    Khuyến nghị thị trường mầm non: 80.000 đ – 120.000 đ / học sinh / năm
+                  </span>
+                </div>
+
+                <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-min-billable-stu">
+                    Số Học sinh tính phí tối thiểu / 1 Trường
+                  </label>
+                  <div className="hn-input-suffix-wrap">
+                    <input
+                      id="sa-min-billable-stu"
+                      type="number"
+                      min={0}
+                      max={5000}
+                      required
+                      value={form.saasPricing.minBillableStudentsPerSchool}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          saasPricing: {
+                            ...form.saasPricing,
+                            minBillableStudentsPerSchool: Number(e.target.value)
+                          }
+                        })
+                      }
+                    />
+                    <span className="hn-input-suffix-tag">HS tối thiểu</span>
+                  </div>
+                  <span className="hn-field-hint">
+                    Đặt 0 nếu thu đúng theo sĩ số thực tế từng học sinh đang học
+                  </span>
+                </div>
+              </div>
+
+              {(form.saasPricing.allModulePricing || []).length > 0 && (
+                <div className="sa-addon-pricing-grid">
+                  {form.saasPricing.allModulePricing.map((mod) => {
+                    const isIncluded = mod.pricingMode === 'included';
+                    return (
+                      <div key={mod.moduleKey} className="sa-addon-pricing-item">
+                        <div className="sa-addon-pricing-title">
+                          <strong>{mod.label}</strong>
+                          <small>{mod.desc}</small>
+                        </div>
+                        <div className="sa-addon-pricing-controls">
+                          <select
+                            aria-label={`Chế độ tính phí ${mod.label}`}
+                            value={mod.pricingMode}
+                            onChange={(e) =>
+                              handleModulePricingChange(mod.moduleKey, 'pricingMode', e.target.value)
+                            }
+                          >
+                            <option value="included">Đi kèm Gói Nền (0 đ)</option>
+                            <option value="per_student_year">Add-on: đ / HS / năm</option>
+                            <option value="flat_school_year">Add-on: đ / Trường / năm</option>
+                          </select>
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={isIncluded}
+                            step={mod.pricingMode === 'flat_school_year' ? 50000 : 1000}
+                            aria-label={`Mức giá ${mod.label}`}
+                            value={isIncluded ? 0 : mod.price}
+                            onChange={(e) =>
+                              handleModulePricingChange(mod.moduleKey, 'price', e.target.value)
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* KHỐI 4: HẠN MỨC GÓI MẶC ĐỊNH & CHÍNH SÁCH BẢO MẬT HẠ TẦNG */}
           <section className="hn-form-section-card">
             <div className="hn-section-head">
-              <span className="hn-section-icon green">
+              <span className="hn-section-icon blue">
                 <Icon name="lock" size={20} />
               </span>
               <div>
-                <h3>3. Hạn mức Mặc định Trường Mới &amp; Chính sách Bảo mật Hạ tầng</h3>
+                <h3>4. Hạn mức Mặc định Trường Mới &amp; Chính sách Bảo mật Hạ tầng</h3>
                 <p>
                   Thiết lập định mức tài nguyên gợi ý sẵn khi mở trường mới và quy chuẩn an toàn phiên đăng nhập, chống quét lỗ hổng tự động trên Internet.
                 </p>
@@ -582,16 +799,28 @@ export default function SuperAdminSettingsPanel({
                       type="number"
                       min={5}
                       max={5000}
-                      value={form.preschoolStandards.defaultMaxStaffPerSchool || 200}
+                      value={form.preschoolStandards.defaultMaxStaffPerSchool ?? 200}
                       onChange={(e) =>
                         setForm({
                           ...form,
                           preschoolStandards: {
                             ...form.preschoolStandards,
-                            defaultMaxStaffPerSchool: Number(e.target.value)
+                            defaultMaxStaffPerSchool: e.target.value === '' ? '' : Number(e.target.value)
                           }
                         })
                       }
+                      onBlur={() => {
+                        const raw = Number(form.preschoolStandards.defaultMaxStaffPerSchool);
+                        if (!Number.isFinite(raw) || raw < 5) {
+                          setForm((prev) => ({
+                            ...prev,
+                            preschoolStandards: {
+                              ...prev.preschoolStandards,
+                              defaultMaxStaffPerSchool: 200
+                            }
+                          }));
+                        }
+                      }}
                     />
                     <span className="hn-input-suffix-tag">NS</span>
                   </div>
@@ -737,14 +966,14 @@ export default function SuperAdminSettingsPanel({
           </div>
         </form>
 
-        {/* KHỐI 4: BẢO MẬT TÀI KHOẢN QUẢN TRỊ TỔNG (SUPERADMIN CREDENTIALS) */}
+        {/* KHỐI 5: BẢO MẬT TÀI KHOẢN QUẢN TRỊ TỔNG (SUPERADMIN CREDENTIALS) */}
         <form className="hn-form-section-card" autoComplete="off" onSubmit={handleSaveSuperAdminCredentials}>
           <div className="hn-section-head">
             <span className="hn-section-icon purple">
               <Icon name="users" size={20} />
             </span>
             <div>
-              <h3>4. Bảo mật Tài khoản Quản trị Tổng (@{superUser?.username || effectiveSecUsername || 'admin'})</h3>
+              <h3>5. Bảo mật Tài khoản Quản trị Tổng (@{superUser?.username || effectiveSecUsername || 'admin'})</h3>
               <p>
                 Đổi tên đăng nhập hoặc mật khẩu của Tổng Admin. Sau khi lưu, hệ thống tự động nâng khóa phiên để đăng xuất các thiết bị lạ.
               </p>
@@ -915,6 +1144,19 @@ export default function SuperAdminSettingsPanel({
               <span>Chế độ bảo trì</span>
               <strong style={{ color: form.maintenanceMode.enabled ? '#e11d48' : '#15803d' }}>
                 {form.maintenanceMode.enabled ? 'Đang bật bảo trì' : 'Hoạt động bình thường'}
+              </strong>
+            </div>
+            <div className="hn-summary-row">
+              <span>Đơn giá Gói Nền</span>
+              <strong style={{ color: '#15803d' }}>
+                {formatFullVnd(form.saasPricing.basePricePerStudentYear || 0)}/HS/năm
+              </strong>
+            </div>
+            <div className="hn-summary-row">
+              <span>Các gói Add-on mở bán</span>
+              <strong>
+                {(form.saasPricing.allModulePricing || []).filter((m) => m.pricingMode !== 'included').length} gói (tối thiểu{' '}
+                {form.saasPricing.minBillableStudentsPerSchool || 0} HS)
               </strong>
             </div>
             <div className="hn-summary-row">

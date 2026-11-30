@@ -102,7 +102,11 @@ const validatePayload = (data, creating = false) => {
         if (!match || Number(match[2]) !== Number(match[1]) + 1) throw httpError('Năm học phải có dạng YYYY-YYYY liên tiếp, ví dụ 2026-2027', 422);
     }
     if (data.gender && !['male', 'female'].includes(data.gender)) throw httpError('Giới tính không hợp lệ', 422);
-    if (data.bloodType != null && !VALID_BLOOD_TYPES.has(String(data.bloodType).trim().toUpperCase())) throw httpError('Nhóm máu không hợp lệ', 422);
+    if (data.bloodType != null) {
+        const cleanBlood = String(data.bloodType).replace(/^nhóm(\s+máu)?\s+/i, '').trim().toUpperCase();
+        if (!VALID_BLOOD_TYPES.has(cleanBlood)) throw httpError('Nhóm máu không hợp lệ', 422);
+        data.bloodType = cleanBlood;
+    }
     for (const [field, value, max] of [['fullName', data.fullName, 120], ['identityCode', data.identityCode, 40], ['healthInsuranceCode', data.healthInsuranceCode, 30], ['address', data.address, 500], ['nationality', data.nationality, 80], ['ethnicity', data.ethnicity, 80], ['birthPlace', data.birthPlace, 120], ['notes', data.notes, 2000]]) {
         if (value != null && String(value).trim().length > max) throw httpError(`${field} vượt quá ${max} ký tự`, 422);
     }
@@ -119,7 +123,12 @@ const validatePayload = (data, creating = false) => {
             if (!String(p?.fullName || '').trim() || !String(p?.phone || '').trim()) {
                 throw httpError('Thông tin phụ huynh cần có đầy đủ cả Họ tên và Số điện thoại', 422);
             }
-            if (p.relationship && !['father', 'mother', 'guardian'].includes(p.relationship)) {
+            const rawRel = String(p.relationship || '').trim().toLowerCase();
+            if (rawRel === 'father' || /^(bố|cha|ba)$/i.test(rawRel)) {
+                p.relationship = 'father';
+            } else if (rawRel === 'mother' || /^(mẹ|má)$/i.test(rawRel)) {
+                p.relationship = 'mother';
+            } else {
                 p.relationship = 'guardian';
             }
         }

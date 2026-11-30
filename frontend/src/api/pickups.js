@@ -9,6 +9,6 @@ export const undoHandoverPickup = (id, reason = '') => api.post(`/pickups/${id}/
 export const createPickupRequest = (data) => api.post('/pickups', data);
 export const confirmScheduledPickup = (id, data) => api.patch(`/pickups/${id}/confirm`, data);
 export const cancelScheduledPickup = (id, data = {}) => api.patch(`/pickups/${id}/cancel`, data);
-export const searchGuardStudents = (params) => api.get('/guard/students', { params });
-export const requestGuardPickupOtp = (data) => api.post('/guard/pickup-otp', data);
-export const verifyGuardPickupOtp = (challengeId, otp) => api.post(`/guard/pickup-otp/${challengeId}/verify`, { otp });
+export const searchGuardStudents = (params) => api.get('/pickups/students-search', { params });
+export const requestGuardPickupOtp = (data) => api.post('/pickups/pickup-otp', data);
+export const verifyGuardPickupOtp = (challengeId, otp) => api.post(`/pickups/pickup-otp/${challengeId}/verify`, { otp });

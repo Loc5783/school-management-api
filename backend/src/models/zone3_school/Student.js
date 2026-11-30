@@ -1,4 +1,16 @@
 const mongoose = require('mongoose');
+const {
+    ETHNICITY_ENUM,
+    normalizeEthnicity,
+    BLOOD_TYPE_ENUM,
+    normalizeBloodType,
+    PARENT_RELATION_ENUM,
+    normalizeParentRelation,
+    PICKER_RELATION_ENUM,
+    normalizePickerRelation,
+    VEHICLE_TYPE_ENUM,
+    normalizeVehicleType
+} = require('../../constants/preschoolEnums');
 
 const StudentStatusHistorySchema = new mongoose.Schema({
     fromStatus: String,
@@ -47,7 +59,9 @@ const StudentSchema = new mongoose.Schema({
     bloodType: {
         type: String,
         trim: true,
-        enum: ['', 'A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+        uppercase: true,
+        enum: BLOOD_TYPE_ENUM,
+        set: normalizeBloodType,
         default: ''
     },
     fullName: {
@@ -66,7 +80,7 @@ const StudentSchema = new mongoose.Schema({
     },
     address: String,
     nationality: { type: String, trim: true, default: 'Việt Nam' },
-    ethnicity: { type: String, trim: true, default: '' },
+    ethnicity: { type: String, trim: true, enum: ETHNICITY_ENUM, set: normalizeEthnicity, default: 'Kinh' },
     birthPlace: { type: String, trim: true, default: '' },
     avatar: { type: String, trim: true, default: '' },
     notes: { type: String, trim: true, maxlength: 2000, default: '' },
@@ -106,7 +120,9 @@ const StudentSchema = new mongoose.Schema({
         email: String,
         relationship: {
             type: String,
-            enum: ['father', 'mother', 'guardian']
+            enum: PARENT_RELATION_ENUM,
+            set: normalizeParentRelation,
+            default: 'guardian'
         },
         isPrimary: {
             type: Boolean,
@@ -116,10 +132,10 @@ const StudentSchema = new mongoose.Schema({
     authorizedPickers: [{
         fullName: String,
         phone: String,
-        relationship: String,
+        relationship: { type: String, trim: true, enum: PICKER_RELATION_ENUM, set: normalizePickerRelation, default: 'Người thân' },
         identityCard: String,
         photoURL: String,
-        vehicleType: { type: String, trim: true, maxlength: 80, default: '' },
+        vehicleType: { type: String, trim: true, enum: VEHICLE_TYPE_ENUM, set: normalizeVehicleType, default: '' },
         vehiclePlate: { type: String, trim: true, uppercase: true, maxlength: 20, default: '' },
         isActive: {
             type: Boolean,
@@ -131,6 +147,7 @@ const StudentSchema = new mongoose.Schema({
         severity: {
             type: String,
             enum: ['mild', 'moderate', 'severe'],
+            set: (v) => (['mild', 'moderate', 'severe'].includes(String(v || '').trim()) ? String(v).trim() : 'moderate'),
             default: 'moderate'
         },
         note: String
@@ -268,6 +285,21 @@ StudentSchema.index({ faceProfileId: 1 }, {
 
 StudentSchema.index({ tenantId: 1, classroomId: 1, status: 1 });
 StudentSchema.index({ classroomId: 1, status: 1, fullName: 1 });
+
+// Chuẩn hóa các trường Enum trước khi kiểm tra ràng buộc CSDL để tương thích ngược dữ liệu cũ
+StudentSchema.pre('validate', function () {
+    this.ethnicity = normalizeEthnicity(this.ethnicity);
+    if (Array.isArray(this.authorizedPickers)) {
+        this.authorizedPickers.forEach((picker) => {
+            if (!picker) return;
+            picker.relationship = normalizePickerRelation(picker.relationship);
+            picker.vehicleType = normalizeVehicleType(picker.vehicleType);
+        });
+    }
+    if (this.emergencyContact && this.emergencyContact.relationship) {
+        this.emergencyContact.relationship = normalizePickerRelation(this.emergencyContact.relationship);
+    }
+});
 
 // Middleware tự động gán className trước khi lưu
 StudentSchema.pre('save', async function() {

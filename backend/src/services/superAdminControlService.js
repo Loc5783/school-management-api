@@ -75,7 +75,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Cập nhật tình hình ăn, ngủ, vệ sinh, nhận xét cuối ngày gửi cho Phụ huynh',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
-    defaultAddonPrice: 15000,
+    defaultAddonPrice: 10000,
     required: false
   },
   {
@@ -85,7 +85,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Quản lý người đón hợp lệ, cấp mã QR đón trẻ & đối chiếu an toàn bàn giao',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
-    defaultAddonPrice: 20000,
+    defaultAddonPrice: 15000,
     required: false
   },
   {
@@ -95,7 +95,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Sổ trực cổng bảo vệ, ghi nhận khách thăm, giao nhận thực phẩm & sự cố an ninh',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
-    defaultAddonPrice: 1200000,
+    defaultAddonPrice: 600000,
     required: false
   },
   {
@@ -105,7 +105,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Chốt suất nấu theo điểm danh thực tế, thực đơn tuần, kho thực phẩm & lưu mẫu 24h cho Đầu bếp',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
-    defaultAddonPrice: 30000,
+    defaultAddonPrice: 20000,
     required: false
   },
   {
@@ -115,7 +115,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Kết nối máy chấm công Hikvision tại trường, kéo/đẩy ảnh khuôn mặt 2 chiều & Webhook',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
-    defaultAddonPrice: 2400000,
+    defaultAddonPrice: 1200000,
     required: false
   },
   {
@@ -135,7 +135,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Quản lý hợp đồng lao động, phân công ca trực/dạy thay, đơn nghỉ phép & tính lương tháng',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
-    defaultAddonPrice: 1800000,
+    defaultAddonPrice: 1000000,
     required: false
   },
   {
@@ -145,7 +145,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Thiết lập biểu phí, phát hành hóa đơn, gạch nợ, hoàn tiền ăn, chi vận hành & đối soát sổ quỹ',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
-    defaultAddonPrice: 25000,
+    defaultAddonPrice: 15000,
     required: false
   },
   {
@@ -155,7 +155,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Quản lý danh mục tài sản lớp học/bếp, đề xuất mua sắm học cụ & theo dõi bảo trì',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
-    defaultAddonPrice: 1000000,
+    defaultAddonPrice: 600000,
     required: false
   },
   {
@@ -175,7 +175,7 @@ const ALL_MODULE_DEFINITIONS = [
     desc: 'Kênh nhắn tin trao đổi trực tiếp 1-1 giữa giáo viên lớp và phụ huynh học sinh',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
-    defaultAddonPrice: 15000,
+    defaultAddonPrice: 10000,
     required: false
   },
   {
@@ -183,8 +183,8 @@ const ALL_MODULE_DEFINITIONS = [
     group: 'Điều hành Giám đốc & Tương tác Phụ huynh',
     label: 'Phản hồi Phụ huynh & Duyệt sửa hồ sơ',
     desc: 'Tiếp nhận góp ý từ phụ huynh và phê duyệt yêu cầu điều chỉnh thông tin học sinh',
-    tier: 'addon',
-    defaultPricingMode: 'per_student_year',
+    tier: 'core',
+    defaultPricingMode: 'included',
     defaultAddonPrice: 0,
     required: false
   },
@@ -202,10 +202,10 @@ const ALL_MODULE_DEFINITIONS = [
 
 const ALL_ENABLED_MODULES = ALL_MODULE_DEFINITIONS.map((m) => m.key);
 const DEFAULT_CORE_MODULES = ALL_MODULE_DEFINITIONS.filter((m) => m.tier === 'core').map((m) => m.key);
-const DEFAULT_ADDON_CATALOG = ALL_MODULE_DEFINITIONS.filter((m) => m.tier === 'addon').map((m) => ({
+const DEFAULT_ADDON_CATALOG = ALL_MODULE_DEFINITIONS.map((m) => ({
   moduleKey: m.key,
-  pricingMode: m.defaultPricingMode === 'flat_school_year' ? 'flat_school_year' : 'per_student_year',
-  price: m.defaultAddonPrice || 0
+  pricingMode: m.defaultPricingMode || (m.tier === 'core' ? 'included' : 'per_student_year'),
+  price: m.tier === 'core' ? 0 : (m.defaultAddonPrice || 0)
 }));
 const REQUIRED_CORE_MODULES = [];
 
@@ -250,7 +250,7 @@ const DEFAULT_SYSTEM_SETTINGS = {
     antiBotShieldEnabled: true
   },
   saasPricing: {
-    basePricePerStudentYear: 120000,
+    basePricePerStudentYear: 100000,
     minBillableStudentsPerSchool: 30,
     coreModules: DEFAULT_CORE_MODULES,
     addonCatalog: DEFAULT_ADDON_CATALOG
@@ -260,6 +260,8 @@ const DEFAULT_SYSTEM_SETTINGS = {
 
 /**
  * Chuẩn hóa cấu hình Bảng giá Bản quyền Phần mềm SaaS (Gói Nền theo Học sinh/năm + Các Gói Add-on).
+ * Hỗ trợ SuperAdmin chuyển bất kỳ phân hệ nào sang `included` (Gói Nền 0đ), `per_student_year` (đ/HS/năm)
+ * hoặc `flat_school_year` (Trọn gói đ/trường/năm).
  *
  * @param {object | undefined} rawPricing
  * @returns {object}
@@ -273,21 +275,26 @@ const normalizeSaasPricingConfig = (rawPricing = {}) => {
     ? Math.max(0, Math.min(5000, Math.round(Number(rawPricing.minBillableStudentsPerSchool))))
     : DEFAULT_SYSTEM_SETTINGS.saasPricing.minBillableStudentsPerSchool;
 
+  const sourceCatalog = Array.isArray(rawPricing?.allModulePricing) && rawPricing.allModulePricing.length > 0
+    ? rawPricing.allModulePricing
+    : (Array.isArray(rawPricing?.addonCatalog) ? rawPricing.addonCatalog : []);
+
   const rawAddonMap = new Map(
-    (Array.isArray(rawPricing?.addonCatalog) ? rawPricing.addonCatalog : []).map((item) => [
+    sourceCatalog.map((item) => [
       String(item?.moduleKey || '').trim(),
       item
     ])
   );
 
-  const addonCatalog = ALL_MODULE_DEFINITIONS.filter((m) => m.tier === 'addon').map((mod) => {
+  const modulePricingList = ALL_MODULE_DEFINITIONS.map((mod) => {
     const saved = rawAddonMap.get(mod.key);
-    const mode = saved?.pricingMode === 'flat_school_year' || saved?.pricingMode === 'per_student_year'
-      ? saved.pricingMode
-      : (mod.defaultPricingMode === 'flat_school_year' ? 'flat_school_year' : 'per_student_year');
-    const price = saved && Number.isFinite(Number(saved.price))
+    const defaultMode = mod.defaultPricingMode || (mod.tier === 'core' ? 'included' : 'per_student_year');
+    const validModes = ['included', 'per_student_year', 'flat_school_year'];
+    const mode = saved && validModes.includes(saved.pricingMode) ? saved.pricingMode : defaultMode;
+    const rawPrice = saved && Number.isFinite(Number(saved.price))
       ? Math.max(0, Math.min(500000000, Math.round(Number(saved.price))))
       : (mod.defaultAddonPrice || 0);
+    const price = mode === 'included' ? 0 : rawPrice;
 
     return {
       moduleKey: mod.key,
@@ -299,21 +306,23 @@ const normalizeSaasPricingConfig = (rawPricing = {}) => {
     };
   });
 
+  const coreModules = modulePricingList.filter((m) => m.pricingMode === 'included').map((m) => m.moduleKey);
+  const addonCatalog = modulePricingList.filter((m) => m.pricingMode !== 'included');
+
   return {
     basePricePerStudentYear: basePrice,
     minBillableStudentsPerSchool: minStudents,
-    coreModules: [...DEFAULT_CORE_MODULES],
-    addonCatalog
+    coreModules,
+    addonCatalog,
+    allModulePricing: modulePricingList
   };
 };
 
 /**
  * Tính toán chi tiết Phí bản quyền phần mềm SaaS theo năm (ARR) và tháng (MRR) cho 1 đơn vị trường.
- * Công thức:
- * - Sĩ số tính phí = max(sĩ số đang theo học thực tế, mức tối thiểu cam kết)
- * - Phí Gói Nền/năm = Sĩ số tính phí × Đơn giá nền/HS/năm (hỗ trợ giá riêng từng trường)
- * - Phí Add-on/năm = Tổng các Add-on trường đang kích hoạt (cộng theo đ/HS/năm hoặc đ/trường/năm)
- * - Tổng sau chiết khấu = (Phí Gói Nền + Phí Add-on) × (1 - % chiết khấu hợp đồng)
+ * Hỗ trợ:
+ * - Đơn giá nền chuẩn hoặc đơn giá nền riêng của trường (`customBasePricePerStudentYear`).
+ * - Điều chỉnh giá riêng từng gói Add-on cho từng trường (`addonOverrides`: đổi mức tiền, đổi sang trọn gói/theo HS hoặc tặng kèm 0đ).
  */
 const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModules, saasPricingConfig) => {
   const pricing = normalizeSaasPricingConfig(saasPricingConfig);
@@ -333,6 +342,13 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
   const billableStudents = Math.max(actualStudents, effectiveMinStudents);
   const coreAnnualAmount = billableStudents * effectiveBasePrice;
 
+  const rawOverrides = Array.isArray(custom.addonOverrides) ? custom.addonOverrides : [];
+  const overrideMap = new Map(
+    rawOverrides
+      .filter((o) => o && o.moduleKey)
+      .map((o) => [String(o.moduleKey).trim(), o])
+  );
+
   const enabledSet = new Set(Array.isArray(enabledModules) ? enabledModules : ALL_ENABLED_MODULES);
   const activeAddons = [];
   let perStudentAddonAnnualAmount = 0;
@@ -340,19 +356,33 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
 
   for (const addon of pricing.addonCatalog) {
     if (!enabledSet.has(addon.moduleKey)) continue;
-    const annualAmount = addon.pricingMode === 'flat_school_year'
-      ? addon.price
-      : billableStudents * addon.price;
-    if (addon.pricingMode === 'flat_school_year') {
+    const ov = overrideMap.get(addon.moduleKey);
+    const hasOverride = Boolean(ov && ['free', 'per_student_year', 'flat_school_year'].includes(ov.pricingMode));
+    const effectiveMode = hasOverride ? ov.pricingMode : addon.pricingMode;
+    const effectivePrice = hasOverride
+      ? (ov.pricingMode === 'free' ? 0 : Math.max(0, Math.round(Number(ov.price) || 0)))
+      : addon.price;
+
+    const annualAmount = effectiveMode === 'free'
+      ? 0
+      : effectiveMode === 'flat_school_year'
+        ? effectivePrice
+        : billableStudents * effectivePrice;
+
+    if (effectiveMode === 'flat_school_year') {
       flatAddonAnnualAmount += annualAmount;
     } else {
       perStudentAddonAnnualAmount += annualAmount;
     }
+
     activeAddons.push({
       moduleKey: addon.moduleKey,
       label: addon.label,
-      pricingMode: addon.pricingMode,
-      unitPrice: addon.price,
+      pricingMode: effectiveMode,
+      unitPrice: effectivePrice,
+      standardPricingMode: addon.pricingMode,
+      standardUnitPrice: addon.price,
+      isCustomOverride: hasOverride,
       annualAmount
     });
   }
@@ -391,6 +421,11 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
     estimatedMrr,
     isTrial,
     activeAddons,
+    addonOverrides: rawOverrides.map((o) => ({
+      moduleKey: o.moduleKey,
+      pricingMode: o.pricingMode,
+      price: Number(o.price) || 0
+    })),
     activeAddonCount: activeAddons.length,
     activeCoreCount: pricing.coreModules.filter((k) => enabledSet.has(k)).length,
     billingNote: custom.billingNote || ''
@@ -654,10 +689,28 @@ const updateSystemSettings = async (payload = {}, actor) => {
         throw Object.assign(new Error('Số học sinh tính phí tối thiểu mỗi trường phải từ 0 đến 5.000'), { statusCode: 422 });
       }
     }
+    const incomingList = Array.isArray(rawSp.allModulePricing)
+      ? rawSp.allModulePricing
+      : Array.isArray(rawSp.addonCatalog)
+        ? rawSp.addonCatalog
+        : null;
+    const mergedCatalog = incomingList
+      ? (() => {
+          const incomingMap = new Map(
+            incomingList
+              .filter((x) => x && x.moduleKey)
+              .map((x) => [String(x.moduleKey).trim(), x])
+          );
+          return saasPricingToSave.allModulePricing.map(
+            (existing) => incomingMap.get(existing.moduleKey) || existing
+          );
+        })()
+      : saasPricingToSave.allModulePricing;
+
     saasPricingToSave = normalizeSaasPricingConfig({
       basePricePerStudentYear: rawSp.basePricePerStudentYear ?? saasPricingToSave.basePricePerStudentYear,
       minBillableStudentsPerSchool: rawSp.minBillableStudentsPerSchool ?? saasPricingToSave.minBillableStudentsPerSchool,
-      addonCatalog: Array.isArray(rawSp.addonCatalog) ? rawSp.addonCatalog : saasPricingToSave.addonCatalog
+      addonCatalog: mergedCatalog
     });
   }
 
@@ -674,7 +727,7 @@ const updateSystemSettings = async (payload = {}, actor) => {
           basePricePerStudentYear: saasPricingToSave.basePricePerStudentYear,
           minBillableStudentsPerSchool: saasPricingToSave.minBillableStudentsPerSchool,
           coreModules: saasPricingToSave.coreModules,
-          addonCatalog: saasPricingToSave.addonCatalog.map((a) => ({
+          addonCatalog: saasPricingToSave.allModulePricing.map((a) => ({
             moduleKey: a.moduleKey,
             pricingMode: a.pricingMode,
             price: a.price
@@ -1427,6 +1480,37 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
 
   const dashboardPayload = {
     summary,
+    economicTrend: (() => {
+      const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+      const curYear = nowVn.getUTCFullYear();
+      const curMonth = nowVn.getUTCMonth() + 1;
+      const points = [];
+      for (let offset = 5; offset >= 0; offset -= 1) {
+        const d = new Date(Date.UTC(curYear, curMonth - 1 - offset, 1));
+        const y = d.getUTCFullYear();
+        const m = d.getUTCMonth() + 1;
+        const periodKey = `${y}-${String(m).padStart(2, '0')}`;
+        const label = `${String(m).padStart(2, '0')}/${y}`;
+        const endOfMonthUtc = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999) - 7 * 3600 * 1000);
+        const onboardedUpToMonth = schools.filter((s) => {
+          if (!s.createdAt) return true;
+          return new Date(s.createdAt) <= endOfMonthUtc;
+        });
+        const activeUpToMonth = onboardedUpToMonth.filter((s) => s.status === 'active');
+        const contractedArr = activeUpToMonth.reduce((sum, s) => sum + (s.saasBilling?.contractedArr || 0), 0);
+        points.push({
+          period: periodKey,
+          label,
+          schoolCount: onboardedUpToMonth.length,
+          activeSchoolCount: activeUpToMonth.length,
+          studentCount: activeUpToMonth.reduce((sum, s) => sum + (s.students?.total || 0), 0),
+          accountCount: activeUpToMonth.reduce((sum, s) => sum + (s.accounts?.total || 0), 0),
+          contractedArr,
+          estimatedMrr: Math.round(contractedArr / 12)
+        });
+      }
+      return points;
+    })(),
     addonAdoption,
     saasPricing: saasPricingConfig,
     roleDistribution,
@@ -1498,7 +1582,7 @@ const getSchoolDetailedReport = async (tenantId) => {
               $cond: [
                 {
                   $gt: [
-                    { $size: { $cond: [{ $isArray: '$healthInfo.allergies' }, '$healthInfo.allergies', []] } },
+                    { $size: { $cond: [{ $isArray: '$allergies' }, '$allergies', []] } },
                     0
                   ]
                 },
@@ -1725,6 +1809,15 @@ const getSchoolDetailedReport = async (tenantId) => {
       billing: saasBilling,
       availableAddonsToUpsell,
       pricingPolicy: saasPricingConfig
+    },
+    finance: {
+      summary: {
+        contractedArr: saasBilling.contractedArr,
+        estimatedMrr: saasBilling.estimatedMrr,
+        coreAnnualAmount: saasBilling.coreAnnualAmount,
+        addonAnnualAmount: saasBilling.addonAnnualAmount,
+        billableStudents: saasBilling.billableStudents
+      }
     },
     kitchenAndFeedback: {
       recentMenus,
@@ -2536,6 +2629,22 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       linkedEmp.fullName = targetUser.profile?.fullName || linkedEmp.fullName;
       linkedEmp.phone = targetUser.profile?.phone || '';
       linkedEmp.email = targetUser.profile?.email || '';
+      const roleToPayrollAndPos = {
+        admin: { payrollRole: 'principal', defaultPos: 'principal', allowed: new Set(['principal', 'vice_principal']) },
+        principal: { payrollRole: 'principal', defaultPos: 'principal', allowed: new Set(['principal', 'vice_principal']) },
+        teacher: { payrollRole: 'teacher', defaultPos: 'teacher', allowed: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader']) },
+        accountant: { payrollRole: 'accountant', defaultPos: 'accountant', allowed: new Set(['accountant', 'chief_accountant']) },
+        hr: { payrollRole: 'hr', defaultPos: 'hr', allowed: new Set(['hr', 'office_admin']) },
+        chef: { payrollRole: 'chef', defaultPos: 'chef', allowed: new Set(['chef', 'head_chef', 'kitchen_helper']) },
+        guard: { payrollRole: 'guard', defaultPos: 'security', allowed: new Set(['security', 'nurse', 'cleaner', 'maintenance', 'driver']) }
+      };
+      const mapped = roleToPayrollAndPos[targetUser.role];
+      if (mapped) {
+        linkedEmp.payrollRole = mapped.payrollRole;
+        if (!mapped.allowed.has(linkedEmp.position)) {
+          linkedEmp.position = mapped.defaultPos;
+        }
+      }
       await linkedEmp.save(sessionOpt);
     }
 

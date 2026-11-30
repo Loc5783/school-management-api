@@ -12,50 +12,12 @@ import {
   getHomePathForUser,
   getUserRoleBadgeLabel,
   isGeneralSupervisorTeacher,
-  isNonSecuritySupportStaff
+  isNonSecuritySupportStaff,
+  isVicePrincipal
 } from '../utils/roleWorkspaceConfig';
+import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
-const ROUTE_MODULE_MAP = {
-  '/students': 'students',
-  '/classrooms': 'classrooms',
-  '/attendance': 'attendance',
-  '/daily-care': 'daily_care',
-  '/parent-care': 'daily_care',
-  '/accounts': 'accounts',
-  '/timekeeping': 'timekeeping',
-  '/devices': 'timekeeping',
-  '/hr': 'hr',
-  '/payroll': 'hr',
-  '/my-payroll': 'hr',
-  '/my-staffing': 'hr',
-  '/my-leave-requests': 'hr',
-  '/finance': 'finance',
-  '/accounting': 'finance',
-  '/kitchen': 'nutrition',
-  '/nutrition': 'nutrition',
-  '/guard': 'guard',
-  '/pickups': 'pickups',
-  '/assets': 'procurement',
-  '/principal': 'reports',
-  '/reports': 'reports',
-  '/internal-notices': 'notifications',
-  '/student-profile-change-requests': 'feedback',
-  '/parent-feedback': 'feedback',
-  '/messages': 'chat'
-};
-
-const isNavAllowedByTenantModules = (targetTo, tenantObj) => {
-  if (!tenantObj?.moduleGateConfigured || !Array.isArray(tenantObj.enabledModules)) {
-    return true;
-  }
-  const cleanPath = String(targetTo || '').split('?')[0];
-  for (const [prefix, modKey] of Object.entries(ROUTE_MODULE_MAP)) {
-    if (cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)) {
-      return tenantObj.enabledModules.includes(modKey);
-    }
-  }
-  return true;
-};
+const isNavAllowedByTenantModules = (targetTo, tenantObj) => isRouteAllowedByTenant(targetTo, tenantObj);
 
 // Context truyền các khe cắm (Portal Slots) của Topbar từ PersistentAppShell xuống từng trang,
 // giúp giữ nguyên Sidebar & Topbar xuyên suốt quá trình chuyển trang mà không bị remount hay nhấp nháy.
@@ -161,75 +123,90 @@ const adminNavSections = [
     theme: 'personal',
     items: [
       { to: '/internal-notices', label: 'Thông báo Nội bộ Trường', icon: 'bell' },
-      { to: '/staff-settings', label: 'Đổi mật khẩu Admin Trường', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Bảo mật & Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
 
-const PRINCIPAL_SIDEBAR_STORAGE_KEY = 'principal_sidebar_open_groups';
+const PRINCIPAL_SIDEBAR_STORAGE_KEY = 'principal_sidebar_open_groups_v2';
+const VICE_PRINCIPAL_SIDEBAR_STORAGE_KEY = 'vice_principal_sidebar_open_groups_v2';
 
+/**
+ * Menu tinh gọn 8 mục cốt lõi dành riêng cho HIỆU TRƯỞNG:
+ * Gộp các trang trùng nhau về một trung tâm Báo cáo Toàn trường duy nhất,
+ * tập trung vào Báo cáo (Thu-Chi-Công nợ, Sĩ số, Quỹ lương) và Phê duyệt chốt cuối.
+ */
 const principalNavSections = [
   {
-    id: 'overview-ops',
-    label: 'ĐIỀU HÀNH & PHÂN TRƯỜNG',
-    icon: 'grid',
+    id: 'principal-reports',
+    label: 'BÁO CÁO TOÀN TRƯỜNG',
+    icon: 'chart',
     theme: 'system',
     items: [
-      { to: '/principal', label: 'Sổ điều hành Giám đốc', icon: 'chart' },
-      { to: '/dashboard', label: 'Tổng quan hôm nay', icon: 'grid' },
-      { to: '/campuses', label: 'Hệ thống Phân hiệu', icon: 'classes' },
-      { to: '/reports', label: 'Báo cáo Nhà trường', icon: 'chart' },
+      { to: '/principal', label: 'Báo cáo & Tổng quan Trường', icon: 'chart' },
+      { to: '/reports', label: 'Kho Báo cáo Định kỳ', icon: 'fileText' },
     ],
   },
   {
-    id: 'supervision',
-    label: 'HỌC SINH & LỚP HỌC',
-    icon: 'students',
-    theme: 'student',
-    items: [
-      { to: '/students', label: 'Hồ sơ học sinh', icon: 'students' },
-      { to: '/classrooms', label: 'Quản lý lớp học', icon: 'classes' },
-      { to: '/attendance/reports', label: 'Báo cáo chuyên cần', icon: 'attendance' },
-      { to: '/pickups', label: 'Giám sát đón trẻ', icon: 'users' },
-      { to: '/student-profile-change-requests', label: 'Duyệt hồ sơ học sinh', icon: 'card' },
-      { to: '/parent-feedback', label: 'Phản hồi phụ huynh', icon: 'chat' },
-    ],
-  },
-  {
-    id: 'approvals',
-    label: 'GIÁO VIÊN & NHÂN SỰ',
-    icon: 'users',
-    theme: 'hr',
-    items: [
-      { to: '/hr', label: 'Nhân sự & Phân công', icon: 'users' },
-      { to: '/hr?tab=leave', label: 'Duyệt nghỉ phép', icon: 'calendar' },
-      { to: '/payroll?tab=approvals', label: 'Duyệt bảng lương', icon: 'money' },
-      { to: '/internal-notices', label: 'Thông báo chỉ đạo', icon: 'bell' },
-    ],
-  },
-  {
-    id: 'reports',
-    label: 'TÀI CHÍNH, BẾP & TÀI SẢN',
+    id: 'principal-approvals',
+    label: 'PHÊ DUYỆT TÀI CHÍNH & LƯƠNG',
     icon: 'money',
     theme: 'finance',
     items: [
-      { to: '/finance', label: 'Tài chính học phí', icon: 'money' },
-      { to: '/finance?tab=refunds', label: 'Duyệt hoàn học phí', icon: 'money' },
-      { to: '/accounting/operating-expenses', label: 'Duyệt chi vận hành', icon: 'money' },
-      { to: '/accounting/report', label: 'Báo cáo kế toán', icon: 'chart' },
-      { to: '/nutrition', label: 'Duyệt thực đơn & Bếp ăn', icon: 'utensils' },
-      { to: '/assets', label: 'Cơ sở vật chất & Mua sắm', icon: 'settings' },
+      { to: '/finance', label: 'Học phí, Công nợ & Hoàn phí', icon: 'money' },
+      { to: '/payroll?tab=approvals', label: 'Duyệt Bảng lương tháng', icon: 'check' },
+      { to: '/accounting/operating-expenses', label: 'Duyệt Chi vận hành', icon: 'card' },
     ],
   },
   {
-    id: 'personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
-    theme: 'personal',
+    id: 'principal-school-lookup',
+    label: 'TRA CỨU TRƯỜNG & BÁN TRÚ',
+    icon: 'students',
+    theme: 'student',
     items: [
-      { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/students', label: 'Hồ sơ Học sinh & Lớp học', icon: 'students' },
+      { to: '/hr', label: 'Nhân sự & Đơn nghỉ phép', icon: 'users' },
+      { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
+    ],
+  },
+];
+
+/**
+ * Menu tinh gọn 8 mục cốt lõi dành riêng cho PHÓ HIỆU TRƯỞNG (Chuyên môn & Bán trú):
+ * Sát sao điểm danh lớp, sổ chăm sóc bé, thực đơn – suất ăn – lưu mẫu 24h, duyệt nghỉ phép GV & phụ huynh;
+ * ẩn hoàn toàn Sổ quỹ thu-chi và Duyệt bảng lương tổng của Hiệu trưởng.
+ */
+const vicePrincipalNavSections = [
+  {
+    id: 'vp-academic-ops',
+    label: 'CHUYÊN MÔN & LỚP HỌC',
+    icon: 'classes',
+    theme: 'system',
+    items: [
+      { to: '/principal', label: 'Điều hành Lớp & Bán trú', icon: 'grid' },
+      { to: '/attendance', label: 'Điểm danh các lớp hôm nay', icon: 'attendance' },
+      { to: '/classrooms', label: 'Danh sách Lớp & Giáo viên', icon: 'classes' },
+    ],
+  },
+  {
+    id: 'vp-students-parents',
+    label: 'HỌC SINH & PHỤ HUYNH',
+    icon: 'students',
+    theme: 'student',
+    items: [
+      { to: '/students', label: 'Hồ sơ Học sinh & Y tế', icon: 'students' },
+      { to: '/pickups', label: 'Giám sát Đón trả trẻ', icon: 'users' },
+      { to: '/parent-feedback', label: 'Phản hồi Phụ huynh', icon: 'chat' },
+    ],
+  },
+  {
+    id: 'vp-boarding-staff',
+    label: 'BÁN TRÚ 24H & LỊCH TRỰC',
+    icon: 'utensils',
+    theme: 'ops',
+    items: [
+      { to: '/nutrition', label: 'Thực đơn, Suất ăn & Lưu mẫu', icon: 'utensils' },
+      { to: '/hr?tab=leave', label: 'Duyệt Nghỉ phép Giáo viên', icon: 'calendar' },
     ],
   },
 ];
@@ -276,10 +253,11 @@ const teacherNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -315,9 +293,10 @@ const chefNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -356,10 +335,11 @@ const hrNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -418,11 +398,12 @@ const accountantNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -457,11 +438,12 @@ const generalSupervisorNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -488,7 +470,8 @@ const kitchenHelperNavSections = [
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/my-leave-requests', label: 'Xin nghỉ phép', icon: 'calendar' },
       { to: '/my-payroll', label: 'Phiếu lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Đổi mật khẩu', icon: 'settings' },
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
@@ -512,9 +495,10 @@ const supportStaffNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Xin nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Phiếu lương tháng của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
@@ -553,9 +537,10 @@ const guardNavSections = [
     icon: 'users',
     theme: 'personal',
     items: [
+      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/staff-settings', label: 'Cài đặt tài khoản', icon: 'settings' },
+      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -650,6 +635,13 @@ const isNavItemActive = (itemTo, pathname, search) => {
     return !currentTab || currentTab === 'internal';
   }
 
+  if (targetPath === '/profile') {
+    if (targetTab) {
+      return currentTab === targetTab;
+    }
+    return !currentTab || currentTab === 'overview';
+  }
+
   if (targetTab) {
     return currentTab === targetTab;
   }
@@ -709,19 +701,22 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     [isPersistentLayout, titleSlot, subtitleSlot, actionsSlot]
   );
   const [openSections, setOpenSections] = useState(() => {
-    let initialOpen = principalNavSections.map((s) => s.id);
+    const initialUser = readStoredJson('user');
+    const targetSections = isVicePrincipal(initialUser) ? vicePrincipalNavSections : principalNavSections;
+    const storageKey = isVicePrincipal(initialUser) ? VICE_PRINCIPAL_SIDEBAR_STORAGE_KEY : PRINCIPAL_SIDEBAR_STORAGE_KEY;
+    let initialOpen = targetSections.map((s) => s.id);
     try {
-      const saved = localStorage.getItem(PRINCIPAL_SIDEBAR_STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.some((id) => targetSections.some((s) => s.id === id))) {
           initialOpen = parsed;
         }
       }
     } catch (e) {
-      console.error('Lỗi đọc trạng thái menu hiệu trưởng:', e);
+      console.error('Lỗi đọc trạng thái menu BGH:', e);
     }
-    const activeSectionId = getActiveSectionId(principalNavSections, location.pathname, location.search);
+    const activeSectionId = getActiveSectionId(targetSections, location.pathname, location.search);
     if (activeSectionId && !initialOpen.includes(activeSectionId)) {
       initialOpen = [...initialOpen, activeSectionId];
     }
@@ -877,13 +872,16 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           setUser(userData);
           setPermissions(userData.permissions || []);
           localStorage.setItem('user', JSON.stringify(userData));
+          window.dispatchEvent(new Event('user-updated'));
         }
         if (res.data?.tenant) {
           setTenant(res.data.tenant);
           localStorage.setItem('tenant', JSON.stringify(res.data.tenant));
+          window.dispatchEvent(new Event('tenant-updated'));
         } else if (res.data && Object.prototype.hasOwnProperty.call(res.data, 'tenant')) {
           setTenant(null);
           localStorage.removeItem('tenant');
+          window.dispatchEvent(new Event('tenant-updated'));
         }
       } catch (err) {
         // Không xóa tenant khi chỉ bị rớt mạng tạm thời hoặc lỗi 5xx thoáng qua
@@ -895,6 +893,10 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     fetchUser();
     const syncStoredTenant = () => {
       setTenant(readStoredJson('tenant'));
+    };
+    const syncStoredUser = () => {
+      const nextUser = readStoredJson('user');
+      if (nextUser) setUser(nextUser);
     };
     const handleStorageSync = (event) => {
       if (event.key === 'token' && !event.newValue) {
@@ -910,9 +912,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       }
     };
     window.addEventListener('tenant-updated', syncStoredTenant);
+    window.addEventListener('user-updated', syncStoredUser);
     window.addEventListener('storage', handleStorageSync);
     return () => {
       window.removeEventListener('tenant-updated', syncStoredTenant);
+      window.removeEventListener('user-updated', syncStoredUser);
       window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
@@ -940,14 +944,23 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   }, [location.pathname, location.search, loading]);
 
   const loadNotifications = useCallback(async () => {
+    if (!isTenantModuleEnabled('notifications', tenant)) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
     try {
       const res = await api.get('/notifications', { params: { limit: 10 } });
       setNotifications(res.data.data || []);
       setUnreadCount(res.data.unread || 0);
     } catch (err) { console.error('Lỗi lấy thông báo:', err); }
-  }, []);
+  }, [tenant]);
 
   const loadUnreadChat = useCallback(async () => {
+    if (!isTenantModuleEnabled('chat', tenant)) {
+      setChatUnread({ total: 0, data: [] });
+      return;
+    }
     const requestId = ++chatUnreadRequestRef.current;
     try {
       const res = await getUnreadChat();
@@ -955,14 +968,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         setChatUnread({ total: res.data.total || 0, data: res.data.data || [] });
       }
     } catch (err) { console.error('Lỗi lấy tin nhắn chưa đọc:', err); }
-  }, []);
+  }, [tenant]);
 
   useEffect(() => {
     if (!user) return undefined;
-    const chatEnabled = ['parent', 'teacher'].includes(user.role);
+    const notificationsEnabled = isTenantModuleEnabled('notifications', tenant);
+    const chatEnabled = ['parent', 'teacher'].includes(user.role) && isTenantModuleEnabled('chat', tenant);
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
-      void loadNotifications();
+      if (notificationsEnabled) void loadNotifications();
       if (chatEnabled) void loadUnreadChat();
     };
     refresh();
@@ -974,7 +988,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       window.removeEventListener('chat:updated', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [user, loadNotifications, loadUnreadChat]);
+  }, [user, tenant, loadNotifications, loadUnreadChat]);
 
   useEffect(() => {
     if (!showNotifications) return undefined;
@@ -1048,11 +1062,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     };
   }, [tenant?._id]);
 
-  // Luồng SSE thời gian thực cô lập đúng phân hiệu: hiện Toast tiếng Việt thân thiện khi trẻ/nhân sự quét mặt
+  // Luồng SSE thời gian thực cô lập đúng phân hiệu: chỉ mở khi trường kích hoạt gói Máy chấm công ('timekeeping')
   useEffect(() => {
     const token = localStorage.getItem('token');
     const canReceiveLiveGate = ['admin', 'principal', 'teacher', 'guard', 'hr'].includes(user?.role);
-    if (!token || !tenant?._id || !canReceiveLiveGate || typeof window.EventSource === 'undefined') {
+    const hasTimekeepingModule = isTenantModuleEnabled('timekeeping', tenant);
+    if (!token || !tenant?._id || !canReceiveLiveGate || !hasTimekeepingModule || typeof window.EventSource === 'undefined') {
       return undefined;
     }
 
@@ -1082,7 +1097,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       es.removeEventListener('campus_event', handleCampusEvent);
       es.close();
     };
-  }, [tenant?._id, user?.role]);
+  }, [tenant, user?.role]);
 
   const handleVendorSwitchSchool = async (nextSchoolId) => {
     if (!nextSchoolId || String(nextSchoolId) === String(tenant?._id) || switchingSchoolId) return;
@@ -1124,14 +1139,16 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       }
     }
     if (isPrincipal) {
-      const activeSectionId = getActiveSectionId(principalNavSections, location.pathname, location.search);
+      const targetSections = isVicePrincipal(user) ? vicePrincipalNavSections : principalNavSections;
+      const storageKey = isVicePrincipal(user) ? VICE_PRINCIPAL_SIDEBAR_STORAGE_KEY : PRINCIPAL_SIDEBAR_STORAGE_KEY;
+      const activeSectionId = getActiveSectionId(targetSections, location.pathname, location.search);
       if (activeSectionId && !openSections.includes(activeSectionId)) {
         const next = [...openSections, activeSectionId];
         setOpenSections(next);
         try {
-          localStorage.setItem(PRINCIPAL_SIDEBAR_STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem(storageKey, JSON.stringify(next));
         } catch (e) {
-          console.error('Lỗi lưu trạng thái menu hiệu trưởng:', e);
+          console.error('Lỗi lưu trạng thái menu BGH:', e);
         }
       }
     }
@@ -1224,14 +1241,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   };
 
   const toggleSection = (sectionId) => {
+    const storageKey = isVicePrincipal(user) ? VICE_PRINCIPAL_SIDEBAR_STORAGE_KEY : PRINCIPAL_SIDEBAR_STORAGE_KEY;
     setOpenSections((prev) => {
       const next = prev.includes(sectionId)
         ? prev.filter((id) => id !== sectionId)
         : [...prev, sectionId];
       try {
-        localStorage.setItem(PRINCIPAL_SIDEBAR_STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(storageKey, JSON.stringify(next));
       } catch (e) {
-        console.error('Lỗi lưu trạng thái menu hiệu trưởng:', e);
+        console.error('Lỗi lưu trạng thái menu BGH:', e);
       }
       return next;
     });
@@ -1306,8 +1324,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   const toggleNotifications = async () => {
     setShowNotifications((value) => !value);
     if (!showNotifications) {
-      await loadNotifications();
-      if (['parent', 'teacher'].includes(user?.role)) await loadUnreadChat();
+      if (isTenantModuleEnabled('notifications', tenant)) await loadNotifications();
+      if (['parent', 'teacher'].includes(user?.role) && isTenantModuleEnabled('chat', tenant)) await loadUnreadChat();
     }
   };
 
@@ -1333,7 +1351,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   const isVendorSupportSession = Boolean(user?.isVendorSupport || localStorage.getItem('superadmin_token'));
   const roleLabel = getUserRoleBadgeLabel(user, isVendorSupportSession);
   const totalUnread = unreadCount + chatUnread.total;
-  const homePath = getHomePathForUser(user);
+  const homePath = getHomePathForUser(user, tenant);
   const effectivePosition = getEffectivePosition(user);
   const isSupervisorView = isGeneralSupervisorTeacher(user);
   const isSupportNonSecurityView = isNonSecuritySupportStaff(user);
@@ -1400,6 +1418,16 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               >
                 {visibleItems.map((item) => {
                   const isActive = isNavItemActive(item.to, location.pathname, location.search);
+                  const resolvedLabel =
+                    item.to === '/parent-portal'
+                      ? isTenantModuleEnabled('finance', tenant) && isTenantModuleEnabled('attendance', tenant)
+                        ? 'Hồ sơ, Học phí & Xin nghỉ'
+                        : isTenantModuleEnabled('finance', tenant)
+                          ? 'Hồ sơ & Học phí của con'
+                          : isTenantModuleEnabled('attendance', tenant)
+                            ? 'Hồ sơ & Đơn xin nghỉ'
+                            : 'Hồ sơ & Sức khỏe của con'
+                      : item.label;
                   return (
                     <NavLink
                       to={item.to}
@@ -1409,7 +1437,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                       onClick={mobile ? () => setMobileNavOpen(false) : undefined}
                     >
                       <Icon name={item.icon} />
-                      <span>{item.label}</span>
+                      <span>{resolvedLabel}</span>
                       {item.to === '/messages' && chatUnread.total > 0 && (
                         <span className="nav-chat-count">
                           {chatUnread.total > 99 ? '99+' : chatUnread.total}
@@ -1439,11 +1467,18 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     }
 
     if (isPrincipal) {
+      const isVP = isVicePrincipal(user);
+      const targetSections = isVP ? vicePrincipalNavSections : principalNavSections;
+      const validOpenIds = openSections.some((id) => targetSections.some((s) => s.id === id))
+        ? openSections
+        : targetSections.map((s) => s.id);
       return renderAccordionSections(
-        principalNavSections,
-        openSections,
+        targetSections,
+        validOpenIds,
         toggleSection,
-        mobile ? 'Menu chức năng hiệu trưởng di động' : 'Menu chức năng hiệu trưởng',
+        isVP
+          ? (mobile ? 'Menu phó hiệu trưởng di động' : 'Menu phó hiệu trưởng')
+          : (mobile ? 'Menu hiệu trưởng di động' : 'Menu hiệu trưởng'),
         '',
         mobile
       );
@@ -1568,6 +1603,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       localStorage.setItem('user', superUserRaw);
     }
     localStorage.removeItem('tenant');
+    window.dispatchEvent(new Event('user-updated'));
+    window.dispatchEvent(new Event('tenant-updated'));
     navigate('/multi-school');
   };
 
@@ -1647,8 +1684,16 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   <Icon name="settings" />Cài đặt cá nhân
                 </NavLink>
               ) : (
-                <NavLink to="/staff-settings" className="nav-link nav-link-theme-personal" onClick={() => setMobileNavOpen(false)}>
-                  <Icon name="settings" />Cài đặt tài khoản
+                <NavLink
+                  to="/profile"
+                  className={() =>
+                    `nav-link nav-link-theme-personal ${
+                      isNavItemActive('/profile', location.pathname, location.search) ? 'active' : ''
+                    }`.trim()
+                  }
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  <Icon name="users" />Hồ sơ cá nhân
                 </NavLink>
               )}
               <div className="account-card">
@@ -1709,8 +1754,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               <Icon name="settings" />Cài đặt cá nhân
             </NavLink>
           ) : (
-            <NavLink to="/staff-settings" className="nav-link nav-link-theme-personal">
-              <Icon name="settings" />Cài đặt tài khoản
+            <NavLink
+              to="/profile"
+              className={() =>
+                `nav-link nav-link-theme-personal ${
+                  isNavItemActive('/profile', location.pathname, location.search) ? 'active' : ''
+                }`.trim()
+              }
+            >
+              <Icon name="users" />Hồ sơ cá nhân
             </NavLink>
           )}
           <div className="account-card">
@@ -1820,9 +1872,9 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               )}
             </div>
             <NavLink
-              to={user?.role === 'parent' ? '/parent-settings' : '/staff-settings'}
+              to={user?.role === 'parent' ? '/parent-settings' : '/profile'}
               className="topbar-profile"
-              title="Cài đặt tài khoản cá nhân"
+              title="Hồ sơ cá nhân & Tài khoản"
             >
               <span className="avatar">{displayName.charAt(0).toUpperCase()}</span>
               <span><strong>{displayName}</strong><small className={`role-pill role-pill-${user?.role || 'default'}`}>{roleLabel}</small></span>

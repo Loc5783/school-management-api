@@ -17,6 +17,8 @@ import {
 import { getVietnamToday } from '../utils/dateHelpers';
 import api from '../api/axiosConfig';
 import { generateClientId, getStoredUser } from '../utils/storage';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
+import { formatPickerRelationLabel } from '../utils/preschoolOptions';
 
 const labels = { pending_admission: 'Chờ nhập học', enrolled: 'Đang theo học', temporarily_absent: 'Tạm nghỉ', withdrawn: 'Đã thôi học', transferred: 'Đã chuyển trường', graduated: 'Đã tốt nghiệp' };
 const transitions = { pending_admission: ['enrolled', 'withdrawn'], enrolled: ['temporarily_absent', 'withdrawn', 'transferred', 'graduated'], temporarily_absent: ['enrolled', 'withdrawn', 'transferred'], withdrawn: [], transferred: [], graduated: [] };
@@ -465,21 +467,23 @@ export default function StudentDetail() {
                     Chuyển lớp
                   </button>
                 )}
-                {['admin', 'teacher'].includes(role) && (
+                {['admin', 'principal', 'teacher'].includes(role) && (
                   <Link className="button button-primary" to={`/students/${id}/edit`}>Chỉnh sửa</Link>
                 )}
               </div>
             </div>
 
             <div className="student-detail-grid">
-              <article className="student-qr-card">
-                <QrCodeImage value={`STUDENT:${student.studentCode}`} size={126} label={`QR học sinh ${student.fullName}`} />
-                <div>
-                  <h3>QR qua cổng</h3>
-                  <p>Bảo vệ quét mã này để tìm đúng hồ sơ và ghi nhận học sinh vào trường.</p>
-                  <small>{student.studentCode}</small>
-                </div>
-              </article>
+              {(isTenantModuleEnabled('guard') || isTenantModuleEnabled('pickups')) && (
+                <article className="student-qr-card">
+                  <QrCodeImage value={`STUDENT:${student.studentCode}`} size={126} label={`QR học sinh ${student.fullName}`} />
+                  <div>
+                    <h3>QR qua cổng &amp; đón trả</h3>
+                    <p>Quét mã này để tìm đúng hồ sơ và đối chiếu thông tin học sinh tại cổng trường.</p>
+                    <small>{student.studentCode}</small>
+                  </div>
+                </article>
+              )}
 
               <article>
                 <h3>Thông tin tổng quan</h3>
@@ -532,7 +536,7 @@ export default function StudentDetail() {
                     <div className="student-picker-list" style={{ marginTop: '8px' }}>
                       {student.authorizedPickers?.length ? student.authorizedPickers.map((picker, index) => (
                         <p key={`${picker.fullName}-${index}`}>
-                          <b>Người đón: {picker.fullName}</b> · {picker.relationship || 'Người được phép đón'}{picker.phone ? ` · ${picker.phone}` : ''}
+                          <b>Người đón: {picker.fullName}</b> · {formatPickerRelationLabel(picker.relationship) || 'Người được phép đón'}{picker.phone ? ` · ${picker.phone}` : ''}
                         </p>
                       )) : <p>Chưa khai báo người được phép đón.</p>}
                     </div>
@@ -577,7 +581,7 @@ export default function StudentDetail() {
                 </div>
 
                 {canUpdateHealth && (
-                  <form onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb' }}>
+                  <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb', boxShadow: 'none' }}>
                     <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
                       Tháng đo *
                       <input
@@ -708,7 +712,7 @@ export default function StudentDetail() {
                 </div>
 
                 {canUpdateHealth && (
-                  <form onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb' }}>
+                  <form className="student-form" onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb', boxShadow: 'none' }}>
                     <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', gridColumn: 'span 2' }}>
                       Tên vắc-xin *
                       <input

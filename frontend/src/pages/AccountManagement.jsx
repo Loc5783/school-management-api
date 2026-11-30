@@ -16,11 +16,20 @@ import { getStoredTenant, getStoredUser } from '../utils/storage';
 import {
   POSITION_LABELS,
   PROVISIONING_ROLE_GROUPS,
+  filterRoleGroupsByTenantModules,
   getEffectivePosition,
   getWorkspaceSummaryForAccount,
   resolveGroupKeyFromRoleAndPosition,
   suggestUsernameFromFullName
 } from '../utils/roleWorkspaceConfig';
+import { isTenantModuleEnabled } from '../utils/tenantModules';
+import {
+  DEPARTMENT_OPTIONS,
+  DEFAULT_DEPARTMENT_BY_POSITION,
+  buildCampusOptions,
+  getDepartmentLabel,
+  resolveDepartmentCode
+} from '../utils/preschoolOptions';
 import './AccountManagement.css';
 
 const statusOptions = {
@@ -73,7 +82,7 @@ const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
   phone: '',
   email: '',
   campus: defaultCampus,
-  departmentName: '',
+  departmentCode: 'KINDERGARTEN_BLOCK',
   groupKey: 'teacher',
   role: 'teacher',
   position: 'teacher',
@@ -83,27 +92,52 @@ const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
 export default function AccountManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const storedUser = getStoredUser();
-  const storedTenant = getStoredTenant();
+  const [storedTenant, setStoredTenant] = useState(() => getStoredTenant());
   const currentRole = storedUser.role;
   const currentUserId = storedUser._id;
   const isAdmin = currentRole === 'admin';
   const canAssignPrincipal = isAdmin;
-  const defaultCampusName = storedTenant?.name || 'Cơ sở chính';
+  const hasStudentsModule = isTenantModuleEnabled('students', storedTenant);
+  const hasFeedbackModule = isTenantModuleEnabled('feedback', storedTenant);
+
+  useEffect(() => {
+    const syncTenant = () => setStoredTenant(getStoredTenant());
+    window.addEventListener('tenant-updated', syncTenant);
+    window.addEventListener('storage', syncTenant);
+    return () => {
+      window.removeEventListener('tenant-updated', syncTenant);
+      window.removeEventListener('storage', syncTenant);
+    };
+  }, []);
+
+  const [serverCampuses, setServerCampuses] = useState([]);
+  const campusOptions = useMemo(
+    () => buildCampusOptions(storedTenant, serverCampuses),
+    [storedTenant, serverCampuses]
+  );
+  const defaultCampusName = campusOptions[0] || 'Cơ sở chính';
+
+  const [editingAccount, setEditingAccount] = useState(null);
 
   const availableRoleGroups = useMemo(
-    () => PROVISIONING_ROLE_GROUPS.filter((g) => canAssignPrincipal || !g.adminOnly),
-    [canAssignPrincipal]
+    () =>
+      filterRoleGroupsByTenantModules(
+        PROVISIONING_ROLE_GROUPS.filter((g) => canAssignPrincipal || !g.adminOnly),
+        storedTenant,
+        editingAccount?.role || ''
+      ),
+    [canAssignPrincipal, storedTenant, editingAccount?.role]
   );
 
   const tabParam = searchParams.get('tab');
   const activeTab = useMemo(() => {
     if (isAdmin) {
-      if (tabParam === 'parents') return 'parents';
-      if (tabParam === 'profile-requests' || tabParam === 'profiles') return 'profile-requests';
+      if (tabParam === 'parents' && hasStudentsModule) return 'parents';
+      if ((tabParam === 'profile-requests' || tabParam === 'profiles') && hasFeedbackModule) return 'profile-requests';
       return 'internal';
     }
     return 'internal';
-  }, [isAdmin, tabParam]);
+  }, [isAdmin, tabParam, hasStudentsModule, hasFeedbackModule]);
 
   const setTab = (newTab) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -120,7 +154,6 @@ export default function AccountManagement() {
   const [unlinkedEmployees, setUnlinkedEmployees] = useState([]);
   const [candidateSearch, setCandidateSearch] = useState('');
   const [form, setForm] = useState(() => createInitialForm(defaultCampusName));
-  const [editingAccount, setEditingAccount] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [handoverCredential, setHandoverCredential] = useState(null);
@@ -151,6 +184,18 @@ export default function AccountManagement() {
     [quickFilterKey]
   );
 
+  const visibleQuickRoleFilters = useMemo(
+    () =>
+      QUICK_ROLE_FILTERS.filter((chip) => {
+        if (chip.key === quickFilterKey) return true;
+        if (chip.key === 'accountant') return isTenantModuleEnabled('finance', storedTenant);
+        if (chip.key === 'hr') return isTenantModuleEnabled('hr', storedTenant);
+        if (chip.key === 'chef') return isTenantModuleEnabled('nutrition', storedTenant);
+        return true;
+      }),
+    [storedTenant, quickFilterKey]
+  );
+
   const load = useCallback(async () => {
     const requestId = ++accountRequestRef.current;
     setLoading(true);
@@ -171,6 +216,9 @@ export default function AccountManagement() {
       }
       if (Array.isArray(response.data?.unlinkedEmployees)) {
         setUnlinkedEmployees(response.data.unlinkedEmployees);
+      }
+      if (Array.isArray(response.data?.campuses) && response.data.campuses.length > 0) {
+        setServerCampuses(response.data.campuses);
       }
       setPagination(response.data?.pagination || { page: 1, limit: 12, total: 0, totalPages: 0 });
     } catch (error) {
@@ -234,6 +282,7 @@ export default function AccountManagement() {
         groupKey: group.groupKey,
         role: group.role,
         position: nextPos,
+        departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[nextPos] || curr.departmentCode,
         username: autoUsername
       };
     });
@@ -248,6 +297,7 @@ export default function AccountManagement() {
       return {
         ...curr,
         position: positionValue,
+        departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[positionValue] || curr.departmentCode,
         username: autoUsername
       };
     });
@@ -269,6 +319,7 @@ export default function AccountManagement() {
       : (emp.position || 'teacher');
     const groupKey = resolveGroupKeyFromRoleAndPosition(safeRole, safePos);
     const suggestedUser = suggestUsernameFromFullName(emp.fullName, safePos);
+    const safeCampus = campusOptions.includes(emp.campus) ? emp.campus : defaultCampusName;
 
     setForm((curr) => ({
       ...curr,
@@ -278,8 +329,8 @@ export default function AccountManagement() {
       fullName: emp.fullName || '',
       phone: emp.phone || curr.phone,
       email: emp.email || curr.email,
-      campus: emp.campus || curr.campus,
-      departmentName: emp.departmentName || curr.departmentName,
+      campus: safeCampus,
+      departmentCode: resolveDepartmentCode(emp.departmentCode || emp.departmentName, safePos),
       groupKey,
       role: safeRole,
       position: safePos,
@@ -292,6 +343,10 @@ export default function AccountManagement() {
     setEditingAccount(account);
     const resolvedPos = getEffectivePosition(account) || 'teacher';
     const resolvedGroup = resolveGroupKeyFromRoleAndPosition(account.role, resolvedPos);
+    const resolvedCampus =
+      account.campus && account.campus !== storedTenant?.name
+        ? account.campus
+        : defaultCampusName;
     setForm({
       sourceMode: 'create_new',
       existingEmployeeId: '',
@@ -302,8 +357,8 @@ export default function AccountManagement() {
       password: '',
       phone: account.profile?.phone || '',
       email: account.profile?.email || '',
-      campus: account.campus || defaultCampusName,
-      departmentName: account.departmentName || '',
+      campus: resolvedCampus,
+      departmentCode: resolveDepartmentCode(account.departmentCode || account.departmentName, resolvedPos),
       groupKey: resolvedGroup,
       role: account.role,
       position: resolvedPos,
@@ -444,7 +499,8 @@ export default function AccountManagement() {
           role: form.role,
           position: form.position,
           campus: form.campus.trim(),
-          departmentName: form.departmentName.trim(),
+          departmentCode: form.departmentCode,
+          departmentName: getDepartmentLabel(form.departmentCode, form.position),
           status: form.status,
           profile: {
             fullName: form.fullName.trim(),
@@ -478,7 +534,8 @@ export default function AccountManagement() {
           role: form.role,
           position: form.position,
           campus: form.campus.trim(),
-          departmentName: form.departmentName.trim(),
+          departmentCode: form.departmentCode,
+          departmentName: getDepartmentLabel(form.departmentCode, form.position),
           ...(form.sourceMode === 'link_existing' && form.existingEmployeeId
             ? { existingEmployeeId: form.existingEmployeeId }
             : {}),
@@ -654,7 +711,7 @@ export default function AccountManagement() {
         </section>
       )}
 
-      {isAdmin && (
+      {isAdmin && (hasStudentsModule || hasFeedbackModule) && (
         <div className="account-tabs" role="tablist" style={{ marginBottom: 16 }}>
           <button
             type="button"
@@ -664,26 +721,30 @@ export default function AccountManagement() {
             <Icon name="shield" size={16} />
             Tài khoản Nhân sự ({totalAccountsCount})
           </button>
-          <button
-            type="button"
-            className={activeTab === 'parents' ? 'active' : ''}
-            onClick={() => setTab('parents')}
-          >
-            <Icon name="users" size={16} />
-            Tài khoản Phụ huynh
-          </button>
-          <button
-            type="button"
-            className={activeTab === 'profile-requests' ? 'active' : ''}
-            onClick={() => setTab('profile-requests')}
-          >
-            <Icon name="card" size={16} />
-            Duyệt cập nhật hồ sơ
-          </button>
+          {hasStudentsModule && (
+            <button
+              type="button"
+              className={activeTab === 'parents' ? 'active' : ''}
+              onClick={() => setTab('parents')}
+            >
+              <Icon name="users" size={16} />
+              Tài khoản Phụ huynh
+            </button>
+          )}
+          {hasFeedbackModule && (
+            <button
+              type="button"
+              className={activeTab === 'profile-requests' ? 'active' : ''}
+              onClick={() => setTab('profile-requests')}
+            >
+              <Icon name="card" size={16} />
+              Duyệt cập nhật hồ sơ
+            </button>
+          )}
         </div>
       )}
 
-      {activeTab === 'parents' && isAdmin && (
+      {activeTab === 'parents' && isAdmin && hasStudentsModule && (
         <section className="account-parent-workspace">
           <div className="account-workspace-heading">
             <div>
@@ -696,7 +757,7 @@ export default function AccountManagement() {
         </section>
       )}
 
-      {activeTab === 'profile-requests' && isAdmin && (
+      {activeTab === 'profile-requests' && isAdmin && hasFeedbackModule && (
         <section className="account-parent-workspace">
           <StudentProfileChangeRequests embedded />
         </section>
@@ -821,7 +882,7 @@ export default function AccountManagement() {
 
             {/* Dải Chip lọc nhanh theo từng nhóm chức năng */}
             <div className="acc-role-chips" role="tablist" aria-label="Lọc nhanh theo nhóm vai trò">
-              {QUICK_ROLE_FILTERS.map((chip) => (
+              {visibleQuickRoleFilters.map((chip) => (
                 <button
                   key={chip.key}
                   type="button"
@@ -1316,22 +1377,30 @@ export default function AccountManagement() {
 
                     <label>
                       Phân hiệu / Cơ sở làm việc
-                      <input
-                        autoComplete="off"
+                      <select
                         value={form.campus}
                         onChange={(e) => setForm((c) => ({ ...c, campus: e.target.value }))}
-                        placeholder="Ví dụ: Cơ sở chính"
-                      />
+                      >
+                        {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cName) => (
+                          <option key={cName} value={cName}>
+                            {cName}
+                          </option>
+                        ))}
+                      </select>
                     </label>
 
                     <label>
                       Tổ / Bộ phận phụ trách
-                      <input
-                        autoComplete="off"
-                        value={form.departmentName}
-                        onChange={(e) => setForm((c) => ({ ...c, departmentName: e.target.value }))}
-                        placeholder="VD: Khối Mẫu giáo nhỡ, Tổ Bếp, Tổ An ninh..."
-                      />
+                      <select
+                        value={form.departmentCode}
+                        onChange={(e) => setForm((c) => ({ ...c, departmentCode: e.target.value }))}
+                      >
+                        {DEPARTMENT_OPTIONS.map((dept) => (
+                          <option key={dept.value} value={dept.value}>
+                            {dept.label}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                   </div>
                 </div>

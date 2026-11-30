@@ -1,6 +1,9 @@
 import axios from 'axios';
 import { clearAuthSession } from '../utils/storage';
+import { syncStoredTenantModules } from '../utils/tenantModules';
 import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
+
+let lastTenantSyncAt = 0;
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? '/api' : 'http://127.0.0.1:5001/api'),
@@ -75,6 +78,24 @@ api.interceptors.response.use(
     } else if (error.response.status === 429) {
       const msg429 = error.response.data?.message || 'Bạn thao tác quá nhanh, vui lòng đợi vài giây rồi thử lại.';
       error.response.data = { ...(typeof error.response.data === 'object' ? error.response.data : {}), message: msg429 };
+    } else if (
+      error.response.status === 403 &&
+      error.response.data?.code === 'MODULE_DISABLED_BY_SUPERADMIN' &&
+      !reqUrl.includes('/auth/me')
+    ) {
+      // Nếu Quản trị Tổng vừa tắt/bật Add-on của trường khi trình duyệt đang mở -> tự đồng bộ lại danh sách Module ngay lập tức
+      const now = Date.now();
+      if (now - lastTenantSyncAt > 5000 && localStorage.getItem('token')) {
+        lastTenantSyncAt = now;
+        api
+          .get('/auth/me')
+          .then((meRes) => {
+            if (meRes.data?.tenant) {
+              syncStoredTenantModules(meRes.data.tenant);
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     // 3. Xử lý hết hạn phiên 401 an toàn giữa Admin Tổng Đa Trường và Tài khoản từng Trường

@@ -5,6 +5,9 @@ import api from "../api/axiosConfig";
 import { createLeaveRequest, getLeaveRequests } from "../api/attendance";
 import AppShell from "../components/AppShell";
 import Icon from "../components/Icon";
+import { getStoredTenant } from "../utils/storage";
+import { isTenantModuleEnabled } from "../utils/tenantModules";
+import { ETHNICITY_OPTIONS, PICKER_RELATION_OPTIONS, formatPickerRelationLabel } from "../utils/preschoolOptions";
 
 const attendanceText = {
   present: "Có mặt",
@@ -63,7 +66,52 @@ const dateInput = (value) => value ? new Date(value).toISOString().slice(0, 10) 
 export default function ParentPortal() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("profile");
+  const [tenant, setTenant] = useState(() => getStoredTenant());
+  useEffect(() => {
+    const sync = () => setTenant(getStoredTenant());
+    window.addEventListener("tenant-updated", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("tenant-updated", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const hasAttendance = isTenantModuleEnabled("attendance", tenant);
+  const hasFinance = isTenantModuleEnabled("finance", tenant);
+  const hasNutrition = isTenantModuleEnabled("nutrition", tenant);
+  const hasFeedback = isTenantModuleEnabled("feedback", tenant);
+  const hasNotifications = isTenantModuleEnabled("notifications", tenant);
+  const hasClassAnnouncements =
+    isTenantModuleEnabled("daily_care", tenant) ||
+    isTenantModuleEnabled("chat", tenant) ||
+    hasNotifications;
+
+  const allowedPortalTabs = useMemo(
+    () => [
+      "profile",
+      ...(hasClassAnnouncements ? ["announcements"] : []),
+      ...(hasAttendance ? ["attendance", "leave"] : []),
+      ...(hasFinance ? ["finance"] : []),
+      ...(hasNutrition ? ["menu"] : []),
+    ],
+    [hasClassAnnouncements, hasAttendance, hasFinance, hasNutrition],
+  );
+
+  const queryTab = new URLSearchParams(location.search).get("tab");
+  const [activeTab, setActiveTab] = useState(() =>
+    queryTab && ["profile", "announcements", "attendance", "leave", "finance", "menu"].includes(queryTab)
+      ? queryTab
+      : "profile",
+  );
+
+  useEffect(() => {
+    if (queryTab && allowedPortalTabs.includes(queryTab)) {
+      setActiveTab(queryTab);
+    } else if (!allowedPortalTabs.includes(activeTab)) {
+      setActiveTab("profile");
+    }
+  }, [queryTab, allowedPortalTabs, activeTab]);
   const [students, setStudents] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [data, setData] = useState({
@@ -95,8 +143,9 @@ export default function ParentPortal() {
   );
   const isOverview = location.pathname === "/parent-dashboard";
   const openPortalTab = (tab) => {
-    setActiveTab(tab);
-    navigate("/parent-portal");
+    const safeTab = allowedPortalTabs.includes(tab) ? tab : "profile";
+    setActiveTab(safeTab);
+    navigate(safeTab === "profile" ? "/parent-portal" : `/parent-portal?tab=${encodeURIComponent(safeTab)}`);
   };
 
   const loadChildren = useCallback(async () => {
@@ -132,22 +181,34 @@ export default function ParentPortal() {
         profileRequestRes,
       ] = await Promise.all([
         api.get(`/students/${selected._id}`),
-        api.get(`/attendance/student/${selected._id}`, {
-          params: {
-            startDate: startDate.toISOString().slice(0, 10),
-            endDate: end,
-          },
-        }).catch(() => ({ data: { data: [] } })),
-        api.get(`/finance/tuition/student/${selected._id}`).catch(() => ({ data: { data: [] } })),
-        api.get("/nutrition/menus", {
-          params: { classroomId: selected.classroomId },
-        }).catch(() => ({ data: { data: [] } })),
-        getLeaveRequests().catch(() => ({ data: { data: [] } })),
-        api.get("/class-communication/announcements", {
-          params: { classroomId: selected.classroomId },
-        }).catch(() => ({ data: { data: [] } })),
-        api.get("/notifications", { params: { limit: 8 } }).catch(() => ({ data: { data: [] } })),
-        api.get("/student-profile-change-requests", { params: { studentId: selected._id, limit: 10 } }).catch(() => ({ data: { data: [] } })),
+        hasAttendance
+          ? api.get(`/attendance/student/${selected._id}`, {
+              params: {
+                startDate: startDate.toISOString().slice(0, 10),
+                endDate: end,
+              },
+            }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+        hasFinance
+          ? api.get(`/finance/tuition/student/${selected._id}`).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+        hasNutrition
+          ? api.get("/nutrition/menus", {
+              params: { classroomId: selected.classroomId },
+            }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+        hasAttendance ? getLeaveRequests().catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
+        hasClassAnnouncements
+          ? api.get("/class-communication/announcements", {
+              params: { classroomId: selected.classroomId },
+            }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+        hasNotifications
+          ? api.get("/notifications", { params: { limit: 8 } }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
+        hasFeedback
+          ? api.get("/student-profile-change-requests", { params: { studentId: selected._id, limit: 10 } }).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
       ]);
       const leaves = (leaveRes.data.data || []).filter(
         (item) => String(item.studentId) === selected._id,
@@ -169,7 +230,7 @@ export default function ParentPortal() {
         error: err.response?.data?.message || "Không thể tải dữ liệu của con.",
       });
     }
-  }, [selected]);
+  }, [selected, hasAttendance, hasFinance, hasNutrition, hasClassAnnouncements, hasNotifications, hasFeedback]);
   useEffect(() => {
     loadChildren();
   }, [loadChildren]);
@@ -252,9 +313,9 @@ export default function ParentPortal() {
     (day) => String(day.date || "").slice(0, 10) === today(),
   );
   const actionItems = [
-    ...(overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} hóa đơn quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
-    ...(pendingLeaves.length ? [{ type: "leave", icon: "calendar", title: `${pendingLeaves.length} đơn xin nghỉ đang chờ duyệt`, detail: "Nhà trường sẽ phản hồi sau khi xét duyệt.", tab: "leave" }] : []),
-    ...(unreadNotifications.length ? [{ type: "notification", icon: "bell", title: `${unreadNotifications.length} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: "announcements" }] : []),
+    ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} hóa đơn quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
+    ...(hasAttendance && pendingLeaves.length ? [{ type: "leave", icon: "calendar", title: `${pendingLeaves.length} đơn xin nghỉ đang chờ duyệt`, detail: "Nhà trường sẽ phản hồi sau khi xét duyệt.", tab: "leave" }] : []),
+    ...(hasNotifications && unreadNotifications.length ? [{ type: "notification", icon: "bell", title: `${unreadNotifications.length} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: hasClassAnnouncements ? "announcements" : "profile" }] : []),
   ];
   return (
     <AppShell
@@ -319,55 +380,61 @@ export default function ParentPortal() {
             </div>
           </section>
           <section className="parent-summary-grid">
-            <article>
-              <span>
-                <Icon name="attendance" />
-              </span>
-              <div>
-                <small>Điểm danh 30 ngày</small>
-                <strong>
-                  {
-                    data.attendance.filter((item) => item.status === "present")
-                      .length
-                  }{" "}
-                  ngày có mặt
-                </strong>
-              </div>
-            </article>
-            <article>
-              <span>
-                <Icon name="money" />
-              </span>
-              <div>
-                <small>Học phí cần theo dõi</small>
-                <strong>
-                  {money(
-                    upcomingInvoices.reduce(
-                      (sum, item) =>
-                        sum +
-                        Math.max(
-                          0,
-                          (item.totalAmount || 0) - (item.paidAmount || 0),
-                        ),
-                      0,
-                    ),
-                  )}
-                </strong>
-              </div>
-            </article>
-            <article>
-              <span>
-                <Icon name="utensils" />
-              </span>
-              <div>
-                <small>Thực đơn</small>
-                <strong>
-                  {latestMenu
-                    ? `Tuần ${latestMenu.weekNumber}`
-                    : "Chưa công bố"}
-                </strong>
-              </div>
-            </article>
+            {hasAttendance && (
+              <article>
+                <span>
+                  <Icon name="attendance" />
+                </span>
+                <div>
+                  <small>Điểm danh 30 ngày</small>
+                  <strong>
+                    {
+                      data.attendance.filter((item) => item.status === "present")
+                        .length
+                    }{" "}
+                    ngày có mặt
+                  </strong>
+                </div>
+              </article>
+            )}
+            {hasFinance && (
+              <article>
+                <span>
+                  <Icon name="money" />
+                </span>
+                <div>
+                  <small>Học phí cần theo dõi</small>
+                  <strong>
+                    {money(
+                      upcomingInvoices.reduce(
+                        (sum, item) =>
+                          sum +
+                          Math.max(
+                            0,
+                            (item.totalAmount || 0) - (item.paidAmount || 0),
+                          ),
+                        0,
+                      ),
+                    )}
+                  </strong>
+                </div>
+              </article>
+            )}
+            {hasNutrition && (
+              <article>
+                <span>
+                  <Icon name="utensils" />
+                </span>
+                <div>
+                  <small>Thực đơn</small>
+                  <strong>
+                    {latestMenu
+                      ? `Tuần ${latestMenu.weekNumber}`
+                      : "Chưa công bố"}
+                  </strong>
+                </div>
+              </article>
+            )}
           </section>
           {isOverview ? (
             <section className="parent-dashboard">
@@ -385,42 +452,52 @@ export default function ParentPortal() {
                       <span><Icon name={item.icon} size={18} /></span><div><strong>{item.title}</strong><small>{item.detail}</small></div><Icon name="chevronRight" size={17} />
                     </button>)}
                   </div>
-                ) : <div className="parent-all-clear"><span><Icon name="check" size={20} /></span><div><strong>Hôm nay chưa có việc nào cần xử lý</strong><p>Bạn sẽ nhận thông báo tại đây khi có khoản cần thanh toán, đơn xin nghỉ hoặc thông tin mới.</p></div></div>}
+                ) : <div className="parent-all-clear"><span><Icon name="check" size={20} /></span><div><strong>Hôm nay chưa có việc nào cần xử lý</strong><p>Bạn sẽ nhận thông báo tại đây khi có thông tin mới từ nhà trường.</p></div></div>}
               </article>
               <div className="parent-dashboard-side">
                 <article className="content-card parent-today-card">
                   <div className="card-heading"><div><p className="card-kicker">TÌNH HÌNH HÔM NAY</p><h2>{child.fullName}</h2></div></div>
                   <div className="parent-today-list">
-                    <div><span className={`parent-today-icon ${todayAttendance?.status === "present" ? "good" : ""}`}><Icon name="attendance" size={16} /></span><p><small>Điểm danh</small><strong>{todayAttendance ? (attendanceText[todayAttendance.status] || todayAttendance.status) : "Chưa có dữ liệu"}</strong></p></div>
-                    <div><span className="parent-today-icon warm"><Icon name="utensils" size={16} /></span><p><small>Bữa trưa</small><strong>{menuForToday ? (lunchDishes(menuForToday.lunch) || "Đã có thực đơn") : "Chưa công bố"}</strong></p></div>
+                    {hasAttendance && (
+                      <div><span className={`parent-today-icon ${todayAttendance?.status === "present" ? "good" : ""}`}><Icon name="attendance" size={16} /></span><p><small>Điểm danh</small><strong>{todayAttendance ? (attendanceText[todayAttendance.status] || todayAttendance.status) : "Chưa có dữ liệu"}</strong></p></div>
+                    )}
+                    {hasNutrition && (
+                      <div><span className="parent-today-icon warm"><Icon name="utensils" size={16} /></span><p><small>Bữa trưa</small><strong>{menuForToday ? (lunchDishes(menuForToday.lunch) || "Đã có thực đơn") : "Chưa công bố"}</strong></p></div>
+                    )}
                     <div><span className="parent-today-icon purple"><Icon name="classes" size={16} /></span><p><small>Lớp học</small><strong>{child.currentClassName || "Chưa xếp lớp"}</strong></p></div>
                   </div>
                 </article>
                 <article className="content-card parent-quick-card">
                   <p className="card-kicker">TRUY CẬP NHANH</p>
-                  <div><button type="button" onClick={() => openPortalTab("leave")}><Icon name="calendar" size={16} /> Xin nghỉ</button><button type="button" onClick={() => openPortalTab("menu")}><Icon name="utensils" size={16} /> Thực đơn</button><button type="button" onClick={() => openPortalTab("finance")}><Icon name="money" size={16} /> Học phí</button></div>
+                  <div>
+                    <button type="button" onClick={() => openPortalTab("profile")}><Icon name="students" size={16} /> Hồ sơ bé</button>
+                    {hasAttendance && <button type="button" onClick={() => openPortalTab("leave")}><Icon name="calendar" size={16} /> Xin nghỉ</button>}
+                    {hasNutrition && <button type="button" onClick={() => openPortalTab("menu")}><Icon name="utensils" size={16} /> Thực đơn</button>}
+                    {hasFinance && <button type="button" onClick={() => openPortalTab("finance")}><Icon name="money" size={16} /> Học phí</button>}
+                  </div>
                 </article>
               </div>
-              <article className="content-card parent-notification-card">
-                <div className="card-heading"><div><p className="card-kicker">THÔNG TIN MỚI</p><h2>Thông báo gần đây</h2></div><button type="button" className="button button-secondary" onClick={() => openPortalTab("announcements")}>Xem thông báo lớp</button></div>
-                {data.notifications.length ? <div className="parent-dashboard-notifications">{data.notifications.slice(0, 4).map((item) => <button type="button" key={item._id} className={item.isRead ? "" : "unread"} onClick={() => openPortalTab("announcements")}><span><Icon name={item.type === "finance" ? "money" : item.type === "attendance" ? "attendance" : "bell"} size={16} /></span><div><strong>{item.title}</strong><small>{item.message}</small></div>{!item.isRead && <i aria-label="Chưa đọc" />}</button>)}</div> : <div className="empty-state compact">Chưa có thông báo mới từ nhà trường.</div>}
-              </article>
+              {hasNotifications && (
+                <article className="content-card parent-notification-card">
+                  <div className="card-heading"><div><p className="card-kicker">THÔNG TIN MỚI</p><h2>Thông báo gần đây</h2></div>{hasClassAnnouncements && <button type="button" className="button button-secondary" onClick={() => openPortalTab("announcements")}>Xem thông báo lớp</button>}</div>
+                  {data.notifications.length ? <div className="parent-dashboard-notifications">{data.notifications.slice(0, 4).map((item) => <button type="button" key={item._id} className={item.isRead ? "" : "unread"} onClick={() => openPortalTab(hasClassAnnouncements ? "announcements" : "profile")}><span><Icon name={item.type === "finance" ? "money" : item.type === "attendance" ? "attendance" : "bell"} size={16} /></span><div><strong>{item.title}</strong><small>{item.message}</small></div>{!item.isRead && <i aria-label="Chưa đọc" />}</button>)}</div> : <div className="empty-state compact">Chưa có thông báo mới từ nhà trường.</div>}
+                </article>
+              )}
             </section>
           ) : <>
           <nav className="parent-portal-tabs" aria-label="Chức năng dành cho phụ huynh">
             {[
               ["profile", "students", "Hồ sơ của con"],
-              ["announcements", "bell", "Thông báo lớp"],
-              ["attendance", "attendance", "Điểm danh"],
-              ["leave", "calendar", "Xin nghỉ & phản hồi"],
-              ["finance", "money", "Học phí"],
-              ["menu", "utensils", "Thực đơn bán trú"],
+              ...(hasClassAnnouncements ? [["announcements", "bell", "Thông báo lớp"]] : []),
+              ...(hasAttendance ? [["attendance", "attendance", "Điểm danh"], ["leave", "calendar", "Xin nghỉ & phản hồi"]] : []),
+              ...(hasFinance ? [["finance", "money", "Học phí"]] : []),
+              ...(hasNutrition ? [["menu", "utensils", "Thực đơn bán trú"]] : []),
             ].map(([key, icon, label]) => (
               <button
                 key={key}
                 type="button"
                 className={activeTab === key ? "active" : ""}
-                onClick={() => setActiveTab(key)}
+                onClick={() => openPortalTab(key)}
                 aria-current={activeTab === key ? "page" : undefined}
               >
                 <Icon name={icon} size={16} />
@@ -437,7 +514,7 @@ export default function ParentPortal() {
               </div>
               <div className="parent-profile-actions">
                 <span className="history-count">Năm học {child.schoolYear || "—"}</span>
-                {!profileEditing && <button type="button" className="button button-primary" onClick={beginProfileEdit}><Icon name="settings" size={15} /> Gửi yêu cầu cập nhật</button>}
+                {hasFeedback && !profileEditing && <button type="button" className="button button-primary" onClick={beginProfileEdit}><Icon name="settings" size={15} /> Gửi yêu cầu cập nhật</button>}
               </div>
             </div>
             {profileNotice && <div className={`timekeeping-notice ${profileNotice.startsWith("Đã ") ? "success" : "error"}`}>{profileNotice}</div>}
@@ -448,7 +525,14 @@ export default function ParentPortal() {
               <label>Ngày sinh<input required type="date" max={today()} value={profileForm.birthDate || ""} onChange={(e) => setProfileForm({ ...profileForm, birthDate: e.target.value })} /></label>
               <label>Giới tính<select value={profileForm.gender || "male"} onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}><option value="male">Nam</option><option value="female">Nữ</option></select></label>
               <label>Quốc tịch<input maxLength="80" value={profileForm.nationality || ""} onChange={(e) => setProfileForm({ ...profileForm, nationality: e.target.value })} /></label>
-              <label>Dân tộc<input maxLength="80" value={profileForm.ethnicity || ""} onChange={(e) => setProfileForm({ ...profileForm, ethnicity: e.target.value })} /></label>
+              <label>
+                Dân tộc
+                <select value={profileForm.ethnicity || "Kinh"} onChange={(e) => setProfileForm({ ...profileForm, ethnicity: e.target.value })}>
+                  {[...new Set([profileForm.ethnicity, ...ETHNICITY_OPTIONS].filter(Boolean))].map((eth) => (
+                    <option key={eth} value={eth}>{eth}</option>
+                  ))}
+                </select>
+              </label>
               <label>Nơi sinh<input maxLength="120" value={profileForm.birthPlace || ""} onChange={(e) => setProfileForm({ ...profileForm, birthPlace: e.target.value })} /></label>
               <label className="form-wide">Địa chỉ<input maxLength="500" value={profileForm.address || ""} onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })} /></label>
               <div className="parent-form-section-title form-wide"><span className="warm"><Icon name="utensils" size={17} /></span><div><strong>Dị ứng và dinh dưỡng</strong><small>Dữ liệu này sẽ được giáo viên và nhà bếp sử dụng khi chuẩn bị bữa ăn</small></div></div>
@@ -460,7 +544,15 @@ export default function ParentPortal() {
               <label>Nhóm máu<select value={profileForm.bloodType || ""} onChange={(e) => setProfileForm({ ...profileForm, bloodType: e.target.value })}><option value="">Chưa xác định</option>{["A", "B", "AB", "O", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((bt) => <option key={bt} value={bt}>Nhóm máu {bt}</option>)}</select></label>
               <label>Người liên hệ khẩn cấp<input maxLength="120" value={profileForm.emergencyName || ""} onChange={(e) => setProfileForm({ ...profileForm, emergencyName: e.target.value })} /></label>
               <label>Số điện thoại<input maxLength="15" value={profileForm.emergencyPhone || ""} onChange={(e) => setProfileForm({ ...profileForm, emergencyPhone: e.target.value })} /></label>
-              <label className="form-wide">Quan hệ với bé<input maxLength="80" value={profileForm.emergencyRelationship || ""} onChange={(e) => setProfileForm({ ...profileForm, emergencyRelationship: e.target.value })} /></label>
+              <label className="form-wide">
+                Quan hệ với bé
+                <select value={formatPickerRelationLabel(profileForm.emergencyRelationship) || ""} onChange={(e) => setProfileForm({ ...profileForm, emergencyRelationship: e.target.value })}>
+                  <option value="">-- Chọn mối quan hệ --</option>
+                  {PICKER_RELATION_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>{rel}</option>
+                  ))}
+                </select>
+              </label>
               <div className="form-actions form-wide"><button type="button" className="button button-secondary" onClick={() => setProfileEditing(false)}>Hủy</button><button className="button button-primary" disabled={profileSaving}>{profileSaving ? "Đang lưu..." : "Lưu hồ sơ"}</button></div>
               <p className="form-wide parent-profile-policy">Mọi thay đổi đều được gửi nhà trường phê duyệt trước khi áp dụng. Mã học sinh, lớp, năm học và trạng thái học tập do nhà trường quản lý.</p>
             </form>

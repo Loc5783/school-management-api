@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const AuditLog = require('../models/zone1_system/AuditLog');
+const Tenant = require('../models/zone1_system/Tenant');
 const Student = require('../models/zone3_school/Student');
 const User = require('../models/zone1_system/User');
 const Employee = require('../models/zone2_hr/Employee');
@@ -7,6 +8,11 @@ const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
 const Classroom = require('../models/zone3_school/Classroom');
 const { hashPassword } = require('../utils/passwordHash');
 const { assertPersonCodeAvailable, generateNextPersonCode } = require('../services/personCodeService');
+const {
+  normalizeDepartmentCode,
+  getDepartmentLabel,
+  resolveValidTenantCampus
+} = require('../constants/preschoolEnums');
 const {
   buildTenantFilter,
   assertTenantContext,
@@ -57,24 +63,32 @@ const serializeParent = (user) => ({
   lastLogin: user.lastLogin
 });
 
-const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => ({
-  _id: user._id,
-  username: user.username,
-  role: user.role,
-  position: employee?.position || (employee ? positionByRole[user.role] : (user.employeeInfo?.position || '')),
-  campus: employee?.campus || '',
-  departmentName: employee?.departmentName || '',
-  faceDataUrl: faceDataUrl || '',
-  profile: {
-    fullName: user.profile?.fullName,
-    phone: user.profile?.phone,
-    email: user.profile?.email
-  },
-  status: user.status,
-  employeeId: employee?.employeeCode || '',
-  createdAt: user.createdAt,
-  lastLogin: user.lastLogin
-});
+const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
+  const resolvedPosition = employee?.position || (employee ? positionByRole[user.role] : (user.employeeInfo?.position || ''));
+  const resolvedDepartmentCode = normalizeDepartmentCode(
+    employee?.departmentCode || user.employeeInfo?.departmentCode || employee?.departmentName,
+    resolvedPosition
+  );
+  return {
+    _id: user._id,
+    username: user.username,
+    role: user.role,
+    position: resolvedPosition,
+    campus: employee?.campus || 'Cơ sở chính',
+    departmentCode: resolvedDepartmentCode,
+    departmentName: employee?.departmentName || getDepartmentLabel(resolvedDepartmentCode, resolvedPosition),
+    faceDataUrl: faceDataUrl || '',
+    profile: {
+      fullName: user.profile?.fullName,
+      phone: user.profile?.phone,
+      email: user.profile?.email
+    },
+    status: user.status,
+    employeeId: employee?.employeeCode || '',
+    createdAt: user.createdAt,
+    lastLogin: user.lastLogin
+  };
+};
 
 const canAssignStaffRole = (actor, role) => actor?.role === 'admin'
   || (actor?.role === 'hr' && ['teacher', 'accountant', 'chef', 'guard', 'hr'].includes(role));
@@ -360,7 +374,7 @@ const listInternalAccounts = async (req, res) => {
       userId: { $in: accountIds },
       ...tenantFilter
     })
-      .select('userId employeeCode position campus departmentName')
+      .select('userId employeeCode position campus departmentCode departmentName')
       .lean();
 
     const employeeByUserId = new Map(employees.map((employee) => [String(employee.userId), employee]));
@@ -369,12 +383,13 @@ const listInternalAccounts = async (req, res) => {
     const faceByEmployeeDocId = new Map();
     let summary = undefined;
     let unlinkedEmployees = undefined;
+    let campuses = undefined;
 
     if (req.query.includeMeta === '1') {
       const hasObjectIdTenant = Boolean(tenantFilter.tenantId && mongoose.isValidObjectId(tenantFilter.tenantId));
       const empDocIds = employees.map((e) => String(e._id));
 
-      const [faceProfiles, roleStatusStats, rawUnlinked] = await Promise.all([
+      const [faceProfiles, roleStatusStats, rawUnlinked, tenantDoc] = await Promise.all([
         hasObjectIdTenant && empDocIds.length > 0
           ? BiometricFaceProfile.find({
               tenantId: tenantFilter.tenantId,
@@ -398,11 +413,15 @@ const listInternalAccounts = async (req, res) => {
           status: { $ne: 'resigned' },
           ...tenantFilter
         })
-          .select('_id employeeCode fullName phone email position campus departmentName')
+          .select('_id employeeCode fullName phone email position campus departmentCode departmentName')
           .sort({ fullName: 1 })
           .limit(200)
-          .lean()
+          .lean(),
+        hasObjectIdTenant
+          ? Tenant.findById(tenantFilter.tenantId).select('name campuses').lean()
+          : Promise.resolve(null)
       ]);
+      campuses = resolveValidTenantCampus(tenantDoc, '').validCampusNames;
 
       faceProfiles.forEach((fp) => {
         if (fp.faceDataUrl) {
@@ -425,17 +444,22 @@ const listInternalAccounts = async (req, res) => {
         });
       }
 
-      unlinkedEmployees = rawUnlinked.map((emp) => ({
-        _id: emp._id,
-        employeeCode: emp.employeeCode,
-        fullName: emp.fullName,
-        phone: emp.phone || '',
-        email: emp.email || '',
-        position: emp.position || 'teacher',
-        campus: emp.campus || 'Cơ sở chính',
-        departmentName: emp.departmentName || '',
-        faceDataUrl: unlinkedFaceMap.get(String(emp._id)) || ''
-      }));
+      unlinkedEmployees = rawUnlinked.map((emp) => {
+        const pos = emp.position || 'teacher';
+        const deptCode = normalizeDepartmentCode(emp.departmentCode || emp.departmentName, pos);
+        return {
+          _id: emp._id,
+          employeeCode: emp.employeeCode,
+          fullName: emp.fullName,
+          phone: emp.phone || '',
+          email: emp.email || '',
+          position: pos,
+          campus: emp.campus || 'Cơ sở chính',
+          departmentCode: deptCode,
+          departmentName: emp.departmentName || getDepartmentLabel(deptCode, pos),
+          faceDataUrl: unlinkedFaceMap.get(String(emp._id)) || ''
+        };
+      });
 
       const stats = {
         totalAll: 0,
@@ -471,6 +495,7 @@ const listInternalAccounts = async (req, res) => {
       }),
       ...(summary ? { summary } : {}),
       ...(unlinkedEmployees ? { unlinkedEmployees } : {}),
+      ...(campuses ? { campuses } : {}),
       pagination: {
         page,
         limit,
@@ -493,7 +518,7 @@ const createInternalAccount = async (req, res) => {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
 
-    const { username, password, profile = {}, role, existingEmployeeId, position, campus, departmentName } = req.body;
+    const { username, password, profile = {}, role, existingEmployeeId, position, campus, departmentCode, departmentName } = req.body;
     const validationError = validateInternalAccount({ username, password, profile, role }, req.user);
     if (validationError) return res.status(422).json({ success: false, message: validationError });
 
@@ -501,8 +526,13 @@ const createInternalAccount = async (req, res) => {
     if (requestedPosition && !validPositionsByRole[role]?.includes(requestedPosition)) {
       return res.status(422).json({ success: false, message: 'Chức danh công việc không phù hợp với nhóm vai trò đã chọn' });
     }
-    const cleanCampus = campus ? String(campus).trim().slice(0, 120) : '';
-    const cleanDepartmentName = departmentName ? String(departmentName).trim().slice(0, 120) : '';
+    const effectivePosition = requestedPosition || positionByRole[role] || 'teacher';
+    const tenantDoc = targetTenantId && mongoose.isValidObjectId(targetTenantId)
+      ? await Tenant.findById(targetTenantId).select('name campuses').lean()
+      : null;
+    const { campusName: cleanCampus } = resolveValidTenantCampus(tenantDoc, campus);
+    const cleanDepartmentCode = normalizeDepartmentCode(departmentCode || departmentName, effectivePosition);
+    const cleanDepartmentName = getDepartmentLabel(cleanDepartmentCode, effectivePosition);
 
     if (existingEmployeeId !== undefined && existingEmployeeId !== null && existingEmployeeId !== '' && !mongoose.isValidObjectId(existingEmployeeId)) {
       return res.status(400).json({ success: false, message: 'ID hồ sơ nhân sự liên kết không hợp lệ' });
@@ -570,7 +600,10 @@ const createInternalAccount = async (req, res) => {
         if (createdAccount.profile.phone) resolvedEmployee.phone = createdAccount.profile.phone;
         if (createdAccount.profile.email) resolvedEmployee.email = createdAccount.profile.email;
         if (cleanCampus) resolvedEmployee.campus = cleanCampus;
-        if (cleanDepartmentName) resolvedEmployee.departmentName = cleanDepartmentName;
+        if (cleanDepartmentCode) {
+          resolvedEmployee.departmentCode = cleanDepartmentCode;
+          resolvedEmployee.departmentName = cleanDepartmentName;
+        }
         resolvedEmployee.payrollRole = role;
         if (requestedPosition) {
           resolvedEmployee.position = requestedPosition;
@@ -590,13 +623,14 @@ const createInternalAccount = async (req, res) => {
           fullName: createdAccount.profile.fullName,
           phone: createdAccount.profile.phone,
           email: createdAccount.profile.email,
-          ...(cleanCampus ? { campus: cleanCampus } : {}),
-          ...(cleanDepartmentName ? { departmentName: cleanDepartmentName } : {}),
+          campus: cleanCampus || 'Cơ sở chính',
+          departmentCode: cleanDepartmentCode,
+          departmentName: cleanDepartmentName,
           gender: null,
           contractType: null,
           startDate: null,
           qualification: { degree: '', major: '' },
-          position: requestedPosition || positionByRole[role] || 'teacher',
+          position: effectivePosition,
           payrollRole: role,
           status: 'active',
           salaryConfig: { baseSalary: 0, positionAllowance: 0, lunchAllowance: 0 }
@@ -606,7 +640,8 @@ const createInternalAccount = async (req, res) => {
 
       createdAccount.employeeInfo = {
         employeeId: resolvedEmployee.employeeCode,
-        position: resolvedEmployee.position || positionByRole[role] || 'teacher',
+        position: resolvedEmployee.position || effectivePosition,
+        departmentCode: resolvedEmployee.departmentCode || cleanDepartmentCode,
         baseSalary: Number(resolvedEmployee.salaryConfig?.baseSalary || 0)
       };
       await createdAccount.save(txOpts(session));
@@ -683,7 +718,10 @@ const updateInternalAccount = async (req, res) => {
     const targetError = canManageInternalTarget(req.user, account);
     if (targetError) return res.status(409).json({ success: false, message: targetError });
 
-    const { username, password, profile = {}, role, status, position, campus, departmentName } = req.body;
+    const { username, password, profile = {}, role, status, position, campus, departmentCode, departmentName } = req.body;
+    const tenantDocForUpdate = tenantContext.isSaaS && mongoose.isValidObjectId(tenantContext.tenantId)
+      ? await Tenant.findById(tenantContext.tenantId).select('name campuses').lean()
+      : null;
     const effectiveCheckRole = role !== undefined ? role : account.role;
     const requestedUpdatePosition = position !== undefined && position !== null && String(position).trim()
       ? String(position).trim()
@@ -909,10 +947,7 @@ const updateInternalAccount = async (req, res) => {
         employee.phone = target.profile.phone || '';
         employee.email = target.profile.email || '';
         if (campus !== undefined && String(campus).trim()) {
-          employee.campus = String(campus).trim().slice(0, 120);
-        }
-        if (departmentName !== undefined) {
-          employee.departmentName = String(departmentName || '').trim().slice(0, 120);
+          employee.campus = resolveValidTenantCampus(tenantDocForUpdate, campus).campusName;
         }
         employee.payrollRole = target.role;
         if (requestedUpdatePosition) {
@@ -920,10 +955,17 @@ const updateInternalAccount = async (req, res) => {
         } else if (!validPositionsByRole[target.role].includes(employee.position)) {
           employee.position = positionByRole[target.role];
         }
+        if (departmentCode !== undefined || departmentName !== undefined) {
+          const nextDeptCode = normalizeDepartmentCode(departmentCode ?? departmentName, employee.position);
+          employee.departmentCode = nextDeptCode;
+          employee.departmentName = getDepartmentLabel(nextDeptCode, employee.position);
+        }
         target.set('employeeInfo.position', employee.position);
+        target.set('employeeInfo.departmentCode', employee.departmentCode || normalizeDepartmentCode('', employee.position));
         await employee.save({ session });
       } else if (requestedUpdatePosition) {
         target.set('employeeInfo.position', requestedUpdatePosition);
+        target.set('employeeInfo.departmentCode', normalizeDepartmentCode(departmentCode || departmentName, requestedUpdatePosition));
       }
 
       await target.save({ session });

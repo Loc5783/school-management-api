@@ -72,7 +72,7 @@ const buildAuthorizedPickersFromParents = (parents = [], existingPickers = []) =
       result.push({
         fullName,
         phone,
-        relationship: RELATIONSHIP_LABEL[parent.relationship] || parent.relationship || 'Phụ huynh',
+        relationship: RELATIONSHIP_LABEL[parent.relationship] || parent.relationship || 'Người thân',
         isActive: true
       });
     }

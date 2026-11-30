@@ -6,6 +6,7 @@ const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const Payment = require('../models/zone4_finance/Payment');
 const { getStaffingSnapshot } = require('../services/staffingService');
 const { collectSchoolOperationalAlerts } = require('../services/schoolOperationalNotificationService');
+const { buildPrincipalDashboardSummary } = require('../services/principalDashboardService');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter } = require('../services/tenantFilterService');
@@ -367,8 +368,31 @@ const publishReport = async (req, res) => {
     }
 };
 
+// ==============================
+// 8. Báo cáo tổng hợp Hiệu trưởng & Điều hành Phó Hiệu trưởng
+// ==============================
+const getExecutiveSummary = async (req, res) => {
+    try {
+        const data = await buildPrincipalDashboardSummary(req, {
+            month: req.query.month
+        });
+        return res.json({
+            success: true,
+            message: 'Tổng hợp báo cáo Ban Giám hiệu thành công',
+            data
+        });
+    } catch (err) {
+        console.error('Lỗi tổng hợp báo cáo Ban Giám hiệu:', err);
+        return res.status(err.statusCode || 500).json({
+            success: false,
+            message: err.statusCode ? err.message : 'Không thể tổng hợp dữ liệu báo cáo Ban Giám hiệu'
+        });
+    }
+};
+
 module.exports = {
     getDashboardStats,
+    getExecutiveSummary,
     getClassReport,
     getFinanceReport,
     saveReport,

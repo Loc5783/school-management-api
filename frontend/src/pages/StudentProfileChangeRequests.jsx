@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
+import { formatPickerRelationLabel } from '../utils/preschoolOptions';
 
 const labels = {
   fullName: 'Họ và tên',
@@ -36,17 +37,31 @@ const formatChangeValue = (key, value) => {
   if (key === 'authorizedPickers' && Array.isArray(value)) {
     if (!value.length) return 'Xóa danh sách người đón phụ';
     return value
-      .map((p) => `${p.fullName || '—'}${p.relationship ? ` (${p.relationship})` : ''}${p.phone ? ` · ${p.phone}` : ''}`)
+      .map((p) => `${p.fullName || '—'}${p.relationship ? ` (${formatPickerRelationLabel(p.relationship)})` : ''}${p.phone ? ` · ${p.phone}` : ''}`)
       .join('; ');
   }
   if (key === 'allergies' && Array.isArray(value)) {
     if (!value.length) return 'Không có dị ứng';
+    const sevMap = { mild: 'nhẹ', moderate: 'vừa', severe: 'nặng' };
     return value
-      .map((a) => (typeof a === 'string' ? a : `${a.allergen || a.name || 'Dị ứng'}${a.reaction ? ` (${a.reaction})` : ''}`))
+      .map((a) => {
+        if (typeof a === 'string') return a;
+        const detail = [a.note || a.reaction, sevMap[a.severity]].filter(Boolean).join(', ');
+        return `${a.allergen || a.name || 'Dị ứng'}${detail ? ` (${detail})` : ''}`;
+      })
       .join(', ');
   }
+  if (key === 'disease' && typeof value === 'object') {
+    const parts = [
+      value.name,
+      value.description,
+      value.medication ? `Thuốc: ${value.medication}` : '',
+      value.note
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Không có bệnh lý đặc biệt';
+  }
   if (key === 'emergencyContact' && typeof value === 'object') {
-    return [value.name, value.relationship, value.phone].filter(Boolean).join(' · ') || 'Cập nhật liên hệ';
+    return [value.name, formatPickerRelationLabel(value.relationship), value.phone].filter(Boolean).join(' · ') || 'Cập nhật liên hệ';
   }
   if (Array.isArray(value)) {
     return value.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ');

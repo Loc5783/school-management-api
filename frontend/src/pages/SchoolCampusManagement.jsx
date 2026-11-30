@@ -8,6 +8,12 @@ import {
   updateCampus
 } from '../api/multiSchool';
 import { getStoredUser } from '../utils/storage';
+import {
+  MODULE_LABELS,
+  isRouteAllowedByTenant,
+  isTenantModuleEnabled,
+  syncStoredTenantModules
+} from '../utils/tenantModules';
 import { toFriendlyVietnameseNotice } from '../utils/vietnameseHardwareTranslator';
 
 const DEFAULT_SCHOOL_SETTINGS = {
@@ -26,24 +32,7 @@ const DEFAULT_SCHOOL_SETTINGS = {
   internalAnnouncementFooter: ''
 };
 
-const MODULE_LABELS = {
-  classrooms: 'Quản lý Lớp học của trường',
-  students: 'Hồ sơ & Sức khỏe Học sinh',
-  attendance: 'Điểm danh Khuôn mặt & Đơn nghỉ',
-  daily_care: 'Sổ theo dõi & Chăm sóc trẻ hằng ngày',
-  pickups: 'Đón trả trẻ an toàn bằng Mã QR',
-  guard: 'Trực cổng Bảo vệ & Khách ra vào',
-  nutrition: 'Bếp ăn Bán trú & Lưu mẫu 24h',
-  timekeeping: 'Máy chấm công & Cầu nối nội bộ',
-  accounts: 'Cấp phát Tài khoản & Phân quyền Trường',
-  hr: 'Hồ sơ Nhân sự & Tiền lương',
-  finance: 'Thu học phí & Công nợ',
-  procurement: 'Cơ sở vật chất & Mua sắm',
-  reports: 'Báo cáo Thống kê Điều hành',
-  chat: 'Tin nhắn Giáo viên – Phụ huynh',
-  feedback: 'Góp ý từ Phụ huynh',
-  notifications: 'Thông báo Nội bộ Trường'
-};
+// Đã đồng bộ nhãn MODULE_LABELS từ trung tâm `tenantModules.js`
 
 /**
  * Cộng số phút cho phép trễ vào giờ mở cửa đón trẻ để hiển thị mốc giờ tính đi muộn trực quan.
@@ -106,6 +95,9 @@ export default function SchoolCampusManagement() {
       setSchool(loadedSchool);
       setCampuses(loadedCampuses);
       setPrimaryCampus(mainCampus);
+      if (loadedSchool) {
+        syncStoredTenantModules(loadedSchool);
+      }
 
       const ss = loadedSchool?.schoolSettings || {};
       const hydrated = {
@@ -228,6 +220,10 @@ export default function SchoolCampusManagement() {
   const totalStudents = campuses.reduce((sum, c) => sum + (c.studentCount || 0), 0);
   const maxStudentsQuota = school?.quotas?.maxStudents || 800;
   const maxStaffQuota = school?.quotas?.maxStaff || 200;
+  const canOpenDevices = isRouteAllowedByTenant('/devices');
+  const canOpenAccounts = isRouteAllowedByTenant('/accounts');
+  const canOpenClassrooms = isRouteAllowedByTenant('/classrooms');
+  const hasTimekeepingAddon = isTenantModuleEnabled('timekeeping');
 
   return (
     <AppShell
@@ -248,7 +244,7 @@ export default function SchoolCampusManagement() {
           <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading}>
             <Icon name="refresh" size={15} /> {loading ? 'Đang làm mới...' : 'Làm mới'}
           </button>
-          {isAdmin && (
+          {isAdmin && canOpenDevices && (
             <Link className="button button-primary" to="/devices">
               <Icon name="clock" size={15} /> Máy chấm công &amp; Cầu nối nội bộ
             </Link>
@@ -281,9 +277,11 @@ export default function SchoolCampusManagement() {
                 <strong>{school?.name || '—'} ({school?.code || '—'})</strong>. Bạn có thể chuyển nhanh sang phân hiệu khác ở thanh menu bên trái.
               </span>
             </div>
-            <Link className="button button-secondary" to="/devices" style={{ minHeight: 36 }}>
-              Quét &amp; Gán Máy Chấm Công →
-            </Link>
+            {canOpenDevices && (
+              <Link className="button button-secondary" to="/devices" style={{ minHeight: 36 }}>
+                Quét &amp; Gán Máy Chấm Công →
+              </Link>
+            )}
           </div>
         )}
 
@@ -672,66 +670,72 @@ export default function SchoolCampusManagement() {
                 <div className="hn-summary-card" style={{ background: '#ffffff', borderColor: '#e2e8f0' }}>
                   <p className="card-kicker">LỐI TẮT QUẢN TRỊ PHÂN HIỆU</p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                    <Link
-                      to="/accounts"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 12px',
-                        borderRadius: 11,
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        fontSize: 13,
-                        fontWeight: 700,
-                        color: '#0f172a'
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <Icon name="users" size={15} /> Cấp Tài khoản Chức năng
-                      </span>
-                      <Icon name="chevronRight" size={15} />
-                    </Link>
-                    <Link
-                      to="/classrooms"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 12px',
-                        borderRadius: 11,
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        fontSize: 13,
-                        fontWeight: 700,
-                        color: '#0f172a'
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <Icon name="classes" size={15} /> Quản lý Khung Lớp học
-                      </span>
-                      <Icon name="chevronRight" size={15} />
-                    </Link>
-                    <Link
-                      to="/devices"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 12px',
-                        borderRadius: 11,
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        fontSize: 13,
-                        fontWeight: 700,
-                        color: '#0f172a'
-                      }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <Icon name="clock" size={15} /> Máy chấm công &amp; Khuôn mặt
-                      </span>
-                      <Icon name="chevronRight" size={15} />
-                    </Link>
+                    {canOpenAccounts && (
+                      <Link
+                        to="/accounts"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          borderRadius: 11,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: '#0f172a'
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <Icon name="users" size={15} /> Cấp Tài khoản Chức năng
+                        </span>
+                        <Icon name="chevronRight" size={15} />
+                      </Link>
+                    )}
+                    {canOpenClassrooms && (
+                      <Link
+                        to="/classrooms"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          borderRadius: 11,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: '#0f172a'
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <Icon name="classes" size={15} /> Quản lý Khung Lớp học
+                        </span>
+                        <Icon name="chevronRight" size={15} />
+                      </Link>
+                    )}
+                    {canOpenDevices && (
+                      <Link
+                        to="/devices"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          borderRadius: 11,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: '#0f172a'
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <Icon name="clock" size={15} /> Máy chấm công &amp; Khuôn mặt
+                        </span>
+                        <Icon name="chevronRight" size={15} />
+                      </Link>
+                    )}
                   </div>
                 </div>
               )}
@@ -838,62 +842,68 @@ export default function SchoolCampusManagement() {
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                  <Link
-                    to="/accounts"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '13px 15px',
-                      borderRadius: 14,
-                      background: '#ffffff',
-                      border: '1px solid #dbeafe'
-                    }}
-                  >
-                    <span className="quick-icon blue"><Icon name="users" size={18} /></span>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Cấp Tài khoản Chức năng</strong>
-                      <small style={{ color: '#64748b', fontSize: 12 }}>Tạo Giám đốc, Giáo viên, Đầu bếp, Kế toán...</small>
-                    </span>
-                  </Link>
+                  {canOpenAccounts && (
+                    <Link
+                      to="/accounts"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '13px 15px',
+                        borderRadius: 14,
+                        background: '#ffffff',
+                        border: '1px solid #dbeafe'
+                      }}
+                    >
+                      <span className="quick-icon blue"><Icon name="users" size={18} /></span>
+                      <span style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Cấp Tài khoản Chức năng</strong>
+                        <small style={{ color: '#64748b', fontSize: 12 }}>Tạo Giám đốc, Giáo viên, Đầu bếp, Kế toán...</small>
+                      </span>
+                    </Link>
+                  )}
 
-                  <Link
-                    to="/classrooms"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '13px 15px',
-                      borderRadius: 14,
-                      background: '#ffffff',
-                      border: '1px solid #dbeafe'
-                    }}
-                  >
-                    <span className="quick-icon green"><Icon name="classes" size={18} /></span>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học Phân hiệu</strong>
-                      <small style={{ color: '#64748b', fontSize: 12 }}>Mở lớp mới &amp; gán Giáo viên chủ nhiệm</small>
-                    </span>
-                  </Link>
+                  {canOpenClassrooms && (
+                    <Link
+                      to="/classrooms"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '13px 15px',
+                        borderRadius: 14,
+                        background: '#ffffff',
+                        border: '1px solid #dbeafe'
+                      }}
+                    >
+                      <span className="quick-icon green"><Icon name="classes" size={18} /></span>
+                      <span style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học Phân hiệu</strong>
+                        <small style={{ color: '#64748b', fontSize: 12 }}>Mở lớp mới &amp; gán Giáo viên chủ nhiệm</small>
+                      </span>
+                    </Link>
+                  )}
 
-                  <Link
-                    to="/devices"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '13px 15px',
-                      borderRadius: 14,
-                      background: '#ffffff',
-                      border: '1px solid #dbeafe'
-                    }}
-                  >
-                    <span className="quick-icon violet"><Icon name="clock" size={18} /></span>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Máy chấm công &amp; Khuôn mặt</strong>
-                      <small style={{ color: '#64748b', fontSize: 12 }}>Quét mạng trường, kéo &amp; đẩy khuôn mặt</small>
-                    </span>
-                  </Link>
+                  {canOpenDevices && (
+                    <Link
+                      to="/devices"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '13px 15px',
+                        borderRadius: 14,
+                        background: '#ffffff',
+                        border: '1px solid #dbeafe'
+                      }}
+                    >
+                      <span className="quick-icon violet"><Icon name="clock" size={18} /></span>
+                      <span style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Máy chấm công &amp; Khuôn mặt</strong>
+                        <small style={{ color: '#64748b', fontSize: 12 }}>Quét mạng trường, kéo &amp; đẩy khuôn mặt</small>
+                      </span>
+                    </Link>
+                  )}
 
                   <Link
                     to="/audit-logs"
@@ -918,44 +928,50 @@ export default function SchoolCampusManagement() {
             )}
 
             <section className="content-card" style={{ padding: '24px 26px' }}>
-              <p className="card-kicker">KẾT NỐI MÁY CHẤM CÔNG &amp; GÓI TÍNH NĂNG ĐÃ CẤP PHÉP</p>
+              <p className="card-kicker">GÓI TÍNH NĂNG &amp; PHÂN HỆ ĐANG CẤP PHÉP</p>
               <h3 style={{ margin: '4px 0 8px', fontSize: 17, color: '#1e3a8a' }}>
-                Địa chỉ nhận điểm danh khuôn mặt tự động theo tên miền hiện tại
+                {hasTimekeepingAddon
+                  ? 'Địa chỉ nhận điểm danh khuôn mặt tự động & Danh sách phân hệ mở'
+                  : 'Danh sách các phân hệ phần mềm đang kích hoạt cho phân hiệu'}
               </h3>
-              <p style={{ margin: '0 0 14px', color: '#475569', fontSize: 13, lineHeight: 1.55 }}>
-                Địa chỉ dưới đây tự động cập nhật theo tên miền trang Web bạn đang truy cập. Khi đổi tên miền mới trong tương lai, bạn chỉ cần mở mục <strong>Máy chấm công</strong> và bấm 1 chạm để đẩy địa chỉ mới xuống máy.
-              </p>
+              {hasTimekeepingAddon && (
+                <>
+                  <p style={{ margin: '0 0 14px', color: '#475569', fontSize: 13, lineHeight: 1.55 }}>
+                    Địa chỉ dưới đây tự động cập nhật theo tên miền trang Web bạn đang truy cập. Khi đổi tên miền mới trong tương lai, bạn chỉ cần mở mục <strong>Máy chấm công</strong> và bấm 1 chạm để đẩy địa chỉ mới xuống máy.
+                  </p>
 
-              {school?.code && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    padding: '12px 16px',
-                    marginBottom: 18,
-                    borderRadius: 12,
-                    background: '#f8fafc',
-                    border: '1px dashed #93c5fd'
-                  }}
-                >
-                  <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
-                    Địa chỉ nhận dữ liệu tự động của phân hiệu:{' '}
-                    <code style={{ fontWeight: 800, color: '#1e3a8a' }}>{dynamicWebhookUrl}</code>
-                  </span>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
-                      <Icon name="copy" size={14} /> {copiedWebhook ? 'Đã sao chép địa chỉ!' : 'Sao chép địa chỉ'}
-                    </button>
-                    {isAdmin && (
-                      <Link className="button button-primary" to="/devices">
-                        Mở trang Máy chấm công →
-                      </Link>
-                    )}
-                  </div>
-                </div>
+                  {school?.code && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        padding: '12px 16px',
+                        marginBottom: 18,
+                        borderRadius: 12,
+                        background: '#f8fafc',
+                        border: '1px dashed #93c5fd'
+                      }}
+                    >
+                      <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
+                        Địa chỉ nhận dữ liệu tự động của phân hiệu:{' '}
+                        <code style={{ fontWeight: 800, color: '#1e3a8a' }}>{dynamicWebhookUrl}</code>
+                      </span>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
+                          <Icon name="copy" size={14} /> {copiedWebhook ? 'Đã sao chép địa chỉ!' : 'Sao chép địa chỉ'}
+                        </button>
+                        {isAdmin && canOpenDevices && (
+                          <Link className="button button-primary" to="/devices">
+                            Mở trang Máy chấm công →
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {Array.isArray(school?.enabledModules) && school.enabledModules.length > 0 && (

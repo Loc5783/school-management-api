@@ -1629,6 +1629,715 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
       expect(latestBucket.cumulativeAccounts).toBeGreaterThanOrEqual(1);
       expect(latestBucket.estimatedArr).toBeGreaterThan(0);
     }
+
+    // 16.4 SuperAdmin điều chỉnh giá Add-on riêng cho từng trường (addonOverrides: giảm giá hoặc tặng kèm 0đ)
+    // và chuyển đổi module bất kỳ giữa Gói Nền (included) <-> Add-on
+    const targetSchool = schools.find((s) => s.code === 'HOANANG-A') || schools[0];
+    const customSchoolAddonRes = await request(app)
+      .put(`/api/multi-school/schools/${targetSchool._id}`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        saasBilling: {
+          useCustomBasePrice: true,
+          customBasePricePerStudentYear: 100000,
+          discountPercent: 10,
+          addonOverrides: [
+            { moduleKey: 'nutrition', pricingMode: 'per_student_year', price: 18000 },
+            { moduleKey: 'pickups', pricingMode: 'free', price: 0 }
+          ]
+        }
+      });
+    expect(customSchoolAddonRes.status).toBe(200);
+
+    const switchModuleModeRes = await request(app)
+      .put('/api/multi-school/settings')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        saasPricing: {
+          basePricePerStudentYear: 100000,
+          minBillableStudentsPerSchool: 30,
+          allModulePricing: [
+            { moduleKey: 'chat', pricingMode: 'included', price: 0 },
+            { moduleKey: 'nutrition', pricingMode: 'per_student_year', price: 25000 },
+            { moduleKey: 'pickups', pricingMode: 'per_student_year', price: 15000 }
+          ]
+        }
+      });
+    expect(switchModuleModeRes.status).toBe(200);
+    expect(switchModuleModeRes.body.data.saasPricing.coreModules).toContain('chat');
+
+    const verifyCustomRes = await request(app)
+      .get('/api/multi-school/schools')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(verifyCustomRes.status).toBe(200);
+    const updatedSchool = verifyCustomRes.body.data.schools.find((s) => String(s._id) === String(targetSchool._id));
+    expect(updatedSchool).toBeTruthy();
+    const customNutri = updatedSchool.saasBilling.activeAddons.find((a) => a.moduleKey === 'nutrition');
+    const customPickup = updatedSchool.saasBilling.activeAddons.find((a) => a.moduleKey === 'pickups');
+    expect(customNutri.unitPrice).toBe(18000);
+    expect(customNutri.isCustomOverride).toBe(true);
+    expect(customPickup.unitPrice).toBe(0);
+    expect(customPickup.annualAmount).toBe(0);
+    expect(updatedSchool.saasBilling.discountPercent).toBe(10);
+  });
+
+  test('17. Personal Profile (/api/auth/me/profile) & HR Customization Sync: Ngày sinh, Gia đình, CCCD, Ngân hàng & Phân quyền Pháp lý', async () => {
+    // 17.1 Giáo viên đăng nhập -> xem Hồ sơ cá nhân (gồm lớp chủ nhiệm & thông tin Employee)
+    const teacherLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: 'HOANANG-A', username: 'gv.thucte10', password: '123456' });
+    expect(teacherLogin.status).toBe(200);
+    const teacherToken = teacherLogin.body.token;
+
+    const getInitProfile = await request(app)
+      .get('/api/auth/me/profile')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(getInitProfile.status).toBe(200);
+    expect(getInitProfile.body.data.employee).toBeTruthy();
+    expect(getInitProfile.body.data.assignedClassrooms.length).toBeGreaterThanOrEqual(1);
+    expect(getInitProfile.body.data.permissions.canSelfEditLegalHrFields).toBe(false);
+    const empId = getInitProfile.body.data.employee._id;
+
+    // 17.2 Giáo viên tự cập nhật Ngày sinh, Giới tính, Gia đình, Liên hệ khẩn cấp & Ngân hàng nhận lương
+    // (nhưng nếu tự gửi idCard thì bị bỏ qua vì CCCD thuộc thẩm quyền HR/Admin)
+    const selfUpdateRes = await request(app)
+      .put('/api/auth/me/profile')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        fullName: 'Cô Giáo Thực Tế 10',
+        gender: 'female',
+        birthDate: '1996-08-20',
+        phone: '0977888999',
+        email: 'gv.thucte10@hoanang.edu.vn',
+        address: 'Số 12 Xuân Thủy, Cầu Giấy, Hà Nội',
+        hometown: 'Nam Định',
+        idCard: '999999999999',
+        familyInfo: {
+          maritalStatus: 'married',
+          spouseName: 'Trần Minh Đức',
+          spousePhone: '0912333444',
+          childrenCount: 1,
+          emergencyContactName: 'Trần Minh Đức',
+          emergencyContactRelation: 'Chồng',
+          emergencyContactPhone: '0912333444',
+          familyNote: 'Đang nuôi 1 con nhỏ'
+        },
+        bankAccount: {
+          bankName: 'Vietcombank',
+          accountNumber: '0491000888999',
+          accountHolder: 'co giao thuc te 10'
+        }
+      });
+    expect(selfUpdateRes.status).toBe(200);
+    expect(selfUpdateRes.body.data.personal.gender).toBe('female');
+    expect(selfUpdateRes.body.data.personal.hometown).toBe('Nam Định');
+    expect(selfUpdateRes.body.data.personal.idCard).toBe(''); // Không cho giáo viên tự ghi đè CCCD pháp lý
+    expect(selfUpdateRes.body.data.personal.familyInfo.spouseName).toBe('Trần Minh Đức');
+    expect(selfUpdateRes.body.data.employee.salarySummary.bankAccount.accountHolder).toBe('CO GIAO THUC TE 10');
+
+    // 17.3 Bộ phận HR / Admin tùy chỉnh CCCD, Ngày cấp, Nơi cấp, BHXH, Bằng cấp cho nhân viên -> Đồng bộ sang Hồ sơ cá nhân của Giáo viên
+    const hrUpdateRes = await request(app)
+      .put(`/api/hr/employees/${empId}`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        employeeCode: getInitProfile.body.data.employee.employeeCode,
+        fullName: 'Cô Giáo Thực Tế 10',
+        phone: '0977888999',
+        email: 'gv.thucte10@hoanang.edu.vn',
+        position: 'teacher',
+        payrollRole: 'teacher',
+        idCard: '036196008899',
+        idCardIssueDate: '2022-05-10',
+        idCardIssuePlace: 'Cục Cảnh sát QLHC về TTXH',
+        socialInsuranceNumber: '0124998877',
+        taxCode: '8112233445',
+        qualification: {
+          degree: 'Cử nhân Sư phạm Mầm non',
+          major: 'Giáo dục Mầm non',
+          graduationYear: 2018
+        }
+      });
+    expect(hrUpdateRes.status).toBe(200);
+    expect(hrUpdateRes.body.data.idCard).toBe('036196008899');
+
+    const verifyTeacherProfile = await request(app)
+      .get('/api/auth/me/profile')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(verifyTeacherProfile.status).toBe(200);
+    expect(verifyTeacherProfile.body.data.personal.idCard).toBe('036196008899');
+    expect(verifyTeacherProfile.body.data.personal.idCardIssuePlace).toBe('CUC_CS_QLHC_TTXH');
+    expect(verifyTeacherProfile.body.data.personal.socialInsuranceNumber).toBe('0124998877');
+    expect(verifyTeacherProfile.body.data.employee.qualification.degree).toBe('bachelor');
+    expect(verifyTeacherProfile.body.data.employee.salarySummary.bankAccount.bankName).toBe('VCB');
+
+    // 17.4 Tài khoản Admin trường (chưa có bản ghi Employee) vẫn đọc & cập nhật đầy đủ Hồ sơ cá nhân + CCCD
+    const adminProfileUpdate = await request(app)
+      .put('/api/auth/me/profile')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        fullName: 'Quản trị viên Phân hiệu A',
+        birthDate: '1991-09-01',
+        gender: 'male',
+        phone: '0909111222',
+        email: 'admin@hoanang.edu.vn',
+        idCard: '001091005566',
+        familyInfo: {
+          maritalStatus: 'married',
+          emergencyContactName: 'Nguyễn Thu Trang',
+          emergencyContactRelation: 'Vợ',
+          emergencyContactPhone: '0909333444'
+        }
+      });
+    expect(adminProfileUpdate.status).toBe(200);
+    expect(adminProfileUpdate.body.data.personal.idCard).toBe('001091005566');
+    expect(adminProfileUpdate.body.data.personal.familyInfo.emergencyContactName).toBe('Nguyễn Thu Trang');
+    expect(adminProfileUpdate.body.data.personal.familyInfo.emergencyContactRelation).toBe('spouse');
+  });
+
+  test('18. Chuẩn hóa Enum Bộ phận / Phân hiệu & Tách biệt Báo cáo Hiệu trưởng vs Điều hành Phó Hiệu trưởng', async () => {
+    // 18.1 Cấp tài khoản Hiệu trưởng: kể cả khi client gửi nhầm tên trường vào campus hoặc gửi chuỗi "Hiệu Trưởng", hệ thống tự chuẩn hóa về Enum & Phân hiệu chuẩn
+    const createPrincipalRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        username: 'ht.truonghoang',
+        password: 'Password@123',
+        role: 'principal',
+        position: 'principal',
+        campus: tenantA.name,
+        departmentName: 'Hiệu Trưởng',
+        profile: {
+          fullName: 'Trương Đình Hoàng',
+          phone: '0846002611',
+          email: 'hoang.ht@hoanang.edu.vn'
+        }
+      });
+    expect(createPrincipalRes.status).toBe(201);
+    expect(createPrincipalRes.body.data.position).toBe('principal');
+    expect(createPrincipalRes.body.data.departmentCode).toBe('BOARD_OF_DIRECTORS');
+    expect(createPrincipalRes.body.data.departmentName).toBe('Ban Giám hiệu');
+    expect(createPrincipalRes.body.data.campus).not.toBe(tenantA.name);
+
+    // 18.2 Cấp tài khoản Phó Hiệu trưởng (`vice_principal`)
+    const createVicePrincipalRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        username: 'pht.minhanh',
+        password: 'Password@123',
+        role: 'principal',
+        position: 'vice_principal',
+        departmentCode: 'BOARD_OF_DIRECTORS',
+        profile: {
+          fullName: 'Phạm Minh Ánh',
+          phone: '0846002622',
+          email: 'minhanh.pht@hoanang.edu.vn'
+        }
+      });
+    expect(createVicePrincipalRes.status).toBe(201);
+    expect(createVicePrincipalRes.body.data.position).toBe('vice_principal');
+    expect(createVicePrincipalRes.body.data.departmentCode).toBe('BOARD_OF_DIRECTORS');
+
+    // 18.3 Đăng nhập Hiệu trưởng -> Xem đầy đủ 5 trụ cột báo cáo (bao gồm Tài chính Thu-Chi-Công nợ & Quỹ lương & Hàng đợi duyệt chốt)
+    const loginPrincipal = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: 'HOANANG-A', username: 'ht.truonghoang', password: 'Password@123' });
+    expect(loginPrincipal.status).toBe(200);
+
+    const execSummaryRes = await request(app)
+      .get('/api/reports/executive-summary')
+      .set('Authorization', `Bearer ${loginPrincipal.body.token}`);
+    expect(execSummaryRes.status).toBe(200);
+    expect(execSummaryRes.body.data.workspaceMode).toBe('principal');
+    expect(execSummaryRes.body.data.finance).not.toBeNull();
+    expect(execSummaryRes.body.data.hrAndPayroll.payroll).not.toBeNull();
+    expect(execSummaryRes.body.data.approvalsAndAlerts.executiveApprovals.length).toBeGreaterThanOrEqual(4);
+    expect(Array.isArray(execSummaryRes.body.data.studentsAndAttendance.byClass)).toBe(true);
+
+    // 18.4 Đăng nhập Phó Hiệu trưởng -> Giao diện Chuyên môn & Bán trú (Ẩn Sổ quỹ Tài chính & Quỹ lương tổng của Hiệu trưởng)
+    const loginVicePrincipal = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: 'HOANANG-A', username: 'pht.minhanh', password: 'Password@123' });
+    expect(loginVicePrincipal.status).toBe(200);
+
+    const vpSummaryRes = await request(app)
+      .get('/api/reports/executive-summary')
+      .set('Authorization', `Bearer ${loginVicePrincipal.body.token}`);
+    expect(vpSummaryRes.status).toBe(200);
+    expect(vpSummaryRes.body.data.workspaceMode).toBe('vice_principal');
+    expect(vpSummaryRes.body.data.finance).toBeNull();
+    expect(vpSummaryRes.body.data.hrAndPayroll.payroll).toBeNull();
+    expect(vpSummaryRes.body.data.approvalsAndAlerts.executiveApprovals).toHaveLength(0);
+    expect(vpSummaryRes.body.data.approvalsAndAlerts.academicCareApprovals.length).toBe(3);
+    expect(vpSummaryRes.body.data.boardingAndKitchen).toBeDefined();
+  });
+
+  test('19. HR Duplicate Employee Merge & Smart Sync: Gộp cặp hồ sơ nhân sự trùng lặp (NV008 có lương + bản ghi rỗng @nv008) an toàn theo Tenant', async () => {
+    const Employee = require('../../src/models/zone2_hr/Employee');
+    const bcrypt = require('bcryptjs');
+
+    // Tạo hồ sơ lương gốc chưa gắn tài khoản (giống dữ liệu seed NV008)
+    const legacyEmp = await Employee.create({
+      tenantId: tenantA._id,
+      employeeCode: 'NV008',
+      fullName: 'Bùi Thị Kim Oanh',
+      phone: '0900000108',
+      position: 'assistant_teacher',
+      payrollRole: 'teacher',
+      contractType: 'fixed_1_year',
+      startDate: new Date('2025-08-01'),
+      salaryConfig: { baseSalary: 6500000, standardWorkDays: 26 },
+      status: 'active'
+    });
+
+    // Tạo cặp tài khoản + hồ sơ rỗng 0đ bị tách đôi trước đó (giống dòng mã 49 @nv008)
+    const dupUser = await User.create({
+      tenantId: tenantA._id,
+      username: 'nv008',
+      passwordHash: await bcrypt.hash('123456', 10),
+      role: 'teacher',
+      status: 'active',
+      profile: {
+        fullName: 'Bùi Thị Kim Oanh',
+        phone: '0900000108'
+      },
+      employeeInfo: {
+        employeeId: '49',
+        position: 'teacher',
+        baseSalary: 0
+      }
+    });
+
+    const dupShellEmp = await Employee.create({
+      tenantId: tenantA._id,
+      userId: dupUser._id,
+      employeeCode: '49',
+      fullName: 'Bùi Thị Kim Oanh',
+      phone: '0900000108',
+      position: 'teacher',
+      payrollRole: 'teacher',
+      salaryConfig: { baseSalary: 0, standardWorkDays: 26 },
+      status: 'active'
+    });
+
+    const mergeRes = await request(app)
+      .post('/api/hr/employees/merge-duplicates')
+      .set('Authorization', `Bearer ${tokenAdminA}`);
+
+    expect(mergeRes.status).toBe(200);
+    expect(mergeRes.body.data.mergedCount).toBeGreaterThanOrEqual(1);
+
+    const kept = await Employee.findById(legacyEmp._id).lean();
+    const removed = await Employee.findById(dupShellEmp._id).lean();
+    const refreshedUser = await User.findById(dupUser._id).lean();
+
+    expect(kept).not.toBeNull();
+    expect(String(kept.userId)).toBe(String(dupUser._id));
+    expect(kept.employeeCode).toBe('NV008');
+    expect(kept.salaryConfig.baseSalary).toBe(6500000);
+    expect(kept.contractType).toBe('fixed_1_year');
+    expect(removed).toBeNull();
+    expect(refreshedUser.employeeInfo.employeeId).toBe('NV008');
+    expect(refreshedUser.employeeInfo.baseSalary).toBe(6500000);
+  });
+
+  test('20. Database I/O & Enum Consistency: findOneAndUpdate setters, Assistant Teacher Profile & SaaS Included Add-on Billing', async () => {
+    const Student = require('../../src/models/zone3_school/Student');
+    const Employee = require('../../src/models/zone2_hr/Employee');
+    const Classroom = require('../../src/models/zone3_school/Classroom');
+    const bcrypt = require('bcryptjs');
+    const {
+      normalizeSaasPricingConfig,
+      calculateSchoolSaasBilling
+    } = require('../../src/services/superAdminControlService');
+
+    // 20.1 Kiểm tra Student.findOneAndUpdate(..., { runValidators: true }) với dữ liệu legacy / tiếng Việt / chữ thường
+    const clsDoc = await Classroom.findOne({ tenantId: tenantA._id }).lean();
+    const stuCreated = await Student.create({
+      tenantId: tenantA._id,
+      studentCode: 'HSIO2026',
+      fullName: 'Bé Kiểm Tra Chuẩn Hóa',
+      birthDate: new Date('2022-05-10'),
+      gender: 'female',
+      classroomId: clsDoc._id
+    });
+
+    const stuUpdated = await Student.findOneAndUpdate(
+      { _id: stuCreated._id, tenantId: tenantA._id },
+      {
+        $set: {
+          bloodType: 'Nhóm máu o+',
+          ethnicity: 'sán chay',
+          parents: [{ fullName: 'Trần Văn Bố', phone: '0901234567', relationship: 'Bố', isPrimary: true }],
+          authorizedPickers: [
+            { fullName: 'Trần Văn Bố', phone: '0901234567', relationship: 'father', vehicleType: 'motorbike' },
+            { fullName: 'Cô Liên Hệ', phone: '0907654321', relationship: 'Phụ huynh', vehicleType: 'electric_bike' }
+          ],
+          allergies: [{ allergen: 'milk', severity: '' }]
+        }
+      },
+      { returnDocument: 'after', runValidators: true }
+    ).lean();
+
+    expect(stuUpdated.bloodType).toBe('O+');
+    expect(stuUpdated.ethnicity).toBe('Sán Chay');
+    expect(stuUpdated.parents[0].relationship).toBe('father');
+    expect(stuUpdated.authorizedPickers[0].relationship).toBe('Bố');
+    expect(stuUpdated.authorizedPickers[0].vehicleType).toBe('Xe máy');
+    expect(stuUpdated.authorizedPickers[1].relationship).toBe('Người thân');
+    expect(stuUpdated.authorizedPickers[1].vehicleType).toBe('Xe đạp / Xe điện');
+    expect(stuUpdated.allergies[0].severity).toBe('moderate');
+
+    // 20.2 Kiểm tra Employee.findOneAndUpdate(..., { runValidators: true }) với chuỗi rỗng & tên tiếng Việt cũ
+    const empTarget = await Employee.findOne({ tenantId: tenantA._id, employeeCode: 'NV008' }).lean();
+    const empUpdated = await Employee.findOneAndUpdate(
+      { _id: empTarget._id, tenantId: tenantA._id },
+      {
+        $set: {
+          gender: '',
+          contractType: '',
+          ethnicity: 'cơ ho',
+          idCardIssuePlace: 'Cục Cảnh sát QLHC về TTXH',
+          departmentCode: 'Ban Giám hiệu',
+          qualification: { degree: 'Đại học / Cử nhân', major: 'Giáo dục Mầm non' },
+          familyInfo: { maritalStatus: 'Đã kết hôn', emergencyContactRelation: 'Vợ' },
+          salaryConfig: {
+            baseSalary: 7200000,
+            standardWorkDays: 26,
+            bankAccount: { bankName: 'Vietcombank', accountNumber: '0011009988', accountHolder: 'BUI THI KIM OANH' }
+          }
+        }
+      },
+      { returnDocument: 'after', runValidators: true }
+    ).lean();
+
+    expect(empUpdated.gender).toBeNull();
+    expect(empUpdated.contractType).toBeNull();
+    expect(empUpdated.ethnicity).toBe('Cơ Ho');
+    expect(empUpdated.idCardIssuePlace).toBe('CUC_CS_QLHC_TTXH');
+    expect(empUpdated.departmentCode).toBe('BOARD_OF_DIRECTORS');
+    expect(empUpdated.qualification.degree).toBe('bachelor');
+    expect(empUpdated.familyInfo.maritalStatus).toBe('married');
+    expect(empUpdated.familyInfo.emergencyContactRelation).toBe('spouse');
+    expect(empUpdated.salaryConfig.bankAccount.bankName).toBe('VCB');
+
+    // 20.3 Kiểm tra Giáo viên phụ lớp (gắn trong Classroom.teachers[]) xem được lớp phụ trách trên /api/auth/profile
+    const assistantUser = await User.create({
+      tenantId: tenantA._id,
+      username: 'gv.phulop.io',
+      passwordHash: await bcrypt.hash('Password@123', 10),
+      role: 'teacher',
+      status: 'active',
+      profile: { fullName: 'Cô Phụ Lớp Kiểm Thử' },
+      employeeInfo: { employeeId: 'NVIO99', position: 'assistant_teacher' }
+    });
+    await Classroom.updateOne(
+      { _id: clsDoc._id, tenantId: tenantA._id },
+      { $push: { teachers: { teacherId: assistantUser._id, teacherName: 'Cô Phụ Lớp Kiểm Thử', role: 'support' } } }
+    );
+    const loginAssistant = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: 'HOANANG-A', username: 'gv.phulop.io', password: 'Password@123' });
+    expect(loginAssistant.status).toBe(200);
+
+    const assistantProfileRes = await request(app)
+      .get('/api/auth/me/profile')
+      .set('Authorization', `Bearer ${loginAssistant.body.token}`);
+    expect(assistantProfileRes.status).toBe(200);
+    expect(assistantProfileRes.body.data.assignedClassrooms.some((c) => String(c._id) === String(clsDoc._id))).toBe(true);
+
+    // 20.4 Kiểm tra SaaS Billing không tính tiền nhầm khi SuperAdmin chuyển Add-on mặc định sang 'included' (Gói nền 0đ)
+    const normalizedOnce = normalizeSaasPricingConfig({
+      basePricePerStudentYear: 100000,
+      minBillableStudentsPerSchool: 30,
+      addonCatalog: [
+        { moduleKey: 'daily_care', pricingMode: 'included', price: 0 },
+        { moduleKey: 'pickups', pricingMode: 'included', price: 0 }
+      ]
+    });
+    const billingCalc = calculateSchoolSaasBilling(
+      { subscriptionPlan: 'professional', saasBilling: {} },
+      50,
+      ['classrooms', 'students', 'attendance', 'daily_care', 'pickups'],
+      normalizedOnce
+    );
+    expect(billingCalc.coreAnnualAmount).toBe(5000000);
+    expect(billingCalc.addonAnnualAmount).toBe(0);
+    expect(billingCalc.contractedArr).toBe(5000000);
+  });
+
+  test('21. Strict Per-School Add-on Module Gate, Zero Cross-Module Collisions & Guard/Pickup RBAC Parity', async () => {
+    const superLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: '', username: 'admin', password: '123456' });
+    expect(superLogin.status).toBe(200);
+    const superToken = superLogin.body.token;
+
+    // 21.1 SuperAdmin tạo trường mới CHỈ bật Gói nền + daily_care + pickups (tắt finance, nutrition, hr, guard, timekeeping, chat, procurement)
+    const createSchoolRes = await request(app)
+      .post('/api/multi-school/schools')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        code: 'ADDON-GATE-01',
+        name: 'Trường Mầm non Kiểm Thử Add-on',
+        campuses: ['Cơ sở Quận 7'],
+        adminUsername: 'admin.gate01',
+        adminPassword: 'Password@123',
+        adminFullName: 'Quản trị Trường Gate 01',
+        enabledModules: [
+          'classrooms',
+          'students',
+          'attendance',
+          'accounts',
+          'reports',
+          'notifications',
+          'daily_care',
+          'pickups'
+        ]
+      });
+    expect(createSchoolRes.status).toBe(201);
+
+    // 21.2 Đăng nhập Admin của trường ADDON-GATE-01 -> /api/auth/me trả về đúng danh sách module được cấp
+    const gateAdminLogin = await request(app)
+      .post('/api/auth/login')
+      .send({
+        schoolCode: 'ADDON-GATE-01',
+        username: 'admin.gate01',
+        password: 'Password@123'
+      });
+    expect(gateAdminLogin.status).toBe(200);
+    const gateToken = gateAdminLogin.body.token;
+    expect(gateAdminLogin.body.tenant.enabledModules).toEqual(
+      expect.arrayContaining(['classrooms', 'students', 'attendance', 'daily_care', 'pickups'])
+    );
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('finance');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('hr');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('chat');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('guard');
+
+    const meRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${gateToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.tenant.moduleGateConfigured).toBe(true);
+    expect(meRes.body.tenant.enabledModules).not.toContain('nutrition');
+
+    // 21.3 Toàn bộ luồng Gói nền & Add-on ĐANG BẬT hoạt động trơn tru 200 (không bị kẹt chéo sang hr/chat/guard đang tắt)
+    const allowedEndpoints = [
+      '/api/classrooms',
+      '/api/classrooms/teacher-candidates',
+      '/api/hr/audit',
+      '/api/hr/internal/my-announcements',
+      '/api/class-communication/care-reports',
+      '/api/pickups/students-search?q=An',
+      '/api/reports/executive-summary',
+      '/api/reports/dashboard',
+      '/api/notifications',
+      '/api/auth/me/profile'
+    ];
+    for (const url of allowedEndpoints) {
+      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
+      expect({ url, status: res.status }).toEqual({ url, status: 200 });
+    }
+
+    // 21.4 Toàn bộ Add-on CHƯA CẤP trả về đúng 403 MODULE_DISABLED_BY_SUPERADMIN
+    const disabledEndpoints = [
+      '/api/finance/invoices',
+      '/api/nutrition/menus',
+      '/api/hr/employees',
+      '/api/guard/dashboard',
+      '/api/timekeeping/devices',
+      '/api/chat/unread',
+      '/api/procurement/assets'
+    ];
+    for (const url of disabledEndpoints) {
+      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
+      expect({ url, status: res.status, code: res.body?.code }).toEqual({
+        url,
+        status: 403,
+        code: 'MODULE_DISABLED_BY_SUPERADMIN'
+      });
+    }
+
+    // 21.5 Kiểm tra quyền Hiệu trưởng & Giáo viên trên trường đầy đủ module (HOANANG-A):
+    // - Hiệu trưởng xem được bàn giao & giao nhận hàng cổng bảo vệ (/api/guard/handovers & /api/guard/deliveries)
+    // - Giáo viên chủ nhiệm / Quản trị tạo được OTP đón trẻ 1 lần qua /api/pickups/pickup-otp
+    const bcrypt = require('bcryptjs');
+    const principalUser = await User.findOne({ tenantId: tenantA._id, role: 'principal', status: 'active' }).lean();
+    if (principalUser) {
+      await User.updateOne(
+        { _id: principalUser._id },
+        { $set: { passwordHash: await bcrypt.hash('Password@123', 10) } }
+      );
+      const principalLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ schoolCode: 'HOANANG-A', username: principalUser.username, password: 'Password@123' });
+      expect(principalLogin.status).toBe(200);
+
+      const guardHandoversRes = await request(app)
+        .get('/api/guard/handovers')
+        .set('Authorization', `Bearer ${principalLogin.body.token}`);
+      expect(guardHandoversRes.status).toBe(200);
+
+      const guardDeliveriesRes = await request(app)
+        .get('/api/guard/deliveries')
+        .set('Authorization', `Bearer ${principalLogin.body.token}`);
+      expect(guardDeliveriesRes.status).toBe(200);
+    }
+
+    const stuInClass = await Student.findOne({ tenantId: tenantA._id, status: 'enrolled' }).lean();
+    const pickupOtpRes = await request(app)
+      .post('/api/pickups/pickup-otp')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        studentId: stuInClass._id,
+        pickerFullName: 'Chú Đón Hộ OTP',
+        pickerPhone: '0912345678',
+        relationship: 'Chú ruột'
+      });
+    expect(pickupOtpRes.status).toBe(201);
+    expect(pickupOtpRes.body.data.debugOtpCode).toHaveLength(6);
+  });
+
+  test('21. Strict Per-School Add-on Module Gate, Zero Cross-Module Collisions & Guard/Pickup RBAC Parity', async () => {
+    const superLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ schoolCode: '', username: 'admin', password: '123456' });
+    expect(superLogin.status).toBe(200);
+    const superToken = superLogin.body.token;
+
+    // 21.1 SuperAdmin tạo trường mới CHỈ bật Gói nền + daily_care + pickups (tắt finance, nutrition, hr, guard, timekeeping, chat, procurement)
+    const createSchoolRes = await request(app)
+      .post('/api/multi-school/schools')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        code: 'ADDON-GATE-01',
+        name: 'Trường Mầm non Kiểm Thử Add-on',
+        campuses: ['Cơ sở Quận 7'],
+        adminUsername: 'admin.gate01',
+        adminPassword: 'Password@123',
+        adminFullName: 'Quản trị Trường Gate 01',
+        enabledModules: [
+          'classrooms',
+          'students',
+          'attendance',
+          'accounts',
+          'reports',
+          'notifications',
+          'daily_care',
+          'pickups'
+        ]
+      });
+    expect(createSchoolRes.status).toBe(201);
+
+    // 21.2 Đăng nhập Admin của trường ADDON-GATE-01 -> /api/auth/me trả về đúng danh sách module được cấp
+    const gateAdminLogin = await request(app)
+      .post('/api/auth/login')
+      .send({
+        schoolCode: 'ADDON-GATE-01',
+        username: 'admin.gate01',
+        password: 'Password@123'
+      });
+    expect(gateAdminLogin.status).toBe(200);
+    const gateToken = gateAdminLogin.body.token;
+    expect(gateAdminLogin.body.tenant.enabledModules).toEqual(
+      expect.arrayContaining(['classrooms', 'students', 'attendance', 'daily_care', 'pickups'])
+    );
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('finance');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('hr');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('chat');
+    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('guard');
+
+    const meRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${gateToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.tenant.moduleGateConfigured).toBe(true);
+    expect(meRes.body.tenant.enabledModules).not.toContain('nutrition');
+
+    // 21.3 Toàn bộ luồng Gói nền & Add-on ĐANG BẬT hoạt động trơn tru 200 (không bị kẹt chéo sang hr/chat/guard đang tắt)
+    const allowedEndpoints = [
+      '/api/classrooms',
+      '/api/classrooms/teacher-candidates',
+      '/api/hr/audit',
+      '/api/hr/internal/my-announcements',
+      '/api/class-communication/care-reports',
+      '/api/pickups/students-search?q=An',
+      '/api/reports/executive-summary',
+      '/api/reports/dashboard',
+      '/api/notifications',
+      '/api/auth/me/profile'
+    ];
+    for (const url of allowedEndpoints) {
+      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
+      expect({ url, status: res.status }).toEqual({ url, status: 200 });
+    }
+
+    // 21.4 Toàn bộ Add-on CHƯA CẤP trả về đúng 403 MODULE_DISABLED_BY_SUPERADMIN
+    const disabledEndpoints = [
+      '/api/finance/invoices',
+      '/api/nutrition/menus',
+      '/api/hr/employees',
+      '/api/guard/dashboard',
+      '/api/timekeeping/devices',
+      '/api/chat/unread',
+      '/api/procurement/assets'
+    ];
+    for (const url of disabledEndpoints) {
+      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
+      expect({ url, status: res.status, code: res.body?.code }).toEqual({
+        url,
+        status: 403,
+        code: 'MODULE_DISABLED_BY_SUPERADMIN'
+      });
+    }
+
+    // 21.5 Kiểm tra quyền Hiệu trưởng & Giáo viên trên trường đầy đủ module (HOANANG-A):
+    // - Hiệu trưởng xem được bàn giao & giao nhận hàng cổng bảo vệ (/api/guard/handovers & /api/guard/deliveries)
+    // - Giáo viên chủ nhiệm / Quản trị tạo được OTP đón trẻ 1 lần qua /api/pickups/pickup-otp
+    const bcrypt = require('bcryptjs');
+    const principalUser = await User.findOne({ tenantId: tenantA._id, role: 'principal', status: 'active' }).lean();
+    if (principalUser) {
+      await User.updateOne(
+        { _id: principalUser._id },
+        { $set: { passwordHash: await bcrypt.hash('Password@123', 10) } }
+      );
+      const principalLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ schoolCode: 'HOANANG-A', username: principalUser.username, password: 'Password@123' });
+      expect(principalLogin.status).toBe(200);
+
+      const guardHandoversRes = await request(app)
+        .get('/api/guard/handovers')
+        .set('Authorization', `Bearer ${principalLogin.body.token}`);
+      expect(guardHandoversRes.status).toBe(200);
+
+      const guardDeliveriesRes = await request(app)
+        .get('/api/guard/deliveries')
+        .set('Authorization', `Bearer ${principalLogin.body.token}`);
+      expect(guardDeliveriesRes.status).toBe(200);
+    }
+
+    const linkedParent = await User.findOne({
+      tenantId: tenantA._id,
+      role: 'parent',
+      status: 'active',
+      'parentInfo.studentIds.0': { $exists: true }
+    }).lean();
+    expect(linkedParent).toBeTruthy();
+
+    const pickupOtpRes = await request(app)
+      .post('/api/pickups/pickup-otp')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        studentId: linkedParent.parentInfo.studentIds[0],
+        fullName: 'Chú Đón Hộ OTP',
+        phone: '0912345678',
+        relationship: 'Chú ruột'
+      });
+    expect(pickupOtpRes.status).toBe(201);
+    expect(pickupOtpRes.body.data.challengeId).toBeTruthy();
+    expect(pickupOtpRes.body.data.phoneLast4).toBe('5678');
   });
 });
 

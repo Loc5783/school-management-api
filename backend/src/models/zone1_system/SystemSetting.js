@@ -145,7 +145,7 @@ const SystemSettingSchema = new mongoose.Schema(
         type: Number,
         min: 0,
         max: 50000000,
-        default: 120000
+        default: 100000
       },
       minBillableStudentsPerSchool: {
         type: Number,
@@ -155,14 +155,14 @@ const SystemSettingSchema = new mongoose.Schema(
       },
       coreModules: {
         type: [String],
-        default: ['classrooms', 'students', 'attendance', 'accounts', 'notifications', 'reports']
+        default: ['classrooms', 'students', 'attendance', 'accounts', 'notifications', 'reports', 'feedback']
       },
       addonCatalog: [
         {
           moduleKey: { type: String, required: true, trim: true },
           pricingMode: {
             type: String,
-            enum: ['per_student_year', 'flat_school_year'],
+            enum: ['included', 'per_student_year', 'flat_school_year'],
             default: 'per_student_year'
           },
           price: { type: Number, min: 0, max: 500000000, default: 0 }

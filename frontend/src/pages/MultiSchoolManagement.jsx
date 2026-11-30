@@ -151,6 +151,7 @@ const CORE_ONLY_PRESET_MODULES = [
   'attendance',
   'accounts',
   'notifications',
+  'feedback',
   'reports'
 ];
 
@@ -163,6 +164,7 @@ const BASIC_PRESET_MODULES = [
   'nutrition',
   'accounts',
   'notifications',
+  'feedback',
   'reports'
 ];
 
@@ -208,14 +210,24 @@ const formatShortDate = (val) => {
   });
 };
 
-const generateRandomAdminPassword = () => {
+const generateRandomAdminPassword = (minLen = 10) => {
+  const targetLen = Math.max(10, Number(minLen) || 10);
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   let pass = 'Hn@';
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = pass.length; i < targetLen; i += 1) {
     pass += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return pass;
 };
+
+const serializeAddonOverrides = (overrideMapObj = {}) =>
+  Object.entries(overrideMapObj || {})
+    .filter(([k, v]) => k && v && ['free', 'per_student_year', 'flat_school_year'].includes(v.pricingMode))
+    .map(([moduleKey, v]) => ({
+      moduleKey,
+      pricingMode: v.pricingMode,
+      price: v.pricingMode === 'free' ? 0 : Math.max(0, Math.round(Number(v.price) || 0))
+    }));
 
 const makeEmptyCreateForm = (standards = {}, allModuleKeys = []) => ({
   code: '',
@@ -239,6 +251,7 @@ const makeEmptyCreateForm = (standards = {}, allModuleKeys = []) => ({
   customBasePricePerStudentYear: '',
   discountPercent: 0,
   billingNote: '',
+  addonOverrides: {},
   enabledModules: allModuleKeys.length ? [...allModuleKeys] : DEFAULT_MODULE_CATALOG.map((m) => m.key)
 });
 
@@ -327,6 +340,7 @@ export default function MultiSchoolManagement() {
     customBasePricePerStudentYear: '',
     discountPercent: 0,
     billingNote: '',
+    addonOverrides: {},
     enabledModules: DEFAULT_MODULE_CATALOG.map((m) => m.key)
   });
   const [showEditPass, setShowEditPass] = useState(false);
@@ -540,7 +554,8 @@ export default function MultiSchoolManagement() {
             ? Number(createForm.customBasePricePerStudentYear || 0)
             : null,
           discountPercent: Number(createForm.discountPercent || 0),
-          billingNote: createForm.billingNote
+          billingNote: createForm.billingNote,
+          addonOverrides: serializeAddonOverrides(createForm.addonOverrides)
         }
       });
       setShowCreateModal(false);
@@ -562,6 +577,15 @@ export default function MultiSchoolManagement() {
 
   const openEditModal = (school) => {
     const fullSchool = schools.find((s) => String(s._id) === String(school._id)) || school;
+    const overrideObj = {};
+    for (const ov of fullSchool.saasBilling?.addonOverrides || []) {
+      if (ov?.moduleKey && ['free', 'per_student_year', 'flat_school_year'].includes(ov.pricingMode)) {
+        overrideObj[ov.moduleKey] = {
+          pricingMode: ov.pricingMode,
+          price: ov.pricingMode === 'free' ? 0 : Math.max(0, Number(ov.price) || 0)
+        };
+      }
+    }
     setEditingSchool(fullSchool);
     setShowEditPass(false);
     setEditForm({
@@ -584,9 +608,10 @@ export default function MultiSchoolManagement() {
       maxStaff: fullSchool.quotas?.maxStaff || 200,
       useCustomBasePrice: Boolean(fullSchool.saasBilling?.useCustomBasePrice),
       customBasePricePerStudentYear:
-        fullSchool.saasBilling?.customBasePricePerStudentYear ?? (saasPricing?.basePricePerStudentYear || 120000),
+        fullSchool.saasBilling?.customBasePricePerStudentYear ?? (saasPricing?.basePricePerStudentYear || 100000),
       discountPercent: fullSchool.saasBilling?.discountPercent || 0,
       billingNote: fullSchool.saasBilling?.billingNote || '',
+      addonOverrides: overrideObj,
       enabledModules: Array.isArray(fullSchool.enabledModules)
         ? [...fullSchool.enabledModules]
         : moduleCatalog.map((m) => m.key)
@@ -640,7 +665,8 @@ export default function MultiSchoolManagement() {
             ? Number(editForm.customBasePricePerStudentYear || 0)
             : null,
           discountPercent: Number(editForm.discountPercent || 0),
-          billingNote: editForm.billingNote
+          billingNote: editForm.billingNote,
+          addonOverrides: serializeAddonOverrides(editForm.addonOverrides)
         }
       });
       if (plainResetPass) {
@@ -704,6 +730,8 @@ export default function MultiSchoolManagement() {
         } else {
           localStorage.removeItem('tenant');
         }
+        window.dispatchEvent(new Event('user-updated'));
+        window.dispatchEvent(new Event('tenant-updated'));
         navigate('/campuses');
       }
     } catch (err) {
@@ -732,9 +760,36 @@ export default function MultiSchoolManagement() {
     return new Map(list.map((a) => [a.moduleKey, a]));
   }, [saasPricing]);
 
-  const estimateModalBilling = (formState, actualStudents = 0) => {
-    const stdBase = saasPricing?.basePricePerStudentYear ?? 120000;
-    const minStu = saasPricing?.minBillableStudentsPerSchool ?? 30;
+  const setFormAddonOverride = (setter, moduleKey, stdAddon, nextMode, nextPrice) => {
+    const cleanMode = ['free', 'per_student_year', 'flat_school_year'].includes(nextMode)
+      ? nextMode
+      : stdAddon.pricingMode;
+    const cleanPrice = cleanMode === 'free' ? 0 : Math.max(0, Math.round(Number(nextPrice) || 0));
+    setter((prev) => ({
+      ...prev,
+      addonOverrides: {
+        ...(prev.addonOverrides || {}),
+        [moduleKey]: {
+          pricingMode: cleanMode,
+          price: cleanPrice
+        }
+      }
+    }));
+  };
+
+  const resetFormAddonOverride = (setter, moduleKey) => {
+    setter((prev) => {
+      const next = { ...(prev.addonOverrides || {}) };
+      delete next[moduleKey];
+      return { ...prev, addonOverrides: next };
+    });
+  };
+
+  const estimateModalBilling = (formState, actualStudents = 0, schoolMinStudentsOverride = null) => {
+    const stdBase = saasPricing?.basePricePerStudentYear ?? 100000;
+    const minStu = schoolMinStudentsOverride != null
+      ? Number(schoolMinStudentsOverride) || 0
+      : (saasPricing?.minBillableStudentsPerSchool ?? 30);
     const unitBase = formState.useCustomBasePrice
       ? Math.max(0, Number(formState.customBasePricePerStudentYear) || 0)
       : stdBase;
@@ -743,11 +798,18 @@ export default function MultiSchoolManagement() {
 
     let addonArr = 0;
     let addonCount = 0;
+    let customAddonCount = 0;
     for (const modKey of formState.enabledModules || []) {
       const addon = addonCatalogMap.get(modKey);
       if (addon) {
         addonCount += 1;
-        addonArr += addon.pricingMode === 'flat_school_year' ? addon.price : billableStudents * addon.price;
+        const ov = formState.addonOverrides?.[modKey];
+        if (ov) customAddonCount += 1;
+        const effMode = ov?.pricingMode || addon.pricingMode;
+        const effPrice = ov ? (effMode === 'free' ? 0 : Math.max(0, Number(ov.price) || 0)) : addon.price;
+        if (effMode !== 'free') {
+          addonArr += effMode === 'flat_school_year' ? effPrice : billableStudents * effPrice;
+        }
       }
     }
     const subtotal = coreArr + addonArr;
@@ -759,10 +821,108 @@ export default function MultiSchoolManagement() {
       coreArr,
       addonArr,
       addonCount,
+      customAddonCount,
       discPct,
       netArr,
       isTrial: formState.subscriptionPlan === 'trial'
     };
+  };
+
+  const renderModalModuleCard = (mod, formState, setFormState, toggleFn) => {
+    const checked = formState.enabledModules.includes(mod.key);
+    const fallbackMeta = DEFAULT_MODULE_CATALOG.find((d) => d.key === mod.key);
+    const addonCfg = addonCatalogMap.get(mod.key);
+    const ov = addonCfg ? formState.addonOverrides?.[mod.key] : null;
+    const effMode = ov?.pricingMode || addonCfg?.pricingMode || 'per_student_year';
+    const effPrice = ov ? (effMode === 'free' ? 0 : Number(ov.price ?? 0)) : Number(addonCfg?.price ?? 0);
+
+    return (
+      <div key={mod.key} className={`sa-module-card-box ${checked ? 'checked' : ''}`}>
+        <label className="sa-module-card-top">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => toggleFn(mod.key)}
+          />
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <strong style={{ color: checked ? '#1e3a8a' : '#0f172a', fontSize: '12.8px' }}>{mod.label}</strong>
+              {addonCfg ? (
+                <span className="sa-addon-price-pill">
+                  {effMode === 'free' || effPrice <= 0
+                    ? ov
+                      ? 'Ưu đãi: Miễn phí 0đ'
+                      : 'Add-on (0đ)'
+                    : effMode === 'flat_school_year'
+                      ? `${ov ? 'Giá riêng ' : 'Add-on '}+${formatCompactVnd(effPrice)}/năm`
+                      : `${ov ? 'Giá riêng ' : 'Add-on '}+${formatCompactVnd(effPrice)}/HS`}
+                </span>
+              ) : (
+                <span className="sa-core-pill">Gói Nền</span>
+              )}
+            </span>
+            {(mod.desc || fallbackMeta?.desc) && (
+              <small className="sa-module-item-desc">{mod.desc || fallbackMeta?.desc}</small>
+            )}
+          </span>
+        </label>
+
+        {checked && addonCfg && (
+          <div className={`sa-module-inline-price-bar ${ov ? 'is-overridden' : ''}`}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: ov ? '#047857' : '#475569' }}>
+              {ov ? 'Giá riêng trường:' : 'Giá Add-on:'}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginLeft: 'auto' }}>
+              <select
+                aria-label={`Kiểu tính giá ${mod.label}`}
+                value={effMode}
+                onChange={(e) => {
+                  const nextM = e.target.value;
+                  const suggestedPrice =
+                    nextM === 'free'
+                      ? 0
+                      : nextM === addonCfg.pricingMode
+                        ? addonCfg.price
+                        : nextM === 'flat_school_year'
+                          ? Math.max(400000, effPrice > 100000 ? effPrice : (effPrice || 15000) * 30)
+                          : effPrice > 100000
+                            ? 15000
+                            : effPrice || 15000;
+                  setFormAddonOverride(setFormState, mod.key, addonCfg, nextM, suggestedPrice);
+                }}
+              >
+                <option value="per_student_year">đ / HS / năm</option>
+                <option value="flat_school_year">đ / Trường / năm</option>
+                <option value="free">Tặng kèm (0 đ)</option>
+              </select>
+              {effMode !== 'free' && (
+                <input
+                  type="number"
+                  min={0}
+                  step={effMode === 'flat_school_year' ? 50000 : 1000}
+                  aria-label={`Đơn giá Add-on ${mod.label}`}
+                  value={effPrice}
+                  onChange={(e) =>
+                    setFormAddonOverride(setFormState, mod.key, addonCfg, effMode, e.target.value)
+                  }
+                />
+              )}
+              {ov && (
+                <button
+                  type="button"
+                  className="sa-reset-override-btn"
+                  data-no-progress="true"
+                  title={`Khôi phục về giá chuẩn hệ thống (${formatCurrency(addonCfg.price)})`}
+                  onClick={() => resetFormAddonOverride(setFormState, mod.key)}
+                >
+                  ↺ Giá chuẩn
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const navItems = [
@@ -1389,7 +1549,7 @@ export default function MultiSchoolManagement() {
                                 </strong>
                               </div>
                               <small style={{ color: '#475569' }}>
-                                {s.saasBilling?.activeCoreCount || 6} Core · <strong>+{s.saasBilling?.activeAddonCount || 0} Add-on</strong>
+                                {s.saasBilling?.activeCoreCount || 7} Core · <strong>+{s.saasBilling?.activeAddonCount || 0} Add-on</strong>
                               </small>
                             </td>
                             <td style={{ whiteSpace: 'nowrap', fontSize: '12.5px' }}>
@@ -2262,8 +2422,8 @@ export default function MultiSchoolManagement() {
                     name="new_school_admin_password"
                     autoComplete="new-password"
                     required
-                    minLength={6}
-                    placeholder="Nhập tối thiểu 6 ký tự hoặc bấm Tạo mật khẩu mạnh"
+                    minLength={systemSettings?.securityPolicy?.minPasswordLength || 6}
+                    placeholder={`Nhập tối thiểu ${systemSettings?.securityPolicy?.minPasswordLength || 6} ký tự hoặc bấm Tạo mật khẩu mới`}
                     value={createForm.adminPassword}
                     onChange={(e) => setCreateForm({ ...createForm, adminPassword: e.target.value })}
                   />
@@ -2274,7 +2434,10 @@ export default function MultiSchoolManagement() {
                     type="button"
                     className="password-field-btn"
                     onClick={() => {
-                      setCreateForm((prev) => ({ ...prev, adminPassword: generateRandomAdminPassword() }));
+                      setCreateForm((prev) => ({
+                        ...prev,
+                        adminPassword: generateRandomAdminPassword(systemSettings?.securityPolicy?.minPasswordLength)
+                      }));
                       setShowCreatePass(true);
                     }}
                   >
@@ -2287,17 +2450,29 @@ export default function MultiSchoolManagement() {
             {/* KHỐI 3: GÓI NỀN (CORE), CÁC GÓI BÁN THÊM (ADD-ON) & ĐƠN GIÁ BẢN QUYỀN */}
             <div className="sa-form-section-card">
               <div className="sa-form-section-head">
-                <strong>
-                  3. Gói Nền &amp; Các Gói Add-on mở bán cho Trường ({createForm.enabledModules.length}/{moduleCatalog.length} module)
-                </strong>
+                <div>
+                  <strong>
+                    3. Gói Nền &amp; Các Gói Add-on mở bán cho Trường ({createForm.enabledModules.length}/{moduleCatalog.length} module)
+                  </strong>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                    Bạn có thể điều chỉnh trực tiếp mức giá hoặc tặng kèm 0đ cho từng Add-on ngay trên thẻ bên dưới.
+                  </div>
+                </div>
                 <div className="sa-preset-bar">
                   <button
                     type="button"
                     className="sa-preset-btn"
                     data-no-progress="true"
-                    onClick={() => setCreateForm((p) => ({ ...p, enabledModules: [...CORE_ONLY_PRESET_MODULES] }))}
+                    onClick={() =>
+                      setCreateForm((p) => ({
+                        ...p,
+                        enabledModules: saasPricing?.coreModules?.length
+                          ? [...saasPricing.coreModules]
+                          : [...CORE_ONLY_PRESET_MODULES]
+                      }))
+                    }
                   >
-                    Chỉ Gói Nền Core (6 module)
+                    Chỉ Gói Nền Core
                   </button>
                   <button
                     type="button"
@@ -2305,7 +2480,7 @@ export default function MultiSchoolManagement() {
                     data-no-progress="true"
                     onClick={() => setCreateForm((p) => ({ ...p, enabledModules: [...BASIC_PRESET_MODULES] }))}
                   >
-                    Core + Add-on Bếp ăn &amp; Đón trẻ
+                    Core + Bếp ăn &amp; Đón trẻ
                   </button>
                   <button
                     type="button"
@@ -2313,7 +2488,19 @@ export default function MultiSchoolManagement() {
                     data-no-progress="true"
                     onClick={() => setCreateForm((p) => ({ ...p, enabledModules: moduleCatalog.map((m) => m.key) }))}
                   >
-                    Trọn bộ Full Add-on ({moduleCatalog.length}/{moduleCatalog.length})
+                    Trọn bộ ({moduleCatalog.length}/{moduleCatalog.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="sa-preset-btn"
+                    data-no-progress="true"
+                    onClick={() => {
+                      setShowCreateModal(false);
+                      setActiveSection('settings');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    ⚙ Bảng giá Add-on chuẩn
                   </button>
                 </div>
               </div>
@@ -2328,7 +2515,7 @@ export default function MultiSchoolManagement() {
                         ...p,
                         useCustomBasePrice: e.target.checked,
                         customBasePricePerStudentYear:
-                          p.customBasePricePerStudentYear || (saasPricing?.basePricePerStudentYear ?? 120000)
+                          p.customBasePricePerStudentYear || (saasPricing?.basePricePerStudentYear ?? 100000)
                       }))
                     }
                   />
@@ -2345,7 +2532,7 @@ export default function MultiSchoolManagement() {
                     value={
                       createForm.useCustomBasePrice
                         ? createForm.customBasePricePerStudentYear
-                        : (saasPricing?.basePricePerStudentYear ?? 120000)
+                        : (saasPricing?.basePricePerStudentYear ?? 100000)
                     }
                     onChange={(e) =>
                       setCreateForm({ ...createForm, customBasePricePerStudentYear: e.target.value })
@@ -2378,43 +2565,9 @@ export default function MultiSchoolManagement() {
                         </span>
                       </div>
                       <div className="superadmin-module-grid">
-                        {groupItems.map((mod) => {
-                          const checked = createForm.enabledModules.includes(mod.key);
-                          const fallbackMeta = DEFAULT_MODULE_CATALOG.find((d) => d.key === mod.key);
-                          const addonCfg = addonCatalogMap.get(mod.key);
-                          return (
-                            <label
-                              key={mod.key}
-                              className={`superadmin-module-Option ${checked ? 'checked' : ''}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleCreateModule(mod.key)}
-                              />
-                              <span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <strong>{mod.label}</strong>
-                                  {addonCfg ? (
-                                    <span className="sa-addon-price-pill">
-                                      Add-on{' '}
-                                      {addonCfg.price <= 0
-                                        ? '(0đ)'
-                                        : addonCfg.pricingMode === 'flat_school_year'
-                                          ? `+${formatCompactVnd(addonCfg.price)}/năm`
-                                          : `+${formatCompactVnd(addonCfg.price)}/HS`}
-                                    </span>
-                                  ) : (
-                                    <span className="sa-core-pill">Gói Nền</span>
-                                  )}
-                                </span>
-                                {(mod.desc || fallbackMeta?.desc) && (
-                                  <small className="sa-module-item-desc">{mod.desc || fallbackMeta?.desc}</small>
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
+                        {groupItems.map((mod) =>
+                          renderModalModuleCard(mod, createForm, setCreateForm, toggleCreateModule)
+                        )}
                       </div>
                     </div>
                   );
@@ -2661,7 +2814,10 @@ export default function MultiSchoolManagement() {
                     type="button"
                     className="password-field-btn"
                     onClick={() => {
-                      setEditForm((prev) => ({ ...prev, newAdminPassword: generateRandomAdminPassword() }));
+                      setEditForm((prev) => ({
+                        ...prev,
+                        newAdminPassword: generateRandomAdminPassword(systemSettings?.securityPolicy?.minPasswordLength)
+                      }));
                       setShowEditPass(true);
                     }}
                   >
@@ -2673,15 +2829,27 @@ export default function MultiSchoolManagement() {
 
             <div className="sa-form-section-card">
               <div className="sa-form-section-head">
-                <strong>
-                  3. Gói Nền, Các Gói Add-on &amp; Đơn giá Bản quyền của Trường ({editForm.enabledModules.length}/{moduleCatalog.length} module)
-                </strong>
+                <div>
+                  <strong>
+                    3. Gói Nền, Các Gói Add-on &amp; Đơn giá Bản quyền của Trường ({editForm.enabledModules.length}/{moduleCatalog.length} module)
+                  </strong>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                    Điều chỉnh trực tiếp giá bán hoặc tặng kèm 0đ cho từng Add-on của riêng trường này; hoặc mở <strong>Bảng giá Add-on chuẩn</strong> để chỉnh chung toàn hệ thống.
+                  </div>
+                </div>
                 <div className="sa-preset-bar">
                   <button
                     type="button"
                     className="sa-preset-btn"
                     data-no-progress="true"
-                    onClick={() => setEditForm((p) => ({ ...p, enabledModules: [...CORE_ONLY_PRESET_MODULES] }))}
+                    onClick={() =>
+                      setEditForm((p) => ({
+                        ...p,
+                        enabledModules: saasPricing?.coreModules?.length
+                          ? [...saasPricing.coreModules]
+                          : [...CORE_ONLY_PRESET_MODULES]
+                      }))
+                    }
                   >
                     Chỉ Gói Nền Core
                   </button>
@@ -2701,6 +2869,18 @@ export default function MultiSchoolManagement() {
                   >
                     Bật tất cả ({moduleCatalog.length}/{moduleCatalog.length})
                   </button>
+                  <button
+                    type="button"
+                    className="sa-preset-btn"
+                    data-no-progress="true"
+                    onClick={() => {
+                      setEditingSchool(null);
+                      setActiveSection('settings');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    ⚙ Bảng giá Add-on chuẩn
+                  </button>
                 </div>
               </div>
 
@@ -2714,7 +2894,7 @@ export default function MultiSchoolManagement() {
                         ...p,
                         useCustomBasePrice: e.target.checked,
                         customBasePricePerStudentYear:
-                          p.customBasePricePerStudentYear || (saasPricing?.basePricePerStudentYear ?? 120000)
+                          p.customBasePricePerStudentYear || (saasPricing?.basePricePerStudentYear ?? 100000)
                       }))
                     }
                   />
@@ -2731,7 +2911,7 @@ export default function MultiSchoolManagement() {
                     value={
                       editForm.useCustomBasePrice
                         ? editForm.customBasePricePerStudentYear
-                        : (saasPricing?.basePricePerStudentYear ?? 120000)
+                        : (saasPricing?.basePricePerStudentYear ?? 100000)
                     }
                     onChange={(e) =>
                       setEditForm({ ...editForm, customBasePricePerStudentYear: e.target.value })
@@ -2764,43 +2944,9 @@ export default function MultiSchoolManagement() {
                         </span>
                       </div>
                       <div className="superadmin-module-grid">
-                        {groupItems.map((mod) => {
-                          const checked = editForm.enabledModules.includes(mod.key);
-                          const fallbackMeta = DEFAULT_MODULE_CATALOG.find((d) => d.key === mod.key);
-                          const addonCfg = addonCatalogMap.get(mod.key);
-                          return (
-                            <label
-                              key={mod.key}
-                              className={`superadmin-module-Option ${checked ? 'checked' : ''}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleEditModule(mod.key)}
-                              />
-                              <span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <strong>{mod.label}</strong>
-                                  {addonCfg ? (
-                                    <span className="sa-addon-price-pill">
-                                      Add-on{' '}
-                                      {addonCfg.price <= 0
-                                        ? '(0đ)'
-                                        : addonCfg.pricingMode === 'flat_school_year'
-                                          ? `+${formatCompactVnd(addonCfg.price)}/năm`
-                                          : `+${formatCompactVnd(addonCfg.price)}/HS`}
-                                    </span>
-                                  ) : (
-                                    <span className="sa-core-pill">Gói Nền</span>
-                                  )}
-                                </span>
-                                {(mod.desc || fallbackMeta?.desc) && (
-                                  <small className="sa-module-item-desc">{mod.desc || fallbackMeta?.desc}</small>
-                                )}
-                              </span>
-                            </label>
-                          );
-                        })}
+                        {groupItems.map((mod) =>
+                          renderModalModuleCard(mod, editForm, setEditForm, toggleEditModule)
+                        )}
                       </div>
                     </div>
                   );
@@ -2808,7 +2954,10 @@ export default function MultiSchoolManagement() {
               )}
 
               {(() => {
-                const est = estimateModalBilling(editForm, editingSchool?.studentCount || 0);
+                const schoolCustomMin = editingSchool?.saasBilling?.useCustomMinStudents
+                  ? editingSchool.saasBilling.effectiveMinStudents
+                  : null;
+                const est = estimateModalBilling(editForm, editingSchool?.studentCount || 0, schoolCustomMin);
                 return (
                   <div className="sa-live-arr-estimate-bar">
                     <span>

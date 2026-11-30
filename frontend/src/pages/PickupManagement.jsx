@@ -7,6 +7,7 @@ import StudentPagination from '../components/StudentPagination';
 import QrCodeImage from '../components/QrCodeImage';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
+import { PICKER_RELATION_OPTIONS, VEHICLE_TYPE_OPTIONS, formatPickerRelationLabel } from '../utils/preschoolOptions';
 import {
   cancelScheduledPickup,
   confirmScheduledPickup,
@@ -447,7 +448,13 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
           {isParent && students.length > 1 && (
             <label>
               Học sinh
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+              <select
+                value={selectedId}
+                onChange={(event) => {
+                  setSelectedId(event.target.value);
+                  setRecordPage(1);
+                }}
+              >
                 {students.map((student) => (
                   <option key={student._id} value={student._id}>
                     {student.fullName} · {student.currentClassName || 'Chưa xếp lớp'}
@@ -611,9 +618,8 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                     }
                                     style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                   />
-                                  <input
-                                    placeholder="Quan hệ (Ông/Bà...)"
-                                    value={customVal.relationship}
+                                  <select
+                                    value={customVal.relationship || 'Người thân'}
                                     onChange={(e) =>
                                       setCustomPickerByStudent((prev) => ({
                                         ...prev,
@@ -621,7 +627,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                       }))
                                     }
                                     style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                                  />
+                                  >
+                                    {PICKER_RELATION_OPTIONS.map((rel) => (
+                                      <option key={rel} value={rel}>{rel}</option>
+                                    ))}
+                                  </select>
                                   <input
                                     placeholder="SĐT người đón"
                                     value={customVal.phone || ''}
@@ -704,7 +714,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   {picker.photoURL ? <img className="pickup-picker-avatar" src={picker.photoURL} alt={picker.fullName} /> : <span className="student-avatar">{picker.fullName?.charAt(0) || 'N'}</span>}
                   <div>
                     <strong>{picker.fullName}</strong>
-                    <small>{picker.relationship || 'Người được ủy quyền'} {picker.phone ? `· ${picker.phone}` : ''}</small>
+                    <small>{formatPickerRelationLabel(picker.relationship) || 'Người được ủy quyền'} {picker.phone ? `· ${picker.phone}` : ''}</small>
                     {(picker.vehicleType || picker.vehiclePlate) && <small>{picker.vehicleType || 'Phương tiện'} · {picker.vehiclePlate || 'Chưa có biển số'}</small>}
                   </div>
                   <label className="pickup-active">
@@ -724,17 +734,21 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 Quan hệ
                 <select value={pickerForm.relationship} onChange={(event) => setPickerForm({ ...pickerForm, relationship: event.target.value })}>
                   <option value="">Chọn quan hệ</option>
-                  <option value="Bố">Bố</option>
-                  <option value="Mẹ">Mẹ</option>
-                  <option value="Ông">Ông</option>
-                  <option value="Bà">Bà</option>
-                  <option value="Người giám hộ">Người giám hộ</option>
-                  <option value="Khác">Khác</option>
+                  {PICKER_RELATION_OPTIONS.map((rel) => (
+                    <option key={rel} value={rel}>{rel}</option>
+                  ))}
                 </select>
               </label>
               <label>Số điện thoại<input value={pickerForm.phone} maxLength="15" onChange={(event) => setPickerForm({ ...pickerForm, phone: event.target.value })} placeholder="0901 234 567" /></label>
               <label>URL ảnh nhận diện<input type="url" value={pickerForm.photoURL} maxLength="1000" onChange={(event) => setPickerForm({ ...pickerForm, photoURL: event.target.value })} placeholder="https://..." /></label>
-              <label>Phương tiện<input value={pickerForm.vehicleType} maxLength="80" onChange={(event) => setPickerForm({ ...pickerForm, vehicleType: event.target.value })} placeholder="Xe máy, ô tô..." /></label>
+              <label>
+                Phương tiện
+                <select value={pickerForm.vehicleType} onChange={(event) => setPickerForm({ ...pickerForm, vehicleType: event.target.value })}>
+                  {VEHICLE_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
               <label>Biển số xe<input value={pickerForm.vehiclePlate} maxLength="20" onChange={(event) => setPickerForm({ ...pickerForm, vehiclePlate: event.target.value.toUpperCase() })} /></label>
               <button type="button" className="button button-secondary" onClick={addPicker}><Icon name="plus" size={15} /> Thêm vào danh sách</button>
               <p className="pickup-add-help">Thay đổi này chỉ có hiệu lực sau khi nhà trường phê duyệt.</p>
@@ -757,7 +771,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 <select value={form.pickerId} onChange={(event) => setForm({ ...form, pickerId: event.target.value })} required>
                   <option value="">Chọn người trong danh sách ủy quyền</option>
                   {pickers.filter((item) => item.isActive !== false && !String(item._id || '').startsWith('new-')).map((picker) => (
-                    <option key={picker._id} value={picker._id}>{picker.fullName} · {picker.relationship || 'Người được ủy quyền'}</option>
+                    <option key={picker._id} value={picker._id}>{picker.fullName} · {formatPickerRelationLabel(picker.relationship) || 'Người được ủy quyền'}</option>
                   ))}
                 </select>
               </label>
@@ -827,7 +841,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     <strong>{record.studentName}</strong>
                     <small>
                       {record.className} · Người đón: <b>{record.picker?.fullName}</b>
-                      {record.picker?.relationship ? ` (${record.picker.relationship})` : ''}
+                      {record.picker?.relationship ? ` (${formatPickerRelationLabel(record.picker.relationship)})` : ''}
                     </small>
                     {record.note && <em>{record.note}</em>}
                     {isParent && record.status === 'scheduled' && record.pickupQrPayload && (
@@ -887,7 +901,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
       {confirmationRecord && createPortal(
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pickup-verification-title">
-          <section className="content-card pickup-confirm-modal pickup-identity-modal">
+          <section className="content-card pickup-confirm-modal pickup-identity-modal" onClick={(e) => e.stopPropagation()}>
             <h2 id="pickup-verification-title">Đối chiếu trước khi bàn giao</h2>
             <p>Học sinh: <strong>{confirmationRecord.studentName}</strong> · {confirmationRecord.className}</p>
             <div className="pickup-identity-grid">
@@ -897,7 +911,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   : <span className="pickup-photo-placeholder"><Icon name="users" size={32} />Chưa lưu ảnh</span>}
               </div>
               <div>
-                <p>Người đón: <strong>{confirmationRecord.picker?.fullName}</strong> · {confirmationRecord.picker?.relationship}</p>
+                <p>Người đón: <strong>{confirmationRecord.picker?.fullName}</strong> · {formatPickerRelationLabel(confirmationRecord.picker?.relationship) || 'Người được ủy quyền'}</p>
                 <p>Điện thoại: {confirmationRecord.picker?.phone || 'Chưa khai báo'}</p>
                 <p>Giấy tờ (4 số cuối): {confirmationRecord.picker?.identityCardLast4 || 'Chưa khai báo'}</p>
                 <p>Phương tiện: {confirmationRecord.picker?.vehicleType || 'Chưa khai báo'} · <strong>{confirmationRecord.picker?.vehiclePlate || 'Không có biển số'}</strong></p>
@@ -925,13 +939,14 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               <textarea maxLength={500} value={confirmationNote} onChange={(event) => setConfirmationNote(event.target.value)} />
             </label>
             <div className="form-actions">
-              <button className="button button-secondary" disabled={state.saving} onClick={() => setConfirmationRecord(null)}>Quay lại</button>
+              <button type="button" className="button button-secondary" data-no-progress="true" disabled={state.saving} onClick={() => setConfirmationRecord(null)}>Quay lại</button>
               <button
+                type="button"
                 className="button button-primary"
                 disabled={state.saving || !identityVerified || (confirmationRecord.picker?.photoURL && !photoCompared) || (confirmationRecord.picker?.vehiclePlate && !vehicleCompared)}
                 onClick={() => confirm(confirmationRecord._id)}
               >
-                Xác nhận đã bàn giao
+                {state.saving ? 'Đang xác nhận...' : 'Xác nhận đã bàn giao'}
               </button>
             </div>
           </section>
@@ -941,39 +956,59 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
       {showOtpModal && createPortal(
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <section className="content-card pickup-confirm-modal pickup-otp-modal">
+          <section className="content-card pickup-confirm-modal pickup-otp-modal" onClick={(e) => e.stopPropagation()}>
             <div className="card-heading">
               <div>
                 <p className="card-kicker">NGƯỜI ĐÓN THAY MỘT LẦN</p>
                 <h2>Xác nhận bằng OTP phụ huynh</h2>
               </div>
-              <button className="button button-secondary" onClick={() => setShowOtpModal(false)}>Đóng</button>
+              <button type="button" className="button button-secondary" data-no-progress="true" onClick={() => setShowOtpModal(false)}>Đóng</button>
             </div>
-            {state.error && <div className="form-error guard-inline-message">{state.error}</div>}
+            {state.error && <div className="form-error guard-inline-message" style={{ margin: '14px 24px 0' }}>{state.error}</div>}
             {!otpChallenge ? (
-              <form className="student-form-grid" onSubmit={requestOtp}>
+              <form className="student-form student-form-grid" onSubmit={requestOtp}>
                 <label className="form-wide">
                   Tìm học sinh
                   <div className="pickup-otp-search">
-                    <input value={otpSearch} onChange={(event) => setOtpSearch(event.target.value)} placeholder="Tên hoặc mã học sinh" />
+                    <input value={otpSearch} onChange={(event) => setOtpSearch(event.target.value)} placeholder="Nhập tên hoặc mã học sinh..." />
                     <button type="button" className="button button-secondary" onClick={searchOtpStudents}>Tìm</button>
                   </div>
                 </label>
                 <label className="form-wide">
-                  Học sinh
+                  Học sinh *
                   <select value={otpForm.studentId} onChange={(event) => setOtpForm({ ...otpForm, studentId: event.target.value })} required>
-                    <option value="">Chọn học sinh</option>
+                    <option value="">-- Chọn học sinh cần đón --</option>
                     {otpStudents.map((student) => <option key={student._id} value={student._id}>{student.fullName} · {student.className}</option>)}
                   </select>
                 </label>
-                <label>Họ tên người đón<input value={otpForm.fullName} onChange={(event) => setOtpForm({ ...otpForm, fullName: event.target.value })} required /></label>
-                <label>Số điện thoại<input value={otpForm.phone} onChange={(event) => setOtpForm({ ...otpForm, phone: event.target.value })} required /></label>
-                <label>Quan hệ<input value={otpForm.relationship} onChange={(event) => setOtpForm({ ...otpForm, relationship: event.target.value })} /></label>
-                <label>4 số cuối giấy tờ<input value={otpForm.identityCardLast4} maxLength="4" onChange={(event) => setOtpForm({ ...otpForm, identityCardLast4: event.target.value.replace(/\D/g, '') })} /></label>
-                <label className="form-wide">URL ảnh người đón<input type="url" value={otpForm.photoURL} onChange={(event) => setOtpForm({ ...otpForm, photoURL: event.target.value })} placeholder="https://..." /></label>
-                <label>Phương tiện<input value={otpForm.vehicleType} onChange={(event) => setOtpForm({ ...otpForm, vehicleType: event.target.value })} placeholder="Xe máy, ô tô..." /></label>
-                <label>Biển số xe<input value={otpForm.vehiclePlate} onChange={(event) => setOtpForm({ ...otpForm, vehiclePlate: event.target.value.toUpperCase() })} /></label>
-                <div className="form-actions form-wide"><button className="button button-primary" disabled={state.saving}>Gửi OTP cho phụ huynh</button></div>
+                <label>Họ tên người đón *<input value={otpForm.fullName} placeholder="VD: Nguyễn Văn Hùng" onChange={(event) => setOtpForm({ ...otpForm, fullName: event.target.value })} required /></label>
+                <label>Số điện thoại *<input value={otpForm.phone} placeholder="VD: 0912 345 678" onChange={(event) => setOtpForm({ ...otpForm, phone: event.target.value })} required /></label>
+                <label>
+                  Quan hệ với bé
+                  <select value={otpForm.relationship} onChange={(event) => setOtpForm({ ...otpForm, relationship: event.target.value })}>
+                    <option value="">-- Chọn quan hệ --</option>
+                    {PICKER_RELATION_OPTIONS.map((rel) => (
+                      <option key={rel} value={rel}>{rel}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>4 số cuối CCCD<input value={otpForm.identityCardLast4} maxLength="4" placeholder="VD: 6789" onChange={(event) => setOtpForm({ ...otpForm, identityCardLast4: event.target.value.replace(/\D/g, '') })} /></label>
+                <label className="form-wide">URL ảnh người đón (tùy chọn)<input type="url" value={otpForm.photoURL} onChange={(event) => setOtpForm({ ...otpForm, photoURL: event.target.value })} placeholder="https://..." /></label>
+                <label>
+                  Phương tiện đưa đón
+                  <select value={otpForm.vehicleType} onChange={(event) => setOtpForm({ ...otpForm, vehicleType: event.target.value })}>
+                    {VEHICLE_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Biển số xe<input value={otpForm.vehiclePlate} placeholder="VD: 29B1-123.45" onChange={(event) => setOtpForm({ ...otpForm, vehiclePlate: event.target.value.toUpperCase() })} /></label>
+                <div className="form-actions form-wide">
+                  <button type="button" className="button button-secondary" data-no-progress="true" onClick={() => setShowOtpModal(false)}>Hủy</button>
+                  <button type="submit" className="button button-primary" disabled={state.saving}>
+                    {state.saving ? 'Đang gửi OTP...' : 'Gửi OTP cho phụ huynh'}
+                  </button>
+                </div>
               </form>
             ) : (
               <div className="pickup-otp-verify">
@@ -981,7 +1016,9 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 <h3>OTP đã gửi trong thông báo phụ huynh</h3>
                 <p>Mã có hiệu lực 10 phút. Chỉ tiếp tục khi phụ huynh chủ động cung cấp mã.</p>
                 <label>Mã OTP 6 số<input inputMode="numeric" maxLength="6" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, ''))} /></label>
-                <button className="button button-primary" disabled={state.saving || otpCode.length !== 6} onClick={verifyOtp}>Xác nhận OTP và tạo lịch đón</button>
+                <button type="button" className="button button-primary" disabled={state.saving || otpCode.length !== 6} onClick={verifyOtp}>
+                  {state.saving ? 'Đang xác nhận...' : 'Xác nhận OTP và tạo lịch đón'}
+                </button>
               </div>
             )}
           </section>

@@ -80,7 +80,8 @@ const AuditLogSchema = new mongoose.Schema({
       'SCHOOL_SYSTEM_SETTINGS_UPDATED',
       'CAMPUS_CONFIG_UPDATED',
       'TIMEKEEPING_DEVICE_MANAGED',
-      'BIOMETRIC_SYNC_EXECUTED'
+      'BIOMETRIC_SYNC_EXECUTED',
+      'SELF_PROFILE_UPDATED'
     ],
     required: true
   },

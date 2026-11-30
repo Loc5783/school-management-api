@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import { getStoredUser } from '../utils/storage';
+import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
 const formatMoney = (value) => new Intl.NumberFormat('vi-VN').format(value || 0) + 'đ';
 const statusLabel = { present: 'Có mặt', absent: 'Vắng mặt', late: 'Đi muộn', absent_permission: 'Có phép' };
@@ -70,9 +71,12 @@ export default function Dashboard() {
     );
   }
 
+  const tenant = getStoredTenant();
   const summary = data?.summary || {};
-  const staffing = data?.staffing;
-  const operationalAlerts = Array.isArray(data?.operationalAlerts) ? data.operationalAlerts : [];
+  const staffing = isTenantModuleEnabled('hr', tenant) ? data?.staffing : null;
+  const operationalAlerts = (Array.isArray(data?.operationalAlerts) ? data.operationalAlerts : []).filter(
+    (al) => !al.link || isRouteAllowedByTenant(al.link, tenant)
+  );
   const principalWorkItems = [
     { key: 'payroll', label: 'Bảng lương kỳ này', detail: 'Đã đối soát, chờ duyệt', to: '/payroll?tab=approvals', icon: 'money', tone: 'blue' },
     { key: 'leave', label: 'Đơn nghỉ nhân sự', detail: 'Chờ người phụ trách xử lý', to: '/hr?tab=leave', icon: 'calendar', tone: 'orange' },
@@ -80,11 +84,10 @@ export default function Dashboard() {
     { key: 'operatingExpenses', label: 'Đề nghị chi vận hành', detail: 'Chờ duyệt trước khi chi', to: '/accounting/operating-expenses', icon: 'money', tone: 'orange' },
     { key: 'profileChanges', label: 'Cập nhật hồ sơ học sinh', detail: 'Thay đổi nhạy cảm chờ duyệt', to: '/student-profile-change-requests', icon: 'card', tone: 'blue' },
     { key: 'parentFeedback', label: 'Ý kiến phụ huynh', detail: 'Chờ tiếp nhận', to: '/parent-feedback', icon: 'chat', tone: 'violet' },
-  ];
+  ].filter((item) => isRouteAllowedByTenant(item.to, tenant));
 
   const quickSetupSteps = [
     {
-      step: 'Bước 1',
       title: 'Tạo Phân hiệu & Lớp học',
       desc: `${summary.totalClassrooms || 0} lớp đang hoạt động`,
       to: '/classrooms',
@@ -92,15 +95,13 @@ export default function Dashboard() {
       icon: 'classes'
     },
     {
-      step: 'Bước 2',
       title: 'Thêm Giáo viên & Cấp TK',
-      desc: `${summary.totalStaff ?? summary.totalTeachers ?? 0} nhân sự (1 bước gộp)`,
-      to: '/hr',
+      desc: `${summary.totalStaff ?? summary.totalTeachers ?? 0} nhân sự`,
+      to: isRouteAllowedByTenant('/hr', tenant) ? '/hr' : '/accounts',
       tone: 'violet',
       icon: 'users'
     },
     {
-      step: 'Bước 3',
       title: 'Nhập Excel Học sinh',
       desc: 'Tự tạo TK Phụ huynh theo SĐT',
       to: '/students',
@@ -108,25 +109,32 @@ export default function Dashboard() {
       icon: 'students'
     },
     {
-      step: 'Bước 4',
-      title: 'Điểm danh & Thu Học phí',
-      desc: 'Tự trừ tiền ăn nghỉ có phép',
-      to: ['admin', 'accountant', 'principal'].includes(role) ? '/finance?tab=create' : '/attendance',
+      title: isTenantModuleEnabled('finance', tenant) ? 'Điểm danh & Thu Học phí' : 'Điểm danh Lớp học',
+      desc: isTenantModuleEnabled('finance', tenant) ? 'Tự trừ tiền ăn nghỉ có phép' : 'Theo dõi chuyên cần & đơn nghỉ',
+      to: ['admin', 'accountant', 'principal'].includes(role) && isRouteAllowedByTenant('/finance?tab=create', tenant)
+        ? '/finance?tab=create'
+        : '/attendance',
       tone: 'green',
       icon: 'money'
     }
-  ];
+  ]
+    .filter((item) => isRouteAllowedByTenant(item.to, tenant))
+    .map((item, idx) => ({ ...item, step: `Bước ${idx + 1}` }));
 
-  const cards = isTeacher ? [
+  const cards = (isTeacher ? [
     { label: 'Học sinh lớp tôi', value: summary.totalStudents || 0, note: 'Đang theo học', icon: 'students', tone: 'blue', to: '/students', detailLabel: 'Xem học sinh được phân công' },
-    { label: 'Lớp được phân công', value: summary.totalClassrooms || 0, note: 'Đang hoạt động', icon: 'classes', tone: 'orange', to: '/attendance', detailLabel: 'Điểm danh & Trả trẻ ngay' },
+    { label: 'Lớp được phân công', value: summary.totalClassrooms || 0, note: 'Đang hoạt động', icon: 'classes', tone: 'orange', to: '/attendance', detailLabel: 'Điểm danh lớp ngay' },
     { label: 'Có mặt hôm nay', value: summary.attendedToday || 0, note: 'Theo điểm danh của lớp', icon: 'attendance', tone: 'green', to: '/attendance', detailLabel: 'Điểm danh lớp' },
   ] : [
     { label: 'Tổng số học sinh', value: summary.totalStudents || 0, note: 'Đang theo học', icon: 'students', tone: 'blue', to: '/students', detailLabel: 'Xem danh sách học sinh' },
-    { label: 'Giáo viên & nhân sự', value: summary.totalStaff ?? summary.totalTeachers ?? 0, note: 'Đang làm việc', icon: 'users', tone: 'violet', to: '/hr', detailLabel: 'Xem danh sách nhân sự' },
+    ...(isRouteAllowedByTenant('/hr', tenant)
+      ? [{ label: 'Giáo viên & nhân sự', value: summary.totalStaff ?? summary.totalTeachers ?? 0, note: 'Đang làm việc', icon: 'users', tone: 'violet', to: '/hr', detailLabel: 'Xem danh sách nhân sự' }]
+      : []),
     { label: 'Lớp học hoạt động', value: summary.totalClassrooms || 0, note: 'Trong năm học này', icon: 'classes', tone: 'orange', to: '/classrooms', detailLabel: 'Xem danh sách lớp học' },
-    { label: 'Doanh thu hôm nay', value: formatMoney(summary.todayRevenue), note: 'Cập nhật trong ngày', icon: 'money', tone: 'green', to: '/finance', detailLabel: 'Xem giao dịch tài chính' },
-  ];
+    ...(isRouteAllowedByTenant('/finance', tenant)
+      ? [{ label: 'Doanh thu hôm nay', value: formatMoney(summary.todayRevenue), note: 'Cập nhật trong ngày', icon: 'money', tone: 'green', to: '/finance', detailLabel: 'Xem giao dịch tài chính' }]
+      : []),
+  ]).filter((item) => isRouteAllowedByTenant(item.to, tenant));
 
   const attendance = data?.recentAttendance || [];
   const attendancePagination = data?.recentAttendancePagination || {};
@@ -217,11 +225,13 @@ export default function Dashboard() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
             {[
-              { title: 'Điểm danh & Trả trẻ', desc: 'Ghi nhận trẻ đến lớp & bàn giao chiều', to: '/attendance', tone: 'green', icon: 'attendance' },
+              { title: isTenantModuleEnabled('pickups', tenant) ? 'Điểm danh & Trả trẻ' : 'Điểm danh Lớp học', desc: isTenantModuleEnabled('pickups', tenant) ? 'Ghi nhận trẻ đến lớp & bàn giao chiều' : 'Ghi nhận trẻ đến lớp trong ngày', to: '/attendance', tone: 'green', icon: 'attendance' },
               { title: 'Sổ chăm sóc hằng ngày', desc: 'Cập nhật ăn, ngủ, vệ sinh & sức khỏe', to: '/daily-care', tone: 'blue', icon: 'card' },
               { title: 'Tin nhắn Phụ huynh', desc: 'Trao đổi trực tiếp với phụ huynh lớp', to: '/messages', tone: 'violet', icon: 'chat' },
               { title: 'Thực đơn & Dị ứng lớp', desc: 'Kiểm tra món ăn & trẻ dị ứng hôm nay', to: '/nutrition', tone: 'orange', icon: 'utensils' }
-            ].map((item) => (
+            ]
+              .filter((item) => isRouteAllowedByTenant(item.to, tenant))
+              .map((item) => (
               <Link
                 key={item.title}
                 to={item.to}
@@ -267,7 +277,7 @@ export default function Dashboard() {
         </section>
       )}
 
-      {isPrincipal && (
+      {isPrincipal && principalWorkItems.length > 0 && (
         <section className="content-card" aria-label="Công việc cần hiệu trưởng xem xét">
           <div className="card-heading">
             <div>
@@ -386,51 +396,70 @@ export default function Dashboard() {
         <aside className="quick-panel">
           <p className="card-kicker">TRUY CẬP NHANH</p>
           <h2>Công việc hôm nay</h2>
-          <Link to="/attendance" className="quick-action">
-            <span className="quick-icon blue"><Icon name="attendance" /></span>
-            <span><strong>Điểm danh & Trả trẻ</strong><small>Ghi nhận có mặt sáng & trả trẻ chiều</small></span>
-            <Icon name="chevronRight" size={18} />
-          </Link>
+          {isRouteAllowedByTenant('/attendance', tenant) && (
+            <Link to="/attendance" className="quick-action">
+              <span className="quick-icon blue"><Icon name="attendance" /></span>
+              <span>
+                <strong>{isTenantModuleEnabled('pickups', tenant) ? 'Điểm danh & Trả trẻ' : 'Điểm danh lớp học'}</strong>
+                <small>{isTenantModuleEnabled('pickups', tenant) ? 'Ghi nhận có mặt sáng & trả trẻ chiều' : 'Ghi nhận trẻ đến lớp hằng ngày'}</small>
+              </span>
+              <Icon name="chevronRight" size={18} />
+            </Link>
+          )}
           {isTeacher ? (
             <>
-              <Link to="/attendance/leave-requests" className="quick-action">
-                <span className="quick-icon orange"><Icon name="attendance" /></span>
-                <span><strong>Đơn nghỉ lớp tôi</strong><small>Theo dõi đơn phụ huynh đã gửi</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
-              <Link to="/nutrition" className="quick-action">
-                <span className="quick-icon violet"><Icon name="utensils" /></span>
-                <span><strong>Thực đơn & lưu ý ăn uống</strong><small>Xem thực đơn và cảnh báo của lớp</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
-              <Link to="/messages" className="quick-action">
-                <span className="quick-icon blue"><Icon name="chat" /></span>
-                <span><strong>Trao đổi phụ huynh</strong><small>Tin nhắn theo từng học sinh</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
+              {isRouteAllowedByTenant('/attendance/leave-requests', tenant) && (
+                <Link to="/attendance/leave-requests" className="quick-action">
+                  <span className="quick-icon orange"><Icon name="attendance" /></span>
+                  <span><strong>Đơn nghỉ lớp tôi</strong><small>Theo dõi đơn phụ huynh đã gửi</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/nutrition', tenant) && (
+                <Link to="/nutrition" className="quick-action">
+                  <span className="quick-icon violet"><Icon name="utensils" /></span>
+                  <span><strong>Thực đơn & lưu ý ăn uống</strong><small>Xem thực đơn và cảnh báo của lớp</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/messages', tenant) && (
+                <Link to="/messages" className="quick-action">
+                  <span className="quick-icon blue"><Icon name="chat" /></span>
+                  <span><strong>Trao đổi phụ huynh</strong><small>Tin nhắn theo từng học sinh</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
             </>
           ) : (
             <>
-              <Link to="/students" className="quick-action">
-                <span className="quick-icon orange"><Icon name="students" /></span>
-                <span><strong>Hồ sơ học sinh</strong><small>Danh sách và nhập Excel tự tạo TK PH</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
-              <Link to="/pickups" className="quick-action">
-                <span className="quick-icon green"><Icon name="users" /></span>
-                <span><strong>Sổ đón trả trẻ</strong><small>Trả trẻ 1 chạm tại lớp & xác thực OTP</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
-              <Link to="/nutrition" className="quick-action">
-                <span className="quick-icon amber"><Icon name="utensils" /></span>
-                <span><strong>Bếp ăn & Dinh dưỡng</strong><small>Thực đơn tuần và an toàn thực phẩm</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
-              <Link to="/reports" className="quick-action">
-                <span className="quick-icon violet"><Icon name="chart" /></span>
-                <span><strong>Xem báo cáo</strong><small>Chuyên cần, dinh dưỡng & vận hành</small></span>
-                <Icon name="chevronRight" size={18} />
-              </Link>
+              {isRouteAllowedByTenant('/students', tenant) && (
+                <Link to="/students" className="quick-action">
+                  <span className="quick-icon orange"><Icon name="students" /></span>
+                  <span><strong>Hồ sơ học sinh</strong><small>Danh sách và nhập Excel tự tạo TK PH</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/pickups', tenant) && (
+                <Link to="/pickups" className="quick-action">
+                  <span className="quick-icon green"><Icon name="users" /></span>
+                  <span><strong>Sổ đón trả trẻ</strong><small>Trả trẻ 1 chạm tại lớp & xác thực OTP</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/nutrition', tenant) && (
+                <Link to="/nutrition" className="quick-action">
+                  <span className="quick-icon amber"><Icon name="utensils" /></span>
+                  <span><strong>Bếp ăn & Dinh dưỡng</strong><small>Thực đơn tuần và an toàn thực phẩm</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/reports', tenant) && (
+                <Link to="/reports" className="quick-action">
+                  <span className="quick-icon violet"><Icon name="chart" /></span>
+                  <span><strong>Xem báo cáo</strong><small>Chuyên cần, dinh dưỡng & vận hành</small></span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
             </>
           )}
         </aside>
