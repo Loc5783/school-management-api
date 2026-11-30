@@ -4,6 +4,7 @@ export const getWeeklyMenus = (params) => api.get('/nutrition/menus', { params }
 export const getMenuById = (id) => api.get(`/nutrition/menus/${id}`);
 export const getClassroomDietaryAlerts = (classroomId) => api.get(`/nutrition/classrooms/${classroomId}/dietary-alerts`);
 export const createMenu = (data) => api.post('/nutrition/menus', data);
+export const createBulkMenus = (data) => api.post('/nutrition/menus/bulk-create', data);
 export const updateMenu = (id, data) => api.put(`/nutrition/menus/${id}`, data);
 export const submitMenuForApproval = (id, data = {}) => api.post(`/nutrition/menus/${id}/submit`, data);
 export const approveMenu = (id, data = {}) => api.post(`/nutrition/menus/${id}/approve`, data);
@@ -42,7 +43,7 @@ export const logEquipmentMaintenance = (id, data) => api.post(`/nutrition/equipm
 export const getKitchenStaff = () => api.get('/nutrition/staff');
 export const createKitchenStaff = (data) => api.post('/nutrition/staff', data);
 
-export const getFoodSamples = () => api.get('/nutrition/food-samples');
+export const getFoodSamples = (params) => api.get('/nutrition/food-samples', { params });
 export const createFoodSample = (data) => api.post('/nutrition/food-samples', data);
 export const disposeFoodSample = (id, data) => api.put(`/nutrition/food-samples/${id}/dispose`, data);
 

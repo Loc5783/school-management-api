@@ -26,7 +26,7 @@ export const POSITION_LABELS = {
   hr: 'Trưởng bộ phận Nhân sự (HR)',
   office_admin: 'Hành chính - Văn thư',
   head_chef: 'Trưởng bếp Bán trú',
-  chef: 'Đầu bếp chính',
+  chef: 'Phó bếp / Đầu bếp chính',
   kitchen_helper: 'Phụ bếp / Cấp dưỡng',
   security: 'Bảo vệ & An ninh cổng',
   nurse: 'Nhân viên Y tế học đường',
@@ -127,11 +127,11 @@ export const PROVISIONING_ROLE_GROUPS = [
         adminOnly: false,
         label: 'Quản lý Chuyên môn / Tổng phụ trách',
         homeLabel: 'Bàn điều phối Chuyên môn & Nề nếp (/staff-workspace)',
-        duty: 'Điều phối chuyên môn khối lớp, theo dõi nề nếp chuyên cần toàn trường, tổ chức hoạt động sự kiện/ngoại khóa, hỗ trợ lịch dạy thay & đề xuất học cụ.',
+        duty: 'Điều phối chuyên môn khối lớp, phê duyệt thực đơn bán trú tuần cùng Ban Giám hiệu, theo dõi nề nếp chuyên cần & sự kiện nhà trường.',
         allowedModules: [
+          'Phê duyệt & công bố Thực đơn tuần, kiểm tra Lưu mẫu 24h',
           'Bàn điều phối Chuyên môn, Nề nếp & Sự kiện nhà trường',
           'Theo dõi Điểm danh & Báo cáo chuyên cần các lớp',
-          'Tra cứu Học sinh, Thông báo nội bộ & Lịch phân công',
           'Đề xuất mua sắm học cụ / vật tư hoạt động ngoại khóa'
         ],
         isolatedNote: 'Không truy cập Học phí, Sổ quỹ kế toán hay Bảng lương của nhân sự khác.'
@@ -256,13 +256,13 @@ export const PROVISIONING_ROLE_GROUPS = [
         value: 'head_chef',
         role: 'chef',
         label: 'Trưởng bếp Bán trú',
-        duty: 'Chịu trách nhiệm toàn bộ bếp ăn: chốt suất nấu theo điểm danh, lên thực đơn tuần, quản lý kho & lưu mẫu 24h.'
+        duty: 'Chịu trách nhiệm chính bếp ăn: lập trước thực đơn 1 tuần gửi duyệt, quản lý kho thực phẩm, chốt suất nấu & lưu mẫu 24h.'
       },
       {
         value: 'chef',
         role: 'chef',
-        label: 'Đầu bếp chính',
-        duty: 'Chế biến theo định lượng suất ăn hôm nay, kiểm tra danh sách trẻ dị ứng thực phẩm & ghi sổ an toàn lưu mẫu.'
+        label: 'Phó bếp / Đầu bếp chính',
+        duty: 'Phối hợp lập thực đơn tuần trình duyệt, chế biến theo định lượng suất ăn, kiểm tra trẻ dị ứng & niêm phong lưu mẫu 24h.'
       },
       {
         value: 'kitchen_helper',

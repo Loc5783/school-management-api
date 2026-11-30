@@ -412,12 +412,13 @@ const generalSupervisorNavSections = [
   },
   {
     id: 'supervisor-discipline',
-    label: 'NỀ NẾP & HOẠT ĐỘNG TRƯỜNG',
+    label: 'NỀ NẾP & BÁN TRÚ TOÀN TRƯỜNG',
     icon: 'attendance',
     theme: 'student',
     items: [
       { to: '/attendance', label: 'Điểm danh & Sĩ số các lớp', icon: 'attendance' },
       { to: '/attendance/reports', label: 'Báo cáo chuyên cần & Vắng', icon: 'chart' },
+      { to: '/nutrition', label: 'Duyệt Thực đơn & Lưu mẫu Bếp', icon: 'utensils' },
       { to: '/students', label: 'Tra cứu Hồ sơ học sinh', icon: 'students' },
       { to: '/internal-notices', label: 'Thông báo & Sự kiện trường', icon: 'bell' },
       { to: '/assets', label: 'Đề xuất vật tư hoạt động', icon: 'settings' },
@@ -445,7 +446,7 @@ const kitchenHelperNavSections = [
     theme: 'ops',
     items: [
       { to: '/kitchen', label: 'Suất ăn & Chia khay hôm nay', icon: 'grid' },
-      { to: '/nutrition', label: 'Xem thực đơn & Lưu ý dị ứng', icon: 'utensils' },
+      { to: '/nutrition', label: 'Thực đơn tuần & Lưu mẫu 24h', icon: 'utensils' },
     ],
   },
   {

@@ -73,6 +73,28 @@ const FoodSampleSchema = new mongoose.Schema({
         smell: { type: String, default: 'Thơm tự nhiên, không mùi lạ' },
         taste: { type: String, default: 'Bình thường' }
     },
+    // Các trường pháp lý theo Phụ lục 2 - Quyết định 1246/QĐ-BYT của Bộ Y tế (Lưu mẫu thức ăn >= 24 giờ)
+    sealCode: {
+        type: String,
+        trim: true,
+        maxlength: 80,
+        default: ''
+    },
+    witnessName: {
+        type: String,
+        trim: true,
+        maxlength: 120,
+        default: ''
+    },
+    servingsCount: {
+        type: Number,
+        min: 0,
+        default: 30
+    },
+    isSterileContainer: {
+        type: Boolean,
+        default: true
+    },
     notes: {
         type: String,
         default: ''

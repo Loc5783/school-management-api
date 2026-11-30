@@ -2,6 +2,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const MealServing = require('../models/zone5_nutrition/MealServing');
+const Employee = require('../models/zone2_hr/Employee');
 const { calculateDailyServingPlan, checkAllergyAndDiseaseConflicts } = require('../services/nutritionService');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
@@ -43,6 +44,17 @@ const expectedDishes = async (date, req = null) => {
 
 const getKitchenSafetyDay = async (req, res) => {
     try {
+        if (req.user?.role === 'teacher') {
+            const supervisorPositions = ['head_teacher', 'youth_leader', 'general_supervisor'];
+            const directPos = String(req.user.position || req.user.employeeInfo?.position || '').trim();
+            const isSup = supervisorPositions.includes(directPos) || Boolean(await Employee.exists({
+                userId: req.user._id,
+                status: 'active',
+                position: { $in: supervisorPositions },
+                ...buildTenantFilter(req)
+            }));
+            if (!isSup) throw fail('Bạn không có quyền truy cập sổ an toàn thực phẩm toàn trường', 403);
+        }
         const date = req.query.date || getWorkDate();
         if (!isValidWorkDate(date)) throw fail('Ngày không hợp lệ');
         const tenantFilter = buildTenantFilter(req);

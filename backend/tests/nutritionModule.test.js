@@ -27,6 +27,7 @@ const KitchenStaff = require('../src/models/zone5_nutrition/KitchenStaff');
 const KitchenRequest = require('../src/models/zone5_nutrition/KitchenRequest');
 const TuitionFee = require('../src/models/zone4_finance/TuitionFee');
 const Payment = require('../src/models/zone4_finance/Payment');
+const Notification = require('../src/models/zone1_system/Notification');
 const { getWorkDate, addWorkDays, DEFAULT_SCHOOL_TIMEZONE } = require('../src/utils/dateHelpers');
 
 const app = createApp();
@@ -71,7 +72,8 @@ beforeEach(async () => {
         KitchenStaff.deleteMany({}),
         KitchenRequest.deleteMany({}),
         TuitionFee.deleteMany({}),
-        Payment.deleteMany({})
+        Payment.deleteMany({}),
+        Notification.deleteMany({})
     ]);
 
     // Tạo Users
@@ -834,6 +836,148 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
 
             expect(approveRes.status).toBe(200);
             expect(approveRes.body.data.status).toBe('approved');
+        });
+    });
+
+    describe('7. Quy trình lập thực đơn trước 1 tuần, Tổng phụ trách duyệt gửi thông báo & Lưu mẫu QĐ 1246/BYT', () => {
+        it('Trưởng/Phó bếp lập đồng loạt trước 1 tuần, Tổng phụ trách phê duyệt và gửi thông báo xuống Bếp, Giáo viên, Phụ huynh', async () => {
+            const principalUser = await User.create({
+                username: 'principal_test',
+                passwordHash: 'hash',
+                role: 'principal',
+                profile: { fullName: 'Hiệu Trưởng Lê Minh' },
+                status: 'active'
+            });
+            const supervisorUser = await User.create({
+                username: 'supervisor_test',
+                passwordHash: 'hash',
+                role: 'teacher',
+                employeeInfo: { position: 'head_teacher' },
+                profile: { fullName: 'Tổng Phụ Trách Trần Hà' },
+                status: 'active'
+            });
+            await Promise.all([
+                Classroom.updateOne({ _id: classroom1._id }, { $set: { homeroomTeacherId: teacherUser._id } }),
+                User.updateOne(
+                    { _id: teacherUser._id },
+                    { $set: { 'employeeInfo.classroomIds': [classroom1._id] } }
+                )
+            ]);
+            const parentUser = await User.create({
+                username: 'parent_test',
+                passwordHash: 'hash',
+                role: 'parent',
+                parentInfo: { studentIds: [studentAllergic._id] },
+                profile: { fullName: 'Phụ Huynh Bé Gia Bảo' },
+                status: 'active'
+            });
+
+            const [chaoGa, suaHat, comThit, canhBi] = await Dish.create([
+                { name: 'Cháo gà nấm hương', category: 'main_course', calories: 190 },
+                { name: 'Bánh flan yến mạch', category: 'snack', calories: 95 },
+                { name: 'Cơm thịt băm hấp', category: 'main_course', calories: 260 },
+                { name: 'Canh bí đỏ thịt nạc', category: 'soup', calories: 70 }
+            ]);
+
+            const fullDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dayOfWeek) => ({
+                dayOfWeek,
+                breakfast: { items: [{ dishId: chaoGa._id }] },
+                morningSnack: { items: [{ dishId: suaHat._id }] },
+                lunch: {
+                    mainDishes: [{ dishId: comThit._id }],
+                    soupDishes: [{ dishId: canhBi._id }]
+                },
+                afternoonSnack: { items: [{ dishId: suaHat._id }] }
+            }));
+
+            // 1. Trưởng/Phó bếp lập trước thực đơn 1 tuần cho toàn bộ các lớp và gửi trình duyệt ngay
+            const bulkRes = await request(app)
+                .post('/api/nutrition/menus/bulk-create')
+                .set(authHeader(chefUser))
+                .send({
+                    startDate: '2026-10-05',
+                    dietaryType: 'standard',
+                    days: fullDays,
+                    autoSubmit: true
+                });
+
+            expect(bulkRes.status).toBe(201);
+            expect(bulkRes.body.data).toHaveLength(2);
+
+            // Kiểm tra Hiệu trưởng & Tổng phụ trách nhận được thông báo trình duyệt
+            const submitNotifs = await Notification.find({ type: 'nutrition' }).lean();
+            const submitRecipientIds = submitNotifs.map((n) => String(n.recipientId));
+            expect(submitRecipientIds).toContain(String(principalUser._id));
+            expect(submitRecipientIds).toContain(String(supervisorUser._id));
+
+            const class1Menu = await Menu.findOne({ classroomId: classroom1._id }).lean();
+            expect(class1Menu.status).toBe('pending_approval');
+
+            // 2. Giáo viên đứng lớp thông thường KHÔNG được quyền phê duyệt (403)
+            await request(app)
+                .post(`/api/nutrition/menus/${class1Menu._id}/approve`)
+                .set(authHeader(teacherUser))
+                .send({})
+                .expect(403);
+
+            await Notification.deleteMany({});
+
+            // 3. Tổng phụ trách phê duyệt thành công & hệ thống gửi thông báo xuống Bếp, Giáo viên lớp và Phụ huynh
+            const supApproveRes = await request(app)
+                .post(`/api/nutrition/menus/${class1Menu._id}/approve`)
+                .set(authHeader(supervisorUser))
+                .send({});
+
+            expect(supApproveRes.status).toBe(200);
+            expect(supApproveRes.body.data.status).toBe('published');
+
+            const approveNotifs = await Notification.find({ type: 'nutrition' }).lean();
+            const approvedRecipients = approveNotifs.map((n) => String(n.recipientId));
+            expect(approvedRecipients).toContain(String(chefUser._id));
+            expect(approvedRecipients).toContain(String(teacherUser._id));
+            expect(approvedRecipients).toContain(String(parentUser._id));
+        });
+
+        it('Lưu mẫu thực phẩm theo Quyết định 1246/QĐ-BYT ngay từ thực đơn đã công bố kể cả trước giờ chốt điểm danh', async () => {
+            const today = getWorkDate();
+            const dayOfWeek = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
+                new Date(`${today}T00:00:00Z`).getUTCDay()
+            ];
+            const soupDish = await Dish.create({ name: 'Canh mồng tơi thịt băm', category: 'soup' });
+            await Menu.create({
+                classroomId: classroom2._id,
+                className: classroom2.name,
+                schoolYear: '2025-2026',
+                weekNumber: 2,
+                startDate: new Date(`${today}T00:00:00Z`),
+                endDate: new Date(`${addWorkDays(today, 1)}T00:00:00Z`),
+                days: [{ dayOfWeek, lunch: { soupDishes: [{ dishId: soupDish._id, dishName: soupDish.name }] } }],
+                status: 'published'
+            });
+
+            const sampleRes = await request(app)
+                .post('/api/nutrition/food-samples')
+                .set(authHeader(chefUser))
+                .send({
+                    sampleCode: `MAU-${today.replaceAll('-', '')}-QD1246`,
+                    mealDate: today,
+                    mealType: 'lunch',
+                    dishName: 'Canh mồng tơi thịt băm',
+                    sampleUnit: 'ml',
+                    sampleWeightGram: 160,
+                    storageTemperature: 4,
+                    storageFridge: 'Tủ lưu mẫu chuyên dụng 01',
+                    sealCode: 'NP-1246-001',
+                    witnessName: 'Cô Y Tế Nguyễn Mai',
+                    servingsCount: 45,
+                    isSterileContainer: true
+                });
+
+            expect(sampleRes.status).toBe(201);
+            expect(sampleRes.body.data.sealCode).toBe('NP-1246-001');
+            expect(sampleRes.body.data.witnessName).toBe('Cô Y Tế Nguyễn Mai');
+            expect(sampleRes.body.data.sampleUnit).toBe('ml');
+            expect(sampleRes.body.data.sampleWeightGram).toBe(160);
         });
     });
 });
