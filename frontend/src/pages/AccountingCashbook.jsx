@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getCashbook, saveCashReconciliation, exportCashbook } from '../api/finance';
@@ -85,13 +86,93 @@ export default function AccountingCashbook() {
       <section className="content-card student-list-card"><div className="card-heading"><div><p className="card-kicker">THEO NGÀY</p><h2>Đối chiếu số thực tế</h2></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày</th><th>Thu nội bộ</th><th>Chi nội bộ</th><th>Vấn đề</th><th>Trạng thái</th><th></th></tr></thead><tbody>{state.daily.map((day) => <tr key={day.workDate}><td>{day.workDate}</td><td>{money(day.cashIn + day.bankIn + day.walletIn)}</td><td>{money(day.cashOut + day.bankOut + day.walletOut)}</td><td>{day.issues ? `${day.issues} chứng từ cần rà` : day.unknownAmount ? 'Thiếu hình thức chi' : '—'}</td><td><span className={`cashbook-status ${day.reconciliation?.status || 'not_recorded'}`}>{statusText[day.reconciliation?.status || 'not_recorded']}</span></td><td>{canSave && day.workDate <= today && <button type="button" className="button button-secondary" onClick={() => openDay(day)}>{day.reconciliation ? 'Xem / sửa' : 'Nhập đối chiếu'}</button>}</td></tr>)}</tbody></table></div></section>
       <section className="content-card student-list-card"><div className="card-heading"><div><p className="card-kicker">CHI TIẾT</p><h2>{state.pagination.total} giao dịch trong khoảng ngày</h2></div><div className="classroom-actions"><button type="button" className="button button-secondary" onClick={handleExport} disabled={exporting}><Icon name="download" size={16} />{exporting ? 'Đang xuất...' : 'Xuất Excel'}</button></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày</th><th>Nguồn</th><th>Đối tượng</th><th>Thu / chi</th><th>Phương thức</th><th>Mã / chứng từ</th><th>Kiểm tra</th></tr></thead><tbody>{state.rows.map((row) => <tr key={`${row.source}-${row.id}`}><td>{new Date(row.paidAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td><td>{sourceText[row.source]}</td><td>{row.party}</td><td>{row.direction === 'in' ? '+' : '−'}{money(row.amount)}</td><td>{methodText[row.method] || row.method}</td><td>{row.reference || row.documentNumber || '—'}</td><td>{row.issue || '—'}</td></tr>)}{!state.rows.length && <tr><td colSpan="7" className="history-empty">{state.loading ? 'Đang tải...' : 'Chưa có giao dịch trong khoảng ngày này.'}</td></tr>}</tbody></table></div><div className="table-pagination"><span>Trang {page}/{state.pagination.totalPages}</span><div><button type="button" disabled={page <= 1} onClick={() => setQuery({ ...query, page: page - 1 })}>‹ Trước</button><button type="button" disabled={page >= state.pagination.totalPages} onClick={() => setQuery({ ...query, page: page + 1 })}>Sau ›</button></div></div></section>
     </div>
-    {selected && <div className="modal-backdrop"><form className="content-card student-form cashbook-modal" onSubmit={save}><div className="card-heading"><div><p className="card-kicker">ĐỐI CHIẾU THỦ CÔNG</p><h2>Ngày {selected.workDate}</h2><p>Nhập tổng thực tế từ sổ quỹ/sao kê. Mọi lần sửa được lưu lịch sử và cần lý do.</p></div><button type="button" className="button button-secondary" disabled={saving} onClick={() => setSelected(null)}>Đóng</button></div>{modalError && <div className="form-error" role="alert">{modalError}</div>}
-      <div className="student-form-grid">{keys.map((key) => <label key={key}>{labels[key]}<input type="number" min="0" step="1" required value={form.actual[key]} onChange={(event) => setForm({ ...form, actual: { ...form.actual, [key]: event.target.value } })} /><small>Sổ nội bộ: {money(selected[key])} · Chênh lệch: {money(Number(form.actual[key] || 0) - selected[key])}</small></label>)}
-        <label className="form-wide">Mã sổ quỹ / sao kê / chứng từ đối chiếu<input required maxLength="120" value={form.evidenceReference} onChange={(event) => setForm({ ...form, evidenceReference: event.target.value })} /></label>
-        <label className="form-wide">Ghi chú<textarea maxLength="1000" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} /></label>
-        {selected.reconciliation && <label className="form-wide">Lý do sửa bản đối soát<input required minLength="5" maxLength="500" value={form.changeReason} onChange={(event) => setForm({ ...form, changeReason: event.target.value })} /></label>}
-      </div><div className="form-actions"><button className="button button-primary" disabled={saving}>{saving ? 'Đang lưu...' : 'Lưu đối chiếu'}</button></div>
-      {selected.reconciliation?.history?.length > 0 && <div className="cashbook-history"><strong>Lịch sử {selected.reconciliation.history.length} lần lưu</strong>{selected.reconciliation.history.slice().reverse().map((entry) => <p key={entry.revision}>Lần {entry.revision} · {entry.changedByName} · {new Date(entry.changedAt).toLocaleString('vi-VN')} · {entry.changeReason || 'Lập lần đầu'}</p>)}</div>}
-    </form></div>}
+    {selected &&
+      createPortal(
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !saving) setSelected(null);
+          }}
+        >
+          <form
+            className="content-card student-form cashbook-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={save}
+          >
+            <div className="card-heading">
+              <div>
+                <p className="card-kicker">ĐỐI CHIẾU THỦ CÔNG</p>
+                <h2>Ngày {selected.workDate}</h2>
+                <p>Nhập tổng thực tế từ sổ quỹ/sao kê. Mọi lần sửa được lưu lịch sử và cần lý do.</p>
+              </div>
+              <button type="button" className="button button-secondary" disabled={saving} onClick={() => setSelected(null)}>
+                Đóng
+              </button>
+            </div>
+            {modalError && (
+              <div className="form-error" role="alert">
+                {modalError}
+              </div>
+            )}
+            <div className="student-form-grid">
+              {keys.map((key) => (
+                <label key={key}>
+                  {labels[key]}
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    required
+                    value={form.actual[key]}
+                    onChange={(event) => setForm({ ...form, actual: { ...form.actual, [key]: event.target.value } })}
+                  />
+                  <small>
+                    Sổ nội bộ: {money(selected[key])} · Chênh lệch: {money(Number(form.actual[key] || 0) - selected[key])}
+                  </small>
+                </label>
+              ))}
+              <label className="form-wide">
+                Mã sổ quỹ / sao kê / chứng từ đối chiếu
+                <input required maxLength="120" value={form.evidenceReference} onChange={(event) => setForm({ ...form, evidenceReference: event.target.value })} />
+              </label>
+              <label className="form-wide">
+                Ghi chú
+                <textarea maxLength="1000" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
+              </label>
+              {selected.reconciliation && (
+                <label className="form-wide">
+                  Lý do sửa bản đối soát
+                  <input required minLength="5" maxLength="500" value={form.changeReason} onChange={(event) => setForm({ ...form, changeReason: event.target.value })} />
+                </label>
+              )}
+            </div>
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" disabled={saving} onClick={() => setSelected(null)}>
+                Hủy
+              </button>
+              <button className="button button-primary" disabled={saving}>
+                {saving ? 'Đang lưu...' : 'Lưu đối chiếu'}
+              </button>
+            </div>
+            {selected.reconciliation?.history?.length > 0 && (
+              <div className="cashbook-history">
+                <strong>Lịch sử {selected.reconciliation.history.length} lần lưu</strong>
+                {selected.reconciliation.history
+                  .slice()
+                  .reverse()
+                  .map((entry) => (
+                    <p key={entry.revision}>
+                      Lần {entry.revision} · {entry.changedByName} · {new Date(entry.changedAt).toLocaleString('vi-VN')} · {entry.changeReason || 'Lập lần đầu'}
+                    </p>
+                  ))}
+              </div>
+            )}
+          </form>
+        </div>,
+        document.body
+      )}
   </AppShell>;
 }

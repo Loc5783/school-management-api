@@ -17,8 +17,8 @@ import { isRouteAllowedByTenant, isTenantModuleEnabled } from './tenantModules';
 export const POSITION_LABELS = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó Hiệu trưởng',
-  youth_leader: 'Tổng phụ trách',
-  head_teacher: 'Tổ trưởng chuyên môn',
+  head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
+  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
   chief_accountant: 'Kế toán trưởng',
@@ -35,6 +35,31 @@ export const POSITION_LABELS = {
   driver: 'Tài xế xe đưa đón'
 };
 
+export const ACCOUNT_ROLE_BY_POSITION = {
+  principal: 'principal',
+  vice_principal: 'principal',
+  head_teacher: 'teacher',
+  youth_leader: 'teacher',
+  teacher: 'teacher',
+  assistant_teacher: 'teacher',
+  chief_accountant: 'accountant',
+  accountant: 'accountant',
+  hr: 'hr',
+  office_admin: 'hr',
+  head_chef: 'chef',
+  chef: 'chef',
+  kitchen_helper: 'chef',
+  security: 'guard',
+  nurse: 'guard',
+  cleaner: 'guard',
+  maintenance: 'guard',
+  driver: 'guard'
+};
+
+export function resolveRoleFromPosition(position, fallbackRole = 'teacher') {
+  return ACCOUNT_ROLE_BY_POSITION[position] || fallbackRole;
+}
+
 export const DEFAULT_POSITION_BY_ROLE = {
   admin: 'principal',
   principal: 'principal',
@@ -48,69 +73,77 @@ export const DEFAULT_POSITION_BY_ROLE = {
 export const SUPPORT_NON_SECURITY_POSITIONS = ['nurse', 'cleaner', 'maintenance', 'driver'];
 
 /**
- * Danh mục nhóm vai trò hiển thị trực quan trong Modal Cấp Phát Tài Khoản.
- * Tách riêng "Tổng phụ trách" và "Nhân viên vận hành đa vị trí" để người quản trị chọn đúng ngay từ cái nhìn đầu tiên.
+ * Danh mục 6 nhóm chức trách cốt lõi (bố cục 3x2 cân đối) trong Trường Mầm Non.
+ * Gom chung toàn bộ cấp Lãnh đạo & Quản lý chuyên môn (Hiệu trưởng, Phó Hiệu trưởng,
+ * Quản lý chuyên môn / Tổng phụ trách) vào 1 thẻ duy nhất để dễ quản lý và sát thực tế vận hành:
+ * - Admin trường có thể bổ nhiệm cả 3 vị trí (kể cả Hiệu trưởng).
+ * - Nhân sự (HR) có thể bổ nhiệm/thăng chức lên Phó Hiệu trưởng và Quản lý chuyên môn / Tổng phụ trách.
  */
 export const PROVISIONING_ROLE_GROUPS = [
   {
-    groupKey: 'principal',
+    groupKey: 'leadership',
     role: 'principal',
     defaultPosition: 'principal',
-    adminOnly: true,
+    adminOnly: false,
     icon: 'chart',
     tone: 'violet',
-    title: 'Ban Giám hiệu (Hiệu trưởng & Phó HT)',
-    shortDesc: 'Tách riêng Báo cáo Toàn trường (Hiệu trưởng) và Chuyên môn – Bán trú (Phó HT)',
-    homeLabel: 'Báo cáo & Điều hành BGH (/principal)',
+    title: 'Ban Giám hiệu & Quản lý Chuyên môn',
+    shortDesc: 'Hiệu trưởng, Phó Hiệu trưởng & Quản lý chuyên môn / Tổng phụ trách toàn trường',
+    homeLabel: 'Tự động mở không gian Lãnh đạo / Điều phối theo chức vụ',
     positions: [
       {
         value: 'principal',
+        role: 'principal',
+        adminOnly: true,
         label: 'Hiệu trưởng',
-        duty: 'Xem Báo cáo Toàn trường (Thu–Chi–Công nợ, Sĩ số, Quỹ lương, Bán trú) & Phê duyệt chốt cuối Lương, Hoàn phí, Chi vận hành.'
+        homeLabel: 'Báo cáo Toàn trường & Phê duyệt (/principal)',
+        duty: 'Người đứng đầu nhà trường: xem Báo cáo Toàn trường (Thu–Chi–Công nợ, Sĩ số, Quỹ lương, Bán trú) & Phê duyệt chốt cuối Lương, Hoàn phí, Chi vận hành.',
+        allowedModules: [
+          'Báo cáo Tổng hợp Tài chính, Sĩ số, Quỹ lương & Kho báo cáo định kỳ',
+          'Phê duyệt chốt cuối Bảng lương tháng, Hoàn học phí & Chi vận hành',
+          'Tra cứu toàn diện Học sinh, Hồ sơ Nhân sự & Bếp ăn bán trú',
+          'Menu tinh gọn tập trung vào Báo cáo & Ra quyết định'
+        ],
+        isolatedNote: 'Chỉ Quản trị trường (Admin) mới có quyền bổ nhiệm hoặc thay đổi tài khoản Hiệu trưởng.'
       },
       {
         value: 'vice_principal',
+        role: 'principal',
+        adminOnly: false,
         label: 'Phó Hiệu trưởng',
-        duty: 'Điều hành Chuyên môn & Bán trú hàng ngày: Điểm danh các lớp, Sổ bé, Thực đơn – Lưu mẫu 24h, Duyệt nghỉ phép GV & Phản hồi phụ huynh (Ẩn Sổ quỹ & Duyệt lương).'
-      }
-    ],
-    allowedModules: [
-      'Hiệu trưởng: Báo cáo Tài chính, Sĩ số, Quỹ lương & Phê duyệt chốt cuối',
-      'Phó Hiệu trưởng: Giám sát Điểm danh lớp, Sổ chăm sóc bé & Bếp bán trú 24h',
-      'Duyệt nghỉ phép Giáo viên, Hồ sơ Học sinh & Phản hồi Phụ huynh',
-      'Menu tinh gọn 8 mục cốt lõi đúng chức trách'
-    ],
-    isolatedNote: 'Phó Hiệu trưởng được ẩn Sổ quỹ thu-chi và Bảng lương tổng; cả hai tách biệt khỏi cấu hình kỹ thuật của Admin trường.'
-  },
-  {
-    groupKey: 'general_supervisor',
-    role: 'teacher',
-    defaultPosition: 'youth_leader',
-    adminOnly: false,
-    icon: 'calendar',
-    tone: 'indigo',
-    title: 'Tổng Phụ Trách & Tổ Trưởng CM',
-    shortDesc: 'Nề nếp chuyên cần toàn trường, hoạt động sự kiện & hỗ trợ chuyên môn khối',
-    homeLabel: 'Bàn làm việc Tổng phụ trách (/staff-workspace)',
-    positions: [
-      {
-        value: 'youth_leader',
-        label: 'Tổng phụ trách (Nề nếp & Sự kiện)',
-        duty: 'Theo dõi chuyên cần các lớp, điều phối lễ hội/ngoại khóa, truyền thông nội bộ & đề xuất vật tư hoạt động.'
+        homeLabel: 'Điều hành Chuyên môn & Bán trú (/principal)',
+        duty: 'Điều hành Chuyên môn & Bán trú hàng ngày: giám sát Điểm danh các lớp, Sổ chăm sóc bé, Thực đơn – Lưu mẫu 24h, Duyệt nghỉ phép GV & Phản hồi phụ huynh.',
+        allowedModules: [
+          'Điều hành Lớp học, Giám sát Điểm danh & Đón trả trẻ hàng ngày',
+          'Kiểm soát Thực đơn tuần, Suất ăn & Lưu mẫu thực phẩm 24h',
+          'Duyệt đơn nghỉ phép Giáo viên & Tiếp nhận phản hồi Phụ huynh',
+          'Tra cứu Hồ sơ Học sinh & Danh sách Lớp học'
+        ],
+        isolatedNote: 'Ẩn hoàn toàn Sổ quỹ thu-chi và Duyệt bảng lương tổng của Hiệu trưởng.'
       },
       {
         value: 'head_teacher',
-        label: 'Tổ trưởng chuyên môn khối lớp',
-        duty: 'Giám sát chất lượng chuyên môn khối lớp, hỗ trợ điểm danh, lịch dạy thay & đề xuất học cụ.'
+        role: 'teacher',
+        adminOnly: false,
+        label: 'Quản lý Chuyên môn / Tổng phụ trách',
+        homeLabel: 'Bàn điều phối Chuyên môn & Nề nếp (/staff-workspace)',
+        duty: 'Điều phối chuyên môn khối lớp, theo dõi nề nếp chuyên cần toàn trường, tổ chức hoạt động sự kiện/ngoại khóa, hỗ trợ lịch dạy thay & đề xuất học cụ.',
+        allowedModules: [
+          'Bàn điều phối Chuyên môn, Nề nếp & Sự kiện nhà trường',
+          'Theo dõi Điểm danh & Báo cáo chuyên cần các lớp',
+          'Tra cứu Học sinh, Thông báo nội bộ & Lịch phân công',
+          'Đề xuất mua sắm học cụ / vật tư hoạt động ngoại khóa'
+        ],
+        isolatedNote: 'Không truy cập Học phí, Sổ quỹ kế toán hay Bảng lương của nhân sự khác.'
       }
     ],
     allowedModules: [
-      'Bàn điều phối Nề nếp & Hoạt động trường',
-      'Điểm danh & Báo cáo vắng mặt các lớp',
-      'Tra cứu Học sinh & Thông báo nội bộ',
-      'Đề xuất mua sắm vật tư sự kiện / học cụ'
+      'Hiệu trưởng: Báo cáo Toàn trường & Phê duyệt Tài chính – Lương',
+      'Phó Hiệu trưởng: Điều hành Chuyên môn lớp học & Bán trú 24h',
+      'Quản lý Chuyên môn / Tổng phụ trách: Nề nếp, Chuyên cần khối & Sự kiện',
+      'Tự động phân tách đúng giao diện & quyền hạn theo vị trí bổ nhiệm'
     ],
-    isolatedNote: 'Không truy cập Học phí, Sổ quỹ kế toán hay Bảng lương của nhân sự khác.'
+    isolatedNote: 'Phân quyền chặt theo cấp bậc: HR được phép bổ nhiệm tối đa tới Phó Hiệu trưởng; vị trí Hiệu trưởng chỉ do Admin trường cấp.'
   },
   {
     groupKey: 'teacher',
@@ -119,17 +152,19 @@ export const PROVISIONING_ROLE_GROUPS = [
     adminOnly: false,
     icon: 'students',
     tone: 'blue',
-    title: 'Giáo viên Đứng lớp & Bảo mẫu',
+    title: 'Giáo viên & Bảo mẫu Đứng lớp',
     shortDesc: 'Điểm danh đón trả trẻ, ghi sổ chăm sóc ăn-ngủ & nhắn tin phụ huynh lớp mình',
     homeLabel: 'Tổng quan Lớp học của tôi (/dashboard)',
     positions: [
       {
         value: 'teacher',
+        role: 'teacher',
         label: 'Giáo viên chủ nhiệm lớp',
         duty: 'Phụ trách chính lớp học: điểm danh đến/về, sổ chăm sóc bé hàng ngày, trao đổi trực tiếp với phụ huynh.'
       },
       {
         value: 'assistant_teacher',
+        role: 'teacher',
         label: 'Giáo viên phụ lớp / Bảo mẫu',
         duty: 'Phối hợp đón trả trẻ, chăm sóc bữa ăn - giấc ngủ - vệ sinh của bé và theo dõi dị ứng thực phẩm tại lớp.'
       }
@@ -149,17 +184,19 @@ export const PROVISIONING_ROLE_GROUPS = [
     adminOnly: false,
     icon: 'money',
     tone: 'emerald',
-    title: 'Kế toán & Tài chính',
+    title: 'Tài chính & Kế toán',
     shortDesc: 'Thu học phí, công nợ, hoàn tiền ăn, sổ quỹ thu-chi & chi trả lương',
     homeLabel: 'Tổng quan Kế toán (/accounting)',
     positions: [
       {
         value: 'chief_accountant',
+        role: 'accountant',
         label: 'Kế toán trưởng',
         duty: 'Kiểm soát biểu phí, đối soát sổ quỹ thu - chi, khóa kỳ kế toán, chi lương & lập báo cáo tài chính.'
       },
       {
         value: 'accountant',
+        role: 'accountant',
         label: 'Kế toán học phí & Thu ngân',
         duty: 'Phát hành hóa đơn học phí theo lớp, gạch nợ thu tiền, xử lý hoàn tiền ăn nghỉ phép & ghi chứng từ chi.'
       }
@@ -180,27 +217,29 @@ export const PROVISIONING_ROLE_GROUPS = [
     icon: 'users',
     tone: 'rose',
     title: 'Nhân sự & Hành chính (HR)',
-    shortDesc: 'Hồ sơ hợp đồng, cấp tài khoản nhân viên, phân ca, chấm công & tính lương',
+    shortDesc: 'Hồ sơ hợp đồng, bổ nhiệm/thăng chức, cấp tài khoản, phân ca, chấm công & lương',
     homeLabel: 'Quản trị Nhân sự (/hr)',
     positions: [
       {
         value: 'hr',
+        role: 'hr',
         label: 'Trưởng bộ phận Nhân sự - Tiền lương',
-        duty: 'Quản lý hợp đồng lao động, cấp tài khoản nhân viên, phân công ca trực/dạy thay, tổng hợp công & lập lương.'
+        duty: 'Quản lý hợp đồng lao động, thăng chức/luân chuyển nhân sự, cấp tài khoản, phân công ca/dạy thay, tổng hợp công & lập lương.'
       },
       {
         value: 'office_admin',
+        role: 'hr',
         label: 'Nhân viên Hành chính - Văn thư',
         duty: 'Cập nhật hồ sơ nhân viên, theo dõi chấm công hàng ngày, tiếp nhận đơn nghỉ phép & điều chuyển lớp học sinh.'
       }
     ],
     allowedModules: [
-      'Hồ sơ Nhân sự, Hợp đồng & Cấp tài khoản NV',
-      'Phân công Giáo viên / Ca trực & Duyệt đơn nghỉ',
+      'Hồ sơ Nhân sự, Bổ nhiệm chức vụ & Cấp tài khoản NV',
+      'Phân công Giáo viên / Ca trực & Quản lý đơn nghỉ',
       'Bảng chấm công toàn trường & Lập bảng lương',
       'Điều chuyển lớp học sinh & Thông báo nội bộ'
     ],
-    isolatedNote: 'Không sửa tài khoản Hiệu trưởng/Admin, không can thiệp sổ quỹ thu học phí của Kế toán.'
+    isolatedNote: 'Không thay đổi tài khoản Hiệu trưởng/Admin, không can thiệp sổ quỹ thu học phí của Kế toán.'
   },
   {
     groupKey: 'chef',
@@ -209,22 +248,25 @@ export const PROVISIONING_ROLE_GROUPS = [
     adminOnly: false,
     icon: 'utensils',
     tone: 'amber',
-    title: 'Trưởng Bếp & Bán trú',
+    title: 'Bếp ăn Bán trú & Dinh dưỡng',
     shortDesc: 'Suất nấu theo điểm danh thực tế, cảnh báo dị ứng, thực đơn tuần & lưu mẫu 24h',
     homeLabel: 'Bếp hôm nay — Suất nấu (/kitchen)',
     positions: [
       {
         value: 'head_chef',
+        role: 'chef',
         label: 'Trưởng bếp Bán trú',
         duty: 'Chịu trách nhiệm toàn bộ bếp ăn: chốt suất nấu theo điểm danh, lên thực đơn tuần, quản lý kho & lưu mẫu 24h.'
       },
       {
         value: 'chef',
+        role: 'chef',
         label: 'Đầu bếp chính',
         duty: 'Chế biến theo định lượng suất ăn hôm nay, kiểm tra danh sách trẻ dị ứng thực phẩm & ghi sổ an toàn lưu mẫu.'
       },
       {
         value: 'kitchen_helper',
+        role: 'chef',
         label: 'Phụ bếp / Nhân viên cấp dưỡng',
         duty: 'Giao diện tinh gọn: xem số suất chia về từng lớp, lưu ý dị ứng, chấm công ca bếp & xem lương cá nhân.'
       }
@@ -244,32 +286,37 @@ export const PROVISIONING_ROLE_GROUPS = [
     adminOnly: false,
     icon: 'shield',
     tone: 'teal',
-    title: 'Nhân viên Vận hành (Bảo vệ, Y tế, Tạp vụ...)',
-    shortDesc: 'Tự động mở giao diện riêng biệt đúng theo công việc thực tế của từng nhân viên',
+    title: 'An ninh & Vận hành Trường',
+    shortDesc: 'Bảo vệ cổng, Y tế, Tạp vụ, Kỹ thuật & Đưa đón (tự động mở giao diện theo vị trí)',
     homeLabel: 'Tự động tách theo vị trí công việc',
     positions: [
       {
         value: 'security',
+        role: 'guard',
         label: 'Bảo vệ & An ninh cổng',
         duty: 'Mở giao diện Trực cổng (/guard): quét QR người đón trẻ, ghi khách ra vào, nhận hàng thực phẩm & bàn giao ca.'
       },
       {
         value: 'nurse',
+        role: 'guard',
         label: 'Nhân viên Y tế học đường',
         duty: 'Mở Cổng Nhân viên Y tế (/staff-workspace): lịch trực y tế, thông báo sức khỏe nội bộ, chấm công & phiếu lương.'
       },
       {
         value: 'cleaner',
+        role: 'guard',
         label: 'Nhân viên Lao công / Tạp vụ',
         duty: 'Mở Cổng Nhân viên Tạp vụ siêu gọn (/staff-workspace): 4 nút lớn Chấm công, Xem khu vực trực, Xin nghỉ & Xem lương.'
       },
       {
         value: 'maintenance',
+        role: 'guard',
         label: 'Nhân viên Kỹ thuật / Bảo trì',
         duty: 'Mở Cổng Nhân viên Kỹ thuật (/staff-workspace): ca trực điện nước/cơ sở vật chất, chấm công, nghỉ phép & lương.'
       },
       {
         value: 'driver',
+        role: 'guard',
         label: 'Tài xế xe đưa đón học sinh',
         duty: 'Mở Cổng Nhân viên Đưa đón (/staff-workspace): lịch ca chạy trong ngày, thông báo nhà trường, chấm công & lương.'
       }
@@ -326,7 +373,7 @@ export function getHomePathForUser(userOrAccount, tenantObj = undefined) {
       case 'principal':
         return ['/principal', '/dashboard', '/students', '/classrooms', '/campuses', '/profile'];
       case 'teacher':
-        return pos === 'youth_leader'
+        return pos === 'youth_leader' || pos === 'head_teacher'
           ? ['/staff-workspace', '/dashboard', '/attendance', '/students', '/profile']
           : ['/dashboard', '/attendance', '/students', '/staff-workspace', '/profile'];
       case 'chef':
@@ -353,36 +400,86 @@ export function getHomePathForUser(userOrAccount, tenantObj = undefined) {
 }
 
 const ROLE_GROUP_MODULE_MAP = {
-  finance: 'finance',
+  accountant: 'finance',
   hr: 'hr',
   chef: 'nutrition'
 };
 
 /**
- * Lọc danh sách Nhóm vai trò & Vị trí công việc khi cấp tài khoản nội bộ theo đúng các Add-on trường đang mở,
- * nhưng vẫn giữ nguyên nhóm vai trò hiện tại nếu đang chỉnh sửa một tài khoản đã tạo từ trước.
+ * Lọc danh sách Nhóm vai trò & Vị trí công việc khi cấp/sửa tài khoản nội bộ theo:
+ * 1. Thẩm quyền người thực hiện (`canAssignPrincipal`: chỉ Admin trường được gán Hiệu trưởng `principal`;
+ *    HR được gán Phó Hiệu trưởng `vice_principal` và Quản lý chuyên môn `head_teacher`).
+ * 2. Các Add-on trường đang mở (`tenant.enabledModules`).
+ * 3. Tương thích ngược với tài khoản cũ (`youth_leader` hoặc vai trò đang chỉnh sửa).
  */
-export function filterRoleGroupsByTenantModules(groups = [], tenantObj = undefined, currentEditingRole = '') {
+export function filterRoleGroupsByTenantModules(
+  groups = [],
+  tenantObj = undefined,
+  currentEditingRole = '',
+  canAssignPrincipal = true,
+  currentEditingPosition = ''
+) {
   return groups
     .map((group) => {
-      if (currentEditingRole && group.role === currentEditingRole) {
-        return group;
+      if (group.adminOnly && !canAssignPrincipal) {
+        return null;
       }
-      const requiredMod = ROLE_GROUP_MODULE_MAP[group.groupKey];
+
+      let nextPositions = (group.positions || []).filter(
+        (p) => canAssignPrincipal || !p.adminOnly || p.value === currentEditingPosition
+      );
+
+      // Tương thích ngược nếu đang chỉnh sửa tài khoản cũ mang chức danh youth_leader
+      if (
+        group.groupKey === 'leadership' &&
+        currentEditingPosition === 'youth_leader' &&
+        !nextPositions.some((p) => p.value === 'youth_leader')
+      ) {
+        nextPositions = [
+          ...nextPositions,
+          {
+            value: 'youth_leader',
+            role: 'teacher',
+            adminOnly: false,
+            label: 'Tổng phụ trách (Nề nếp & Sự kiện)',
+            homeLabel: 'Bàn điều phối Chuyên môn & Nề nếp (/staff-workspace)',
+            duty: 'Theo dõi chuyên cần các lớp, điều phối hoạt động sự kiện ngoại khóa, truyền thông nội bộ & đề xuất vật tư.'
+          }
+        ];
+      }
+
+      if (!nextPositions.length) {
+        return null;
+      }
+
+      const defaultPosObj =
+        nextPositions.find((p) => p.value === group.defaultPosition) || nextPositions[0];
+      const baseGroup = {
+        ...group,
+        defaultPosition: defaultPosObj.value,
+        role: defaultPosObj.role || group.role,
+        positions: nextPositions
+      };
+
+      if (currentEditingRole && baseGroup.positions.some((p) => (p.role || baseGroup.role) === currentEditingRole)) {
+        return baseGroup;
+      }
+
+      const requiredMod = ROLE_GROUP_MODULE_MAP[baseGroup.groupKey];
       if (requiredMod && !isTenantModuleEnabled(requiredMod, tenantObj)) {
         return null;
       }
-      if (group.groupKey === 'guard_and_ops' && !isTenantModuleEnabled('guard', tenantObj)) {
-        const filteredPositions = (group.positions || []).filter((p) => p.value !== 'security');
+      if (baseGroup.groupKey === 'guard_and_ops' && !isTenantModuleEnabled('guard', tenantObj)) {
+        const filteredPositions = baseGroup.positions.filter((p) => p.value !== 'security');
         if (!filteredPositions.length) return null;
         return {
-          ...group,
+          ...baseGroup,
           defaultPosition: filteredPositions[0].value,
           title: 'Nhân viên Vận hành (Y tế, Tạp vụ, Kỹ thuật...)',
           positions: filteredPositions
         };
       }
-      return group;
+      return baseGroup;
     })
     .filter(Boolean);
 }
@@ -433,7 +530,7 @@ export function getWorkspaceSummaryForAccount(account) {
           ? 'Chuyên môn Lớp học, Sổ bé & Bán trú 24h'
           : 'Báo cáo Toàn trường & Phê duyệt Tài chính – Lương',
       tone: 'violet',
-      groupKey: 'principal'
+      groupKey: 'leadership'
     };
   }
   if (account.role === 'teacher' && (pos === 'youth_leader' || pos === 'head_teacher')) {
@@ -441,9 +538,9 @@ export function getWorkspaceSummaryForAccount(account) {
       badgeLabel,
       workspaceLabel: pos === 'youth_leader'
         ? 'Nề nếp chuyên cần & Hoạt động toàn trường'
-        : 'Điều phối chuyên môn khối & Lớp học',
+        : 'Điều phối chuyên môn khối, Nề nếp & Sự kiện',
       tone: 'indigo',
-      groupKey: 'general_supervisor'
+      groupKey: 'leadership'
     };
   }
   if (account.role === 'teacher') {
@@ -521,9 +618,9 @@ export function getWorkspaceSummaryForAccount(account) {
 }
 
 export function resolveGroupKeyFromRoleAndPosition(role, position) {
-  if (role === 'principal') return 'principal';
+  if (role === 'principal') return 'leadership';
   if (role === 'teacher' && (position === 'youth_leader' || position === 'head_teacher')) {
-    return 'general_supervisor';
+    return 'leadership';
   }
   if (role === 'teacher') return 'teacher';
   if (role === 'accountant') return 'accountant';

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
@@ -118,12 +118,11 @@ const adminNavSections = [
   },
   {
     id: 'admin-security',
-    label: 'THÔNG BÁO & BẢO MẬT',
-    icon: 'lock',
+    label: 'TRUYỀN THÔNG NỘI BỘ',
+    icon: 'bell',
     theme: 'personal',
     items: [
       { to: '/internal-notices', label: 'Thông báo Nội bộ Trường', icon: 'bell' },
-      { to: '/profile?tab=security', label: 'Bảo mật & Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
@@ -249,15 +248,13 @@ const teacherNavSections = [
   },
   {
     id: 'teacher-personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    icon: 'clock',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -289,14 +286,12 @@ const chefNavSections = [
   },
   {
     id: 'chef-personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẾ ĐỘ CÁ NHÂN',
+    icon: 'calendar',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -331,15 +326,13 @@ const hrNavSections = [
   },
   {
     id: 'hr-personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    icon: 'clock',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -394,16 +387,14 @@ const accountantNavSections = [
   },
   {
     id: 'accountant-personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    icon: 'clock',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -434,16 +425,14 @@ const generalSupervisorNavSections = [
   },
   {
     id: 'supervisor-personal',
-    label: 'CÔNG VIỆC & CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    icon: 'clock',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -461,7 +450,7 @@ const kitchenHelperNavSections = [
   },
   {
     id: 'helper-personal',
-    label: 'CHẤM CÔNG & CÁ NHÂN',
+    label: 'CHẤM CÔNG & CHẾ ĐỘ',
     icon: 'clock',
     theme: 'personal',
     items: [
@@ -470,8 +459,6 @@ const kitchenHelperNavSections = [
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/my-leave-requests', label: 'Xin nghỉ phép', icon: 'calendar' },
       { to: '/my-payroll', label: 'Phiếu lương của tôi', icon: 'money' },
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
@@ -491,14 +478,12 @@ const supportStaffNavSections = [
   },
   {
     id: 'support-personal',
-    label: 'CHẾ ĐỘ & TÀI KHOẢN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẾ ĐỘ CÁ NHÂN',
+    icon: 'calendar',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Xin nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Phiếu lương tháng của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu', icon: 'lock' },
     ],
   },
 ];
@@ -533,14 +518,12 @@ const guardNavSections = [
   },
   {
     id: 'guard-personal',
-    label: 'THÔNG TIN CÁ NHÂN',
-    icon: 'users',
+    label: 'CHẾ ĐỘ CÁ NHÂN',
+    icon: 'calendar',
     theme: 'personal',
     items: [
-      { to: '/profile', label: 'Hồ sơ cá nhân', icon: 'users' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
-      { to: '/profile?tab=security', label: 'Đổi mật khẩu & Bảo mật', icon: 'lock' },
     ],
   },
 ];
@@ -559,15 +542,6 @@ const parentNavSections = [
       { to: '/parent-care', label: 'Sổ chăm sóc của con', icon: 'attendance' },
       { to: '/pickups', label: 'Đăng ký đón trẻ & Mã QR', icon: 'card' },
       { to: '/messages', label: 'Nhắn tin với Giáo viên', icon: 'chat' },
-    ],
-  },
-  {
-    id: 'parent-account',
-    label: 'TÀI KHOẢN PHỤ HUYNH',
-    icon: 'settings',
-    theme: 'personal',
-    items: [
-      { to: '/parent-settings', label: 'Cài đặt cá nhân', icon: 'settings' },
     ],
   },
 ];
@@ -611,7 +585,13 @@ const isNavItemActive = (itemTo, pathname, search) => {
       }
       return currentTab === targetTab;
     }
-    return currentTab !== 'refunds';
+    // Menu tổng hợp của Hiệu trưởng (/finance không gắn ?tab=) luôn sáng ở mọi tab con (Hóa đơn, Công nợ, Duyệt hoàn phí, Báo cáo)
+    return true;
+  }
+
+  if (targetPath === '/payroll') {
+    // Mỗi vai trò chỉ có duy nhất 1 mục Lương trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
+    return true;
   }
 
   if (targetPath === '/hr') {
@@ -862,6 +842,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     setMobileNavOpen(false);
     setShowNotifications(false);
   }
+
+  // Luôn đưa khung nhìn về đầu trang mượt mà khi chuyển sang đường dẫn mới (VD: từ cuối bảng Học sinh sang Thêm mới / Chi tiết)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname]);
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -1679,29 +1664,9 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               {renderNavigation(true)}
             </nav>
             <div className="sidebar-bottom">
-              {user?.role === 'parent' ? (
-                <NavLink to="/parent-settings" className="nav-link nav-link-theme-personal" onClick={() => setMobileNavOpen(false)}>
-                  <Icon name="settings" />Cài đặt cá nhân
-                </NavLink>
-              ) : (
-                <NavLink
-                  to="/profile"
-                  className={() =>
-                    `nav-link nav-link-theme-personal ${
-                      isNavItemActive('/profile', location.pathname, location.search) ? 'active' : ''
-                    }`.trim()
-                  }
-                  onClick={() => setMobileNavOpen(false)}
-                >
-                  <Icon name="users" />Hồ sơ cá nhân
-                </NavLink>
-              )}
-              <div className="account-card">
-                <span className="avatar">{displayName.charAt(0).toUpperCase()}</span>
-                <span><strong>{displayName}</strong><small>{roleLabel}</small></span>
-              </div>
-              <button className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
-                <Icon name="logout" size={17} />Đăng xuất
+              <button type="button" className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
+                <Icon name="logout" size={17} />
+                <span>Đăng xuất</span>
               </button>
             </div>
           </aside>
@@ -1749,28 +1714,9 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           {renderNavigation()}
         </nav>
         <div className="sidebar-bottom">
-          {user?.role === 'parent' ? (
-            <NavLink to="/parent-settings" className="nav-link nav-link-theme-personal">
-              <Icon name="settings" />Cài đặt cá nhân
-            </NavLink>
-          ) : (
-            <NavLink
-              to="/profile"
-              className={() =>
-                `nav-link nav-link-theme-personal ${
-                  isNavItemActive('/profile', location.pathname, location.search) ? 'active' : ''
-                }`.trim()
-              }
-            >
-              <Icon name="users" />Hồ sơ cá nhân
-            </NavLink>
-          )}
-          <div className="account-card">
-            <span className="avatar">{displayName.charAt(0).toUpperCase()}</span>
-            <span><strong>{displayName}</strong><small>{roleLabel}</small></span>
-          </div>
-          <button className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
-            <Icon name="logout" size={17} />Đăng xuất
+          <button type="button" className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
+            <Icon name="logout" size={17} />
+            <span>Đăng xuất</span>
           </button>
         </div>
       </aside>
@@ -1810,76 +1756,91 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             ) : (
               actions
             )}
-            <div className="notification-menu" ref={notificationMenuRef}>
-              <button className="icon-button" aria-label={`Thông báo${totalUnread ? `, ${totalUnread} chưa đọc` : ''}`} onClick={toggleNotifications}>
-                <Icon name="bell" />{totalUnread > 0 && <span className="notification-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
-              </button>
-              {showNotifications && (
-                <div className="notification-popover">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <strong>Thông báo nhà trường</strong>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      {totalUnread > 0 && <span>{totalUnread} chưa đọc</span>}
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            color: '#2563eb',
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            padding: 0
-                          }}
-                          onClick={async () => {
-                            try {
-                              await api.patch('/notifications/read-all');
-                              setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-                              setUnreadCount(0);
-                            } catch {
-                              // Bỏ qua nếu lỗi mạng tạm thời
-                            }
-                          }}
-                        >
-                          Đọc tất cả
-                        </button>
-                      )}
+            <div className="topbar-utility-group">
+              <div className="notification-menu" ref={notificationMenuRef}>
+                <button className="icon-button" aria-label={`Thông báo${totalUnread ? `, ${totalUnread} chưa đọc` : ''}`} onClick={toggleNotifications}>
+                  <Icon name="bell" />{totalUnread > 0 && <span className="notification-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
+                </button>
+                {showNotifications && (
+                  <div className="notification-popover">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong>Thông báo nhà trường</strong>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        {totalUnread > 0 && <span>{totalUnread} chưa đọc</span>}
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              color: '#2563eb',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              padding: 0
+                            }}
+                            onClick={async () => {
+                              try {
+                                await api.patch('/notifications/read-all');
+                                setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                                setUnreadCount(0);
+                              } catch {
+                                // Bỏ qua nếu lỗi mạng tạm thời
+                              }
+                            }}
+                          >
+                            Đọc tất cả
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  {chatUnread.data.length > 0 && (
-                    <>
-                      <div className="notification-group-label">TIN NHẮN</div>
-                      {chatUnread.data.map((item) => (
-                        <button key={item.conversationId} className="chat-alert unread" onClick={() => openChatAlert(item)}>
-                          <strong>Bạn có {item.count} tin nhắn từ {user?.role === 'teacher' ? 'phụ huynh' : 'giáo viên'} {item.senderName}</strong>
-                          <small>Về bé {item.studentName} · Nhấn để xem và đánh dấu đã đọc</small>
-                          <span className="chat-unread-dot" />
+                    {chatUnread.data.length > 0 && (
+                      <>
+                        <div className="notification-group-label">TIN NHẮN</div>
+                        {chatUnread.data.map((item) => (
+                          <button key={item.conversationId} className="chat-alert unread" onClick={() => openChatAlert(item)}>
+                            <strong>Bạn có {item.count} tin nhắn từ {user?.role === 'teacher' ? 'phụ huynh' : 'giáo viên'} {item.senderName}</strong>
+                            <small>Về bé {item.studentName} · Nhấn để xem và đánh dấu đã đọc</small>
+                            <span className="chat-unread-dot" />
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {notifications.length > 0 && chatUnread.data.length > 0 && <div className="notification-group-label">THÔNG BÁO KHÁC</div>}
+                    {notifications.length ? (
+                      notifications.map((item) => (
+                        <button key={item._id} className={`${item.isRead ? '' : 'unread'} ${item.metadata?.priority === 'high' ? 'priority' : ''}`.trim()} onClick={() => openNotification(item)}>
+                          <strong>{item.metadata?.priority === 'high' ? '[Quan trọng] ' : ''}{item.title}</strong>
+                          <small>{item.message}</small>
                         </button>
-                      ))}
-                    </>
-                  )}
-                  {notifications.length > 0 && chatUnread.data.length > 0 && <div className="notification-group-label">THÔNG BÁO KHÁC</div>}
-                  {notifications.length ? (
-                    notifications.map((item) => (
-                      <button key={item._id} className={`${item.isRead ? '' : 'unread'} ${item.metadata?.priority === 'high' ? 'priority' : ''}`.trim()} onClick={() => openNotification(item)}>
-                        <strong>{item.metadata?.priority === 'high' ? '[Quan trọng] ' : ''}{item.title}</strong>
-                        <small>{item.message}</small>
-                      </button>
-                    ))
-                  ) : chatUnread.data.length === 0 && <p>Chưa có thông báo mới.</p>}
-                </div>
-              )}
+                      ))
+                    ) : chatUnread.data.length === 0 && <p>Chưa có thông báo mới.</p>}
+                  </div>
+                )}
+              </div>
+              <NavLink
+                to={user?.role === 'parent' ? '/parent-settings' : '/profile'}
+                className={({ isActive }) =>
+                  `topbar-profile topbar-profile-role-${user?.role || 'default'} ${isActive ? 'active' : ''}`.trim()
+                }
+                title="Mở Hồ sơ cá nhân & Cài đặt tài khoản"
+              >
+                <span className={`topbar-profile-avatar topbar-avatar-${user?.role || 'default'}`} aria-hidden="true">
+                  <span>{displayName.charAt(0).toUpperCase()}</span>
+                  <i className="topbar-profile-status-dot" />
+                </span>
+                <span className="topbar-profile-meta">
+                  <strong className="topbar-profile-name">{displayName}</strong>
+                  <small className="topbar-profile-role">
+                    <i className="topbar-role-dot" aria-hidden="true" />
+                    <span>{roleLabel}</span>
+                  </small>
+                </span>
+                <span className="topbar-profile-chevron" aria-hidden="true">
+                  <Icon name="chevronRight" size={14} />
+                </span>
+              </NavLink>
             </div>
-            <NavLink
-              to={user?.role === 'parent' ? '/parent-settings' : '/profile'}
-              className="topbar-profile"
-              title="Hồ sơ cá nhân & Tài khoản"
-            >
-              <span className="avatar">{displayName.charAt(0).toUpperCase()}</span>
-              <span><strong>{displayName}</strong><small className={`role-pill role-pill-${user?.role || 'default'}`}>{roleLabel}</small></span>
-              <Icon name="chevronRight" size={15} />
-            </NavLink>
           </div>
         </header>
         {systemBanner?.enabled && systemBanner?.message && (
@@ -1922,9 +1883,18 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           {isPersistentLayout ? (
             <AppShellSlotContext.Provider value={slotContextValue}>
               <AppErrorBoundary inline resetKey={location.pathname}>
-                <div key={location.pathname} className="route-view-transition">
-                  {children}
-                </div>
+                <Suspense
+                  fallback={
+                    <div className="inline-loader" style={{ borderRadius: '16px' }}>
+                      <span className="loading-orb" />
+                      Đang mở trang...
+                    </div>
+                  }
+                >
+                  <div key={location.pathname} className="route-view-transition">
+                    {children}
+                  </div>
+                </Suspense>
               </AppErrorBoundary>
             </AppShellSlotContext.Provider>
           ) : (

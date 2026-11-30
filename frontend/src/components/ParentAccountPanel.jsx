@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import AppShell from './AppShell';
 import Icon from './Icon';
 import StudentPagination from './StudentPagination';
@@ -378,98 +379,108 @@ export default function ParentAccountManagement({ embedded = false }) {
         </section>
       )}
 
-      {showCreateModal && (
-        <div className="modal-backdrop" role="presentation">
-          <form
-            className="content-card student-form hr-modal"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={submitCreateParent}
+      {showCreateModal &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !creating) setShowCreateModal(false);
+            }}
           >
-            <div className="card-heading">
-              <div>
-                <p className="card-kicker">CẤP TÀI KHOẢN CỔNG PHỤ HUYNH</p>
-                <h2>Tạo tài khoản phụ huynh mới</h2>
+            <form
+              className="content-card student-form hr-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={submitCreateParent}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">CẤP TÀI KHOẢN CỔNG PHỤ HUYNH</p>
+                  <h2>Tạo tài khoản phụ huynh mới</h2>
+                </div>
+                <button type="button" className="button button-secondary" disabled={creating} onClick={() => setShowCreateModal(false)}>
+                  Đóng
+                </button>
               </div>
-              <button type="button" className="button button-secondary" disabled={creating} onClick={() => setShowCreateModal(false)}>
-                Đóng
-              </button>
-            </div>
 
-            {createError && <div className="form-error">{createError}</div>}
+              {createError && <div className="form-error">{createError}</div>}
 
-            <div className="student-form-grid">
-              <label>
-                Họ và tên phụ huynh
-                <input
-                  required
-                  maxLength="120"
-                  value={createForm.fullName}
-                  onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })}
-                  placeholder="Ví dụ: Nguyễn Thị Minh"
-                />
-              </label>
-              <label>
-                Tên đăng nhập
-                <input
-                  required
-                  minLength="3"
-                  maxLength="50"
-                  value={createForm.username}
-                  onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })}
-                  placeholder="Ví dụ: ph_nguyenthiminh"
-                />
-              </label>
-              <label>
-                Số điện thoại
-                <input
-                  value={createForm.phone}
-                  onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
-                  placeholder="Ví dụ: 0912345678"
-                />
-              </label>
-              <label>
-                Email
-                <input
-                  type="email"
-                  value={createForm.email}
-                  onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-                  placeholder="Không bắt buộc"
-                />
-              </label>
-              <label className="form-wide">
-                Mật khẩu khởi tạo
-                <input
-                  type="password"
-                  required
-                  minLength="8"
-                  maxLength="72"
-                  value={createForm.password}
-                  onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
-                  placeholder="Tối thiểu 8 ký tự"
-                />
-              </label>
-              <label className="form-wide">
-                Ghi chú xác minh (tên bé / lớp)
-                <input
-                  maxLength="300"
-                  value={createForm.registrationNote}
-                  onChange={(e) => setCreateForm({ ...createForm, registrationNote: e.target.value })}
-                  placeholder="Ví dụ: Phụ huynh bé Gia Bảo lớp Chồi 1"
-                />
-              </label>
-            </div>
+              <div className="student-form-grid">
+                <label>
+                  Họ và tên phụ huynh
+                  <input
+                    required
+                    maxLength="120"
+                    value={createForm.fullName}
+                    onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })}
+                    placeholder="Ví dụ: Nguyễn Thị Minh"
+                  />
+                </label>
+                <label>
+                  Tên đăng nhập
+                  <input
+                    required
+                    minLength="3"
+                    maxLength="50"
+                    value={createForm.username}
+                    onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })}
+                    placeholder="Ví dụ: ph_nguyenthiminh"
+                  />
+                </label>
+                <label>
+                  Số điện thoại
+                  <input
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                    placeholder="Ví dụ: 0912345678"
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                    placeholder="Không bắt buộc"
+                  />
+                </label>
+                <label className="form-wide">
+                  Mật khẩu khởi tạo
+                  <input
+                    type="password"
+                    required
+                    minLength="8"
+                    maxLength="72"
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                    placeholder="Tối thiểu 8 ký tự"
+                  />
+                </label>
+                <label className="form-wide">
+                  Ghi chú xác minh (tên bé / lớp)
+                  <input
+                    maxLength="300"
+                    value={createForm.registrationNote}
+                    onChange={(e) => setCreateForm({ ...createForm, registrationNote: e.target.value })}
+                    placeholder="Ví dụ: Phụ huynh bé Gia Bảo lớp Chồi 1"
+                  />
+                </label>
+              </div>
 
-            <div className="form-actions">
-              <button type="button" className="button button-secondary" disabled={creating} onClick={() => setShowCreateModal(false)}>
-                Hủy
-              </button>
-              <button type="submit" className="button button-primary" disabled={creating}>
-                {creating ? 'Đang tạo...' : 'Tạo tài khoản'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              <div className="form-actions">
+                <button type="button" className="button button-secondary" disabled={creating} onClick={() => setShowCreateModal(false)}>
+                  Hủy
+                </button>
+                <button type="submit" className="button button-primary" disabled={creating}>
+                  {creating ? 'Đang tạo...' : 'Tạo tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </>
   );
 

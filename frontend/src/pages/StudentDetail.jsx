@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import PageBackBar from '../components/PageBackBar';
+import Icon from '../components/Icon';
 import QrCodeImage from '../components/QrCodeImage';
 import {
   changeStudentStatus,
@@ -52,6 +54,12 @@ const isSameTransferPayload = (p1, p2) => {
 
 export default function StudentDetail() {
   const { id } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const backToListUrl =
+    typeof location.state?.returnTo === 'string' && location.state.returnTo.startsWith('/')
+      ? location.state.returnTo
+      : '/students';
   const [student, setStudent] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -442,11 +450,40 @@ export default function StudentDetail() {
   });
 
   return (
-    <AppShell title="Hồ sơ học sinh" subtitle="Tổng quan hồ sơ, điều chuyển lớp và lịch sử trạng thái.">
+    <AppShell
+      title="Chi tiết Hồ sơ Học sinh"
+      subtitle="Tổng quan hồ sơ cá nhân, y tế - tiêm chủng, điều chuyển lớp và lịch sử trạng thái."
+      actions={
+        <div className="toolbar-buttons">
+          <button type="button" className="button button-secondary" onClick={() => navigate(backToListUrl)}>
+            <Icon name="arrowLeft" size={16} />
+            Quay lại danh sách
+          </button>
+          {student && ['admin', 'principal', 'teacher'].includes(role) && (
+            <Link
+              className="button button-primary"
+              to={`/students/${id}/edit`}
+              state={{ returnTo: `/students/${id}`, listReturnTo: backToListUrl }}
+            >
+              Chỉnh sửa hồ sơ
+            </Link>
+          )}
+        </div>
+      }
+    >
+      <PageBackBar
+        to={backToListUrl}
+        label="Quay lại danh sách học sinh"
+        breadcrumbs={[
+          { label: 'Danh sách học sinh', to: backToListUrl },
+          { label: student?.fullName || 'Chi tiết hồ sơ học sinh' }
+        ]}
+      />
+
       <section className="content-card student-detail">
         {error && <div className="form-error" role="alert">{error}</div>}
         {notice && <div className="timekeeping-notice success" role="status">{notice}</div>}
-        {!student && !error && <div className="inline-loader">Đang tải hồ sơ...</div>}
+        {!student && !error && <div className="inline-loader"><span className="loading-orb" />Đang tải hồ sơ học sinh...</div>}
         {student && (
           <>
             <div className="student-profile-head">
@@ -457,7 +494,6 @@ export default function StudentDetail() {
                 <p>{student.currentClassName || 'Chưa xếp lớp'} · {labels[student.status]}</p>
               </div>
               <div className="student-head-actions">
-                <Link className="button button-secondary" to="/students">Quay lại</Link>
                 {canTransfer && ['enrolled', 'temporarily_absent'].includes(student.status) && (
                   <button
                     type="button"
@@ -468,7 +504,13 @@ export default function StudentDetail() {
                   </button>
                 )}
                 {['admin', 'principal', 'teacher'].includes(role) && (
-                  <Link className="button button-primary" to={`/students/${id}/edit`}>Chỉnh sửa</Link>
+                  <Link
+                    className="button button-primary"
+                    to={`/students/${id}/edit`}
+                    state={{ returnTo: `/students/${id}`, listReturnTo: backToListUrl }}
+                  >
+                    Chỉnh sửa
+                  </Link>
                 )}
               </div>
             </div>

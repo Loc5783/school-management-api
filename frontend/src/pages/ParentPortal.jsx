@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axiosConfig";
 import { createLeaveRequest, getLeaveRequests } from "../api/attendance";
@@ -343,7 +344,7 @@ export default function ParentPortal() {
         </section>
       )}
       {state.loading && !selected ? (
-        <div className="page-loader">
+        <div className="inline-loader" style={{ borderRadius: "16px" }}>
           <span className="loading-orb" />
           Đang tải thông tin...
         </div>
@@ -945,27 +946,29 @@ export default function ParentPortal() {
           </section>
           )}
           </>}
-          {onlinePaymentInvoice && (
-            <div
-              className="modal-backdrop parent-payment-backdrop"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="online-payment-title"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setOnlinePaymentInvoice(null);
-              }}
-            >
-              <section className="content-card parent-payment-coming-soon">
-                <button type="button" className="parent-payment-close" onClick={() => setOnlinePaymentInvoice(null)} aria-label="Đóng">×</button>
-                <span className="parent-payment-icon"><Icon name="money" size={27} /></span>
-                <p className="card-kicker">THANH TOÁN HỌC PHÍ ONLINE</p>
-                <h2 id="online-payment-title">Tính năng đang phát triển</h2>
-                <p>Nhà trường đang hoàn thiện thanh toán bằng mã QR. Khi được kích hoạt, QR sẽ tự điền đúng số tiền và mã hóa đơn của bé.</p>
-                <div className="parent-payment-summary"><span>Học phí kỳ {onlinePaymentInvoice.period}</span><strong>{money(Math.max(0, (onlinePaymentInvoice.totalAmount || 0) - (onlinePaymentInvoice.paidAmount || 0)))}</strong></div>
-                <button type="button" className="button button-primary" onClick={() => setOnlinePaymentInvoice(null)}>Đã hiểu</button>
-              </section>
-            </div>
-          )}
+          {onlinePaymentInvoice &&
+            createPortal(
+              <div
+                className="modal-backdrop parent-payment-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="online-payment-title"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setOnlinePaymentInvoice(null);
+                }}
+              >
+                <section className="content-card parent-payment-coming-soon" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" className="parent-payment-close" onClick={() => setOnlinePaymentInvoice(null)} aria-label="Đóng">×</button>
+                  <span className="parent-payment-icon"><Icon name="money" size={27} /></span>
+                  <p className="card-kicker">THANH TOÁN HỌC PHÍ ONLINE</p>
+                  <h2 id="online-payment-title">Tính năng đang phát triển</h2>
+                  <p>Nhà trường đang hoàn thiện thanh toán bằng mã QR. Khi được kích hoạt, QR sẽ tự điền đúng số tiền và mã hóa đơn của bé.</p>
+                  <div className="parent-payment-summary"><span>Học phí kỳ {onlinePaymentInvoice.period}</span><strong>{money(Math.max(0, (onlinePaymentInvoice.totalAmount || 0) - (onlinePaymentInvoice.paidAmount || 0)))}</strong></div>
+                  <button type="button" className="button button-primary" onClick={() => setOnlinePaymentInvoice(null)}>Đã hiểu</button>
+                </section>
+              </div>,
+              document.body
+            )}
         </>
       )}
     </AppShell>

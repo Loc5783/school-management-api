@@ -20,6 +20,7 @@ import {
   getEffectivePosition,
   getWorkspaceSummaryForAccount,
   resolveGroupKeyFromRoleAndPosition,
+  resolveRoleFromPosition,
   suggestUsernameFromFullName
 } from '../utils/roleWorkspaceConfig';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
@@ -39,25 +40,14 @@ const statusOptions = {
 };
 
 const QUICK_ROLE_FILTERS = [
-  { key: 'all', label: 'Tất cả vai trò', role: '', position: '' },
-  { key: 'principal', label: 'Ban Giám hiệu', role: 'principal', position: '' },
-  { key: 'youth_leader', label: 'Tổng phụ trách', role: 'teacher', position: 'youth_leader' },
-  { key: 'teacher', label: 'Giáo viên & Bảo mẫu', role: 'teacher', position: '' },
-  { key: 'accountant', label: 'Kế toán', role: 'accountant', position: '' },
-  { key: 'hr', label: 'Nhân sự (HR)', role: 'hr', position: '' },
-  { key: 'chef', label: 'Trưởng bếp & Bán trú', role: 'chef', position: '' },
-  { key: 'guard', label: 'Nhân viên (Bảo vệ, Y tế, Tạp vụ...)', role: 'guard', position: '' }
+  { key: 'all', label: 'Tất cả vai trò', group: '', role: '', position: '' },
+  { key: 'leadership', label: 'Ban Giám hiệu & Quản lý CM', group: 'leadership', role: '', position: '' },
+  { key: 'teacher', label: 'Giáo viên & Bảo mẫu', group: 'classroom_teacher', role: '', position: '' },
+  { key: 'accountant', label: 'Tài chính & Kế toán', group: '', role: 'accountant', position: '' },
+  { key: 'hr', label: 'Nhân sự (HR)', group: '', role: 'hr', position: '' },
+  { key: 'chef', label: 'Bếp ăn Bán trú', group: '', role: 'chef', position: '' },
+  { key: 'guard', label: 'An ninh & Vận hành', group: '', role: 'guard', position: '' }
 ];
-
-const mapEmployeePositionToRole = (pos) => {
-  if (['principal', 'vice_principal'].includes(pos)) return 'principal';
-  if (['youth_leader', 'head_teacher', 'teacher', 'assistant_teacher'].includes(pos)) return 'teacher';
-  if (['chief_accountant', 'accountant'].includes(pos)) return 'accountant';
-  if (['hr', 'office_admin'].includes(pos)) return 'hr';
-  if (['head_chef', 'chef', 'kitchen_helper'].includes(pos)) return 'chef';
-  if (['security', 'nurse', 'cleaner', 'maintenance', 'driver'].includes(pos)) return 'guard';
-  return 'teacher';
-};
 
 const evaluatePasswordStrength = (pwd) => {
   if (!pwd) return { level: 'none', text: 'Chưa nhập mật khẩu' };
@@ -86,7 +76,8 @@ const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
   groupKey: 'teacher',
   role: 'teacher',
   position: 'teacher',
-  status: 'active'
+  status: 'active',
+  releaseClassroomAssignments: true
 });
 
 export default function AccountManagement() {
@@ -122,11 +113,13 @@ export default function AccountManagement() {
   const availableRoleGroups = useMemo(
     () =>
       filterRoleGroupsByTenantModules(
-        PROVISIONING_ROLE_GROUPS.filter((g) => canAssignPrincipal || !g.adminOnly),
+        PROVISIONING_ROLE_GROUPS,
         storedTenant,
-        editingAccount?.role || ''
+        editingAccount?.role || '',
+        canAssignPrincipal,
+        editingAccount ? getEffectivePosition(editingAccount) : ''
       ),
-    [canAssignPrincipal, storedTenant, editingAccount?.role]
+    [canAssignPrincipal, storedTenant, editingAccount]
   );
 
   const tabParam = searchParams.get('tab');
@@ -204,6 +197,7 @@ export default function AccountManagement() {
         page,
         limit: 12,
         includeMeta: '1',
+        ...(activeQuickFilter.group ? { group: activeQuickFilter.group } : {}),
         ...(activeQuickFilter.role ? { role: activeQuickFilter.role } : {}),
         ...(activeQuickFilter.position ? { position: activeQuickFilter.position } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
@@ -270,9 +264,12 @@ export default function AccountManagement() {
 
   const handleSelectRoleGroup = (group) => {
     setForm((curr) => {
-      const nextPos = group.positions.some((p) => p.value === curr.position)
-        ? curr.position
-        : group.defaultPosition;
+      const matchedPosObj =
+        group.positions.find((p) => p.value === curr.position) ||
+        group.positions.find((p) => p.value === group.defaultPosition) ||
+        group.positions[0];
+      const nextPos = matchedPosObj ? matchedPosObj.value : group.defaultPosition;
+      const nextRole = matchedPosObj?.role || resolveRoleFromPosition(nextPos, group.role);
       const autoUsername =
         !editingAccount && !curr.usernameManuallyEdited && curr.fullName.trim()
           ? suggestUsernameFromFullName(curr.fullName, nextPos)
@@ -280,7 +277,7 @@ export default function AccountManagement() {
       return {
         ...curr,
         groupKey: group.groupKey,
-        role: group.role,
+        role: nextRole,
         position: nextPos,
         departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[nextPos] || curr.departmentCode,
         username: autoUsername
@@ -290,12 +287,16 @@ export default function AccountManagement() {
 
   const handleSelectPosition = (positionValue) => {
     setForm((curr) => {
+      const currentGroup = availableRoleGroups.find((g) => g.groupKey === curr.groupKey);
+      const posObj = currentGroup?.positions.find((p) => p.value === positionValue);
+      const nextRole = posObj?.role || resolveRoleFromPosition(positionValue, curr.role);
       const autoUsername =
         !editingAccount && !curr.usernameManuallyEdited && curr.fullName.trim()
           ? suggestUsernameFromFullName(curr.fullName, positionValue)
           : curr.username;
       return {
         ...curr,
+        role: nextRole,
         position: positionValue,
         departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[positionValue] || curr.departmentCode,
         username: autoUsername
@@ -312,11 +313,10 @@ export default function AccountManagement() {
       }));
       return;
     }
-    const rawRole = mapEmployeePositionToRole(emp.position);
-    const safeRole = !canAssignPrincipal && rawRole === 'principal' ? 'teacher' : rawRole;
-    const safePos = !canAssignPrincipal && ['principal', 'vice_principal'].includes(emp.position)
-      ? 'teacher'
+    const safePos = !canAssignPrincipal && emp.position === 'principal'
+      ? 'vice_principal'
       : (emp.position || 'teacher');
+    const safeRole = resolveRoleFromPosition(safePos, 'teacher');
     const groupKey = resolveGroupKeyFromRoleAndPosition(safeRole, safePos);
     const suggestedUser = suggestUsernameFromFullName(emp.fullName, safePos);
     const safeCampus = campusOptions.includes(emp.campus) ? emp.campus : defaultCampusName;
@@ -362,7 +362,8 @@ export default function AccountManagement() {
       groupKey: resolvedGroup,
       role: account.role,
       position: resolvedPos,
-      status: account.status || 'active'
+      status: account.status || 'active',
+      releaseClassroomAssignments: true
     });
     setModalError('');
     setShowModal(true);
@@ -502,6 +503,9 @@ export default function AccountManagement() {
           departmentCode: form.departmentCode,
           departmentName: getDepartmentLabel(form.departmentCode, form.position),
           status: form.status,
+          ...(editingAccount.role === 'teacher' && form.role !== 'teacher' && form.releaseClassroomAssignments
+            ? { releaseClassroomAssignments: true }
+            : {}),
           profile: {
             fullName: form.fullName.trim(),
             phone: cleanPhone,
@@ -520,7 +524,7 @@ export default function AccountManagement() {
             phone: cleanPhone,
             email: cleanEmail,
             positionLabel,
-            homeLabel: selectedGroupMeta?.homeLabel || 'Theo đúng vai trò'
+            homeLabel: selectedPositionMeta?.homeLabel || selectedGroupMeta?.homeLabel || 'Theo đúng vai trò'
           });
         }
         setNotice({
@@ -1032,10 +1036,13 @@ export default function AccountManagement() {
                                     saving ||
                                     account.role === 'admin' ||
                                     String(account._id) === String(currentUserId) ||
-                                    (['principal', 'hr'].includes(currentRole) && account.role === 'principal')
+                                    (currentRole === 'principal' && account.role === 'principal') ||
+                                    (currentRole === 'hr' &&
+                                      account.role === 'principal' &&
+                                      getEffectivePosition(account) !== 'vice_principal')
                                   }
                                 >
-                                  Sửa / Đổi MK
+                                  Sửa / Bổ nhiệm
                                 </button>
                                 <button
                                   type="button"
@@ -1046,7 +1053,10 @@ export default function AccountManagement() {
                                     account.status === 'inactive' ||
                                     account.role === 'admin' ||
                                     String(account._id) === String(currentUserId) ||
-                                    (['principal', 'hr'].includes(currentRole) && account.role === 'principal')
+                                    (currentRole === 'principal' && account.role === 'principal') ||
+                                    (currentRole === 'hr' &&
+                                      account.role === 'principal' &&
+                                      getEffectivePosition(account) !== 'vice_principal')
                                   }
                                 >
                                   Thu hồi
@@ -1309,17 +1319,47 @@ export default function AccountManagement() {
                           <h4>{selectedPositionMeta.label}</h4>
                           <p className="acc-role-preview-duty">{selectedPositionMeta.duty}</p>
                           <ul className="acc-preview-list">
-                            {selectedGroupMeta.allowedModules.map((mod) => (
+                            {(selectedPositionMeta.allowedModules || selectedGroupMeta.allowedModules).map((mod) => (
                               <li key={mod}>{mod}</li>
                             ))}
                           </ul>
                         </div>
                         <div className="acc-preview-isolation">
-                          <strong>Cách ly bảo mật:</strong> {selectedGroupMeta.isolatedNote}
+                          <strong>Cách ly bảo mật:</strong> {selectedPositionMeta.isolatedNote || selectedGroupMeta.isolatedNote}
                         </div>
                       </aside>
                     )}
                   </div>
+
+                  {editingAccount && editingAccount.role === 'teacher' && form.role !== 'teacher' && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        marginTop: 12,
+                        padding: '11px 14px',
+                        borderRadius: 11,
+                        border: '1px solid #bfdbfe',
+                        background: '#eff6ff',
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: '#1e3a8a',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form.releaseClassroomAssignments)}
+                        onChange={(e) =>
+                          setForm((c) => ({ ...c, releaseClassroomAssignments: e.target.checked }))
+                        }
+                      />
+                      <span>
+                        Tự động gỡ phân công đứng lớp hiện tại (nếu có) để bàn giao và thăng chức / chuyển sang bộ phận mới ({selectedPositionMeta.label}).
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 {/* KHU 3: THÔNG TIN NHÂN SỰ & LIÊN HỆ CẦN THIẾT */}

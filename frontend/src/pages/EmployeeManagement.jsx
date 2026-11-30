@@ -59,6 +59,10 @@ import {
   formatMaskedMoney,
   formatMaskedPhone
 } from '../utils/privacyMask';
+import {
+  ACCOUNT_ROLE_BY_POSITION,
+  PROVISIONING_ROLE_GROUPS
+} from '../utils/roleWorkspaceConfig';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
 import './PersonalProfile.css';
 import '../components/EmployeeModals.css';
@@ -70,16 +74,16 @@ const salaryInMonth = (form) => Number(form.baseSalary || 0) * (form.salaryUnit 
 const positionText = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó hiệu trưởng',
-  youth_leader: 'Tổng phụ trách',
+  head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
+  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
-  head_teacher: 'Tổ trưởng chuyên môn',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
   chief_accountant: 'Kế toán trưởng',
   accountant: 'Kế toán học phí',
   head_chef: 'Trưởng bếp bán trú',
   chef: 'Đầu bếp chính',
   kitchen_helper: 'Phụ bếp / Cấp dưỡng',
-  hr: 'Nhân sự (HR)',
+  hr: 'Trưởng bộ phận Nhân sự (HR)',
   office_admin: 'Hành chính - Văn thư',
   security: 'Bảo vệ & An ninh',
   nurse: 'Nhân viên Y tế',
@@ -192,7 +196,9 @@ const emptyEmployeeForm = {
   contractNumber: '',
   contractSignedDate: '',
   contractStartDate: '',
-  endDate: ''
+  endDate: '',
+  releaseClassroomAssignments: true,
+  promotionNote: ''
 };
 
 const profileDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
@@ -510,8 +516,11 @@ export default function EmployeeManagement() {
           return;
         }
       }
+      const resolvedAccountRole = ACCOUNT_ROLE_BY_POSITION[form.position] || form.accountRole || 'teacher';
+      const resolvedPayrollRole = ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole || 'teacher';
       const payload = {
         ...form,
+        payrollRole: resolvedPayrollRole,
         gender: form.gender || null,
         birthDate: form.birthDate || null,
         idCard: String(form.idCard || '').trim(),
@@ -526,6 +535,12 @@ export default function EmployeeManagement() {
         departmentName: getDepartmentLabel(form.departmentCode, form.position),
         status: editingEmployee ? (form.status || editingEmployee.status || 'active') : 'active',
         notes: String(form.notes || '').trim(),
+        ...(editingEmployee
+          ? {
+              releaseClassroomAssignments: Boolean(form.releaseClassroomAssignments),
+              promotionNote: String(form.promotionNote || '').trim()
+            }
+          : {}),
         qualification: {
           degree: String(form.degree || '').trim(),
           major: String(form.major || '').trim(),
@@ -556,7 +571,7 @@ export default function EmployeeManagement() {
               createAccount: true,
               accountUsername: String(form.accountUsername || '').trim(),
               accountPassword: String(form.accountPassword || '123456'),
-              accountRole: form.accountRole || 'teacher'
+              accountRole: resolvedAccountRole
             }
           : {}),
         salaryConfig: {
@@ -653,10 +668,10 @@ export default function EmployeeManagement() {
     setFormError('');
   }, [resetMediaDrafts, saving]);
 
-  const openEmployeeForm = (employee = null, account = null) => {
+  const openEmployeeForm = (employee = null, account = null, initialSection = 'identity') => {
     resetMediaDrafts();
     setFormError('');
-    setModalSection('identity');
+    setModalSection(initialSection || 'identity');
     const populatedAccount = employee?.userId && typeof employee.userId === 'object' ? employee.userId : null;
     const linkedAccount = account || staffAccounts.find((item) => String(item._id) === String(populatedAccount?._id || employee?.userId)) || populatedAccount;
     const fam = employee?.familyInfo || linkedAccount?.profile?.familyInfo || {};
@@ -728,7 +743,9 @@ export default function EmployeeManagement() {
       accountHolder: bank.accountHolder || '',
       salaryUnit: 'monthly',
       standardWorkDays: employee?.salaryConfig?.standardWorkDays || 26,
-      lowMonthlySalaryConfirmed: employee?.salaryConfig?.lowMonthlySalaryConfirmed === true
+      lowMonthlySalaryConfirmed: employee?.salaryConfig?.lowMonthlySalaryConfirmed === true,
+      releaseClassroomAssignments: true,
+      promotionNote: ''
     });
     setShowForm(true);
   };
@@ -1523,25 +1540,36 @@ export default function EmployeeManagement() {
                   {!editingEmployee && form.accountMode === 'create_new' && (
                     <>
                       <label>
-                        Vai trò đăng nhập *
+                        Chức vụ / Vị trí bổ nhiệm *
                         <select
-                          value={form.accountRole}
+                          value={form.position}
                           onChange={(e) => {
-                            const nextRole = e.target.value;
+                            const nextPos = e.target.value;
+                            const nextRole = ACCOUNT_ROLE_BY_POSITION[nextPos] || 'teacher';
                             setForm((prev) => ({
                               ...prev,
+                              position: nextPos,
                               accountRole: nextRole,
-                              payrollRole: payrollRoleFromAccountRole(nextRole),
-                              position: defaultPositionByAccountRole(nextRole)
+                              payrollRole: nextRole,
+                              departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[nextPos] || prev.departmentCode
                             }));
                           }}
                         >
-                          <option value="teacher">Giáo viên</option>
-                          <option value="accountant">Kế toán</option>
-                          <option value="chef">Nhân viên bếp</option>
-                          <option value="guard">Nhân viên vận hành / Bảo vệ</option>
-                          <option value="hr">Nhân sự (HR)</option>
-                          {role === 'admin' && <option value="principal">Ban Giám hiệu / Hiệu trưởng</option>}
+                          {PROVISIONING_ROLE_GROUPS.map((grp) => {
+                            const visiblePositions = grp.positions.filter(
+                              (p) => role === 'admin' || !p.adminOnly
+                            );
+                            if (!visiblePositions.length) return null;
+                            return (
+                              <optgroup key={grp.groupKey} label={grp.title}>
+                                {visiblePositions.map((posOpt) => (
+                                  <option key={posOpt.value} value={posOpt.value}>
+                                    {posOpt.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
                         </select>
                       </label>
                       <label>
@@ -1728,44 +1756,128 @@ export default function EmployeeManagement() {
                 </div>
               )}
 
-              {/* PHẦN 2: CHỨC VỤ, BẰNG CẤP SƯ PHẠM, SỨC KHỎE MẦM NON & HỢP ĐỒNG */}
+              {/* PHẦN 2: CHỨC VỤ, BỔ NHIỆM / THĂNG CHỨC, SƯ PHẠM, SỨC KHỎE & HỢP ĐỒNG */}
               {modalSection === 'work' && (
                 <div className="student-form-grid">
                   <label>
-                    Nhóm tính lương
-                    <select
-                      value={form.payrollRole}
-                      onChange={(e) => setForm({ ...form, payrollRole: e.target.value })}
-                      disabled={Boolean(form.userId) || (!editingEmployee && form.accountMode === 'create_new')}
-                    >
-                      <option value="principal">Ban giám hiệu</option>
-                      <option value="teacher">Giáo viên</option>
-                      <option value="accountant">Kế toán</option>
-                      <option value="chef">Nhân viên bếp</option>
-                      <option value="guard">Nhân viên vận hành / Bảo vệ</option>
-                      <option value="hr">Nhân sự (HR)</option>
-                    </select>
-                  </label>
-                  <label>
-                    Chức vụ / Chức danh thực tế
+                    Chức vụ / Vị trí công tác (Bổ nhiệm / Thăng chức) *
                     <select
                       value={form.position}
                       onChange={(e) => {
                         const nextPos = e.target.value;
+                        const nextRole = ACCOUNT_ROLE_BY_POSITION[nextPos] || 'teacher';
                         setForm({
                           ...form,
                           position: nextPos,
+                          accountRole: nextRole,
+                          payrollRole: nextRole,
                           departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[nextPos] || form.departmentCode
                         });
                       }}
                     >
-                      {Object.entries(positionText).map(([posKey, posLabel]) => (
-                        <option key={posKey} value={posKey}>
-                          {posLabel}
-                        </option>
-                      ))}
+                      {PROVISIONING_ROLE_GROUPS.map((grp) => {
+                        const visiblePositions = grp.positions.filter(
+                          (p) => role === 'admin' || !p.adminOnly || editingEmployee?.position === p.value
+                        );
+                        const includeLegacyYouthLeader =
+                          grp.groupKey === 'leadership' && editingEmployee?.position === 'youth_leader';
+                        if (!visiblePositions.length && !includeLegacyYouthLeader) return null;
+                        return (
+                          <optgroup key={grp.groupKey} label={grp.title}>
+                            {visiblePositions.map((posOpt) => (
+                              <option key={posOpt.value} value={posOpt.value}>
+                                {posOpt.label}
+                              </option>
+                            ))}
+                            {includeLegacyYouthLeader && (
+                              <option value="youth_leader">Tổng phụ trách (Nề nếp &amp; Sự kiện)</option>
+                            )}
+                          </optgroup>
+                        );
+                      })}
                     </select>
                   </label>
+                  <label>
+                    Nhóm vai trò hệ thống &amp; Bảng lương (tự động đồng bộ)
+                    <input
+                      readOnly
+                      value={payrollRoleText[ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole] || 'Giáo viên'}
+                      style={{ background: '#f8fafc', fontWeight: 700, color: '#1e3a8a' }}
+                    />
+                  </label>
+
+                  {editingEmployee && form.position !== editingEmployee.position && (
+                    <div
+                      className="form-wide"
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 12,
+                        border: '1px solid #93c5fd',
+                        background: 'linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%)',
+                        display: 'grid',
+                        gap: 10
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 13, color: '#1e3a8a', lineHeight: 1.5 }}>
+                          <strong style={{ display: 'block', fontSize: 13.5 }}>
+                            Quyết định bổ nhiệm / thay đổi chức vụ nhân sự
+                          </strong>
+                          Chuyển từ <b>{positionText[editingEmployee.position] || editingEmployee.position}</b> sang{' '}
+                          <b style={{ color: '#2563eb' }}>{positionText[form.position] || form.position}</b>
+                          {editingEmployee.userId?.username
+                            ? ` — tự động đồng bộ vai trò & giao diện cho tài khoản @${editingEmployee.userId.username}.`
+                            : '.'}
+                        </div>
+                        <button
+                          type="button"
+                          data-no-progress="true"
+                          className="button button-secondary"
+                          style={{ minHeight: 34, fontSize: 12 }}
+                          onClick={() => setModalSection('salary')}
+                        >
+                          Điều chỉnh lương &amp; phụ cấp →
+                        </button>
+                      </div>
+
+                      <label style={{ margin: 0 }}>
+                        Số quyết định / Ghi chú bổ nhiệm (lưu nhật ký kiểm toán)
+                        <input
+                          value={form.promotionNote || ''}
+                          onChange={(e) => setForm({ ...form, promotionNote: e.target.value })}
+                          placeholder="VD: QĐ số 18/QĐ-MN bổ nhiệm Phó Hiệu trưởng chuyên môn từ tháng 12/2026"
+                        />
+                      </label>
+
+                      {(editingEmployee.userId?.role === 'teacher' ||
+                        ACCOUNT_ROLE_BY_POSITION[editingEmployee.position] === 'teacher') &&
+                        (ACCOUNT_ROLE_BY_POSITION[form.position] || 'teacher') !== 'teacher' && (
+                          <label
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 9,
+                              margin: 0,
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              color: '#1e293b',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(form.releaseClassroomAssignments)}
+                              onChange={(e) =>
+                                setForm({ ...form, releaseClassroomAssignments: e.target.checked })
+                              }
+                            />
+                            <span>
+                              Tự động gỡ phân công đứng lớp hiện tại (nếu có) để bàn giao sang vị trí mới.
+                            </span>
+                          </label>
+                        )}
+                    </div>
+                  )}
 
                   <label>
                     Phân hiệu công tác chính
@@ -2383,6 +2495,7 @@ export default function EmployeeManagement() {
         onEditEmployee={openEmployeeForm}
         onEmployeeMediaUpdated={handleEmployeeMediaUpdated}
         canOperateHr={canOperateHr}
+        actorRole={role}
         resolveDisplayPosition={resolveDisplayPosition}
         payrollRoleText={payrollRoleText}
         profileFieldText={profileFieldText}

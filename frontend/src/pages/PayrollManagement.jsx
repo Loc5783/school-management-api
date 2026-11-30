@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
 import {
   generatePayroll,
@@ -13,38 +14,85 @@ import {
   exportPayroll
 } from '../api/hr';
 import { getStoredUser } from '../utils/storage';
+import './FinanceManagement.css';
 
-const money = (value) => `${new Intl.NumberFormat('vi-VN').format(value || 0)} đ`;
+const money = (value) => `${new Intl.NumberFormat('vi-VN').format(Number(value) || 0)} đ`;
 const currentMonth = new Date().getMonth() + 1;
 const currentYear = new Date().getFullYear();
+
 const schoolToday = () => {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
   const value = (type) => parts.find((part) => part.type === type).value;
   return `${value('year')}-${value('month')}-${value('day')}`;
 };
-const statusText = {
-  draft: 'HR đã lập nháp',
-  reviewed: 'Kế toán đã đối soát',
+
+const STATUS_TEXT = {
+  draft: 'HR lập nháp (Chờ KT đối soát)',
+  reviewed: 'Chờ Hiệu trưởng duyệt',
   confirmed: 'Hiệu trưởng đã duyệt',
-  paid: 'Đã chi trả'
+  paid: 'Đã chi trả lương'
 };
-const positionText = {
-  principal: 'Hiệu trưởng', vice_principal: 'Phó hiệu trưởng', teacher: 'Giáo viên',
-  head_teacher: 'Tổ trưởng chuyên môn', assistant_teacher: 'Trợ giảng',
-  accountant: 'Kế toán', chef: 'Nhân viên bếp', hr: 'Nhân sự (HR)', security: 'Bảo vệ'
+
+const STATUS_BADGE_CLASS = {
+  draft: 'is-cancelled',
+  reviewed: 'is-partial',
+  confirmed: 'is-approved',
+  paid: 'is-paid'
 };
-const payrollRoleText = {
-  principal: 'Hiệu trưởng', teacher: 'Giáo viên', accountant: 'Kế toán', chef: 'Nhân viên bếp', guard: 'Bảo vệ', hr: 'Nhân sự (HR)'
+
+const POSITION_TEXT = {
+  principal: 'Hiệu trưởng',
+  vice_principal: 'Phó hiệu trưởng',
+  general_supervisor: 'Tổng phụ trách',
+  head_teacher: 'Tổ trưởng chuyên môn',
+  teacher: 'Giáo viên đứng lớp',
+  assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
+  accountant: 'Kế toán trường',
+  cashier: 'Thủ quỹ',
+  hr: 'Nhân sự & Hành chính (HR)',
+  office_clerk: 'Giáo vụ / Văn thư',
+  chef: 'Bếp trưởng / Nấu chính',
+  kitchen_helper: 'Phụ bếp / Chia suất',
+  security: 'Bảo vệ cổng trường',
+  nurse: 'Nhân viên Y tế học đường',
+  janitor: 'Tạp vụ / Vệ sinh',
+  driver: 'Tài xế xe đưa đón'
+};
+
+const PAYROLL_ROLE_TEXT = {
+  principal: 'Ban Giám hiệu',
+  teacher: 'Khối Giáo viên & Chuyên môn',
+  accountant: 'Tài chính - Kế toán',
+  chef: 'Bếp ăn Bán trú',
+  guard: 'Vận hành & An ninh',
+  hr: 'Nhân sự - Hành chính'
 };
 
 export default function PayrollManagement() {
+  const currentUser = getStoredUser();
+  const role = currentUser?.role || '';
+  const isPrincipalRole = role === 'principal';
+  const canConfirm = ['admin', 'principal'].includes(role);
+  const canReview = ['admin', 'accountant'].includes(role);
+  const canOperateHr = ['admin', 'hr'].includes(role);
+
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') || 'sheets';
-  const [tab, setTab] = useState(['sheets', 'adjustments', 'approvals', 'payment'].includes(initialTab) ? initialTab : 'sheets');
+  const defaultTabForRole = isPrincipalRole ? 'approvals' : 'sheets';
+  const initialTab = searchParams.get('tab') || defaultTabForRole;
+  const [tab, setTab] = useState(
+    ['sheets', 'adjustments', 'approvals', 'payment'].includes(initialTab) ? initialTab : defaultTabForRole
+  );
 
   const [payrolls, setPayrolls] = useState([]);
   const [payrollSummary, setPayrollSummary] = useState({ totalEmployees: 0, totalNet: 0, byRole: [] });
   const [period, setPeriod] = useState({ month: currentMonth, year: currentYear });
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchKeyword, setSearchKeyword] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,44 +100,53 @@ export default function PayrollManagement() {
   const [adjustingPayroll, setAdjustingPayroll] = useState(null);
   const [reopeningPayroll, setReopeningPayroll] = useState(null);
   const [payingPayroll, setPayingPayroll] = useState(null);
-  const [payForm, setPayForm] = useState({ paymentMethod: 'bank_transfer', paymentReference: '', paidDate: schoolToday() });
+  const [payForm, setPayForm] = useState({
+    paymentMethod: 'bank_transfer',
+    paymentReference: '',
+    paidDate: schoolToday()
+  });
   const [payError, setPayError] = useState('');
   const [paySaving, setPaySaving] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
   const [reopenError, setReopenError] = useState('');
-  const [adjustmentForm, setAdjustmentForm] = useState({ bonus: 0, advancePayment: 0, otherDeduction: 0, insurance: 0, insuranceBasisNote: '', insuranceConfirmed: false, note: '' });
+  const [adjustmentForm, setAdjustmentForm] = useState({
+    bonus: 0,
+    advancePayment: 0,
+    otherDeduction: 0,
+    insurance: 0,
+    insuranceBasisNote: '',
+    insuranceConfirmed: false,
+    note: ''
+  });
   const [exportingPayroll, setExportingPayroll] = useState(false);
   const [calculatingPayroll, setCalculatingPayroll] = useState(false);
   const [statusBusyId, setStatusBusyId] = useState('');
+  const [batchApproving, setBatchApproving] = useState(false);
   const [adjustmentSaving, setAdjustmentSaving] = useState(false);
   const [reopenSaving, setReopenSaving] = useState(false);
 
-  const currentUser = getStoredUser();
-  const role = currentUser.role || '';
-  const canConfirm = ['admin', 'principal'].includes(role);
-  const canReview = ['admin', 'accountant'].includes(role);
-  const canOperateHr = ['admin', 'hr'].includes(role);
-
-  const allowedTabs = useMemo(() => (
-    role === 'hr'
-      ? ['sheets']
-      : role === 'accountant'
-        ? ['sheets', 'adjustments', 'approvals', 'payment']
-        : role === 'principal'
-          ? ['sheets', 'approvals']
-          : ['sheets', 'adjustments', 'approvals', 'payment']
-  ), [role]);
+  const allowedTabs = useMemo(
+    () =>
+      role === 'hr'
+        ? ['sheets']
+        : role === 'accountant'
+          ? ['sheets', 'adjustments', 'approvals', 'payment']
+          : role === 'principal'
+            ? ['approvals', 'sheets']
+            : ['sheets', 'adjustments', 'approvals', 'payment'],
+    [role]
+  );
 
   useEffect(() => {
     if (!allowedTabs.includes(tab)) {
-      setTab('sheets');
-      setSearchParams({ tab: 'sheets' });
+      const fallback = allowedTabs[0] || 'sheets';
+      setTab(fallback);
+      setSearchParams({ tab: fallback });
     }
   }, [tab, allowedTabs, setSearchParams]);
 
   const loadPayroll = useCallback(async () => {
     setLoading(true);
-    setSuccessNotice('');
     setErrorMessage('');
     try {
       const response = await getPayroll(period);
@@ -110,6 +167,31 @@ export default function PayrollManagement() {
     setTab(next);
     setSearchParams({ tab: next });
   };
+
+  const shiftPayrollMonth = (delta) => {
+    setPeriod((curr) => {
+      const nextDate = new Date(curr.year, curr.month - 1 + delta, 1);
+      return { month: nextDate.getMonth() + 1, year: nextDate.getFullYear() };
+    });
+  };
+
+  const reviewedPayrolls = useMemo(() => payrolls.filter((p) => p.status === 'reviewed'), [payrolls]);
+  const draftCount = useMemo(() => payrolls.filter((p) => p.status === 'draft').length, [payrolls]);
+  const confirmedCount = useMemo(() => payrolls.filter((p) => p.status === 'confirmed').length, [payrolls]);
+  const paidCount = useMemo(() => payrolls.filter((p) => p.status === 'paid').length, [payrolls]);
+
+  const visiblePayrolls = useMemo(() => {
+    const kw = searchKeyword.trim().toLowerCase();
+    return payrolls.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (kw) {
+        const name = String(p.employeeId?.fullName || '').toLowerCase();
+        const code = String(p.employeeId?.employeeCode || '').toLowerCase();
+        if (!name.includes(kw) && !code.includes(kw)) return false;
+      }
+      return true;
+    });
+  }, [payrolls, statusFilter, searchKeyword]);
 
   const handleExportPayroll = async () => {
     if (exportingPayroll) return;
@@ -149,18 +231,49 @@ export default function PayrollManagement() {
   };
 
   const handleUpdateStatus = async (payrollId, status) => {
-    if (statusBusyId) return;
+    if (statusBusyId || batchApproving) return;
     setStatusBusyId(payrollId);
     setSuccessNotice('');
     setErrorMessage('');
     try {
       await updatePayrollStatus(payrollId, { status });
       await loadPayroll();
-      setSuccessNotice(`Đã chuyển trạng thái phiếu lương sang: ${statusText[status] || status}`);
+      setSuccessNotice(`Đã cập nhật trạng thái phiếu lương sang: ${STATUS_TEXT[status] || status}`);
     } catch (err) {
       setErrorMessage(err.response?.data?.message || err.message || 'Không thể cập nhật trạng thái phiếu lương.');
     } finally {
       setStatusBusyId('');
+    }
+  };
+
+  // Duyệt nhanh toàn bộ phiếu lương đã được Kế toán đối soát để Hiệu trưởng không phải bấm lẻ từng dòng
+  const handleBatchApproveReviewed = async () => {
+    if (!canConfirm || batchApproving || reviewedPayrolls.length === 0) return;
+    const totalBatchNet = reviewedPayrolls.reduce((sum, item) => sum + (Number(item.netSalary) || 0), 0);
+    const confirmed = window.confirm(
+      `Xác nhận PHÊ DUYỆT toàn bộ ${reviewedPayrolls.length} phiếu lương đã đối soát của tháng ${period.month}/${period.year} (Tổng thực lĩnh: ${money(totalBatchNet)})?`
+    );
+    if (!confirmed) return;
+
+    setBatchApproving(true);
+    setSuccessNotice('');
+    setErrorMessage('');
+    let approvedOk = 0;
+    try {
+      for (const item of reviewedPayrolls) {
+        await updatePayrollStatus(item._id, { status: 'confirmed' });
+        approvedOk += 1;
+      }
+      await loadPayroll();
+      setSuccessNotice(`Đã phê duyệt thành công ${approvedOk} phiếu lương tháng ${period.month}/${period.year}.`);
+    } catch (err) {
+      await loadPayroll();
+      setErrorMessage(
+        err.response?.data?.message ||
+          `Đã duyệt ${approvedOk}/${reviewedPayrolls.length} phiếu, phát sinh lỗi ở phiếu tiếp theo. Vui lòng kiểm tra lại.`
+      );
+    } finally {
+      setBatchApproving(false);
     }
   };
 
@@ -247,435 +360,709 @@ export default function PayrollManagement() {
     }
   };
 
+  const pageTitle = isPrincipalRole ? 'Phê duyệt Bảng lương Nhân sự' : 'Quản lý Bảng lương & Chi trả';
+  const pageSubtitle = isPrincipalRole
+    ? 'Kiểm tra tổng quỹ lương thực lĩnh theo tháng và phê duyệt các phiếu lương đã được Kế toán đối soát.'
+    : 'Tổng hợp bảng công tính lương, điều chỉnh phụ cấp - BHXH, trình Hiệu trưởng duyệt và ghi nhận chi trả.';
+
   return (
-    <AppShell
-      title="Quản lý Lương & Chi trả"
-      subtitle="Bảng tính lương, điều chỉnh phụ cấp - khấu trừ, quy trình phê duyệt 3 bước và ghi nhận chi trả."
-    >
-      <section className="hr-workspace">
-        {errorMessage && <div className="form-error" role="alert">{errorMessage}</div>}
-        {successNotice && <div className="timekeeping-notice success" role="status">{successNotice}</div>}
+    <AppShell title={pageTitle} subtitle={pageSubtitle}>
+      <ExecutiveFinanceBar
+        current="payroll"
+        badgeText={
+          reviewedPayrolls.length > 0
+            ? `${reviewedPayrolls.length} phiếu lương chờ Hiệu trưởng duyệt`
+            : `Tháng ${period.month}/${period.year} · ${payrolls.length} nhân sự`
+        }
+      />
 
-        {/* Top Summary Bar */}
-        <div className="hr-summary">
-          <article>
-            <span><Icon name="users" size={19} /></span>
-            <div>
-              <small>NHÂN VIÊN ĐƯỢC TÍNH LƯƠNG</small>
-              <strong>{payrollSummary.totalEmployees || payrolls.length} người</strong>
-            </div>
-          </article>
-          <article>
-            <span><Icon name="money" size={19} /></span>
-            <div>
-              <small>TỔNG THỰC LĨNH THÁNG {period.month}/{period.year}</small>
-              <strong style={{ color: '#166534' }}>{money(payrollSummary.totalNet)}</strong>
-            </div>
-          </article>
-          <article>
-            <span><Icon name="chart" size={19} /></span>
-            <div>
-              <small>TRẠNG THÁI TRÌNH DUYỆT</small>
-              <strong>
-                {payrolls.filter((p) => p.status === 'confirmed').length} duyệt · {payrolls.filter((p) => p.status === 'paid').length} đã chi
-              </strong>
-            </div>
-          </article>
-        </div>
+      <section className="finance-workspace">
+        {errorMessage && (
+          <div className="form-error" role="alert">
+            {errorMessage}
+          </div>
+        )}
+        {successNotice && (
+          <div className="form-success" role="status">
+            {successNotice}
+          </div>
+        )}
 
-        {/* Tab Navigation for Payroll */}
-        <section className="content-card timekeeping-hub">
-          <div className="timekeeping-hub-tabs">
-            <button className={tab === 'sheets' ? 'active' : ''} onClick={() => changeTab('sheets')}>
-              <Icon name="money" size={16} /> Bảng tính lương
+        {/* Thanh chọn Kỳ lương đồng bộ chữ lớn */}
+        <section className="finance-shared-bar" aria-label="Chọn kỳ lương tháng và năm">
+          <div className="finance-shared-controls">
+            <div className="finance-control-group">
+              <span>Kỳ lương nhân sự đang xem</span>
+              <div className="finance-period-stepper">
+                <button type="button" className="finance-step-btn" onClick={() => shiftPayrollMonth(-1)}>
+                  ‹ Tháng trước
+                </button>
+                <select
+                  aria-label="Chọn tháng tính lương"
+                  className="finance-class-select"
+                  style={{ minWidth: '140px' }}
+                  value={period.month}
+                  onChange={(e) => setPeriod((p) => ({ ...p, month: Number(e.target.value) }))}
+                >
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                    <option key={m} value={m}>
+                      Tháng {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Chọn năm tính lương"
+                  className="finance-class-select"
+                  style={{ minWidth: '130px' }}
+                  value={period.year}
+                  onChange={(e) => setPeriod((p) => ({ ...p, year: Number(e.target.value) }))}
+                >
+                  {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                    <option key={y} value={y}>
+                      Năm {y}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="finance-step-btn" onClick={() => shiftPayrollMonth(1)}>
+                  Tháng sau ›
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="finance-shared-actions">
+            {canOperateHr && (
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={calculatingPayroll}
+                aria-busy={calculatingPayroll}
+                onClick={calculatePayroll}
+              >
+                <Icon name="clock" size={16} />
+                {calculatingPayroll ? 'Đang tính lương...' : 'Tổng hợp lương tháng này'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={exportingPayroll || payrolls.length === 0}
+              onClick={handleExportPayroll}
+            >
+              <Icon name="download" size={16} />
+              {exportingPayroll ? 'Đang xuất...' : 'Xuất Excel bảng lương'}
             </button>
-            {canReview && (
-              <button className={tab === 'adjustments' ? 'active' : ''} onClick={() => changeTab('adjustments')}>
-                <Icon name="settings" size={16} /> Khoản điều chỉnh & BHXH
-              </button>
-            )}
-            {(canReview || canConfirm) && (
-              <button className={tab === 'approvals' ? 'active' : ''} onClick={() => changeTab('approvals')}>
-                <Icon name="check" size={16} /> Trình duyệt & Phê duyệt
-              </button>
-            )}
-            {canReview && (
-              <button className={tab === 'payment' ? 'active' : ''} onClick={() => changeTab('payment')}>
-                <Icon name="card" size={16} /> Trạng thái chi trả
-              </button>
-            )}
+            <button type="button" className="button button-secondary" onClick={loadPayroll} disabled={loading}>
+              <Icon name="refresh" size={16} />
+              Làm mới
+            </button>
           </div>
         </section>
 
-        {/* Tab Content: Sheets */}
-        {(tab === 'sheets' || tab === 'adjustments' || tab === 'approvals' || tab === 'payment') && (
-          <section className="content-card student-list-card">
-            <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <p className="card-kicker">KỲ LƯƠNG NHÀ TRƯỜNG</p>
-                <h2>
-                  Bảng lương Tháng {period.month}/{period.year}
-                </h2>
-                <p>Quy trình: HR lập bảng lương nháp ➔ Kế toán đối soát ➔ Hiệu trưởng duyệt ➔ Kế toán chi trả.</p>
-              </div>
+        {/* 4 Thẻ chỉ số Tổng quan đồng bộ */}
+        <section className="finance-kpi-grid" aria-label="Tổng quan quỹ lương tháng">
+          <button
+            type="button"
+            className={`finance-kpi-card ${statusFilter === 'all' ? 'is-selected' : ''}`}
+            onClick={() => setStatusFilter('all')}
+          >
+            <div className="finance-kpi-top">
+              <span className="finance-kpi-label">1. Nhân sự trong bảng lương</span>
+              <span className="finance-kpi-tag">Tháng {period.month}/{period.year}</span>
+            </div>
+            <strong className="finance-kpi-value">{payrollSummary.totalEmployees || payrolls.length} nhân sự</strong>
+            <span className="finance-kpi-sub">{draftCount} phiếu nháp đang chờ Kế toán đối soát</span>
+          </button>
 
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <select
-                  value={period.month}
-                  onChange={(e) => setPeriod((p) => ({ ...p, month: Number(e.target.value) }))}
-                  style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                >
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                    <option key={m} value={m}>Tháng {m}</option>
-                  ))}
-                </select>
-                <select
-                  value={period.year}
-                  onChange={(e) => setPeriod((p) => ({ ...p, year: Number(e.target.value) }))}
-                  style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-                >
-                  {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
-                    <option key={y} value={y}>Năm {y}</option>
-                  ))}
-                </select>
+          <button
+            type="button"
+            className="finance-kpi-card"
+            onClick={() => changeTab('sheets')}
+          >
+            <div className="finance-kpi-top">
+              <span className="finance-kpi-label">2. Tổng quỹ lương thực lĩnh</span>
+              <span className="finance-kpi-tag">Thực chi</span>
+            </div>
+            <strong className="finance-kpi-value text-emerald">{money(payrollSummary.totalNet)}</strong>
+            <span className="finance-kpi-sub">Đã cộng phụ cấp và khấu trừ BHXH / tạm ứng</span>
+          </button>
 
-                {canOperateHr && (
-                  <button
-                    className="button button-primary"
-                    disabled={calculatingPayroll}
-                    aria-busy={calculatingPayroll}
-                    onClick={calculatePayroll}
-                  >
-                    <Icon name="clock" size={15} /> {calculatingPayroll ? 'Đang tính lương...' : 'Tính lương tháng này'}
-                  </button>
+          <button
+            type="button"
+            className={`finance-kpi-card ${statusFilter === 'reviewed' ? 'is-selected' : ''} ${
+              reviewedPayrolls.length > 0 ? 'tone-warning' : ''
+            }`}
+            onClick={() => {
+              if (canConfirm || canReview) changeTab('approvals');
+              setStatusFilter('reviewed');
+            }}
+          >
+            <div className="finance-kpi-top">
+              <span className="finance-kpi-label">3. Chờ Hiệu trưởng duyệt</span>
+              <span className="finance-kpi-tag">{reviewedPayrolls.length > 0 ? 'Cần duyệt' : 'Đã hết'}</span>
+            </div>
+            <strong className={`finance-kpi-value ${reviewedPayrolls.length > 0 ? 'text-amber' : ''}`}>
+              {reviewedPayrolls.length} phiếu lương
+            </strong>
+            <span className="finance-kpi-sub">
+              {reviewedPayrolls.length > 0
+                ? 'Kế toán đã đối soát xong — bấm để xét duyệt'
+                : 'Không có phiếu lương nào đang chờ duyệt'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`finance-kpi-card ${statusFilter === 'confirmed' ? 'is-selected' : ''}`}
+            onClick={() => setStatusFilter(statusFilter === 'confirmed' ? 'all' : 'confirmed')}
+          >
+            <div className="finance-kpi-top">
+              <span className="finance-kpi-label">4. Đã duyệt & Chi trả</span>
+              <span className="finance-kpi-tag">{paidCount} đã chi</span>
+            </div>
+            <strong className="finance-kpi-value">{confirmedCount + paidCount} phiếu</strong>
+            <span className="finance-kpi-sub">
+              {confirmedCount} chờ chi · {paidCount} đã chuyển khoản / tiền mặt
+            </span>
+          </button>
+        </section>
+
+        {/* Thanh Tab đồng bộ */}
+        <section className="finance-tabs-card">
+          <div className="finance-tabs-row" role="tablist">
+            {(isPrincipalRole
+              ? [
+                  {
+                    key: 'approvals',
+                    label: 'Phê duyệt bảng lương',
+                    badge: reviewedPayrolls.length,
+                    urgent: reviewedPayrolls.length > 0
+                  },
+                  {
+                    key: 'sheets',
+                    label: 'Xem chi tiết bảng tính lương',
+                    badge: payrolls.length,
+                    urgent: false
+                  }
+                ]
+              : [
+                  { key: 'sheets', label: 'Bảng tính lương', badge: payrolls.length, urgent: false },
+                  ...(canReview
+                    ? [{ key: 'adjustments', label: 'Điều chỉnh phụ cấp & BHXH', badge: null, urgent: false }]
+                    : []),
+                  ...(canReview || canConfirm
+                    ? [
+                        {
+                          key: 'approvals',
+                          label: 'Đối soát & Phê duyệt',
+                          badge: reviewedPayrolls.length + draftCount,
+                          urgent: reviewedPayrolls.length > 0
+                        }
+                      ]
+                    : []),
+                  ...(canReview
+                    ? [{ key: 'payment', label: 'Ghi nhận chi trả lương', badge: confirmedCount, urgent: false }]
+                    : [])
+                ]
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === item.key}
+                className={`finance-tab-btn ${tab === item.key ? 'is-active' : ''}`}
+                onClick={() => changeTab(item.key)}
+              >
+                <span>{item.label}</span>
+                {item.badge !== null && (
+                  <span className={`finance-tab-badge ${item.urgent ? 'is-urgent' : ''}`}>{item.badge}</span>
                 )}
+              </button>
+            ))}
+          </div>
+        </section>
 
-                <button
-                  className="button button-secondary"
-                  disabled={exportingPayroll || payrolls.length === 0}
-                  onClick={handleExportPayroll}
-                >
-                  <Icon name="download" size={15} /> {exportingPayroll ? 'Đang xuất...' : 'Xuất Excel'}
-                </button>
-              </div>
+        {/* Bảng dữ liệu chính */}
+        <section className="finance-panel">
+          <div className="finance-panel-header">
+            <div className="finance-panel-title">
+              <p className="card-kicker">QUY TRÌNH BẢNG LƯƠNG THÁNG {period.month}/{period.year}</p>
+              <h2>
+                {tab === 'approvals'
+                  ? 'Danh sách xét duyệt phiếu lương nhân sự'
+                  : tab === 'adjustments'
+                    ? 'Điều chỉnh thưởng, phụ cấp, tạm ứng và BHXH'
+                    : tab === 'payment'
+                      ? 'Ghi nhận chi trả lương nhân viên'
+                      : `Chi tiết bảng lương Tháng ${period.month}/${period.year}`}
+              </h2>
+              <p>
+                Quy trình chuẩn 4 bước: 1. HR tổng hợp công ➔ 2. Kế toán đối soát ➔ 3. Hiệu trưởng phê duyệt ➔ 4. Kế toán chi trả.
+              </p>
             </div>
 
-            {loading ? (
-              <div className="inline-loader" style={{ padding: '30px', textAlign: 'center' }}>
-                Đang tải dữ liệu bảng lương...
-              </div>
-            ) : payrolls.length === 0 ? (
-              <div className="empty-state" style={{ padding: '30px' }}>
-                Chưa có dữ liệu bảng lương cho tháng {period.month}/{period.year}.
-                {canOperateHr && (
-                  <div style={{ marginTop: '12px' }}>
-                    <button className="button button-primary" onClick={calculatePayroll}>
-                      Khởi tạo bảng lương tháng {period.month}/{period.year}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>NHÂN VIÊN</th>
-                      <th>VAI TRÒ / CHỨC DANH</th>
-                      <th>CÔNG CHUẨN / THỰC</th>
-                      <th>LƯƠNG CƠ BẢN</th>
-                      <th>PHỤ CẤP / THƯỞNG</th>
-                      <th>KHẤU TRỪ / BHXH</th>
-                      <th>THỰC LĨNH</th>
-                      <th>TRẠNG THÁI</th>
-                      <th>THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payrolls.map((p) => {
-                      const totalAllowances = (p.allowances?.position || 0) + (p.allowances?.overtime || 0) + (p.allowances?.meal || 0) + (p.allowances?.other || 0);
-                      const totalDeductions = (p.deductions?.insurance || 0) + (p.deductions?.advancePayment || 0) + (p.deductions?.other || 0);
-                      return (
-                        <tr key={p._id}>
-                          <td>
-                            <strong>{p.employeeId?.fullName || 'Nhân viên'}</strong>
-                            <small>{p.employeeId?.employeeCode || '—'}</small>
-                          </td>
-                          <td>
-                            <span className="account-role-badge">
-                              {payrollRoleText[p.payrollRole] || p.payrollRole}
-                            </span>
-                            <small style={{ display: 'block' }}>{positionText[p.employeeId?.position] || p.employeeId?.position}</small>
-                          </td>
-                          <td>
-                            <strong>{p.actualWorkDays || 0}</strong> / {p.standardWorkDays || 26} công
-                          </td>
-                          <td>
-                            <strong>{money(p.baseSalary)}</strong>
-                          </td>
-                          <td>
-                            <span style={{ color: '#166534', fontWeight: 600 }}>+{money(totalAllowances)}</span>
-                          </td>
-                          <td>
-                            <span style={{ color: '#dc2626', fontWeight: 600 }}>-{money(totalDeductions)}</span>
-                          </td>
-                          <td>
-                            <strong style={{ color: '#1e3a8a', fontSize: '14px' }}>{money(p.netSalary)}</strong>
-                          </td>
-                          <td>
-                            <span className={`student-status ${p.status === 'paid' ? 'enrolled' : p.status === 'confirmed' ? 'enrolled' : 'temporarily_absent'}`}>
-                              {statusText[p.status] || p.status}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="classroom-actions">
-                              {/* Tab: adjustments allows editing */}
-                              {tab === 'adjustments' && p.status !== 'confirmed' && p.status !== 'paid' && (
-                                <button className="button button-secondary" onClick={() => openPayrollAdjustment(p)}>
-                                  Điều chỉnh
-                                </button>
-                              )}
-
-                              {/* Tab: approvals controls 3-step workflow */}
-                              {tab === 'approvals' && (
-                                <>
-                                  {p.status === 'draft' && canReview && (
-                                    <button
-                                      className="button button-primary"
-                                      disabled={Boolean(statusBusyId)}
-                                      aria-busy={statusBusyId === p._id}
-                                      onClick={() => handleUpdateStatus(p._id, 'reviewed')}
-                                    >
-                                      {statusBusyId === p._id ? 'Đang đối soát...' : 'Đối soát OK'}
-                                    </button>
-                                  )}
-                                  {p.status === 'reviewed' && canConfirm && (
-                                    <button
-                                      className="button button-primary"
-                                      disabled={Boolean(statusBusyId)}
-                                      aria-busy={statusBusyId === p._id}
-                                      onClick={() => handleUpdateStatus(p._id, 'confirmed')}
-                                    >
-                                      {statusBusyId === p._id ? 'Đang duyệt...' : 'Duyệt phiếu'}
-                                    </button>
-                                  )}
-                                  {p.status === 'confirmed' && canConfirm && (
-                                    <button className="button button-danger" disabled={Boolean(statusBusyId)} onClick={() => setReopeningPayroll(p)}>
-                                      Mở lại
-                                    </button>
-                                  )}
-                                </>
-                              )}
-
-                              {/* Tab: payment records payment */}
-                              {tab === 'payment' && (
-                                <>
-                                  {p.status === 'confirmed' && canReview && (
-                                    <button className="button button-primary" onClick={() => setPayingPayroll(p)}>
-                                      Chi trả
-                                    </button>
-                                  )}
-                                  {p.status === 'paid' && (
-                                    <small style={{ color: '#166534', fontWeight: 700 }}>✓ Đã thanh toán</small>
-                                  )}
-                                </>
-                              )}
-
-                              {/* Default sheets view */}
-                              {tab === 'sheets' && (
-                                <button className="button button-secondary" onClick={() => openPayrollAdjustment(p)}>
-                                  Xem chi tiết
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            {canConfirm && reviewedPayrolls.length > 0 && (
+              <div className="classroom-actions">
+                <button
+                  type="button"
+                  className="button button-approve-solid"
+                  disabled={batchApproving || Boolean(statusBusyId)}
+                  aria-busy={batchApproving}
+                  onClick={handleBatchApproveReviewed}
+                >
+                  <Icon name="check" size={16} />
+                  {batchApproving
+                    ? 'Đang phê duyệt hàng loạt...'
+                    : `Duyệt toàn bộ (${reviewedPayrolls.length} phiếu đã đối soát)`}
+                </button>
               </div>
             )}
-          </section>
-        )}
+          </div>
 
-        {/* Modal: Adjustments */}
-        {adjustingPayroll && createPortal(
-          <div className="modal-backdrop">
-            <form className="content-card student-form hr-modal" onSubmit={saveAdjustment}>
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">ĐIỀU CHỈNH PHIẾU LƯƠNG</p>
-                  <h2>{adjustingPayroll.employeeId?.fullName}</h2>
-                  <p>Tháng {period.month}/{period.year} · Thực lĩnh dự kiến: {money(adjustingPayroll.netSalary)}</p>
-                </div>
-                <button type="button" className="button button-secondary" onClick={() => setAdjustingPayroll(null)}>Đóng</button>
-              </div>
+          <div className="finance-subfilter-bar">
+            <div className="finance-pill-group" role="group" aria-label="Lọc trạng thái phiếu lương">
+              {[
+                ['all', `Tất cả (${payrolls.length})`],
+                ['reviewed', `Chờ Hiệu trưởng duyệt (${reviewedPayrolls.length})`],
+                ['draft', `Chờ Kế toán đối soát (${draftCount})`],
+                ['confirmed', `Đã duyệt - Chờ chi (${confirmedCount})`],
+                ['paid', `Đã chi trả (${paidCount})`]
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`finance-filter-pill ${statusFilter === key ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-              <div className="student-form-grid">
-                <label>
-                  Thưởng / Phụ cấp khác (VND)
-                  <input
-                    type="number"
-                    min="0"
-                    step="10000"
-                    value={adjustmentForm.bonus}
-                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, bonus: e.target.value })}
-                  />
-                </label>
+            <input
+              type="search"
+              className="finance-search-input"
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              placeholder="Tìm theo tên hoặc mã nhân viên..."
+              aria-label="Tìm nhân viên trong bảng lương"
+            />
+          </div>
 
-                <label>
-                  Tạm ứng lương đã nhận (VND)
-                  <input
-                    type="number"
-                    min="0"
-                    step="10000"
-                    value={adjustmentForm.advancePayment}
-                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, advancePayment: e.target.value })}
-                  />
-                </label>
+          {loading ? (
+            <div className="inline-loader">
+              <span className="loading-orb" />
+              Đang tải dữ liệu bảng lương...
+            </div>
+          ) : payrolls.length === 0 ? (
+            <div className="finance-empty-box">
+              <strong>Chưa có bảng lương cho tháng {period.month}/{period.year}</strong>
+              <p>
+                Bộ phận Nhân sự (HR) chưa phát hành bảng lương cho kỳ này. Khi HR tổng hợp và Kế toán đối soát xong, danh sách sẽ hiển thị tại đây.
+              </p>
+              {canOperateHr && (
+                <button type="button" className="button button-primary" onClick={calculatePayroll}>
+                  Khởi tạo bảng lương tháng {period.month}/{period.year}
+                </button>
+              )}
+            </div>
+          ) : visiblePayrolls.length === 0 ? (
+            <div className="finance-empty-box">
+              <strong>Không có phiếu lương nào khớp bộ lọc đang chọn</strong>
+              <p>Hãy bấm chọn &ldquo;Tất cả&rdquo; để xem toàn bộ danh sách nhân sự trong tháng.</p>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Nhân viên</th>
+                    <th>Bộ phận / Chức danh</th>
+                    <th>Ngày công</th>
+                    <th>Lương cơ bản</th>
+                    <th>Phụ cấp / Thưởng</th>
+                    <th>Khấu trừ / BHXH</th>
+                    <th>Thực lĩnh</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visiblePayrolls.map((p) => {
+                    const totalAllowances =
+                      (p.allowances?.position || 0) +
+                      (p.allowances?.overtime || 0) +
+                      (p.allowances?.meal || 0) +
+                      (p.allowances?.other || 0);
+                    const totalDeductions =
+                      (p.deductions?.insurance || 0) +
+                      (p.deductions?.advancePayment || 0) +
+                      (p.deductions?.other || 0);
 
-                <label>
-                  Khấu trừ bảo hiểm (BHXH, BHYT) (VND)
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={adjustmentForm.insurance}
-                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, insurance: e.target.value })}
-                  />
-                </label>
+                    return (
+                      <tr key={p._id}>
+                        <td>
+                          <div className="finance-student-cell">
+                            <strong>{p.employeeId?.fullName || 'Nhân viên'}</strong>
+                            <span>Mã NV: {p.employeeId?.employeeCode || '—'}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="finance-student-cell">
+                            <strong>{POSITION_TEXT[p.employeeId?.position] || p.employeeId?.position || 'Nhân sự'}</strong>
+                            <span>{PAYROLL_ROLE_TEXT[p.payrollRole] || p.payrollRole}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <strong>{p.actualWorkDays || 0}</strong> / {p.standardWorkDays || 26} công
+                        </td>
+                        <td>
+                          <span className="finance-money">{money(p.baseSalary)}</span>
+                        </td>
+                        <td>
+                          <span className="finance-money paid">+{money(totalAllowances)}</span>
+                        </td>
+                        <td>
+                          <span className={`finance-money ${totalDeductions > 0 ? 'debt' : 'zero'}`}>
+                            −{money(totalDeductions)}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="finance-money" style={{ fontSize: '15.5px', color: '#1e3a8a' }}>
+                            {money(p.netSalary)}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`finance-badge ${STATUS_BADGE_CLASS[p.status] || 'is-cancelled'}`}>
+                            {STATUS_TEXT[p.status] || p.status}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="classroom-actions">
+                            {tab === 'adjustments' && p.status !== 'confirmed' && p.status !== 'paid' && (
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                onClick={() => openPayrollAdjustment(p)}
+                              >
+                                Sửa phụ cấp / BHXH
+                              </button>
+                            )}
 
-                <label>
-                  Khấu trừ khác (VND)
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={adjustmentForm.otherDeduction}
-                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, otherDeduction: e.target.value })}
-                  />
-                </label>
+                            {tab === 'approvals' && (
+                              <>
+                                {p.status === 'draft' && canReview && (
+                                  <button
+                                    type="button"
+                                    className="button button-primary"
+                                    disabled={Boolean(statusBusyId) || batchApproving}
+                                    aria-busy={statusBusyId === p._id}
+                                    onClick={() => handleUpdateStatus(p._id, 'reviewed')}
+                                  >
+                                    {statusBusyId === p._id ? 'Đang lưu...' : 'Xác nhận đã đối soát'}
+                                  </button>
+                                )}
+                                {p.status === 'reviewed' && canConfirm && (
+                                  <button
+                                    type="button"
+                                    className="button button-approve-solid"
+                                    disabled={Boolean(statusBusyId) || batchApproving}
+                                    aria-busy={statusBusyId === p._id}
+                                    onClick={() => handleUpdateStatus(p._id, 'confirmed')}
+                                  >
+                                    {statusBusyId === p._id ? 'Đang duyệt...' : 'Đồng ý duyệt'}
+                                  </button>
+                                )}
+                                {p.status === 'confirmed' && canConfirm && (
+                                  <button
+                                    type="button"
+                                    className="button button-danger"
+                                    disabled={Boolean(statusBusyId) || batchApproving}
+                                    onClick={() => setReopeningPayroll(p)}
+                                  >
+                                    Mở lại phiếu
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="button button-secondary"
+                                  onClick={() => openPayrollAdjustment(p)}
+                                >
+                                  Xem chi tiết
+                                </button>
+                              </>
+                            )}
 
-                <label className="form-wide">
-                  Ghi chú điều chỉnh
-                  <textarea
-                    rows={2}
-                    maxLength={300}
-                    value={adjustmentForm.note}
-                    onChange={(e) => setAdjustmentForm({ ...adjustmentForm, note: e.target.value })}
-                    placeholder="Giải thích lý do thưởng hoặc khấu trừ..."
-                  />
-                </label>
-              </div>
+                            {tab === 'payment' && (
+                              <>
+                                {p.status === 'confirmed' && canReview && (
+                                  <button
+                                    type="button"
+                                    className="button button-primary"
+                                    onClick={() => setPayingPayroll(p)}
+                                  >
+                                    Ghi nhận chi trả
+                                  </button>
+                                )}
+                                {p.status === 'paid' && (
+                                  <span className="finance-badge is-paid">Đã thanh toán</span>
+                                )}
+                              </>
+                            )}
 
-              <div className="form-actions">
-                <button type="button" className="button button-secondary" disabled={adjustmentSaving} onClick={() => setAdjustingPayroll(null)}>Đóng</button>
-                {canReview && (
-                  <button type="submit" className="button button-primary" disabled={adjustmentSaving} aria-busy={adjustmentSaving}>
-                    {adjustmentSaving ? 'Đang lưu...' : 'Lưu điều chỉnh'}
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
+                            {tab === 'sheets' && (
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                onClick={() => openPayrollAdjustment(p)}
+                              >
+                                Xem chi tiết
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-        {/* Modal: Pay Salary */}
-        {payingPayroll && createPortal(
-          <div className="modal-backdrop">
-            <form className="content-card student-form hr-modal" onSubmit={submitPayPayroll}>
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">GHI NHẬN CHI TRẢ LƯƠNG</p>
-                  <h2>{payingPayroll.employeeId?.fullName}</h2>
-                  <p>Số tiền thực chi: <strong>{money(payingPayroll.netSalary)}</strong></p>
-                </div>
-                <button type="button" className="button button-secondary" onClick={() => setPayingPayroll(null)}>Đóng</button>
-              </div>
-
-              {payError && <div className="form-error" role="alert">{payError}</div>}
-
-              <div className="student-form-grid">
-                <label>
-                  Phương thức thanh toán
-                  <select
-                    value={payForm.paymentMethod}
-                    onChange={(e) => setPayForm({ ...payForm, paymentMethod: e.target.value })}
+        {/* Modal: Xem chi tiết / Điều chỉnh Phiếu lương */}
+        {adjustingPayroll &&
+          createPortal(
+            <div className="modal-backdrop">
+              <form className="content-card student-form hr-modal" onSubmit={saveAdjustment}>
+                <div className="card-heading">
+                  <div>
+                    <p className="card-kicker">
+                      {canReview && adjustingPayroll.status !== 'confirmed' && adjustingPayroll.status !== 'paid'
+                        ? 'ĐIỀU CHỈNH PHIẾU LƯƠNG'
+                        : 'CHI TIẾT PHIẾU LƯƠNG NHÂN VIÊN'}
+                    </p>
+                    <h2>{adjustingPayroll.employeeId?.fullName}</h2>
+                    <p>
+                      Tháng {period.month}/{period.year} · Thực lĩnh:{' '}
+                      <strong>{money(adjustingPayroll.netSalary)}</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setAdjustingPayroll(null)}
                   >
-                    <option value="bank_transfer">Chuyển khoản ngân hàng</option>
-                    <option value="cash">Tiền mặt</option>
-                  </select>
-                </label>
-
-                <label>
-                  Ngày chi trả
-                  <input
-                    type="date"
-                    required
-                    value={payForm.paidDate}
-                    onChange={(e) => setPayForm({ ...payForm, paidDate: e.target.value })}
-                  />
-                </label>
-
-                <label className="form-wide">
-                  Mã giao dịch / Tham chiếu chuyển khoản
-                  <input
-                    type="text"
-                    maxLength={100}
-                    placeholder="VD: FT261023948293 hoặc Số phiếu chi tiền mặt..."
-                    value={payForm.paymentReference}
-                    onChange={(e) => setPayForm({ ...payForm, paymentReference: e.target.value })}
-                  />
-                </label>
-              </div>
-
-              <div className="form-actions">
-                <button type="submit" className="button button-primary" disabled={paySaving}>
-                  {paySaving ? 'Đang lưu...' : 'Xác nhận đã thanh toán'}
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
-
-        {/* Modal: Reopen Payroll */}
-        {reopeningPayroll && createPortal(
-          <div className="modal-backdrop">
-            <form className="content-card student-form hr-modal" onSubmit={submitReopen}>
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">MỞ LẠI PHIẾU LƯƠNG</p>
-                  <h2>Mở lại phiếu lương đã duyệt</h2>
-                  <p>Nhân viên: {reopeningPayroll.employeeId?.fullName}</p>
+                    Đóng
+                  </button>
                 </div>
-                <button type="button" className="button button-secondary" onClick={() => setReopeningPayroll(null)}>Đóng</button>
-              </div>
 
-              {reopenError && <div className="form-error" role="alert">{reopenError}</div>}
+                <div className="student-form-grid">
+                  <label>
+                    Thưởng / Phụ cấp khác (VNĐ)
+                    <input
+                      type="number"
+                      min="0"
+                      step="10000"
+                      disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
+                      value={adjustmentForm.bonus}
+                      onChange={(e) => setAdjustmentForm({ ...adjustmentForm, bonus: e.target.value })}
+                    />
+                  </label>
 
-              <label className="form-wide" style={{ padding: '0 20px' }}>
-                Lý do mở lại (bắt buộc)
-                <textarea
-                  required
-                  rows={3}
-                  value={reopenReason}
-                  onChange={(e) => setReopenReason(e.target.value)}
-                  placeholder="Nhập lý do cần mở lại để đối soát hoặc tính lại công..."
-                />
-              </label>
+                  <label>
+                    Tạm ứng lương đã nhận (VNĐ)
+                    <input
+                      type="number"
+                      min="0"
+                      step="10000"
+                      disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
+                      value={adjustmentForm.advancePayment}
+                      onChange={(e) => setAdjustmentForm({ ...adjustmentForm, advancePayment: e.target.value })}
+                    />
+                  </label>
 
-              <div className="form-actions">
-                <button type="submit" className="button button-danger" disabled={reopenSaving} aria-busy={reopenSaving}>
-                  {reopenSaving ? 'Đang mở lại...' : 'Xác nhận mở lại'}
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
+                  <label>
+                    Khấu trừ bảo hiểm BHXH, BHYT (VNĐ)
+                    <input
+                      type="number"
+                      min="0"
+                      step="1000"
+                      disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
+                      value={adjustmentForm.insurance}
+                      onChange={(e) => setAdjustmentForm({ ...adjustmentForm, insurance: e.target.value })}
+                    />
+                  </label>
+
+                  <label>
+                    Khấu trừ khác (VNĐ)
+                    <input
+                      type="number"
+                      min="0"
+                      step="1000"
+                      disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
+                      value={adjustmentForm.otherDeduction}
+                      onChange={(e) => setAdjustmentForm({ ...adjustmentForm, otherDeduction: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="form-wide">
+                    Ghi chú diễn giải
+                    <textarea
+                      rows={2}
+                      maxLength={300}
+                      disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
+                      value={adjustmentForm.note}
+                      onChange={(e) => setAdjustmentForm({ ...adjustmentForm, note: e.target.value })}
+                      placeholder="Ghi chú lý do thưởng hoặc khấu trừ (nếu có)..."
+                    />
+                  </label>
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={adjustmentSaving}
+                    onClick={() => setAdjustingPayroll(null)}
+                  >
+                    Đóng
+                  </button>
+                  {canReview && !['confirmed', 'paid'].includes(adjustingPayroll.status) && (
+                    <button
+                      type="submit"
+                      className="button button-primary"
+                      disabled={adjustmentSaving}
+                      aria-busy={adjustmentSaving}
+                    >
+                      {adjustmentSaving ? 'Đang lưu...' : 'Lưu điều chỉnh'}
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>,
+            document.body
+          )}
+
+        {/* Modal: Chi trả lương */}
+        {payingPayroll &&
+          createPortal(
+            <div className="modal-backdrop">
+              <form className="content-card student-form hr-modal" onSubmit={submitPayPayroll}>
+                <div className="card-heading">
+                  <div>
+                    <p className="card-kicker">GHI NHẬN CHI TRẢ LƯƠNG</p>
+                    <h2>{payingPayroll.employeeId?.fullName}</h2>
+                    <p>
+                      Số tiền thực chi: <strong>{money(payingPayroll.netSalary)}</strong>
+                    </p>
+                  </div>
+                  <button type="button" className="button button-secondary" onClick={() => setPayingPayroll(null)}>
+                    Đóng
+                  </button>
+                </div>
+
+                {payError && (
+                  <div className="form-error" role="alert">
+                    {payError}
+                  </div>
+                )}
+
+                <div className="student-form-grid">
+                  <label>
+                    Phương thức thanh toán
+                    <select
+                      value={payForm.paymentMethod}
+                      onChange={(e) => setPayForm({ ...payForm, paymentMethod: e.target.value })}
+                    >
+                      <option value="bank_transfer">Chuyển khoản ngân hàng</option>
+                      <option value="cash">Tiền mặt</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Ngày chi trả
+                    <input
+                      type="date"
+                      required
+                      value={payForm.paidDate}
+                      onChange={(e) => setPayForm({ ...payForm, paidDate: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="form-wide">
+                    Mã giao dịch / Số phiếu chi
+                    <input
+                      type="text"
+                      maxLength={100}
+                      placeholder="VD: FT261023948293 hoặc Số phiếu chi tiền mặt..."
+                      value={payForm.paymentReference}
+                      onChange={(e) => setPayForm({ ...payForm, paymentReference: e.target.value })}
+                    />
+                  </label>
+                </div>
+
+                <div className="form-actions">
+                  <button type="submit" className="button button-primary" disabled={paySaving}>
+                    {paySaving ? 'Đang lưu...' : 'Xác nhận đã thanh toán'}
+                  </button>
+                </div>
+              </form>
+            </div>,
+            document.body
+          )}
+
+        {/* Modal: Mở lại phiếu lương */}
+        {reopeningPayroll &&
+          createPortal(
+            <div className="modal-backdrop">
+              <form className="content-card student-form hr-modal" onSubmit={submitReopen}>
+                <div className="card-heading">
+                  <div>
+                    <p className="card-kicker">MỞ LẠI PHIẾU LƯƠNG</p>
+                    <h2>Mở lại phiếu lương đã duyệt</h2>
+                    <p>Nhân viên: {reopeningPayroll.employeeId?.fullName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setReopeningPayroll(null)}
+                  >
+                    Đóng
+                  </button>
+                </div>
+
+                {reopenError && (
+                  <div className="form-error" role="alert">
+                    {reopenError}
+                  </div>
+                )}
+
+                <label className="form-wide" style={{ padding: '0 20px' }}>
+                  Lý do mở lại (bắt buộc)
+                  <textarea
+                    required
+                    rows={3}
+                    value={reopenReason}
+                    onChange={(e) => setReopenReason(e.target.value)}
+                    placeholder="Nhập lý do cần mở lại để Kế toán/HR đối soát lại ngày công hoặc phụ cấp..."
+                  />
+                </label>
+
+                <div className="form-actions">
+                  <button
+                    type="submit"
+                    className="button button-danger"
+                    disabled={reopenSaving}
+                    aria-busy={reopenSaving}
+                  >
+                    {reopenSaving ? 'Đang mở lại...' : 'Xác nhận mở lại phiếu'}
+                  </button>
+                </div>
+              </form>
+            </div>,
+            document.body
+          )}
       </section>
     </AppShell>
   );

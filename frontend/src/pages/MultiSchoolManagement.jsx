@@ -1049,15 +1049,9 @@ export default function MultiSchoolManagement() {
       </nav>
 
       <div className="sidebar-bottom">
-        <div className="account-card">
-          <span className="avatar">{(superUser?.username || 'A').charAt(0).toUpperCase()}</span>
-          <span>
-            <strong>@{superUser?.username || 'admin'}</strong>
-            <small>SuperAdmin Toàn chuỗi</small>
-          </span>
-        </div>
-        <button type="button" className="sidebar-logout" onClick={handleLogout}>
-          <Icon name="logout" size={17} /> Đăng xuất
+        <button type="button" className="sidebar-logout" onClick={handleLogout} title="Đăng xuất khỏi hệ thống">
+          <Icon name="logout" size={17} />
+          <span>Đăng xuất</span>
         </button>
       </div>
     </>
@@ -1106,18 +1100,43 @@ export default function MultiSchoolManagement() {
             </div>
           </div>
 
-          <div className="toolbar-buttons" style={{ flexWrap: 'wrap' }}>
-            <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading}>
-              <Icon name="refresh" size={15} /> {loading ? 'Đang làm mới...' : 'Làm mới số liệu'}
-            </button>
-            {schools.length > 0 && (
-              <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(schools[0])}>
-                <Icon name="bell" size={15} /> Gửi thông báo tới trường
+          <div className="topbar-actions">
+            <div className="toolbar-buttons" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading}>
+                <Icon name="refresh" size={15} /> {loading ? 'Đang làm mới...' : 'Làm mới số liệu'}
               </button>
-            )}
-            <button type="button" className="button button-primary" onClick={openCreateModal}>
-              <Icon name="plus" size={16} /> Cấp phép trường mới & Account
-            </button>
+              {schools.length > 0 && (
+                <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(schools[0])}>
+                  <Icon name="bell" size={15} /> Gửi thông báo tới trường
+                </button>
+              )}
+              <button type="button" className="button button-primary" onClick={openCreateModal}>
+                <Icon name="plus" size={16} /> Cấp phép trường mới & Account
+              </button>
+            </div>
+            <div className="topbar-utility-group">
+              <button
+                type="button"
+                className={`topbar-profile topbar-profile-role-superadmin ${activeSection === 'settings' ? 'active' : ''}`.trim()}
+                onClick={() => setActiveSection('settings')}
+                title="Cấu hình hệ thống & Tài khoản SuperAdmin"
+              >
+                <span className="topbar-profile-avatar topbar-avatar-superadmin" aria-hidden="true">
+                  <span>{(superUser?.username || 'A').charAt(0).toUpperCase()}</span>
+                  <i className="topbar-profile-status-dot" />
+                </span>
+                <span className="topbar-profile-meta">
+                  <strong className="topbar-profile-name">@{superUser?.username || 'admin'}</strong>
+                  <small className="topbar-profile-role">
+                    <i className="topbar-role-dot" aria-hidden="true" />
+                    <span>SuperAdmin Toàn chuỗi</span>
+                  </small>
+                </span>
+                <span className="topbar-profile-chevron" aria-hidden="true">
+                  <Icon name="chevronRight" size={14} />
+                </span>
+              </button>
+            </div>
           </div>
         </header>
 

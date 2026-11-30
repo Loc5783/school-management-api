@@ -498,11 +498,18 @@ a:focus-visible {
  * ============================================================================
  */
 .modal-backdrop,
+.account-modal-backdrop,
+.report-modal-backdrop,
+.asset-modal-backdrop,
+.nutrition-modal-backdrop,
+.hik-modal-backdrop,
+.hr-journal-overlay,
+.student-excel-import-modal-overlay,
 .mobile-nav-backdrop {
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
-  background: rgba(15, 23, 42, 0.45) !important;
-  animation: hnFadeIn 0.22s ease both;
+  backdrop-filter: blur(5px) !important;
+  -webkit-backdrop-filter: blur(5px) !important;
+  background: rgba(8, 12, 22, 0.74) !important;
+  animation: hnFadeIn 0.2s ease both;
 }
 
 .modal-content,

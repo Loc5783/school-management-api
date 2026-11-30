@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import AppShell, { PersistentAppShell } from './components/AppShell';
 import Icon from './components/Icon';
+import ModalInteractionGuard from './components/ModalInteractionGuard';
 import Login from './pages/Login';
 import { getStoredSuperAdminUser, getStoredTenant, getStoredUser } from './utils/storage';
 import { getHomePathForUser, isNonSecuritySupportStaff, isVicePrincipal } from './utils/roleWorkspaceConfig';
@@ -408,6 +409,7 @@ function App() {
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
       </Suspense>
+      <ModalInteractionGuard />
     </BrowserRouter>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getEmployeeLeaves, getEmployeeLeaveOverview, reviewEmployeeLeave } from '../api/hr';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -49,6 +50,52 @@ export default function EmployeeLeaveManagement({ canApprove, onOpenStaffing }) 
       <section className="content-card staffing-section"><div className="card-heading"><div><p className="card-kicker">THEO DÕI NĂM {year}</p><h2>Số ngày nghỉ theo nhân viên</h2><p>Ngày của đơn mới tính theo lịch làm việc khi gửi đơn. Đơn cũ chưa lưu lịch ca được đánh dấu để HR đối soát.</p></div></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Nhân viên</th><th>Vai trò</th><th>Đã duyệt</th><th>Chờ duyệt</th><th>Theo loại nghỉ</th></tr></thead><tbody>{overview?.employees?.map((item) => <tr key={item._id}><td><strong>{item.fullName}</strong><small>{item.employeeCode}</small></td><td>{item.payrollRole}</td><td>{item.approvedDays} ngày{item.legacyDays > 0 && <small>{item.legacyDays} ngày từ đơn cũ cần đối soát</small>}</td><td>{item.pendingDays} ngày</td><td>{Object.entries(item.byType).map(([type, count]) => `${typeLabel[type] || type}: ${count}`).join(' · ') || '—'}</td></tr>)}</tbody></table></div></section>
       <section className="content-card staffing-section"><div className="card-heading"><div><p className="card-kicker">QUY TRÌNH PHÊ DUYỆT</p><h2>Danh sách đơn nghỉ</h2></div><label>Trạng thái<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Từ chối</option><option value="">Tất cả</option></select></label></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Nhân viên</th><th>Khoảng nghỉ</th><th>Số ngày</th><th>Loại / lý do</th><th>Trạng thái</th><th>Người duyệt</th><th>Thao tác</th></tr></thead><tbody>{requests.map((item) => <tr key={item._id}><td>{item.employeeName}</td><td>{dateText(item.startDate)} – {dateText(item.endDate)}</td><td>{item.totalDays}</td><td>{typeLabel[item.leaveType] || item.leaveType}<small>{item.reason}</small></td><td>{statusLabel[item.status] || item.status}</td><td>{item.approvedByName || '—'}{item.approvedAt && <small>{dateText(item.approvedAt)}</small>}{item.rejectionReason && <small>{item.rejectionReason}</small>}</td><td>{canApprove && item.status === 'pending' ? <div className="classroom-actions"><button className="button button-primary" onClick={() => { setReview({ item, approved: true }); setReviewNote(''); }}>Duyệt</button><button className="button button-secondary" onClick={() => { setReview({ item, approved: false }); setReviewNote(''); }}>Từ chối</button></div> : '—'}</td></tr>)}{!requests.length && <tr><td colSpan="7" className="history-empty">Không có đơn nghỉ phù hợp.</td></tr>}</tbody></table></div><div className="form-actions"><span>{pagination.total} đơn · Trang {pagination.page}/{Math.max(1, pagination.totalPages)}</span><button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</button><button className="button button-secondary" disabled={page >= pagination.totalPages} onClick={() => setPage(page + 1)}>Trang sau</button></div></section>
     </>}
-    {review && <div className="modal-backdrop"><form className="content-card student-form hr-modal" onSubmit={submitReview}><div className="card-heading"><div><p className="card-kicker">DUYỆT ĐƠN NGHỈ</p><h2>{review.item.employeeName}</h2><p>{dateText(review.item.startDate)} – {dateText(review.item.endDate)} · {review.item.totalDays} ngày</p></div><button type="button" className="button button-secondary" onClick={() => setReview(null)}>Đóng</button></div><p>Đơn được duyệt sẽ ảnh hưởng ngay tới cảnh báo thiếu giáo viên và ca trực theo ngày.</p>{!review.approved && <label>Lý do từ chối<textarea minLength="5" maxLength="500" required value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></label>}<div className="form-actions"><button type="button" className="button button-secondary" onClick={() => setReview(null)}>Hủy</button><button className="button button-primary" disabled={state.saving}>{state.saving ? 'Đang xử lý...' : review.approved ? 'Xác nhận duyệt' : 'Xác nhận từ chối'}</button></div></form></div>}
+    {review &&
+      createPortal(
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !state.saving) setReview(null);
+          }}
+        >
+          <form
+            className="content-card student-form hr-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={submitReview}
+          >
+            <div className="card-heading">
+              <div>
+                <p className="card-kicker">DUYỆT ĐƠN NGHỈ</p>
+                <h2>{review.item.employeeName}</h2>
+                <p>
+                  {dateText(review.item.startDate)} – {dateText(review.item.endDate)} · {review.item.totalDays} ngày
+                </p>
+              </div>
+              <button type="button" className="button button-secondary" disabled={state.saving} onClick={() => setReview(null)}>
+                Đóng
+              </button>
+            </div>
+            <p>Đơn được duyệt sẽ ảnh hưởng ngay tới cảnh báo thiếu giáo viên và ca trực theo ngày.</p>
+            {!review.approved && (
+              <label>
+                Lý do từ chối
+                <textarea minLength="5" maxLength="500" required value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} />
+              </label>
+            )}
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" disabled={state.saving} onClick={() => setReview(null)}>
+                Hủy
+              </button>
+              <button className="button button-primary" disabled={state.saving}>
+                {state.saving ? 'Đang xử lý...' : review.approved ? 'Xác nhận duyệt' : 'Xác nhận từ chối'}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      )}
   </div>;
 }

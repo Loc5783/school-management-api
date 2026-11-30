@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import { getMyInternalAnnouncements, getMyTimesheets, respondMonthlyTimesheet } from '../api/hr';
@@ -280,39 +281,57 @@ export default function InternalNotices() {
         )}
       </section>
 
-      {reply && (
-        <div className="modal-backdrop">
-          <form className="content-card student-form hr-modal handover-modal" onSubmit={respond}>
-            <div className="card-heading">
-              <div>
-                <p className="card-kicker">BẢNG CÔNG THÁNG {reply.sheet.period}</p>
-                <h2>{reply.status === 'confirmed' ? 'Xác nhận công đúng' : 'Báo sai lệch cho HR'}</h2>
+      {reply &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !busy) setReply(null);
+            }}
+          >
+            <form
+              className="content-card student-form hr-modal handover-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={respond}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">BẢNG CÔNG THÁNG {reply.sheet.period}</p>
+                  <h2>{reply.status === 'confirmed' ? 'Xác nhận công đúng' : 'Báo sai lệch cho HR'}</h2>
+                </div>
+                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setReply(null)}>
+                  Đóng
+                </button>
               </div>
-              <button type="button" className="button button-secondary" onClick={() => setReply(null)}>Đóng</button>
-            </div>
-            {error && <div className="form-error" role="alert">{error}</div>}
-            <p>{reply.sheet.totalWorkdays} công · Lần gửi {reply.sheet.revision}. Sau khi xác nhận không thể tự hủy hoặc gửi lại.</p>
-            {reply.status === 'disputed' && (
-              <label>
-                Ngày và chi tiết sai lệch
-                <textarea
-                  required
-                  maxLength="1000"
-                  value={reply.note}
-                  onChange={(e) => setReply({ ...reply, note: e.target.value })}
-                  placeholder="Ví dụ: Ngày 15/09 có đi làm từ 07:30 đến 17:00 nhưng trên bảng công hiển thị thiếu giờ ra."
-                />
-              </label>
-            )}
-            <div className="form-actions">
-              <button type="button" className="button button-secondary" onClick={() => setReply(null)}>Hủy bỏ</button>
-              <button type="submit" className="button button-primary" disabled={busy}>
-                {busy ? 'Đang gửi...' : 'Gửi xác nhận'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              {error && <div className="form-error" role="alert">{error}</div>}
+              <p>{reply.sheet.totalWorkdays} công · Lần gửi {reply.sheet.revision}. Sau khi xác nhận không thể tự hủy hoặc gửi lại.</p>
+              {reply.status === 'disputed' && (
+                <label>
+                  Ngày và chi tiết sai lệch
+                  <textarea
+                    required
+                    maxLength="1000"
+                    value={reply.note}
+                    onChange={(e) => setReply({ ...reply, note: e.target.value })}
+                    placeholder="Ví dụ: Ngày 15/09 có đi làm từ 07:30 đến 17:00 nhưng trên bảng công hiển thị thiếu giờ ra."
+                  />
+                </label>
+              )}
+              <div className="form-actions">
+                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setReply(null)}>
+                  Hủy bỏ
+                </button>
+                <button type="submit" className="button button-primary" disabled={busy}>
+                  {busy ? 'Đang gửi...' : 'Gửi xác nhận'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </AppShell>
   );
 }

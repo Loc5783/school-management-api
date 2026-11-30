@@ -19,7 +19,8 @@ import {
   ID_CARD_ISSUE_PLACE_OPTIONS,
   formatDegreeLabel,
   formatFamilyRelationLabel,
-  formatIdCardIssuePlaceLabel
+  formatIdCardIssuePlaceLabel,
+  getDepartmentLabel
 } from '../utils/preschoolOptions';
 import './PersonalProfile.css';
 
@@ -878,10 +879,10 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                       <span>Phân hiệu công tác</span>
                       <strong>{employee?.campus || 'Cơ sở chính'}</strong>
                     </div>
-                    {employee?.departmentName && (
+                    {(employee?.departmentCode || employee?.departmentName) && (
                       <div className="hn-summary-row">
                         <span>Tổ / Bộ phận</span>
-                        <strong>{employee.departmentName}</strong>
+                        <strong>{getDepartmentLabel(employee?.departmentCode || employee?.departmentName, employee?.position)}</strong>
                       </div>
                     )}
                     <div className="hn-summary-row">

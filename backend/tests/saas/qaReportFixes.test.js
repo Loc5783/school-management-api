@@ -2364,5 +2364,178 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(delVideoRes.status).toBe(200);
     expect(delVideoRes.body.data.mediaAttachments.some((m) => String(m._id) === String(videoMediaId))).toBe(false);
   });
+
+  test('23. Gom nhóm Lãnh đạo - Quản lý chuyên môn & Luồng HR thăng chức đồng bộ Employee ⇄ User (kèm bảo vệ Hiệu trưởng)', async () => {
+    const [freshAdminA, freshTenantA] = await Promise.all([
+      User.findById(adminA._id),
+      Tenant.findById(tenantA._id)
+    ]);
+    const tokenAdminA = generateSchoolUserToken(freshAdminA, freshTenantA);
+
+    // 23.1 Tạo tài khoản HR cho trường A để kiểm chứng thực tế quyền hạn của HR
+    const createHrRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        username: 'hr.promote.test',
+        password: 'Password@123',
+        role: 'hr',
+        position: 'hr',
+        profile: { fullName: 'Trưởng Phòng Nhân Sự A', phone: '0908111222' }
+      });
+    expect(createHrRes.status).toBe(201);
+    const hrDoc = await User.findById(createHrRes.body.data._id);
+    const tokenHrA = generateSchoolUserToken(hrDoc, freshTenantA);
+
+    // 23.2 Tạo 1 Giáo viên đứng lớp có gắn với Lớp học đang hoạt động
+    const createTeacherRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        username: 'gv.linh.promote',
+        password: 'Password@123',
+        role: 'teacher',
+        position: 'teacher',
+        profile: { fullName: 'Cô Nguyễn Diệu Linh', phone: '0908333444' }
+      });
+    expect(createTeacherRes.status).toBe(201);
+    const teacherUserId = createTeacherRes.body.data._id;
+    const teacherEmp = await Employee.findOne({ userId: teacherUserId, tenantId: freshTenantA._id });
+    expect(teacherEmp).not.toBeNull();
+
+    const activeClass = await Classroom.create({
+      tenantId: freshTenantA._id,
+      name: 'Mầm Sao Mai 23',
+      fullName: 'Lớp Mầm Sao Mai 23',
+      ageGroup: '3-4',
+      status: 'active',
+      homeroomTeacherId: teacherUserId,
+      teachers: [{ teacherId: teacherUserId }]
+    });
+
+    // 23.3 Bước thăng chức 1: HR bổ nhiệm từ Giáo viên đứng lớp -> Quản lý Chuyên môn / Tổng phụ trách (head_teacher) kèm tăng phụ cấp
+    const promoteToHeadRes = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: teacherEmp.fullName,
+        phone: teacherEmp.phone,
+        position: 'head_teacher',
+        promotionNote: 'QĐ 09/QĐ-MN bổ nhiệm Quản lý chuyên môn khối Mầm',
+        salaryConfig: {
+          baseSalary: 9500000,
+          positionAllowance: 1500000,
+          lunchAllowance: 600000,
+          standardWorkDays: 26
+        }
+      });
+    expect(promoteToHeadRes.status).toBe(200);
+    expect(promoteToHeadRes.body.data.position).toBe('head_teacher');
+    expect(promoteToHeadRes.body.data.departmentCode).toBe('SUBJECT_COORDINATION');
+
+    const userAfterHead = await User.findById(teacherUserId).lean();
+    expect(userAfterHead.role).toBe('teacher');
+    expect(userAfterHead.employeeInfo.position).toBe('head_teacher');
+    expect(userAfterHead.employeeInfo.baseSalary).toBe(9500000);
+
+    // 23.4 Bước thăng chức 2 (vượt nhóm role): HR thăng chức lên Phó Hiệu trưởng (vice_principal -> role: 'principal')
+    // Nếu chưa bật releaseClassroomAssignments thì cảnh báo 409 vì đang chủ nhiệm lớp active
+    const blockedWithoutRelease = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: teacherEmp.fullName,
+        phone: teacherEmp.phone,
+        position: 'vice_principal',
+        releaseClassroomAssignments: false
+      });
+    expect(blockedWithoutRelease.status).toBe(409);
+
+    // Khi xác nhận bàn giao lớp (releaseClassroomAssignments: true) -> Thành công 200, đồng bộ cả Employee, User & Classroom
+    const authVerBeforeVp = userAfterHead.authVersion || 0;
+    const promoteToVpRes = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: teacherEmp.fullName,
+        phone: teacherEmp.phone,
+        position: 'vice_principal',
+        releaseClassroomAssignments: true,
+        promotionNote: 'QĐ 18/QĐ-MN bổ nhiệm Phó Hiệu trưởng phụ trách chuyên môn',
+        salaryConfig: {
+          baseSalary: 14000000,
+          positionAllowance: 3000000,
+          lunchAllowance: 700000,
+          standardWorkDays: 26
+        }
+      });
+    expect(promoteToVpRes.status).toBe(200);
+    expect(promoteToVpRes.body.data.position).toBe('vice_principal');
+    expect(promoteToVpRes.body.data.payrollRole).toBe('principal');
+    expect(promoteToVpRes.body.data.departmentCode).toBe('BOARD_OF_DIRECTORS');
+
+    const [userAfterVp, classAfterVp] = await Promise.all([
+      User.findById(teacherUserId).lean(),
+      Classroom.findById(activeClass._id).lean()
+    ]);
+    expect(userAfterVp.role).toBe('principal');
+    expect(userAfterVp.employeeInfo.position).toBe('vice_principal');
+    expect(userAfterVp.authVersion).toBe(authVerBeforeVp + 1);
+    expect(classAfterVp.homeroomTeacherId).toBeNull();
+    expect(classAfterVp.teachers).toHaveLength(0);
+
+    // 23.5 Bộ lọc nhóm gộp Lãnh đạo & Quản lý CM (group=leadership) trả về đầy đủ Phó HT / Quản lý CM
+    const leadershipListRes = await request(app)
+      .get('/api/system/accounts?group=leadership&limit=50')
+      .set('Authorization', `Bearer ${tokenHrA}`);
+    expect(leadershipListRes.status).toBe(200);
+    expect(leadershipListRes.body.data.some((acc) => String(acc._id) === String(teacherUserId))).toBe(true);
+
+    // 23.6 Chốt chặn cấp bậc thực tế: HR KHÔNG được phép tự bổ nhiệm lên Hiệu trưởng (principal) ở cả /hr lẫn /accounts
+    const hrPromotePrincipalBlocked = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: teacherEmp.fullName,
+        phone: teacherEmp.phone,
+        position: 'principal'
+      });
+    expect(hrPromotePrincipalBlocked.status).toBe(403);
+
+    const hrAccountPrincipalBlocked = await request(app)
+      .patch(`/api/system/accounts/${teacherUserId}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({ role: 'principal', position: 'principal' });
+    expect(hrAccountPrincipalBlocked.status).toBe(422);
+
+    // 23.7 Admin trường bổ nhiệm Phó Hiệu trưởng lên Hiệu trưởng -> Thành công 200, sau đó HR không được tự ý sửa Hiệu trưởng nữa
+    const adminPromotePrincipalRes = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: teacherEmp.fullName,
+        phone: teacherEmp.phone,
+        position: 'principal',
+        promotionNote: 'QĐ 25/QĐ-MN bổ nhiệm Hiệu trưởng'
+      });
+    expect(adminPromotePrincipalRes.status).toBe(200);
+    expect(adminPromotePrincipalRes.body.data.position).toBe('principal');
+
+    const hrModifyPrincipalBlocked = await request(app)
+      .put(`/api/hr/employees/${teacherEmp._id}`)
+      .set('Authorization', `Bearer ${tokenHrA}`)
+      .send({
+        employeeCode: teacherEmp.employeeCode,
+        fullName: 'HR Sửa Trái Phép Hiệu Trưởng',
+        phone: teacherEmp.phone,
+        position: 'vice_principal'
+      });
+    expect(hrModifyPrincipalBlocked.status).toBe(403);
+  });
 });
 

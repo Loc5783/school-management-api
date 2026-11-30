@@ -272,6 +272,7 @@ function EmployeeDetailModalBody({
   onEditEmployee,
   onEmployeeMediaUpdated,
   canOperateHr,
+  actorRole,
   resolveDisplayPosition,
   payrollRoleText,
   profileFieldText,
@@ -513,19 +514,40 @@ function EmployeeDetailModalBody({
                   <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={15} />
                   {revealSensitive ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
                 </button>
-                {canOperateHr && employee.status !== 'resigned' && (
-                  <button
-                    type="button"
-                    data-no-progress="true"
-                    className="button button-primary"
-                    onClick={() => {
-                      onClose?.();
-                      onEditEmployee?.(employee);
-                    }}
-                  >
-                    <Icon name="edit" size={15} /> Chỉnh sửa
-                  </button>
-                )}
+                {canOperateHr &&
+                  employee.status !== 'resigned' &&
+                  !(
+                    actorRole === 'hr' &&
+                    (employee.userId?.role === 'admin' ||
+                      (employee.position === 'principal' &&
+                        (employee.payrollRole === 'principal' || employee.userId?.role === 'principal')))
+                  ) && (
+                    <>
+                      <button
+                        type="button"
+                        data-no-progress="true"
+                        className="button button-secondary"
+                        onClick={() => {
+                          onClose?.();
+                          onEditEmployee?.(employee, null, 'work');
+                        }}
+                        title="Thăng chức, bổ nhiệm hoặc điều chuyển vị trí công tác & vai trò tài khoản"
+                      >
+                        <Icon name="shield" size={15} /> Thăng chức / Bổ nhiệm
+                      </button>
+                      <button
+                        type="button"
+                        data-no-progress="true"
+                        className="button button-primary"
+                        onClick={() => {
+                          onClose?.();
+                          onEditEmployee?.(employee, null, 'identity');
+                        }}
+                      >
+                        <Icon name="edit" size={15} /> Chỉnh sửa
+                      </button>
+                    </>
+                  )}
                 <button
                   type="button"
                   data-no-progress="true"
@@ -1164,6 +1186,7 @@ export default function EmployeeDetailModal(props) {
       onEditEmployee={props.onEditEmployee}
       onEmployeeMediaUpdated={props.onEmployeeMediaUpdated}
       canOperateHr={props.canOperateHr}
+      actorRole={props.actorRole}
       resolveDisplayPosition={props.resolveDisplayPosition}
       payrollRoleText={props.payrollRoleText}
       profileFieldText={props.profileFieldText}

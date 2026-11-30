@@ -90,24 +90,36 @@ const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
   };
 };
 
-const canAssignStaffRole = (actor, role) => actor?.role === 'admin'
-  || (actor?.role === 'hr' && ['teacher', 'accountant', 'chef', 'guard', 'hr'].includes(role));
+const canAssignStaffRole = (actor, role, requestedPosition = '') => {
+  if (actor?.role === 'admin') return assignableStaffRoles.includes(role);
+  if (actor?.role === 'hr') {
+    if (['teacher', 'accountant', 'chef', 'guard', 'hr'].includes(role)) return true;
+    // Nhân sự (HR) được phép bổ nhiệm / thăng chức nhân viên lên Phó Hiệu trưởng, nhưng KHÔNG được tự bổ nhiệm Hiệu trưởng
+    if (role === 'principal' && requestedPosition === 'vice_principal') return true;
+  }
+  return false;
+};
 
-const validateInternalAccount = ({ username, password, profile, role }, actor) => {
+const validateInternalAccount = ({ username, password, profile, role, position = '' }, actor) => {
   if (typeof username !== 'string' || !usernamePattern.test(username.trim())) return 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)';
   if (typeof password !== 'string' || password.length < 8 || password.length > 72) return 'Mật khẩu phải có từ 8 đến 72 ký tự';
   if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) return 'Họ và tên phải có từ 1 đến 120 ký tự';
   if (profile?.email && (typeof profile.email !== 'string' || profile.email.length > 254 || !emailPattern.test(profile.email.trim()))) return 'Email không hợp lệ';
   if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) return 'Số điện thoại không hợp lệ';
-  if (!assignableStaffRoles.includes(role) || !canAssignStaffRole(actor, role)) return 'Bạn không có quyền gán vai trò này';
+  if (!assignableStaffRoles.includes(role) || !canAssignStaffRole(actor, role, position)) return 'Bạn không có quyền gán vai trò này';
   return null;
 };
 
-const canManageInternalTarget = (actor, account) => {
+const canManageInternalTarget = (actor, account, linkedEmployee = null) => {
   if (String(actor?._id) === String(account?._id)) return 'Không thể tự thay đổi hoặc thu hồi tài khoản của chính mình';
   if (account?.role === 'admin') return 'Không thể thay đổi tài khoản quản trị hệ thống';
   if (actor?.role === 'principal' && account?.role === 'principal') return 'Hiệu trưởng không thể thay đổi tài khoản Hiệu trưởng khác';
-  if (actor?.role === 'hr' && account?.role === 'principal') return 'Nhân sự không thể thay đổi tài khoản Hiệu trưởng';
+  if (actor?.role === 'hr' && account?.role === 'principal') {
+    const targetPos = linkedEmployee?.position || account?.employeeInfo?.position || 'principal';
+    if (targetPos !== 'vice_principal') {
+      return 'Nhân sự không thể thay đổi tài khoản Hiệu trưởng';
+    }
+  }
   return null;
 };
 
@@ -348,15 +360,35 @@ const listInternalAccounts = async (req, res) => {
       filter['employeeInfo.position'] = req.query.position.trim();
     }
 
+    if (req.query.group === 'leadership') {
+      filter.$and = [
+        ...(filter.$and || []),
+        {
+          $or: [
+            { role: 'principal' },
+            { role: 'teacher', 'employeeInfo.position': { $in: ['head_teacher', 'youth_leader'] } }
+          ]
+        }
+      ];
+    } else if (req.query.group === 'classroom_teacher') {
+      filter.role = 'teacher';
+      filter['employeeInfo.position'] = { $nin: ['head_teacher', 'youth_leader'] };
+    }
+
     if (req.query.search && typeof req.query.search === 'string' && req.query.search.trim()) {
       const escaped = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      filter.$or = [
+      const searchOr = [
         { username: { $regex: escaped, $options: 'i' } },
         { 'profile.fullName': { $regex: escaped, $options: 'i' } },
         { 'profile.phone': { $regex: escaped, $options: 'i' } },
         { 'profile.email': { $regex: escaped, $options: 'i' } },
         { 'employeeInfo.employeeId': { $regex: escaped, $options: 'i' } }
       ];
+      if (filter.$and) {
+        filter.$and.push({ $or: searchOr });
+      } else {
+        filter.$or = searchOr;
+      }
     }
 
     const [accounts, total] = await Promise.all([
@@ -519,10 +551,10 @@ const createInternalAccount = async (req, res) => {
     const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
 
     const { username, password, profile = {}, role, existingEmployeeId, position, campus, departmentCode, departmentName } = req.body;
-    const validationError = validateInternalAccount({ username, password, profile, role }, req.user);
+    const requestedPosition = position ? String(position).trim() : '';
+    const validationError = validateInternalAccount({ username, password, profile, role, position: requestedPosition }, req.user);
     if (validationError) return res.status(422).json({ success: false, message: validationError });
 
-    const requestedPosition = position ? String(position).trim() : '';
     if (requestedPosition && !validPositionsByRole[role]?.includes(requestedPosition)) {
       return res.status(422).json({ success: false, message: 'Chức danh công việc không phù hợp với nhóm vai trò đã chọn' });
     }
@@ -717,10 +749,15 @@ const createInternalAccount = async (req, res) => {
 };
 
 const updateInternalAccountRole = async (req, res) => {
-  if (!assignableStaffRoles.includes(req.body?.role) || !canAssignStaffRole(req.user, req.body.role)) {
+  const requestedPosition = req.body?.position ? String(req.body.position).trim() : '';
+  if (!assignableStaffRoles.includes(req.body?.role) || !canAssignStaffRole(req.user, req.body.role, requestedPosition)) {
     return res.status(422).json({ success: false, message: 'Bạn không có quyền gán vai trò này' });
   }
-  req.body = { role: req.body?.role };
+  req.body = {
+    role: req.body?.role,
+    ...(requestedPosition ? { position: requestedPosition } : {}),
+    ...(req.body?.releaseClassroomAssignments === true ? { releaseClassroomAssignments: true } : {})
+  };
   return updateInternalAccount(req, res);
 };
 
@@ -742,10 +779,26 @@ const updateInternalAccount = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản nội bộ' });
     }
 
-    const targetError = canManageInternalTarget(req.user, account);
+    const preCheckPrincipalEmp =
+      req.user?.role === 'hr' && account.role === 'principal'
+        ? await Employee.findOne({ userId: account._id, ...tenantFilter }).select('position').lean()
+        : null;
+    const targetError = canManageInternalTarget(req.user, account, preCheckPrincipalEmp);
     if (targetError) return res.status(409).json({ success: false, message: targetError });
 
-    const { username, password, profile = {}, role, status, position, campus, departmentCode, departmentName } = req.body;
+    const {
+      username,
+      password,
+      profile = {},
+      role,
+      status,
+      position,
+      campus,
+      departmentCode,
+      departmentName,
+      releaseClassroomAssignments
+    } = req.body;
+    const shouldReleaseClassrooms = releaseClassroomAssignments === true;
     const tenantDocForUpdate = tenantContext.isSaaS && mongoose.isValidObjectId(tenantContext.tenantId)
       ? await Tenant.findById(tenantContext.tenantId).select('name campuses').lean()
       : null;
@@ -774,7 +827,13 @@ const updateInternalAccount = async (req, res) => {
     if (profile.email !== undefined && (typeof profile.email !== 'string' || (profile.email && (profile.email.length > 254 || !emailPattern.test(profile.email.trim()))))) {
       return res.status(422).json({ success: false, message: 'Email không hợp lệ' });
     }
-    if (role !== undefined && (!assignableStaffRoles.includes(role) || !canAssignStaffRole(req.user, role))) {
+    const effectivePositionForAuth =
+      requestedUpdatePosition || preCheckPrincipalEmp?.position || account.employeeInfo?.position || '';
+    if (
+      (role !== undefined || (requestedUpdatePosition && effectiveCheckRole === 'principal')) &&
+      (!assignableStaffRoles.includes(effectiveCheckRole) ||
+        !canAssignStaffRole(req.user, effectiveCheckRole, effectivePositionForAuth))
+    ) {
       return res.status(422).json({ success: false, message: 'Bạn không có quyền gán vai trò này' });
     }
     if (status !== undefined && !manageableStatuses.includes(status)) {
@@ -826,7 +885,7 @@ const updateInternalAccount = async (req, res) => {
     }
 
     // 3. Check classroom assignment for teacher: homeroomTeacherId OR teachers.teacherId
-    if (account.role === 'teacher' && role && role !== 'teacher') {
+    if (!shouldReleaseClassrooms && account.role === 'teacher' && role && role !== 'teacher') {
       const isAssigned = await Classroom.exists({
         status: 'active',
         ...tenantFilter,
@@ -857,13 +916,6 @@ const updateInternalAccount = async (req, res) => {
         throw error;
       }
 
-      // Re-verify actor's authority to assign role if role is requested
-      if (role !== undefined && (!assignableStaffRoles.includes(role) || !canAssignStaffRole(currentActor, role))) {
-        const error = new Error('Bạn không có quyền gán vai trò này');
-        error.statusCode = 422;
-        throw error;
-      }
-
       // 2. Re-read target User with tenant scope and internalRoles constraint inside transaction
       const target = await User.findOne({
         _id: account._id,
@@ -876,27 +928,7 @@ const updateInternalAccount = async (req, res) => {
         throw error;
       }
 
-      // 3. Re-check canManageInternalTarget on fresh target and actor (prevent targeting principal, other admins, or self)
-      const targetErrorInTx = canManageInternalTarget(currentActor, target);
-      if (targetErrorInTx) {
-        const error = new Error(targetErrorInTx);
-        error.statusCode = 409;
-        throw error;
-      }
-
-      // 4. Re-check username uniqueness within tenant if username is changed
-      const effectiveNextUsername = username === undefined ? target.username : String(username).trim();
-      if (effectiveNextUsername !== target.username && await User.exists({
-        username: effectiveNextUsername,
-        _id: { $ne: target._id },
-        ...tenantFilter
-      }).session(session)) {
-        const error = new Error('Tên đăng nhập đã tồn tại');
-        error.statusCode = 409;
-        throw error;
-      }
-
-      // 5. Re-verify that no alien employee was concurrently attached (minimal metadata read)
+      // 3. Re-verify that no alien employee was concurrently attached (minimal metadata read)
       const unscopedMetaInTx = await Employee.findOne({ userId: target._id }).select('_id tenantId').session(session);
       if (unscopedMetaInTx) {
         let same = false;
@@ -913,10 +945,43 @@ const updateInternalAccount = async (req, res) => {
         }
       }
 
-      // 6. Re-read linked Employee with tenant scope
+      // 4. Re-read linked Employee with tenant scope
       const employee = unscopedMetaInTx
         ? await Employee.findOne({ userId: target._id, ...tenantFilter }).session(session)
         : null;
+
+      // 5. Re-check canManageInternalTarget on fresh target, employee and actor (prevent targeting Principal, other admins, or self)
+      const targetErrorInTx = canManageInternalTarget(currentActor, target, employee);
+      if (targetErrorInTx) {
+        const error = new Error(targetErrorInTx);
+        error.statusCode = 409;
+        throw error;
+      }
+
+      // Re-verify actor's authority to assign role/position inside transaction
+      const txNextRole = role !== undefined ? role : target.role;
+      const txNextPosition = requestedUpdatePosition || employee?.position || target.employeeInfo?.position || '';
+      if (
+        (role !== undefined || (requestedUpdatePosition && txNextRole === 'principal')) &&
+        (!assignableStaffRoles.includes(txNextRole) ||
+          !canAssignStaffRole(currentActor, txNextRole, txNextPosition))
+      ) {
+        const error = new Error('Bạn không có quyền gán vai trò này');
+        error.statusCode = 422;
+        throw error;
+      }
+
+      // 6. Re-check username uniqueness within tenant if username is changed
+      const effectiveNextUsername = username === undefined ? target.username : String(username).trim();
+      if (effectiveNextUsername !== target.username && await User.exists({
+        username: effectiveNextUsername,
+        _id: { $ne: target._id },
+        ...tenantFilter
+      }).session(session)) {
+        const error = new Error('Tên đăng nhập đã tồn tại');
+        error.statusCode = 409;
+        throw error;
+      }
 
       // Ensure linkage state has not changed concurrently
       if (Boolean(hasLinkedEmployee) !== Boolean(employee)) {
@@ -933,21 +998,36 @@ const updateInternalAccount = async (req, res) => {
         throw error;
       }
 
-      // 8. Re-check Classroom assignment for teacher in transaction with same session on fresh target
+      // 8. Re-check or atomically release Classroom assignment for teacher in transaction with same session
       const requestedRole = role !== undefined ? role : target.role;
       if (target.role === 'teacher' && requestedRole && requestedRole !== 'teacher') {
-        const isAssigned = await Classroom.exists({
-          status: 'active',
-          ...tenantFilter,
-          $or: [
-            { homeroomTeacherId: target._id },
-            { 'teachers.teacherId': target._id }
-          ]
-        }).session(session);
-        if (isAssigned) {
-          const error = new Error('Giáo viên đang được phân công lớp. Hãy chuyển phân công lớp trước khi đổi vai trò.');
-          error.statusCode = 409;
-          throw error;
+        if (shouldReleaseClassrooms) {
+          await Promise.all([
+            Classroom.updateMany(
+              { status: 'active', homeroomTeacherId: target._id, ...tenantFilter },
+              { $set: { homeroomTeacherId: null } },
+              { session }
+            ),
+            Classroom.updateMany(
+              { status: 'active', 'teachers.teacherId': target._id, ...tenantFilter },
+              { $pull: { teachers: { teacherId: target._id } } },
+              { session }
+            )
+          ]);
+        } else {
+          const isAssigned = await Classroom.exists({
+            status: 'active',
+            ...tenantFilter,
+            $or: [
+              { homeroomTeacherId: target._id },
+              { 'teachers.teacherId': target._id }
+            ]
+          }).session(session);
+          if (isAssigned) {
+            const error = new Error('Giáo viên đang được phân công lớp. Hãy chuyển phân công lớp trước khi đổi vai trò.');
+            error.statusCode = 409;
+            throw error;
+          }
         }
       }
 
@@ -977,13 +1057,17 @@ const updateInternalAccount = async (req, res) => {
           employee.campus = resolveValidTenantCampus(tenantDocForUpdate, campus).campusName;
         }
         employee.payrollRole = target.role;
+        const prevEmployeePosition = employee.position;
         if (requestedUpdatePosition) {
           employee.position = requestedUpdatePosition;
         } else if (!validPositionsByRole[target.role].includes(employee.position)) {
           employee.position = positionByRole[target.role];
         }
-        if (departmentCode !== undefined || departmentName !== undefined) {
-          const nextDeptCode = normalizeDepartmentCode(departmentCode ?? departmentName, employee.position);
+        if (departmentCode !== undefined || departmentName !== undefined || employee.position !== prevEmployeePosition) {
+          const nextDeptCode = normalizeDepartmentCode(
+            departmentCode !== undefined || departmentName !== undefined ? (departmentCode ?? departmentName) : '',
+            employee.position
+          );
           employee.departmentCode = nextDeptCode;
           employee.departmentName = getDepartmentLabel(nextDeptCode, employee.position);
         }
@@ -1062,7 +1146,12 @@ const deactivateInternalAccount = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản nội bộ' });
     }
 
-    const targetError = canManageInternalTarget(req.user, account);
+    const linkedEmployee = await Employee.findOne({
+      userId: account._id,
+      ...tenantFilter
+    }).select('employeeCode position');
+
+    const targetError = canManageInternalTarget(req.user, account, linkedEmployee);
     if (targetError) return res.status(409).json({ success: false, message: targetError });
 
     const before = { status: account.status, authVersion: account.authVersion || 0 };
@@ -1079,11 +1168,6 @@ const deactivateInternalAccount = async (req, res) => {
         req.body?.reason || 'Thu hồi quyền truy cập'
       );
     }
-
-    const linkedEmployee = await Employee.findOne({
-      userId: account._id,
-      ...tenantFilter
-    }).select('employeeCode');
 
     return res.json({
       success: true,

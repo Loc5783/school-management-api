@@ -205,7 +205,7 @@ const httpError = (message, statusCode = 400) => Object.assign(new Error(message
 const isValidObjectId = (value) => mongoose.isValidObjectId(value);
 const pickEmployeeFields = (body = {}) => Object.fromEntries(EMPLOYEE_FIELDS.filter((field) => Object.hasOwn(body, field)).map((field) => [field, body[field]]));
 const PAYROLL_ROLES = new Set(['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
-const payrollRoleFromPosition = (position) => ({
+const ACCOUNT_ROLE_BY_POSITION = Object.freeze({
     principal: 'principal',
     vice_principal: 'principal',
     youth_leader: 'teacher',
@@ -224,7 +224,8 @@ const payrollRoleFromPosition = (position) => ({
     driver: 'guard',
     hr: 'hr',
     office_admin: 'hr'
-}[position] || 'teacher');
+});
+const payrollRoleFromPosition = (position) => ACCOUNT_ROLE_BY_POSITION[position] || 'teacher';
 
 const runHrTransaction = async (operation) =>
     runSafeTransaction(operation, 'MongoDB phải chạy Replica Set để liên kết tài khoản và hồ sơ nhân sự an toàn');
@@ -248,7 +249,7 @@ const resolveStaffAccount = async (userId, employeeId, session, tenantFilter = {
     return user;
 };
 
-const validateEmployeeData = (data, linkedUser = null) => {
+const validateEmployeeData = (data, linkedUser = null, { allowRoleSync = false } = {}) => {
     if (!String(data.employeeCode || '').trim() || !String(data.fullName || '').trim()) {
         throw httpError('Mã nhân viên và họ tên là bắt buộc', 422);
     }
@@ -268,24 +269,37 @@ const validateEmployeeData = (data, linkedUser = null) => {
     if (salary.standardWorkDays !== undefined && (!Number.isInteger(Number(salary.standardWorkDays)) || Number(salary.standardWorkDays) < 1 || Number(salary.standardWorkDays) > 31)) throw httpError('Số ngày công chuẩn phải từ 1 đến 31', 422);
     if (['positionAllowance', 'lunchAllowance'].some((field) => salary[field] !== undefined && (!Number.isSafeInteger(Number(salary[field])) || Number(salary[field]) < 0 || Number(salary[field]) > 1000000000))) throw httpError('Phụ cấp phải là số nguyên không âm', 422);
     if (isUnverifiedLowMonthlySalary(salary)) throw httpError(`Mức lương ${Number(salary.baseSalary).toLocaleString('vi-VN')}đ/tháng dưới ${REVIEW_MONTHLY_SALARY_BELOW.toLocaleString('vi-VN')}đ, dễ nhầm với tiền một công. Hãy kiểm tra đơn vị và xác nhận rõ trước khi lưu.`, 422);
-    if (linkedUser && !ROLE_POSITIONS[linkedUser.role]?.has(data.position)) {
+    if (!Object.hasOwn(ACCOUNT_ROLE_BY_POSITION, data.position)) {
+        throw httpError('Chức vụ / vị trí công tác không hợp lệ', 422);
+    }
+    if (!allowRoleSync && linkedUser && !ROLE_POSITIONS[linkedUser.role]?.has(data.position)) {
         throw httpError(`Vị trí không phù hợp với vai trò tài khoản ${linkedUser.role}`, 422);
     }
     if (!PAYROLL_ROLES.has(data.payrollRole)) throw httpError('Vai trò tính lương không hợp lệ', 422);
-    const accountPayrollRole = linkedUser && DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[linkedUser.role];
-    if (accountPayrollRole && data.payrollRole !== accountPayrollRole) {
-        throw httpError('Vai trò tính lương phải trùng với vai trò của tài khoản đã liên kết', 422);
+    if (!allowRoleSync) {
+        const accountPayrollRole = linkedUser && DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[linkedUser.role];
+        if (accountPayrollRole && data.payrollRole !== accountPayrollRole) {
+            throw httpError('Vai trò tính lương phải trùng với vai trò của tài khoản đã liên kết', 422);
+        }
     }
 };
 
-const syncLinkedUser = async (user, employee, session, tenantFilter = {}) => {
+const syncLinkedUser = async (user, employee, session, tenantFilter = {}, options = {}) => {
     if (!user) return;
     const code = String(employee.employeeCode).trim().toUpperCase();
     const duplicateCode = await User.exists({ 'employeeInfo.employeeId': code, _id: { $ne: user._id }, ...tenantFilter }).session(session);
     if (duplicateCode) throw httpError('Mã nhân viên đang được dùng bởi một tài khoản khác', 409);
     const empFamily = employee.familyInfo?.toObject ? employee.familyInfo.toObject() : (employee.familyInfo || {});
-    await User.updateOne({ _id: user._id }, {
+    const nextRole =
+        options.nextAccountRole && user.role !== 'admin' && STAFF_ACCOUNT_ROLES.includes(options.nextAccountRole)
+            ? options.nextAccountRole
+            : user.role;
+    const roleChanged = nextRole !== user.role;
+    const positionChanged = Boolean(options.previousPosition && options.previousPosition !== employee.position);
+
+    const updateDoc = {
         $set: {
+            ...(roleChanged ? { role: nextRole } : {}),
             'profile.fullName': employee.fullName.trim(),
             ...(employee.avatarUrl ? { 'profile.avatar': employee.avatarUrl } : {}),
             'profile.gender': employee.gender || '',
@@ -313,7 +327,29 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}) => {
             'employeeInfo.position': employee.position,
             'employeeInfo.departmentCode': employee.departmentCode || normalizeDepartmentCode(employee.departmentName, employee.position)
         }
-    }, { session });
+    };
+
+    if (roleChanged) {
+        updateDoc.$inc = { authVersion: 1, assignmentVersion: 1 };
+    } else if (positionChanged) {
+        updateDoc.$inc = { assignmentVersion: 1 };
+    }
+
+    await User.updateOne({ _id: user._id }, updateDoc, { session });
+
+    if (roleChanged && options.actor) {
+        await AuditLog.create([{
+            ...(employee.tenantId ? { tenantId: employee.tenantId } : {}),
+            actorId: options.actor._id,
+            actorUsername: options.actor.username,
+            action: 'INTERNAL_ACCOUNT_UPDATED',
+            targetType: 'User',
+            targetId: user._id,
+            reason: `Đồng bộ vai trò tài khoản khi bổ nhiệm chức vụ (${options.previousPosition || user.role} -> ${employee.position})`,
+            before: { role: user.role, position: options.previousPosition || user.employeeInfo?.position || '' },
+            after: { role: nextRole, position: employee.position }
+        }], { session });
+    }
 };
 
 const clearFormerLinkedUser = async (user, employeeCode, session) => {
@@ -900,8 +936,11 @@ const createEmployee = async (req, res) => {
                 if (!allowedAccountRoles.includes(requestedAccountRole)) {
                     throw httpError('Vai trò tài khoản đăng nhập không hợp lệ', 422);
                 }
-                if (currentActor.role === 'hr' && requestedAccountRole === 'principal') {
+                if (currentActor.role === 'hr' && requestedAccountRole === 'principal' && data.position !== 'vice_principal') {
                     throw httpError('Nhân sự (HR) không có quyền tạo tài khoản Hiệu trưởng', 403);
+                }
+                if (currentActor.role === 'hr' && data.position === 'principal') {
+                    throw httpError('Chỉ Quản trị trường mới có quyền bổ nhiệm chức vụ Hiệu trưởng', 403);
                 }
 
                 const dupUser = await User.exists({ username: cleanUsername, ...tenantFilter }).session(session);
@@ -994,6 +1033,8 @@ const updateEmployee = async (req, res) => {
         const fields = pickEmployeeFields(req.body);
         normalizeProfileDates(fields);
         const userIdWasProvided = Object.hasOwn(req.body, 'userId');
+        const shouldReleaseClassrooms = req.body?.releaseClassroomAssignments === true;
+        let promotionNotification = null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
@@ -1011,7 +1052,35 @@ const updateEmployee = async (req, res) => {
             const linkedUser = userIdWasProvided
                 ? (req.body.userId ? await resolveStaffAccount(req.body.userId, current._id, session, tenantFilter) : null)
                 : formerLinkedUser;
+
+            // Kiểm soát phân quyền theo cấp bậc thực tế: HR không được sửa Hiệu trưởng/Admin hoặc tự bổ nhiệm Hiệu trưởng
+            if (currentActor.role === 'hr') {
+                const currentTargetPos =
+                    current.position ||
+                    formerLinkedUser?.employeeInfo?.position ||
+                    (formerLinkedUser?.role === 'principal' ? 'principal' : 'teacher');
+                const isExistingPrincipal =
+                    formerLinkedUser?.role === 'admin' ||
+                    linkedUser?.role === 'admin' ||
+                    (currentTargetPos === 'principal' &&
+                        (current.payrollRole === 'principal' || formerLinkedUser?.role === 'principal'));
+                if (isExistingPrincipal) {
+                    throw httpError('Nhân sự (HR) không có quyền thay đổi hồ sơ hoặc chức vụ của Hiệu trưởng / Quản trị trường', 403);
+                }
+            }
+
             const next = { ...current.toObject(), ...fields };
+            if (currentActor.role === 'hr' && next.position === 'principal') {
+                throw httpError('Chỉ Quản trị trường mới có quyền bổ nhiệm chức vụ Hiệu trưởng. Nhân sự (HR) có thể bổ nhiệm tối đa tới Phó Hiệu trưởng hoặc Quản lý bộ phận.', 403);
+            }
+
+            const nextAccountRole = linkedUser
+                ? (linkedUser.role === 'admin' ? 'admin' : (ACCOUNT_ROLE_BY_POSITION[next.position] || linkedUser.role))
+                : null;
+            if (linkedUser && String(linkedUser._id) === String(currentActor._id) && nextAccountRole !== currentActor.role) {
+                throw httpError('Không thể tự thay đổi nhóm vai trò tài khoản của chính mình', 409);
+            }
+
             if (fields.salaryConfig && Number(fields.salaryConfig.baseSalary) !== Number(current.salaryConfig?.baseSalary) && fields.salaryConfig.lowMonthlySalaryConfirmed !== true) fields.salaryConfig.lowMonthlySalaryConfirmed = false;
             if (fields.salaryConfig) next.salaryConfig = { ...current.salaryConfig.toObject(), ...fields.salaryConfig };
             next.employeeCode = await assertPersonCodeAvailable({
@@ -1027,10 +1096,42 @@ const updateEmployee = async (req, res) => {
             next.fullName = String(next.fullName || '').trim();
             next.phone = String(next.phone || '').trim();
             next.email = String(next.email || '').trim().toLowerCase();
-            next.payrollRole = next.payrollRole || DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[linkedUser?.role] || payrollRoleFromPosition(next.position);
+            next.payrollRole = linkedUser?.role === 'admin' ? 'principal' : payrollRoleFromPosition(next.position);
+            fields.payrollRole = next.payrollRole;
             if (next.contractType === 'indefinite') { fields.endDate = null; next.endDate = null; }
-            if (!current.payrollRole) fields.payrollRole = next.payrollRole;
-            validateEmployeeData(next, linkedUser);
+            validateEmployeeData(next, linkedUser, { allowRoleSync: true });
+
+            // Kiểm tra / gỡ phân công đứng lớp khi thăng chức Giáo viên sang nhóm vai trò quản lý/nghiệp vụ khác (VD: Phó Hiệu trưởng, HR, Kế toán)
+            if (linkedUser && linkedUser.role === 'teacher' && nextAccountRole && nextAccountRole !== 'teacher') {
+                const Classroom = require('../models/zone3_school/Classroom');
+                if (shouldReleaseClassrooms) {
+                    await Promise.all([
+                        Classroom.updateMany(
+                            { status: 'active', homeroomTeacherId: linkedUser._id, ...tenantFilter },
+                            { $set: { homeroomTeacherId: null } },
+                            { session }
+                        ),
+                        Classroom.updateMany(
+                            { status: 'active', 'teachers.teacherId': linkedUser._id, ...tenantFilter },
+                            { $pull: { teachers: { teacherId: linkedUser._id } } },
+                            { session }
+                        )
+                    ]);
+                } else {
+                    const hasActiveClass = await Classroom.exists({
+                        status: 'active',
+                        ...tenantFilter,
+                        $or: [
+                            { homeroomTeacherId: linkedUser._id },
+                            { 'teachers.teacherId': linkedUser._id }
+                        ]
+                    }).session(session);
+                    if (hasActiveClass) {
+                        throw httpError('Nhân viên đang đứng lớp đang hoạt động. Vui lòng bật tùy chọn bàn giao gỡ phân công lớp khi thăng chức sang vai trò mới.', 409);
+                    }
+                }
+            }
+
             if (Object.hasOwn(fields, 'campus') && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
                 const tenantDoc = await Tenant.findById(current.tenantId).select('name campuses').session(session).lean();
                 fields.campus = resolveValidTenantCampus(tenantDoc, fields.campus).campusName;
@@ -1038,7 +1139,9 @@ const updateEmployee = async (req, res) => {
             const department = Object.hasOwn(fields, 'departmentId') ? await resolveDepartment(fields.departmentId, session, tenantFilter) : {};
             if (Object.hasOwn(fields, 'departmentCode') || Object.hasOwn(fields, 'departmentName') || Object.hasOwn(fields, 'position')) {
                 const nextDeptCode = normalizeDepartmentCode(
-                    fields.departmentCode ?? fields.departmentName ?? current.departmentCode,
+                    Object.hasOwn(fields, 'departmentCode') || Object.hasOwn(fields, 'departmentName')
+                        ? (fields.departmentCode ?? fields.departmentName)
+                        : (current.position !== next.position ? '' : current.departmentCode),
                     next.position
                 );
                 fields.departmentCode = nextDeptCode;
@@ -1055,7 +1158,11 @@ const updateEmployee = async (req, res) => {
             if (userIdWasProvided && String(formerLinkedUser?._id || '') !== String(linkedUser?._id || '')) {
                 await clearFormerLinkedUser(formerLinkedUser, current.employeeCode, session);
             }
-            await syncLinkedUser(linkedUser, updated, session, tenantFilter);
+            await syncLinkedUser(linkedUser, updated, session, tenantFilter, {
+                nextAccountRole,
+                actor: currentActor,
+                previousPosition: current.position
+            });
             if (fields.status === 'resigned' && linkedUser) {
                 await User.updateOne(
                     { _id: linkedUser._id, ...tenantFilter },
@@ -1085,9 +1192,25 @@ const updateEmployee = async (req, res) => {
             const changes = changedSnapshot(profileSnapshot(current), profileSnapshot(updated));
             if (Object.keys(changes.after).length) await AuditLog.create([{ ...(updated.tenantId ? { tenantId: updated.tenantId } : {}), actorId: currentActor._id, actorUsername: currentActor.username,
                 action: 'EMPLOYEE_UPDATED', targetType: 'Employee', targetId: updated._id,
+                reason: String(req.body?.promotionNote || '').trim(),
                 before: changes.before, after: changes.after }], { session });
+
+            if (linkedUser && current.position !== updated.position && String(linkedUser._id) !== String(currentActor._id)) {
+                promotionNotification = {
+                    ...(updated.tenantId ? { tenantId: updated.tenantId } : {}),
+                    recipientId: linkedUser._id,
+                    title: 'Thông báo bổ nhiệm / cập nhật chức vụ',
+                    message: `Chức vụ công tác của bạn đã được cập nhật thành "${require('../constants/preschoolEnums').STAFF_POSITION_LABELS[updated.position] || updated.position}".`,
+                    type: 'system',
+                    link: '/profile',
+                    createdBy: currentActor._id
+                };
+            }
             return updated;
         });
+        if (promotionNotification) {
+            Notification.create(promotionNotification).catch(() => {});
+        }
         res.json({ message: 'Cập nhật nhân viên thành công', data: employee });
     } catch (error) {
         const status = error.statusCode || (error.code === 11000 ? 409 : (error.name === 'InvalidTenantContextError' ? 403 : 500));

@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
@@ -149,7 +150,58 @@ export default function Reports() {
         </>}
       </section>
 
-      {showSaveModal && <div className="report-modal-backdrop"><section className="report-modal"><header><p className="card-kicker">KHO BÁO CÁO</p><h2>Lưu kỳ báo cáo</h2><p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p></header><form onSubmit={handleSaveReport} className="report-form"><label>Tên báo cáo<input value={newReportTitle} onChange={(event) => setNewReportTitle(event.target.value)} placeholder="Ví dụ: Báo cáo chuyên cần tháng 09/2026" required /></label><label>Phân loại<select value={newReportType} onChange={(event) => setNewReportType(event.target.value)}><option value="attendance">Chuyên cần học sinh</option>{hasFinance && <option value="finance">Thu chi tài chính</option>}<option value="student">Đánh giá học sinh</option><option value="class">Tổng hợp lớp học</option></select></label><div className="report-modal-actions"><button type="button" className="button button-secondary" onClick={() => setShowSaveModal(false)}>Hủy</button><button className="button button-primary">Lưu báo cáo</button></div></form></section></div>}
+      {showSaveModal &&
+        createPortal(
+          <div
+            className="report-modal-backdrop"
+            role="presentation"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setShowSaveModal(false);
+            }}
+          >
+            <section
+              className="report-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="save-report-modal-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <header>
+                <p className="card-kicker">KHO BÁO CÁO</p>
+                <h2 id="save-report-modal-title">Lưu kỳ báo cáo</h2>
+                <p>Lưu lại ảnh chụp dữ liệu hiện tại để đối chiếu về sau.</p>
+              </header>
+              <form onSubmit={handleSaveReport} className="report-form">
+                <label>
+                  Tên báo cáo
+                  <input
+                    autoFocus
+                    value={newReportTitle}
+                    onChange={(event) => setNewReportTitle(event.target.value)}
+                    placeholder="Ví dụ: Báo cáo chuyên cần tháng 09/2026"
+                    required
+                  />
+                </label>
+                <label>
+                  Phân loại
+                  <select value={newReportType} onChange={(event) => setNewReportType(event.target.value)}>
+                    <option value="attendance">Chuyên cần học sinh</option>
+                    {hasFinance && <option value="finance">Thu chi tài chính</option>}
+                    <option value="student">Đánh giá học sinh</option>
+                    <option value="class">Tổng hợp lớp học</option>
+                  </select>
+                </label>
+                <div className="report-modal-actions">
+                  <button type="button" className="button button-secondary" onClick={() => setShowSaveModal(false)}>
+                    Hủy
+                  </button>
+                  <button className="button button-primary">Lưu báo cáo</button>
+                </div>
+              </form>
+            </section>
+          </div>,
+          document.body
+        )}
     </AppShell>
   );
 }

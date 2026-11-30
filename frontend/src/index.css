@@ -2221,21 +2221,6 @@ input:-webkit-autofill:active {
   gap: 10px;
 }
 
-.topbar-profile {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding: 5px 10px 5px 12px;
-  border-radius: 12px;
-  text-decoration: none;
-  transition: background-color 0.18s ease;
-}
-
-.topbar-profile:hover {
-  background: rgba(59, 130, 246, 0.08);
-}
-
 /* 6. Breakpoint Máy tính bảng & Laptop nhỏ (<= 1024px): Mở Drawer Menu trượt mượt */
 @media (max-width: 1024px) {
   .mobile-menu-toggle {
@@ -2254,16 +2239,6 @@ input:-webkit-autofill:active {
   .topbar {
     min-height: auto;
     padding: 16px 22px;
-  }
-
-  .topbar-profile {
-    display: inline-flex;
-    padding: 4px;
-    border-left: 0;
-  }
-
-  .topbar-profile > span:nth-child(2) {
-    display: none;
   }
 
   .page-content {
@@ -3774,4 +3749,855 @@ article.content-card.student-form {
   font-weight: 700;
   cursor: pointer;
 }
+
+/* ============================================================================
+ * TỐI GIẢN SIDEBAR FOOTER & THIẾT KẾ THẺ NGƯỜI DÙNG HEADER (.topbar-profile)
+ * - Bỏ thẻ người dùng trùng lặp ở Sidebar, giữ duy nhất nút Đăng xuất tinh gọn.
+ * - Đưa thẻ người dùng trên Header về bề mặt trắng đặc ổn định trên mọi màu nền.
+ * ============================================================================ */
+.topbar {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.sidebar-bottom {
+  flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 10px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent !important;
+}
+
+.sidebar-bottom .sidebar-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 0 !important;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.2);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 12.5px !important;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.mobile-sidebar .sidebar-bottom .sidebar-logout {
+  font-size: 12.5px !important;
+  padding: 0 14px !important;
+  gap: 8px !important;
+}
+
+/* Cụm tiện ích toàn cục bên phải Header (Chuông thông báo + Thẻ người dùng) */
+.topbar-utility-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.topbar-actions > :not(.topbar-utility-group):not(:empty) + .topbar-utility-group {
+  padding-left: 12px;
+  border-left: 1px solid #e2e8f0;
+}
+
+.topbar-utility-group .icon-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: 1px solid #d8e3f2;
+  background: #ffffff;
+  color: #334155;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.topbar-utility-group .icon-button:hover {
+  background: #f5f9ff;
+  border-color: #93c5fd;
+  color: #2563eb;
+}
+
+/* Thẻ người dùng trên Header: nền đặc #ffffff ổn định tuyệt đối, không bị lẫn màu nền */
+.topbar-profile {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 276px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 14px;
+  border: 1px solid #d8e3f2 !important;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow:
+    0 2px 8px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+.topbar-profile:hover {
+  background: #f6f9ff;
+  border-color: #93c5fd !important;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.1);
+  transform: translateY(-1px);
+}
+
+.topbar-profile:focus-visible {
+  outline: none;
+  border-color: #3b82f6 !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+.topbar-profile.active {
+  background: linear-gradient(135deg, #eff6ff 0%, #eef2ff 100%);
+  border-color: #60a5fa !important;
+  box-shadow:
+    0 0 0 3px rgba(59, 130, 246, 0.13),
+    0 4px 12px rgba(37, 99, 235, 0.08);
+}
+
+/* Avatar vuông bo góc hiện đại kèm chấm xanh trạng thái trực tuyến */
+.topbar-profile-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.22);
+}
+
+.topbar-avatar-principal,
+.topbar-avatar-admin {
+  background: linear-gradient(135deg, #3b82f6 0%, #4338ca 100%);
+}
+
+.topbar-avatar-teacher {
+  background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+  box-shadow: 0 3px 8px rgba(5, 150, 105, 0.22);
+}
+
+.topbar-avatar-accountant {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
+  box-shadow: 0 3px 8px rgba(2, 132, 199, 0.22);
+}
+
+.topbar-avatar-hr {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+  box-shadow: 0 3px 8px rgba(109, 40, 217, 0.22);
+}
+
+.topbar-avatar-chef {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  box-shadow: 0 3px 8px rgba(217, 119, 6, 0.22);
+}
+
+.topbar-avatar-guard {
+  background: linear-gradient(135deg, #0284c7 0%, #1e40af 100%);
+}
+
+.topbar-avatar-parent {
+  background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%);
+  box-shadow: 0 3px 8px rgba(190, 18, 60, 0.22);
+}
+
+.topbar-avatar-superadmin {
+  background: linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%);
+}
+
+.topbar-profile-status-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid #ffffff;
+}
+
+/* Cụm tên & chức vụ xếp 2 dòng thoáng mắt, không nhồi khung pill chồng chéo */
+.topbar-profile-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.topbar-profile-name {
+  display: block !important;
+  margin: 0 !important;
+  max-width: 162px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 13px/1.2 'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif !important;
+  color: #0f172a !important;
+}
+
+.topbar-profile-role {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  margin: 0 !important;
+  max-width: 162px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  color: #475569 !important;
+}
+
+.topbar-role-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #3b82f6;
+}
+
+.topbar-profile-role-principal .topbar-role-dot,
+.topbar-profile-role-admin .topbar-role-dot {
+  background: #4338ca;
+}
+
+.topbar-profile-role-teacher .topbar-role-dot {
+  background: #059669;
+}
+
+.topbar-profile-role-accountant .topbar-role-dot {
+  background: #0284c7;
+}
+
+.topbar-profile-role-hr .topbar-role-dot {
+  background: #7c3aed;
+}
+
+.topbar-profile-role-chef .topbar-role-dot {
+  background: #d97706;
+}
+
+.topbar-profile-role-guard .topbar-role-dot {
+  background: #0369a1;
+}
+
+.topbar-profile-role-parent .topbar-role-dot {
+  background: #e11d48;
+}
+
+.topbar-profile-role-superadmin .topbar-role-dot {
+  background: #2563eb;
+}
+
+/* Mũi tên điều hướng tinh gọn báo hiệu thẻ bấm được */
+.topbar-profile-chevron {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #64748b;
+  flex-shrink: 0;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.topbar-profile-chevron svg {
+  display: block !important;
+  transform: none !important;
+}
+
+.topbar-profile:hover .topbar-profile-chevron,
+.topbar-profile.active .topbar-profile-chevron {
+  background: #dbeafe;
+  color: #2563eb;
+  transform: translateX(1.5px);
+}
+
+/* Trên màn hình điện thoại hẹp (<= 640px): thu gọn thẻ thành nút Avatar 44x44 đồng bộ với chuông */
+@media (max-width: 640px) {
+  .topbar-actions > :not(.topbar-utility-group):not(:empty) + .topbar-utility-group {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .topbar-profile {
+    padding: 4px;
+    border-radius: 13px;
+  }
+
+  .topbar-profile-meta,
+  .topbar-profile-chevron {
+    display: none !important;
+  }
+}
+
+/* ============================================================================
+ * CHUẨN HÓA TOÀN BỘ MODAL TOÀN HỆ THỐNG (FULL-VIEWPORT SCRIM & SCROLL LOCK)
+ * - Lớp nền tối đồng nhất phủ kín 100% màn hình (bao gồm cả Sidebar & Header).
+ * - Khóa hoàn toàn cuộn trang nền và chặn mọi tương tác chuột/phím bên ngoài Modal.
+ * - Nâng độ tương phản bề mặt trắng & đổ bóng để Modal nổi bật tuyệt đối.
+ * ============================================================================ */
+body .modal-backdrop,
+body .account-modal-backdrop,
+body .report-modal-backdrop,
+body .asset-modal-backdrop,
+body .nutrition-modal-backdrop,
+body .hik-modal-backdrop,
+body .hr-journal-overlay,
+body .student-excel-import-modal-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 9000 !important;
+  background: rgba(8, 12, 22, 0.74) !important;
+  backdrop-filter: blur(5px) !important;
+  -webkit-backdrop-filter: blur(5px) !important;
+  overscroll-behavior: contain !important;
+  pointer-events: auto !important;
+}
+
+/* Các Modal tầng trên (Camera / Xác nhận / Xem trước tài liệu mở lồng từ trong Modal khác) */
+body .hr-journal-overlay {
+  z-index: 9400 !important;
+}
+
+body .hik-modal-backdrop {
+  z-index: 9800 !important;
+}
+
+body .hr-lightbox-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 12000 !important;
+  background: rgba(5, 8, 16, 0.88) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  overscroll-behavior: contain !important;
+  pointer-events: auto !important;
+}
+
+/* Giữ các thông báo toast nổi phía trên Modal khi có phản hồi lưu/lỗi */
+.asset-feedback,
+.nutrition-feedback,
+.hik-floating-toast,
+.hn-live-toast-stack {
+  z-index: 13000 !important;
+}
+
+/* Khóa cứng cuộn trang ngoài và vô hiệu hóa tương tác nền (#root gồm cả Sidebar & Header) ngay khi mở Modal */
+html[data-hn-modal-open='true'],
+html[data-hn-modal-open='true'] body,
+html:has(
+  .modal-backdrop,
+  .account-modal-backdrop,
+  .report-modal-backdrop,
+  .asset-modal-backdrop,
+  .nutrition-modal-backdrop,
+  .hik-modal-backdrop,
+  .hr-journal-overlay,
+  .hr-lightbox-backdrop,
+  .student-excel-import-modal-overlay
+),
+body:has(
+  .modal-backdrop,
+  .account-modal-backdrop,
+  .report-modal-backdrop,
+  .asset-modal-backdrop,
+  .nutrition-modal-backdrop,
+  .hik-modal-backdrop,
+  .hr-journal-overlay,
+  .hr-lightbox-backdrop,
+  .student-excel-import-modal-overlay
+) {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+html[data-hn-modal-open='true'] #root,
+body:has(
+  > .modal-backdrop,
+  > .account-modal-backdrop,
+  > .report-modal-backdrop,
+  > .asset-modal-backdrop,
+  > .nutrition-modal-backdrop,
+  > .hik-modal-backdrop,
+  > .hr-journal-overlay,
+  > .hr-lightbox-backdrop,
+  > .student-excel-import-modal-overlay
+) > #root {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+/* Nâng độ nổi bật của khung hộp thoại trắng trên nền tối và chống cuộn lan ra ngoài */
+.modal-backdrop > *,
+.account-modal-backdrop > *,
+.report-modal-backdrop > *,
+.asset-modal-backdrop > *,
+.nutrition-modal-backdrop > *,
+.hik-modal-backdrop > *,
+.hr-journal-overlay > * {
+  overscroll-behavior: contain;
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.22) !important;
+}
+
+/* Chuẩn hóa độ rõ chữ trên Modal Báo cáo & Tài sản cho đồng bộ toàn hệ thống */
+.report-modal {
+  width: min(500px, 100%);
+  padding: 26px 28px;
+  border-radius: 20px;
+  border: 1px solid #dbe4f2;
+  background: #ffffff;
+}
+
+.report-modal h2,
+.asset-modal h2 {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.report-modal header p:not(.card-kicker),
+.asset-modal header p:not(.card-kicker) {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.report-form label,
+.asset-field {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.report-form input,
+.report-form select,
+.asset-field input,
+.asset-field select,
+.asset-field textarea {
+  min-height: 42px;
+  font-size: 13.5px;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  border-radius: 10px;
+}
+
+/* ============================================================================
+ * CHUẨN HÓA ĐỘ TƯƠNG PHẢN & CỠ CHỮ DỄ ĐỌC CHO NGƯỜI CẬN THỊ / LỚN TUỔI (WCAG AA/AAA)
+ * - Loại bỏ hoàn toàn chữ xám nhạt 9px-11px khó nhìn trên màn hình sáng.
+ * - Tăng cỡ chữ nội dung bảng & biểu mẫu lên 14px-15px, tiêu đề phụ rõ nét (#334155).
+ * - Nút bấm, nhãn trạng thái, viền ô nhập liệu có độ tương phản cao, ổn định.
+ * ============================================================================ */
+:root {
+  color: #0f172a;
+}
+
+.topbar h1 {
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.page-subtitle {
+  color: #334155 !important;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-transform: none;
+}
+
+.card-kicker,
+.eyebrow {
+  color: #1e40af;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.card-heading h2,
+.list-toolbar h2,
+.quick-panel h2 {
+  color: #0f172a;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.card-heading p:not(.card-kicker),
+.list-toolbar p:not(.card-kicker) {
+  color: #334155;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* Bảng dữ liệu chữ rõ, tách bạch tiêu đề và dòng nội dung */
+.data-table th,
+.report-table th {
+  padding: 13px 20px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e293b;
+  background: #f1f5f9;
+  border-top: 1px solid #cbd5e1;
+  border-bottom: 1.5px solid #cbd5e1;
+  letter-spacing: 0.03em;
+}
+
+.data-table td,
+.report-table td {
+  padding: 14px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #0f172a;
+  line-height: 1.5;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.data-table td:first-child {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.data-table td strong {
+  color: #0f172a;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.data-table td small {
+  margin-top: 3px;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.data-table tbody tr:hover {
+  background: #f8fbff;
+}
+
+.history-empty {
+  padding: 28px 20px !important;
+  color: #334155 !important;
+  font-size: 14px !important;
+  font-weight: 600;
+}
+
+/* Nút thao tác rõ viền, cỡ chữ >= 13px (khắc phục lỗi 10px ở .classroom-actions) */
+.button,
+.btn-primary,
+.btn-secondary {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.button-primary,
+.btn-primary {
+  color: #ffffff;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.button-primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) {
+  background: #1e40af;
+  border-color: #1e40af;
+}
+
+.button-secondary,
+.btn-secondary {
+  color: #0f172a;
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+
+.button-secondary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
+  color: #1e3a8a;
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.classroom-actions .button,
+.data-table .button {
+  min-height: 38px;
+  padding: 0 13px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Thanh Tab & Ô nhập liệu độ tương phản cao */
+.timekeeping-hub-tabs button {
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  color: #1e293b;
+  background: #f8fafc;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.timekeeping-hub-tabs button:hover {
+  color: #1e3a8a;
+  border-color: #60a5fa;
+  background: #eff6ff;
+}
+
+.timekeeping-hub-tabs button.active {
+  color: #ffffff;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+}
+
+.student-filter-grid label,
+.student-form label,
+.classroom-form label {
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.student-form label > small,
+.student-filter-grid small {
+  display: block;
+  margin-top: 5px;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.student-filter-grid select,
+.student-filter-grid input:not([type='checkbox']):not([type='radio']),
+.student-form input:not([type='checkbox']):not([type='radio']),
+.student-form select,
+.student-form textarea,
+.classroom-form input,
+.classroom-form select {
+  min-height: 42px;
+  border: 1.5px solid #64748b;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Nhãn trạng thái sắc nét, viền rõ, mực đậm trên nền dịu */
+.student-status,
+.status-badge {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+  background: #ecfdf5;
+}
+
+.student-status.pending_admission,
+.student-status.temporarily_absent,
+.status-badge.late {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.student-status.withdrawn,
+.student-status.transferred,
+.student-status.graduated,
+.status-badge.absent {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.status-badge.absent_permission {
+  color: #1e293b;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+/* Thẻ thống kê & Thanh phân trang rõ nét */
+.stat-card p,
+.hr-summary small,
+.parent-summary-grid small {
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.stat-card strong,
+.hr-summary strong {
+  color: #0f172a;
+}
+
+.stat-card small {
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dashboard-pagination,
+.finance-pagination,
+.student-pagination,
+.account-pagination,
+.table-pagination {
+  font-size: 13.5px;
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.dashboard-pagination button,
+.finance-pagination button,
+.table-pagination button {
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1.5px solid #94a3b8;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* ============================================================================
+ * THANH ĐIỀU HƯỚNG QUAY LẠI & ĐƯỜNG DẪN VỊ TRÍ (PAGE BACK BAR) CHO TRANG CON
+ * - Luôn cố định rõ ràng ngay đầu vùng làm việc, chữ to rõ, dễ nhấn.
+ * - Phản hồi chuyển trang bảng dữ liệu mượt mà không làm co giật chiều cao khung.
+ * ============================================================================ */
+.hn-page-back-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.hn-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1.5px solid #2563eb;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.hn-back-btn:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  transform: translateX(-2px);
+}
+
+.hn-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.hn-breadcrumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hn-breadcrumbs a {
+  color: #1d4ed8;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.hn-breadcrumbs a:hover {
+  text-decoration: underline;
+}
+
+.hn-breadcrumbs li.is-current span {
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.hn-breadcrumb-sep {
+  color: #64748b;
+  font-weight: 700;
+}
+
+/* Chuyển trang phân trang mượt mà không phá vỡ bố cục bảng hiện tại */
+.hn-table-updating {
+  opacity: 0.65;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.student-page-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid #e2e8f0;
+  color: #1e293b;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.student-page-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+
+
 
