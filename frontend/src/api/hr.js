@@ -80,7 +80,20 @@ export const mergeDuplicateEmployees = () => api.post('/hr/employees/merge-dupli
 export const createDepartment = (data) => api.post('/hr/departments', data);
 export const updateDepartment = (id, data) => api.put(`/hr/departments/${id}`, data);
 export const createEmployee = (data) => api.post('/hr/employees', data);
+export const getEmployeeById = (id) => api.get(`/hr/employees/${id}`);
 export const getEmployeeHistory = (id) => api.get(`/hr/employees/${id}/history`);
+export const uploadEmployeeMedia = (employeeId, data) => {
+  const isFormData = typeof FormData !== 'undefined' && data instanceof FormData;
+  return api.post(
+    `/hr/employees/${employeeId}/media`,
+    data,
+    isFormData ? { headers: { 'Content-Type': undefined } } : undefined
+  );
+};
+export const deleteEmployeeMedia = (employeeId, mediaId) =>
+  api.delete(`/hr/employees/${employeeId}/media/${mediaId}`);
+export const fetchEmployeeMediaBlob = (employeeId, mediaId) =>
+  api.get(`/hr/employees/${employeeId}/media/${mediaId}/file`, { responseType: 'blob' });
 export const getStaffing = (date) => api.get('/hr/staffing', { params: { date } });
 export const getStaffingTimetable = (params) => api.get('/hr/staffing/timetable', { params });
 export const saveClassroomStaffing = (id, data) => api.put(`/hr/staffing/classrooms/${id}`, data);

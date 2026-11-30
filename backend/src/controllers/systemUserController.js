@@ -588,6 +588,33 @@ const createInternalAccount = async (req, res) => {
           status: { $ne: 'resigned' },
           ...tenantFilter
         }).session(session || null);
+      } else {
+        // Tự động khớp với hồ sơ nhân sự sẵn có chưa gắn tài khoản (trùng mã theo username hoặc trùng SĐT + Họ tên)
+        const candidateByUsername = await Employee.findOne({
+          employeeCode: normalizedUsername.toUpperCase(),
+          userId: null,
+          status: { $ne: 'resigned' },
+          ...tenantFilter
+        }).session(session || null);
+
+        if (candidateByUsername) {
+          targetEmployee = candidateByUsername;
+        } else {
+          const cleanDigits = String(profile.phone || '').replace(/\D/g, '');
+          const cleanName = profile.fullName.trim().toLowerCase();
+          if (cleanDigits.length >= 8 && cleanName) {
+            const unlinkedSameTenant = await Employee.find({
+              userId: null,
+              status: { $ne: 'resigned' },
+              ...tenantFilter
+            }).session(session || null);
+            targetEmployee = unlinkedSameTenant.find(
+              (cand) =>
+                String(cand.phone || '').replace(/\D/g, '') === cleanDigits &&
+                String(cand.fullName || '').trim().toLowerCase() === cleanName
+            ) || null;
+          }
+        }
       }
 
       let resolvedEmployee = targetEmployee;

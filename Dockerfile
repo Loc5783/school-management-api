@@ -43,7 +43,7 @@ COPY --chown=node:node --from=frontend-build /build/frontend/dist ./public
 # Chuẩn hóa LF tránh lỗi CRLF từ Windows và tạo thư mục uploads thuộc quyền user node
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh \
     && chmod +x /app/docker-entrypoint.sh \
-    && mkdir -p /app/uploads/credentials \
+    && mkdir -p /app/uploads/credentials /app/uploads/hr-media \
     && chown -R node:node /app/uploads /app/docker-entrypoint.sh
 
 USER node

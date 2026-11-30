@@ -368,6 +368,44 @@ const normalizeVehicleType = (rawInput) => {
   return 'Khác';
 };
 
+// 9. HỒ SƠ SỨC KHỎE ĐỊNH KỲ & DANH MỤC ĐA PHƯƠNG TIỆN NHÂN SỰ MẦM NON
+const HR_HEALTH_STATUS_LABELS = Object.freeze({
+  fit: 'Đủ sức khỏe công tác',
+  monitoring: 'Cần theo dõi định kỳ',
+  expired: 'Chưa khám / Quá hạn khám'
+});
+
+const HR_HEALTH_STATUS_ENUM = Object.freeze(['', ...Object.keys(HR_HEALTH_STATUS_LABELS)]);
+
+const normalizeHrHealthStatus = (rawInput) => {
+  const val = String(rawInput || '').trim().toLowerCase();
+  if (!val) return '';
+  if (Object.hasOwn(HR_HEALTH_STATUS_LABELS, val)) return val;
+  if (/đủ sức khỏe|đạt|bình thường|tốt|loại 1|loại 2/i.test(val)) return 'fit';
+  if (/theo dõi|lưu ý/i.test(val)) return 'monitoring';
+  if (/quá hạn|hết hạn|chưa khám/i.test(val)) return 'expired';
+  return '';
+};
+
+const HR_MEDIA_CATEGORY_LABELS = Object.freeze({
+  AVATAR: 'Ảnh thẻ / Chân dung nhân sự',
+  ID_CARD_FRONT: 'CCCD mặt trước',
+  ID_CARD_BACK: 'CCCD mặt sau',
+  DEGREE_CERT: 'Bằng cấp chuyên môn',
+  PEDAGOGICAL_CERT: 'Chứng chỉ Sư phạm Mầm non / VSATTP',
+  HEALTH_CERT: 'Giấy khám sức khỏe định kỳ',
+  LABOR_CONTRACT: 'Hợp đồng lao động / Quyết định',
+  TEACHING_DEMO: 'Video / Audio tiết dạy & Hồ sơ năng lực',
+  OTHER: 'Tài liệu / Minh chứng khác'
+});
+
+const HR_MEDIA_CATEGORY_ENUM = Object.freeze(Object.keys(HR_MEDIA_CATEGORY_LABELS));
+
+const normalizeHrMediaCategory = (rawInput) => {
+  const val = String(rawInput || '').trim().toUpperCase();
+  return Object.hasOwn(HR_MEDIA_CATEGORY_LABELS, val) ? val : 'OTHER';
+};
+
 /**
  * Chuẩn hóa tên Phân hiệu (`campus`) bám sát danh sách Phân hiệu đã khai báo của Trường (`Tenant.campuses`),
  * ngăn lỗi người dùng điền nhầm Tên Trường vào ô Phân hiệu làm đứt gãy liên kết với Lớp học & Máy chấm công.
@@ -432,6 +470,12 @@ module.exports = {
   normalizePickerRelation,
   VEHICLE_TYPE_ENUM,
   normalizeVehicleType,
+  HR_HEALTH_STATUS_LABELS,
+  HR_HEALTH_STATUS_ENUM,
+  normalizeHrHealthStatus,
+  HR_MEDIA_CATEGORY_LABELS,
+  HR_MEDIA_CATEGORY_ENUM,
+  normalizeHrMediaCategory,
   resolveValidTenantCampus
 };
 

@@ -1,0 +1,659 @@
+/* ============================================================================
+ * Giao diện Modal Hồ sơ Nhân sự, Bảo mật Thông tin Nhạy cảm (***) & Đa phương tiện
+ * ============================================================================ */
+
+/* Thanh bật/tắt ẩn thông tin nhạy cảm trên bảng danh sách */
+.hr-privacy-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.hr-privacy-toggle-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.hr-privacy-toggle-btn.is-revealed {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.hr-row-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hr-row-eye-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.hr-row-eye-btn.active {
+  background: #fef3c7;
+  border-color: #fbbf24;
+  color: #b45309;
+}
+
+.hr-masked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* Avatar nhỏ trên bảng Nhân sự */
+.hr-emp-row-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.hr-emp-avatar-sm {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #dbeafe;
+}
+
+.hr-emp-avatar-sm img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ============================================================================
+ * MODAL CHI TIẾT & MODAL CẬP NHẬT HỒ SƠ NHÂN SỰ (MODERN LAYOUT)
+ * ============================================================================ */
+.hr-modern-modal {
+  width: min(920px, 96vw) !important;
+  max-height: 92dvh !important;
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 20px !important;
+  background: #ffffff;
+  box-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.32) !important;
+}
+
+.hr-modern-modal-hero {
+  padding: 20px 24px 16px;
+  background: linear-gradient(135deg, #f8faff 0%, #eff6ff 65%, #eef2ff 100%);
+  border-bottom: 1px solid #dbeafe;
+  flex-shrink: 0;
+}
+
+.hr-modern-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.hr-modern-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hr-modern-avatar-lg {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #2563eb 0%, #4338ca 100%);
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.45);
+}
+
+.hr-modern-avatar-lg.clickable {
+  cursor: zoom-in;
+}
+
+.hr-modern-avatar-lg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hr-modern-title-block h2 {
+  margin: 2px 0 6px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.hr-modern-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.hr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.hr-pill.blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.hr-pill.emerald {
+  background: #dcfce7;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.hr-pill.amber {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+.hr-pill.rose {
+  background: #ffe4e6;
+  color: #be123c;
+  border-color: #fda4af;
+}
+
+.hr-modern-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Thanh độ hoàn thiện hồ sơ nhân sự */
+.hr-completeness-bar-wrap {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid #dbeafe;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hr-completeness-left {
+  flex: 1 1 260px;
+}
+
+.hr-completeness-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 5px;
+}
+
+.hr-completeness-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.hr-completeness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb 0%, #10b981 100%);
+  transition: width 0.25s ease;
+}
+
+.hr-completeness-missing {
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Thanh Tab điều hướng trong Modal */
+.hr-modern-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 24px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.hr-modern-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.hr-modern-tab-btn:hover {
+  background: #eef2ff;
+  color: #1e3a8a;
+}
+
+.hr-modern-tab-btn.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.09);
+}
+
+.hr-modern-tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+/* Vùng cuộn nội dung Modal */
+.hr-modern-body {
+  padding: 20px 24px 24px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.hr-modern-footer {
+  padding: 14px 24px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Khối Section Card trong Modal Chi tiết */
+.hr-detail-sections {
+  display: grid;
+  gap: 16px;
+}
+
+.hr-detail-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.hr-detail-card.highlight-salary {
+  background: linear-gradient(135deg, #f8fafc 0%, #f0fdf4 100%);
+  border-color: #bbf7d0;
+}
+
+.hr-detail-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.hr-detail-card-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hr-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 12px 16px;
+}
+
+.hr-detail-field small {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+  margin-bottom: 3px;
+}
+
+.hr-detail-field strong {
+  display: block;
+  font-size: 13.8px;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.hr-detail-field strong.muted {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.hr-detail-field.wide {
+  grid-column: 1 / -1;
+}
+
+/* ============================================================================
+ * KHO HỒ SƠ ĐA PHƯƠNG TIỆN & MINH CHỨNG (GALLERY + UPLOADER + PREVIEW)
+ * ============================================================================ */
+.hr-media-upload-box {
+  padding: 16px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1.5px dashed #93c5fd;
+  margin-bottom: 18px;
+}
+
+.hr-media-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.hr-media-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  gap: 14px;
+}
+
+.hr-media-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  overflow: hidden;
+  transition: box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.hr-media-card:hover {
+  box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.18);
+  transform: translateY(-1px);
+}
+
+.hr-media-thumb {
+  height: 156px;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.hr-media-thumb.doc-bg {
+  background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%);
+  color: #1d4ed8;
+}
+
+.hr-media-thumb.audio-bg {
+  background: linear-gradient(135deg, #fdf4ff 0%, #fae8ff 100%);
+  color: #86198f;
+  padding: 12px;
+}
+
+.hr-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: zoom-in;
+}
+
+.hr-media-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000000;
+}
+
+.hr-media-type-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: rgba(15, 23, 42, 0.75);
+  color: #ffffff;
+  backdrop-filter: blur(4px);
+}
+
+.hr-media-meta {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.hr-media-meta small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.hr-media-meta strong {
+  font-size: 13.5px;
+  color: #0f172a;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.hr-media-meta span {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.hr-media-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* Lightbox xem trước Ảnh / PDF / Video toàn màn hình */
+.hr-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: rgba(15, 23, 42, 0.86);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.hr-lightbox-bar {
+  width: min(980px, 96vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #ffffff;
+  margin-bottom: 12px;
+}
+
+.hr-lightbox-stage {
+  width: min(980px, 96vw);
+  height: min(78dvh, 760px);
+  background: #0f172a;
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.hr-lightbox-stage img,
+.hr-lightbox-stage video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.hr-lightbox-stage iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #ffffff;
+}
+
+/* Timeline Lịch sử cập nhật hồ sơ */
+.hr-timeline {
+  display: grid;
+  gap: 12px;
+  position: relative;
+}
+
+.hr-timeline-item {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #3b82f6;
+}
+
+.hr-timeline-item.created {
+  border-left-color: #10b981;
+}
+
+.hr-timeline-item.resigned {
+  border-left-color: #ef4444;
+}
+
+.hr-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.hr-timeline-changes {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.hr-timeline-diff {
+  font-size: 12.8px;
+  color: #334155;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+/* Khung tải ảnh thẻ nhanh trên Form Thêm/Sửa */
+.hr-form-avatar-picker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid #dbeafe;
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 680px) {
+  .hr-modern-modal-hero,
+  .hr-modern-body,
+  .hr-modern-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .hr-modern-tabs {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .hr-modern-avatar-lg {
+    width: 58px;
+    height: 58px;
+    font-size: 20px;
+  }
+}
+

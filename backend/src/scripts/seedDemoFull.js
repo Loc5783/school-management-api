@@ -620,13 +620,132 @@ const runSeed = async () => {
   await AttendanceDevicePersonMapping.deleteMany({ tenantId: tenantA._id });
 
   const employeesSeed = [
-    { code: '1', user: usersA.teacher, dept: deptEdu._id, position: 'teacher', payrollRole: 'teacher', salary: 9500000 },
-    { code: '3', user: usersA.principal, dept: deptOps._id, position: 'principal', payrollRole: 'principal', salary: 18000000 },
-    { code: '4', user: usersA.hr, dept: deptOps._id, position: 'hr', payrollRole: 'hr', salary: 11000000 },
-    { code: '5', user: usersA.accountant, dept: deptOps._id, position: 'accountant', payrollRole: 'accountant', salary: 12000000 },
-    { code: '6', user: usersA.teacher2, dept: deptEdu._id, position: 'teacher', payrollRole: 'teacher', salary: 9200000 },
-    { code: '7', user: usersA.chef, dept: deptKitchen._id, position: 'chef', payrollRole: 'chef', salary: 9000000 },
-    { code: '8', user: usersA.guard, dept: deptOps._id, position: 'security', payrollRole: 'guard', salary: 7500000 }
+    {
+      code: '1',
+      user: usersA.teacher,
+      dept: deptEdu._id,
+      position: 'teacher',
+      payrollRole: 'teacher',
+      salary: 9500000,
+      gender: 'female',
+      birthDate: '1996-04-12',
+      idCard: '001196012301',
+      socialInsurance: '0123456001',
+      degree: 'bachelor',
+      major: 'Giáo dục Mầm non',
+      institution: 'Đại học Sư phạm Hà Nội',
+      cert: 'Chứng chỉ Nghiệp vụ Sư phạm Mầm non',
+      bankName: 'VCB',
+      accountNumber: '001100889901'
+    },
+    {
+      code: '3',
+      user: usersA.principal,
+      dept: deptOps._id,
+      position: 'principal',
+      payrollRole: 'principal',
+      salary: 18000000,
+      gender: 'female',
+      birthDate: '1985-09-20',
+      idCard: '001185012303',
+      socialInsurance: '0123456003',
+      degree: 'postgraduate',
+      major: 'Quản lý Giáo dục',
+      institution: 'Đại học Sư phạm Hà Nội',
+      cert: 'Chứng chỉ Quản lý Giáo dục Mầm non',
+      bankName: 'BIDV',
+      accountNumber: '215100889903'
+    },
+    {
+      code: '4',
+      user: usersA.hr,
+      dept: deptOps._id,
+      position: 'hr',
+      payrollRole: 'hr',
+      salary: 11000000,
+      gender: 'female',
+      birthDate: '1993-02-18',
+      idCard: '001193012304',
+      socialInsurance: '0123456004',
+      degree: 'bachelor',
+      major: 'Quản trị Nhân lực',
+      institution: 'Đại học Kinh tế Quốc dân',
+      cert: 'Chứng chỉ Nghiệp vụ Hành chính Nhân sự',
+      bankName: 'TCB',
+      accountNumber: '190300889904'
+    },
+    {
+      code: '5',
+      user: usersA.accountant,
+      dept: deptOps._id,
+      position: 'accountant',
+      payrollRole: 'accountant',
+      salary: 12000000,
+      gender: 'male',
+      birthDate: '1991-11-05',
+      idCard: '001091012305',
+      socialInsurance: '0123456005',
+      degree: 'bachelor',
+      major: 'Kế toán – Kiểm toán',
+      institution: 'Học viện Tài chính',
+      cert: 'Chứng chỉ Kế toán trưởng',
+      bankName: 'MBB',
+      accountNumber: '090100889905'
+    },
+    {
+      code: '6',
+      user: usersA.teacher2,
+      dept: deptEdu._id,
+      position: 'teacher',
+      payrollRole: 'teacher',
+      salary: 9200000,
+      gender: 'female',
+      birthDate: '1998-07-24',
+      idCard: '001198012306',
+      socialInsurance: '0123456006',
+      degree: 'college',
+      major: 'Sư phạm Mầm non',
+      institution: 'Cao đẳng Sư phạm Trung ương',
+      cert: 'Chứng chỉ Nghiệp vụ Sư phạm Mầm non',
+      bankName: 'ACB',
+      accountNumber: '168800889906'
+    },
+    {
+      code: '7',
+      user: usersA.chef,
+      dept: deptKitchen._id,
+      position: 'chef',
+      payrollRole: 'chef',
+      salary: 9000000,
+      gender: 'male',
+      birthDate: '1988-03-14',
+      idCard: '001088012307',
+      socialInsurance: '0123456007',
+      degree: 'intermediate',
+      major: 'Kỹ thuật Chế biến Món ăn',
+      institution: 'Trường Cao đẳng Du lịch Hà Nội',
+      cert: 'Giấy xác nhận Tập huấn VSATTP Bếp bán trú',
+      bankName: 'CTG',
+      accountNumber: '102800889907'
+    },
+    {
+      code: '8',
+      user: usersA.guard,
+      dept: deptOps._id,
+      position: 'security',
+      payrollRole: 'guard',
+      salary: 7500000,
+      gender: 'male',
+      birthDate: '1982-12-01',
+      idCard: '001082012308',
+      socialInsurance: '0123456008',
+      degree: 'high_school',
+      major: 'Nghiệp vụ Bảo vệ Trường học',
+      institution: 'Trung tâm Huấn luyện An ninh',
+      cert: 'Chứng chỉ Sơ cấp cứu Học đường',
+      bankName: 'VBA',
+      accountNumber: '150000889908'
+    }
   ];
 
   const empDocs = {};
@@ -638,11 +757,61 @@ const runSeed = async () => {
           tenantId: tenantA._id,
           employeeCode: e.code,
           fullName: e.user.profile.fullName,
+          phone: e.user.profile.phone,
+          email: e.user.profile.email,
+          address: e.user.profile.address || 'Quận Cầu Giấy, Hà Nội',
+          hometown: 'Hà Nội',
+          ethnicity: 'Kinh',
+          gender: e.gender,
+          birthDate: new Date(e.birthDate),
+          idCard: e.idCard,
+          idCardIssueDate: new Date('2022-05-10'),
+          idCardIssuePlace: 'CUC_CS_QLHC_TTXH',
+          socialInsuranceNumber: e.socialInsurance,
           userId: e.user._id,
           departmentId: e.dept,
           position: e.position,
           payrollRole: e.payrollRole,
-          salaryConfig: { baseSalary: e.salary, positionAllowance: 1000000, lunchAllowance: 730000 },
+          contractType: 'indefinite',
+          contractNumber: `HD-HN-${e.code.padStart(3, '0')}`,
+          contractSignedDate: new Date('2024-08-15'),
+          contractStartDate: new Date('2024-08-15'),
+          qualification: {
+            degree: e.degree,
+            major: e.major,
+            institution: e.institution,
+            graduationYear: 2019,
+            pedagogicalCert: e.cert
+          },
+          healthCheck: {
+            status: 'fit',
+            lastCheckDate: new Date('2026-08-15'),
+            expiryDate: new Date('2027-08-15'),
+            facility: 'Bệnh viện Đa khoa Cầu Giấy'
+          },
+          familyInfo: {
+            maritalStatus: 'married',
+            emergencyContactName: 'Người thân liên hệ khẩn',
+            emergencyContactRelation: 'spouse',
+            emergencyContactPhone: '0988776655'
+          },
+          salaryConfig: {
+            baseSalary: e.salary,
+            positionAllowance: 1000000,
+            lunchAllowance: 730000,
+            standardWorkDays: 26,
+            bankAccount: {
+              bankName: e.bankName,
+              accountNumber: e.accountNumber,
+              accountHolder: e.user.profile.fullName
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/đ/gi, 'd')
+                .replace(/\(.*\)/g, '')
+                .trim()
+                .toUpperCase()
+            }
+          },
           startDate: new Date('2024-08-15'),
           status: 'active'
         }

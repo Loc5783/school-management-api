@@ -38,6 +38,7 @@ router.use((req, res, next) => {
       || req.path.startsWith('/my-payroll')
       || req.path.startsWith('/internal')
       || req.path.startsWith('/audit')
+      || req.path.includes('/media')
     ) {
       return next('router');
     }
@@ -71,10 +72,13 @@ router.put('/departments/:id', roleCheck(['admin']), hrController.updateDepartme
 router.get('/staff-accounts', roleCheck(['admin', 'principal', 'hr']), hrController.getStaffAccounts);
 router.post('/staff-accounts/sync', roleCheck(['admin', 'hr']), hrController.syncStaffAccounts);
 
-// 3. Employees (7 endpoints)
-router.post('/employees/merge-duplicates', roleCheck(['admin', 'hr']), hrController.mergeDuplicateEmployees);
+// 3. Employees & HR Multimedia (10 endpoints)
+router.post('/employees/merge-duplicates', roleCheck(['admin', 'principal', 'hr']), hrController.mergeDuplicateEmployees);
 router.get('/employees', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployees);
 router.get('/employees/:id/history', roleCheck(['admin', 'principal', 'hr']), hrController.getEmployeeHistory);
+router.post('/employees/:id/media', roleCheck(['admin', 'hr']), hrController.uploadEmployeeMediaMiddleware, hrController.addEmployeeMedia);
+router.get('/employees/:id/media/:mediaId/file', roleCheck(['admin', 'principal', 'hr', 'accountant', 'teacher', 'chef', 'guard']), hrController.getEmployeeMediaFile);
+router.delete('/employees/:id/media/:mediaId', roleCheck(['admin', 'hr']), hrController.deleteEmployeeMedia);
 router.get('/employees/:id', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployeeById);
 router.post('/employees', roleCheck(['admin', 'hr']), hrController.createEmployee);
 router.put('/employees/:id', roleCheck(['admin', 'hr']), hrController.updateEmployee);

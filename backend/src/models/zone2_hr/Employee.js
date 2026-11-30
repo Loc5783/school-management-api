@@ -14,8 +14,62 @@ const {
     BANK_ENUM,
     normalizeBankCode,
     ETHNICITY_ENUM,
-    normalizeEthnicity
+    normalizeEthnicity,
+    HR_HEALTH_STATUS_ENUM,
+    normalizeHrHealthStatus,
+    HR_MEDIA_CATEGORY_ENUM,
+    normalizeHrMediaCategory
 } = require('../../constants/preschoolEnums');
+
+const EmployeeMediaAttachmentSchema = new mongoose.Schema({
+    category: {
+        type: String,
+        enum: HR_MEDIA_CATEGORY_ENUM,
+        set: normalizeHrMediaCategory,
+        default: 'OTHER'
+    },
+    title: {
+        type: String,
+        trim: true,
+        maxlength: 160,
+        default: ''
+    },
+    mediaType: {
+        type: String,
+        enum: ['image', 'pdf', 'video', 'audio'],
+        required: true
+    },
+    mimeType: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    filename: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    externalUrl: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: ''
+    },
+    sizeBytes: {
+        type: Number,
+        min: 0,
+        default: 0
+    },
+    uploadedAt: {
+        type: Date,
+        default: Date.now
+    },
+    uploadedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+    }
+}, { _id: true });
 
 const EmployeeSchema = new mongoose.Schema({
     tenantId: {
@@ -36,6 +90,12 @@ const EmployeeSchema = new mongoose.Schema({
         type: String,
         required: true,
         trim: true
+    },
+    avatarUrl: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: ''
     },
     gender: {
         type: String,
@@ -166,8 +226,33 @@ const EmployeeSchema = new mongoose.Schema({
     },
     qualification: {
         degree: { type: String, enum: DEGREE_ENUM, set: normalizeDegreeCode, default: '' },
-        major: { type: String, default: '' },
-        graduationYear: Number
+        major: { type: String, trim: true, default: '' },
+        institution: { type: String, trim: true, maxlength: 200, default: '' },
+        graduationYear: Number,
+        pedagogicalCert: { type: String, trim: true, maxlength: 200, default: '' },
+        certificatesNote: { type: String, trim: true, maxlength: 500, default: '' }
+    },
+    healthCheck: {
+        lastCheckDate: { type: Date, default: null },
+        expiryDate: { type: Date, default: null },
+        status: {
+            type: String,
+            enum: HR_HEALTH_STATUS_ENUM,
+            set: normalizeHrHealthStatus,
+            default: ''
+        },
+        facility: { type: String, trim: true, maxlength: 200, default: '' },
+        note: { type: String, trim: true, maxlength: 500, default: '' }
+    },
+    notes: {
+        type: String,
+        trim: true,
+        maxlength: 1000,
+        default: ''
+    },
+    mediaAttachments: {
+        type: [EmployeeMediaAttachmentSchema],
+        default: []
     },
     contractType: {
         type: String,
@@ -218,6 +303,9 @@ EmployeeSchema.pre('validate', function () {
     this.idCardIssuePlace = normalizeIdCardIssuePlace(this.idCardIssuePlace);
     if (this.qualification) {
         this.qualification.degree = normalizeDegreeCode(this.qualification.degree);
+    }
+    if (this.healthCheck) {
+        this.healthCheck.status = normalizeHrHealthStatus(this.healthCheck.status);
     }
     if (this.familyInfo) {
         this.familyInfo.emergencyContactRelation = normalizeFamilyRelationCode(

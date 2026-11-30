@@ -13,8 +13,15 @@ const {
     normalizeIdCardIssuePlace,
     normalizeDegreeCode,
     normalizeFamilyRelationCode,
-    normalizeBankCode
+    normalizeBankCode,
+    normalizeHrHealthStatus
 } = require('../constants/preschoolEnums');
+const {
+    uploadEmployeeMediaMiddleware,
+    addMediaToEmployee,
+    streamEmployeeMediaFile,
+    removeEmployeeMedia
+} = require('../services/employeeMediaService');
 const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
 const Payroll = require('../models/zone2_hr/Payroll');
 const PayrollEvent = require('../models/zone2_hr/PayrollEvent');
@@ -54,6 +61,7 @@ const EMPLOYEE_CODE_PREFIX_BY_ROLE = { admin: 'HT', principal: 'HT', teacher: 'G
 const EMPLOYEE_FIELDS = [
     'employeeCode',
     'fullName',
+    'avatarUrl',
     'gender',
     'birthDate',
     'phone',
@@ -74,6 +82,8 @@ const EMPLOYEE_FIELDS = [
     'position',
     'payrollRole',
     'qualification',
+    'healthCheck',
+    'notes',
     'salaryConfig',
     'startDate',
     'contractType',
@@ -96,6 +106,8 @@ const PROFILE_HISTORY_FIELDS = [
     'campus',
     'position',
     'payrollRole',
+    'qualification',
+    'healthCheck',
     'startDate',
     'contractType',
     'contractNumber',
@@ -136,8 +148,41 @@ const normalizeProfileDates = (data) => {
     if (data.qualification && typeof data.qualification === 'object') {
         data.qualification = {
             ...data.qualification,
-            degree: normalizeDegreeCode(data.qualification.degree)
+            degree: normalizeDegreeCode(data.qualification.degree),
+            major: String(data.qualification.major || '').trim().slice(0, 160),
+            institution: String(data.qualification.institution || '').trim().slice(0, 200),
+            pedagogicalCert: String(data.qualification.pedagogicalCert || '').trim().slice(0, 200),
+            certificatesNote: String(data.qualification.certificatesNote || '').trim().slice(0, 500)
         };
+    }
+    if (data.healthCheck && typeof data.healthCheck === 'object') {
+        const nextHealth = { ...data.healthCheck };
+        for (const hKey of ['lastCheckDate', 'expiryDate']) {
+            if (!Object.hasOwn(nextHealth, hKey)) continue;
+            if (!nextHealth[hKey]) {
+                nextHealth[hKey] = null;
+                continue;
+            }
+            const rawStr = String(nextHealth[hKey]).trim().slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(rawStr)) {
+                throw httpError(`Ngày khám sức khỏe (${hKey}) phải có định dạng YYYY-MM-DD`, 422);
+            }
+            const parsed = new Date(`${rawStr}T12:00:00.000Z`);
+            if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== rawStr) {
+                throw httpError(`Ngày khám sức khỏe (${hKey}) không hợp lệ`, 422);
+            }
+            nextHealth[hKey] = parsed;
+        }
+        nextHealth.status = normalizeHrHealthStatus(nextHealth.status);
+        nextHealth.facility = String(nextHealth.facility || '').trim().slice(0, 200);
+        nextHealth.note = String(nextHealth.note || '').trim().slice(0, 500);
+        data.healthCheck = nextHealth;
+    }
+    if (Object.hasOwn(data, 'notes')) {
+        data.notes = String(data.notes || '').trim().slice(0, 1000);
+    }
+    if (Object.hasOwn(data, 'avatarUrl')) {
+        data.avatarUrl = String(data.avatarUrl || '').trim().slice(0, 1000);
     }
     if (data.familyInfo && typeof data.familyInfo === 'object') {
         data.familyInfo = {
@@ -242,6 +287,7 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}) => {
     await User.updateOne({ _id: user._id }, {
         $set: {
             'profile.fullName': employee.fullName.trim(),
+            ...(employee.avatarUrl ? { 'profile.avatar': employee.avatarUrl } : {}),
             'profile.gender': employee.gender || '',
             'profile.birthDate': employee.birthDate || null,
             'profile.phone': String(employee.phone || '').trim(),
@@ -530,7 +576,7 @@ const mergeDuplicateEmployees = async (req, res) => {
         const result = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
-                role: { $in: ['admin', 'hr'] },
+                role: { $in: ['admin', 'hr', 'principal'] },
                 status: 'active',
                 ...tenantFilter
             }).session(session);
@@ -631,6 +677,11 @@ const mergeDuplicateEmployees = async (req, res) => {
                 // Xóa bản ghi trùng trước để giải phóng khóa unique { tenantId, userId } trước khi gán sang primary
                 await Employee.deleteOne({ _id: duplicate._id, ...tenantFilter }, { session });
 
+                const mergedAttachments = [
+                    ...(primary.mediaAttachments || []),
+                    ...(duplicate.mediaAttachments || [])
+                ].slice(0, 24);
+
                 const updatedPrimary = await Employee.findOneAndUpdate(
                     { _id: primary._id, ...tenantFilter },
                     {
@@ -638,10 +689,27 @@ const mergeDuplicateEmployees = async (req, res) => {
                             userId: linkedUser._id,
                             position: validPos,
                             payrollRole: DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[linkedUser.role] || primary.payrollRole,
+                            avatarUrl: primary.avatarUrl || duplicate.avatarUrl || linkedUser.profile?.avatar || '',
                             phone: primary.phone || duplicate.phone || linkedUser.profile?.phone || '',
                             email: primary.email || duplicate.email || linkedUser.profile?.email || '',
+                            gender: primary.gender || duplicate.gender || linkedUser.profile?.gender || null,
+                            birthDate: primary.birthDate || duplicate.birthDate || linkedUser.profile?.birthDate || null,
+                            address: primary.address || duplicate.address || linkedUser.profile?.address || '',
+                            hometown: primary.hometown || duplicate.hometown || linkedUser.profile?.hometown || '',
+                            ethnicity: primary.ethnicity || duplicate.ethnicity || linkedUser.profile?.ethnicity || 'Kinh',
+                            idCard: primary.idCard || duplicate.idCard || linkedUser.profile?.idCard || '',
+                            idCardIssueDate: primary.idCardIssueDate || duplicate.idCardIssueDate || linkedUser.profile?.idCardIssueDate || null,
+                            idCardIssuePlace: primary.idCardIssuePlace || duplicate.idCardIssuePlace || linkedUser.profile?.idCardIssuePlace || '',
+                            socialInsuranceNumber: primary.socialInsuranceNumber || duplicate.socialInsuranceNumber || '',
+                            taxCode: primary.taxCode || duplicate.taxCode || '',
                             contractType: primary.contractType || duplicate.contractType || null,
+                            contractNumber: primary.contractNumber || duplicate.contractNumber || '',
+                            contractSignedDate: primary.contractSignedDate || duplicate.contractSignedDate || null,
+                            contractStartDate: primary.contractStartDate || duplicate.contractStartDate || null,
                             startDate: primary.startDate || duplicate.startDate || null,
+                            endDate: primary.endDate || duplicate.endDate || null,
+                            notes: primary.notes || duplicate.notes || '',
+                            mediaAttachments: mergedAttachments,
                             salaryConfig: mergedSalary
                         }
                     },
@@ -688,11 +756,28 @@ const mergeDuplicateEmployees = async (req, res) => {
 // ==================== EMPLOYEES ====================
 
 const employeeView = (employee, role) => {
-    const item = employee.toObject ? employee.toObject() : employee;
+    const item = employee.toObject ? employee.toObject() : { ...employee };
+    const uProf = item.userId?.profile || null;
+    if (uProf) {
+        item.avatarUrl = item.avatarUrl || uProf.avatar || '';
+        item.phone = item.phone || uProf.phone || '';
+        item.email = item.email || uProf.email || '';
+        item.gender = item.gender || uProf.gender || null;
+        item.birthDate = item.birthDate || uProf.birthDate || null;
+        item.address = item.address || uProf.address || '';
+        item.hometown = item.hometown || uProf.hometown || '';
+        item.ethnicity = item.ethnicity || uProf.ethnicity || 'Kinh';
+        item.idCard = item.idCard || uProf.idCard || '';
+        item.idCardIssueDate = item.idCardIssueDate || uProf.idCardIssueDate || null;
+        item.idCardIssuePlace = item.idCardIssuePlace || uProf.idCardIssuePlace || '';
+        if (uProf.familyInfo && (!item.familyInfo || (!item.familyInfo.emergencyContactName && !item.familyInfo.spouseName))) {
+            item.familyInfo = { ...(uProf.familyInfo || {}), ...(item.familyInfo || {}) };
+        }
+    }
     const linkedRole = DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[item.userId?.role];
     if (linkedRole) item.payrollRole = linkedRole;
     if (role !== 'accountant') return item;
-    const result = Object.fromEntries(['_id', 'employeeCode', 'fullName', 'status', 'position', 'payrollRole', 'startDate', 'contractType', 'contractStartDate', 'endDate', 'salaryConfig', 'departmentId'].map((key) => [key, item[key]]));
+    const result = Object.fromEntries(['_id', 'employeeCode', 'fullName', 'avatarUrl', 'status', 'position', 'payrollRole', 'startDate', 'contractType', 'contractStartDate', 'endDate', 'salaryConfig', 'departmentId'].map((key) => [key, item[key]]));
     result.userId = item.userId ? Object.fromEntries(['_id', 'username', 'role', 'status'].map((key) => [key, item.userId[key]])) : null;
     return result;
 };
@@ -1741,6 +1826,62 @@ const updatePayrollAdjustment = async (req, res) => {
     }
 };
 
+// ==================== EMPLOYEE MULTIMEDIA & DOCUMENTS ====================
+
+const addEmployeeMedia = async (req, res) => {
+    try {
+        const { employee, mediaItem } = await addMediaToEmployee(req);
+        return res.status(201).json({
+            success: true,
+            message: 'Đã tải lên và đính kèm hồ sơ đa phương tiện thành công.',
+            data: {
+                mediaItem,
+                avatarUrl: employee.avatarUrl || '',
+                mediaAttachments: employee.mediaAttachments || []
+            }
+        });
+    } catch (error) {
+        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
+        return res.status(status).json({
+            success: false,
+            message: error.message || 'Không thể tải tệp đa phương tiện lên hồ sơ nhân sự.'
+        });
+    }
+};
+
+const getEmployeeMediaFile = async (req, res) => {
+    try {
+        await streamEmployeeMediaFile(req, res);
+    } catch (error) {
+        if (res.headersSent) return;
+        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
+        res.status(status).json({
+            success: false,
+            message: error.message || 'Không thể mở tệp đa phương tiện nhân sự.'
+        });
+    }
+};
+
+const deleteEmployeeMedia = async (req, res) => {
+    try {
+        const employee = await removeEmployeeMedia(req);
+        return res.json({
+            success: true,
+            message: 'Đã xóa tệp đa phương tiện khỏi hồ sơ nhân sự.',
+            data: {
+                avatarUrl: employee.avatarUrl || '',
+                mediaAttachments: employee.mediaAttachments || []
+            }
+        });
+    } catch (error) {
+        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
+        return res.status(status).json({
+            success: false,
+            message: error.message || 'Không thể xóa tệp đa phương tiện.'
+        });
+    }
+};
+
 module.exports = {
     getDepartments,
     createDepartment,
@@ -1754,6 +1895,10 @@ module.exports = {
     createEmployee,
     updateEmployee,
     deleteEmployee,
+    uploadEmployeeMediaMiddleware,
+    addEmployeeMedia,
+    getEmployeeMediaFile,
+    deleteEmployeeMedia,
     createLeaveRequest,
     getLeaveRequests,
     getLeaveOverview,

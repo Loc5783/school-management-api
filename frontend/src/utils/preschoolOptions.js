@@ -205,6 +205,45 @@ export const SCHOOL_YEAR_OPTIONS = [
   '2028-2029'
 ];
 
+export const HR_HEALTH_STATUS_OPTIONS = [
+  { value: '', label: '-- Chọn tình trạng sức khỏe định kỳ --' },
+  { value: 'fit', label: 'Đủ sức khỏe công tác' },
+  { value: 'monitoring', label: 'Cần theo dõi định kỳ' },
+  { value: 'expired', label: 'Chưa khám / Quá hạn khám định kỳ' }
+];
+
+export function formatHrHealthStatusLabel(val) {
+  if (!val) return 'Chưa cập nhật';
+  return HR_HEALTH_STATUS_OPTIONS.find((item) => item.value === val)?.label || val;
+}
+
+export const PEDAGOGICAL_CERT_SUGGESTIONS = [
+  'Chứng chỉ Nghiệp vụ Sư phạm Mầm non',
+  'Chứng chỉ Bảo mẫu – Chăm sóc Giáo dục trẻ',
+  'Giấy xác nhận Tập huấn VSATTP Bếp bán trú',
+  'Chứng chỉ Quản lý Giáo dục Mầm non',
+  'Chứng chỉ Sơ cấp cứu Học đường',
+  'Chứng chỉ Kế toán trưởng',
+  'Chưa yêu cầu / Đang bổ sung'
+];
+
+export const HR_MEDIA_CATEGORY_OPTIONS = [
+  { value: 'AVATAR', label: 'Ảnh thẻ / Chân dung nhân sự' },
+  { value: 'ID_CARD_FRONT', label: 'CCCD mặt trước' },
+  { value: 'ID_CARD_BACK', label: 'CCCD mặt sau' },
+  { value: 'DEGREE_CERT', label: 'Bằng cấp chuyên môn' },
+  { value: 'PEDAGOGICAL_CERT', label: 'Chứng chỉ Sư phạm Mầm non / VSATTP' },
+  { value: 'HEALTH_CERT', label: 'Giấy khám sức khỏe định kỳ' },
+  { value: 'LABOR_CONTRACT', label: 'Hợp đồng lao động / Quyết định (PDF/Ảnh)' },
+  { value: 'TEACHING_DEMO', label: 'Video / Audio tiết dạy & Hồ sơ năng lực' },
+  { value: 'OTHER', label: 'Tài liệu / Minh chứng khác' }
+];
+
+export function formatHrMediaCategoryLabel(val) {
+  if (!val) return 'Tài liệu khác';
+  return HR_MEDIA_CATEGORY_OPTIONS.find((item) => item.value === val)?.label || val;
+}
+
 /**
  * Lấy danh sách tên Phân hiệu (`campuses`) chuẩn của trường từ `tenant` lưu cục bộ hoặc API,
  * đảm bảo mặc định luôn là `'Cơ sở chính'` thay vì lấy nhầm tên đầy đủ của trường.

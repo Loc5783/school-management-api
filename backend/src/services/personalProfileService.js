@@ -162,6 +162,7 @@ const getMyPersonalProfile = async (req) => {
   // Bước 3: Hợp nhất thông tin để luôn hiển thị đầy đủ kể cả khi Admin trường chưa tạo bản ghi Employee
   const mergedPersonal = {
     fullName: employeeDoc?.fullName || uProfile.fullName || userDoc.username,
+    avatarUrl: employeeDoc?.avatarUrl || uProfile.avatar || '',
     gender: employeeDoc?.gender || uProfile.gender || '',
     birthDate: employeeDoc?.birthDate || uProfile.birthDate || null,
     phone: employeeDoc?.phone || uProfile.phone || '',
@@ -232,7 +233,16 @@ const getMyPersonalProfile = async (req) => {
           contractSignedDate: employeeDoc.contractSignedDate,
           contractStartDate: employeeDoc.contractStartDate,
           endDate: employeeDoc.endDate,
-          qualification: employeeDoc.qualification || { degree: '', major: '', graduationYear: null },
+          qualification: employeeDoc.qualification || {
+            degree: '',
+            major: '',
+            institution: '',
+            graduationYear: null,
+            pedagogicalCert: '',
+            certificatesNote: ''
+          },
+          healthCheck: employeeDoc.healthCheck || null,
+          mediaAttachments: employeeDoc.mediaAttachments || [],
           salarySummary: {
             baseSalary: Number(employeeDoc.salaryConfig?.baseSalary || 0),
             standardWorkDays: Number(employeeDoc.salaryConfig?.standardWorkDays || 26),

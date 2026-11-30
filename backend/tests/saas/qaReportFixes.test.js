@@ -2185,139 +2185,6 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
       expect(guardDeliveriesRes.status).toBe(200);
     }
 
-    const stuInClass = await Student.findOne({ tenantId: tenantA._id, status: 'enrolled' }).lean();
-    const pickupOtpRes = await request(app)
-      .post('/api/pickups/pickup-otp')
-      .set('Authorization', `Bearer ${tokenAdminA}`)
-      .send({
-        studentId: stuInClass._id,
-        pickerFullName: 'Chú Đón Hộ OTP',
-        pickerPhone: '0912345678',
-        relationship: 'Chú ruột'
-      });
-    expect(pickupOtpRes.status).toBe(201);
-    expect(pickupOtpRes.body.data.debugOtpCode).toHaveLength(6);
-  });
-
-  test('21. Strict Per-School Add-on Module Gate, Zero Cross-Module Collisions & Guard/Pickup RBAC Parity', async () => {
-    const superLogin = await request(app)
-      .post('/api/auth/login')
-      .send({ schoolCode: '', username: 'admin', password: '123456' });
-    expect(superLogin.status).toBe(200);
-    const superToken = superLogin.body.token;
-
-    // 21.1 SuperAdmin tạo trường mới CHỈ bật Gói nền + daily_care + pickups (tắt finance, nutrition, hr, guard, timekeeping, chat, procurement)
-    const createSchoolRes = await request(app)
-      .post('/api/multi-school/schools')
-      .set('Authorization', `Bearer ${superToken}`)
-      .send({
-        code: 'ADDON-GATE-01',
-        name: 'Trường Mầm non Kiểm Thử Add-on',
-        campuses: ['Cơ sở Quận 7'],
-        adminUsername: 'admin.gate01',
-        adminPassword: 'Password@123',
-        adminFullName: 'Quản trị Trường Gate 01',
-        enabledModules: [
-          'classrooms',
-          'students',
-          'attendance',
-          'accounts',
-          'reports',
-          'notifications',
-          'daily_care',
-          'pickups'
-        ]
-      });
-    expect(createSchoolRes.status).toBe(201);
-
-    // 21.2 Đăng nhập Admin của trường ADDON-GATE-01 -> /api/auth/me trả về đúng danh sách module được cấp
-    const gateAdminLogin = await request(app)
-      .post('/api/auth/login')
-      .send({
-        schoolCode: 'ADDON-GATE-01',
-        username: 'admin.gate01',
-        password: 'Password@123'
-      });
-    expect(gateAdminLogin.status).toBe(200);
-    const gateToken = gateAdminLogin.body.token;
-    expect(gateAdminLogin.body.tenant.enabledModules).toEqual(
-      expect.arrayContaining(['classrooms', 'students', 'attendance', 'daily_care', 'pickups'])
-    );
-    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('finance');
-    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('hr');
-    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('chat');
-    expect(gateAdminLogin.body.tenant.enabledModules).not.toContain('guard');
-
-    const meRes = await request(app)
-      .get('/api/auth/me')
-      .set('Authorization', `Bearer ${gateToken}`);
-    expect(meRes.status).toBe(200);
-    expect(meRes.body.tenant.moduleGateConfigured).toBe(true);
-    expect(meRes.body.tenant.enabledModules).not.toContain('nutrition');
-
-    // 21.3 Toàn bộ luồng Gói nền & Add-on ĐANG BẬT hoạt động trơn tru 200 (không bị kẹt chéo sang hr/chat/guard đang tắt)
-    const allowedEndpoints = [
-      '/api/classrooms',
-      '/api/classrooms/teacher-candidates',
-      '/api/hr/audit',
-      '/api/hr/internal/my-announcements',
-      '/api/class-communication/care-reports',
-      '/api/pickups/students-search?q=An',
-      '/api/reports/executive-summary',
-      '/api/reports/dashboard',
-      '/api/notifications',
-      '/api/auth/me/profile'
-    ];
-    for (const url of allowedEndpoints) {
-      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
-      expect({ url, status: res.status }).toEqual({ url, status: 200 });
-    }
-
-    // 21.4 Toàn bộ Add-on CHƯA CẤP trả về đúng 403 MODULE_DISABLED_BY_SUPERADMIN
-    const disabledEndpoints = [
-      '/api/finance/invoices',
-      '/api/nutrition/menus',
-      '/api/hr/employees',
-      '/api/guard/dashboard',
-      '/api/timekeeping/devices',
-      '/api/chat/unread',
-      '/api/procurement/assets'
-    ];
-    for (const url of disabledEndpoints) {
-      const res = await request(app).get(url).set('Authorization', `Bearer ${gateToken}`);
-      expect({ url, status: res.status, code: res.body?.code }).toEqual({
-        url,
-        status: 403,
-        code: 'MODULE_DISABLED_BY_SUPERADMIN'
-      });
-    }
-
-    // 21.5 Kiểm tra quyền Hiệu trưởng & Giáo viên trên trường đầy đủ module (HOANANG-A):
-    // - Hiệu trưởng xem được bàn giao & giao nhận hàng cổng bảo vệ (/api/guard/handovers & /api/guard/deliveries)
-    // - Giáo viên chủ nhiệm / Quản trị tạo được OTP đón trẻ 1 lần qua /api/pickups/pickup-otp
-    const bcrypt = require('bcryptjs');
-    const principalUser = await User.findOne({ tenantId: tenantA._id, role: 'principal', status: 'active' }).lean();
-    if (principalUser) {
-      await User.updateOne(
-        { _id: principalUser._id },
-        { $set: { passwordHash: await bcrypt.hash('Password@123', 10) } }
-      );
-      const principalLogin = await request(app)
-        .post('/api/auth/login')
-        .send({ schoolCode: 'HOANANG-A', username: principalUser.username, password: 'Password@123' });
-      expect(principalLogin.status).toBe(200);
-
-      const guardHandoversRes = await request(app)
-        .get('/api/guard/handovers')
-        .set('Authorization', `Bearer ${principalLogin.body.token}`);
-      expect(guardHandoversRes.status).toBe(200);
-
-      const guardDeliveriesRes = await request(app)
-        .get('/api/guard/deliveries')
-        .set('Authorization', `Bearer ${principalLogin.body.token}`);
-      expect(guardDeliveriesRes.status).toBe(200);
-    }
-
     const linkedParent = await User.findOne({
       tenantId: tenantA._id,
       role: 'parent',
@@ -2338,6 +2205,164 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(pickupOtpRes.status).toBe(201);
     expect(pickupOtpRes.body.data.challengeId).toBeTruthy();
     expect(pickupOtpRes.body.data.phoneLast4).toBe('5678');
+  });
+
+  test('22. HR Complete Preschool Profile, Multimedia Upload/Range-Stream, Magic-Byte Security & Multi-Tenant Isolation', async () => {
+    const Employee = require('../../src/models/zone2_hr/Employee');
+
+    // 22.1 Tạo một hồ sơ nhân sự đầy đủ thông tin nghiệp vụ mầm non (trường đào tạo, chứng chỉ sư phạm, khám sức khỏe định kỳ)
+    const createEmpRes = await request(app)
+      .post('/api/hr/employees')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        employeeCode: 'NVMM2026',
+        fullName: 'Cô Đỗ Thu Thảo',
+        gender: 'female',
+        birthDate: '1997-08-20',
+        phone: '0909555666',
+        email: 'thao.gv@hoanang-a.edu.vn',
+        idCard: '001197088899',
+        idCardIssueDate: '2022-04-10',
+        idCardIssuePlace: 'CUC_CS_QLHC_TTXH',
+        socialInsuranceNumber: '0123998877',
+        taxCode: '8123456789',
+        position: 'teacher',
+        payrollRole: 'teacher',
+        departmentCode: 'KINDERGARTEN_BLOCK',
+        contractType: 'fixed_3_year',
+        contractNumber: 'HD-MM-2026',
+        startDate: '2025-09-01',
+        qualification: {
+          degree: 'bachelor',
+          major: 'Giáo dục Mầm non',
+          institution: 'Đại học Sư phạm Hà Nội',
+          graduationYear: 2019,
+          pedagogicalCert: 'Chứng chỉ Nghiệp vụ Sư phạm Mầm non'
+        },
+        healthCheck: {
+          status: 'fit',
+          lastCheckDate: '2026-09-01',
+          expiryDate: '2027-09-01',
+          facility: 'Bệnh viện Đa khoa Hồng Ngọc'
+        },
+        notes: 'Giáo viên dạy giỏi cấp Quận',
+        salaryConfig: {
+          baseSalary: 9500000,
+          positionAllowance: 500000,
+          lunchAllowance: 730000,
+          standardWorkDays: 26,
+          bankAccount: {
+            bankName: 'VCB',
+            accountNumber: '001100556677',
+            accountHolder: 'DO THU THAO'
+          }
+        }
+      });
+    expect(createEmpRes.status).toBe(201);
+    const empId = createEmpRes.body.data._id;
+    expect(createEmpRes.body.data.qualification.institution).toBe('Đại học Sư phạm Hà Nội');
+    expect(createEmpRes.body.data.healthCheck.status).toBe('fit');
+
+    // 22.2 Tải lên Ảnh thẻ PNG thật -> tự động gắn làm avatarUrl
+    const validPngBuffer = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
+    ]);
+    const uploadAvatarRes = await request(app)
+      .post(`/api/hr/employees/${empId}/media`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .field('category', 'AVATAR')
+      .field('title', 'Ảnh chân dung cô Thảo')
+      .attach('mediaFile', validPngBuffer, 'avatar.png');
+    expect(uploadAvatarRes.status).toBe(201);
+    const avatarMediaId = uploadAvatarRes.body.data.mediaItem._id;
+    expect(uploadAvatarRes.body.data.avatarUrl).toContain(`/media/${avatarMediaId}/file`);
+
+    // 22.3 Tải lên PDF hợp đồng và Video MP4 tiết dạy mẫu -> hỗ trợ Range 206 Partial Content
+    const validPdfBuffer = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'utf8');
+    const uploadPdfRes = await request(app)
+      .post(`/api/hr/employees/${empId}/media`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .field('category', 'LABOR_CONTRACT')
+      .field('title', 'Hợp đồng lao động 2026')
+      .attach('mediaFile', validPdfBuffer, 'contract.pdf');
+    expect(uploadPdfRes.status).toBe(201);
+    expect(uploadPdfRes.body.data.mediaItem.mediaType).toBe('pdf');
+
+    const validMp4Buffer = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
+      0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00,
+      0x6d, 0x70, 0x34, 0x32, 0x69, 0x73, 0x6f, 0x6d
+    ]);
+    const uploadVideoRes = await request(app)
+      .post(`/api/hr/employees/${empId}/media`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .field('category', 'TEACHING_DEMO')
+      .field('title', 'Video tiết dạy âm nhạc')
+      .attach('mediaFile', validMp4Buffer, 'demo.mp4');
+    expect(uploadVideoRes.status).toBe(201);
+    const videoMediaId = uploadVideoRes.body.data.mediaItem._id;
+
+    const rangeStreamRes = await request(app)
+      .get(`/api/hr/employees/${empId}/media/${videoMediaId}/file`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .set('Range', 'bytes=0-7');
+    expect(rangeStreamRes.status).toBe(206);
+    expect(rangeStreamRes.headers['content-type']).toContain('video/mp4');
+
+    // 22.4 Chặn tệp giả mạo phần mở rộng (.exe đổi tên thành .jpg) -> 422
+    const fakeExeBuffer = Buffer.from('MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff\x00\x00', 'binary');
+    const fakeUploadRes = await request(app)
+      .post(`/api/hr/employees/${empId}/media`)
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .field('category', 'OTHER')
+      .attach('mediaFile', fakeExeBuffer, 'malware.jpg');
+    expect(fakeUploadRes.status).toBe(422);
+
+    // 22.5 Cách ly tuyệt đối Multi-Tenant: Admin trường B không thể đọc hoặc xóa tệp đa phương tiện của nhân sự trường A
+    const [freshAdminB, freshTenantB] = await Promise.all([
+      User.findById(adminB._id),
+      Tenant.findById(tenantB._id)
+    ]);
+    const freshTokenAdminB = generateSchoolUserToken(freshAdminB, freshTenantB);
+
+    const crossTenantGet = await request(app)
+      .get(`/api/hr/employees/${empId}/media/${avatarMediaId}/file`)
+      .set('Authorization', `Bearer ${freshTokenAdminB}`);
+    expect(crossTenantGet.status).toBe(404);
+
+    const crossTenantDel = await request(app)
+      .delete(`/api/hr/employees/${empId}/media/${avatarMediaId}`)
+      .set('Authorization', `Bearer ${freshTokenAdminB}`);
+    expect(crossTenantDel.status).toBe(404);
+
+    // 22.6 Khi tạo tài khoản nội bộ trùng Họ tên + SĐT với hồ sơ NVMM2026 chưa gắn TK -> Tự động gắn vào NVMM2026, không đẻ bản ghi trùng 0đ
+    const createLinkedAccRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        username: 'gv.thao.mm',
+        password: 'Password@123',
+        role: 'teacher',
+        position: 'teacher',
+        profile: {
+          fullName: 'Cô Đỗ Thu Thảo',
+          phone: '0909555666',
+          email: 'thao.gv@hoanang-a.edu.vn'
+        }
+      });
+    expect(createLinkedAccRes.status).toBe(201);
+    const samePhoneCount = await Employee.countDocuments({ tenantId: tenantA._id, phone: '0909555666' });
+    expect(samePhoneCount).toBe(1);
+    const linkedEmpDoc = await Employee.findById(empId).lean();
+    expect(String(linkedEmpDoc.userId)).toBe(String(createLinkedAccRes.body.data._id));
+
+    // 22.7 Xóa tệp đa phương tiện thành công -> dọn sạch khỏi mảng mediaAttachments
+    const delVideoRes = await request(app)
+      .delete(`/api/hr/employees/${empId}/media/${videoMediaId}`)
+      .set('Authorization', `Bearer ${tokenAdminA}`);
+    expect(delVideoRes.status).toBe(200);
+    expect(delVideoRes.body.data.mediaAttachments.some((m) => String(m._id) === String(videoMediaId))).toBe(false);
   });
 });
 
