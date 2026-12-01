@@ -33,20 +33,20 @@ router.put('/items/:id', roleCheck(['admin']), updateItem);
 router.delete('/items/:id', roleCheck(['admin']), deleteItem);
 
 // ===== Procurement Requests =====
-router.post('/requests', createProcurementRequest);
-router.get('/requests', getProcurementRequests);
+router.post('/requests', roleCheck(['admin', 'principal', 'teacher', 'chef', 'hr', 'accountant']), createProcurementRequest);
+router.get('/requests', roleCheck(['admin', 'principal', 'teacher', 'chef', 'hr', 'accountant']), getProcurementRequests);
 router.put('/requests/:id/approve', roleCheck(['admin', 'principal']), approveProcurementRequest);
 
 // ===== Purchase Orders =====
-router.get('/suppliers', roleCheck(['admin', 'principal']), getProcurementSuppliers);
-router.post('/orders', roleCheck(['admin']), createPurchaseOrder);
-router.get('/orders', roleCheck(['admin', 'principal']), getPurchaseOrders);
-router.put('/orders/:id/status', roleCheck(['admin']), updatePurchaseOrderStatus);
-router.put('/orders/:id/details', roleCheck(['admin']), updatePurchaseOrderDetails);
+router.get('/suppliers', roleCheck(['admin', 'principal', 'accountant']), getProcurementSuppliers);
+router.post('/orders', roleCheck(['admin', 'accountant']), createPurchaseOrder);
+router.get('/orders', roleCheck(['admin', 'principal', 'accountant']), getPurchaseOrders);
+router.put('/orders/:id/status', roleCheck(['admin', 'accountant']), updatePurchaseOrderStatus);
+router.put('/orders/:id/details', roleCheck(['admin', 'accountant']), updatePurchaseOrderDetails);
 
 // ===== Assets =====
-router.post('/assets', roleCheck(['admin']), createAsset);
-router.get('/assets', roleCheck(['admin', 'principal']), getAssets);
+router.post('/assets', roleCheck(['admin', 'accountant']), createAsset);
+router.get('/assets', roleCheck(['admin', 'principal', 'accountant', 'teacher']), getAssets);
 router.put('/assets/:id', roleCheck(['admin']), updateAsset);
 router.delete('/assets/:id', roleCheck(['admin']), deleteAsset);
 router.post('/assets/:id/maintenance', roleCheck(['admin']), addMaintenance);

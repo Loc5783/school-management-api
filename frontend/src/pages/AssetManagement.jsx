@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
@@ -10,6 +10,7 @@ import {
   createProcurementItem,
   createProcurementRequest,
   createPurchaseOrder,
+  deleteAsset,
   getAssets,
   getProcurementRequests,
   getPurchaseOrders,
@@ -47,7 +48,7 @@ const requestStatus = (status) => ({
 }[status] || [status || 'Chờ phê duyệt', 'neutral']);
 
 export default function AssetManagement() {
-  const role = getStoredUser().role;
+  const role = getStoredUser()?.role || '';
   const canManageAssets = ['admin', 'principal'].includes(role);
   const canViewAssetsAndOrders = ['admin', 'principal', 'accountant'].includes(role);
   const canReviewRequests = ['admin', 'principal'].includes(role);
@@ -174,8 +175,14 @@ export default function AssetManagement() {
 
   const handleLiquidate = async (assetId) => {
     if (submitting) return;
-    const reason = window.prompt('Nhập lý do thanh lý tài sản:');
-    if (!reason?.trim()) return;
+    const reason = window.prompt(
+      'Xác nhận THANH LÝ tài sản này (thao tác không thể hoàn tác).\nVui lòng nhập lý do thanh lý:'
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      feedback('error', 'Vui lòng nhập lý do thanh lý tài sản.');
+      return;
+    }
     setSubmitting(true);
     try {
       await liquidateAsset(assetId, { liquidationValue: 0, reason: reason.trim(), note: 'Thanh lý theo biên bản nhà trường' });
@@ -183,6 +190,24 @@ export default function AssetManagement() {
       await loadData();
     } catch (err) {
       feedback('error', err.response?.data?.message || 'Không thể thanh lý tài sản.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteAsset = async (asset) => {
+    if (submitting) return;
+    const confirmed = window.confirm(
+      `Xác nhận xóa tài sản "${asset.name}"?\n\nLưu ý: Hệ thống chỉ cho phép xóa các tài sản nhập nhầm chưa gắn đơn đặt hàng và chưa có lịch sử bảo trì/thanh lý. Với tài sản đã đưa vào sử dụng, hãy chọn "Thanh lý".`
+    );
+    if (!confirmed) return;
+    setSubmitting(true);
+    try {
+      await deleteAsset(asset._id);
+      feedback('success', `Đã xóa tài sản "${asset.name}".`);
+      await loadData();
+    } catch (err) {
+      feedback('error', err.response?.data?.message || 'Không thể xóa tài sản này.');
     } finally {
       setSubmitting(false);
     }
@@ -207,11 +232,21 @@ export default function AssetManagement() {
 
   const reviewRequest = async (id, approved) => {
     if (submitting) return;
+    let rejectionReason = '';
+    if (!approved) {
+      const inputReason = window.prompt('Nhập lý do từ chối đề xuất mua sắm:', 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.');
+      if (inputReason === null) return;
+      rejectionReason = inputReason.trim();
+      if (!rejectionReason) {
+        feedback('error', 'Vui lòng nhập lý do từ chối đề xuất.');
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       await approveProcurementRequest(id, approved
         ? { level: 2, status: 'approved' }
-        : { status: 'rejected', rejectionReason: 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.' });
+        : { status: 'rejected', rejectionReason });
       feedback('success', approved ? 'Đã duyệt đề xuất mua sắm.' : 'Đã từ chối đề xuất mua sắm.');
       await loadData();
     } catch (err) {
@@ -264,7 +299,10 @@ export default function AssetManagement() {
   const updateOrderStatus = async (order, status) => {
     if (submitting) return;
     const label = status === 'delivered' ? 'đã giao' : 'đã hủy';
-    if (!window.confirm(`Xác nhận chuyển đơn ${order.orderCode || ''} sang “${label}”?`)) return;
+    const confirmMsg = status === 'cancelled'
+      ? `Xác nhận HỦY đơn đặt hàng "${order.orderCode || ''}"?\n\nLưu ý: Đề xuất mua sắm gốc sẽ tự động mở lại để bạn có thể đặt nhà cung cấp khác (không thể hủy nếu đơn đã thanh toán hoặc đã gắn chứng từ chi/tài sản).`
+      : `Xác nhận đơn đặt hàng "${order.orderCode || ''}" đã được giao đầy đủ?`;
+    if (!window.confirm(confirmMsg)) return;
     setSubmitting(true);
     try {
       await updatePurchaseOrderStatus(order._id, { status });
@@ -381,7 +419,7 @@ export default function AssetManagement() {
         {loading ? <section className="asset-panel asset-loading"><span className="loading-orb" /> Đang cập nhật dữ liệu vận hành...</section> : <>
           {activeTab === 'assets' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">DANH MỤC TRUNG TÂM</p><h2>Tài sản & thiết bị</h2><p>Mỗi tài sản có vị trí sử dụng, trạng thái và nhật ký bảo trì riêng.</p></div><span className="history-count">{assets.length} tài sản</span></div>
-            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => handleLiquidate(asset._id)}>Thanh lý</button></> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
+            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); const canHardDelete = role === 'admin' && !asset.purchaseOrderId && !(asset.maintenanceHistory?.length > 0); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => handleLiquidate(asset._id)}>Thanh lý</button>{canHardDelete && <button className="danger" disabled={submitting} onClick={() => handleDeleteAsset(asset)}>Xóa</button>}</> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
           </section>}
 
           {activeTab === 'requests' && <section className="asset-panel">
@@ -534,7 +572,7 @@ function RequestCard({ request, canReview, canManage, submitting, onReview, onCr
       <div className="request-card-side">
         <span>ƯỚC TÍNH</span>
         <strong>{money(request.totalEstimatedCost || estimate)}</strong>
-        {request.status === 'pending' && (canReview ? (
+        {['pending', 'approved_l1'].includes(request.status) && (canReview ? (
           <div>
             <button className="button button-primary" disabled={submitting} onClick={() => onReview(request._id, true)}>Duyệt</button>
             <button className="button button-secondary" disabled={submitting} onClick={() => onReview(request._id, false)}>Từ chối</button>
@@ -552,26 +590,25 @@ function Field({ label, hint, children }) {
 }
 
 function Modal({ title, subtitle, onClose, children }) {
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     const handleKey = (e) => {
-      if (e.key === 'Escape' && onClose) onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
     };
     window.addEventListener('keydown', handleKey);
     return () => {
-      document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKey);
     };
-  }, [onClose]);
+  }, []);
 
   return createPortal(
     <div
       className="modal-backdrop asset-modal-backdrop"
       role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && onClose) onClose();
-      }}
     >
       <section className="asset-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>

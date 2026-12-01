@@ -502,7 +502,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                           Ca làm việc Bếp & Bảo vệ
                         </small>
                         <div style={{ display: 'grid', gap: '8px', marginTop: '6px' }}>
-                          {snapshot?.shifts.map((shift) => {
+                          {(snapshot?.shifts || []).map((shift) => {
                             const duty = dayCol.duties.find((d) => String(d._id) === String(shift._id));
                             if (!duty) return null;
                             const isUncovered = duty.uncovered;
@@ -732,7 +732,7 @@ function StaffingManagementInner({ employees, initialDate }) {
               </div>
             </div>
             <div className="staffing-shift-list">
-              {snapshot.replacements.map((item) => (
+              {(snapshot?.replacements || []).map((item) => (
                 <article key={item._id}>
                   <div>
                     <strong>{targetLabel(item) || 'Phân công'}</strong>
@@ -748,7 +748,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                   </button>
                 </article>
               ))}
-              {!snapshot.replacements.length && <p style={{ padding: '0 20px' }}>Chưa có người thay trong ngày này.</p>}
+              {!(snapshot?.replacements?.length) && <p style={{ padding: '0 20px' }}>Chưa có người thay trong ngày này.</p>}
             </div>
 
             <form

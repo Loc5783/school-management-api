@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 /**
  * Việt hóa hoàn toàn đơn vị tính nguyên liệu & món ăn bán trú mầm non.
@@ -77,26 +77,21 @@ export const STOCK_TIER_META = {
  * - Hỗ trợ phím `Esc` và bẫy tiêu điểm bàn phím `Tab / Shift+Tab` trong hộp thoại đang mở
  */
 export function useModalIsolation(isOpen, onClose, disabledClose = false) {
+  const onCloseRef = useRef(onClose);
+  const disabledCloseRef = useRef(disabledClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    disabledCloseRef.current = disabledClose;
+  }, [onClose, disabledClose]);
+
   useEffect(() => {
     if (!isOpen) return undefined;
 
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-
-    const appRoot = document.getElementById('root');
-    const prevInert = appRoot ? appRoot.inert : false;
-    const prevAriaHidden = appRoot ? appRoot.getAttribute('aria-hidden') : null;
-    if (appRoot) {
-      appRoot.inert = true;
-      appRoot.setAttribute('aria-hidden', 'true');
-    }
-
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !disabledClose) {
+      if (event.key === 'Escape' && !disabledCloseRef.current) {
         event.preventDefault();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
 
@@ -124,15 +119,8 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      if (appRoot) {
-        appRoot.inert = prevInert;
-        if (prevAriaHidden === null) appRoot.removeAttribute('aria-hidden');
-        else appRoot.setAttribute('aria-hidden', prevAriaHidden);
-      }
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose, disabledClose]);
+  }, [isOpen]);
 }
 

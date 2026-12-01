@@ -11,6 +11,7 @@ const MODAL_BACKDROP_SELECTOR = [
   '.asset-modal-backdrop',
   '.nutrition-modal-backdrop',
   '.hik-modal-backdrop',
+  '.audit-modal-backdrop',
   '.hr-journal-overlay',
   '.hr-lightbox-backdrop',
   '.student-excel-import-modal-overlay'
@@ -105,8 +106,13 @@ export default function ModalInteractionGuard() {
 
     syncModalIsolation();
 
+    let resyncTimer = null;
     const observer = new MutationObserver(() => {
       syncModalIsolation();
+      // Chạy thêm 1 nhịp kiểm chứng sau khi toàn bộ React passive useEffect cleanups đã chạy xong,
+      // ngăn triệt để việc một component cũ ghi đè ngược overflow='hidden' hoặc #root.inert=true.
+      if (resyncTimer) window.clearTimeout(resyncTimer);
+      resyncTimer = window.setTimeout(syncModalIsolation, 0);
     });
 
     observer.observe(document.body, {
@@ -115,6 +121,7 @@ export default function ModalInteractionGuard() {
     });
 
     return () => {
+      if (resyncTimer) window.clearTimeout(resyncTimer);
       observer.disconnect();
       document.documentElement.removeAttribute('data-hn-modal-open');
       document.documentElement.style.overflow = '';

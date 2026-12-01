@@ -11,6 +11,8 @@ export const liquidateAsset = (id, data) => api.post(`/procurement/assets/${id}/
 // ===== Danh mục mặt hàng =====
 export const getProcurementItems = (params) => api.get('/procurement/items', { params });
 export const createProcurementItem = (data) => api.post('/procurement/items', data);
+export const updateProcurementItem = (id, data) => api.put(`/procurement/items/${id}`, data);
+export const deleteProcurementItem = (id) => api.delete(`/procurement/items/${id}`);
 
 // ===== Đề xuất mua sắm =====
 export const getProcurementRequests = (params) => api.get('/procurement/requests', { params });

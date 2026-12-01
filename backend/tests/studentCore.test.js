@@ -1,6 +1,7 @@
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-to-sign-jwt-tokens-123456789';
 process.env.JWT_ISSUER = 'school-management-api';
 process.env.JWT_AUDIENCE = 'school-management-web';
+jest.setTimeout(60000);
 
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
@@ -19,8 +20,8 @@ const token = (user) => ({ Authorization: `Bearer ${generateToken(user)}` });
 const user = (role, extra = {}) => User.create({ username: `${role}-${new mongoose.Types.ObjectId()}`, passwordHash: 'not-used', role, status: 'active', profile: { fullName: role }, ...extra });
 const payload = (overrides = {}) => ({ fullName: 'Bé Minh', birthDate: '2021-02-01', gender: 'male', classroomId: classroomA, schoolYear: '2026-2027', ...overrides });
 
-beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } }); await mongoose.connect(mongo.getUri()); });
-afterAll(async () => { await mongoose.disconnect(); await mongo.stop(); });
+beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } }); await mongoose.connect(mongo.getUri()); }, 30000);
+afterAll(async () => { await mongoose.disconnect(); await mongo.stop(); }, 30000);
 beforeEach(async () => {
   await Promise.all([User.deleteMany({}), Classroom.deleteMany({}), Student.deleteMany({}), StudentCodeCounter.deleteMany({}), AuditLog.deleteMany({})]);
   [admin, principal, teacher] = await Promise.all([user('admin'), user('principal'), user('teacher')]);

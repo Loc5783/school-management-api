@@ -255,6 +255,14 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
   const handleToggleLock = async (acc) => {
     if (submitting) return;
     const nextStatus = acc.status === 'active' ? 'suspended' : 'active';
+    if (
+      nextStatus === 'suspended' &&
+      !window.confirm(
+        `Xác nhận TẠM KHÓA tài khoản "@${acc.username}" (${acc.profile?.fullName || acc.role})?\nPhiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi ngay lập tức.`
+      )
+    ) {
+      return;
+    }
     setSubmitting(true);
     setNotice(null);
     try {

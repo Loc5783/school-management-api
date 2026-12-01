@@ -427,7 +427,7 @@ export default function EmployeeManagement() {
     );
   }, []);
 
-  const role = getStoredUser().role;
+  const role = getStoredUser()?.role || '';
   const canOperateHr = ['admin', 'hr'].includes(role);
   const canManageHr = canOperateHr;
   const canReviewHr = canOperateHr || role === 'principal';
@@ -515,6 +515,16 @@ export default function EmployeeManagement() {
           setFormError('Mật khẩu tài khoản khởi tạo phải từ 6 ký tự trở lên.');
           return;
         }
+      }
+      if (
+        editingEmployee &&
+        form.status === 'resigned' &&
+        editingEmployee.status !== 'resigned' &&
+        !window.confirm(
+          `Xác nhận chuyển nhân sự "${form.fullName || editingEmployee.fullName}" sang trạng thái ĐÃ NGHỈ VIỆC?\n\nLưu ý quan trọng:\n• Hệ thống sẽ tự động khóa tài khoản đăng nhập liên kết.\n• Tự động giải phóng phân công Giáo viên chủ nhiệm lớp học, hủy ca trực tương lai và tắt nhận diện máy chấm công.\n• Lịch sử công và lương cũ vẫn được bảo toàn nguyên vẹn.`
+        )
+      ) {
+        return;
       }
       const resolvedAccountRole = ACCOUNT_ROLE_BY_POSITION[form.position] || form.accountRole || 'teacher';
       const resolvedPayrollRole = ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole || 'teacher';
@@ -797,11 +807,15 @@ export default function EmployeeManagement() {
   };
 
   const handleRejectCorrection = async (id) => {
-    const reason = window.prompt('Nhập lý do từ chối:');
+    const reason = window.prompt('Nhập lý do từ chối đơn chấm công bù:');
     if (reason === null) return;
+    if (!reason.trim()) {
+      setNotice({ type: 'error', text: 'Vui lòng nhập lý do từ chối rõ ràng.' });
+      return;
+    }
     try {
       const request = pendingCorrections.find((item) => item._id === id);
-      await rejectCorrection(id, request?.version, reason);
+      await rejectCorrection(id, request?.version, reason.trim());
       await load();
       setNotice({ type: 'success', text: 'Đã từ chối đơn chấm công bù.' });
     } catch (err) {
@@ -1923,6 +1937,7 @@ export default function EmployeeManagement() {
                       >
                         <option value="active">Đang làm việc</option>
                         <option value="on_leave">Đang nghỉ phép / Thai sản</option>
+                        <option value="resigned">Đã nghỉ việc (Khóa TK &amp; gỡ lớp)</option>
                       </select>
                     ) : (
                       <input value="Đang làm việc" readOnly />

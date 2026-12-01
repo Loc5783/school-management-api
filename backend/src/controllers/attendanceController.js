@@ -555,10 +555,25 @@ const deleteAttendance = async (req, res) => {
         if (!isValidObjectId(id)) {
             return res.status(400).json({ message: 'ID không hợp lệ' });
         }
-        const record = await StudentAttendance.findOneAndDelete({ _id: id, ...tenantFilter });
-        if (!record) {
+        const current = await StudentAttendance.findOne({ _id: id, ...tenantFilter });
+        if (!current) {
             return res.status(404).json({ message: 'Không tìm thấy bản ghi điểm danh' });
         }
+        const dateKey = current.attendanceDateKey || getWorkDate(current.attendDate);
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
+        const PickupRecord = require('../models/zone3_school/PickupRecord');
+        const [closedPeriod, closedKitchen, confirmedPickup] = await Promise.all([
+            AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
+            KitchenDayClosing.exists({ dateKey, ...tenantFilter }),
+            PickupRecord.exists({ studentId: current.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
+        ]);
+        if (closedPeriod || closedKitchen || confirmedPickup) {
+            return res.status(409).json({
+                message: 'Không thể xóa điểm danh khi ngày học đã chốt suất ăn bếp, đã khóa kỳ kế toán hoặc trẻ đã được bàn giao đón về.'
+            });
+        }
+        await current.deleteOne();
         res.json({ message: 'Xóa điểm danh thành công' });
     } catch (err) {
         if (err.statusCode) {

@@ -46,7 +46,8 @@ export const downloadExcelFile = async (url, params = {}, defaultFilename = 'Xua
   try {
     const response = await api.get(url, {
       params,
-      responseType: 'blob'
+      responseType: 'blob',
+      timeout: 60000
     });
 
     if (response.data && response.data.type === 'application/json') {

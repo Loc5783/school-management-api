@@ -247,7 +247,7 @@ export default function HrAuditJournal() {
         >
           <div className="audit-kpi-meta">
             <span>Tổng hoạt động ghi nhận</span>
-            <strong>{summary.total.toLocaleString('vi-VN')}</strong>
+            <strong>{Number(summary?.total || 0).toLocaleString('vi-VN')}</strong>
             <small>Toàn bộ lịch sử trong kỳ đang chọn</small>
           </div>
           <div className="audit-kpi-icon">
@@ -262,7 +262,7 @@ export default function HrAuditJournal() {
         >
           <div className="audit-kpi-meta">
             <span>Thay đổi &amp; Cấp phát dữ liệu</span>
-            <strong style={{ color: '#047857' }}>{summary.change.toLocaleString('vi-VN')}</strong>
+            <strong style={{ color: '#047857' }}>{Number(summary?.change || 0).toLocaleString('vi-VN')}</strong>
             <small>Tạo mới, sửa hồ sơ, đổi quyền, chốt lương</small>
           </div>
           <div className="audit-kpi-icon">
@@ -278,10 +278,10 @@ export default function HrAuditJournal() {
           <div className="audit-kpi-meta">
             <span>Lượt tra cứu &amp; Xuất báo cáo</span>
             <strong style={{ color: '#1d4ed8' }}>
-              {(summary.read + summary.export).toLocaleString('vi-VN')}
+              {(Number(summary?.read || 0) + Number(summary?.export || 0)).toLocaleString('vi-VN')}
             </strong>
             <small>
-              {summary.export > 0
+              {Number(summary?.export || 0) > 0
                 ? `Trong đó có ${summary.export} lượt xuất tệp Excel`
                 : 'Các lượt mở xem danh sách & hồ sơ'}
             </small>
@@ -293,15 +293,15 @@ export default function HrAuditJournal() {
 
         <button
           type="button"
-          className={`audit-kpi-card kpi-blocked ${summary.blocked > 0 ? 'has-alerts' : ''} ${
+          className={`audit-kpi-card kpi-blocked ${Number(summary?.blocked || 0) > 0 ? 'has-alerts' : ''} ${
             activeOp === 'blocked' ? 'is-active' : ''
           }`}
           onClick={() => applyInstantFilter({ operation: activeOp === 'blocked' ? '' : 'blocked' })}
         >
           <div className="audit-kpi-meta">
             <span>Truy cập vượt quyền bị chặn</span>
-            <strong style={{ color: summary.blocked > 0 ? '#b91c1c' : '#0f172a' }}>
-              {summary.blocked.toLocaleString('vi-VN')}
+            <strong style={{ color: Number(summary?.blocked || 0) > 0 ? '#b91c1c' : '#0f172a' }}>
+              {Number(summary?.blocked || 0).toLocaleString('vi-VN')}
             </strong>
             <small>
               {summary.blocked > 0

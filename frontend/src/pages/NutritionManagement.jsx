@@ -979,6 +979,16 @@ export default function NutritionManagement() {
       setReturnMenuModalOpen(true);
       return;
     }
+    if (action === 'archive') {
+      const scopeHint =
+        !isRegularTeacher && !isParent && menuDisplayMode === 'shared' && activeSharedGroup?.menus?.length > 1
+          ? `toàn bộ nhóm Thực đơn Chung (${activeSharedGroup.menus.length} lớp)`
+          : 'thực đơn này';
+      const accepted = window.confirm(
+        `Xác nhận đưa ${scopeHint} vào Lưu trữ?\n\nLưu ý: Sau khi lưu trữ, thực đơn sẽ ngưng hiển thị trên Bảng Bếp và Cổng Phụ huynh (bạn có thể lập thực đơn mới thay thế cho tuần này nếu cần).`
+      );
+      if (!accepted) return;
+    }
     setWorkflowBusyAction(action);
     try {
       const isSharedView = !isRegularTeacher && !isParent && menuDisplayMode === 'shared' && activeSharedGroup;
@@ -1174,13 +1184,24 @@ export default function NutritionManagement() {
   };
 
   const handleDeleteDish = async (dish) => {
-    if (!window.confirm(`Xóa món "${dish.name}" khỏi danh mục?`)) return;
+    if (submitting) return;
+    const confirmed = window.confirm(
+      `Xác nhận xóa món "${dish.name}" khỏi danh mục?\n\nLưu ý: Nếu món ăn đã từng sử dụng trong thực đơn hoặc khay thay thế dị ứng, hệ thống sẽ tự động chuyển sang "Ngừng sử dụng" để bảo toàn lịch sử đối soát.`
+    );
+    if (!confirmed) return;
+    setSubmitting(true);
     try {
       const response = await deleteDish(dish._id);
-      showFeedback('success', response.data?.message || 'Đã xóa món ăn.');
+      const isDeactivated = response.data?.action === 'deactivated';
+      showFeedback(
+        isDeactivated ? 'warning' : 'success',
+        response.data?.message || (isDeactivated ? 'Đã chuyển món ăn sang Ngừng sử dụng.' : 'Đã xóa món ăn.')
+      );
       await loadTabData();
     } catch (err) {
-      showFeedback('error', err.response?.data?.message || 'Không thể xóa món ăn đang dùng trong thực đơn.');
+      showFeedback('error', err.response?.data?.message || 'Không thể xóa món ăn lúc này.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1269,13 +1290,24 @@ export default function NutritionManagement() {
   };
 
   const handleDeleteIngredient = async (ingredient) => {
-    if (!window.confirm(`Xóa nguyên liệu "${ingredient.name}"?`)) return;
+    if (submitting) return;
+    const confirmed = window.confirm(
+      `Xác nhận xóa nguyên liệu "${ingredient.name}"?\n\nLưu ý: Nếu nguyên liệu đang có trong công thức món ăn hoặc lịch sử xuất nhập kho, hệ thống sẽ tự động chuyển sang "Ngừng sử dụng" để bảo toàn dữ liệu truy xuất.`
+    );
+    if (!confirmed) return;
+    setSubmitting(true);
     try {
       const res = await deleteIngredient(ingredient._id);
-      showFeedback('success', res.data?.message || 'Đã xóa nguyên liệu.');
+      const isDeactivated = res.data?.action === 'deactivated';
+      showFeedback(
+        isDeactivated ? 'warning' : 'success',
+        res.data?.message || (isDeactivated ? 'Đã chuyển nguyên liệu sang Ngừng sử dụng.' : 'Đã xóa nguyên liệu.')
+      );
       await loadTabData();
     } catch (err) {
-      showFeedback('error', err.response?.data?.message || 'Không thể xóa nguyên liệu đang còn tồn kho.');
+      showFeedback('error', err.response?.data?.message || 'Không thể xóa nguyên liệu lúc này.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -2387,13 +2419,16 @@ export default function NutritionManagement() {
                               {canManageInventory && (
                                 <td>
                                   <div className="classroom-actions">
-                                    {inv.status === 'expired' && inv.quantity > 0 && (
+                                    {inv.quantity > 0 && !['depleted', 'disposed'].includes(inv.status) && (
                                       <button
                                         type="button"
                                         className="button button-danger"
+                                        disabled={submitting}
                                         onClick={() => {
                                           setSelectedInventoryLot(inv);
-                                          setDisposeReason('Lô thực phẩm hết hạn sử dụng');
+                                          setDisposeReason(
+                                            inv.status === 'expired' ? 'Lô thực phẩm hết hạn sử dụng' : ''
+                                          );
                                           setShowDisposeLotModal(true);
                                         }}
                                       >

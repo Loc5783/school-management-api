@@ -60,8 +60,11 @@ const isFormulaCell = (cell) => {
   if (val && typeof val === 'object' && ('formula' in val || 'sharedFormula' in val)) {
     return true;
   }
-  if (typeof val === 'string' && val.trim().startsWith('=')) {
-    return true;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^[=@]/.test(trimmed) || /^[+-](?![0-9]+(?:\.[0-9]+)?$)/.test(trimmed)) {
+      return true;
+    }
   }
   return false;
 };
@@ -971,7 +974,14 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
   const tenantFilter = buildTenantFilter(context, { throwOnInvalid: true });
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    throw Object.assign(
+      new Error('Tập tin không phải bảng tính Excel (.xlsx) hợp lệ hoặc cấu trúc tệp bị hỏng.'),
+      { statusCode: 400 }
+    );
+  }
   const is1904 = Boolean(workbook.properties && workbook.properties.date1904);
 
   let dataSheet = workbook.getWorksheet('Mức thu');
@@ -981,6 +991,9 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
 
   if (!dataSheet || dataSheet.rowCount <= 1) {
     throw Object.assign(new Error('Tập tin Excel không có dữ liệu mức thu để xử lý.'), { statusCode: 422 });
+  }
+  if (dataSheet.actualRowCount > 20000) {
+    throw Object.assign(new Error('Tập tin Excel vượt quá giới hạn số dòng cho phép.'), { statusCode: 422 });
   }
 
   // Đối chiếu header cột với dictionary
@@ -994,9 +1007,12 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
   });
 
   const parsedRows = [];
-  const rowCount = dataSheet.rowCount;
+  const nonEmptyRowNumbers = [];
+  dataSheet.eachRow({ includeEmpty: false }, (_row, rowNum) => {
+    if (rowNum >= 2) nonEmptyRowNumbers.push(rowNum);
+  });
 
-  for (let r = 2; r <= rowCount; r++) {
+  for (const r of nonEmptyRowNumbers) {
     const row = dataSheet.getRow(r);
     let hasContent = false;
     row.eachCell(() => { hasContent = true; });
@@ -1214,17 +1230,14 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
     }
   }
 
-  // Kiểm tra khóa kỳ kế toán
-  let periodClosedFound = false;
-  let closedPeriodName = '';
+  // Kiểm tra tất cả các kỳ kế toán có trong file (không dừng sớm ở kỳ đầu tiên)
+  const closedPeriodsSet = new Set();
   const periodsInFile = [...new Set(parsedRows.map(r => r.period).filter(p => PERIOD_REGEX.test(p)))];
   for (const p of periodsInFile) {
     try {
       await assertOpen(fromPeriod(p), null, context);
     } catch {
-      periodClosedFound = true;
-      closedPeriodName = p;
-      break;
+      closedPeriodsSet.add(p);
     }
   }
 
@@ -1236,7 +1249,7 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
   const existingMap = new Set(existingSchedules.map(s => `${s.period}___${String(s.classroomId || '__all__')}`));
 
   for (const item of parsedRows) {
-    if (periodClosedFound && item.period === closedPeriodName) {
+    if (closedPeriodsSet.has(item.period)) {
       item.isValid = false;
       item.errors.push(`Kỳ kế toán ${item.period} đã chốt sổ. Không thể thêm mới mức thu vào kỳ đã đóng.`);
     }
@@ -1278,7 +1291,14 @@ const parseAndValidateInvoices = async (buffer, { defaultPeriod = '', context = 
   const tenantFilter = buildTenantFilter(context, { throwOnInvalid: true });
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    throw Object.assign(
+      new Error('Tập tin không phải bảng tính Excel (.xlsx) hợp lệ hoặc cấu trúc tệp bị hỏng.'),
+      { statusCode: 400 }
+    );
+  }
   const is1904 = Boolean(workbook.properties && workbook.properties.date1904);
 
   let dataSheet = workbook.getWorksheet('Hóa đơn học phí');
@@ -1289,15 +1309,21 @@ const parseAndValidateInvoices = async (buffer, { defaultPeriod = '', context = 
   if (!dataSheet || dataSheet.rowCount <= 1) {
     throw Object.assign(new Error('Tập tin Excel không có dữ liệu hóa đơn để xử lý.'), { statusCode: 422 });
   }
+  if (dataSheet.actualRowCount > 20000) {
+    throw Object.assign(new Error('Tập tin Excel vượt quá giới hạn số dòng cho phép.'), { statusCode: 422 });
+  }
 
   const headerRow = dataSheet.getRow(1);
   const headerMap = mapAndValidateHeaders(headerRow, INVOICE_COLUMNS);
 
   const parsedRows = [];
   const candidateStudentCodes = new Set();
-  const rowCount = dataSheet.rowCount;
+  const nonEmptyInvoiceRows = [];
+  dataSheet.eachRow({ includeEmpty: false }, (_row, rowNum) => {
+    if (rowNum >= 2) nonEmptyInvoiceRows.push(rowNum);
+  });
 
-  for (let r = 2; r <= rowCount; r++) {
+  for (const r of nonEmptyInvoiceRows) {
     const row = dataSheet.getRow(r);
     let hasContent = false;
     row.eachCell(() => { hasContent = true; });

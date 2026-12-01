@@ -46,6 +46,7 @@ const {
     getSuppliers,
     createSupplier,
     updateSupplier,
+    deleteSupplier,
     // Equipment
     getEquipments,
     createEquipment,
@@ -119,6 +120,7 @@ router.get('/inventory/transactions', roleCheck(['admin', 'principal', 'chef', '
 router.get('/suppliers', roleCheck(['admin', 'principal', 'chef', 'accountant']), getSuppliers);
 router.post('/suppliers', roleCheck(['admin', 'chef']), createSupplier);
 router.put('/suppliers/:id', roleCheck(['admin', 'chef']), updateSupplier);
+router.delete('/suppliers/:id', roleCheck(['admin', 'chef']), deleteSupplier);
 
 // ===== THIẾT BỊ BẾP CHUNG =====
 router.get('/equipment', roleCheck(['admin', 'principal', 'chef']), getEquipments);

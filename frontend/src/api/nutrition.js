@@ -38,6 +38,8 @@ export const getInventoryTransactions = (params) => api.get('/nutrition/inventor
 
 export const getSuppliers = () => api.get('/nutrition/suppliers');
 export const createSupplier = (data) => api.post('/nutrition/suppliers', data);
+export const updateSupplier = (id, data) => api.put(`/nutrition/suppliers/${id}`, data);
+export const deleteSupplier = (id) => api.delete(`/nutrition/suppliers/${id}`);
 
 export const getEquipments = () => api.get('/nutrition/equipment');
 export const createEquipment = (data) => api.post('/nutrition/equipment', data);

@@ -291,6 +291,35 @@ const MULTI_TENANT_INDEX_GROUPS = [
       { name: 'tenantId_1_qrCode_1_unique', keys: { tenantId: 1, qrCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, qrCode: { $type: 'string', $gt: '' } } } },
       { name: 'legacy_qrCode_1_unique', keys: { qrCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, qrCode: { $type: 'string', $gt: '' } } } }
     ]
+  },
+  {
+    col: 'menus',
+    legacyGlobalIndex: 'tenantId_1_classroomId_1_schoolYear_1_weekNumber_1_unique',
+    extraDropIndexes: ['legacy_classroomId_1_schoolYear_1_weekNumber_1_unique', 'classroomId_1_schoolYear_1_weekNumber_1'],
+    specs: [
+      {
+        name: 'tenantId_1_classroomId_1_schoolYear_1_weekNumber_1_active_unique',
+        keys: { tenantId: 1, classroomId: 1, schoolYear: 1, weekNumber: 1 },
+        options: {
+          unique: true,
+          partialFilterExpression: {
+            tenantId: { $type: 'objectId' },
+            status: { $in: ['draft', 'pending_approval', 'published'] }
+          }
+        }
+      },
+      {
+        name: 'legacy_classroomId_1_schoolYear_1_weekNumber_1_active_unique',
+        keys: { classroomId: 1, schoolYear: 1, weekNumber: 1 },
+        options: {
+          unique: true,
+          partialFilterExpression: {
+            tenantId: null,
+            status: { $in: ['draft', 'pending_approval', 'published'] }
+          }
+        }
+      }
+    ]
   }
 ];
 

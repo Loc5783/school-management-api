@@ -76,13 +76,14 @@ const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter(req, file, cb) {
+    const lowerName = String(file?.originalname || '').toLowerCase();
     if (
-      file.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-      file.originalname.toLowerCase().endsWith('.xlsx')
+      file?.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      lowerName.endsWith('.xlsx')
     ) {
       cb(null, true);
     } else {
-      cb(new Error('Chỉ chấp nhận tập tin định dạng Excel (.xlsx)'));
+      cb(Object.assign(new Error('Chỉ chấp nhận tập tin định dạng Excel (.xlsx)'), { statusCode: 400 }));
     }
   }
 });
@@ -92,11 +93,14 @@ const handleUploadExcel = (req, res, next) => {
     if (err) {
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
-          return res.status(400).json({ success: false, message: 'Dung lượng file vượt quá giới hạn cho phép (tối đa 5MB).' });
+          return res.status(413).json({ success: false, message: 'Dung lượng tệp vượt quá giới hạn cho phép (tối đa 5 MB).' });
         }
-        return res.status(400).json({ success: false, message: err.message || 'Lỗi tải lên tệp tin.' });
+        return res.status(400).json({ success: false, message: 'Tệp tải lên không hợp lệ (chỉ gửi 1 tệp Excel ở trường "file").' });
       }
-      return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Lỗi xử lý tệp tin tải lên.' });
+      if (/multipart|boundary/i.test(String(err.message || ''))) {
+        return res.status(400).json({ success: false, message: 'Biểu mẫu tải tệp lên không đúng chuẩn multipart/form-data.' });
+      }
+      return res.status(err.statusCode || 400).json({ success: false, message: err.statusCode ? err.message : 'Lỗi xử lý tệp tải lên.' });
     }
     next();
   });

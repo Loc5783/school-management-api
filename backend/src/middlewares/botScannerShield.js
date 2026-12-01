@@ -23,20 +23,24 @@ const BAN_DURATION_MS = 15 * 60 * 1000;
 const MAX_SCANNER_STRIKES = 8;
 
 // Nhận diện User-Agent của các công cụ dò quét lỗ hổng / khai thác tự động phổ biến
-const MALICIOUS_SCANNER_UA_REGEX = /\b(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|nessus|openvas|havij|appscan|commix|wpscan|jaeles|feroxbuster|dirsearch)\b/i;
+const MALICIOUS_SCANNER_UA_REGEX = /\b(sqlmap|nikto|nmap|masscan|zgrab|zgrab2|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|nessus|openvas|havij|appscan|commix|wpscan|jaeles|feroxbuster|dirsearch|hydra|medusa|patator|burpsuite|arachni|w3af|skipfish|dalfox|censysinspect)\b/i;
 
-// Nhận diện các đường dẫn dò quét lỗ hổng phổ biến trên Internet (PHP, WordPress, Dotfiles, Cloud/Router exploits)
+// Nhận diện các đường dẫn dò quét lỗ hổng phổ biến trên Internet (PHP, WordPress, Dotfiles, Archive/Key dumps, Cloud/Router exploits)
 const EXPLOIT_PROBE_PATH_REGEX = new RegExp(
   [
-    '^\\/\\.(env|git|svn|hg|aws|ssh|docker|vscode|idea|htaccess|htpasswd|npmrc|bashrc|DS_Store)(?:[\\/.]|$)',
+    '^\\/\\.(env|git|svn|hg|aws|ssh|docker|vscode|idea|htaccess|htpasswd|npmrc|bashrc|DS_Store|well-known\\/security\\.txt)(?:[\\/.]|$)',
     '^\\/(wp-admin|wp-login|wp-content|wp-includes|xmlrpc\\.php|phpmyadmin|pma|myadmin|adminer|mysqladmin)(?:[\\/.]|$)',
-    '^\\/(actuator|cgi-bin|boaform|HNAP1|GponForm|autodiscover|ecp|_ignition|telescope|server-status|server-info)(?:[\\/.]|$)',
-    '^\\/vendor\\/phpunit(?:[\\/]|$)',
+    '^\\/(actuator|cgi-bin|boaform|HNAP1|GponForm|autodiscover|ecp|_ignition|telescope|server-status|server-info|owa|dana-na|sslvpn|tmui|jmx-console|web-console|solr|jenkins|hudson|invoker)(?:[\\/.]|$)',
+    '^\\/(manager\\/html|v2\\/_catalog|vendor\\/phpunit)(?:[\\/]|$)',
+    '^\\/(etc\\/(passwd|shadow|hosts)|proc\\/self|windows\\/(win\\.ini|system32))(?:[\\/.]|$)',
     '^\\/(dockerfile|docker-compose|package\\.json|package-lock\\.json|yarn\\.lock|composer\\.json|web\\.config)(?:[\\/.]|$)',
-    '\\.(php[0-9]?|phtml|asp|aspx|jsp|jspx|cgi|pl|sh|bak|sql|ini|conf|swp)$'
+    '\\.(php[0-9]?|phtml|asp|aspx|jsp|jspx|cgi|pl|sh|bak|sql|ini|conf|swp|old|orig|save|pem|key|crt|pfx|p12|ovpn|kdbx|sqlite|db|yml|yaml|toml|zip|tar|gz|tgz|rar|7z)$'
   ].join('|'),
   'i'
 );
+
+// Nhận diện mã hóa URL kép hoặc ẩn ký tự nhảy thư mục / null-byte trong raw URL
+const ENCODED_TRAVERSAL_OR_NULL_REGEX = /(%2e%2e|%252e|%00|%2500|%5c|%255c)/i;
 
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -56,6 +60,9 @@ const isTestEnvironment = () =>
  * @returns {string}
  */
 const getClientIp = (req) => {
+  if (isTestEnvironment() && req.headers?.['x-test-scanner-ip']) {
+    return String(req.headers['x-test-scanner-ip']).trim();
+  }
   const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim();
   return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
 };
@@ -94,8 +101,8 @@ const pruneTrackerIfNeeded = (now) => {
  * Ghi nhận 1 lần vi phạm dò quét lỗ hổng từ IP ngoại mạng; nếu vượt ngưỡng thì cách ly tạm thời.
  * @param {string} ip
  */
-const recordScannerStrike = (ip) => {
-  if (isTestEnvironment() || isLoopbackIp(ip)) return;
+const recordScannerStrike = (ip, allowInTest = false) => {
+  if ((!allowInTest && isTestEnvironment()) || isLoopbackIp(ip)) return;
 
   const now = Date.now();
   pruneTrackerIfNeeded(now);
@@ -115,10 +122,11 @@ const recordScannerStrike = (ip) => {
 /**
  * Kiểm tra xem IP hiện tại có đang trong thời gian bị cách ly do quét lỗ hổng hay không.
  * @param {string} ip
+ * @param {boolean} [allowInTest=false]
  * @returns {boolean}
  */
-const isIpQuarantined = (ip) => {
-  if (isTestEnvironment() || isLoopbackIp(ip)) return false;
+const isIpQuarantined = (ip, allowInTest = false) => {
+  if ((!allowInTest && isTestEnvironment()) || isLoopbackIp(ip)) return false;
   const entry = scannerIpTracker.get(ip);
   if (!entry) return false;
   const now = Date.now();
@@ -195,8 +203,9 @@ const botScannerShieldMiddleware = (req, res, next) => {
   }
 
   // 2. Từ chối tức thời nếu IP đang bị tạm khóa do hành vi quét lỗ hổng hàng loạt
+  const allowStrikeInTest = Boolean(isTestEnvironment() && req.headers?.['x-test-scanner-ip']);
   const clientIp = getClientIp(req);
-  if (isIpQuarantined(clientIp)) {
+  if (isIpQuarantined(clientIp, allowStrikeInTest)) {
     return res.status(429).json({
       success: false,
       code: 'SCANNER_QUARANTINED',
@@ -206,7 +215,7 @@ const botScannerShieldMiddleware = (req, res, next) => {
 
   // 3. Chặn URL quá dài bất thường (Buffer/Regex DoS)
   if (rawUrl.length > MAX_URL_LENGTH) {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(414).json({
       success: false,
       message: 'Đường dẫn truy cập vượt quá độ dài cho phép.'
@@ -216,7 +225,7 @@ const botScannerShieldMiddleware = (req, res, next) => {
   // 4. Chặn HTTP Methods lạ thường dùng để dò cấu hình WebDAV/TRACE
   const allowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
   if (!allowedMethods.has(req.method)) {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(405).json({
       success: false,
       message: 'Phương thức truy cập không được hỗ trợ.'
@@ -226,7 +235,7 @@ const botScannerShieldMiddleware = (req, res, next) => {
   // 5. Chặn User-Agent của các công cụ tấn công tự động
   const userAgent = String(req.headers['user-agent'] || '');
   if (userAgent && MALICIOUS_SCANNER_UA_REGEX.test(userAgent)) {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(403).json({
       success: false,
       code: 'BOT_SCANNER_BLOCKED',
@@ -234,13 +243,22 @@ const botScannerShieldMiddleware = (req, res, next) => {
     });
   }
 
-  // 6. Giải mã an toàn đường dẫn để phát hiện Path Traversal (%2e%2e, %00) & Exploit Probes
+  // 6. Giải mã an toàn đường dẫn để phát hiện Path Traversal (%2e%2e, %252e%252e, %00) & Exploit Probes
+  if (ENCODED_TRAVERSAL_OR_NULL_REGEX.test(rawUrl)) {
+    recordScannerStrike(clientIp, allowStrikeInTest);
+    return res.status(400).json({
+      success: false,
+      code: 'PATH_TRAVERSAL_BLOCKED',
+      message: 'Đường dẫn truy cập không hợp lệ.'
+    });
+  }
+
   const rawPathname = rawUrl.split('?')[0];
   let decodedPath = rawPathname;
   try {
     decodedPath = decodeURIComponent(rawPathname);
   } catch {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(400).json({
       success: false,
       message: 'Đường dẫn chứa ký tự mã hóa không hợp lệ.'
@@ -252,7 +270,7 @@ const botScannerShieldMiddleware = (req, res, next) => {
     decodedPath.includes('..') ||
     decodedPath.includes('\\')
   ) {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(400).json({
       success: false,
       code: 'PATH_TRAVERSAL_BLOCKED',
@@ -261,7 +279,7 @@ const botScannerShieldMiddleware = (req, res, next) => {
   }
 
   if (EXPLOIT_PROBE_PATH_REGEX.test(decodedPath)) {
-    recordScannerStrike(clientIp);
+    recordScannerStrike(clientIp, allowStrikeInTest);
     return res.status(404).json({
       success: false,
       message: 'Không tìm thấy tài nguyên.'
@@ -272,8 +290,37 @@ const botScannerShieldMiddleware = (req, res, next) => {
 };
 
 /**
+ * Tạo bản sao sạch của đối tượng query (vì `req.query` trong Express 5 là getter chỉ đọc,
+ * tự phân tích lại mỗi lần truy cập nếu không ghi đè descriptor trên `req`).
+ */
+const sanitizeClone = (target, depth = 0) => {
+  if (!target || typeof target !== 'object' || Buffer.isBuffer(target) || target instanceof Date) {
+    return typeof target === 'string' ? target.replace(/\0/g, '') : target;
+  }
+  if (depth > MAX_OBJECT_DEPTH) {
+    const err = new Error('Cấu trúc dữ liệu gửi lên lồng nhau vượt quá giới hạn an toàn.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (Array.isArray(target)) {
+    return target.map((item) => sanitizeClone(item, depth + 1));
+  }
+  const clean = {};
+  for (const key of Object.keys(target)) {
+    if (key.startsWith('$') || DANGEROUS_PROTO_KEYS.has(key) || key.includes('\0')) {
+      continue;
+    }
+    // Chặn kiểu truyền ?field[$ne]=1 từ qs/query parser lồng object có key bắt đầu bằng $
+    const val = sanitizeClone(target[key], depth + 1);
+    clean[key] = val;
+  }
+  return clean;
+};
+
+/**
  * Middleware làm sạch dữ liệu đầu vào sau khi `express.json()` đã phân tích cú pháp body.
- * Chống triệt để NoSQL Injection (`{ "$gt": "" }`) và Prototype Pollution trên toàn bộ API.
+ * - Tương thích hoàn toàn với Express 5 (`req.query` getter & `req.body === undefined` khi thiếu body).
+ * - Chống triệt để NoSQL Injection (`{ "$gt": "" }`), Prototype Pollution và lỗi `TypeError` destructuring `req.body`.
  *
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -281,12 +328,30 @@ const botScannerShieldMiddleware = (req, res, next) => {
  */
 const requestPayloadSanitizer = (req, res, next) => {
   try {
-    if (req.body && typeof req.body === 'object') {
-      sanitizeObjectInPlace(req.body, 0);
+    // Trong Express 5, request không có body hoặc gửi JSON "null" sẽ có req.body === undefined/null.
+    // Chuẩn hóa về {} (trừ Buffer thô của webhook multipart) để tránh sập TypeError khi destructuring.
+    if (!Buffer.isBuffer(req.body)) {
+      if (req.body === undefined || req.body === null || typeof req.body !== 'object') {
+        req.body = {};
+      } else {
+        sanitizeObjectInPlace(req.body, 0);
+      }
     }
+
     if (req.query && typeof req.query === 'object') {
-      sanitizeObjectInPlace(req.query, 0);
+      const cleanQuery = sanitizeClone(req.query, 0);
+      try {
+        Object.defineProperty(req, 'query', {
+          value: cleanQuery,
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
+      } catch {
+        sanitizeObjectInPlace(req.query, 0);
+      }
     }
+
     if (req.params && typeof req.params === 'object') {
       sanitizeObjectInPlace(req.params, 0);
     }

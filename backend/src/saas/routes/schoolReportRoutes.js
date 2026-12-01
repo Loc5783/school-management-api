@@ -26,6 +26,16 @@ router.use((req, res, next) => {
 
 // Cho phép các đường dẫn thuộc schoolReportRoutes; các đường dẫn của Hiệu trưởng (/dashboard, /class-quality, /principal-*)
 // sẽ được chuyển sang schoolPrincipalReportRoutes phía sau, còn đường dẫn lạ sẽ rơi xuống tenantFeatureGate (501).
+const PRINCIPAL_REPORT_PATHS = new Set([
+  'executive-summary',
+  'dashboard',
+  'class-quality',
+  'principal-work',
+  'principal-decisions',
+  'principal-alerts',
+  'principal-tasks'
+]);
+
 router.use((req, res, next) => {
   const { path, method } = req;
   if (path === '/accounting-summary' && method === 'GET') return next();
@@ -34,7 +44,7 @@ router.use((req, res, next) => {
   if (path === '/' && (method === 'GET' || method === 'POST')) return next();
   if (path.startsWith('/publish/') && method === 'PUT') return next();
   const singleSegment = path.slice(1);
-  if (method === 'GET' && singleSegment && !singleSegment.includes('/') && mongoose.isValidObjectId(singleSegment)) {
+  if (method === 'GET' && singleSegment && !singleSegment.includes('/') && !PRINCIPAL_REPORT_PATHS.has(singleSegment)) {
     return next();
   }
   return next('router');

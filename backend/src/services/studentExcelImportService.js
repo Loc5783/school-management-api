@@ -452,6 +452,24 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
   const parent2Email = pickString(item, 'parent2Email', 'rawParent2Email').replace(/^mailto:/i, '').trim().toLowerCase();
   const parent2RelRaw = pickString(item, 'parent2Relationship', 'rawParent2Relationship');
 
+  // Chặn Formula Injection (=, @, +, -) trên mọi trường văn bản ở cả bước Preview lẫn Confirm
+  const textFieldsToGuard = [
+    ['Lớp', classNameInput],
+    ['Họ và tên', fullName],
+    ['Địa chỉ', address],
+    ['Nơi sinh', birthPlace],
+    ['Ghi chú', notes],
+    ['Dị ứng', allergiesText],
+    ['Bệnh lý', diseaseText],
+    ['Họ tên Phụ huynh 1', parent1Name],
+    ['Họ tên Phụ huynh 2', parent2Name]
+  ];
+  for (const [label, textVal] of textFieldsToGuard) {
+    if (textVal && /^[=+\-@]/.test(textVal)) {
+      errors.push(`${label} không được bắt đầu bằng ký tự công thức (=, +, -, @)`);
+    }
+  }
+
   // 1. Mã ID máy chấm công (chuẩn Int32 / YY1YY2SSSS) & Mã định danh cá nhân
   let hasCodeFormatError = false;
   if (rawStudentCodeInput) {

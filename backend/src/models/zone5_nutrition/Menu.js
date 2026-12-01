@@ -197,11 +197,25 @@ const MenuSchema = new mongoose.Schema({
 
 MenuSchema.index(
     { tenantId: 1, classroomId: 1, schoolYear: 1, weekNumber: 1 },
-    { name: 'tenantId_1_classroomId_1_schoolYear_1_weekNumber_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+    {
+        name: 'tenantId_1_classroomId_1_schoolYear_1_weekNumber_1_active_unique',
+        unique: true,
+        partialFilterExpression: {
+            tenantId: { $type: 'objectId' },
+            status: { $in: ['draft', 'pending_approval', 'published'] }
+        }
+    }
 );
 MenuSchema.index(
     { classroomId: 1, schoolYear: 1, weekNumber: 1 },
-    { name: 'legacy_classroomId_1_schoolYear_1_weekNumber_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+    {
+        name: 'legacy_classroomId_1_schoolYear_1_weekNumber_1_active_unique',
+        unique: true,
+        partialFilterExpression: {
+            tenantId: null,
+            status: { $in: ['draft', 'pending_approval', 'published'] }
+        }
+    }
 );
 MenuSchema.index({ startDate: 1, endDate: 1 });
 MenuSchema.index({ status: 1 });

@@ -25,6 +25,7 @@ export default function FinanceExcelImportModal({
   const modalTitle = isInvoice ? 'Nhập hóa đơn học phí từ Excel' : 'Nhập mức thu học phí từ Excel';
   const modalKicker = isInvoice ? 'HÓA ĐƠN HỌC PHÍ (CHƯA THU)' : 'THIẾT LẬP MỨC THU';
 
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [selectedPeriod, setSelectedPeriod] = useState(period || '');
   const [file, setFile] = useState(null);
   const [downloading, setDownloading] = useState(false);
@@ -36,6 +37,18 @@ export default function FinanceExcelImportModal({
   const [error, setError] = useState('');
   const [successResult, setSuccessResult] = useState(null);
   const [importKey, setImportKey] = useState('');
+
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setFile(null);
+      setPreviewData(null);
+      setSuccessResult(null);
+      setImportKey('');
+      setError('');
+      setPreviewPage(1);
+    }
+  }
 
   const fileInputRef = useRef(null);
   const modalRef = useRef(null);
@@ -54,10 +67,11 @@ export default function FinanceExcelImportModal({
   // Focus trap hoàn chỉnh và quản lý phím Escape
   useEffect(() => {
     if (!isOpen) return;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
 
     triggerRef.current = document.activeElement;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
     const getFocusableElements = () => {
       if (!modalRef.current) return [];
@@ -113,7 +127,6 @@ export default function FinanceExcelImportModal({
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = originalOverflow;
       clearTimeout(timer);
       if (triggerRef.current && typeof triggerRef.current.focus === 'function') {
         triggerRef.current.focus();
@@ -154,6 +167,14 @@ export default function FinanceExcelImportModal({
       return;
     }
 
+    if (selected.size === 0) {
+      setError('Tệp tin Excel đang rỗng (0 byte). Vui lòng kiểm tra lại dữ liệu trước khi tải lên.');
+      setFile(null);
+      setPreviewData(null);
+      e.target.value = '';
+      return;
+    }
+
     if (selected.size > 5 * 1024 * 1024) {
       setError('Dung lượng tệp tin vượt quá giới hạn cho phép (tối đa 5 MB).');
       setFile(null);
@@ -167,6 +188,7 @@ export default function FinanceExcelImportModal({
     setPreviewData(null);
     setSuccessResult(null);
     setPreviewPage(1);
+    e.target.value = '';
 
     // Kích hoạt xem trước ngay khi chọn file
     handlePreview(selected);
@@ -231,6 +253,9 @@ export default function FinanceExcelImportModal({
 
       setSuccessResult(res.data);
     } catch (err) {
+      if (err.response?.status && err.response.status >= 400 && err.response.status < 500) {
+        setImportKey(generateClientId('fin-import'));
+      }
       setError(err.response?.data?.message || (err.request ? 'Chưa nhận được phản hồi từ máy chủ. Giữ nguyên màn hình và bấm thử lại; hệ thống dùng cùng mã yêu cầu để tránh ghi lặp.' : 'Không thể lưu dữ liệu vào hệ thống. Vui lòng thử lại.'));
     } finally {
       setConfirming(false);
@@ -346,17 +371,29 @@ export default function FinanceExcelImportModal({
                   disabled={confirming || previewing}
                   style={{ display: 'none' }}
                 />
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={confirming || previewing}
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                >
-                  <Icon name="upload" size={16} />
-                  <span>{file ? file.name : 'Chọn file Excel (.xlsx)...'}</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={confirming || previewing}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  >
+                    <Icon name="upload" size={16} />
+                    <span>{file ? file.name : 'Chọn file Excel (.xlsx)...'}</span>
+                  </button>
+                  {file && !previewData && !previewing && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => handlePreview(file)}
+                      disabled={confirming || previewing}
+                      style={{ width: '100%', marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    >
+                      <Icon name="refresh" size={15} />
+                      <span>Kiểm tra & Xem trước lại</span>
+                    </button>
+                  )}
+                </div>
             </div>
 
             {/* Trạng thái đang đọc file */}

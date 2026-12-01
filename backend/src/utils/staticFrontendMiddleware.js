@@ -94,13 +94,25 @@ const attachFrontendStatic = (app) => {
 
   const indexFilePath = path.join(distPath, 'index.html');
 
-  // SPA Fallback tương thích Express 5: trả index.html cho mọi điều hướng GET/HEAD ngoài nhánh /api
+  // SPA Fallback tương thích Express 5: trả index.html cho các điều hướng trang SPA ngoài nhánh /api,
+  // đồng thời trả 404 thật (chống "Soft-200") nếu đường dẫn là tệp tĩnh có phần mở rộng nhưng không tồn tại.
+  const STATIC_FILE_EXT_REGEX = /\.[a-z0-9]{1,8}$/i;
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return next();
     }
     if (req.path === '/api' || req.path.startsWith('/api/')) {
       return next();
+    }
+    if (
+      req.path.startsWith('/assets/') ||
+      req.path.startsWith('/uploads/') ||
+      (STATIC_FILE_EXT_REGEX.test(req.path) && !req.path.endsWith('.html'))
+    ) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy tệp tài nguyên yêu cầu.'
+      });
     }
 
     // Chống trình duyệt và CDN/Cloudflare lưu cache trang gốc index.html dẫn tới hiển thị giao diện bản build cũ

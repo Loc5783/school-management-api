@@ -55,6 +55,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
     }
   }
 
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [file, setFile] = useState(null);
   const [downloading, setDownloading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
@@ -64,6 +65,18 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
   const [error, setError] = useState('');
   const [successResult, setSuccessResult] = useState(null);
   const [importKey, setImportKey] = useState('');
+
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setFile(null);
+      setPreviewData(null);
+      setSuccessResult(null);
+      setImportKey('');
+      setError('');
+      setPreviewPage(1);
+    }
+  }
 
   const fileInputRef = useRef(null);
   const modalRef = useRef(null);
@@ -81,10 +94,11 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
 
   useEffect(() => {
     if (!isOpen) return;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
 
     triggerRef.current = document.activeElement;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
     const getFocusableElements = () => {
       if (!modalRef.current) return [];
@@ -140,7 +154,6 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
 
     return () => {
       clearTimeout(timer);
-      document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       if (triggerRef.current && typeof triggerRef.current.focus === 'function') {
         triggerRef.current.focus();
@@ -197,6 +210,14 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       return;
     }
 
+    if (selected.size === 0) {
+      setError('Tập tin Excel đang rỗng (0 byte). Vui lòng kiểm tra và lưu dữ liệu trước khi tải lên.');
+      setFile(null);
+      setPreviewData(null);
+      e.target.value = '';
+      return;
+    }
+
     if (selected.size > 5 * 1024 * 1024) {
       setError('Kích thước tập tin vượt quá 5 MB.');
       setFile(null);
@@ -209,6 +230,8 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
     setError('');
     setPreviewData(null);
     setSuccessResult(null);
+    // Cho phép chọn lại chính file vừa sửa trên máy tính vẫn kích hoạt onChange
+    e.target.value = '';
   };
 
   const handleUploadAndPreview = async () => {
@@ -306,6 +329,9 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
         onSuccess(res.data.data, selectedClassId === MULTI_CLASS_TARGET ? '' : selectedClassId);
       }
     } catch (err) {
+      if (err.response?.status && err.response.status >= 400 && err.response.status < 500) {
+        setImportKey('');
+      }
       setError(err.response?.data?.message || 'Không thể lưu học sinh vào hệ thống.');
     } finally {
       confirmingRef.current = false;

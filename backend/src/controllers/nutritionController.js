@@ -3,6 +3,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const MenuIngredient = require('../models/zone5_nutrition/MenuIngredient');
 const Dish = require('../models/zone5_nutrition/Dish');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
+const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
@@ -448,9 +449,9 @@ const createMenu = async (req, res) => {
         const weekNumber = getIsoWeekNumber(startDate);
         const preparedDays = await prepareMenuDays(days, startDate, req);
 
-        const existing = await Menu.findOne({ classroomId, schoolYear, weekNumber, ...buildTenantFilter(req) });
+        const existing = await Menu.findOne({ classroomId, schoolYear, weekNumber, status: { $ne: 'archived' }, ...buildTenantFilter(req) });
         if (existing) {
-            return res.status(409).json({ message: `Lớp ${classroom.name} đã có thực đơn cho tuần ${weekNumber}` });
+            return res.status(409).json({ message: `Lớp ${classroom.name} đã có thực đơn đang hoạt động cho tuần ${weekNumber}` });
         }
 
         await assertClassroomMenuIsAllergenSafe(classroomId, preparedDays, req);
@@ -1008,7 +1009,8 @@ const createBulkWeeklyMenus = async (req, res) => {
             ...tenantFilter,
             classroomId: { $in: targetClassrooms.map((c) => c._id) },
             schoolYear,
-            weekNumber
+            weekNumber,
+            status: { $ne: 'archived' }
         });
         const existingMap = new Map(existingMenus.map((m) => [String(m.classroomId), m]));
 
@@ -1318,6 +1320,9 @@ const updateDish = async (req, res) => {
 
 const deleteDish = async (req, res) => {
     try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID món ăn không hợp lệ' });
+        }
         const tenantFilter = buildTenantFilter(req);
         const dish = await Dish.findOne({ _id: req.params.id, ...tenantFilter });
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
@@ -1360,7 +1365,7 @@ const getIngredients = async (req, res) => {
         await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
         const { category } = req.query;
         const query = { status: 'active', ...buildTenantFilter(req) };
-        if (category) query.category = category;
+        if (typeof category === 'string' && category.trim()) query.category = category.trim();
         const ingredients = await IngredientMaster.find(query).sort({ category: 1, name: 1 });
         res.json({ success: true, count: ingredients.length, data: ingredients });
     } catch (err) {
@@ -1595,7 +1600,10 @@ const getTodayStart = () => startOfWorkDate(getWorkDate(new Date()));
 
 const disposeInventoryLot = async (req, res) => {
     try {
-        const { reason } = req.body;
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID lô hàng không hợp lệ' });
+        }
+        const { reason } = req.body || {};
         if (!String(reason || '').trim()) return res.status(400).json({ message: 'Vui lòng ghi lý do xử lý hàng hết hạn/hư hỏng' });
         const lot = await Inventory.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!lot) return res.status(404).json({ message: 'Không tìm thấy lô hàng' });
@@ -1641,7 +1649,10 @@ const returnUnusedFood = async (req, res) => {
 
 const reconcileInventoryLot = async (req, res) => {
     try {
-        const actualQuantity = Number(req.body.actualQuantity);
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID lô hàng không hợp lệ' });
+        }
+        const actualQuantity = Number(req.body?.actualQuantity);
         if (!Number.isFinite(actualQuantity) || actualQuantity < 0) {
             return res.status(400).json({ message: 'Số lượng kiểm kê thực tế phải là số không âm' });
         }
@@ -1908,7 +1919,7 @@ const getTransactions = async (req, res) => {
         await assertNutritionOversightReader(req);
         const { type, startDate, endDate } = req.query;
         const query = { ...buildTenantFilter(req) };
-        if (type) query.type = type;
+        if (typeof type === 'string' && type.trim()) query.type = type.trim();
         if (startDate || endDate) {
             const rangeStart = startDate || endDate;
             const rangeEnd = endDate || startDate;
@@ -1984,6 +1995,55 @@ const updateSupplier = async (req, res) => {
         res.json({ success: true, message: 'Cập nhật nhà cung cấp thành công', data: supplier });
     } catch (err) {
         res.status(400).json({ message: 'Không thể cập nhật nhà cung cấp' });
+    }
+};
+
+const deleteSupplier = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID nhà cung cấp không hợp lệ' });
+        }
+        const tenantFilter = buildTenantFilter(req);
+        const supplier = await Supplier.findOne({ _id: req.params.id, ...tenantFilter });
+        if (!supplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
+
+        const hasOpenOrder = await PurchaseOrder.exists({
+            supplierId: supplier._id,
+            status: 'ordered',
+            ...tenantFilter
+        });
+        if (hasOpenOrder) {
+            return res.status(409).json({
+                message: 'Nhà cung cấp đang có đơn đặt hàng chờ giao. Vui lòng hoàn tất hoặc hủy đơn đặt hàng trước khi xóa/ngừng hợp tác.'
+            });
+        }
+
+        const [inInv, inPo, inReq, inDeliv] = await Promise.all([
+            Inventory.exists({ supplierId: supplier._id, ...tenantFilter }),
+            PurchaseOrder.exists({ supplierId: supplier._id, ...tenantFilter }),
+            KitchenRequest.exists({ 'items.supplierId': supplier._id, ...tenantFilter }),
+            SupplierDelivery.exists({ supplierId: supplier._id, ...tenantFilter })
+        ]);
+
+        if (inInv || inPo || inReq || inDeliv) {
+            supplier.status = 'inactive';
+            await supplier.save();
+            return res.json({
+                success: true,
+                action: 'deactivated',
+                message: 'Nhà cung cấp đã có lịch sử giao hàng/nhập kho nên được chuyển sang Ngừng hợp tác để bảo toàn chứng từ truy xuất.',
+                data: supplier
+            });
+        }
+
+        await supplier.deleteOne();
+        return res.json({
+            success: true,
+            action: 'deleted',
+            message: 'Đã xóa nhà cung cấp chưa phát sinh chứng từ.'
+        });
+    } catch {
+        return res.status(500).json({ message: 'Không thể xóa nhà cung cấp lúc này' });
     }
 };
 
@@ -2312,7 +2372,7 @@ const getKitchenRequests = async (req, res) => {
     try {
         const { status } = req.query;
         const query = { ...buildTenantFilter(req) };
-        if (status) query.status = status;
+        if (typeof status === 'string' && status.trim()) query.status = status.trim();
         const requests = await KitchenRequest.find(query).sort({ createdAt: -1 });
         res.json({ success: true, count: requests.length, data: requests });
     } catch (err) {
@@ -2454,6 +2514,7 @@ module.exports = {
     getSuppliers,
     createSupplier,
     updateSupplier,
+    deleteSupplier,
     // Equipment
     getEquipments,
     createEquipment,

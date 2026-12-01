@@ -5,21 +5,22 @@ const {
   getClassroomById,
   updateClassroom,
   assignHomeroomTeacher,
-  deleteClassroom
+  deleteClassroom,
+  listTeacherCandidates
 } = require('../controllers/classroomController');
 const auth = require('../middlewares/auth');
-const checkPermission = require('../middlewares/checkPermission');
 const roleCheck = require('../middlewares/roleCheck');
 
 const router = express.Router();
 
 router.use(auth);
 
-router.post('/', roleCheck(['admin']), createClassroom);
+router.get('/teacher-candidates', roleCheck(['admin', 'principal', 'hr']), listTeacherCandidates);
+router.post('/', roleCheck(['admin', 'principal']), createClassroom);
 router.get('/', roleCheck(['admin', 'principal', 'teacher', 'hr']), getAllClassrooms);
 router.get('/:id', roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
-router.put('/:id', roleCheck(['admin']), updateClassroom);
-router.put('/:id/homeroom-teacher', roleCheck(['admin', 'hr']), assignHomeroomTeacher);
-router.delete('/:id', roleCheck(['admin']), deleteClassroom);
+router.put('/:id', roleCheck(['admin', 'principal']), updateClassroom);
+router.put('/:id/homeroom-teacher', roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
+router.delete('/:id', roleCheck(['admin', 'principal']), deleteClassroom);
 
 module.exports = router;

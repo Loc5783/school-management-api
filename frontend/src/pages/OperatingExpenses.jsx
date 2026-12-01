@@ -204,6 +204,12 @@ export default function OperatingExpenses() {
     ) {
       return;
     }
+    if (
+      decision === 'rejected' &&
+      !window.confirm(`Xác nhận TỪ CHỐI đề nghị chi ${money(request.amount)} cho "${request.payee}"?`)
+    ) {
+      return;
+    }
     setSaving(true);
     setError('');
     setNotice('');

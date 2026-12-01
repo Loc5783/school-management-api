@@ -37,10 +37,10 @@ const payroll = async (req) => {
 
 module.exports = {
     byInvoice: guard(invoice), bySchedule: guard(schedule), byPayroll: guard(payroll),
-    byPeriod: guard((req) => fromPeriod(req.body.period)),
-    byPayrollBody: guard((req) => `${req.body.year}-${String(req.body.month).padStart(2, '0')}`),
-    byWorkDate: guard((req) => String(req.body.workDate || '').slice(0, 7)),
-    byPaidDate: guard((req) => String(req.body.paidAt || '').slice(0, 7)),
-    byPayrollPaidDate: guard((req) => req.body.status === 'paid' ? String(req.body.paidDate || '').slice(0, 7) : null),
+    byPeriod: guard((req) => fromPeriod(req.body?.period)),
+    byPayrollBody: guard((req) => `${req.body?.year}-${String(req.body?.month || '').padStart(2, '0')}`),
+    byWorkDate: guard((req) => String(req.body?.workDate || '').slice(0, 7)),
+    byPaidDate: guard((req) => String(req.body?.paidAt || '').slice(0, 7)),
+    byPayrollPaidDate: guard((req) => req.body?.status === 'paid' ? String(req.body?.paidDate || '').slice(0, 7) : null),
     currentCashMonth: guard(() => getWorkDate().slice(0, 7))
 };

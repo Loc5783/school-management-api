@@ -100,10 +100,23 @@ const globalErrorHandler = (err, req, res, next) => {
   }
 
   if (err?.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({
+        success: false,
+        message: MULTER_ERROR_MESSAGES.LIMIT_FILE_SIZE
+      });
+    }
     const message =
       MULTER_ERROR_MESSAGES[err.code] ||
       'Tệp tải lên không hợp lệ, vui lòng kiểm tra lại định dạng và dung lượng tệp.';
     return res.status(400).json({ success: false, message });
+  }
+
+  if (err?.name === 'VersionError') {
+    return res.status(409).json({
+      success: false,
+      message: 'Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng tải lại trang và thử lại.'
+    });
   }
 
   // 4. Lỗi kiểm tra dữ liệu hoặc mã định danh từ tầng cơ sở dữ liệu

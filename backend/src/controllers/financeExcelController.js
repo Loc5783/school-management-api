@@ -765,18 +765,23 @@ const confirmFeeScheduleImport = async (req, res) => {
 
       const created = await FeeSchedule.insertMany(docsToInsert, { session });
 
-      // Ghi audit log
-      for (const sched of created) {
-        await AuditLog.create([{
-          actorId: actor._id,
-          actorUsername: actor.username,
-          actorName: actorName(actor),
-          actorRole: actor.role,
-          action: 'FEE_SCHEDULE_IMPORTED',
-          targetType: 'FeeSchedule',
-          targetId: sched._id,
-          after: { period: sched.period, classroomName: sched.classroomName, tuitionBase: sched.tuitionBase }
-        }], { session });
+      // Ghi audit log hàng loạt kèm tenantId (tránh N+1 query trong transaction)
+      if (created.length > 0) {
+        const resolvedActorName = actorName(actor);
+        await AuditLog.insertMany(
+          created.map((sched) => ({
+            ...(tenantId ? { tenantId } : {}),
+            actorId: actor._id,
+            actorUsername: actor.username,
+            actorName: resolvedActorName,
+            actorRole: actor.role,
+            action: 'FEE_SCHEDULE_IMPORTED',
+            targetType: 'FeeSchedule',
+            targetId: sched._id,
+            after: { period: sched.period, classroomName: sched.classroomName, tuitionBase: sched.tuitionBase }
+          })),
+          { session }
+        );
       }
 
       const responsePayload = {

@@ -1321,7 +1321,22 @@ const updateEmployee = async (req, res) => {
 };
 
 const deleteEmployee = async (req, res) => {
-    return res.status(409).json({ message: 'Không thể cho nghỉ việc trực tiếp. Hãy hoàn tất quy trình Bàn giao / Nghỉ việc trong Nhân sự & Lương.' });
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID nhân sự không hợp lệ' });
+        }
+        const exists = await Employee.exists({ _id: req.params.id, ...tenantFilter });
+        if (!exists) {
+            return res.status(404).json({ message: 'Không tìm thấy hồ sơ nhân sự trong phạm vi trường' });
+        }
+        return res.status(409).json({
+            message: 'Không xóa vĩnh viễn hồ sơ nhân sự để bảo toàn lịch sử công, lương và kiểm toán. Vui lòng chuyển Trạng thái làm việc sang "Đã nghỉ việc" ngay trong Hồ sơ Nhân sự.'
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể xử lý yêu cầu nhân sự' });
+    }
 };
 
 // ==================== LEAVE REQUESTS ====================

@@ -208,8 +208,8 @@ const getProcurementRequests = async (req, res) => {
         const { status, urgency } = req.query;
         const filter = {};
         if (['teacher', 'chef'].includes(req.user.role)) filter.requesterId = req.user._id;
-        if (status) filter.status = status;
-        if (urgency) filter.urgency = urgency;
+        if (typeof status === 'string' && status.trim()) filter.status = status.trim();
+        if (typeof urgency === 'string' && urgency.trim()) filter.urgency = urgency.trim();
         const tenantFilter = buildTenantFilter(req);
         const requests = await ProcurementRequest.find({ ...filter, ...tenantFilter }).sort({ createdAt: -1 }).lean();
         res.json({ message: 'Lấy danh sách đề xuất thành công', data: requests });
@@ -389,10 +389,10 @@ const createPurchaseOrder = async (req, res) => {
 
 const getPurchaseOrders = async (req, res) => {
     try {
-        if (!['admin', 'principal'].includes(req.user.role)) return res.status(403).json({ message: 'Bạn không có quyền xem đơn đặt hàng' });
+        if (!['admin', 'principal', 'accountant'].includes(req.user.role)) return res.status(403).json({ message: 'Bạn không có quyền xem đơn đặt hàng' });
         const { status } = req.query;
         const filter = {};
-        if (status) filter.status = status;
+        if (typeof status === 'string' && status.trim()) filter.status = status.trim();
         const tenantFilter = buildTenantFilter(req);
         const orders = await PurchaseOrder.find({ ...filter, ...tenantFilter }).sort({ orderDate: -1 });
         res.json({ message: 'Lấy danh sách đơn hàng thành công', data: orders });
@@ -543,7 +543,7 @@ const createAsset = async (req, res) => {
 
 const getAssets = async (req, res) => {
     try {
-        if (!['admin', 'principal', 'teacher'].includes(req.user.role)) {
+        if (!['admin', 'principal', 'accountant', 'teacher'].includes(req.user.role)) {
             return res.status(403).json({ message: 'Bạn không có quyền xem danh mục tài sản' });
         }
         const { status, category, assignedTo } = req.query;

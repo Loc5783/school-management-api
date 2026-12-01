@@ -50,6 +50,7 @@ const sendError = (res, error) => {
       code: 'DUPLICATE_ADJUSTMENT'
     });
   }
+  if (error?.name === 'CastError') return res.status(400).json({ message: 'Mã định danh dữ liệu không hợp lệ' });
   console.error('Timekeeping error:', error);
   return res.status(500).json({ message: 'Không thể xử lý yêu cầu chấm công lúc này' });
 };

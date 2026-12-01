@@ -6,7 +6,7 @@ const ClassroomDailyCareReport = require('../models/zone3_school/ClassroomDailyC
 const ParentFeedback = require('../models/zone3_school/ParentFeedback');
 const StaffReview = require('../models/zone2_hr/StaffReview');
 const Employee = require('../models/zone2_hr/Employee');
-const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
+const { getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 
 const getClassQualityReport = async (req, res) => {
@@ -14,9 +14,18 @@ const getClassQualityReport = async (req, res) => {
     const { classroomId, startDate, endDate } = req.query;
 
     const today = getWorkDate();
+    if (startDate !== undefined && (typeof startDate !== 'string' || !isValidWorkDate(startDate))) {
+      return res.status(400).json({ message: 'Ngày bắt đầu tra cứu không hợp lệ (YYYY-MM-DD).' });
+    }
+    if (endDate !== undefined && (typeof endDate !== 'string' || !isValidWorkDate(endDate))) {
+      return res.status(400).json({ message: 'Ngày kết thúc tra cứu không hợp lệ (YYYY-MM-DD).' });
+    }
     const endStr = endDate || today;
     // Mặc định xem 30 ngày gần nhất nếu không chỉ định
     const startStr = startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (startStr > endStr) {
+      return res.status(400).json({ message: 'Ngày bắt đầu không được lớn hơn ngày kết thúc.' });
+    }
 
     const start = startOfWorkDate(startStr);
     const end = new Date(startOfWorkDate(endStr).getTime() + 24 * 60 * 60 * 1000);

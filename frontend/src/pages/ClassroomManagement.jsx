@@ -43,7 +43,7 @@ const blank = {
 };
 
 export default function ClassroomManagement() {
-  const role = getStoredUser().role;
+  const role = getStoredUser()?.role || '';
   const canManage = ['admin', 'principal'].includes(role);
   const [items, setItems] = useState([]);
   const [declaredCampuses, setDeclaredCampuses] = useState([]);
@@ -54,6 +54,7 @@ export default function ClassroomManagement() {
   const [selectedCampus, setSelectedCampus] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [archivingId, setArchivingId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [teacherAccounts, setTeacherAccounts] = useState([]);
@@ -180,15 +181,22 @@ export default function ClassroomManagement() {
   };
 
   const archive = async (item) => {
-    if (!window.confirm(`Lưu trữ lớp ${item.name}?`)) return;
+    if (archivingId || saving) return;
+    const confirmed = window.confirm(
+      `Xác nhận chuyển lớp "${item.name}" sang trạng thái Lưu trữ?\n\nLưu ý:\n• Chỉ lưu trữ được khi lớp không còn học sinh đang theo học, tạm nghỉ hoặc chờ nhập học.\n• Hệ thống sẽ tự động gỡ phân công Giáo viên chủ nhiệm và đóng các lịch đón/thực đơn nháp đang chờ của lớp.`
+    );
+    if (!confirmed) return;
+    setArchivingId(item._id);
     setError('');
     setNotice('');
     try {
       await archiveClassroom(item._id);
-      setNotice(`Đã lưu trữ lớp ${item.name}.`);
+      setNotice(`Đã lưu trữ lớp ${item.name} và giải phóng phân công giáo viên.`);
       await load();
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể lưu trữ lớp học.');
+    } finally {
+      setArchivingId('');
     }
   };
 
@@ -330,9 +338,9 @@ export default function ClassroomManagement() {
                       {canManage && (
                         <td>
                           <div className="classroom-actions">
-                            <button type="button" className="button button-secondary" onClick={() => openTeacherAssignment(item)} disabled={item.status === 'archived'}>Gán giáo viên</button>
-                            <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived'}>Sửa</button>
-                            <button type="button" className="button button-danger" onClick={() => archive(item)} disabled={item.status === 'archived'}>Lưu trữ</button>
+                            <button type="button" className="button button-secondary" onClick={() => openTeacherAssignment(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Gán giáo viên</button>
+                            <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Sửa</button>
+                            <button type="button" className="button button-danger" onClick={() => archive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
                           </div>
                         </td>
                       )}

@@ -635,6 +635,15 @@ export default function MultiSchoolManagement() {
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingSchool || savingEdit) return;
+    if (
+      editForm.status === 'suspended' &&
+      editingSchool.status !== 'suspended' &&
+      !window.confirm(
+        `Xác nhận TẠM NGƯNG hoạt động trường "${editForm.name || editingSchool.name}"?\n\nCảnh báo: Toàn bộ tài khoản Quản trị, Giáo viên, Kế toán, Bếp và Phụ huynh của trường này sẽ bị khóa đăng nhập tạm thời cho tới khi mở lại.`
+      )
+    ) {
+      return;
+    }
     setSavingEdit(true);
     setEditError('');
     const plainResetPass = editForm.newAdminPassword.trim();

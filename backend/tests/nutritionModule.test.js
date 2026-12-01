@@ -1,6 +1,7 @@
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-to-sign-jwt-tokens-123456789';
 process.env.JWT_ISSUER = 'school-management-api';
 process.env.JWT_AUDIENCE = 'school-management-web';
+jest.setTimeout(60000);
 
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
@@ -49,7 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
+    if (mongoServer) await mongoServer.stop();
 });
 
 beforeEach(async () => {

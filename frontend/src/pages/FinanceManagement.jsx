@@ -767,18 +767,32 @@ export default function FinanceManagement() {
 
   const handleCancel = async (invoice) => {
     if (cancellingId) return;
-    const reason = window.prompt(`Nhập lý do hủy phiếu học phí của học sinh ${invoice.studentName}:`);
+    const reason = window.prompt(
+      `Xác nhận HỦY phiếu học phí của học sinh "${invoice.studentName}" (kỳ ${invoice.period})?\n\nLưu ý: Chỉ hủy được khi phiếu chưa phát sinh thanh toán, điều chỉnh hoặc yêu cầu hoàn phí.\nVui lòng nhập lý do hủy (tối thiểu 5 ký tự):`
+    );
     if (reason === null) return;
+    if (reason.trim().length < 5) {
+      const msg = 'Vui lòng nhập lý do hủy phiếu rõ ràng (ít nhất 5 ký tự).';
+      setError(msg);
+      if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
+        window.alert(msg);
+      }
+      return;
+    }
     setCancellingId(invoice._id);
     try {
-      const res = await cancelInvoice(invoice._id, reason);
+      const res = await cancelInvoice(invoice._id, reason.trim());
       setNotice(res.data.message || 'Đã hủy phiếu học phí.');
       if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
         setInvoiceDetail(null);
       }
       await load();
     } catch (err) {
-      setError(err.response?.data?.message || 'Không thể hủy phiếu học phí.');
+      const errMsg = err.response?.data?.message || 'Không thể hủy phiếu học phí.';
+      setError(errMsg);
+      if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
+        window.alert(errMsg);
+      }
     } finally {
       setCancellingId('');
     }

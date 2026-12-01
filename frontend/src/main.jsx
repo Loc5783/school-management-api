@@ -8,6 +8,18 @@ import { installGlobalActionProgressGuard } from './utils/actionProgressGuard.js
 
 installGlobalActionProgressGuard();
 
+// Tự động tải lại trang an toàn (tối đa 1 lần / 15 giây) nếu bản build mới vừa triển khai làm đổi hash chunk JS
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    const lastReload = Number(sessionStorage.getItem('hn_chunk_reload_at') || 0);
+    if (Date.now() - lastReload > 15000) {
+      event.preventDefault();
+      sessionStorage.setItem('hn_chunk_reload_at', String(Date.now()));
+      window.location.reload();
+    }
+  });
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AppErrorBoundary>

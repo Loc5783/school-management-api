@@ -464,7 +464,11 @@ const changeStudentStatus = async (req, res) => {
     } catch (err) { console.error(err); return respondError(res, err); }
 };
 
-const deleteStudent = (req, res) => { req.body = { ...req.body, status: 'withdrawn', reason: req.body.reason || 'Hồ sơ ngừng theo học' }; return changeStudentStatus(req, res); };
+const deleteStudent = (req, res) => {
+    const safeBody = req.body && typeof req.body === 'object' ? req.body : {};
+    req.body = { ...safeBody, status: 'withdrawn', reason: safeBody.reason || 'Hồ sơ ngừng theo học' };
+    return changeStudentStatus(req, res);
+};
 
 const canReadStudentCare = async (user, student, context) => {
     if (isParent(user)) return canAccessStudent(user, student, context);

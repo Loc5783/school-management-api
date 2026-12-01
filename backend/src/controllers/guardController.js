@@ -52,7 +52,11 @@ const {
 const today = () => getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Nhân viên trực cổng';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const sendError = (res, error, fallback) => res.status(error.status || 500).json({ success: false, message: error.message || fallback });
+const sendError = (res, error, fallback) => {
+  const status = error?.status || error?.statusCode || (error?.name === 'CastError' ? 400 : 500);
+  const message = error?.name === 'CastError' ? 'Định dạng mã định danh hoặc tham số truy vấn không hợp lệ' : (status < 500 ? (error?.message || fallback) : (fallback || 'Không thể xử lý yêu cầu trực cổng'));
+  return res.status(status).json({ success: false, message });
+};
 const clean = (value, max = 500) => String(value || '').trim().slice(0, max);
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const REMINDER_INTERVAL_MS = 15 * 60 * 1000;

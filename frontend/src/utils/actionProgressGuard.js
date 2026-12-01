@@ -294,6 +294,35 @@ export function installGlobalActionProgressGuard() {
   if (isGuardInstalled || typeof document === 'undefined') return;
   isGuardInstalled = true;
 
+  // Làm mới mốc thời gian click sau khi người dùng đóng hộp thoại xác nhận đồng bộ (window.confirm / window.prompt)
+  // để các lời gọi DELETE/PUT/POST ngay sau đó luôn được khóa nút chống bấm đúp (data-hn-net-busy).
+  if (typeof window !== 'undefined') {
+    if (typeof window.confirm === 'function' && !window.confirm._hnWrapped) {
+      const nativeConfirm = window.confirm.bind(window);
+      const wrappedConfirm = (...args) => {
+        const accepted = nativeConfirm(...args);
+        if (accepted && activeActionContext?.button?.isConnected) {
+          activeActionContext.clickedAt = Date.now();
+        }
+        return accepted;
+      };
+      wrappedConfirm._hnWrapped = true;
+      window.confirm = wrappedConfirm;
+    }
+    if (typeof window.prompt === 'function' && !window.prompt._hnWrapped) {
+      const nativePrompt = window.prompt.bind(window);
+      const wrappedPrompt = (...args) => {
+        const answer = nativePrompt(...args);
+        if (answer !== null && activeActionContext?.button?.isConnected) {
+          activeActionContext.clickedAt = Date.now();
+        }
+        return answer;
+      };
+      wrappedPrompt._hnWrapped = true;
+      window.prompt = wrappedPrompt;
+    }
+  }
+
   // Bước 1: Chặn bấm đúp hoặc bấm lại khi nút/form đang thực thi ở pha Capture
   document.addEventListener(
     'click',

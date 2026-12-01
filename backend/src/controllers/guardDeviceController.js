@@ -12,7 +12,10 @@ const { buildTenantFilter } = require('../services/tenantFilterService');
 const currentDay = () => getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
 const trim = (value, length) => String(value || '').trim().slice(0, length);
 const tokenDigest = (value) => crypto.createHash('sha256').update(value).digest('hex');
-const errorResponse = (res, error) => res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Không thể xử lý dữ liệu thiết bị' });
+const errorResponse = (res, error) => {
+  const status = error?.status || error?.statusCode || (error?.name === 'CastError' ? 400 : 500);
+  return res.status(status).json({ success: false, message: status < 500 ? error.message : 'Không thể xử lý dữ liệu thiết bị' });
+};
 const reject = (message, status = 400) => Object.assign(new Error(message), { status });
 const deviceKinds = ['camera', 'plate_reader', 'face_reader', 'rfid_reader', 'gate_controller'];
 const compatibleEvents = {

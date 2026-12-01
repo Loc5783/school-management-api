@@ -334,7 +334,16 @@ export default function ParentAccountManagement({
   };
 
   const saveLinks = async () => {
-    if (!selectedParent) return;
+    if (!selectedParent || saving) return;
+    if (
+      studentIds.length === 0 &&
+      (selectedParent.parentInfo?.studentIds?.length || selectedParent.students?.length) &&
+      !window.confirm(
+        `Xác nhận gỡ toàn bộ học sinh khỏi tài khoản phụ huynh "@${selectedParent.username}"?\nSau khi gỡ, phụ huynh này sẽ không còn xem được hồ sơ trẻ trên Cổng Phụ huynh.`
+      )
+    ) {
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {

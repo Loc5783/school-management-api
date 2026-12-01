@@ -395,6 +395,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   };
 
   const cancel = async (id) => {
+    if (!window.confirm('Xác nhận hủy lịch đón trẻ đã đăng ký này? Mã QR đón trẻ gắn với lịch này cũng sẽ hết hiệu lực.')) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       await cancelScheduledPickup(id, {});

@@ -90,10 +90,12 @@ export default function StudentDetail() {
   const isMountedRef = useRef(true);
   const lastSubmittedPayloadRef = useRef(null);
 
-  const role = getStoredUser().role;
+  const role = getStoredUser()?.role || '';
   const manager = ['admin', 'principal'].includes(role);
   const canTransfer = ['admin', 'hr', 'principal'].includes(role);
   const canUpdateHealth = ['admin', 'principal', 'teacher'].includes(role);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [deletingStudent, setDeletingStudent] = useState(false);
 
   const currentYearMonth = getVietnamToday().slice(0, 7);
   const [growthForm, setGrowthForm] = useState({ month: currentYearMonth, weightKg: '', heightCm: '', note: '' });
@@ -192,8 +194,6 @@ export default function StudentDetail() {
 
   useEffect(() => {
     if (!showTransferModal) return undefined;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const onKeyDown = (e) => {
       if (e.key === 'Escape' && !transferring && !refreshing) {
         setShowTransferModal(false);
@@ -201,17 +201,30 @@ export default function StudentDetail() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showTransferModal, transferring, refreshing]);
 
   const saveStatus = async () => {
+    if (savingStatus || deletingStudent) return;
+    const isTerminal = ['withdrawn', 'transferred', 'graduated'].includes(status);
+    if (isTerminal) {
+      const targetLabel = labels[status] || status;
+      const confirmed = window.confirm(
+        `Xác nhận chuyển học sinh "${student?.fullName || ''}" sang trạng thái "${targetLabel}"?\n\nLưu ý quan trọng:\n• Trạng thái kết thúc không thể tự động mở lại về đang theo học.\n• Hệ thống sẽ giảm sĩ số lớp, tắt mã nhận diện trên máy chấm công và đóng các lịch đón/đơn nghỉ đang chờ.`
+      );
+      if (!confirmed) return;
+    }
+    setSavingStatus(true);
+    setError('');
     try {
       await changeStudentStatus(id, { status, effectiveDate: new Date().toISOString() });
+      setNotice('Đã cập nhật trạng thái hồ sơ học sinh.');
       await load();
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Không thể đổi trạng thái.');
+    } finally {
+      setSavingStatus(false);
     }
   };
 
@@ -378,12 +391,22 @@ export default function StudentDetail() {
   };
 
   const remove = async () => {
-    if (!window.confirm('Chuyển học sinh này sang trạng thái đã thôi học?')) return;
+    if (deletingStudent || savingStatus) return;
+    const reason = window.prompt(
+      `Nhập lý do chuyển học sinh "${student?.fullName || ''}" sang trạng thái Thôi học (lưu trữ hồ sơ an toàn, tự động tắt ánh xạ máy chấm công):`,
+      'Hồ sơ ngừng theo học theo đề nghị gia đình'
+    );
+    if (reason === null) return;
+    setDeletingStudent(true);
+    setError('');
     try {
-      await deleteStudent(id, 'Quản trị viên xóa hồ sơ học sinh');
+      await deleteStudent(id, String(reason).trim() || 'Hồ sơ ngừng theo học');
+      setNotice('Đã chuyển hồ sơ học sinh sang trạng thái thôi học và dọn sạch các liên kết chờ.');
       await load();
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Không thể xóa hồ sơ.');
+    } finally {
+      setDeletingStudent(false);
     }
   };
 
@@ -504,7 +527,7 @@ export default function StudentDetail() {
         {student && (
           <>
             <div className="student-profile-head">
-              <div className="student-avatar large">{student.fullName.charAt(0)}</div>
+              <div className="student-avatar large">{(student.fullName || '?').charAt(0)}</div>
               <div>
                 <p className="card-kicker">{student.studentCode}</p>
                 <h2>{student.fullName}</h2>
@@ -554,7 +577,7 @@ export default function StudentDetail() {
                   <dt>Nhóm máu</dt><dd>{student.bloodType ? `Nhóm ${student.bloodType}` : 'Chưa xác định'}</dd>
                   <dt>Lớp học</dt><dd><strong>{student.currentClassName || '—'}</strong></dd>
                   <dt>Năm học</dt><dd>{student.schoolYear || '—'}</dd>
-                  <dt>Ngày sinh</dt><dd>{new Date(student.birthDate).toLocaleDateString('vi-VN')}</dd>
+                  <dt>Ngày sinh</dt><dd>{student.birthDate ? new Date(student.birthDate).toLocaleDateString('vi-VN') : '—'}</dd>
                   <dt>Giới tính</dt><dd>{student.gender === 'female' ? 'Nữ' : 'Nam'}</dd>
                   <dt>Ngày nhập học</dt><dd>{student.admissionDate ? new Date(student.admissionDate).toLocaleDateString('vi-VN') : '—'}</dd>
                   <dt>Địa chỉ</dt><dd>{student.address || '—'}</dd>
@@ -616,7 +639,9 @@ export default function StudentDetail() {
                       <select value={status} onChange={(event) => setStatus(event.target.value)}>
                         {nextStatuses.map((key) => <option key={key} value={key}>{labels[key]}</option>)}
                       </select>
-                      <button type="button" className="button button-primary" onClick={saveStatus}>Lưu trạng thái</button>
+                      <button type="button" className="button button-primary" disabled={savingStatus || deletingStudent} onClick={saveStatus}>
+                        {savingStatus ? 'Đang lưu...' : 'Lưu trạng thái'}
+                      </button>
                     </>
                   ) : (
                     <p>Trạng thái này đã kết thúc. Muốn tiếp nhận lại, cần tạo quy trình/hồ sơ mới để lưu đúng lịch sử.</p>
@@ -624,11 +649,13 @@ export default function StudentDetail() {
                 </article>
               )}
 
-              {manager && (
+              {manager && !['withdrawn', 'transferred', 'graduated'].includes(student.status) && (
                 <article className="student-danger-zone">
-                  <h3>Xóa hồ sơ</h3>
-                  <p>Xóa mềm: hồ sơ, điểm danh và học phí vẫn được lưu để đối soát; học sinh chỉ không còn trong danh sách đang theo học.</p>
-                  <button type="button" className="button button-danger" onClick={remove}>Xóa hồ sơ</button>
+                  <h3>Cho thôi học / Ngừng theo học</h3>
+                  <p>Xóa mềm an toàn: hồ sơ, lịch sử điểm danh và học phí vẫn được giữ nguyên để đối soát; học sinh ngừng theo học và tự động tắt nhận diện máy chấm công.</p>
+                  <button type="button" className="button button-danger" disabled={deletingStudent || savingStatus} onClick={remove}>
+                    {deletingStudent ? 'Đang xử lý...' : 'Đánh dấu thôi học'}
+                  </button>
                 </article>
               )}
             </div>
