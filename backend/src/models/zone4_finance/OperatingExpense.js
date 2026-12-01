@@ -16,14 +16,36 @@ const OperatingExpenseSchema = new mongoose.Schema({
     approvalReference: { type: String, required: true, trim: true, maxlength: 120 },
     approvalRequestId: { type: mongoose.Schema.Types.ObjectId, ref: 'OperatingExpenseRequest' },
     note: { type: String, trim: true, maxlength: 500 },
-    idempotencyKey: { type: String, required: true, trim: true, maxlength: 120, unique: true },
+    idempotencyKey: { type: String, required: true, trim: true, maxlength: 120 },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     recordedByName: { type: String, required: true }
 }, { timestamps: true });
 
-OperatingExpenseSchema.index({ paidAt: -1 });
-OperatingExpenseSchema.index({ documentNumber: 1 }, { unique: true });
-OperatingExpenseSchema.index({ transactionRef: 1 }, { unique: true, partialFilterExpression: { transactionRef: { $type: 'string' } } });
+OperatingExpenseSchema.index({ tenantId: 1, paidAt: -1 });
+OperatingExpenseSchema.index(
+    { tenantId: 1, documentNumber: 1 },
+    { name: 'tenantId_1_documentNumber_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+OperatingExpenseSchema.index(
+    { documentNumber: 1 },
+    { name: 'legacy_documentNumber_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
+OperatingExpenseSchema.index(
+    { tenantId: 1, idempotencyKey: 1 },
+    { name: 'tenantId_1_idempotencyKey_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+OperatingExpenseSchema.index(
+    { idempotencyKey: 1 },
+    { name: 'legacy_idempotencyKey_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
+OperatingExpenseSchema.index(
+    { tenantId: 1, transactionRef: 1 },
+    { name: 'tenantId_1_transactionRef_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, transactionRef: { $type: 'string', $gt: '' } } }
+);
+OperatingExpenseSchema.index(
+    { transactionRef: 1 },
+    { name: 'legacy_transactionRef_1_unique', unique: true, partialFilterExpression: { tenantId: null, transactionRef: { $type: 'string', $gt: '' } } }
+);
 OperatingExpenseSchema.index({ approvalRequestId: 1 }, { unique: true, partialFilterExpression: { approvalRequestId: { $type: 'objectId' } } });
 
 module.exports = mongoose.model('OperatingExpense', OperatingExpenseSchema);

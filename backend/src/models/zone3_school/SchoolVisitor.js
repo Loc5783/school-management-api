@@ -25,17 +25,17 @@ const SchoolVisitorSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 SchoolVisitorSchema.index({ visitDate: 1, status: 1, checkInAt: -1 });
-// Multi-tenant clientEventId unique index
+// Multi-tenant clientEventId unique index (chỉ đánh chỉ mục khi clientEventId có giá trị chuỗi khác rỗng)
 SchoolVisitorSchema.index({ tenantId: 1, clientEventId: 1 }, {
+  name: 'tenantId_1_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: { $type: 'objectId' } }
+  partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } }
 });
 // Legacy unique index
 SchoolVisitorSchema.index({ clientEventId: 1 }, {
+  name: 'legacy_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: null }
+  partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } }
 });
 
 SchoolVisitorSchema.index({ tenantId: 1, visitDate: 1, status: 1, checkInAt: -1 });

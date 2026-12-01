@@ -37,15 +37,15 @@ const SecurityIncidentSchema = new mongoose.Schema({
 SecurityIncidentSchema.index({ status: 1, severity: 1, createdAt: -1 });
 // Multi-tenant clientEventId unique index
 SecurityIncidentSchema.index({ tenantId: 1, clientEventId: 1 }, {
+  name: 'tenantId_1_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: { $type: 'objectId' } }
+  partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } }
 });
 // Legacy unique index
 SecurityIncidentSchema.index({ clientEventId: 1 }, {
+  name: 'legacy_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: null }
+  partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } }
 });
 
 SecurityIncidentSchema.index({ tenantId: 1, status: 1, severity: 1, createdAt: -1 });

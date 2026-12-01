@@ -27,15 +27,15 @@ const SupplierDeliverySchema = new mongoose.Schema({
 SupplierDeliverySchema.index({ deliveryDate: 1, status: 1, checkInAt: -1 });
 // Multi-tenant clientEventId unique index
 SupplierDeliverySchema.index({ tenantId: 1, clientEventId: 1 }, {
+  name: 'tenantId_1_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: { $type: 'objectId' } }
+  partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } }
 });
 // Legacy unique index
 SupplierDeliverySchema.index({ clientEventId: 1 }, {
+  name: 'legacy_clientEventId_1_unique',
   unique: true,
-  sparse: true,
-  partialFilterExpression: { tenantId: null }
+  partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } }
 });
 
 SupplierDeliverySchema.index({ tenantId: 1, deliveryDate: 1, status: 1, checkInAt: -1 });

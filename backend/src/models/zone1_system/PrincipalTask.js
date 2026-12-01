@@ -30,7 +30,7 @@ const PrincipalTaskSchema = new mongoose.Schema({
     index: true
   },
   sourceId: { type: String, default: null },
-  deduplicationKey: { type: String, unique: true, sparse: true },
+  deduplicationKey: { type: String, trim: true },
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   assignedToName: { type: String, trim: true, default: '' },
   assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -52,7 +52,23 @@ const PrincipalTaskSchema = new mongoose.Schema({
   history: [TaskHistorySchema]
 }, { timestamps: true });
 
-PrincipalTaskSchema.index({ department: 1, status: 1 });
-PrincipalTaskSchema.index({ assignedTo: 1, status: 1 });
+PrincipalTaskSchema.index({ tenantId: 1, department: 1, status: 1 });
+PrincipalTaskSchema.index({ tenantId: 1, assignedTo: 1, status: 1 });
+PrincipalTaskSchema.index(
+  { tenantId: 1, deduplicationKey: 1 },
+  {
+    name: 'tenantId_1_deduplicationKey_1_unique',
+    unique: true,
+    partialFilterExpression: { tenantId: { $type: 'objectId' }, deduplicationKey: { $type: 'string', $gt: '' } }
+  }
+);
+PrincipalTaskSchema.index(
+  { deduplicationKey: 1 },
+  {
+    name: 'legacy_deduplicationKey_1_unique',
+    unique: true,
+    partialFilterExpression: { tenantId: null, deduplicationKey: { $type: 'string', $gt: '' } }
+  }
+);
 
 module.exports = mongoose.model('PrincipalTask', PrincipalTaskSchema);

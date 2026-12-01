@@ -120,17 +120,17 @@ sequenceDiagram
 
 ---
 
-## 4. Thiết kế Cơ sở Dữ liệu 7 Phân vùng (`74+ Collections`)
+## 4. Thiết kế Cơ sở Dữ liệu 7 Phân vùng (`103 Collections / Models`)
 
-Toàn bộ mô hình dữ liệu tại `backend/src/models/` được phân chia nghiêm ngặt thành **7 Phân vùng (Zones)** để tách biệt miền nghiệp vụ và kiểm soát quyền truy cập:
+Toàn bộ mô hình dữ liệu tại `backend/src/models/` được phân chia nghiêm ngặt thành **7 Phân vùng (Zones)** để tách biệt miền nghiệp vụ, cách ly đa trường (`tenantId`) và bảo vệ toàn vẹn tham chiếu khi Thêm – Sửa – Xóa:
 
 | Phân vùng | Thư mục Model | Các thực thể (Collections) tiêu biểu |
 | :--- | :--- | :--- |
 | **Zone 1 — Hệ thống & Đa trường** | `models/zone1_system/` | `PlatformAdmin`, `PlatformAuditLog`, `Tenant` *(chứa mảng `campuses`)*, `User`, `Permission`, `RevokedSession`, `MfaChallenge`, `Notification`, `Conversation`, `ChatMessage`, `AuditLog`, `ImportIdempotency`, `PrincipalTask` |
-| **Zone 2 — Nhân sự, Chấm công & Lương** | `models/zone2_hr/` | `Department`, `Employee`, `StaffShift`, `StaffReplacement`, `TimekeepingDevice`, `AttendanceDevicePersonMapping`, `RawAttendanceEvent`, `TimekeepingWebhookLog`, `AttendanceRecord`, `TimekeepingCorrectionRequest`, `LeaveRequest`, `Payroll`, `PayrollEvent`, `InternalAnnouncement`, `HrAccessLog` |
-| **Zone 3 — Học sinh, Lớp, Điểm danh & Cổng** | `models/zone3_school/` | `Classroom`, `Student` *(chứa `allergies`, `vaccinations`, `growthRecords`, `authorizedPickers`)*, `StudentCodeCounter`, `StudentTransferHistory`, `StudentProfileChangeRequest`, `StudentAttendance`, `StudentLeaveRequest`, `ClassroomDailyCareReport`, `ClassroomAnnouncement`, `PickupRecord`, `PickupOtpChallenge`, `StudentGateEvent`, `SchoolVisitor`, `SupplierDelivery`, `SecurityIncident`, `GuardShiftHandover`, `GuardEmergencyMode`, `ParentFeedback` |
+| **Zone 2 — Nhân sự, Chấm công & Lương** | `models/zone2_hr/` | `Department`, `Employee`, `CredentialPolicy`, `CredentialRequirement`, `EmployeeCredential`, `StaffShift`, `StaffReplacement`, `StaffHandover`, `StaffPersonalRequest`, `StaffReview`, `TrainingEvent`, `HiringNeed`, `JobApplicant`, `OvertimeRate`, `OvertimeRequest`, `TimekeepingDevice`, `BiometricFaceProfile`, `AttendanceDevicePersonMapping`, `RawAttendanceEvent`, `AttendanceAuditLog`, `AttendanceRecord`, `LeaveRequest`, `Payroll`, `HrAccessLog` |
+| **Zone 3 — Học sinh, Lớp, Điểm danh & Cổng** | `models/zone3_school/` | `Classroom`, `Student` *(chứa `parents`, `allergies`, `vaccinations`, `growthRecords`, `authorizedPickers`)*, `StudentCodeCounter`, `StudentTransferHistory`, `StudentProfileChangeRequest`, `StudentAttendance`, `StudentLeaveRequest`, `ClassroomDailyCareReport`, `ClassroomAnnouncement`, `PickupRecord`, `PickupOtpChallenge`, `StudentGateEvent`, `GuardDeviceEvent`, `SchoolVisitor`, `SupplierDelivery`, `SecurityIncident`, `ParentFeedback`, `ParentTeacherEvaluation` |
 | **Zone 4 — Tài chính, Học phí & Kế toán** | `models/zone4_finance/` | `FeeSchedule`, `TuitionFee`, `Payment`, `InvoiceAdjustment`, `TuitionRefundRequest`, `OperatingExpenseRequest`, `OperatingExpense`, `PurchaseExpense`, `DailyCashReconciliation`, `AccountingPeriod` |
-| **Zone 5 — Bếp ăn, Kho & VSATTP** | `models/zone5_nutrition/` | `Dish`, `Menu`, `IngredientMaster`, `Supplier`, `Inventory`, `InventoryTransaction`, `InventoryReconciliation`, `MealServing`, `FoodInspection`, `FoodSample`, `KitchenEquipment`, `KitchenStaff`, `KitchenRequest`, `KitchenDayClosing` |
+| **Zone 5 — Bếp ăn, Kho & VSATTP** | `models/zone5_nutrition/` | `Dish`, `Menu` *(hỗ trợ thực đơn tuần chung & `allergySubstitutions`)*, `MenuIngredient`, `IngredientMaster`, `Supplier`, `Inventory`, `InventoryTransaction`, `InventoryReconciliation`, `MealServing`, `FoodInspection`, `FoodSample` *(chuẩn QĐ 1246/QĐ-BYT)*, `KitchenEquipment`, `KitchenStaff`, `KitchenRequest`, `KitchenDayClosing` |
 | **Zone 6 — Mua sắm & Tài sản** | `models/zone6_procurement/` | `ItemMaster`, `ProcurementRequest`, `PurchaseOrder`, `Asset` |
 | **Zone 7 — Báo cáo Điều hành** | `models/zone7_reporting/` | `Report` |
 

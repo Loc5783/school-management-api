@@ -7,6 +7,7 @@ const StaffShift = require('../models/zone2_hr/StaffShift');
 const Asset = require('../models/zone6_procurement/Asset');
 const { inTransaction, audit } = require('./credentialService');
 const { DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
+const { cleanupStaffOperationalAssignments } = require('./staffLifecycleSyncService');
 
 let job;
 let running = false;
@@ -44,6 +45,15 @@ const completeDueHandovers = async () => {
                 await account.save({ session });
               }
             }
+            await cleanupStaffOperationalAssignments({
+              userId: employee.userId,
+              employeeId: employee._id,
+              tenantFilter: scopeFilter,
+              session,
+              releaseClassrooms: false,
+              cancelFutureShifts: true,
+              deactivateDeviceMappings: true
+            });
           }
           plan.set({ status: 'completed', completedAt: new Date(), processingError: '' }); await plan.save({ session });
           await audit({ _id: plan.scheduledBy, username: 'system:staff-handover' }, 'STAFF_HANDOVER_COMPLETED', 'StaffHandover', plan._id,

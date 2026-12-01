@@ -19,6 +19,13 @@ const FeeScheduleSchema = new mongoose.Schema({
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 
-FeeScheduleSchema.index({ period: 1, classroomId: 1 }, { unique: true });
+FeeScheduleSchema.index(
+    { tenantId: 1, period: 1, classroomId: 1 },
+    { name: 'tenantId_1_period_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+FeeScheduleSchema.index(
+    { period: 1, classroomId: 1 },
+    { name: 'legacy_period_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
 
 module.exports = mongoose.model('FeeSchedule', FeeScheduleSchema);

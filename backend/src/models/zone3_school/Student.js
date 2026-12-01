@@ -278,21 +278,21 @@ StudentSchema.index({ studentCode: 1 }, {
 // Multi-tenant attendanceCardId unique index
 StudentSchema.index({ tenantId: 1, attendanceCardId: 1 }, {
     unique: true,
-    partialFilterExpression: { tenantId: { $type: 'objectId' }, attendanceCardId: { $type: 'string' } }
+    partialFilterExpression: { tenantId: { $type: 'objectId' }, attendanceCardId: { $type: 'string', $gt: '' } }
 });
 StudentSchema.index({ attendanceCardId: 1 }, {
     unique: true,
-    partialFilterExpression: { tenantId: null, attendanceCardId: { $type: 'string' } }
+    partialFilterExpression: { tenantId: null, attendanceCardId: { $type: 'string', $gt: '' } }
 });
 
 // Multi-tenant faceProfileId unique index
 StudentSchema.index({ tenantId: 1, faceProfileId: 1 }, {
     unique: true,
-    partialFilterExpression: { tenantId: { $type: 'objectId' }, faceProfileId: { $type: 'string' } }
+    partialFilterExpression: { tenantId: { $type: 'objectId' }, faceProfileId: { $type: 'string', $gt: '' } }
 });
 StudentSchema.index({ faceProfileId: 1 }, {
     unique: true,
-    partialFilterExpression: { tenantId: null, faceProfileId: { $type: 'string' } }
+    partialFilterExpression: { tenantId: null, faceProfileId: { $type: 'string', $gt: '' } }
 });
 
 StudentSchema.index({ tenantId: 1, classroomId: 1, status: 1 });
@@ -339,14 +339,15 @@ StudentSchema.pre('validate', function () {
     }
 });
 
-// Middleware tự động gán className trước khi lưu
-StudentSchema.pre('save', async function() {
-    // Nếu có classroomId và chưa có className
-    if (this.classroomId && !this.className) {
-        // Lấy model Classroom
+// Middleware tự động gán className theo đúng phạm vi trường (tenantId) trước khi lưu
+StudentSchema.pre('save', async function () {
+    if (this.classroomId && (this.isNew || this.isModified('classroomId') || !this.className)) {
         const Classroom = mongoose.model('Classroom');
-        // Tìm classroom
-        const classroom = await Classroom.findById(this.classroomId);
+        const query = { _id: this.classroomId };
+        if (this.tenantId) {
+            query.tenantId = this.tenantId;
+        }
+        const classroom = await Classroom.findOne(query).select('name').lean();
         if (classroom) {
             this.className = classroom.name;
         }

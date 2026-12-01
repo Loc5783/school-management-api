@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const OvertimeRequestSchema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
   employeeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   workDate: { type: String, required: true },
@@ -14,5 +15,6 @@ const OvertimeRequestSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 OvertimeRequestSchema.index({ employeeId: 1, workDate: 1 }, { unique: true });
-OvertimeRequestSchema.index({ status: 1, createdAt: -1 });
+OvertimeRequestSchema.index({ tenantId: 1, status: 1, createdAt: -1 });
+OvertimeRequestSchema.index({ tenantId: 1, workDate: 1, status: 1 });
 module.exports = mongoose.model('OvertimeRequest', OvertimeRequestSchema);

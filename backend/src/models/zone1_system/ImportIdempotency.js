@@ -8,8 +8,6 @@ const ImportIdempotencySchema = new mongoose.Schema({
   idempotencyKey: {
     type: String,
     required: true,
-    unique: true,
-    index: true,
     trim: true
   },
   fingerprint: {
@@ -54,7 +52,15 @@ const ImportIdempotencySchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Index hỗ trợ multi-tenant lookup (SaaS 1C)
+// Index hỗ trợ multi-tenant lookup & chống xung đột khóa giữa các trường (SaaS 1C)
+ImportIdempotencySchema.index(
+  { tenantId: 1, idempotencyKey: 1 },
+  { name: 'tenantId_1_idempotencyKey_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+ImportIdempotencySchema.index(
+  { idempotencyKey: 1 },
+  { name: 'legacy_idempotencyKey_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
 ImportIdempotencySchema.index({ tenantId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('ImportIdempotency', ImportIdempotencySchema);

@@ -22,5 +22,6 @@ const GuardDeviceEventSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 GuardDeviceEventSchema.index({ deviceId: 1, externalEventId: 1 }, { unique: true });
+GuardDeviceEventSchema.index({ tenantId: 1, occurredAt: -1, status: 1 });
 GuardDeviceEventSchema.index({ occurredAt: -1, status: 1 });
 module.exports = mongoose.model('GuardDeviceEvent', GuardDeviceEventSchema);

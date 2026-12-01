@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const Payment = require('../models/zone4_finance/Payment');
 const InvoiceAdjustment = require('../models/zone4_finance/InvoiceAdjustment');
+const TuitionRefundRequest = require('../models/zone4_finance/TuitionRefundRequest');
 const Notification = require('../models/zone1_system/Notification');
 const User = require('../models/zone1_system/User');
 const Student = require('../models/zone3_school/Student');
@@ -832,8 +833,13 @@ const cancelTuitionFee = async (req, res) => {
         const current = await TuitionFee.findOne({ _id: id, ...tenantFilter });
         if (!current) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
         if (current.status === 'cancelled') return res.status(409).json({ message: 'Hóa đơn đã được hủy trước đó' });
-        if (current.paidAmount > 0 || await Payment.exists({ tuitionFeeId: current._id, ...tenantFilter })) {
-            return res.status(409).json({ message: 'Hóa đơn đã phát sinh giao dịch trên sổ quỹ, hãy dùng nghiệp vụ hoàn tiền hoặc điều chỉnh thay vì hủy' });
+        const [hasPayment, hasRefund, hasAdjustment] = await Promise.all([
+            Payment.exists({ invoiceId: current._id, ...tenantFilter }),
+            TuitionRefundRequest.exists({ invoiceId: current._id, status: { $in: ['pending', 'approved', 'paid'] }, ...tenantFilter }),
+            InvoiceAdjustment.exists({ invoiceId: current._id, ...tenantFilter })
+        ]);
+        if (current.paidAmount > 0 || hasPayment || hasRefund || hasAdjustment) {
+            return res.status(409).json({ message: 'Hóa đơn đã phát sinh giao dịch thu tiền, điều chỉnh hoặc yêu cầu hoàn phí trên sổ quỹ; hãy dùng nghiệp vụ hoàn tiền hoặc điều chỉnh thay vì hủy' });
         }
         // Conditional update prevents a concurrent payment from leaving us with
         // a paid invoice that was nevertheless cancelled.
@@ -842,6 +848,14 @@ const cancelTuitionFee = async (req, res) => {
             if (!actor || !['admin', 'principal'].includes(actor.role)) {
                 const err = new Error('Chỉ Ban giám hiệu hoặc quản trị viên mới có quyền hủy hóa đơn');
                 err.statusCode = 403;
+                throw err;
+            }
+            const txPayment = await Payment.exists({ invoiceId: current._id, ...tenantFilter }).session(session);
+            const txRefund = await TuitionRefundRequest.exists({ invoiceId: current._id, status: { $in: ['pending', 'approved', 'paid'] }, ...tenantFilter }).session(session);
+            const txAdjust = await InvoiceAdjustment.exists({ invoiceId: current._id, ...tenantFilter }).session(session);
+            if (txPayment || txRefund || txAdjust) {
+                const err = new Error('Hóa đơn đã phát sinh chứng từ liên kết trên sổ quỹ nên không thể hủy');
+                err.statusCode = 409;
                 throw err;
             }
             await lockOpenPeriod(fromPeriod(current.period), session, req);

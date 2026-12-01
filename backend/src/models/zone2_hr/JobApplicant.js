@@ -11,6 +11,7 @@ const taskSchema = new mongoose.Schema({
   completedAt: Date, completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 });
 const schema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
   needId: { type: mongoose.Schema.Types.ObjectId, ref: 'HiringNeed', required: true },
   fullName: { type: String, required: true, trim: true, maxlength: 120 },
   phone: { type: String, required: true, trim: true, maxlength: 20 },
@@ -28,6 +29,6 @@ const schema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true, optimisticConcurrency: true });
 schema.index({ needId: 1, phoneKey: 1 }, { unique: true });
-schema.index({ status: 1, proposedStartDate: 1 });
+schema.index({ tenantId: 1, status: 1, proposedStartDate: 1 });
 schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { employeeId: { $type: 'objectId' } } });
 module.exports = mongoose.model('JobApplicant', schema);

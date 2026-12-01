@@ -620,13 +620,20 @@ async function deleteDevice(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
+    const DeviceSyncLog = require('../models/zone2_hr/DeviceSyncLog');
+    const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
     const deleted = await TimekeepingDevice.findOneAndDelete({ _id: req.params.id, tenantId });
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
     await Promise.all([
       AttendanceDevicePersonMapping.deleteMany({ tenantId, deviceId: deleted._id }),
-      DeviceStoredPerson.deleteMany({ tenantId, deviceId: deleted._id })
+      DeviceStoredPerson.deleteMany({ tenantId, deviceId: deleted._id }),
+      DeviceSyncLog.deleteMany({ tenantId, deviceId: deleted._id }),
+      BiometricFaceProfile.updateMany(
+        { tenantId, syncedDeviceIds: deleted._id },
+        { $pull: { syncedDeviceIds: deleted._id } }
+      )
     ]);
     return res.json({
       success: true,

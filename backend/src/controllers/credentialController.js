@@ -203,7 +203,8 @@ const sanitizeCredential = (doc) => {
 };
 
 const getOverview = handle(async (req, res) => {
-  const data = await service.getCompliance();
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  const data = await service.getCompliance({}, { tenantId, user: req.user });
   const search = String(req.query.search || '').trim().toLocaleLowerCase('vi');
   const page = Math.max(1, Number(req.query.page) || 1);
   if (!Number.isInteger(page)) throw service.fail('Trang không hợp lệ');
@@ -216,23 +217,31 @@ const getOverview = handle(async (req, res) => {
   res.json({ data: { ...data, rows: rows.slice((effectivePage - 1) * 10, effectivePage * 10) }, pagination: { page: effectivePage, total, totalPages, limit: 10 } });
 });
 
+const resolveCredentialTenantFilter = (req) => {
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  return tenantId ? { tenantId } : { tenantId: { $in: [null, undefined] } };
+};
+
 const getRequirements = handle(async (req, res) => {
-  res.json({ data: await Requirement.find().sort({ active: -1, name: 1 }).lean() });
+  const tenantFilter = resolveCredentialTenantFilter(req);
+  res.json({ data: await Requirement.find(tenantFilter).sort({ active: -1, name: 1 }).lean() });
 });
 
 const saveRequirement = handle(async (req, res) => {
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  const tenantFilter = resolveCredentialTenantFilter(req);
   const fields = service.normalizeRequirement(req.body);
   const data = await service.inTransaction(async (session) => {
     let record, before = {};
     if (req.params.id) {
       service.checkId(req.params.id);
-      record = await Requirement.findById(req.params.id).session(session);
+      record = await Requirement.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
       if (!record) throw service.fail('Không tìm thấy yêu cầu giấy tờ', 404);
       checkVersion(record, req.body.version);
       before = record.toObject();
       record.set(fields);
       await record.save({ session });
-    } else { [record] = await Requirement.create([fields], { session }); }
+    } else { [record] = await Requirement.create([{ ...(tenantId ? { tenantId } : {}), ...fields }], { session }); }
     await service.audit(req.user, 'CREDENTIAL_REQUIREMENT_UPDATED', 'CredentialRequirement', record._id, before, record.toObject(), session);
     return record;
   });
@@ -240,14 +249,16 @@ const saveRequirement = handle(async (req, res) => {
 });
 
 const savePolicy = handle(async (req, res) => {
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  const tenantFilter = resolveCredentialTenantFilter(req);
   const schoolType = service.text(req.body.schoolType, 100, 'Loại trường');
   const data = await service.inTransaction(async (session) => {
-    let policy = await Policy.findOne({ key: 'school' }).session(session);
+    let policy = await Policy.findOne({ key: 'school', ...tenantFilter }).session(session);
     const before = policy?.toObject() || {};
     if (policy) { checkVersion(policy, req.body.version); policy.schoolType = schoolType; await policy.save({ session }); }
     else {
       if (req.body.version !== 0 && req.body.version !== null && req.body.version !== undefined && req.body.version !== '') throw service.fail('Cấu hình vừa thay đổi. Hãy tải lại.', 409);
-      [policy] = await Policy.create([{ key: 'school', schoolType }], { session });
+      [policy] = await Policy.create([{ ...(tenantId ? { tenantId } : {}), key: 'school', schoolType }], { session });
     }
     await service.audit(req.user, 'CREDENTIAL_POLICY_UPDATED', 'CredentialPolicy', policy._id, before, policy.toObject(), session);
     return policy;
@@ -286,15 +297,17 @@ const saveCredential = handle(async (req, res) => {
   }
 
   try {
+    const tenantId = req.tenantId || req.user?.tenantId || null;
+    const tenantFilter = resolveCredentialTenantFilter(req);
     const data = await service.inTransaction(async (session) => {
-      const employee = await Employee.findById(req.body.employeeId).session(session);
-      const requirement = await Requirement.findOne({ _id: req.body.requirementId, active: true }).session(session);
-      const policy = await Policy.findOne({ key: 'school' }).session(session);
+      const employee = await Employee.findOne({ _id: req.body.employeeId, ...tenantFilter }).session(session);
+      const requirement = await Requirement.findOne({ _id: req.body.requirementId, active: true, ...tenantFilter }).session(session);
+      const policy = await Policy.findOne({ key: 'school', ...tenantFilter }).session(session);
       if (!employee || employee.status === 'resigned') throw service.fail('Không tìm thấy nhân viên đang làm việc', 404);
       if (!requirement || !service.applies(requirement, employee, policy?.schoolType || '')) throw service.fail('Giấy tờ không áp dụng cho vị trí hoặc loại trường hiện tại');
 
       const fields = service.normalizeCredential(req.body, requirement, newFileInfo);
-      let record = await Credential.findOne({ employeeId: employee._id, requirementId: requirement._id }).session(session);
+      let record = await Credential.findOne({ employeeId: employee._id, requirementId: requirement._id, ...tenantFilter }).session(session);
       const before = record?.toObject() || {};
 
       if (record) {
@@ -305,7 +318,7 @@ const saveCredential = handle(async (req, res) => {
         record.set(fields);
         await record.save({ session });
       } else {
-        [record] = await Credential.create([{ ...fields, employeeId: employee._id, requirementId: requirement._id }], { session });
+        [record] = await Credential.create([{ ...(tenantId ? { tenantId } : {}), ...fields, employeeId: employee._id, requirementId: requirement._id }], { session });
       }
       await service.audit(req.user, 'EMPLOYEE_CREDENTIAL_UPDATED', 'EmployeeCredential', record._id, before, record.toObject(), session, fields.note.slice(0, 500));
       return sanitizeCredential(record);
@@ -336,15 +349,16 @@ const reviewCredential = handle(async (req, res) => {
   if (!['verified', 'rejected'].includes(req.body.verification)) throw service.fail('Kết quả xác minh không hợp lệ');
   const reviewNote = service.text(req.body.reviewNote || '', 500, 'Ghi chú xác minh', req.body.verification === 'rejected');
 
+  const tenantFilter = resolveCredentialTenantFilter(req);
   const data = await service.inTransaction(async (session) => {
-    const record = await Credential.findById(req.params.id).session(session);
+    const record = await Credential.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!record) throw service.fail('Không tìm thấy giấy tờ', 404);
     checkVersion(record, req.body.version);
     if (record.verification !== 'pending') throw service.fail('Giấy tờ đã được xử lý. Muốn sửa nội dung hãy cập nhật hồ sơ.', 409);
 
-    const employee = await Employee.findById(record.employeeId).session(session);
-    const requirement = await Requirement.findOne({ _id: record.requirementId, active: true }).session(session);
-    const policy = await Policy.findOne({ key: 'school' }).session(session);
+    const employee = await Employee.findOne({ _id: record.employeeId, ...tenantFilter }).session(session);
+    const requirement = await Requirement.findOne({ _id: record.requirementId, active: true, ...tenantFilter }).session(session);
+    const policy = await Policy.findOne({ key: 'school', ...tenantFilter }).session(session);
     if (!employee || employee.status === 'resigned' || !requirement || !service.applies(requirement, employee, policy?.schoolType || '')) throw service.fail('Giấy tờ không còn áp dụng cho nhân viên này');
 
     // Rule 1: Employees (including HR staff) CANNOT self-verify their own credentials!
@@ -369,8 +383,13 @@ const reviewCredential = handle(async (req, res) => {
 
 const getEvidenceFile = handle(async (req, res) => {
   service.checkId(req.params.id);
-  const record = await Credential.findById(req.params.id).populate('employeeId', 'userId fullName');
-  if (!record || !record.evidenceFile?.filename) throw service.fail('Không tìm thấy tệp minh chứng', 404);
+  const tenantFilter = resolveCredentialTenantFilter(req);
+  const record = await Credential.findOne({ _id: req.params.id, ...tenantFilter }).populate({
+    path: 'employeeId',
+    select: 'userId fullName tenantId',
+    match: tenantFilter
+  });
+  if (!record || !record.employeeId || !record.evidenceFile?.filename) throw service.fail('Không tìm thấy tệp minh chứng', 404);
 
   // Strict access control: admin, principal, hr, or the employee himself
   const isOwner = record.employeeId?.userId && String(record.employeeId.userId) === String(req.user._id);
@@ -395,7 +414,8 @@ const getEvidenceFile = handle(async (req, res) => {
 
 const getHistory = handle(async (req, res) => {
   service.checkId(req.params.id);
-  res.json({ data: await AuditLog.find({ targetType: 'EmployeeCredential', targetId: req.params.id }).sort({ occurredAt: -1 }).limit(100).lean() });
+  const tenantFilter = resolveCredentialTenantFilter(req);
+  res.json({ data: await AuditLog.find({ targetType: 'EmployeeCredential', targetId: req.params.id, ...tenantFilter }).sort({ occurredAt: -1 }).limit(100).lean() });
 });
 
 module.exports = {

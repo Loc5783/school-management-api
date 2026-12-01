@@ -4,6 +4,7 @@ const Review = require('../models/zone2_hr/StaffReview');
 const Employee = require('../models/zone2_hr/Employee');
 const { fail, checkId, text, inTransaction, audit } = require('../services/credentialService');
 const { getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
+const { buildTenantFilter } = require('../services/tenantFilterService');
 
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (error) {
@@ -13,9 +14,9 @@ const handle = (fn) => async (req, res) => {
 };
 const versionOf = (record, value) => { if (!Number.isInteger(value) || value !== record.__v) throw fail('Dữ liệu đã thay đổi. Hãy tải lại.', 409); };
 const isTeacher = (position) => ['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader'].includes(position);
-const requireEmployee = async (id, session) => {
+const requireEmployee = async (id, session, tenantFilter = {}) => {
   checkId(id);
-  const employee = await Employee.findOne({ _id: id, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null } }).session(session);
+  const employee = await Employee.findOne({ _id: id, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).session(session);
   if (!employee) throw fail('Nhân viên cần có hồ sơ đang làm việc và tài khoản liên kết');
   return employee;
 };
@@ -26,48 +27,52 @@ const eventDates = (body) => {
 };
 
 const overview = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   const trainingPage = Math.max(1, Number(req.query.trainingPage) || 1);
   const reviewPage = Math.max(1, Number(req.query.reviewPage) || 1);
   if (!Number.isInteger(trainingPage) || !Number.isInteger(reviewPage)) throw fail('Số trang không hợp lệ');
   const [training, trainingCount, reviews, reviewCount, employees, pendingReview, openPlans] = await Promise.all([
-    Training.find().sort({ startsAt: -1 }).skip((trainingPage - 1) * 10).limit(10).populate('participants.employeeId', 'fullName employeeCode position').lean(), Training.countDocuments(),
-    Review.find().sort({ period: -1, createdAt: -1 }).skip((reviewPage - 1) * 10).limit(10).populate('employeeId', 'fullName employeeCode position').populate('professionalReviewerId', 'fullName employeeCode').lean(), Review.countDocuments(),
-    Employee.find({ status: { $in: ['active', 'on_leave'] }, userId: { $ne: null } }).select('fullName employeeCode position userId').sort({ fullName: 1 }).lean(),
-    Review.countDocuments({ professionalStatus: 'pending' }), Review.countDocuments({ improvementStatus: 'open' })
+    Training.find(tenantFilter).sort({ startsAt: -1 }).skip((trainingPage - 1) * 10).limit(10).populate({ path: 'participants.employeeId', select: 'fullName employeeCode position', match: tenantFilter }).lean(), Training.countDocuments(tenantFilter),
+    Review.find(tenantFilter).sort({ period: -1, createdAt: -1 }).skip((reviewPage - 1) * 10).limit(10).populate({ path: 'employeeId', select: 'fullName employeeCode position', match: tenantFilter }).populate({ path: 'professionalReviewerId', select: 'fullName employeeCode', match: tenantFilter }).lean(), Review.countDocuments(tenantFilter),
+    Employee.find({ status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).select('fullName employeeCode position userId').sort({ fullName: 1 }).lean(),
+    Review.countDocuments({ professionalStatus: 'pending', ...tenantFilter }), Review.countDocuments({ improvementStatus: 'open', ...tenantFilter })
   ]);
   res.json({ data: { training, reviews, employees, summary: { pendingReview, openPlans }, trainingPagination: { page: trainingPage, total: trainingCount, totalPages: Math.max(1, Math.ceil(trainingCount / 10)) }, reviewPagination: { page: reviewPage, total: reviewCount, totalPages: Math.max(1, Math.ceil(reviewCount / 10)) } } });
 });
 
 const saveTraining = handle(async (req, res) => {
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   const { startsAt, endsAt } = eventDates(req.body);
   if (!['child_care', 'first_aid', 'food_safety', 'fire_safety', 'professional', 'other'].includes(req.body.category)) throw fail('Loại tập huấn không hợp lệ');
   if (!Array.isArray(req.body.employeeIds) || !req.body.employeeIds.length || req.body.employeeIds.length > 100) throw fail('Chọn từ 1 đến 100 nhân viên tham dự');
   const ids = [...new Set(req.body.employeeIds)];
   if (ids.some((id) => !mongoose.isValidObjectId(id))) throw fail('Mã nhân viên tham dự không hợp lệ');
   const data = await inTransaction(async (session) => {
-    const employees = await Employee.find({ _id: { $in: ids }, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null } }).session(session);
+    const employees = await Employee.find({ _id: { $in: ids }, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).session(session);
     if (employees.length !== ids.length) throw fail('Danh sách nhân viên tham dự không hợp lệ');
     const fields = { title: text(req.body.title, 180, 'Tên tập huấn', true), category: req.body.category, startsAt, endsAt,
       location: text(req.body.location, 180, 'Địa điểm', true), instructor: text(req.body.instructor, 120, 'Người hướng dẫn', true), note: text(req.body.note || '', 1000, 'Ghi chú') };
     let training;
     if (req.params.id) {
-      checkId(req.params.id); training = await Training.findById(req.params.id).session(session);
+      checkId(req.params.id); training = await Training.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
       if (!training) throw fail('Không tìm thấy buổi tập huấn', 404);
       versionOf(training, req.body.version);
       if (training.status !== 'scheduled' || training.startsAt <= new Date() || training.participants.some((p) => p.status !== 'invited')) throw fail('Buổi tập huấn đã diễn ra hoặc đã ghi nhận kết quả', 409);
       training.set(fields); training.participants = ids.map((employeeId) => ({ employeeId })); await training.save({ session });
-    } else [training] = await Training.create([{ ...fields, participants: ids.map((employeeId) => ({ employeeId })), createdBy: req.user._id }], { session });
+    } else [training] = await Training.create([{ ...(tenantId ? { tenantId } : {}), ...fields, participants: ids.map((employeeId) => ({ employeeId })), createdBy: req.user._id }], { session });
     await audit(req.user, 'TRAINING_UPDATED', 'TrainingEvent', training._id, {}, { ...fields, employeeIds: ids }, session);
     return training;
   });
   res.json({ message: 'Đã lưu lịch tập huấn', data });
 });
 const recordTraining = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id); checkId(req.params.employeeId);
   if (!['attended', 'absent'].includes(req.body.status) || !['passed', 'failed'].includes(req.body.result) || (req.body.status === 'absent' && req.body.result !== 'failed')) throw fail('Kết quả tham dự không hợp lệ');
   const note = text(req.body.note || '', 500, 'Ghi chú');
   const data = await inTransaction(async (session) => {
-    const training = await Training.findById(req.params.id).session(session);
+    const training = await Training.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!training) throw fail('Không tìm thấy buổi tập huấn', 404);
     versionOf(training, req.body.version);
     if (training.status !== 'scheduled' || training.endsAt > new Date()) throw fail('Chỉ ghi kết quả sau khi buổi tập huấn kết thúc');
@@ -82,9 +87,10 @@ const recordTraining = handle(async (req, res) => {
   res.json({ message: 'Đã ghi nhận kết quả tập huấn', data });
 });
 const finishTraining = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id);
   const data = await inTransaction(async (session) => {
-    const training = await Training.findById(req.params.id).session(session);
+    const training = await Training.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!training) throw fail('Không tìm thấy buổi tập huấn', 404);
     versionOf(training, req.body.version);
     if (training.status !== 'scheduled' || training.endsAt > new Date() || training.participants.some((p) => p.result === 'pending')) throw fail('Cần ghi kết quả cho tất cả người tham dự trước khi hoàn tất');
@@ -95,9 +101,10 @@ const finishTraining = handle(async (req, res) => {
   res.json({ message: 'Đã hoàn tất buổi tập huấn', data });
 });
 const cancelTraining = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id); const reason = text(req.body.reason, 500, 'Lý do hủy', true);
   const data = await inTransaction(async (session) => {
-    const training = await Training.findById(req.params.id).session(session);
+    const training = await Training.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!training) throw fail('Không tìm thấy buổi tập huấn', 404);
     versionOf(training, req.body.version);
     if (training.status !== 'scheduled' || training.startsAt <= new Date() || training.participants.some((p) => p.status !== 'invited')) throw fail('Không thể hủy buổi đã diễn ra hoặc đã ghi kết quả', 409);
@@ -109,15 +116,17 @@ const cancelTraining = handle(async (req, res) => {
 });
 
 const saveReview = handle(async (req, res) => {
+  const tenantId = req.tenantId || req.user?.tenantId || null;
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.body.period || '') || req.body.period > getWorkDate().slice(0, 7)) throw fail('Kỳ đánh giá phải là tháng hiện tại hoặc trước đó');
   const data = await inTransaction(async (session) => {
-    const employee = await requireEmployee(req.body.employeeId, session);
+    const employee = await requireEmployee(req.body.employeeId, session, tenantFilter);
     const teacher = isTeacher(employee.position);
     let reviewer = null;
     if (teacher) {
-      reviewer = await requireEmployee(req.body.professionalReviewerId, session);
+      reviewer = await requireEmployee(req.body.professionalReviewerId, session, tenantFilter);
       if (!['head_teacher', 'principal', 'vice_principal'].includes(reviewer.position) || String(reviewer._id) === String(employee._id)) throw fail('Cần tổ trưởng chuyên môn hoặc ban giám hiệu khác chính người được đánh giá');
-      const supervisorAccount = await require('../models/zone1_system/User').findOne({ _id: reviewer.userId, role: reviewer.position === 'head_teacher' ? 'teacher' : { $in: ['principal', 'admin'] }, status: 'active' }).session(session);
+      const supervisorAccount = await require('../models/zone1_system/User').findOne({ _id: reviewer.userId, role: reviewer.position === 'head_teacher' ? 'teacher' : { $in: ['principal', 'admin'] }, status: 'active', ...tenantFilter }).session(session);
       if (!supervisorAccount) throw fail('Người xác nhận chuyên môn cần tài khoản đúng vai trò đang hoạt động');
     }
     const fields = { employeeId: employee._id, period: req.body.period, generalAssessment: text(req.body.generalAssessment, 2000, 'Đánh giá chung', true),
@@ -129,36 +138,38 @@ const saveReview = handle(async (req, res) => {
     if (['needs_improvement', 'unsatisfactory'].includes(fields.rating) && !fields.improvementPlan) throw fail('Đánh giá cần cải thiện phải có kế hoạch và hạn hoàn thành');
     let review;
     if (req.params.id) {
-      checkId(req.params.id); review = await Review.findById(req.params.id).session(session);
+      checkId(req.params.id); review = await Review.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
       if (!review) throw fail('Không tìm thấy kỳ đánh giá', 404);
       versionOf(review, req.body.version);
       if (review.status !== 'draft' || String(review.employeeId) !== String(employee._id) || review.period !== fields.period) throw fail('Không thể đổi nhân viên/kỳ hoặc sửa đánh giá đã chốt', 409);
       review.set({ ...fields, professionalAssessment: '', professionalReviewedAt: null, professionalReviewedBy: null }); await review.save({ session });
-    } else [review] = await Review.create([{ ...fields, createdBy: req.user._id }], { session });
+    } else [review] = await Review.create([{ ...(tenantId ? { tenantId } : {}), ...fields, createdBy: req.user._id }], { session });
     await audit(req.user, 'STAFF_REVIEW_UPDATED', 'StaffReview', review._id, {}, { employeeId: employee._id, period: review.period, rating: review.rating, professionalReviewerId: reviewer?._id || null, status: review.status }, session);
     return review;
   });
   res.json({ message: 'Đã lưu đánh giá nhân sự', data });
 });
 const assignedReviews = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   const page = Math.max(1, Number(req.query.page) || 1);
   if (!Number.isInteger(page)) throw fail('Số trang không hợp lệ');
-  const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active' }).lean();
+  const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).lean();
   if (!supervisor) return res.json({ data: [], pagination: { page, total: 0, totalPages: 1 } });
-  const filter = { professionalReviewerId: supervisor._id, professionalStatus: { $in: ['pending', 'approved', 'changes_requested'] } };
+  const filter = { professionalReviewerId: supervisor._id, professionalStatus: { $in: ['pending', 'approved', 'changes_requested'] }, ...tenantFilter };
   const [data, total] = await Promise.all([
-    Review.find(filter).populate('employeeId', 'fullName employeeCode position').sort({ period: -1 }).skip((page - 1) * 10).limit(10).lean(),
+    Review.find(filter).populate({ path: 'employeeId', select: 'fullName employeeCode position', match: tenantFilter }).sort({ period: -1 }).skip((page - 1) * 10).limit(10).lean(),
     Review.countDocuments(filter)
   ]);
   res.json({ data, pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
 });
 const reviewProfessional = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id);
   if (!['approved', 'changes_requested'].includes(req.body.decision)) throw fail('Quyết định chuyên môn không hợp lệ');
   const assessment = text(req.body.assessment, 2000, 'Nhận xét chuyên môn', true);
   const data = await inTransaction(async (session) => {
-    const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active' }).session(session);
-    const review = await Review.findById(req.params.id).session(session);
+    const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).session(session);
+    const review = await Review.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!supervisor || !review || String(review.professionalReviewerId) !== String(supervisor._id)) throw fail('Bạn không được phân công đánh giá hồ sơ này', 403);
     versionOf(review, req.body.version);
     if (review.status !== 'draft' || review.professionalStatus !== 'pending') throw fail('Đánh giá chuyên môn này đã được xử lý', 409);
@@ -170,9 +181,10 @@ const reviewProfessional = handle(async (req, res) => {
   res.json({ message: 'Đã ghi nhận đánh giá chuyên môn', data });
 });
 const finalizeReview = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id);
   const data = await inTransaction(async (session) => {
-    const review = await Review.findById(req.params.id).session(session);
+    const review = await Review.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!review) throw fail('Không tìm thấy kỳ đánh giá', 404);
     versionOf(review, req.body.version);
     if (review.status !== 'draft' || review.professionalStatus === 'pending' || review.professionalStatus === 'changes_requested') throw fail('Cần người phụ trách chuyên môn xác nhận trước khi chốt');
@@ -184,9 +196,10 @@ const finalizeReview = handle(async (req, res) => {
   res.json({ message: 'Đã chốt đánh giá', data });
 });
 const finishPlan = handle(async (req, res) => {
+  const tenantFilter = buildTenantFilter(req, { failClosed: true });
   checkId(req.params.id); const result = text(req.body.result, 1000, 'Kết quả cải thiện', true);
   const data = await inTransaction(async (session) => {
-    const review = await Review.findById(req.params.id).session(session);
+    const review = await Review.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!review) throw fail('Không tìm thấy kỳ đánh giá', 404);
     versionOf(review, req.body.version);
     if (review.status !== 'finalized' || review.improvementStatus !== 'open') throw fail('Kế hoạch không còn mở', 409);

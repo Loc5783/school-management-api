@@ -88,7 +88,21 @@ AssetSchema.index({ itemId: 1 });
 AssetSchema.index({ assignedTo: 1 });
 AssetSchema.index({ classroomId: 1 });
 AssetSchema.index({ status: 1 });
-AssetSchema.index({ tenantId: 1, qrCode: 1 });
-AssetSchema.index({ qrCode: 1 });
+AssetSchema.index(
+    { tenantId: 1, assetCode: 1 },
+    { name: 'tenantId_1_assetCode_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, assetCode: { $type: 'string', $gt: '' } } }
+);
+AssetSchema.index(
+    { assetCode: 1 },
+    { name: 'legacy_assetCode_1_unique', unique: true, partialFilterExpression: { tenantId: null, assetCode: { $type: 'string', $gt: '' } } }
+);
+AssetSchema.index(
+    { tenantId: 1, qrCode: 1 },
+    { name: 'tenantId_1_qrCode_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, qrCode: { $type: 'string', $gt: '' } } }
+);
+AssetSchema.index(
+    { qrCode: 1 },
+    { name: 'legacy_qrCode_1_unique', unique: true, partialFilterExpression: { tenantId: null, qrCode: { $type: 'string', $gt: '' } } }
+);
 
 module.exports = mongoose.model('Asset', AssetSchema);

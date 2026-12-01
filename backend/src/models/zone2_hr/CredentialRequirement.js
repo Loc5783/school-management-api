@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const schema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
   name: { type: String, required: true, trim: true, maxlength: 150 },
   category: { type: String, enum: ['degree', 'certificate', 'training', 'health', 'other'], required: true },
   schoolType: { type: String, trim: true, maxlength: 100, default: '' },
@@ -11,5 +12,5 @@ const schema = new mongoose.Schema({
   active: { type: Boolean, default: true },
   note: { type: String, trim: true, maxlength: 500, default: '' }
 }, { timestamps: true, optimisticConcurrency: true });
-schema.index({ active: 1, schoolType: 1 });
+schema.index({ tenantId: 1, active: 1, schoolType: 1 });
 module.exports = mongoose.model('CredentialRequirement', schema);

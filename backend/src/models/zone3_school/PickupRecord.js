@@ -43,13 +43,15 @@ PickupRecordSchema.index({ classroomId: 1, pickupDate: 1, status: 1 });
 PickupRecordSchema.index({ requesterId: 1, pickupDate: -1 });
 // Multi-tenant compound unique index
 PickupRecordSchema.index({ tenantId: 1, pickupCode: 1 }, {
+  name: 'tenantId_1_pickupCode_1_unique',
   unique: true,
-  partialFilterExpression: { tenantId: { $type: 'objectId' }, pickupCode: { $type: 'string' } }
+  partialFilterExpression: { tenantId: { $type: 'objectId' }, pickupCode: { $type: 'string', $gt: '' } }
 });
 // Legacy unique index
 PickupRecordSchema.index({ pickupCode: 1 }, {
+  name: 'legacy_pickupCode_1_unique',
   unique: true,
-  partialFilterExpression: { tenantId: null, pickupCode: { $type: 'string' } }
+  partialFilterExpression: { tenantId: null, pickupCode: { $type: 'string', $gt: '' } }
 });
 
 PickupRecordSchema.index({ tenantId: 1, studentId: 1, pickupDate: 1, status: 1 });

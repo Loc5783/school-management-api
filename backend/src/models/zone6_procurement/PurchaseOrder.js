@@ -90,7 +90,22 @@ const PurchaseOrderSchema = new mongoose.Schema({
 // INDEXES
 // ==============================
 // Đảm bảo mỗi đề xuất chỉ tạo được 1 đơn hàng
-PurchaseOrderSchema.index({ requestId: 1 }, { unique: true });
+PurchaseOrderSchema.index(
+    { tenantId: 1, requestId: 1 },
+    {
+        name: 'tenantId_1_requestId_1_active_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: { $type: 'objectId' }, status: { $in: ['pending', 'ordered', 'delivered'] } }
+    }
+);
+PurchaseOrderSchema.index(
+    { requestId: 1 },
+    {
+        name: 'legacy_requestId_1_active_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: null, status: { $in: ['pending', 'ordered', 'delivered'] } }
+    }
+);
 
 // Tối ưu truy vấn theo nhà cung cấp và trạng thái
 PurchaseOrderSchema.index({ supplierId: 1 });

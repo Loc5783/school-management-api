@@ -10,6 +10,7 @@ const participantSchema = new mongoose.Schema({
 });
 
 const schema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
   title: { type: String, trim: true, required: true, maxlength: 180 },
   category: { type: String, enum: ['child_care', 'first_aid', 'food_safety', 'fire_safety', 'professional', 'other'], required: true },
   startsAt: { type: Date, required: true },
@@ -22,6 +23,6 @@ const schema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   completedAt: Date
 }, { timestamps: true, optimisticConcurrency: true });
-schema.index({ startsAt: -1, status: 1 });
-schema.index({ 'participants.employeeId': 1 });
+schema.index({ tenantId: 1, startsAt: -1, status: 1 });
+schema.index({ tenantId: 1, 'participants.employeeId': 1 });
 module.exports = mongoose.model('TrainingEvent', schema);

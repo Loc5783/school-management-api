@@ -88,7 +88,7 @@ test('synchronizes only internal accounts into HR profiles and excludes accounts
 
   const chefProfile = await Employee.findOne({ userId: chef._id });
   expect(chefProfile).toMatchObject({ fullName: 'Cô Bếp', position: 'chef' });
-  expect(chefProfile.employeeCode).toMatch(/^BEP-\d{4}-[A-F0-9]{6}$/);
+  expect(chefProfile.employeeCode).toMatch(/^\d+$/);
   expect(chefProfile.salaryConfig.baseSalary).toBe(0);
   expect(await Employee.exists({ userId: parent._id })).toBeNull();
   expect((await User.findById(chef._id)).employeeInfo.employeeId).toBe(chefProfile.employeeCode);

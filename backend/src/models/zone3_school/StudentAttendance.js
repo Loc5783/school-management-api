@@ -47,15 +47,16 @@ const StudentAttendanceSchema = new mongoose.Schema({
         enum: ['manual', 'card', 'face'],
         default: 'manual'
     },
-    pickerName: String,   // Tên người đón (nếu có)
+    pickerName: String,
     recordedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required: true
+        default: null
     },
     recordedByName: {
         type: String,
-        required: true
+        required: true,
+        default: 'Hệ thống'
     },
     note: String
 }, {

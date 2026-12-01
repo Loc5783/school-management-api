@@ -328,7 +328,22 @@ EmployeeSchema.index({ employeeCode: 1 }, {
     partialFilterExpression: { tenantId: null }
 });
 EmployeeSchema.index({ departmentId: 1 });
-EmployeeSchema.index({ userId: 1 }, { unique: true, sparse: true });
+EmployeeSchema.index(
+    { tenantId: 1, userId: 1 },
+    {
+        name: 'tenantId_1_userId_1_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: { $type: 'objectId' }, userId: { $type: 'objectId' } }
+    }
+);
+EmployeeSchema.index(
+    { userId: 1 },
+    {
+        name: 'legacy_userId_1_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: null, userId: { $type: 'objectId' } }
+    }
+);
 EmployeeSchema.index({ status: 1 });
 EmployeeSchema.index({ position: 1 });
 EmployeeSchema.index({ payrollRole: 1, status: 1 });

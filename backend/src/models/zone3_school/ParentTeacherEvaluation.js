@@ -29,7 +29,8 @@ ParentTeacherEvaluationSchema.index(
 ParentTeacherEvaluationSchema.index({ studentId: 1, teacherId: 1, period: 1 }, { unique: true, partialFilterExpression: { tenantId: null } }
 );
 
-ParentTeacherEvaluationSchema.index({ teacherId: 1, schoolYear: 1, createdAt: -1 });
-ParentTeacherEvaluationSchema.index({ classroomId: 1, period: 1 });
+ParentTeacherEvaluationSchema.index({ tenantId: 1, schoolYear: 1, createdAt: -1 });
+ParentTeacherEvaluationSchema.index({ tenantId: 1, teacherId: 1, schoolYear: 1, createdAt: -1 });
+ParentTeacherEvaluationSchema.index({ tenantId: 1, classroomId: 1, period: 1 });
 
 module.exports = mongoose.model('ParentTeacherEvaluation', ParentTeacherEvaluationSchema);

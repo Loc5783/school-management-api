@@ -128,7 +128,8 @@ const acquireImportLock = async ({ idempotencyKey, fingerprint, userId, tenantId
   } catch (dupErr) {
     if (dupErr.code !== 11000) throw dupErr;
 
-    const existing = await ImportIdempotency.findOne({ idempotencyKey });
+    const idemScope = tenantId ? { tenantId } : { tenantId: null };
+    const existing = await ImportIdempotency.findOne({ idempotencyKey, ...idemScope });
     if (!existing) {
       return { status: 'conflict', statusCode: 409, message: 'Yêu cầu đang được xử lý bởi hệ thống.' };
     }
@@ -139,7 +140,7 @@ const acquireImportLock = async ({ idempotencyKey, fingerprint, userId, tenantId
       return { status: 'conflict', statusCode: 403, message: 'Idempotency-Key này thuộc về tài khoản người dùng khác.' };
     }
     if (existing.fingerprint !== fingerprint) {
-      return { status: 'conflict', statusCode: 409, message: 'Idempotency-Key đã được sử dụng cho một bộ dữ liệu khác.' };
+      return { status: 'conflict', statusCode: 409, message: 'Idempotency-Key đã được sử dụng cho bộ dữ liệu khác.' };
     }
     if (existing.status === 'completed') {
       return { status: 'cached', response: existing.response };
@@ -147,7 +148,7 @@ const acquireImportLock = async ({ idempotencyKey, fingerprint, userId, tenantId
     if (existing.status === 'failed') {
       // Cho phép thử lại nguyên tử khi lần trước thất bại với cùng key và fingerprint
       const acquired = await ImportIdempotency.findOneAndUpdate(
-        { _id: existing._id, status: 'failed', fingerprint, userId },
+        { _id: existing._id, ...idemScope, status: 'failed', fingerprint, userId },
         { $set: { status: 'processing', lockToken: currentLockToken, updatedAt: new Date() } },
         { returnDocument: 'after' }
       );
@@ -163,7 +164,7 @@ const acquireImportLock = async ({ idempotencyKey, fingerprint, userId, tenantId
       }
       // Tiếp quản yêu cầu treo quá 2 phút
       const acquired = await ImportIdempotency.findOneAndUpdate(
-        { _id: existing._id, status: 'processing', updatedAt: existing.updatedAt },
+        { _id: existing._id, ...idemScope, status: 'processing', updatedAt: existing.updatedAt },
         { $set: { status: 'processing', lockToken: currentLockToken, updatedAt: new Date() } },
         { returnDocument: 'after' }
       );
@@ -578,7 +579,7 @@ const exportPayroll = async (req, res) => {
 
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const payrolls = await Payroll.find({ month, year, ...tenantFilter })
-      .populate('employeeId', 'employeeCode fullName position')
+      .populate({ path: 'employeeId', select: 'employeeCode fullName position', match: tenantFilter })
       .sort({ 'employeeId.fullName': 1 })
       .limit(10001)
       .lean();
@@ -990,7 +991,7 @@ const confirmInvoiceImport = async (req, res) => {
         discount: r.discount,
         totalAmount: r.totalAmount, // Giá trị do hệ thống tính toán bằng safeAdd/safeSubtract
         paidAmount: 0,
-        status: 'unpaid',
+        status: r.totalAmount === 0 ? 'paid' : 'unpaid',
         dueDate: r.dueDateDate || r.dueDate,
         note: r.note,
         createdBy: actor._id
@@ -998,23 +999,28 @@ const confirmInvoiceImport = async (req, res) => {
 
       const created = await TuitionFee.insertMany(docsToInsert, { session });
 
-      // Ghi audit log
-      for (const inv of created) {
-        await AuditLog.create([{
-          actorId: actor._id,
-          actorUsername: actor.username,
-          actorName: actorName(actor),
-          actorRole: actor.role,
-          action: 'TUITION_INVOICE_IMPORTED',
-          targetType: 'TuitionFee',
-          targetId: inv._id,
-          after: {
-            studentName: inv.studentName,
-            period: inv.period,
-            totalAmount: inv.totalAmount,
-            status: 'unpaid'
-          }
-        }], { session });
+      // Ghi audit log hàng loạt (tránh N+1 query trong transaction)
+      if (created.length > 0) {
+        const resolvedActorName = actorName(actor);
+        await AuditLog.insertMany(
+          created.map((inv) => ({
+            ...(tenantId ? { tenantId } : {}),
+            actorId: actor._id,
+            actorUsername: actor.username,
+            actorName: resolvedActorName,
+            actorRole: actor.role,
+            action: 'TUITION_INVOICE_IMPORTED',
+            targetType: 'TuitionFee',
+            targetId: inv._id,
+            after: {
+              studentName: inv.studentName,
+              period: inv.period,
+              totalAmount: inv.totalAmount,
+              status: inv.status
+            }
+          })),
+          { session }
+        );
       }
 
       const responsePayload = {

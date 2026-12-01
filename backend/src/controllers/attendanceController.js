@@ -747,9 +747,15 @@ const reviewLeaveRequest = async (req, res) => {
                 const error = new Error('Đơn này đã được xử lý'); error.statusCode = 409; throw error;
             }
             if (decision === 'approved') {
+                const student = await Student.findOne({ _id: request.studentId, ...tenantFilter }).session(session);
+                if (!student || !['enrolled', 'temporarily_absent'].includes(student.status)) {
+                    const error = new Error('Học sinh không còn theo học đang hoạt động nên không thể duyệt đơn nghỉ');
+                    error.statusCode = 409;
+                    throw error;
+                }
                 const dates = getWeekdayDateKeys(request.startDate, request.endDate);
                 const existing = dates.length ? await StudentAttendance.find({
-                    studentId: request.studentId,
+                    studentId: student._id,
                     attendanceDateKey: { $in: dates },
                     ...tenantFilter
                 }).session(session).select('attendanceDateKey') : [];
@@ -760,11 +766,11 @@ const reviewLeaveRequest = async (req, res) => {
                 }
                 if (dates.length) {
                     await StudentAttendance.insertMany(dates.map((dateKey) => ({
-                        tenantId: tenantContext.tenantId || null,
-                        studentId: request.studentId,
-                        studentName: request.studentName,
-                        classroomId: request.classroomId,
-                        className: request.className,
+                        tenantId: tenantContext.tenantId || student.tenantId || null,
+                        studentId: student._id,
+                        studentName: student.fullName || request.studentName,
+                        classroomId: student.classroomId || request.classroomId,
+                        className: student.className || request.className,
                         attendDate: getWorkDateRange(dateKey, DEFAULT_SCHOOL_TIMEZONE).start,
                         attendanceDateKey: dateKey,
                         status: 'absent_permission',

@@ -3,6 +3,8 @@ const ItemMaster = require('../models/zone6_procurement/ItemMaster');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const Asset = require('../models/zone6_procurement/Asset');
+const PurchaseExpense = require('../models/zone4_finance/PurchaseExpense');
+const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const Supplier = require('../models/zone5_nutrition/Supplier'); // dùng chung từ Zone 5
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
@@ -30,7 +32,7 @@ const parseExpectedDelivery = (value) => {
     return { date };
 };
 
-const ITEM_EDITABLE_FIELDS = ['code', 'name', 'category', 'unit', 'referencePrice', 'description', 'status'];
+const ITEM_EDITABLE_FIELDS = ['code', 'name', 'category', 'unit', 'defaultUnitPrice', 'referencePrice', 'description', 'status'];
 const ASSET_EDITABLE_FIELDS = [
     'itemId', 'assetCode', 'name', 'category', 'qrCode', 'serialNumber',
     'originalCost', 'residualValue', 'purchaseDate', 'purchaseValue', 'currentValue',
@@ -42,13 +44,27 @@ const pickAllowed = (body = {}, keys = []) => Object.fromEntries(keys.filter((k)
 // ==============================
 // 1. Quản lý mặt hàng (Item Master)
 // ==============================
+const normalizeItemPricePayload = (allowed) => {
+    if (allowed.defaultUnitPrice == null && allowed.referencePrice != null) {
+        allowed.defaultUnitPrice = allowed.referencePrice;
+    }
+    delete allowed.referencePrice;
+    if (allowed.defaultUnitPrice != null) {
+        const numericPrice = Number(allowed.defaultUnitPrice);
+        if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+            const err = new Error('Đơn giá tham khảo phải là số không âm');
+            err.statusCode = 422;
+            throw err;
+        }
+        allowed.defaultUnitPrice = numericPrice;
+    }
+};
+
 const createItem = async (req, res) => {
     try {
         const tenantId = req.tenantId || req.user?.tenantId;
         const allowed = pickAllowed(req.body, ITEM_EDITABLE_FIELDS);
-        if (allowed.referencePrice != null && (!Number.isFinite(Number(allowed.referencePrice)) || Number(allowed.referencePrice) < 0)) {
-            return res.status(422).json({ message: 'Đơn giá tham khảo phải là số không âm' });
-        }
+        normalizeItemPricePayload(allowed);
         const item = new ItemMaster({ ...allowed, ...(tenantId ? { tenantId } : {}) });
         await item.save();
         res.status(201).json({ message: 'Tạo mặt hàng thành công', data: item });
@@ -77,9 +93,7 @@ const updateItem = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID mặt hàng không hợp lệ' });
         const allowed = pickAllowed(req.body, ITEM_EDITABLE_FIELDS);
-        if (allowed.referencePrice != null && (!Number.isFinite(Number(allowed.referencePrice)) || Number(allowed.referencePrice) < 0)) {
-            return res.status(422).json({ message: 'Đơn giá tham khảo phải là số không âm' });
-        }
+        normalizeItemPricePayload(allowed);
         const tenantFilter = buildTenantFilter(req);
         const item = await ItemMaster.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: allowed }, { new: true, runValidators: true });
         if (!item) return res.status(404).json({ message: 'Không tìm thấy mặt hàng' });
@@ -94,9 +108,27 @@ const deleteItem = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID mặt hàng không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
-        const item = await ItemMaster.findOneAndDelete({ _id: req.params.id, ...tenantFilter });
-        if (!item) return res.status(404).json({ message: 'Không tìm thấy mặt hàng' });
-        res.json({ message: 'Xóa mặt hàng thành công' });
+        const currentItem = await ItemMaster.findOne({ _id: req.params.id, ...tenantFilter });
+        if (!currentItem) return res.status(404).json({ message: 'Không tìm thấy mặt hàng' });
+
+        const [inReq, inPo, inAsset] = await Promise.all([
+            ProcurementRequest.exists({ 'items.itemId': currentItem._id, ...tenantFilter }),
+            PurchaseOrder.exists({ 'items.itemId': currentItem._id, ...tenantFilter }),
+            Asset.exists({ itemId: currentItem._id, ...tenantFilter })
+        ]);
+
+        if (inReq || inPo || inAsset) {
+            currentItem.status = 'inactive';
+            await currentItem.save();
+            return res.json({
+                action: 'deactivated',
+                message: 'Mặt hàng đã phát sinh đề xuất, đơn đặt hàng hoặc tài sản nên được chuyển sang ngừng sử dụng để bảo toàn lịch sử.',
+                data: currentItem
+            });
+        }
+
+        await currentItem.deleteOne();
+        res.json({ action: 'deleted', message: 'Xóa mặt hàng thành công' });
     } catch (err) {
         console.error(err);
         return sendControllerError(res, err, 'Không thể xóa mặt hàng');
@@ -135,6 +167,18 @@ const createProcurementRequest = async (req, res) => {
                 note: String(item?.note || '').trim().slice(0, 300)
             };
         });
+
+        const tenantFilter = buildTenantFilter(req);
+        const requestedItemIds = [...new Set(items.map((it) => it?.itemId).filter(Boolean).map(String))];
+        if (requestedItemIds.length > 0) {
+            if (requestedItemIds.some((idVal) => !isValidObjectId(idVal))) {
+                return res.status(422).json({ message: 'Mã danh mục vật tư trong đề xuất không hợp lệ' });
+            }
+            const validCount = await ItemMaster.countDocuments({ _id: { $in: requestedItemIds }, ...tenantFilter });
+            if (validCount !== requestedItemIds.length) {
+                return res.status(422).json({ message: 'Danh mục vật tư được chọn không tồn tại trong phạm vi trường' });
+            }
+        }
 
         const tenantId = req.tenantId || req.user?.tenantId;
         const requesterName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
@@ -294,26 +338,46 @@ const createPurchaseOrder = async (req, res) => {
                 totalPrice: total
             };
         });
+        const poItemIds = [...new Set(processedItems.map((it) => it.itemId).filter(Boolean).map(String))];
+        if (poItemIds.length > 0) {
+            if (poItemIds.some((idVal) => !isValidObjectId(idVal))) {
+                return res.status(422).json({ message: 'Mã danh mục vật tư trong đơn hàng không hợp lệ' });
+            }
+            const validPoItems = await ItemMaster.countDocuments({ _id: { $in: poItemIds }, ...tenantFilter });
+            if (validPoItems !== poItemIds.length) {
+                return res.status(422).json({ message: 'Danh mục vật tư trong đơn hàng không thuộc phạm vi trường' });
+            }
+        }
+
         const orderCode = `PO-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 
-        const order = new PurchaseOrder({
-            ...(tenantId ? { tenantId } : {}),
-            orderCode,
-            requestId,
-              supplierId: supplier?._id || null,
-              supplierName,
-            items: processedItems,
-            totalAmount,
-            expectedDelivery: deliveryResult.date,
-            status: 'ordered',
-            createdBy: req.user._id,
-            note: String(note || '').trim().slice(0, 500)
-        });
-        await order.save();
+        const order = await runSafeTransaction(async (session) => {
+            const sessionOpt = session ? { session } : {};
+            const lockedRequest = await ProcurementRequest.findOneAndUpdate(
+                { _id: requestId, status: 'approved_l2', ...tenantFilter },
+                { $set: { status: 'purchased' } },
+                { new: true, ...sessionOpt }
+            );
+            if (!lockedRequest) {
+                throw Object.assign(new Error('Đề xuất này đã có đơn đặt hàng hoặc trạng thái vừa thay đổi'), { statusCode: 409 });
+            }
 
-        // Cập nhật trạng thái đề xuất
-        request.status = 'purchased';
-        await request.save();
+            const [createdOrder] = await PurchaseOrder.create([{
+                ...(tenantId ? { tenantId } : {}),
+                orderCode,
+                requestId,
+                supplierId: supplier?._id || null,
+                supplierName,
+                items: processedItems,
+                totalAmount,
+                expectedDelivery: deliveryResult.date,
+                status: 'ordered',
+                createdBy: req.user._id,
+                note: String(note || '').trim().slice(0, 500)
+            }], sessionOpt);
+
+            return createdOrder;
+        });
 
         res.status(201).json({ message: 'Tạo đơn đặt hàng thành công', data: order });
     } catch (err) {
@@ -348,8 +412,20 @@ const updatePurchaseOrderStatus = async (req, res) => {
         const current = await PurchaseOrder.findOne({ _id: id, ...tenantFilter });
         if (!current) return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
         if (current.status !== 'ordered') return res.status(409).json({ message: 'Chỉ đơn đang đặt mới có thể xác nhận giao hoặc hủy' });
-        if (status === 'cancelled' && Number(current.paidAmount || 0) > 0) {
-            return res.status(409).json({ message: 'Đơn hàng đã phát sinh thanh toán nên không thể hủy' });
+        if (status === 'cancelled') {
+            if (Number(current.paidAmount || 0) > 0) {
+                return res.status(409).json({ message: 'Đơn hàng đã phát sinh thanh toán nên không thể hủy' });
+            }
+            const [hasExpense, hasAsset, hasDelivery] = await Promise.all([
+                PurchaseExpense.exists({ purchaseOrderId: current._id, status: { $ne: 'rejected' }, ...tenantFilter }),
+                Asset.exists({ purchaseOrderId: current._id, ...tenantFilter }),
+                SupplierDelivery.exists({ purchaseOrderId: current._id, ...tenantFilter })
+            ]);
+            if (hasExpense || hasAsset || hasDelivery) {
+                return res.status(409).json({
+                    message: 'Đơn hàng đã gắn chứng từ chi mua sắm, biên bản giao nhận cổng hoặc tài sản nên không thể hủy'
+                });
+            }
         }
         const order = await runSafeTransaction(async (session) => {
             const sessionOpt = session ? { session } : {};
@@ -421,12 +497,16 @@ const createAsset = async (req, res) => {
         delete allowed.purchaseValue;
         delete allowed.currentValue;
         if (allowed.itemId) {
-            if (!isValidObjectId(allowed.itemId)) return res.status(422).json({ message: 'Mã danh mục vật tư không hợp lệ' });
+            if (!isValidObjectId(allowed.itemId) || !(await ItemMaster.exists({ _id: allowed.itemId, ...tenantFilter }))) {
+                return res.status(422).json({ message: 'Mã danh mục vật tư không hợp lệ hoặc không thuộc cơ sở trường' });
+            }
         } else {
             delete allowed.itemId;
         }
         if (allowed.purchaseOrderId) {
-            if (!isValidObjectId(allowed.purchaseOrderId)) return res.status(422).json({ message: 'Mã đơn đặt hàng không hợp lệ' });
+            if (!isValidObjectId(allowed.purchaseOrderId) || !(await PurchaseOrder.exists({ _id: allowed.purchaseOrderId, ...tenantFilter }))) {
+                return res.status(422).json({ message: 'Mã đơn đặt hàng không hợp lệ hoặc không thuộc cơ sở trường' });
+            }
         } else {
             delete allowed.purchaseOrderId;
         }
@@ -513,18 +593,45 @@ const updateAsset = async (req, res) => {
         }
         delete allowed.purchaseValue;
         delete allowed.currentValue;
-        if (allowed.assignedTo) {
-            const targetUser = isValidObjectId(allowed.assignedTo)
-                ? await User.findOne({ _id: allowed.assignedTo, ...tenantFilter }).select('_id profile username').lean()
-                : null;
-            if (!targetUser) {
-                return res.status(422).json({ message: 'Người quản lý tài sản không hợp lệ' });
+        if (Object.hasOwn(allowed, 'itemId')) {
+            if (allowed.itemId) {
+                if (!isValidObjectId(allowed.itemId) || !(await ItemMaster.exists({ _id: allowed.itemId, ...tenantFilter }))) {
+                    return res.status(422).json({ message: 'Mã danh mục vật tư không hợp lệ hoặc không thuộc cơ sở trường' });
+                }
+            } else {
+                allowed.itemId = null;
             }
-            allowed.assignedToName = targetUser.profile?.fullName || targetUser.username;
         }
-        if (allowed.classroomId) {
-            if (!isValidObjectId(allowed.classroomId) || !(await Classroom.exists({ _id: allowed.classroomId, ...tenantFilter }))) {
-                return res.status(422).json({ message: 'Lớp học sử dụng tài sản không hợp lệ' });
+        if (Object.hasOwn(allowed, 'purchaseOrderId')) {
+            if (allowed.purchaseOrderId) {
+                if (!isValidObjectId(allowed.purchaseOrderId) || !(await PurchaseOrder.exists({ _id: allowed.purchaseOrderId, ...tenantFilter }))) {
+                    return res.status(422).json({ message: 'Mã đơn đặt hàng không hợp lệ hoặc không thuộc cơ sở trường' });
+                }
+            } else {
+                allowed.purchaseOrderId = null;
+            }
+        }
+        if (Object.hasOwn(allowed, 'assignedTo')) {
+            if (allowed.assignedTo) {
+                const targetUser = isValidObjectId(allowed.assignedTo)
+                    ? await User.findOne({ _id: allowed.assignedTo, ...tenantFilter }).select('_id profile username').lean()
+                    : null;
+                if (!targetUser) {
+                    return res.status(422).json({ message: 'Người quản lý tài sản không hợp lệ' });
+                }
+                allowed.assignedToName = targetUser.profile?.fullName || targetUser.username;
+            } else {
+                allowed.assignedTo = null;
+                allowed.assignedToName = '';
+            }
+        }
+        if (Object.hasOwn(allowed, 'classroomId')) {
+            if (allowed.classroomId) {
+                if (!isValidObjectId(allowed.classroomId) || !(await Classroom.exists({ _id: allowed.classroomId, ...tenantFilter }))) {
+                    return res.status(422).json({ message: 'Lớp học sử dụng tài sản không hợp lệ' });
+                }
+            } else {
+                allowed.classroomId = null;
             }
         }
         const asset = await Asset.findOneAndUpdate({ _id: id, ...tenantFilter }, { $set: allowed }, { new: true, runValidators: true });
@@ -540,8 +647,17 @@ const deleteAsset = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID tài sản không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
-        const asset = await Asset.findOneAndDelete({ _id: req.params.id, ...tenantFilter });
-        if (!asset) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
+        const currentAsset = await Asset.findOne({ _id: req.params.id, ...tenantFilter });
+        if (!currentAsset) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
+
+        const hasMaintenance = Array.isArray(currentAsset.maintenanceHistory) && currentAsset.maintenanceHistory.length > 0;
+        if (currentAsset.status === 'liquidated' || hasMaintenance || currentAsset.purchaseOrderId) {
+            return res.status(409).json({
+                message: 'Tài sản đã gắn đơn đặt hàng, phát sinh bảo trì hoặc đã thanh lý nên không được xóa vĩnh viễn; vui lòng thực hiện nghiệp vụ Thanh lý tài sản.'
+            });
+        }
+
+        await currentAsset.deleteOne();
         res.json({ message: 'Xóa tài sản thành công' });
     } catch (err) {
         console.error(err);

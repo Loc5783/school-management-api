@@ -13,6 +13,10 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const mongoose = require('mongoose');
+
+// Tránh tự động ghi đè compound unique index trước khi các Model được biên dịch
+mongoose.set('autoIndex', false);
+
 const connectDB = require('./src/config/database');
 const createLegacyApp = require('./app');
 const assembleSaasApp = require('./src/saas/assembleSaasApp');
@@ -23,9 +27,6 @@ const { startTimekeepingSync } = require('./src/services/timekeepingSyncService'
 const { startGuardAlertReminders } = require('./src/services/guardAlertReminderService');
 const { startCredentialReminders } = require('./src/services/credentialReminderService');
 const { startStaffHandoverScheduler } = require('./src/services/staffHandoverService');
-
-// Tránh tự động ghi đè compound unique index khi khởi động tiến trình web
-mongoose.set('autoIndex', false);
 
 const PORT = Number(process.env.PORT || 5001);
 const HOST = process.env.HOST || '0.0.0.0';

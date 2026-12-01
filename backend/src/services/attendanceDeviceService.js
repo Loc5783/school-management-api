@@ -125,10 +125,26 @@ const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectI
         studentId: mapping.studentId || mapping.subjectId
       };
     }
+    let resolvedUserId = mapping.userId || null;
+    if (!resolvedUserId && mapping.subjectId) {
+      const Employee = require('../models/zone2_hr/Employee');
+      const linkedEmp = await Employee.findOne({ _id: mapping.subjectId, tenantId })
+        .select('userId status')
+        .lean();
+      if (linkedEmp?.userId && linkedEmp.status !== 'resigned') {
+        resolvedUserId = linkedEmp.userId;
+        AttendanceDevicePersonMapping.updateOne(
+          { _id: mapping._id },
+          { $set: { userId: linkedEmp.userId } }
+        ).exec().catch(() => {});
+      } else {
+        resolvedUserId = mapping.subjectId;
+      }
+    }
     return {
       mappingStatus: 'MAPPED',
       subjectType: 'EMPLOYEE',
-      userId: mapping.userId || mapping.subjectId,
+      userId: resolvedUserId,
       studentId: null
     };
   }
@@ -349,6 +365,31 @@ const ingestDeviceEvent = async (input) => {
           rawPayload
         }], { session });
 
+        // NOTE: Không tạo điểm danh lớp cho học sinh đã thôi học, tốt nghiệp hoặc đang chờ nhập học
+        if (student.status !== 'enrolled') {
+          await AttendanceAuditLog.create([{
+            tenantId: tenantId || student.tenantId || null,
+            actor: null,
+            action: 'RAW_ATTENDANCE_INGESTED',
+            entity: 'RawAttendanceEvent',
+            entityId: event._id,
+            oldValue: null,
+            newValue: event.toObject(),
+            reason: `Ignored student attendance punch for non-enrolled status (${student.status})`,
+            timestamp: new Date()
+          }], { session });
+
+          return {
+            event,
+            duplicate: false,
+            subjectType: 'STUDENT',
+            student,
+            ignoredInactiveStudent: true,
+            attendanceAction: 'INACTIVE_STUDENT_IGNORED',
+            attendanceRecord: null
+          };
+        }
+
         const studentAttOutcome = await ingestStudentDeviceAttendance({
           tenantId: tenantId || student.tenantId,
           student,
@@ -552,7 +593,7 @@ async function ingestStudentDeviceAttendance({
       }).select('_id').session(session);
     }
 
-    const recordedById = recordAdmin ? recordAdmin._id : student._id;
+    const recordedById = recordAdmin ? recordAdmin._id : null;
     const statusLabel = computedMorningStatus === 'late' ? 'Đi muộn (sau 08:00)' : 'Đúng giờ';
 
     try {

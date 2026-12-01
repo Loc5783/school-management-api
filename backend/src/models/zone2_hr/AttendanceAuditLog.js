@@ -44,8 +44,8 @@ const AttendanceAuditLogSchema = new mongoose.Schema({
   },
   entityId: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    // KHÔNG required nữa, cho phép null
+    refPath: 'entity',
+    // Liên kết động theo tên Model trong trường `entity` (AttendanceRecord, RawAttendanceEvent, OvertimeRequest...)
     required: false
   },
   oldValue: mongoose.Schema.Types.Mixed,

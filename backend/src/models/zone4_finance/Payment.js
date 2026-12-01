@@ -32,9 +32,7 @@ const PaymentSchema = new mongoose.Schema({
         type: String,
         trim: true,
         uppercase: true,
-        immutable: true,
-        unique: true,
-        sparse: true
+        immutable: true
     },
     idempotencyKey: {
         type: String,
@@ -63,8 +61,16 @@ PaymentSchema.index({ recordedBy: 1 });
 PaymentSchema.index({ paidAt: 1 });
 PaymentSchema.index({ invoiceId: 1, idempotencyKey: 1 }, { unique: true });
 PaymentSchema.index(
+    { tenantId: 1, receiptNumber: 1 },
+    { name: 'tenantId_1_receiptNumber_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, receiptNumber: { $type: 'string', $gt: '' } } }
+);
+PaymentSchema.index(
+    { receiptNumber: 1 },
+    { name: 'legacy_receiptNumber_1_unique', unique: true, partialFilterExpression: { tenantId: null, receiptNumber: { $type: 'string', $gt: '' } } }
+);
+PaymentSchema.index(
     { tenantId: 1, txnRef: 1 },
-    { unique: true, partialFilterExpression: { txnRef: { $type: 'string' } } }
+    { unique: true, partialFilterExpression: { txnRef: { $type: 'string', $gt: '' } } }
 );
 
 module.exports = mongoose.model('Payment', PaymentSchema);

@@ -23,13 +23,15 @@ StudentGateEventSchema.index({ studentId: 1, gateDate: 1, direction: 1 }, { uniq
 StudentGateEventSchema.index({ gateDate: 1, occurredAt: -1 });
 // Multi-tenant clientEventId unique index
 StudentGateEventSchema.index({ tenantId: 1, clientEventId: 1 }, {
+  name: 'tenantId_1_clientEventId_1_unique',
   unique: true,
-  partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string' } }
+  partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } }
 });
 // Legacy unique index
 StudentGateEventSchema.index({ clientEventId: 1 }, {
+  name: 'legacy_clientEventId_1_unique',
   unique: true,
-  partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string' } }
+  partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } }
 });
 
 StudentGateEventSchema.index({ tenantId: 1, studentId: 1, gateDate: 1, direction: 1 });

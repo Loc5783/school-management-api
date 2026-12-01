@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
+const Supplier = require('../models/zone5_nutrition/Supplier');
+const Classroom = require('../models/zone3_school/Classroom');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
 const { runSafeTransaction } = require('../utils/safeTransaction');
@@ -60,8 +62,27 @@ const importInventory = async (payload, user, createBatchNumber) => {
     if (!ingredient) {
         const error = new Error('Không tìm thấy nguyên liệu'); error.statusCode = 404; throw error;
     }
+    if (ingredient.status === 'inactive') {
+        const error = new Error('Nguyên liệu đã ngừng sử dụng, không thể nhập kho mới'); error.statusCode = 422; throw error;
+    }
+    if (unit && String(unit).trim() !== ingredient.unit) {
+        const error = new Error(`Đơn vị nhập kho (${unit}) không khớp với đơn vị chuẩn của nguyên liệu (${ingredient.unit})`);
+        error.statusCode = 422;
+        throw error;
+    }
+    let verifiedSupplierId = undefined;
+    let resolvedSupplierName = String(supplierName).trim();
+    if (supplierId) {
+        const supplier = await Supplier.findOne({ _id: supplierId, status: 'active', ...tenantFilter }).select('_id name').lean();
+        if (!supplier) {
+            const error = new Error('Nhà cung cấp không tồn tại hoặc đang ngừng hợp tác trong phạm vi trường');
+            error.statusCode = 422;
+            throw error;
+        }
+        verifiedSupplierId = supplier._id;
+        resolvedSupplierName = supplier.name;
+    }
     const resolvedBatchNumber = String(batchNumber || createBatchNumber(ingredientId)).trim();
-    const resolvedSupplierName = String(supplierName).trim();
     const resolvedStorageLocation = String(storageLocation).trim();
 
     return runInTransaction(async (session) => {
@@ -72,7 +93,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
                 $inc: { quantity: importQuantity },
                 $set: {
                     costPerUnit: unitCost,
-                    supplierId: supplierId || undefined,
+                    supplierId: verifiedSupplierId,
                     supplierName: resolvedSupplierName,
                     storageLocation: resolvedStorageLocation,
                     status
@@ -80,7 +101,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
                 $setOnInsert: {
                     ...(tenantId ? { tenantId } : {}),
                     ingredientName: ingredient.name,
-                    unit: unit || ingredient.unit,
+                    unit: ingredient.unit,
                     expiryDate: parsedExpiryDate
                 }
             },
@@ -89,11 +110,11 @@ const importInventory = async (payload, user, createBatchNumber) => {
         const transaction = await InventoryTransaction.create([{
             ...(tenantId ? { tenantId } : {}),
             type: 'import', ingredientId, ingredientName: ingredient.name, batchNumber: resolvedBatchNumber,
-            quantity: importQuantity, unit: unit || ingredient.unit, costPerUnit: unitCost,
-            totalAmount: importQuantity * unitCost, supplierId, supplierName: resolvedSupplierName,
+            quantity: importQuantity, unit: ingredient.unit, costPerUnit: unitCost,
+            totalAmount: importQuantity * unitCost, supplierId: verifiedSupplierId, supplierName: resolvedSupplierName,
             storageLocation: resolvedStorageLocation, reason: 'Nhập kho từ nhà cung cấp', ...buildActor(user),
             lotAllocations: [{ inventoryId: inventory._id, batchNumber: resolvedBatchNumber, quantity: importQuantity,
-                unit: unit || ingredient.unit, costPerUnit: unitCost, totalAmount: importQuantity * unitCost,
+                unit: ingredient.unit, costPerUnit: unitCost, totalAmount: importQuantity * unitCost,
                 expiryDate: inventory.expiryDate, storageLocation: resolvedStorageLocation }]
         }], { session });
         return { inventory, transaction: transaction[0] };
@@ -116,6 +137,16 @@ const exportInventoryFEFO = async (payload, user) => {
         const ingredient = await IngredientMaster.findOne({ _id: ingredientId, ...tenantFilter }).session(session);
         if (!ingredient) {
             const error = new Error('Không tìm thấy nguyên liệu'); error.statusCode = 404; throw error;
+        }
+        let resolvedClassName = String(className || '').trim();
+        if (classroomId) {
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id name').session(session);
+            if (!classroom) {
+                const error = new Error('Lớp học nhận suất/nguyên liệu không tồn tại trong phạm vi trường');
+                error.statusCode = 422;
+                throw error;
+            }
+            if (!resolvedClassName) resolvedClassName = classroom.name;
         }
         const lots = await Inventory.find({
             ingredientId, ...tenantFilter, quantity: { $gt: 0 }, status: { $in: ['available', 'near_expiry'] }, expiryDate: { $gte: getTodayStart() }
@@ -144,7 +175,7 @@ const exportInventoryFEFO = async (payload, user) => {
         const transaction = await InventoryTransaction.create([{
             ...(tenantId ? { tenantId } : {}),
             type: 'export', ingredientId, ingredientName: ingredient.name, quantity: exportQuantity, unit: ingredient.unit,
-            costPerUnit: totalAmount / exportQuantity, totalAmount, classroomId, className: className || '',
+            costPerUnit: totalAmount / exportQuantity, totalAmount, classroomId, className: resolvedClassName,
             mealDate: mealDate ? new Date(mealDate) : new Date(), mealType: mealType || 'lunch',
             reason: reason || 'Xuất chế biến bữa ăn học sinh', lotAllocations, ...buildActor(user)
         }], { session });

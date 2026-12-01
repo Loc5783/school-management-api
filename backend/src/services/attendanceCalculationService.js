@@ -408,7 +408,7 @@ const recalculateAttendanceForDate = async (workDate, actorId = null, context = 
   const scope = resolveTenantScope(null, context);
   const queued = await enqueueUsersForWorkDate(normalizedWorkDate, 'MANUAL_RECALCULATION', context);
   const queueFilter = {
-    workDate: normalizedWorkDate,
+    workDate: startOfWorkDate(normalizedWorkDate, DEFAULT_SCHOOL_TIMEZONE),
     tenantId: scope.tenantId || null
   };
   const records = await processQueuedRecalculations({

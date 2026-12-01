@@ -21,8 +21,8 @@ const StudentTransferHistorySchema = new mongoose.Schema({
   timestamps: true
 });
 
-StudentTransferHistorySchema.index({ studentId: 1, createdAt: -1 });
-StudentTransferHistorySchema.index({ fromClassroomId: 1, createdAt: -1 });
-StudentTransferHistorySchema.index({ toClassroomId: 1, createdAt: -1 });
+StudentTransferHistorySchema.index({ tenantId: 1, studentId: 1, createdAt: -1 });
+StudentTransferHistorySchema.index({ tenantId: 1, fromClassroomId: 1, createdAt: -1 });
+StudentTransferHistorySchema.index({ tenantId: 1, toClassroomId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('StudentTransferHistory', StudentTransferHistorySchema);

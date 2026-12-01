@@ -6,12 +6,14 @@ const Classroom = require('../models/zone3_school/Classroom');
 const User = require('../models/zone1_system/User');
 const { getLinkedStudentIds, isParent } = require('../services/studentAccessService');
 const { getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
+const { buildTenantFilter } = require('../services/tenantFilterService');
 
 const getContext = async (req, res) => {
   try {
     if (!isParent(req.user)) {
       return res.status(403).json({ message: 'Chức năng chỉ dành cho tài khoản phụ huynh.' });
     }
+    const tenantFilter = buildTenantFilter(req, { failClosed: true });
 
     const linkedStudentIds = await getLinkedStudentIds(req.user);
     if (!linkedStudentIds.length) {
@@ -19,15 +21,17 @@ const getContext = async (req, res) => {
     }
 
     const students = await Student.find({
+      ...tenantFilter,
       _id: { $in: linkedStudentIds },
       status: { $in: ['enrolled', 'temporarily_absent'] }
     }).select('fullName classroomId className schoolYear').lean();
 
     const classroomIds = [...new Set(students.map((s) => String(s.classroomId)).filter(Boolean))];
     const classrooms = await Classroom.find({
+      ...tenantFilter,
       _id: { $in: classroomIds },
       status: 'active'
-    }).populate('homeroomTeacherId', 'username profile').lean();
+    }).populate({ path: 'homeroomTeacherId', select: 'username profile', match: tenantFilter }).lean();
 
     const classMap = new Map(classrooms.map((c) => [String(c._id), c]));
 
@@ -39,6 +43,7 @@ const getContext = async (req, res) => {
 
     const today = getWorkDate();
     const periodQuery = {
+      ...tenantFilter,
       status: 'open',
       startDate: { $lte: today },
       endDate: { $gte: today }
@@ -55,12 +60,14 @@ const getContext = async (req, res) => {
 
     // ONLY fetch evaluations submitted by current parent to prevent data leakage
     const myEvals = await ParentTeacherEvaluation.find({
+      ...tenantFilter,
       studentId: { $in: linkedStudentIds },
       parentId: req.user._id
     }).sort({ createdAt: -1 }).lean();
 
     // To check if child was evaluated by ANY family member, project ONLY minimal identifiers
     const familyEvals = await ParentTeacherEvaluation.find({
+      ...tenantFilter,
       studentId: { $in: linkedStudentIds }
     }).select('studentId teacherId period').lean();
 
@@ -138,9 +145,12 @@ const createEvaluation = async (req, res) => {
       return res.status(422).json({ message: 'Kỳ đánh giá không được để trống' });
     }
 
+    const tenantId = req.tenantId || req.user?.tenantId || null;
+    const tenantFilter = buildTenantFilter(req, { failClosed: true });
+
     // Backend validation of period: must exist, open, and within valid window
     const today = getWorkDate();
-    const periodDoc = await EvaluationPeriod.findOne({ code: cleanPeriod });
+    const periodDoc = await EvaluationPeriod.findOne({ code: cleanPeriod, ...tenantFilter });
     if (!periodDoc) {
       return res.status(404).json({ message: `Không tìm thấy kỳ đánh giá: ${cleanPeriod}` });
     }
@@ -160,13 +170,13 @@ const createEvaluation = async (req, res) => {
       return res.status(403).json({ message: 'Bạn không có quyền đánh giá cho học sinh này' });
     }
 
-    const student = await Student.findById(studentId);
+    const student = await Student.findOne({ _id: studentId, ...tenantFilter });
     if (!student || !['enrolled', 'temporarily_absent'].includes(student.status)) {
       return res.status(422).json({ message: 'Học sinh hiện không theo học tại trường' });
     }
 
     // Verify classroom is active
-    const classroom = await Classroom.findOne({ _id: student.classroomId, status: 'active' });
+    const classroom = await Classroom.findOne({ _id: student.classroomId, status: 'active', ...tenantFilter });
     if (!classroom) {
       return res.status(422).json({ message: 'Lớp học của học sinh không tồn tại hoặc đã ngưng hoạt động' });
     }
@@ -200,13 +210,14 @@ const createEvaluation = async (req, res) => {
       return res.status(422).json({ message: 'Góp ý không được vượt quá 2000 ký tự' });
     }
 
-    const teacher = await User.findById(teacherId);
+    const teacher = await User.findOne({ _id: teacherId, ...tenantFilter });
     if (!teacher) {
       return res.status(404).json({ message: 'Không tìm thấy thông tin giáo viên' });
     }
 
     // Check if an evaluation already exists for this student + teacher + period (one per family/student)
     const existing = await ParentTeacherEvaluation.findOne({
+      ...tenantFilter,
       studentId: student._id,
       teacherId: teacher._id,
       period: cleanPeriod
@@ -219,6 +230,7 @@ const createEvaluation = async (req, res) => {
     const teacherName = teacher.profile?.fullName || teacher.username;
 
     const evaluation = await ParentTeacherEvaluation.create({
+      ...(tenantId ? { tenantId } : {}),
       parentId: req.user._id,
       parentName,
       studentId: student._id,
@@ -251,7 +263,8 @@ const getMyEvaluations = async (req, res) => {
     if (!isParent(req.user)) {
       return res.status(403).json({ message: 'Chức năng chỉ dành cho phụ huynh.' });
     }
-    const evaluations = await ParentTeacherEvaluation.find({ parentId: req.user._id })
+    const tenantFilter = buildTenantFilter(req, { failClosed: true });
+    const evaluations = await ParentTeacherEvaluation.find({ parentId: req.user._id, ...tenantFilter })
       .sort({ createdAt: -1 })
       .lean();
     res.json({ data: evaluations });
@@ -265,9 +278,12 @@ const listEvaluations = async (req, res) => {
     if (!['admin', 'principal', 'hr'].includes(req.user.role)) {
       return res.status(403).json({ message: 'Bạn không có quyền xem tổng hợp đánh giá của phụ huynh.' });
     }
-
+    const tenantFilter = buildTenantFilter(req, { failClosed: true });
     const { schoolYear, teacherId, classroomId, period, page = 1, limit = 20 } = req.query;
-    const match = {};
+    const match = { ...tenantFilter };
+    if (match.tenantId && typeof match.tenantId === 'string' && mongoose.isValidObjectId(match.tenantId)) {
+      match.tenantId = new mongoose.Types.ObjectId(match.tenantId);
+    }
     if (schoolYear) match.schoolYear = schoolYear;
     if (teacherId && mongoose.isValidObjectId(teacherId)) match.teacherId = new mongoose.Types.ObjectId(teacherId);
     if (classroomId && mongoose.isValidObjectId(classroomId)) match.classroomId = new mongoose.Types.ObjectId(classroomId);
@@ -353,7 +369,6 @@ const listEvaluations = async (req, res) => {
 };
 
 const { runSafeTransaction } = require('../utils/safeTransaction');
-const { buildTenantFilter } = require('../services/tenantFilterService');
 
 const runEvaluationTransaction = (operation) => runSafeTransaction(
   operation,

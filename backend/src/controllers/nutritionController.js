@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const Menu = require('../models/zone5_nutrition/Menu');
+const MenuIngredient = require('../models/zone5_nutrition/MenuIngredient');
 const Dish = require('../models/zone5_nutrition/Dish');
+const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
@@ -1268,14 +1270,15 @@ const validateDishIngredients = async (items, req = null) => {
 
 const createDish = async (req, res) => {
     try {
-        const allergens = [...new Set((req.body.allergens || []).map(normalizeAllergen))];
+        const { _id: _ignoreId, tenantId: _ignoreTenant, status: _ignoreStatus, ...safeBody } = req.body || {};
+        const allergens = [...new Set((safeBody.allergens || []).map(normalizeAllergen))];
         const invalidAllergens = allergens.filter((allergen) => allergen && !ALLERGEN_CODES.includes(allergen));
         if (invalidAllergens.length) {
             return res.status(400).json({ message: `Dị nguyên không hợp lệ: ${invalidAllergens.join(', ')}` });
         }
-        const ingredients = await validateDishIngredients(req.body.ingredients || [], req);
+        const ingredients = await validateDishIngredients(safeBody.ingredients || [], req);
         const dish = await Dish.create({
-            ...req.body,
+            ...safeBody,
             tenantId: req.tenantId || req.user?.tenantId,
             allergens: allergens.filter(Boolean),
             ingredients
@@ -1315,27 +1318,33 @@ const updateDish = async (req, res) => {
 
 const deleteDish = async (req, res) => {
     try {
-        const dish = await Dish.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
+        const tenantFilter = buildTenantFilter(req);
+        const dish = await Dish.findOne({ _id: req.params.id, ...tenantFilter });
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
 
         const id = dish._id;
-        const hasMenuUsage = await Menu.exists({
-            ...buildTenantFilter(req),
-            $or: [
-                { 'days.breakfast.dishId': id }, { 'days.morningSnack.dishId': id }, { 'days.afternoonSnack.dishId': id },
-                { 'days.breakfast.items.dishId': id }, { 'days.morningSnack.items.dishId': id }, { 'days.afternoonSnack.items.dishId': id },
-                { 'days.lunch.mainDish.dishId': id }, { 'days.lunch.stirFryDish.dishId': id }, { 'days.lunch.soupDish.dishId': id }, { 'days.lunch.dessert.dishId': id },
-                { 'days.lunch.mainDishes.dishId': id }, { 'days.lunch.stirFryDishes.dishId': id }, { 'days.lunch.soupDishes.dishId': id }, { 'days.lunch.desserts.dishId': id }
-            ]
-        });
+        const [hasMenuUsage, hasMenuIngredientUsage] = await Promise.all([
+            Menu.exists({
+                ...tenantFilter,
+                $or: [
+                    { 'days.breakfast.dishId': id }, { 'days.morningSnack.dishId': id }, { 'days.afternoonSnack.dishId': id },
+                    { 'days.breakfast.items.dishId': id }, { 'days.morningSnack.items.dishId': id }, { 'days.afternoonSnack.items.dishId': id },
+                    { 'days.lunch.mainDish.dishId': id }, { 'days.lunch.stirFryDish.dishId': id }, { 'days.lunch.soupDish.dishId': id }, { 'days.lunch.dessert.dishId': id },
+                    { 'days.lunch.mainDishes.dishId': id }, { 'days.lunch.stirFryDishes.dishId': id }, { 'days.lunch.soupDishes.dishId': id }, { 'days.lunch.desserts.dishId': id },
+                    { 'allergySubstitutions.dishId': id }, { 'allergySubstitutions.replacementDishId': id },
+                    { 'allergyWarnings.dishId': id }, { 'allergyWarnings.replacementDishId': id }
+                ]
+            }),
+            MenuIngredient.exists({ dishId: id, ...tenantFilter })
+        ]);
 
-        if (hasMenuUsage) {
+        if (hasMenuUsage || hasMenuIngredientUsage) {
             dish.status = 'inactive';
             await dish.save();
             return res.json({
                 success: true,
                 action: 'deactivated',
-                message: 'Món đã được dùng trong thực đơn nên được ngừng sử dụng để giữ lịch sử và cảnh báo dị ứng.'
+                message: 'Món đã được dùng trong thực đơn hoặc khay thay thế dị ứng nên được ngừng sử dụng để giữ lịch sử và cảnh báo dị ứng.'
             });
         }
 
@@ -1466,12 +1475,44 @@ const updateIngredient = async (req, res) => {
             return res.status(400).json({ message: 'Ngưỡng cảnh báo tồn không được âm' });
         }
 
+        const tenantFilter = buildTenantFilter(req);
+        const currentIngredient = await IngredientMaster.findOne({ _id: req.params.id, ...tenantFilter });
+        if (!currentIngredient) return res.status(404).json({ message: 'Không tìm thấy nguyên liệu' });
+
+        if (updates.unit !== undefined && updates.unit !== currentIngredient.unit) {
+            const [hasLots, hasTx, hasRecipe] = await Promise.all([
+                Inventory.exists({ ingredientId: currentIngredient._id, ...tenantFilter }),
+                InventoryTransaction.exists({ ingredientId: currentIngredient._id, ...tenantFilter }),
+                Dish.exists({ 'ingredients.ingredientId': currentIngredient._id, ...tenantFilter })
+            ]);
+            if (hasLots || hasTx || hasRecipe) {
+                return res.status(409).json({
+                    message: 'Không thể đổi đơn vị tính khi nguyên liệu đã có lô hàng tồn kho, lịch sử xuất nhập hoặc công thức món ăn. Hãy tạo mã nguyên liệu mới.'
+                });
+            }
+        }
+
         const ingredient = await IngredientMaster.findOneAndUpdate(
-            { _id: req.params.id, ...buildTenantFilter(req) },
+            { _id: currentIngredient._id, ...tenantFilter },
             updates,
             { returnDocument: 'after', runValidators: true }
         );
         if (!ingredient) return res.status(404).json({ message: 'Không tìm thấy nguyên liệu' });
+
+        if (updates.name && ingredient.name !== currentIngredient.name) {
+            await Promise.all([
+                Dish.updateMany(
+                    { ...tenantFilter, 'ingredients.ingredientId': ingredient._id },
+                    { $set: { 'ingredients.$[elem].ingredientName': ingredient.name } },
+                    { arrayFilters: [{ 'elem.ingredientId': ingredient._id }] }
+                ),
+                Inventory.updateMany(
+                    { ...tenantFilter, ingredientId: ingredient._id, status: { $in: ['available', 'near_expiry'] } },
+                    { $set: { ingredientName: ingredient.name } }
+                )
+            ]);
+        }
+
         res.json({ success: true, message: 'Đã cập nhật nguyên liệu', data: ingredient });
     } catch (err) {
         if (err?.code === 11000) {
@@ -1915,13 +1956,31 @@ const createSupplier = async (req, res) => {
 const updateSupplier = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhà cung cấp không hợp lệ' });
+        const tenantFilter = buildTenantFilter(req);
+        const currentSupplier = await Supplier.findOne({ _id: req.params.id, ...tenantFilter });
+        if (!currentSupplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
+
         const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
         const supplier = await Supplier.findOneAndUpdate(
-            { _id: req.params.id, ...buildTenantFilter(req) },
+            { _id: currentSupplier._id, ...tenantFilter },
             { $set: safeBody },
             { new: true, runValidators: true }
         );
         if (!supplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
+
+        if (safeBody.name && supplier.name !== currentSupplier.name) {
+            await Promise.all([
+                PurchaseOrder.updateMany(
+                    { ...tenantFilter, supplierId: supplier._id, status: 'ordered' },
+                    { $set: { supplierName: supplier.name } }
+                ),
+                Inventory.updateMany(
+                    { ...tenantFilter, supplierId: supplier._id, status: { $in: ['available', 'near_expiry'] } },
+                    { $set: { supplierName: supplier.name } }
+                )
+            ]);
+        }
+
         res.json({ success: true, message: 'Cập nhật nhà cung cấp thành công', data: supplier });
     } catch (err) {
         res.status(400).json({ message: 'Không thể cập nhật nhà cung cấp' });
@@ -1943,8 +2002,9 @@ const getEquipments = async (req, res) => {
 
 const createEquipment = async (req, res) => {
     try {
+        const { _id: _ignoreId, tenantId: _ignoreTenant, ...safeBody } = req.body || {};
         const eq = await KitchenEquipment.create({
-            ...req.body,
+            ...safeBody,
             tenantId: req.tenantId || req.user?.tenantId
         });
         res.status(201).json({ success: true, message: 'Đã thêm thiết bị nhà bếp mới', data: eq });
@@ -1991,7 +2051,14 @@ const getKitchenStaffList = async (req, res) => {
 
 const createKitchenStaff = async (req, res) => {
     try {
+        const tenantFilter = buildTenantFilter(req);
         const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        if (safeBody.userId === '') delete safeBody.userId;
+        if (safeBody.userId) {
+            if (!isValidObjectId(safeBody.userId) || !(await User.exists({ _id: safeBody.userId, ...tenantFilter }))) {
+                return res.status(422).json({ message: 'Tài khoản nhân viên liên kết không hợp lệ hoặc không thuộc cơ sở trường' });
+            }
+        }
         const staff = await KitchenStaff.create({
             ...safeBody,
             tenantId: req.tenantId || req.user?.tenantId
@@ -2005,9 +2072,16 @@ const createKitchenStaff = async (req, res) => {
 const updateKitchenStaff = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhân viên bếp không hợp lệ' });
+        const tenantFilter = buildTenantFilter(req);
         const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        if (safeBody.userId === '') safeBody.userId = null;
+        if (safeBody.userId) {
+            if (!isValidObjectId(safeBody.userId) || !(await User.exists({ _id: safeBody.userId, ...tenantFilter }))) {
+                return res.status(422).json({ message: 'Tài khoản nhân viên liên kết không hợp lệ hoặc không thuộc cơ sở trường' });
+            }
+        }
         const staff = await KitchenStaff.findOneAndUpdate(
-            { _id: req.params.id, ...buildTenantFilter(req) },
+            { _id: req.params.id, ...tenantFilter },
             { $set: safeBody },
             { new: true, runValidators: true }
         );
@@ -2249,11 +2323,26 @@ const getKitchenRequests = async (req, res) => {
 const createKitchenRequest = async (req, res) => {
     try {
         const { requestCode, requestType, title, items, priority, neededByDate } = req.body;
-        if (!requestCode || !title || !items || !items.length) {
+        if (!requestCode || !title || !Array.isArray(items) || !items.length) {
             return res.status(400).json({ message: 'Thiếu thông tin đề xuất mua sắm' });
         }
+        const tenantFilter = buildTenantFilter(req);
+        const supplierIds = [...new Set(items.map((it) => it?.supplierId).filter(Boolean).map(String))];
+        if (supplierIds.length > 0) {
+            if (supplierIds.some((sid) => !isValidObjectId(sid))) {
+                return res.status(422).json({ message: 'ID nhà cung cấp trong danh sách mặt hàng không hợp lệ' });
+            }
+            const validCount = await Supplier.countDocuments({ _id: { $in: supplierIds }, ...tenantFilter });
+            if (validCount !== supplierIds.length) {
+                return res.status(422).json({ message: 'Nhà cung cấp được chọn không tồn tại trong phạm vi trường' });
+            }
+        }
 
-        const totalEstimatedCost = items.reduce((sum, it) => sum + (Number(it.estimatedCost) || 0), 0);
+        const sanitizedItems = items.map((it) => ({
+            ...it,
+            supplierId: it?.supplierId && isValidObjectId(it.supplierId) ? it.supplierId : undefined
+        }));
+        const totalEstimatedCost = sanitizedItems.reduce((sum, it) => sum + (Number(it.estimatedCost) || 0), 0);
 
         const request = await KitchenRequest.create({
             tenantId: req.tenantId || req.user?.tenantId,
@@ -2262,7 +2351,7 @@ const createKitchenRequest = async (req, res) => {
             title,
             requestedBy: req.user._id,
             requestedByName: req.user.profile?.fullName || req.user.username,
-            items,
+            items: sanitizedItems,
             totalEstimatedCost,
             priority: priority || 'medium',
             neededByDate: neededByDate ? new Date(neededByDate) : null,

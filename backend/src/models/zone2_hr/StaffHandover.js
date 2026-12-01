@@ -12,6 +12,7 @@ const itemSchema = new mongoose.Schema({
 });
 
 const schema = new mongoose.Schema({
+  tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
   employeeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
   receiverEmployeeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
   kind: { type: String, enum: ['transfer', 'resignation'], required: true },
@@ -28,7 +29,7 @@ const schema = new mongoose.Schema({
   cancelReason: { type: String, trim: true, maxlength: 500, default: '' },
   processingError: { type: String, trim: true, maxlength: 500, default: '' }
 }, { timestamps: true, optimisticConcurrency: true });
-schema.index({ employeeId: 1, createdAt: -1 });
-schema.index({ status: 1, effectiveAt: 1 });
+schema.index({ tenantId: 1, employeeId: 1, createdAt: -1 });
+schema.index({ tenantId: 1, status: 1, effectiveAt: 1 });
 schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['draft', 'scheduled'] } } });
 module.exports = mongoose.model('StaffHandover', schema);

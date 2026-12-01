@@ -662,15 +662,17 @@ const deleteCampus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy phân hiệu cần xóa' });
     }
 
-    const activeClasses = await Classroom.countDocuments({
-      tenantId,
-      status: 'active',
-      campus: { $regex: `^${escapeRegex(targetName)}$`, $options: 'i' }
-    });
-    if (activeClasses > 0) {
+    const campusRegex = { $regex: `^${escapeRegex(targetName)}$`, $options: 'i' };
+    const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
+    const [activeClasses, activeStaffCount, deviceCount] = await Promise.all([
+      Classroom.countDocuments({ tenantId, status: 'active', campus: campusRegex }),
+      Employee.countDocuments({ tenantId, status: { $ne: 'resigned' }, campus: campusRegex }),
+      TimekeepingDevice.countDocuments({ tenantId, campus: campusRegex })
+    ]);
+    if (activeClasses > 0 || activeStaffCount > 0 || deviceCount > 0) {
       return res.status(409).json({
         success: false,
-        message: `Phân hiệu "${targetName}" đang có ${activeClasses} lớp hoạt động. Vui lòng chuyển các lớp sang cơ sở khác trước khi xóa.`
+        message: `Phân hiệu "${targetName}" đang có liên kết dữ liệu (${activeClasses} lớp học, ${activeStaffCount} nhân sự, ${deviceCount} thiết bị chấm công). Vui lòng điều chuyển sang cơ sở khác trước khi xóa.`
       });
     }
 

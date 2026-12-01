@@ -14,11 +14,12 @@ const Employee = require('../models/zone2_hr/Employee');
 const StaffHandover = require('../models/zone2_hr/StaffHandover');
 const credentialService = require('../services/credentialService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { cascadeClassroomRename, cleanupOnClassroomArchive } = require('../services/schoolEntityCascadeService');
 
 const editableFields = ['name', 'fullName', 'campus', 'subject', 'ageGroup', 'maxSize', 'schoolYear'];
 const VALID_AGE_GROUPS = ['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6'];
 const DEFAULT_CAMPUS = 'Cơ sở chính';
-const activeStudentStatuses = ['enrolled', 'temporarily_absent'];
+const activeStudentStatuses = ['enrolled', 'temporarily_absent', 'pending_admission'];
 const homeroomIndexPromises = new Map();
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const error = (message, statusCode) => Object.assign(new Error(message), { statusCode });
@@ -170,13 +171,24 @@ const updateClassroom = async (req, res) => {
     if (await Classroom.exists({ _id: { $ne: current._id }, name: { $regex: `^${escapeRegex(data.name)}$`, $options: 'i' }, schoolYear: data.schoolYear, status: 'active', ...duplicateCampusCondition, ...tenantFilter })) {
       throw error('Tên lớp đã tồn tại trong cùng phân hiệu và năm học này', 409);
     }
-    const classroom = await Classroom.findOneAndUpdate({ _id: current._id, ...tenantFilter }, { $set: data }, { returnDocument: 'after', runValidators: true });
-    if (current.name !== data.name) {
-      await Promise.all([
-        Student.updateMany({ ...tenantFilter, classroomId: current._id }, { $set: { className: data.name } }),
-        StudentAttendance.updateMany({ ...tenantFilter, classroomId: current._id }, { $set: { className: data.name } })
-      ]);
-    }
+    const classroom = await runSafeTransaction(async (session) => {
+      const sessionOpt = session ? { session } : undefined;
+      const updated = await Classroom.findOneAndUpdate(
+        { _id: current._id, ...tenantFilter },
+        { $set: data },
+        { returnDocument: 'after', runValidators: true, ...(sessionOpt || {}) }
+      );
+      if (!updated) throw error('Không tìm thấy lớp học', 404);
+      if (current.name !== data.name) {
+        await cascadeClassroomRename({
+          classroomId: current._id,
+          newClassName: data.name,
+          tenantFilter,
+          session
+        });
+      }
+      return updated;
+    });
     res.json({ success: true, message: 'Cập nhật lớp học thành công', data: classroom });
   } catch (err) { console.error(err); respond(res, err); }
 };
@@ -236,28 +248,34 @@ const assignHomeroomTeacher = async (req, res) => {
         }
 
         const employee = await Employee.findOne({ userId: teacher._id, ...tenantFilter }).session(session);
-        if (!employee || employee.status === 'resigned') {
-          throw error('Chỉ phân công giáo viên đang làm việc và có tài khoản hợp lệ', 422);
+        if (!employee || employee.status !== 'active') {
+          throw error('Chỉ phân công giáo viên đang làm việc (active) và có tài khoản hợp lệ', 422);
         }
 
         // 4. Business guards consistent with assignClassroomStaff
         const hasResignationHandover = await StaffHandover.exists({
           employeeId: employee._id,
           kind: 'resignation',
-          status: 'scheduled'
+          status: 'scheduled',
+          ...tenantFilter
         }).session(session);
         if (hasResignationHandover) {
           throw error('Giáo viên đã hẹn nghỉ việc. Không thể phân công chủ nhiệm.', 409);
         }
 
-        const alreadyHomeroom = await Classroom.findOne({
+        const alreadyAssignedOtherClass = await Classroom.findOne({
           _id: { $ne: classroom._id },
           schoolYear: classroom.schoolYear,
           status: 'active',
-          homeroomTeacherId: teacher._id,
+          $or: [
+            { homeroomTeacherId: teacher._id },
+            { teachers: { $elemMatch: { teacherId: teacher._id, role: { $in: ['homeroom', 'support'] } } } }
+          ],
           ...tenantFilter
         }).session(session).select('name');
-        if (alreadyHomeroom) throw error(`Giáo viên này đang là chủ nhiệm lớp ${alreadyHomeroom.name} trong năm học ${classroom.schoolYear}`, 409);
+        if (alreadyAssignedOtherClass) {
+          throw error(`Giáo viên này đang phụ trách lớp ${alreadyAssignedOtherClass.name} trong năm học ${classroom.schoolYear}`, 409);
+        }
 
         classroom.teachers = (classroom.teachers || []).filter((assignment) =>
           assignment.role !== 'homeroom' && String(assignment.teacherId) !== String(teacher._id)
@@ -308,9 +326,20 @@ const deleteClassroom = async (req, res) => {
   try {
     if (!isId(req.params.id)) throw error('ID lớp học không hợp lệ', 400);
     const tenantFilter = buildTenantFilter(req);
-    const classroom = await Classroom.findOne({ _id: req.params.id, ...tenantFilter }); if (!classroom) throw error('Không tìm thấy lớp học', 404);
-    if (await Student.exists({ classroomId: classroom._id, status: { $in: activeStudentStatuses }, ...tenantFilter })) throw error('Không thể lưu trữ lớp còn học sinh đang theo học hoặc tạm nghỉ', 409);
-    classroom.status = 'archived'; await classroom.save();
+    const classroom = await runSafeTransaction(async (session) => {
+      const sessionOpt = session ? { session } : undefined;
+      const target = await Classroom.findOne({ _id: req.params.id, ...tenantFilter }).session(session || null);
+      if (!target) throw error('Không tìm thấy lớp học', 404);
+      if (await Student.exists({ classroomId: target._id, status: { $in: activeStudentStatuses }, ...tenantFilter }).session(session || null)) {
+        throw error('Không thể lưu trữ lớp còn học sinh đang theo học, tạm nghỉ hoặc chờ tiếp nhận', 409);
+      }
+      target.status = 'archived';
+      target.homeroomTeacherId = null;
+      target.teachers = [];
+      await target.save(sessionOpt);
+      await cleanupOnClassroomArchive({ classroomId: target._id, tenantFilter, session });
+      return target;
+    });
     res.json({ success: true, message: 'Đã lưu trữ lớp học', data: classroom });
   } catch (err) { console.error(err); respond(res, err); }
 };

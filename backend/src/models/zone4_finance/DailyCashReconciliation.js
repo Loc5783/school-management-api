@@ -14,7 +14,7 @@ const DailyCashReconciliationSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Tenant'
     },
-    workDate: { type: String, required: true, unique: true },
+    workDate: { type: String, required: true },
     actual: { type: new mongoose.Schema(amounts, { _id: false }), required: true },
     bookSnapshot: { type: new mongoose.Schema(amounts, { _id: false }), required: true },
     sourceSignature: { type: String, required: true },
@@ -36,5 +36,14 @@ const DailyCashReconciliationSchema = new mongoose.Schema({
         changeReason: String
     }]
 }, { timestamps: true });
+
+DailyCashReconciliationSchema.index(
+    { tenantId: 1, workDate: 1 },
+    { name: 'tenantId_1_workDate_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+DailyCashReconciliationSchema.index(
+    { workDate: 1 },
+    { name: 'legacy_workDate_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
 
 module.exports = mongoose.model('DailyCashReconciliation', DailyCashReconciliationSchema);

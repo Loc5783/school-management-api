@@ -42,6 +42,11 @@ const {
     assertTenantContext,
     InvalidTenantContextError
 } = require('../services/tenantFilterService');
+const {
+    cleanupStaffOperationalAssignments,
+    syncStaffDisplayNameReferences,
+    backfillEmployeeBiometricUserLink
+} = require('../services/staffLifecycleSyncService');
 
 // `admin` is retained as the legacy system-owner role and is treated as the principal
 // for HR purposes. Parent accounts must never enter the employee/payroll workflow.
@@ -453,8 +458,33 @@ const updateDepartment = async (req, res) => {
                 const dup = await Department.findOne({ code: updateData.code, _id: { $ne: req.params.id }, ...tenantFilter }).session(session);
                 if (dup) throw httpError('Mã tổ/bộ phận đã tồn tại', 400);
             }
+            if (updateData.status === 'inactive') {
+                const activeEmpCount = await Employee.countDocuments({
+                    departmentId: req.params.id,
+                    status: { $ne: 'resigned' },
+                    ...tenantFilter
+                }).session(session);
+                if (activeEmpCount > 0) {
+                    throw httpError(`Tổ/bộ phận này đang có ${activeEmpCount} nhân viên đang làm việc, không thể ngừng hoạt động trước khi chuyển nhân sự sang tổ khác.`, 409);
+                }
+            }
+            const beforeDept = await Department.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
+            if (!beforeDept) throw httpError('Không tìm thấy tổ/bộ phận', 404);
             const updated = await Department.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: updateData }, { new: true, runValidators: true, session });
-            if (!updated) throw httpError('Không tìm thấy tổ/bộ phận', 404);
+            if (updateData.name && updateData.name !== beforeDept.name) {
+                await Promise.all([
+                    Employee.updateMany(
+                        { departmentId: updated._id, ...tenantFilter },
+                        { $set: { departmentName: updated.name } },
+                        { session }
+                    ),
+                    LeaveRequest.updateMany(
+                        { departmentName: beforeDept.name, status: 'pending', ...tenantFilter },
+                        { $set: { departmentName: updated.name } },
+                        { session }
+                    )
+                ]);
+            }
             return updated;
         });
         res.json({ message: 'Cập nhật tổ/bộ phận thành công', data: dept });
@@ -654,31 +684,75 @@ const mergeDuplicateEmployees = async (req, res) => {
                 const primary = matchScore >= linkedScore ? match : linkedEmp;
                 const duplicate = primary === match ? linkedEmp : match;
 
-                // Chuyển tham chiếu nghiệp vụ từ bản ghi phụ sang bản ghi chính trong cùng tenant
+                // Chuyển tham chiếu nghiệp vụ từ bản ghi phụ sang bản ghi chính trong cùng tenant (an toàn với các bảng có ràng buộc unique)
+                const MonthlyTimesheet = require('../models/zone2_hr/MonthlyTimesheet');
+                const StaffShift = require('../models/zone2_hr/StaffShift');
+                const StaffReplacement = require('../models/zone2_hr/StaffReplacement');
+                const EmployeeCredential = require('../models/zone2_hr/EmployeeCredential');
+                const StaffPersonalRequest = require('../models/zone2_hr/StaffPersonalRequest');
+                const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
+                const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
+
                 await Promise.all([
                     LeaveRequest.updateMany({ employeeId: duplicate._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session }),
-                    OvertimeRequest.updateMany({ employeeId: duplicate._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session }),
-                    StaffHandover.updateMany({ employeeId: duplicate._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session })
+                    StaffShift.updateMany({ employeeId: duplicate._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session }),
+                    StaffReplacement.updateMany({ absentEmployeeId: duplicate._id, ...tenantFilter }, { $set: { absentEmployeeId: primary._id } }, { session }),
+                    StaffReplacement.updateMany({ replacementEmployeeId: duplicate._id, ...tenantFilter }, { $set: { replacementEmployeeId: primary._id } }, { session }),
+                    StaffPersonalRequest.updateMany({ employeeId: duplicate._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session }),
+                    StaffHandover.updateMany({ employeeId: duplicate._id, status: { $nin: ['draft', 'scheduled'] }, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session })
                 ]);
 
-                const existingPrimaryAttendDates = new Set(
-                    (await AttendanceRecord.find({ employeeId: primary._id, ...tenantFilter }).select('date').session(session).lean())
-                        .map((rec) => new Date(rec.date).toISOString().slice(0, 10))
+                // Gộp OvertimeRequest (unique theo { employeeId, workDate })
+                const primaryOtDates = new Set(
+                    (await OvertimeRequest.find({ employeeId: primary._id, ...tenantFilter }).select('workDate').session(session).lean()).map((r) => r.workDate)
                 );
-                const dupAttendRecords = await AttendanceRecord.find({ employeeId: duplicate._id, ...tenantFilter }).select('_id date').session(session).lean();
-                const moveAttendIds = [];
-                const removeAttendIds = [];
-                for (const rec of dupAttendRecords) {
-                    const key = new Date(rec.date).toISOString().slice(0, 10);
-                    if (existingPrimaryAttendDates.has(key)) removeAttendIds.push(rec._id);
-                    else moveAttendIds.push(rec._id);
+                const dupOts = await OvertimeRequest.find({ employeeId: duplicate._id, ...tenantFilter }).select('_id workDate status').session(session).lean();
+                for (const ot of dupOts) {
+                    if (primaryOtDates.has(ot.workDate)) {
+                        await OvertimeRequest.deleteOne({ _id: ot._id, ...tenantFilter }, { session });
+                    } else {
+                        await OvertimeRequest.updateOne({ _id: ot._id, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session });
+                    }
                 }
-                if (moveAttendIds.length) {
-                    await AttendanceRecord.updateMany({ _id: { $in: moveAttendIds }, ...tenantFilter }, { $set: { employeeId: primary._id } }, { session });
+
+                // Gộp OvertimeRate & MonthlyTimesheet (unique theo { employeeId, month, year })
+                const primaryRates = new Set(
+                    (await OvertimeRate.find({ employeeId: primary._id, ...tenantFilter }).select('month year').session(session).lean()).map((r) => `${r.year}-${r.month}`)
+                );
+                for (const r of await OvertimeRate.find({ employeeId: duplicate._id, ...tenantFilter }).select('_id month year').session(session).lean()) {
+                    if (primaryRates.has(`${r.year}-${r.month}`)) await OvertimeRate.deleteOne({ _id: r._id }, { session });
+                    else await OvertimeRate.updateOne({ _id: r._id }, { $set: { employeeId: primary._id } }, { session });
                 }
-                if (removeAttendIds.length) {
-                    await AttendanceRecord.deleteMany({ _id: { $in: removeAttendIds }, ...tenantFilter }, { session });
+
+                const primarySheets = new Set(
+                    (await MonthlyTimesheet.find({ employeeId: primary._id, ...tenantFilter }).select('month year').session(session).lean()).map((s) => `${s.year}-${s.month}`)
+                );
+                for (const s of await MonthlyTimesheet.find({ employeeId: duplicate._id, ...tenantFilter }).select('_id month year').session(session).lean()) {
+                    if (primarySheets.has(`${s.year}-${s.month}`)) await MonthlyTimesheet.deleteOne({ _id: s._id }, { session });
+                    else await MonthlyTimesheet.updateOne({ _id: s._id }, { $set: { employeeId: primary._id } }, { session });
                 }
+
+                // Gộp EmployeeCredential (unique theo { employeeId, requirementId })
+                const primaryCredReqs = new Set(
+                    (await EmployeeCredential.find({ employeeId: primary._id, ...tenantFilter }).select('requirementId').session(session).lean()).map((c) => String(c.requirementId))
+                );
+                for (const c of await EmployeeCredential.find({ employeeId: duplicate._id, ...tenantFilter }).select('_id requirementId').session(session).lean()) {
+                    if (primaryCredReqs.has(String(c.requirementId))) await EmployeeCredential.deleteOne({ _id: c._id }, { session });
+                    else await EmployeeCredential.updateOne({ _id: c._id }, { $set: { employeeId: primary._id } }, { session });
+                }
+
+                // Dọn ánh xạ sinh trắc học trùng subjectId trước khi gộp
+                const hasPrimaryFace = await BiometricFaceProfile.exists({ subjectType: 'EMPLOYEE', subjectId: primary._id, ...tenantFilter }).session(session);
+                if (hasPrimaryFace) {
+                    await BiometricFaceProfile.deleteMany({ subjectType: 'EMPLOYEE', subjectId: duplicate._id, ...tenantFilter }, { session });
+                } else {
+                    await BiometricFaceProfile.updateMany(
+                        { subjectType: 'EMPLOYEE', subjectId: duplicate._id, ...tenantFilter },
+                        { $set: { subjectId: primary._id, linkedUserId: linkedUser._id } },
+                        { session }
+                    );
+                }
+                await AttendanceDevicePersonMapping.deleteMany({ subjectType: 'EMPLOYEE', subjectId: duplicate._id, ...tenantFilter }, { session });
 
                 const existingPrimaryPayrollPeriods = new Set(
                     (await Payroll.find({ employeeId: primary._id, ...tenantFilter }).select('month year').session(session).lean())
@@ -1150,38 +1224,66 @@ const updateEmployee = async (req, res) => {
                 }
             }
             const update = { $set: { ...fields, ...department } };
+            if (!Object.hasOwn(fields, 'departmentId') && fields.departmentCode && fields.departmentCode !== current.departmentCode && current.departmentId) {
+                update.$unset = { ...(update.$unset || {}), departmentId: 1 };
+            }
             if (userIdWasProvided) {
                 if (req.body.userId) update.$set.userId = linkedUser._id;
-                else update.$unset = { userId: 1 };
+                else update.$unset = { ...(update.$unset || {}), userId: 1 };
             }
             const updated = await Employee.findOneAndUpdate({ _id: current._id, ...tenantFilter }, update, { new: true, runValidators: true, session });
             if (userIdWasProvided && String(formerLinkedUser?._id || '') !== String(linkedUser?._id || '')) {
                 await clearFormerLinkedUser(formerLinkedUser, current.employeeCode, session);
+                if (formerLinkedUser?._id) {
+                    await cleanupStaffOperationalAssignments({
+                        userId: formerLinkedUser._id,
+                        tenantFilter,
+                        session,
+                        releaseClassrooms: true,
+                        cancelFutureShifts: false,
+                        deactivateDeviceMappings: false
+                    });
+                }
+            }
+            if (linkedUser?._id) {
+                await backfillEmployeeBiometricUserLink({
+                    employeeId: updated._id,
+                    userId: linkedUser._id,
+                    tenantFilter,
+                    session
+                });
+            }
+            if (Object.hasOwn(fields, 'fullName') && updated.fullName !== current.fullName) {
+                await syncStaffDisplayNameReferences({
+                    userId: linkedUser?._id || updated.userId,
+                    employeeId: updated._id,
+                    fullName: updated.fullName,
+                    tenantFilter,
+                    session
+                });
             }
             await syncLinkedUser(linkedUser, updated, session, tenantFilter, {
                 nextAccountRole,
                 actor: currentActor,
                 previousPosition: current.position
             });
-            if (fields.status === 'resigned' && linkedUser) {
-                await User.updateOne(
-                    { _id: linkedUser._id, ...tenantFilter },
-                    { $set: { status: 'inactive' }, $inc: { authVersion: 1 } },
-                    { session }
-                );
-                const Classroom = require('../models/zone3_school/Classroom');
-                await Promise.all([
-                    Classroom.updateMany(
-                        { homeroomTeacherId: linkedUser._id, ...tenantFilter },
-                        { $set: { homeroomTeacherId: null } },
+            if (fields.status === 'resigned') {
+                if (linkedUser) {
+                    await User.updateOne(
+                        { _id: linkedUser._id, ...tenantFilter },
+                        { $set: { status: 'inactive' }, $inc: { authVersion: 1 } },
                         { session }
-                    ),
-                    Classroom.updateMany(
-                        { 'teachers.teacherId': linkedUser._id, ...tenantFilter },
-                        { $pull: { teachers: { teacherId: linkedUser._id } } },
-                        { session }
-                    )
-                ]);
+                    );
+                }
+                await cleanupStaffOperationalAssignments({
+                    userId: linkedUser?._id || updated.userId,
+                    employeeId: updated._id,
+                    tenantFilter,
+                    session,
+                    releaseClassrooms: true,
+                    cancelFutureShifts: true,
+                    deactivateDeviceMappings: true
+                });
             } else if (fields.status === 'active' && linkedUser && linkedUser.status === 'inactive') {
                 await User.updateOne(
                     { _id: linkedUser._id, ...tenantFilter },
@@ -1645,7 +1747,7 @@ const generateMonthlyPayroll = async (req, res) => {
                     overtimePay,
                     allowances: {
                         position: positionAllowance,
-                        lunch: lunchAllowance,
+                        lunch: effectiveLunchAllowance,
                         other: otherAllowance
                     },
                     deductions: {
@@ -1711,7 +1813,7 @@ const getPayrollByMonth = async (req, res) => {
         }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const payrolls = await Payroll.find({ month: numMonth, year: numYear, ...tenantFilter })
-            .populate('employeeId', 'employeeCode fullName position')
+            .populate({ path: 'employeeId', select: 'employeeCode fullName position', match: tenantFilter })
             .sort({ payrollRole: 1, employeeName: 1 });
         const salaryReviewCount = payrolls.filter((payroll) => payroll.baseSalary > 0 && payroll.baseSalary < REVIEW_MONTHLY_SALARY_BELOW).length;
         const totalNet = payrolls.reduce((sum, p) => sum + p.netSalary, 0);

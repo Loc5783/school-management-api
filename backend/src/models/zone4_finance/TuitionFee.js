@@ -90,7 +90,23 @@ const TuitionFeeSchema = new mongoose.Schema({
 // Indexes
 // Unique index studentId + period được quản lý bởi migration/createIndexes.
 // Hóa đơn đã hủy không chặn việc lập lại một hóa đơn nghiệp vụ mới.
-TuitionFeeSchema.index({ classroomId: 1 });
+TuitionFeeSchema.index(
+    { tenantId: 1, studentId: 1, period: 1 },
+    {
+        name: 'tenantId_1_studentId_1_period_1_active_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: { $type: 'objectId' }, status: { $in: ['unpaid', 'partial', 'paid'] } }
+    }
+);
+TuitionFeeSchema.index(
+    { studentId: 1, period: 1 },
+    {
+        name: 'legacy_studentId_1_period_1_active_unique',
+        unique: true,
+        partialFilterExpression: { tenantId: null, status: { $in: ['unpaid', 'partial', 'paid'] } }
+    }
+);
+TuitionFeeSchema.index({ tenantId: 1, classroomId: 1 });
 TuitionFeeSchema.index({ status: 1 });
 TuitionFeeSchema.index({ dueDate: 1 });
 

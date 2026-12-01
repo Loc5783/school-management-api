@@ -26,6 +26,13 @@ const {
   assertTenantContext,
   InvalidTenantContextError
 } = require('../services/tenantFilterService');
+const {
+  cleanupStaffOperationalAssignments,
+  syncStaffDisplayNameReferences,
+  backfillEmployeeBiometricUserLink,
+  syncParentStudentReverseLinks
+} = require('../services/staffLifecycleSyncService');
+const { runSafeTransaction } = require('../utils/safeTransaction');
 
 const manageableStatuses = ['active', 'inactive', 'suspended'];
 const assignableStaffRoles = ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
@@ -165,7 +172,6 @@ const writeAudit = (req, action, target, before, after, reason = '', session = n
   }], session ? { session } : {}).then(([log]) => log);
 };
 
-const { runSafeTransaction } = require('../utils/safeTransaction');
 const runLinkedAccountTransaction = (operation) => runSafeTransaction(
   operation,
   'MongoDB phải chạy Replica Set để đồng bộ tài khoản và hồ sơ nhân sự'
@@ -345,6 +351,13 @@ const createParentAccount = async (req, res) => {
         existingSameParent.profile.email = normEmail;
       }
       await existingSameParent.save();
+      await syncParentStudentReverseLinks({
+        parentId: existingSameParent._id,
+        addedStudentIds: uniqueStudentIds,
+        normPhone,
+        normEmail,
+        tenantFilter
+      });
 
       await writeAudit(
         req,
@@ -409,6 +422,14 @@ const createParentAccount = async (req, res) => {
       }
     });
 
+    await syncParentStudentReverseLinks({
+      parentId: createdParent._id,
+      addedStudentIds: uniqueStudentIds,
+      normPhone: createdParent.profile?.phone || '',
+      normEmail: createdParent.profile?.email || '',
+      tenantFilter
+    });
+
     await writeAudit(req, 'PARENT_ACCOUNT_CREATED', createdParent, {}, {
       username: createdParent.username,
       status: createdParent.status,
@@ -459,20 +480,24 @@ const linkParentStudents = async (req, res) => {
 
     const before = { studentIds: (parent.parentInfo?.studentIds || []).map(String) };
     const removedIds = before.studentIds.filter((sid) => !uniqueIds.includes(sid));
-    parent.parentInfo = { ...(parent.parentInfo?.toObject?.() || parent.parentInfo || {}), studentIds: uniqueIds };
-    if (parent.status === 'inactive' && uniqueIds.length > 0) {
-      parent.status = 'active';
-    }
-    await parent.save();
+    const addedIds = uniqueIds.filter((sid) => !before.studentIds.includes(sid));
 
-    // Đồng bộ hai chiều khóa ngoại Student.parents[].userId
-    if (removedIds.length > 0) {
-      await Student.updateMany(
-        { _id: { $in: removedIds }, 'parents.userId': parent._id, ...tenantFilter },
-        { $set: { 'parents.$[elem].userId': null } },
-        { arrayFilters: [{ 'elem.userId': parent._id }] }
-      );
-    }
+    await runSafeTransaction(async (session) => {
+      parent.parentInfo = { ...(parent.parentInfo?.toObject?.() || parent.parentInfo || {}), studentIds: uniqueIds };
+      if (parent.status === 'inactive' && uniqueIds.length > 0) {
+        parent.status = 'active';
+      }
+      await parent.save(session ? { session } : undefined);
+      await syncParentStudentReverseLinks({
+        parentId: parent._id,
+        addedStudentIds: addedIds,
+        removedStudentIds: removedIds,
+        normPhone: parent.profile?.phone || '',
+        normEmail: parent.profile?.email || '',
+        tenantFilter,
+        session
+      });
+    });
 
     const after = { studentIds: uniqueIds };
     await writeAudit(req, 'PARENT_STUDENTS_LINKED', parent, before, after, req.body.reason || '');
@@ -729,7 +754,7 @@ const listInternalAccounts = async (req, res) => {
               subjectType: 'EMPLOYEE',
               subjectId: { $in: empDocIds }
             })
-              .select('subjectId faceDataUrl')
+              .select('subjectId mimeType imageBase64')
               .lean()
           : Promise.resolve([]),
         User.aggregate([
@@ -757,8 +782,8 @@ const listInternalAccounts = async (req, res) => {
       campuses = resolveValidTenantCampus(tenantDoc, '').validCampusNames;
 
       faceProfiles.forEach((fp) => {
-        if (fp.faceDataUrl) {
-          faceByEmployeeDocId.set(String(fp.subjectId), fp.faceDataUrl);
+        if (fp.imageBase64) {
+          faceByEmployeeDocId.set(String(fp.subjectId), `data:${fp.mimeType || 'image/jpeg'};base64,${fp.imageBase64}`);
         }
       });
 
@@ -770,10 +795,12 @@ const listInternalAccounts = async (req, res) => {
           subjectType: 'EMPLOYEE',
           subjectId: { $in: unlinkedIds }
         })
-          .select('subjectId faceDataUrl')
+          .select('subjectId mimeType imageBase64')
           .lean();
         unlinkedFaces.forEach((fp) => {
-          if (fp.faceDataUrl) unlinkedFaceMap.set(String(fp.subjectId), fp.faceDataUrl);
+          if (fp.imageBase64) {
+            unlinkedFaceMap.set(String(fp.subjectId), `data:${fp.mimeType || 'image/jpeg'};base64,${fp.imageBase64}`);
+          }
         });
       }
 
@@ -1350,6 +1377,12 @@ const updateInternalAccount = async (req, res) => {
         authVersion: target.authVersion || 0
       };
 
+      if (status === 'active' && employee?.status === 'resigned') {
+        const resignedErr = new Error('Nhân sự đã hoàn tất nghỉ việc (resigned). Không thể kích hoạt lại tài khoản trước khi khôi phục hồ sơ nhân sự.');
+        resignedErr.statusCode = 409;
+        throw resignedErr;
+      }
+
       target.username = effectiveNextUsername;
       if (profile.fullName !== undefined) target.profile.fullName = profile.fullName.trim();
       if (profile.phone !== undefined) target.profile.phone = String(profile.phone || '').trim();
@@ -1373,9 +1406,9 @@ const updateInternalAccount = async (req, res) => {
       target.assignmentVersion = (target.assignmentVersion || 0) + 1;
 
       if (employee) {
-        employee.fullName = target.profile.fullName;
-        employee.phone = target.profile.phone || '';
-        employee.email = target.profile.email || '';
+        if (profile.fullName !== undefined) employee.fullName = target.profile.fullName;
+        if (profile.phone !== undefined) employee.phone = target.profile.phone || '';
+        if (profile.email !== undefined) employee.email = target.profile.email || '';
         if (campus !== undefined && String(campus).trim()) {
           employee.campus = resolveValidTenantCampus(tenantDocForUpdate, campus).campusName;
         }
@@ -1387,22 +1420,53 @@ const updateInternalAccount = async (req, res) => {
           employee.position = positionByRole[target.role];
         }
         if (departmentCode !== undefined || departmentName !== undefined || employee.position !== prevEmployeePosition) {
+          const prevDeptCode = employee.departmentCode;
           const nextDeptCode = normalizeDepartmentCode(
             departmentCode !== undefined || departmentName !== undefined ? (departmentCode ?? departmentName) : '',
             employee.position
           );
           employee.departmentCode = nextDeptCode;
           employee.departmentName = getDepartmentLabel(nextDeptCode, employee.position);
+          if (prevDeptCode && prevDeptCode !== nextDeptCode) {
+            employee.departmentId = undefined;
+          }
         }
         target.set('employeeInfo.position', employee.position);
         target.set('employeeInfo.departmentCode', employee.departmentCode || normalizeDepartmentCode('', employee.position));
         await employee.save({ session });
+        await backfillEmployeeBiometricUserLink({
+          employeeId: employee._id,
+          userId: target._id,
+          tenantFilter,
+          session
+        });
       } else if (requestedUpdatePosition) {
         target.set('employeeInfo.position', requestedUpdatePosition);
         target.set('employeeInfo.departmentCode', normalizeDepartmentCode(departmentCode || departmentName, requestedUpdatePosition));
       }
 
       await target.save({ session });
+
+      if (profile.fullName !== undefined) {
+        await syncStaffDisplayNameReferences({
+          userId: target._id,
+          employeeId: employee?._id || null,
+          fullName: target.profile.fullName,
+          tenantFilter,
+          session
+        });
+      }
+      if (target.status !== 'active') {
+        await cleanupStaffOperationalAssignments({
+          userId: target._id,
+          employeeId: employee?._id || null,
+          tenantFilter,
+          session,
+          releaseClassrooms: true,
+          cancelFutureShifts: true,
+          deactivateDeviceMappings: true
+        });
+      }
 
       await writeAudit(req, 'INTERNAL_ACCOUNT_UPDATED', target, before, {
         username: target.username,
@@ -1479,17 +1543,29 @@ const deactivateInternalAccount = async (req, res) => {
 
     const before = { status: account.status, authVersion: account.authVersion || 0 };
     if (account.status !== 'inactive') {
-      account.status = 'inactive';
-      account.authVersion = (account.authVersion || 0) + 1;
-      await account.save();
-      await writeAudit(
-        req,
-        'INTERNAL_ACCOUNT_DEACTIVATED',
-        account,
-        before,
-        { status: account.status, authVersion: account.authVersion },
-        req.body?.reason || 'Thu hồi quyền truy cập'
-      );
+      await runSafeTransaction(async (session) => {
+        account.status = 'inactive';
+        account.authVersion = (account.authVersion || 0) + 1;
+        await account.save(session ? { session } : undefined);
+        await cleanupStaffOperationalAssignments({
+          userId: account._id,
+          employeeId: linkedEmployee?._id || null,
+          tenantFilter,
+          session,
+          releaseClassrooms: true,
+          cancelFutureShifts: true,
+          deactivateDeviceMappings: true
+        });
+        await writeAudit(
+          req,
+          'INTERNAL_ACCOUNT_DEACTIVATED',
+          account,
+          before,
+          { status: account.status, authVersion: account.authVersion },
+          req.body?.reason || 'Thu hồi quyền truy cập',
+          session
+        );
+      });
     }
 
     return res.json({

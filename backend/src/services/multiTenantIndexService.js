@@ -72,7 +72,17 @@ const MULTI_TENANT_INDEX_GROUPS = [
     col: 'purchaseexpenses',
     legacyGlobalIndex: 'transactionRef_1',
     specs: [
+      { name: 'tenantId_1_documentNumber_1_unique', keys: { tenantId: 1, documentNumber: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_documentNumber_1_unique', keys: { documentNumber: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } },
       { name: 'tenantId_1_transactionRef_1_unique', keys: { tenantId: 1, transactionRef: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, transactionRef: { $type: 'string', $gt: '' } } } }
+    ]
+  },
+  {
+    col: 'tuitionfees',
+    legacyGlobalIndex: 'studentId_1_period_1',
+    specs: [
+      { name: 'tenantId_1_studentId_1_period_1_active_unique', keys: { tenantId: 1, studentId: 1, period: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, status: { $in: ['unpaid', 'partial', 'paid'] } } } },
+      { name: 'legacy_studentId_1_period_1_active_unique', keys: { studentId: 1, period: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, status: { $in: ['unpaid', 'partial', 'paid'] } } } }
     ]
   },
   {
@@ -93,6 +103,7 @@ const MULTI_TENANT_INDEX_GROUPS = [
   {
     col: 'departments',
     legacyGlobalIndex: 'code_1',
+    extraDropIndexes: ['name_1'],
     specs: [
       { name: 'tenantId_1_code_1_unique', keys: { tenantId: 1, code: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
       { name: 'legacy_code_1_unique', keys: { code: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
@@ -101,9 +112,12 @@ const MULTI_TENANT_INDEX_GROUPS = [
   {
     col: 'employees',
     legacyGlobalIndex: 'employeeCode_1',
+    extraDropIndexes: ['userId_1'],
     specs: [
       { name: 'tenantId_1_employeeCode_1_unique', keys: { tenantId: 1, employeeCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_employeeCode_1_unique', keys: { employeeCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'legacy_employeeCode_1_unique', keys: { employeeCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } },
+      { name: 'tenantId_1_userId_1_unique', keys: { tenantId: 1, userId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, userId: { $type: 'objectId' } } } },
+      { name: 'legacy_userId_1_unique', keys: { userId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, userId: { $type: 'objectId' } } } }
     ]
   },
   {
@@ -173,16 +187,19 @@ const MULTI_TENANT_INDEX_GROUPS = [
     col: 'pickuprecords',
     legacyGlobalIndex: 'pickupCode_1',
     specs: [
-      { name: 'tenantId_1_pickupCode_1_unique', keys: { tenantId: 1, pickupCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_pickupCode_1_unique', keys: { pickupCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'tenantId_1_pickupCode_1_unique', keys: { tenantId: 1, pickupCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, pickupCode: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_pickupCode_1_unique', keys: { pickupCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, pickupCode: { $type: 'string', $gt: '' } } } }
     ]
   },
   {
     col: 'purchaseorders',
     legacyGlobalIndex: 'orderCode_1',
+    extraDropIndexes: ['requestId_1'],
     specs: [
       { name: 'tenantId_1_orderCode_1_unique', keys: { tenantId: 1, orderCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_orderCode_1_unique', keys: { orderCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'legacy_orderCode_1_unique', keys: { orderCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } },
+      { name: 'tenantId_1_requestId_1_active_unique', keys: { tenantId: 1, requestId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, status: { $in: ['pending', 'ordered', 'delivered'] } } } },
+      { name: 'legacy_requestId_1_active_unique', keys: { requestId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, status: { $in: ['pending', 'ordered', 'delivered'] } } } }
     ]
   },
   {
@@ -223,6 +240,56 @@ const MULTI_TENANT_INDEX_GROUPS = [
     specs: [
       { name: 'tenantId_1_requestId_1_unique', keys: { tenantId: 1, requestId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
       { name: 'legacy_requestId_1_unique', keys: { requestId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+    ]
+  },
+  {
+    col: 'credentialpolicies',
+    legacyGlobalIndex: 'key_1',
+    specs: [
+      { name: 'tenantId_1_key_1_unique', keys: { tenantId: 1, key: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_key_1_unique', keys: { key: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+    ]
+  },
+  {
+    col: 'staffpersonalrequests',
+    legacyGlobalIndex: 'certificate.documentNumber_1',
+    specs: [
+      { name: 'tenantId_1_certificate_documentNumber_1_unique', keys: { tenantId: 1, 'certificate.documentNumber': 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, 'certificate.documentNumber': { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_certificate_documentNumber_1_unique', keys: { 'certificate.documentNumber': 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, 'certificate.documentNumber': { $type: 'string', $gt: '' } } } }
+    ]
+  },
+  {
+    col: 'schoolvisitors',
+    legacyGlobalIndex: 'clientEventId_1',
+    specs: [
+      { name: 'tenantId_1_clientEventId_1_unique', keys: { tenantId: 1, clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_clientEventId_1_unique', keys: { clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } } } }
+    ]
+  },
+  {
+    col: 'securityincidents',
+    legacyGlobalIndex: 'clientEventId_1',
+    specs: [
+      { name: 'tenantId_1_clientEventId_1_unique', keys: { tenantId: 1, clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_clientEventId_1_unique', keys: { clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } } } }
+    ]
+  },
+  {
+    col: 'supplierdeliveries',
+    legacyGlobalIndex: 'clientEventId_1',
+    specs: [
+      { name: 'tenantId_1_clientEventId_1_unique', keys: { tenantId: 1, clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, clientEventId: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_clientEventId_1_unique', keys: { clientEventId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, clientEventId: { $type: 'string', $gt: '' } } } }
+    ]
+  },
+  {
+    col: 'assets',
+    legacyGlobalIndex: 'assetCode_1',
+    specs: [
+      { name: 'tenantId_1_assetCode_1_unique', keys: { tenantId: 1, assetCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, assetCode: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_assetCode_1_unique', keys: { assetCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, assetCode: { $type: 'string', $gt: '' } } } },
+      { name: 'tenantId_1_qrCode_1_unique', keys: { tenantId: 1, qrCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, qrCode: { $type: 'string', $gt: '' } } } },
+      { name: 'legacy_qrCode_1_unique', keys: { qrCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null, qrCode: { $type: 'string', $gt: '' } } } }
     ]
   }
 ];

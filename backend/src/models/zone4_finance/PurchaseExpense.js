@@ -20,7 +20,22 @@ const PurchaseExpenseSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 PurchaseExpenseSchema.index({ orderId: 1, idempotencyKey: 1 }, { unique: true });
-PurchaseExpenseSchema.index({ transactionRef: 1 }, { unique: true, sparse: true });
-PurchaseExpenseSchema.index({ paidAt: -1 });
+PurchaseExpenseSchema.index(
+    { tenantId: 1, documentNumber: 1 },
+    { name: 'tenantId_1_documentNumber_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+);
+PurchaseExpenseSchema.index(
+    { documentNumber: 1 },
+    { name: 'legacy_documentNumber_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+);
+PurchaseExpenseSchema.index(
+    { tenantId: 1, transactionRef: 1 },
+    { name: 'tenantId_1_transactionRef_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' }, transactionRef: { $type: 'string', $gt: '' } } }
+);
+PurchaseExpenseSchema.index(
+    { transactionRef: 1 },
+    { name: 'legacy_transactionRef_1_unique', unique: true, partialFilterExpression: { tenantId: null, transactionRef: { $type: 'string', $gt: '' } } }
+);
+PurchaseExpenseSchema.index({ tenantId: 1, paidAt: -1 });
 
 module.exports = mongoose.model('PurchaseExpense', PurchaseExpenseSchema);

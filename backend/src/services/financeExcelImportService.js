@@ -2053,7 +2053,7 @@ const validateInvoiceBatchStrict = async (rows, { session, previewSnapshot, cont
       classroomId: studentClass._id,
       className: studentClass.name,
       paidAmount: 0,
-      status: 'unpaid'
+      status: r.totalAmount === 0 ? 'paid' : 'unpaid'
     });
   }
 

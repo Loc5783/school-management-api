@@ -387,7 +387,9 @@ const updateMyPersonalProfile = async (req, payload = {}) => {
         }
         if (payload.qualification && typeof payload.qualification === 'object') {
           const gradYr = Number(payload.qualification.graduationYear);
+          const existingQual = employee.qualification?.toObject?.() || employee.qualification || {};
           employee.qualification = {
+            ...existingQual,
             degree: normalizeDegreeCode(payload.qualification.degree),
             major: String(payload.qualification.major || '').trim().slice(0, 120),
             graduationYear:

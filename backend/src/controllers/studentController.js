@@ -11,6 +11,12 @@ const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccess } = 
 const { STUDENT_STATUSES, isClassroomCountedStatus, canTransitionStudentStatus, generateStudentCode, runStudentTransaction, serializeStudent } = require('../services/studentCoreService');
 const { assertPersonCodeAvailable, resolveEffectiveStudentSchoolYear } = require('../services/personCodeService');
 const { buildAuthorizedPickersFromParents, normalizeParentPhoneUsername, syncParentAccountsForStudents } = require('../services/parentAutoAccountService');
+const {
+    cascadeStudentRename,
+    cascadeStudentClassroomChange,
+    cleanupOnStudentExit,
+    unlinkRemovedParentsFromStudent
+} = require('../services/schoolEntityCascadeService');
 const { isValidWorkDate, getWorkDate } = require('../utils/dateHelpers');
 
 const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'disease', 'emergencyContact', 'admissionDate'];
@@ -70,12 +76,18 @@ const audit = (req, action, student, before = {}, after = {}, session = null) =>
     ...(req.tenantId || req.user?.tenantId ? { tenantId: req.tenantId || req.user?.tenantId } : {}),
     actorId: req.user._id, actorUsername: req.user.username || req.user.profile?.fullName || 'system', action, targetType: 'Student', targetId: student._id, before, after
 }], session ? { session } : undefined);
-const adjustHeadcount = (classroomId, delta, session = null) => {
-    if (!delta) return null;
+const adjustHeadcount = async (classroomId, delta, session = null, options = {}) => {
+    if (!delta || !classroomId) return null;
+    const { tenantFilter = {}, gender = null } = options;
+    const sessionOpt = session ? { session } : undefined;
+    const isValidGender = gender === 'male' || gender === 'female';
+
     const filter = delta < 0
-        ? { _id: classroomId, 'statistics.currentStudents': { $gte: Math.abs(delta) } }
+        ? { _id: classroomId, ...tenantFilter, 'statistics.currentStudents': { $gte: Math.abs(delta) } }
         : {
             _id: classroomId,
+            status: 'active',
+            ...tenantFilter,
             $expr: {
                 $lte: [
                     { $add: [{ $ifNull: ['$statistics.currentStudents', 0] }, delta] },
@@ -83,7 +95,21 @@ const adjustHeadcount = (classroomId, delta, session = null) => {
                 ]
             }
         };
-    return Classroom.findOneAndUpdate(filter, { $inc: { 'statistics.currentStudents': delta } }, session ? { session } : undefined);
+
+    const incFields = {
+        'statistics.currentStudents': delta,
+        ...(delta > 0 && isValidGender ? { [`statistics.${gender}`]: delta } : {})
+    };
+
+    const updatedClassroom = await Classroom.findOneAndUpdate(filter, { $inc: incFields }, sessionOpt);
+    if (updatedClassroom && delta < 0 && isValidGender) {
+        await Classroom.updateOne(
+            { _id: classroomId, ...tenantFilter, [`statistics.${gender}`]: { $gte: Math.abs(delta) } },
+            { $inc: { [`statistics.${gender}`]: delta } },
+            sessionOpt
+        );
+    }
+    return updatedClassroom;
 };
 const validatePayload = (data, creating = false) => {
     if (creating && (!String(data.fullName || '').trim() || !data.birthDate || !data.gender || !data.classroomId)) throw httpError('Vui lòng nhập họ tên, ngày sinh, giới tính và lớp học', 422);
@@ -217,7 +243,7 @@ const createStudent = async (req, res) => {
             if (tenantId) studentPayload.tenantId = tenantId;
             const created = (await Student.create([studentPayload], { session }))[0];
             await syncParentAccountsForStudents({ students: [created], tenantId: tenantId || null, session });
-            if (isClassroomCountedStatus(status) && !await adjustHeadcount(classroom._id, 1, session)) throw httpError(`Lớp ${classroom.name} đã đạt sĩ số tối đa (${classroom.maxSize} học sinh)`, 409);
+            if (isClassroomCountedStatus(status) && !await adjustHeadcount(classroom._id, 1, session, { tenantFilter, gender: created.gender })) throw httpError(`Lớp ${classroom.name} đã đạt sĩ số tối đa (${classroom.maxSize} học sinh)`, 409);
             await audit(req, 'STUDENT_CREATED', created, {}, { studentCode: created.studentCode, status }, session);
             return created;
         });
@@ -299,23 +325,75 @@ const updateStudent = async (req, res) => {
         updates.updatedBy = req.user._id;
         const tenantId = req.tenantId || req.user?.tenantId || current.tenantId || null;
         const student = await runStudentTransaction(async (session) => {
+            const currentInTx = await Student.findOne({ _id: current._id, ...tenantFilter }).session(session);
+            if (!currentInTx) throw httpError('Không tìm thấy học sinh', 404);
+
             if (Object.hasOwn(updates, 'studentCode')) {
                 updates.studentCode = await assertPersonCodeAvailable({
                     code: updates.studentCode,
                     tenantId,
-                    excludeStudentId: current._id,
+                    excludeStudentId: currentInTx._id,
                     session
                 });
             }
             if (Array.isArray(updates.parents) && updates.parents.length > 0 && !Object.hasOwn(updates, 'authorizedPickers')) {
-                updates.authorizedPickers = buildAuthorizedPickersFromParents(updates.parents, current.authorizedPickers || []);
+                updates.authorizedPickers = buildAuthorizedPickersFromParents(updates.parents, currentInTx.authorizedPickers || []);
             }
-            const updated = await Student.findOneAndUpdate({ _id: current._id, ...tenantFilter }, { $set: updates }, { returnDocument: 'after', runValidators: true, session });
-            if (Array.isArray(updates.parents) && updates.parents.length > 0) {
-                await syncParentAccountsForStudents({ students: [updated], tenantId, session });
+            if (Object.hasOwn(updates, 'fullName')) {
+                updates.fullName = String(updates.fullName || '').trim();
             }
-            if (target && String(current.classroomId) !== String(target._id) && isClassroomCountedStatus(current.status)) {
-                if (!await adjustHeadcount(current.classroomId, -1, session) || !await adjustHeadcount(target._id, 1, session)) throw httpError('Không thể cập nhật sĩ số lớp', 409);
+            const updated = await Student.findOneAndUpdate(
+                { _id: currentInTx._id, ...tenantFilter },
+                { $set: updates },
+                { returnDocument: 'after', runValidators: true, session }
+            );
+            if (Array.isArray(updates.parents)) {
+                if (updates.parents.length > 0) {
+                    await syncParentAccountsForStudents({ students: [updated], tenantId, session });
+                }
+                await unlinkRemovedParentsFromStudent({ studentDoc: updated, tenantFilter, session });
+            }
+            const classChanged = Boolean(target && String(currentInTx.classroomId) !== String(target._id));
+            if (classChanged) {
+                if (isClassroomCountedStatus(currentInTx.status)) {
+                    const decOk = await adjustHeadcount(currentInTx.classroomId, -1, session, { tenantFilter, gender: currentInTx.gender });
+                    const incOk = await adjustHeadcount(target._id, 1, session, { tenantFilter, gender: updated.gender });
+                    if (!decOk || !incOk) throw httpError('Không thể cập nhật sĩ số lớp', 409);
+                }
+                await cascadeStudentClassroomChange({
+                    studentId: updated._id,
+                    toClassroomId: target._id,
+                    toClassName: target.name,
+                    tenantFilter,
+                    session
+                });
+            } else if (
+                isClassroomCountedStatus(currentInTx.status)
+                && currentInTx.classroomId
+                && currentInTx.gender !== updated.gender
+            ) {
+                if (currentInTx.gender === 'male' || currentInTx.gender === 'female') {
+                    await Classroom.updateOne(
+                        { _id: currentInTx.classroomId, ...tenantFilter, [`statistics.${currentInTx.gender}`]: { $gte: 1 } },
+                        { $inc: { [`statistics.${currentInTx.gender}`]: -1 } },
+                        { session }
+                    );
+                }
+                if (updated.gender === 'male' || updated.gender === 'female') {
+                    await Classroom.updateOne(
+                        { _id: currentInTx.classroomId, ...tenantFilter },
+                        { $inc: { [`statistics.${updated.gender}`]: 1 } },
+                        { session }
+                    );
+                }
+            }
+            if (updates.fullName && updated.fullName !== currentInTx.fullName) {
+                await cascadeStudentRename({
+                    studentId: updated._id,
+                    newFullName: updated.fullName,
+                    tenantFilter,
+                    session
+                });
             }
             await audit(req, 'STUDENT_UPDATED', updated, {}, { changedFields: Object.keys(updates).filter((key) => key !== 'updatedBy') }, session);
             return updated;
@@ -331,21 +409,58 @@ const changeStudentStatus = async (req, res) => {
         if (!STUDENT_STATUSES.includes(status)) return res.status(422).json({ message: 'Trạng thái học sinh không hợp lệ' });
         if (Number.isNaN(new Date(effectiveDate).getTime())) return res.status(422).json({ message: 'Ngày hiệu lực không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
-        const student = await Student.findOne({ _id: req.params.id, ...tenantFilter }); if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
-        if (student.admissionDate && new Date(effectiveDate) < new Date(student.admissionDate)) return res.status(422).json({ success: false, message: 'Ngày thôi học không được trước ngày nhập học' });
-        if (!canTransitionStudentStatus(student.status, status)) return res.status(409).json({ success: false, message: `Không thể chuyển từ ${student.status} sang ${status}` });
-        if (student.status === status) return res.json({ success: true, message: 'Trạng thái học sinh không thay đổi', data: serializeStudent(student, req.user.role) });
-        const fromStatus = student.status; student.status = status; student.updatedBy = req.user._id;
-        if (['withdrawn', 'transferred', 'graduated'].includes(status)) student.exitDate = new Date(effectiveDate);
-        if (status === 'enrolled' && !student.admissionDate) student.admissionDate = new Date(effectiveDate);
-        student.statusHistory.push({ fromStatus, toStatus: status, reason: String(reason).trim(), effectiveDate: new Date(effectiveDate), changedBy: req.user._id, changedByName: actorName(req.user) });
+
         const savedStudent = await runStudentTransaction(async (session) => {
+            const student = await Student.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
+            if (!student) throw httpError('Không tìm thấy học sinh', 404);
+            if (student.admissionDate && new Date(effectiveDate) < new Date(student.admissionDate)) {
+                throw httpError('Ngày thôi học không được trước ngày nhập học', 422);
+            }
+            if (student.status === status) {
+                return { student, unchanged: true };
+            }
+            if (!canTransitionStudentStatus(student.status, status)) {
+                throw httpError(`Không thể chuyển từ ${student.status} sang ${status}`, 409);
+            }
+            const fromStatus = student.status;
+            student.status = status;
+            student.updatedBy = req.user._id;
+            if (['withdrawn', 'transferred', 'graduated'].includes(status)) student.exitDate = new Date(effectiveDate);
+            if (status === 'enrolled' && !student.admissionDate) student.admissionDate = new Date(effectiveDate);
+            student.statusHistory.push({
+                fromStatus,
+                toStatus: status,
+                reason: String(reason).trim(),
+                effectiveDate: new Date(effectiveDate),
+                changedBy: req.user._id,
+                changedByName: actorName(req.user)
+            });
             await student.save({ session });
-            if (isClassroomCountedStatus(fromStatus) !== isClassroomCountedStatus(status) && !await adjustHeadcount(student.classroomId, isClassroomCountedStatus(status) ? 1 : -1, session)) throw httpError('Không thể cập nhật sĩ số lớp', 409);
+
+            if (
+                isClassroomCountedStatus(fromStatus) !== isClassroomCountedStatus(status)
+                && !await adjustHeadcount(
+                    student.classroomId,
+                    isClassroomCountedStatus(status) ? 1 : -1,
+                    session,
+                    { tenantFilter, gender: student.gender }
+                )
+            ) {
+                throw httpError('Không thể cập nhật sĩ số lớp (lớp đã ngừng hoạt động hoặc vượt sĩ số tối đa)', 409);
+            }
+
+            if (['withdrawn', 'transferred', 'graduated'].includes(status)) {
+                await cleanupOnStudentExit({ studentId: student._id, tenantFilter, session });
+            }
+
             await audit(req, 'STUDENT_STATUS_CHANGED', student, { status: fromStatus }, { status, reason: String(reason).trim() }, session);
-            return student;
+            return { student, unchanged: false };
         });
-        res.json({ success: true, message: 'Đã cập nhật trạng thái học sinh', data: serializeStudent(savedStudent, req.user.role) });
+
+        if (savedStudent.unchanged) {
+            return res.json({ success: true, message: 'Trạng thái học sinh không thay đổi', data: serializeStudent(savedStudent.student, req.user.role) });
+        }
+        res.json({ success: true, message: 'Đã cập nhật trạng thái học sinh', data: serializeStudent(savedStudent.student, req.user.role) });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
 
@@ -1320,6 +1435,7 @@ const transferStudentClassroom = async (req, res) => {
 
             // Atomic capacity control on target classroom
             const maxSize = Number(toClassroom.maxSize || 25);
+            const isValidGender = studentDoc.gender === 'male' || studentDoc.gender === 'female';
             const targetClassUpdated = await Classroom.findOneAndUpdate(
                 {
                     _id: toClassroomId,
@@ -1330,7 +1446,12 @@ const transferStudentClassroom = async (req, res) => {
                         { 'statistics.currentStudents': { $exists: false } }
                     ]
                 },
-                { $inc: { 'statistics.currentStudents': 1 } },
+                {
+                    $inc: {
+                        'statistics.currentStudents': 1,
+                        ...(isValidGender ? { [`statistics.${studentDoc.gender}`]: 1 } : {})
+                    }
+                },
                 { session, new: true }
             );
             if (!targetClassUpdated) {
@@ -1349,6 +1470,13 @@ const transferStudentClassroom = async (req, res) => {
             );
             if (!sourceClassUpdated) {
                 throw httpError(`Không thể cập nhật sĩ số lớp nguồn ${fromClassroom.name}.`, 409);
+            }
+            if (isValidGender) {
+                await Classroom.updateOne(
+                    { _id: fromClassroomId, ...tenantFilter, [`statistics.${studentDoc.gender}`]: { $gte: 1 } },
+                    { $inc: { [`statistics.${studentDoc.gender}`]: -1 } },
+                    { session }
+                );
             }
 
             // Conditional write on student (concurrency control)
@@ -1370,6 +1498,14 @@ const transferStudentClassroom = async (req, res) => {
             if (!updatedStudent) {
                 throw httpError('Học sinh đã bị thay đổi thông tin lớp học bởi một thao tác khác.', 409);
             }
+
+            await cascadeStudentClassroomChange({
+                studentId: studentDoc._id,
+                toClassroomId: toClassroom._id,
+                toClassName: toClassroom.name,
+                tenantFilter,
+                session
+            });
 
             // Record Transfer History inside session
             const [historyEntry] = await StudentTransferHistory.create([{

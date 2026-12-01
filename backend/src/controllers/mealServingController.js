@@ -56,7 +56,7 @@ const getMealServings = async (req, res) => {
     try {
         const date = checkDate(req.query.date || getWorkDate());
         const query = { dateKey: date, ...buildTenantFilter(req) };
-        if (req.user.role === 'teacher') query.classroomId = { $in: await getTeacherClassroomIds(req.user) };
+        if (req.user.role === 'teacher') query.classroomId = { $in: await getTeacherClassroomIds(req.user, req) };
         const data = await MealServing.find(query).sort({ classroomId: 1 }).lean();
         res.json({ success: true, data });
     } catch (error) { sendError(res, error); }
@@ -112,7 +112,7 @@ const confirmReceived = async (req, res) => {
         onlyToday(date);
         await ensureOpenDay(date, req);
         await ensureClassroom(req.params.classroomId, req);
-        const allowed = await getTeacherClassroomIds(req.user);
+        const allowed = await getTeacherClassroomIds(req.user, req);
         if (!allowed.includes(String(req.params.classroomId))) throw fail('Bạn không phụ trách lớp này', 403);
         const { count, note } = readServingInput(req.body);
         const record = await MealServing.findOne({ dateKey: date, classroomId: req.params.classroomId, ...buildTenantFilter(req) });

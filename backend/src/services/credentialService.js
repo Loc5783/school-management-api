@@ -100,11 +100,17 @@ const credentialState = (record, requirement, today = getWorkDate()) => {
   }
   return 'valid';
 };
-const getCompliance = async () => {
+const getCompliance = async (_unused = {}, context = null) => {
+  const tenantId = context?.tenantId || context?.user?.tenantId || null;
+  const tenantFilter = tenantId ? { tenantId } : { tenantId: { $in: [null, undefined] } };
   const [policy, requirements, employees, credentials] = await Promise.all([
-    Policy.findOne({ key: 'school' }).lean(), Requirement.find().sort({ name: 1 }).lean(),
-    Employee.find({ status: { $in: ['active', 'on_leave'] } }).select('_id userId employeeCode fullName position status qualification').sort({ fullName: 1 }).lean(),
-    Credential.find().lean()
+    Policy.findOne({ key: 'school', ...tenantFilter }).lean(),
+    Requirement.find(tenantFilter).sort({ name: 1 }).lean(),
+    Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter })
+      .select('_id userId employeeCode fullName position status qualification')
+      .sort({ fullName: 1 })
+      .lean(),
+    Credential.find(tenantFilter).lean()
   ]);
   const schoolType = policy?.schoolType || '';
   const today = getWorkDate();

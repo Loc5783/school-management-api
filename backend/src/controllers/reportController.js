@@ -39,7 +39,7 @@ const getDashboardStats = async (req, res) => {
         );
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
-        const teacherClassroomIds = req.user.role === 'teacher' ? await getTeacherClassroomIds(req.user) : null;
+        const teacherClassroomIds = req.user.role === 'teacher' ? await getTeacherClassroomIds(req.user, req) : null;
         const classroomFilter = teacherClassroomIds ? { _id: { $in: teacherClassroomIds }, status: 'active', ...tenantFilter } : { status: 'active', ...tenantFilter };
         const studentFilter = teacherClassroomIds ? { classroomId: { $in: teacherClassroomIds }, status: 'enrolled', ...tenantFilter } : { status: 'enrolled', ...tenantFilter };
         const attendanceFilter = {
@@ -53,12 +53,29 @@ const getDashboardStats = async (req, res) => {
 
         const User = require('../models/zone1_system/User');
         const Employee = require('../models/zone2_hr/Employee');
-        const [totalStudents, totalClassrooms, totalStaff, todayRevenue, attendedToday, recentAttendance, totalAttendance, attendanceSummary] = await Promise.all([
+        const [
+            totalStudents,
+            totalClassrooms,
+            activeEmployees,
+            activeInternalUsers,
+            todayRevenue,
+            attendedToday,
+            recentAttendance,
+            totalAttendance,
+            attendanceSummary
+        ] = await Promise.all([
             Student.countDocuments(studentFilter),
             Classroom.countDocuments(classroomFilter),
             req.user.role === 'teacher'
-                ? Promise.resolve(1)
-                : Employee.countDocuments({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter }),
+                ? Promise.resolve([])
+                : Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter }).select('userId position').lean(),
+            req.user.role === 'teacher'
+                ? Promise.resolve([])
+                : User.find({
+                    role: { $in: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] },
+                    status: 'active',
+                    ...tenantFilter
+                }).select('_id role').lean(),
             req.user.role === 'teacher' ? Promise.resolve([]) : Payment.aggregate([
                 { $match: paymentMatch },
                 { $group: { _id: null, total: { $sum: '$amount' } } }
@@ -77,6 +94,19 @@ const getDashboardStats = async (req, res) => {
                 { $group: { _id: '$status', count: { $sum: 1 } } }
             ])
         ]);
+
+        let totalStaff = 1;
+        let totalTeachers = 1;
+        if (req.user.role !== 'teacher') {
+            const linkedUserIds = new Set(
+                activeEmployees.map((emp) => (emp.userId ? String(emp.userId) : '')).filter(Boolean)
+            );
+            const unlinkedUsers = activeInternalUsers.filter((u) => !linkedUserIds.has(String(u._id)));
+            totalStaff = activeEmployees.length + unlinkedUsers.length;
+            totalTeachers =
+                activeEmployees.filter((emp) => emp.position === 'teacher').length +
+                unlinkedUsers.filter((u) => u.role === 'teacher').length;
+        }
 
         const statusCounts = attendanceSummary.reduce((result, item) => ({ ...result, [item._id]: item.count }), {});
         let staffing = null;
@@ -98,7 +128,7 @@ const getDashboardStats = async (req, res) => {
                 summary: {
                     totalStudents,
                     totalClassrooms,
-                    totalTeachers: totalStaff,
+                    totalTeachers,
                     totalStaff,
                     todayRevenue: todayRevenue[0]?.total || 0,
                     attendedToday,
@@ -262,20 +292,35 @@ const getFinanceReport = async (req, res) => {
 // ==============================
 // 4. Lưu báo cáo vào database
 // ==============================
+const VALID_REPORT_TYPES = new Set(['student', 'attendance', 'finance', 'hr', 'class']);
+const VALID_REPORT_PERIODS = new Set(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']);
+
 const saveReport = async (req, res) => {
     try {
-        const { reportType, period, periodValue, data, note } = req.body;
+        const { reportType, period, periodValue, data, note } = req.body || {};
+        if (!VALID_REPORT_TYPES.has(String(reportType || ''))) {
+            return res.status(400).json({ message: 'Loại báo cáo không hợp lệ' });
+        }
+        if (!VALID_REPORT_PERIODS.has(String(period || ''))) {
+            return res.status(400).json({ message: 'Kỳ báo cáo không hợp lệ' });
+        }
+        if (!String(periodValue || '').trim()) {
+            return res.status(400).json({ message: 'Giá trị kỳ báo cáo không được để trống' });
+        }
+        if (data === undefined || data === null) {
+            return res.status(400).json({ message: 'Dữ liệu nội dung báo cáo không được để trống' });
+        }
         const tenantId = req.tenantId || req.user?.tenantId;
 
         const report = new Report({
             ...(tenantId ? { tenantId } : {}),
             reportType,
             period,
-            periodValue,
+            periodValue: String(periodValue).trim(),
             data,
             generatedBy: req.user._id,
             generatedByName: req.user.profile?.fullName || req.user.username,
-            note
+            note: note ? String(note).trim() : undefined
         });
 
         await report.save();
