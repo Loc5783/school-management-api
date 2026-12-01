@@ -6,31 +6,244 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
+const Supplier = require('../models/zone5_nutrition/Supplier');
+const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const { getWorkDate, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 
-// Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh có thể
-// đối chiếu chính xác. Không dùng ghi chú tự do làm căn cứ cảnh báo an toàn.
+// Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
     'gluten', 'crustacean', 'fish', 'egg', 'milk',
     'peanut', 'soy', 'sesame', 'tree_nut', 'mollusc'
 ];
 
 const ALLERGEN_ALIASES = {
-    gluten: ['gluten', 'lúa mì', 'bot mi', 'bột mì'],
-    crustacean: ['crustacean', 'seafood', 'hải sản', 'tôm', 'cua', 'giáp xác'],
+    gluten: ['gluten', 'wheat', 'lúa mì', 'lua mi', 'bot mi', 'bột mì'],
+    crustacean: ['crustacean', 'shrimp', 'crab', 'shellfish', 'seafood', 'hải sản', 'hai san', 'tôm', 'tom', 'cua', 'giáp xác'],
     fish: ['fish', 'cá'],
-    egg: ['egg', 'trứng'],
-    milk: ['milk', 'dairy', 'lactose', 'sữa', 'sữa bò'],
-    peanut: ['peanut', 'đậu phộng', 'lạc'],
-    soy: ['soy', 'đậu nành'],
-    sesame: ['sesame', 'mè', 'vừng'],
+    egg: ['egg', 'trứng', 'trung'],
+    milk: ['milk', 'dairy', 'lactose', 'sữa', 'sua', 'sữa bò', 'sua bo'],
+    peanut: ['peanut', 'đậu phộng', 'dau phong', 'lạc'],
+    soy: ['soy', 'soybean', 'đậu nành', 'dau nanh'],
+    sesame: ['sesame', 'mè', 'vừng', 'vung'],
     tree_nut: ['tree_nut', 'hạt cây', 'hạnh nhân', 'hạt điều', 'óc chó'],
     mollusc: ['mollusc', 'nhuyễn thể', 'nghêu', 'sò', 'ốc', 'mực']
 };
 
+const ALLERGEN_LABELS_VI = {
+    gluten: 'Gluten / Lúa mì',
+    crustacean: 'Tôm, cua (Hải sản giáp xác)',
+    fish: 'Cá',
+    egg: 'Trứng',
+    milk: 'Sữa bò / Lactose',
+    peanut: 'Đậu phộng (Lạc)',
+    soy: 'Đậu nành',
+    sesame: 'Mè / Vừng',
+    tree_nut: 'Hạt cây (Điều, Hạnh nhân...)',
+    mollusc: 'Nghêu, sò, ốc, mực'
+};
+
 /**
- * Chuẩn hóa chuỗi tìm kiếm dị ứng / bệnh lý
+ * Việt hóa hoàn toàn đơn vị tính nguyên liệu thực phẩm.
+ * Ví dụ: `piece` với Trứng gà -> `quả`, với Bánh -> `cái`; `l` -> `lít`; `box` -> `hộp`.
  */
+const formatNutritionUnitVi = (unit, itemName = '') => {
+    const raw = String(unit || '').trim().toLowerCase();
+    if (!raw) return 'đơn vị';
+    if (raw === 'piece' || raw === 'pcs') {
+        return /trứng|chanh|cam|quýt|táo|lê|chuối|cà chua|ổi|xoài|bưởi|dừa|bí/i.test(String(itemName || ''))
+            ? 'quả'
+            : 'cái';
+    }
+    const map = {
+        kg: 'kg',
+        g: 'g',
+        l: 'lít',
+        liter: 'lít',
+        ml: 'ml',
+        box: 'hộp',
+        can: 'lon',
+        pack: 'gói',
+        bottle: 'chai',
+        quả: 'quả',
+        cái: 'cái',
+        lít: 'lít',
+        hộp: 'hộp',
+        lon: 'lon',
+        gói: 'gói',
+        chai: 'chai'
+    };
+    return map[raw] || unit;
+};
+
+const cleanTestTag = (str = '') => String(str || '').replace(/\s*\((?:TN|Test|Thử nghiệm)\)\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
+
+const normalizedTenantCache = new Map();
+const NORMALIZE_CACHE_TTL_MS = 30 * 1000;
+
+/**
+ * Tự động chuẩn hóa dữ liệu mẫu thử nghiệm sang dữ liệu thực tế tiếng Việt (an toàn theo từng `tenantId`):
+ * - Gỡ bỏ hậu tố `(TN)` trên Món ăn, Nguyên liệu, Tồn kho, Nhật ký kho, Thực đơn, Mẫu lưu.
+ * - Đổi tên `"NCC Thử nghiệm"` thành đơn vị cung ứng thực phẩm thực tế `"Công ty Thực phẩm Sạch An Việt"`.
+ */
+const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false) => {
+    const cacheKey = tenantId ? String(tenantId) : 'default';
+    const isTestEnv = process.env.NODE_ENV === 'test';
+    const lastCheckedAt = normalizedTenantCache.get(cacheKey) || 0;
+    if (!force && !isTestEnv && Date.now() - lastCheckedAt < NORMALIZE_CACHE_TTL_MS) {
+        return { cleaned: false, skippedByCache: true };
+    }
+
+    const tenantFilter = tenantId ? { tenantId } : {};
+    const testPattern = /\((?:TN|Test|Thử nghiệm)\)|NCC Thử nghiệm/i;
+
+    const [dirtyDishCount, dirtyIngCount, dirtyInvCount, dirtySupplierCount] = await Promise.all([
+        Dish.countDocuments({ ...tenantFilter, name: testPattern }),
+        IngredientMaster.countDocuments({ ...tenantFilter, name: testPattern }),
+        Inventory.countDocuments({
+            ...tenantFilter,
+            $or: [{ ingredientName: testPattern }, { supplierName: testPattern }]
+        }),
+        Supplier.countDocuments({ ...tenantFilter, name: testPattern })
+    ]);
+
+    if (dirtyDishCount + dirtyIngCount + dirtyInvCount + dirtySupplierCount === 0) {
+        normalizedTenantCache.set(cacheKey, Date.now());
+        return { cleaned: false, updatedCount: 0 };
+    }
+
+    let updatedCount = 0;
+
+    // 1. Làm sạch Món ăn
+    if (dirtyDishCount > 0) {
+        const dirtyDishes = await Dish.find({ ...tenantFilter, name: testPattern }).select('_id name ingredients').lean();
+        const dishOps = dirtyDishes.map((d) => {
+            const nextIngredients = Array.isArray(d.ingredients)
+                ? d.ingredients.map((ing) => ({
+                    ...ing,
+                    ingredientName: cleanTestTag(ing.ingredientName)
+                }))
+                : d.ingredients;
+            return {
+                updateOne: {
+                    filter: { _id: d._id },
+                    update: { $set: { name: cleanTestTag(d.name), ingredients: nextIngredients } }
+                }
+            };
+        });
+        if (dishOps.length) {
+            await Dish.bulkWrite(dishOps, { ordered: false });
+            updatedCount += dishOps.length;
+        }
+    }
+
+    // 2. Làm sạch Nguyên liệu gốc
+    if (dirtyIngCount > 0) {
+        const dirtyIngs = await IngredientMaster.find({ ...tenantFilter, name: testPattern }).select('_id name').lean();
+        const ingOps = dirtyIngs.map((ing) => ({
+            updateOne: {
+                filter: { _id: ing._id },
+                update: { $set: { name: cleanTestTag(ing.name) } }
+            }
+        }));
+        if (ingOps.length) {
+            await IngredientMaster.bulkWrite(ingOps, { ordered: false });
+            updatedCount += ingOps.length;
+        }
+    }
+
+    // 3. Làm sạch Nhà cung cấp & Lô tồn kho & Giao dịch kho
+    if (dirtySupplierCount > 0) {
+        await Supplier.updateMany(
+            { ...tenantFilter, name: /NCC Thử nghiệm/i },
+            { $set: { name: 'Công ty Thực phẩm Sạch An Việt' } }
+        );
+    }
+
+    if (dirtyInvCount > 0) {
+        const dirtyLots = await Inventory.find({
+            ...tenantFilter,
+            $or: [{ ingredientName: testPattern }, { supplierName: testPattern }]
+        }).select('_id ingredientName supplierName').lean();
+
+        const invOps = dirtyLots.map((lot) => ({
+            updateOne: {
+                filter: { _id: lot._id },
+                update: {
+                    $set: {
+                        ingredientName: cleanTestTag(lot.ingredientName),
+                        supplierName: /NCC Thử nghiệm/i.test(lot.supplierName || '')
+                            ? 'Công ty Thực phẩm Sạch An Việt'
+                            : cleanTestTag(lot.supplierName)
+                    }
+                }
+            }
+        }));
+        if (invOps.length) {
+            await Inventory.bulkWrite(invOps, { ordered: false });
+            updatedCount += invOps.length;
+        }
+    }
+
+    const dirtyTxs = await InventoryTransaction.find({
+        ...tenantFilter,
+        $or: [{ ingredientName: testPattern }, { supplierName: testPattern }]
+    }).select('_id ingredientName supplierName').limit(500).lean();
+
+    if (dirtyTxs.length > 0) {
+        await InventoryTransaction.bulkWrite(
+            dirtyTxs.map((tx) => ({
+                updateOne: {
+                    filter: { _id: tx._id },
+                    update: {
+                        $set: {
+                            ingredientName: cleanTestTag(tx.ingredientName),
+                            supplierName: /NCC Thử nghiệm/i.test(tx.supplierName || '')
+                                ? 'Công ty Thực phẩm Sạch An Việt'
+                                : cleanTestTag(tx.supplierName || '')
+                        }
+                    }
+                }
+            })),
+            { ordered: false }
+        );
+    }
+
+    // 4. Làm sạch tên món nhúng sẵn trong Menu tuần & Sổ lưu mẫu
+    const menusWithTestTag = await Menu.find({ ...tenantFilter }).select('_id days').limit(200).lean();
+    const menuOps = [];
+    for (const m of menusWithTestTag) {
+        const rawJson = JSON.stringify(m.days || []);
+        if (!testPattern.test(rawJson)) continue;
+        const cleanedDays = JSON.parse(rawJson.replace(/\s*\((?:TN|Test|Thử nghiệm)\)/gi, ''));
+        menuOps.push({
+            updateOne: {
+                filter: { _id: m._id },
+                update: { $set: { days: cleanedDays } }
+            }
+        });
+    }
+    if (menuOps.length > 0) {
+        await Menu.bulkWrite(menuOps, { ordered: false });
+        updatedCount += menuOps.length;
+    }
+
+    const dirtySamples = await FoodSample.find({ ...tenantFilter, dishName: testPattern }).select('_id dishName').limit(200).lean();
+    if (dirtySamples.length > 0) {
+        await FoodSample.bulkWrite(
+            dirtySamples.map((s) => ({
+                updateOne: {
+                    filter: { _id: s._id },
+                    update: { $set: { dishName: cleanTestTag(s.dishName) } }
+                }
+            })),
+            { ordered: false }
+        );
+    }
+
+    normalizedTenantCache.set(cacheKey, Date.now());
+    return { cleaned: true, updatedCount };
+};
+
 const normalizeText = (text) => {
     if (!text) return '';
     return String(text).toLowerCase().trim();
@@ -58,29 +271,35 @@ const toLunchItems = (lunch = {}, collectionKey, legacyKey) => (
 );
 
 /**
- * Kiểm tra cảnh báo dị ứng và bệnh lý giữa thực đơn của lớp với hồ sơ học sinh trong lớp
- * @param {string|ObjectId} classroomId
- * @param {Array} days - Mảng các ngày trong thực đơn tuần
+ * Kiểm tra cảnh báo dị ứng giữa thực đơn với hồ sơ học sinh đang theo học (của 1 lớp hoặc danh sách nhiều lớp).
+ * Nếu có truyền `substitutions` (Món thay thế khay riêng), tự động gắn `replacementDishId` / `replacementDishName`
+ * và đánh dấu `resolved = true` khi đã có phương án khay ăn riêng an toàn.
  */
-const checkAllergyAndDiseaseConflicts = async (classroomId, days = [], tenantId = null) => {
-    if (!classroomId || !days || !days.length) return [];
+const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tenantId = null, substitutions = []) => {
+    if (!classroomIdOrIds || !days || !days.length) return [];
     const tenantFilter = tenantId ? { tenantId } : {};
+    const classIdArray = Array.isArray(classroomIdOrIds) ? classroomIdOrIds : [classroomIdOrIds];
+    if (!classIdArray.length) return [];
 
-    // 1. Lấy danh sách học sinh đang học trong lớp có ghi nhận dị ứng hoặc bệnh lý
-    const students = await Student.find({
-        ...tenantFilter,
-        classroomId,
-        status: 'enrolled'
-    }).select('fullName allergies disease');
+    const [students, classrooms] = await Promise.all([
+        Student.find({
+            ...tenantFilter,
+            classroomId: classIdArray.length === 1 ? classIdArray[0] : { $in: classIdArray },
+            status: 'enrolled'
+        }).select('fullName classroomId className allergies disease').lean(),
+        Classroom.find({
+            ...tenantFilter,
+            _id: classIdArray.length === 1 ? classIdArray[0] : { $in: classIdArray }
+        }).select('_id name').lean()
+    ]);
 
     if (!students.length) return [];
+    const classMap = new Map(classrooms.map((c) => [String(c._id), c.name]));
 
-    // 2. Thu thập danh sách dishId cần tra cứu thông tin dị ứng
+    // Thu thập danh sách dishId (bao gồm cả món thay thế nếu có) trong 1 lần truy vấn duy nhất
     const dishIdSet = new Set();
-    const dishLookupMap = {};
-
-    days.forEach(day => {
-        ['breakfast', 'morningSnack', 'afternoonSnack'].forEach(meal => {
+    days.forEach((day) => {
+        ['breakfast', 'morningSnack', 'afternoonSnack'].forEach((meal) => {
             toMealItems(day[meal]).forEach((item) => {
                 if (item.dishId) dishIdSet.add(String(item.dishId));
             });
@@ -97,17 +316,38 @@ const checkAllergyAndDiseaseConflicts = async (classroomId, days = [], tenantId 
         });
     });
 
+    (substitutions || []).forEach((sub) => {
+        if (sub?.replacementDishId) dishIdSet.add(String(sub.replacementDishId));
+    });
+
+    const dishLookupMap = {};
     if (dishIdSet.size > 0) {
-        const dishes = await Dish.find({ ...tenantFilter, _id: { $in: Array.from(dishIdSet) } }).select('name allergens ingredients');
-        dishes.forEach(d => {
+        const dishes = await Dish.find({ ...tenantFilter, _id: { $in: Array.from(dishIdSet) } })
+            .select('name allergens ingredients')
+            .lean();
+        dishes.forEach((d) => {
             dishLookupMap[String(d._id)] = d;
         });
     }
 
+    const subByDishId = new Map();
+    const subByAllergen = new Map();
+    (substitutions || []).forEach((sub) => {
+        if (!sub) return;
+        const repDoc = sub.replacementDishId ? dishLookupMap[String(sub.replacementDishId)] : null;
+        const repName = repDoc?.name || String(sub.replacementDishName || '').trim();
+        const normalizedSub = {
+            replacementDishId: repDoc?._id || sub.replacementDishId || null,
+            replacementDishName: repName
+        };
+        if (sub.dishId) subByDishId.set(String(sub.dishId), normalizedSub);
+        const subAllergenKey = sub.allergen || sub.allergenCode;
+        if (subAllergenKey) subByAllergen.set(normalizeAllergen(subAllergenKey), normalizedSub);
+    });
+
     const warnings = [];
 
-    // 3. Quét từng ngày, từng bữa và đối chiếu với từng học sinh
-    days.forEach(day => {
+    days.forEach((day) => {
         const mealItems = [
             ...toMealItems(day.breakfast).map((item) => ({ type: 'breakfast', item })),
             ...toMealItems(day.morningSnack).map((item) => ({ type: 'morningSnack', item })),
@@ -125,34 +365,38 @@ const checkAllergyAndDiseaseConflicts = async (classroomId, days = [], tenantId 
             const dishName = item.dishName || dishDoc?.name || '';
             const dishAllergens = [...new Set((dishDoc?.allergens || []).map(normalizeAllergen).filter(Boolean))];
 
-            students.forEach(student => {
-                // Kiểm tra dị ứng thực phẩm của học sinh
+            students.forEach((student) => {
                 if (student.allergies && student.allergies.length > 0) {
-                    student.allergies.forEach(allergy => {
+                    student.allergies.forEach((allergy) => {
                         const allergenTerm = normalizeAllergen(allergy.allergen);
                         if (!allergenTerm) return;
 
-                        const matchesAllergenList = dishAllergens.includes(allergenTerm);
+                        if (dishAllergens.includes(allergenTerm)) {
+                            const matchedSub =
+                                (item.dishId && subByDishId.get(String(item.dishId))) ||
+                                subByAllergen.get(allergenTerm) ||
+                                null;
 
-                        if (matchesAllergenList) {
                             warnings.push({
                                 studentId: student._id,
                                 studentName: student.fullName,
+                                classroomId: student.classroomId,
+                                className: classMap.get(String(student.classroomId)) || student.className || '',
                                 allergenMatched: allergy.allergen,
+                                allergenCode: allergenTerm,
                                 severity: allergy.severity || 'moderate',
                                 diseaseMatched: null,
+                                dishId: item.dishId || dishDoc?._id || null,
                                 dishName,
                                 dayOfWeek: day.dayOfWeek,
                                 mealType,
-                                resolved: false
+                                replacementDishId: matchedSub?.replacementDishId || null,
+                                replacementDishName: matchedSub?.replacementDishName || '',
+                                resolved: Boolean(matchedSub?.replacementDishName)
                             });
                         }
                     });
                 }
-
-                // Bệnh lý chỉ được xử lý khi hồ sơ có chỉ định dinh dưỡng có
-                // cấu trúc và được chuyên môn xác nhận. Suy luận từ tên bệnh
-                // hoặc ghi chú tự do có thể gây khuyến nghị sai và không an toàn.
             });
         });
     });
@@ -161,9 +405,102 @@ const checkAllergyAndDiseaseConflicts = async (classroomId, days = [], tenantId 
 };
 
 /**
- * Lập kế hoạch suất ăn theo lớp từ sĩ số và điểm danh.
- * Chỉ học sinh đã được ghi nhận có mặt hoặc đi muộn mới được tính suất.
- * Học sinh chưa điểm danh được thống kê riêng để bếp theo dõi khi số liệu thay đổi.
+ * Tổng hợp danh sách toàn bộ học sinh có dị ứng / lưu ý y tế ăn uống của các lớp trong trường
+ * để Bếp trưởng thiết lập "Món thay thế khay riêng" ngay khi lập Thực đơn Chung.
+ */
+const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) => {
+    const tenantFilter = tenantId ? { tenantId } : {};
+    const classQuery = { status: 'active', ...tenantFilter };
+    if (Array.isArray(classroomIds) && classroomIds.length > 0) {
+        classQuery._id = { $in: classroomIds };
+    }
+
+    const classrooms = await Classroom.find(classQuery).select('_id name ageGroup').sort({ name: 1 }).lean();
+    const activeIds = classrooms.map((c) => c._id);
+    if (!activeIds.length) {
+        return { totalStudentsWithAlerts: 0, byAllergen: [], byClassroom: [], students: [] };
+    }
+
+    const classMap = new Map(classrooms.map((c) => [String(c._id), c]));
+    const students = await Student.find({
+        ...tenantFilter,
+        classroomId: { $in: activeIds },
+        status: 'enrolled',
+        $or: [
+            { 'allergies.0': { $exists: true } },
+            { 'disease.name': { $exists: true, $ne: '' } }
+        ]
+    })
+        .select('_id fullName classroomId className allergies disease')
+        .sort({ className: 1, fullName: 1 })
+        .lean();
+
+    const allergenBucket = new Map();
+    const classBucket = new Map();
+
+    const formattedStudents = students.map((st) => {
+        const cls = classMap.get(String(st.classroomId));
+        const className = cls?.name || st.className || 'Chưa rõ lớp';
+        const normalizedAllergies = (st.allergies || []).map((al) => {
+            const code = normalizeAllergen(al.allergen);
+            const label = ALLERGEN_LABELS_VI[code] || al.allergen;
+            if (code) {
+                if (!allergenBucket.has(code)) {
+                    allergenBucket.set(code, {
+                        allergenCode: code,
+                        allergenLabel: label,
+                        students: []
+                    });
+                }
+                allergenBucket.get(code).students.push({
+                    studentId: st._id,
+                    studentName: st.fullName,
+                    classroomId: st.classroomId,
+                    className,
+                    severity: al.severity || 'moderate'
+                });
+            }
+            return {
+                allergen: al.allergen,
+                allergenCode: code,
+                allergenLabel: label,
+                severity: al.severity || 'moderate',
+                note: al.note || ''
+            };
+        });
+
+        const entry = {
+            studentId: st._id,
+            studentName: st.fullName,
+            classroomId: st.classroomId,
+            className,
+            allergies: normalizedAllergies,
+            medicalNote: st.disease?.name || ''
+        };
+
+        if (!classBucket.has(String(st.classroomId))) {
+            classBucket.set(String(st.classroomId), {
+                classroomId: st.classroomId,
+                className,
+                students: []
+            });
+        }
+        classBucket.get(String(st.classroomId)).students.push(entry);
+
+        return entry;
+    });
+
+    return {
+        totalAllergicStudents: formattedStudents.length,
+        totalStudentsWithAlerts: formattedStudents.length,
+        byAllergen: [...allergenBucket.values()],
+        byClassroom: [...classBucket.values()],
+        students: formattedStudents
+    };
+};
+
+/**
+ * Lập kế hoạch suất ăn theo lớp từ sĩ số và điểm danh (kèm thống kê số khay dị ứng riêng của từng lớp).
  */
 const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = null) => {
     const targetDate = date ? new Date(date) : new Date();
@@ -181,7 +518,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         classroomId: { $in: activeClassroomIds },
         status: 'enrolled',
         ...(tenantId ? { tenantId } : {})
-    }).select('_id fullName classroomId').lean();
+    }).select('_id fullName classroomId allergies disease').lean();
     const attendances = await StudentAttendance.find({
         attendanceDateKey: dateKey,
         classroomId: { $in: activeClassroomIds },
@@ -201,16 +538,26 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         const presentStudents = [];
         const absentStudents = [];
         const unmarkedStudents = [];
+        const presentAllergyStudents = [];
         let lateStudents = 0;
 
         classStudents.forEach((student) => {
             const attendance = attendanceByStudent.get(String(student._id));
             const compactStudent = { studentId: student._id, studentName: student.fullName };
+            const hasAllergy = Array.isArray(student.allergies) && student.allergies.length > 0;
+
             if (!attendance) {
                 unmarkedStudents.push(compactStudent);
             } else if (['present', 'late'].includes(attendance.status)) {
                 presentStudents.push({ ...compactStudent, status: attendance.status });
                 if (attendance.status === 'late') lateStudents += 1;
+                if (hasAllergy) {
+                    presentAllergyStudents.push({
+                        studentId: student._id,
+                        studentName: student.fullName,
+                        allergens: student.allergies.map((a) => ALLERGEN_LABELS_VI[normalizeAllergen(a.allergen)] || a.allergen)
+                    });
+                }
             } else {
                 absentStudents.push({ ...compactStudent, status: attendance.status });
             }
@@ -225,6 +572,9 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
             absentCount: absentStudents.length,
             unmarkedCount: unmarkedStudents.length,
             recommendedServings: presentStudents.length,
+            standardServingsCount: Math.max(0, presentStudents.length - presentAllergyStudents.length),
+            allergyTraysCount: presentAllergyStudents.length,
+            presentAllergyStudents,
             attendanceComplete: unmarkedStudents.length === 0,
             presentStudentIds: presentStudents.map((student) => student.studentId),
             absentStudents,
@@ -240,6 +590,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         totalAbsentStudents: classBreakdown.reduce((sum, item) => sum + item.absentCount, 0),
         totalUnmarkedStudents: classBreakdown.reduce((sum, item) => sum + item.unmarkedCount, 0),
         totalRecommendedServings: classBreakdown.reduce((sum, item) => sum + item.recommendedServings, 0),
+        totalAllergyTrays: classBreakdown.reduce((sum, item) => sum + item.allergyTraysCount, 0),
         classBreakdown
     };
 };
@@ -255,7 +606,6 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
     const servingPlan = await calculateDailyServingPlan(targetDate, null, tenantId);
     const { dateKey, totalStudentsPresent, totalRecommendedServings, classBreakdown } = servingPlan;
 
-    // Lấy chi phí nguyên liệu đã xuất kho trong ngày
     const startOfDay = new Date(targetDate);
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date(targetDate);
@@ -269,7 +619,6 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
 
     const totalIngredientCost = exportTransactions.reduce((sum, item) => sum + (item.totalAmount || 0), 0);
 
-    // Giả định định mức thu tiền ăn tiêu chuẩn: 35.000 VNĐ / học sinh / ngày
     const standardMealRatePerStudent = 35000;
     const totalMealRevenueBudget = totalRecommendedServings * standardMealRatePerStudent;
     const actualCostPerStudent = totalRecommendedServings > 0 ? Math.round(totalIngredientCost / totalRecommendedServings) : 0;
@@ -305,6 +654,7 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
             batchNumber: transaction.batchNumber || '',
             quantity: transaction.quantity,
             unit: transaction.unit,
+            unitVi: formatNutritionUnitVi(transaction.unit, transaction.ingredientName),
             totalAmount: transaction.totalAmount,
             mealType: transaction.mealType,
             className: transaction.className || '',
@@ -335,7 +685,6 @@ const cloneWeeklyMenu = async (sourceMenuId, {
     const targetClassroom = await Classroom.findOne({ _id: targetClassroomId, ...tenantFilter });
     if (!targetClassroom) throw new Error('Không tìm thấy lớp học đích');
 
-    // Kiểm tra trùng lặp
     const existing = await Menu.findOne({
         classroomId: targetClassroomId,
         schoolYear: targetSchoolYear || source.schoolYear,
@@ -352,8 +701,12 @@ const cloneWeeklyMenu = async (sourceMenuId, {
         throw Object.assign(new Error('Ngày bắt đầu hoặc kết thúc thực đơn sao chép không hợp lệ'), { statusCode: 400 });
     }
 
-    // Tự động quét cảnh báo dị ứng cho lớp mới trong đúng phạm vi trường
-    const allergyWarnings = await checkAllergyAndDiseaseConflicts(targetClassroomId, source.days, tenantId);
+    const allergyWarnings = await checkAllergyAndDiseaseConflicts(
+        targetClassroomId,
+        source.days,
+        tenantId,
+        source.allergySubstitutions || []
+    );
 
     const newMenu = await Menu.create({
         ...(tenantId ? { tenantId } : {}),
@@ -364,6 +717,8 @@ const cloneWeeklyMenu = async (sourceMenuId, {
         startDate: parsedStart,
         endDate: parsedEnd,
         dietaryType: source.dietaryType,
+        menuScope: 'single_class',
+        allergySubstitutions: source.allergySubstitutions || [],
         medicalNotes: source.medicalNotes || '',
         allergensExcluded: source.allergensExcluded || [],
         days: source.days,
@@ -377,7 +732,11 @@ const cloneWeeklyMenu = async (sourceMenuId, {
 };
 
 /**
- * Lấy danh sách cảnh báo tồn kho và cận hạn sử dụng
+ * Đánh giá tồn kho toàn diện theo 4 mức trực quan:
+ * - `abundant` (Đang dồi dào / Còn nhiều): > 150% ngưỡng an toàn & không cận hạn
+ * - `adequate` (Đủ dùng ổn định): > 100% đến 150% ngưỡng an toàn
+ * - `warning` (Sắp hết / Cận hạn ≤ 3 ngày): 0 < tồn ≤ ngưỡng an toàn hoặc có lô cận hạn
+ * - `critical` (Đã cạn kho / Đã hết hạn): tồn = 0 hoặc còn lô quá hạn chưa hủy
  */
 const getInventoryAlerts = async (tenantId = null) => {
     const tenantFilter = tenantId ? { tenantId } : {};
@@ -385,59 +744,170 @@ const getInventoryAlerts = async (tenantId = null) => {
     const threeDaysLater = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     const todayStart = startOfWorkDate(getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE));
 
-    const expiredItems = await Inventory.find({
-        ...tenantFilter,
-        quantity: { $gt: 0 },
-        status: { $nin: ['disposed', 'depleted'] },
-        expiryDate: { $lt: todayStart }
-    }).populate('ingredientId', 'name unit minStockAlert');
-
-    // Còn hạn nhưng cận date trong 3 ngày tới
-    const expiringItems = await Inventory.find({
-        ...tenantFilter,
-        quantity: { $gt: 0 },
-        status: { $nin: ['disposed', 'depleted'] },
-        expiryDate: { $gte: todayStart, $lte: threeDaysLater }
-    }).populate('ingredientId', 'name unit minStockAlert');
-
-    // Tồn kho thấp so với minStockAlert
-    const [masterIngredients, stockSums] = await Promise.all([
-        IngredientMaster.find({ status: 'active', ...tenantFilter }).lean(),
-        Inventory.aggregate([
-            { $match: { ...tenantFilter, status: { $in: ['available', 'near_expiry'] } } },
-            { $group: { _id: '$ingredientId', totalStock: { $sum: '$quantity' } } }
-        ])
+    const [expiredItems, expiringItems, masterIngredients, activeLots] = await Promise.all([
+        Inventory.find({
+            ...tenantFilter,
+            quantity: { $gt: 0 },
+            status: { $nin: ['disposed', 'depleted'] },
+            expiryDate: { $lt: todayStart }
+        }).populate('ingredientId', 'name unit minStockAlert'),
+        Inventory.find({
+            ...tenantFilter,
+            quantity: { $gt: 0 },
+            status: { $nin: ['disposed', 'depleted'] },
+            expiryDate: { $gte: todayStart, $lte: threeDaysLater }
+        }).populate('ingredientId', 'name unit minStockAlert'),
+        IngredientMaster.find({ status: 'active', ...tenantFilter }).sort({ name: 1 }).lean(),
+        Inventory.find({
+            ...tenantFilter,
+            quantity: { $gt: 0 },
+            status: { $nin: ['disposed', 'depleted'] }
+        })
+            .select('ingredientId ingredientName quantity unit expiryDate storageLocation status costPerUnit')
+            .lean()
     ]);
-    const stockMap = new Map(stockSums.map((s) => [String(s._id), s.totalStock || 0]));
+
+    const lotSummaryByIngredient = new Map();
+    for (const lot of activeLots) {
+        const key = String(lot.ingredientId);
+        if (!lotSummaryByIngredient.has(key)) {
+            lotSummaryByIngredient.set(key, {
+                validStock: 0,
+                expiredLotsCount: 0,
+                nearExpiryLotsCount: 0,
+                validLotsCount: 0,
+                nearestExpiryDate: null,
+                locations: new Set()
+            });
+        }
+        const bucket = lotSummaryByIngredient.get(key);
+        const expDate = lot.expiryDate ? new Date(lot.expiryDate) : null;
+
+        if (expDate && expDate < todayStart) {
+            bucket.expiredLotsCount += 1;
+        } else {
+            bucket.validStock += Number(lot.quantity) || 0;
+            bucket.validLotsCount += 1;
+            if (expDate && expDate <= threeDaysLater) {
+                bucket.nearExpiryLotsCount += 1;
+            }
+            if (expDate && (!bucket.nearestExpiryDate || expDate < bucket.nearestExpiryDate)) {
+                bucket.nearestExpiryDate = expDate;
+            }
+            if (lot.storageLocation) bucket.locations.add(lot.storageLocation);
+        }
+    }
+
     const lowStockAlerts = [];
+    const depletedAlerts = [];
+    const stockLevels = [];
+    const tierCounts = { abundant: 0, adequate: 0, warning: 0, critical: 0 };
 
     for (const master of masterIngredients) {
-        const totalStock = stockMap.get(String(master._id)) || 0;
+        const key = String(master._id);
+        const bucket = lotSummaryByIngredient.get(key) || {
+            validStock: 0,
+            expiredLotsCount: 0,
+            nearExpiryLotsCount: 0,
+            validLotsCount: 0,
+            nearestExpiryDate: null,
+            locations: new Set()
+        };
+        const totalStock = Number(bucket.validStock.toFixed(3));
+        const effectiveMin = Number(master.minStockAlert) > 0 ? Number(master.minStockAlert) : 5;
+        const unitVi = formatNutritionUnitVi(master.unit, master.name);
 
-        // Hàng đã hết sạch không còn là lô tồn để vận hành. Lịch sử nhập/xuất/hủy
-        // vẫn được bảo toàn trong sổ kho; màn cảnh báo chỉ phục vụ các mặt hàng còn tồn.
+        // Giữ tương thích ngược tuyệt đối với lowStockAlerts cũ (0 < totalStock <= minStockAlert)
         if (totalStock > 0 && totalStock <= master.minStockAlert) {
             lowStockAlerts.push({
                 ingredientId: master._id,
                 name: master.name,
                 code: master.code,
                 unit: master.unit,
+                unitVi,
                 currentStock: totalStock,
-                minStockAlert: master.minStockAlert
+                minStockAlert: master.minStockAlert,
+                recommendedOrderQty: Math.max(effectiveMin * 2 - totalStock, effectiveMin),
+                standardPrice: master.standardPrice || 0
+            });
+        } else if (totalStock <= 0) {
+            depletedAlerts.push({
+                ingredientId: master._id,
+                name: master.name,
+                code: master.code,
+                unit: master.unit,
+                unitVi,
+                currentStock: 0,
+                minStockAlert: master.minStockAlert,
+                recommendedOrderQty: Math.max(effectiveMin * 2, 10),
+                standardPrice: master.standardPrice || 0
             });
         }
+
+        let tier = 'abundant';
+        let tierLabel = 'Còn nhiều (Dồi dào)';
+        if (totalStock <= 0 || bucket.expiredLotsCount > 0) {
+            tier = 'critical';
+            tierLabel = totalStock <= 0 ? 'Đã hết sạch kho' : 'Có lô đã quá hạn';
+        } else if (totalStock <= effectiveMin || bucket.nearExpiryLotsCount > 0) {
+            tier = 'warning';
+            tierLabel = totalStock <= effectiveMin ? 'Sắp hết — Cần nhập thêm' : 'Cận hạn dùng (≤ 3 ngày)';
+        } else if (totalStock <= effectiveMin * 1.5) {
+            tier = 'adequate';
+            tierLabel = 'Đủ dùng ổn định';
+        }
+
+        tierCounts[tier] += 1;
+        const ratioPercent = Math.min(200, Math.round((totalStock / effectiveMin) * 100));
+
+        stockLevels.push({
+            ingredientId: master._id,
+            name: master.name,
+            code: master.code,
+            category: master.category,
+            unit: master.unit,
+            unitVi,
+            standardPrice: master.standardPrice || 0,
+            currentStock: totalStock,
+            minStockAlert: effectiveMin,
+            ratioPercent,
+            tier,
+            tierLabel,
+            validLotsCount: bucket.validLotsCount,
+            nearExpiryLotsCount: bucket.nearExpiryLotsCount,
+            expiredLotsCount: bucket.expiredLotsCount,
+            nearestExpiryDate: bucket.nearestExpiryDate,
+            locations: [...bucket.locations].join(', '),
+            recommendedOrderQty: Number(Math.max(effectiveMin * 2 - totalStock, effectiveMin).toFixed(2))
+        });
     }
+
+    const tierPriority = { critical: 0, warning: 1, adequate: 2, abundant: 3 };
+    stockLevels.sort((a, b) => {
+        if (tierPriority[a.tier] !== tierPriority[b.tier]) {
+            return tierPriority[a.tier] - tierPriority[b.tier];
+        }
+        return a.name.localeCompare(b.name, 'vi');
+    });
 
     return {
         expiredItems,
         expiringItems,
-        lowStockAlerts
+        lowStockAlerts,
+        depletedAlerts,
+        stockLevels,
+        tierCounts
     };
 };
 
 module.exports = {
     ALLERGEN_CODES,
+    ALLERGEN_LABELS_VI,
+    formatNutritionUnitVi,
+    cleanTestTag,
+    normalizeRealKitchenDataForTenant,
     checkAllergyAndDiseaseConflicts,
+    getSchoolAllergiesOverview,
     calculateDailyMealReport,
     calculateDailyServingPlan,
     cloneWeeklyMenu,

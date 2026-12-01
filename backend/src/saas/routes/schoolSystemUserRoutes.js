@@ -8,11 +8,16 @@ const {
   linkParentStudents,
   listParents,
   updateParentStatus,
+  previewAutoSyncParentAccounts,
+  autoSyncParentAccounts,
   listInternalAccounts,
   createInternalAccount,
   updateInternalAccountRole,
   updateInternalAccount,
-  deactivateInternalAccount
+  deactivateInternalAccount,
+  listAccountHandoverSlips,
+  markHandoverSlipsDelivered,
+  reissueHandoverPassword
 } = require('../../controllers/systemUserController');
 const {
   listCampuses,
@@ -55,7 +60,9 @@ router.put('/campuses/:campusCode', roleCheck(['admin']), updateCampus);
 router.delete('/campuses/:campusCode', roleCheck(['admin']), deleteCampus);
 router.put('/school-info', roleCheck(['admin']), updateCurrentSchoolInfo);
 
-// Parent Account Management Endpoints (Tenant-isolated, Admin only)
+// Parent Account Management & Auto-Provisioning Endpoints (Tenant-isolated)
+router.get('/parents/auto-sync-preview', roleCheck(['admin', 'principal']), previewAutoSyncParentAccounts);
+router.post('/parents/auto-sync', roleCheck(['admin', 'principal']), autoSyncParentAccounts);
 router.get('/parents', roleCheck(['admin']), listParents);
 router.post('/parents', roleCheck(['admin']), createParentAccount);
 router.patch('/parents/:id/students', roleCheck(['admin']), linkParentStudents);
@@ -63,6 +70,10 @@ router.patch('/parents/:id/status', roleCheck(['admin']), updateParentStatus);
 
 // 5 Approved Internal Account Endpoints from Phase 1D.2
 // Admin and HR roles only (HR cannot modify principal/admin hierarchy as enforced in controller)
+router.get('/accounts/handover-slips', roleCheck(['admin', 'hr']), listAccountHandoverSlips);
+router.patch('/accounts/handover-slips/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);
+router.patch('/accounts/handover-slips/:id/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);
+router.post('/accounts/handover-slips/:id/reissue-password', roleCheck(['admin', 'hr']), reissueHandoverPassword);
 router.get('/accounts', roleCheck(['admin', 'hr']), listInternalAccounts);
 router.post('/accounts', roleCheck(['admin', 'hr']), createInternalAccount);
 router.patch('/accounts/:id/role', roleCheck(['admin', 'hr']), updateInternalAccountRole);

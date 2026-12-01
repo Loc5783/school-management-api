@@ -1,13 +1,14 @@
 /**
- * Hộp thoại Lập / Sửa Thực đơn Tuần trực quan dành cho Trưởng bếp & Phó bếp.
- * - Hỗ trợ chọn nhanh "Tuần tới (Làm trước 1 tuần)".
- * - Hỗ trợ áp dụng cho 1 lớp hoặc đồng loạt tất cả các lớp chưa có thực đơn tuần đó.
- * - Chọn món bằng nút Chip 1 chạm (loại bỏ hoàn toàn thao tác giữ phím Ctrl phức tạp).
- * - Có nút sao chép nhanh món từ ngày này sang ngày khác hoặc từ thực đơn mẫu gần nhất.
+ * Hộp thoại Lập / Sửa Thực đơn Tuần Chung trực quan dành cho Trưởng bếp & Phó bếp.
+ * - Mặc định lập 1 Thực đơn Tuần Chung cho Toàn trường (hoặc tách Khối Mẫu giáo 3–5 tuổi / Khối Nhà trẻ < 3 tuổi ăn mềm/cháo).
+ * - Không chặn thực đơn chung của toàn trường vì 1 học sinh dị ứng: tự động phát hiện trẻ dị ứng theo lớp
+ *   và cho phép Bếp chọn "Món thay thế riêng (Khay ăn riêng)" ngay trong hộp thoại.
+ * - Cô lập tương tác hoàn toàn bên trong Modal (khóa cuộn nền, bẫy tiêu điểm Tab, nút X rõ ràng).
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 
 const MENU_DAYS = [
   { key: 'monday', label: 'Thứ Hai', short: 'T2' },
@@ -27,6 +28,12 @@ const MEAL_SLOTS = [
   { key: 'afternoonSnack', label: '7. Xế chiều (14:30) *', categories: ['snack', 'beverage', 'dessert'], required: true }
 ];
 
+const isNurseryClass = (cls = {}) => {
+  const age = String(cls.ageGroup || '').toLowerCase();
+  const name = String(cls.name || '').toLowerCase();
+  return /^(6-12m|1-2|2-3|18|24)/.test(age) || /^(nt|nhà trẻ|nha tre|cháo|cơm nát)/.test(name);
+};
+
 const getSlotDishIds = (day, slotKey) => {
   if (!day) return [];
   if (slotKey.startsWith('lunch.')) {
@@ -37,18 +44,20 @@ const getSlotDishIds = (day, slotKey) => {
       soupDishes: 'soupDish',
       desserts: 'dessert'
     };
-    const arr = Array.isArray(day.lunch?.[subKey]) && day.lunch[subKey].length
-      ? day.lunch[subKey]
-      : day.lunch?.[legacyMap[subKey]]?.dishId
-        ? [day.lunch[legacyMap[subKey]]]
-        : [];
+    const arr =
+      Array.isArray(day.lunch?.[subKey]) && day.lunch[subKey].length
+        ? day.lunch[subKey]
+        : day.lunch?.[legacyMap[subKey]]?.dishId
+          ? [day.lunch[legacyMap[subKey]]]
+          : [];
     return arr.map((x) => String(x.dishId));
   }
-  const arr = Array.isArray(day[slotKey]?.items) && day[slotKey].items.length
-    ? day[slotKey].items
-    : day[slotKey]?.dishId
-      ? [day[slotKey]]
-      : [];
+  const arr =
+    Array.isArray(day[slotKey]?.items) && day[slotKey].items.length
+      ? day[slotKey].items
+      : day[slotKey]?.dishId
+        ? [day[slotKey]]
+        : [];
   return arr.map((x) => String(x.dishId));
 };
 
@@ -65,8 +74,7 @@ export default function WeeklyMenuBuilderModal({
   onSaveSingleDay,
   classrooms = [],
   dishes = [],
-  dietaryAlerts = [],
-  blockedAllergens = [],
+  schoolAllergies = null,
   allergenLabels = {},
   thisMonday,
   nextMonday,
@@ -80,16 +88,94 @@ export default function WeeklyMenuBuilderModal({
   submitting = false
 }) {
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
-  const [applyScope, setApplyScope] = useState('single'); // 'single' | 'all_classes'
+  // Mặc định lập 1 Thực đơn Tuần Chung cho toàn trường để Bếp không phải tạo lẻ từng lớp
+  const [applyScope, setApplyScope] = useState('school_wide'); // 'school_wide' | 'preschool_group' | 'nursery_group' | 'single'
+  const [substitutionsByAllergen, setSubstitutionsByAllergen] = useState({});
+
+  useModalIsolation(isOpen, onClose, submitting);
+
+  const nurseryClasses = useMemo(() => classrooms.filter(isNurseryClass), [classrooms]);
+  const preschoolClasses = useMemo(
+    () => classrooms.filter((c) => !isNurseryClass(c)),
+    [classrooms]
+  );
+
+  // Phát hiện tự động những món đã chọn trong tuần có trùng dị nguyên với học sinh nào trong phạm vi áp dụng
+  const detectedAllergyConflicts = useMemo(() => {
+    if (!isOpen || mode !== 'week') return [];
+    const dishMap = new Map(dishes.map((d) => [String(d._id), d]));
+    const selectedDishIdSet = new Set();
+
+    (menuForm?.days || []).forEach((day) => {
+      MEAL_SLOTS.forEach((slot) => {
+        getSlotDishIds(day, slot.key).forEach((id) => selectedDishIdSet.add(id));
+      });
+    });
+
+    if (!selectedDishIdSet.size) return [];
+
+    const targetClassIdSet = new Set(
+      (applyScope === 'nursery_group'
+        ? nurseryClasses
+        : applyScope === 'preschool_group'
+          ? preschoolClasses
+          : applyScope === 'single'
+            ? classrooms.filter((c) => String(c._id) === String(menuForm?.classroomId))
+            : classrooms
+      ).map((c) => String(c._id))
+    );
+
+    const byAllergen = schoolAllergies?.byAllergen || [];
+    const allergenDishesMap = new Map();
+
+    for (const id of selectedDishIdSet) {
+      const dish = dishMap.get(id);
+      if (!dish || !Array.isArray(dish.allergens)) continue;
+      for (const alCode of dish.allergens) {
+        if (!allergenDishesMap.has(alCode)) allergenDishesMap.set(alCode, []);
+        allergenDishesMap.get(alCode).push(dish);
+      }
+    }
+
+    const conflicts = [];
+    for (const [alCode, matchedDishes] of allergenDishesMap.entries()) {
+      const group = byAllergen.find((g) => g.allergenCode === alCode);
+      const affectedStudents = (group?.students || []).filter((st) =>
+        targetClassIdSet.has(String(st.classroomId))
+      );
+      if (affectedStudents.length > 0) {
+        conflicts.push({
+          allergenCode: alCode,
+          allergenLabel: group?.allergenLabel || allergenLabels[alCode] || alCode,
+          dishes: matchedDishes,
+          students: affectedStudents,
+          safeReplacementOptions: dishes.filter(
+            (d) =>
+              matchedDishes.some((md) => md.category === d.category) &&
+              !(d.allergens || []).includes(alCode)
+          )
+        });
+      }
+    }
+    return conflicts;
+  }, [
+    isOpen,
+    mode,
+    dishes,
+    menuForm?.days,
+    menuForm?.classroomId,
+    applyScope,
+    nurseryClasses,
+    preschoolClasses,
+    classrooms,
+    schoolAllergies,
+    allergenLabels
+  ]);
 
   if (!isOpen) return null;
 
-  const getAllowedDishes = (categories) =>
-    dishes.filter(
-      (dish) =>
-        categories.includes(dish.category) &&
-        !(applyScope === 'single' && (dish.allergens || []).some((a) => blockedAllergens.includes(a)))
-    );
+  const getDishesByCategories = (categories) =>
+    dishes.filter((dish) => categories.includes(dish.category));
 
   const toggleDishInWeekDay = (dayIdx, slotKey, dishId) => {
     const idStr = String(dishId);
@@ -143,36 +229,53 @@ export default function WeeklyMenuBuilderModal({
     }));
   };
 
-  // Chế độ sửa nhanh 1 ngày
+  const buildSubstitutionPayload = () =>
+    detectedAllergyConflicts.map((conf) => {
+      const chosen = substitutionsByAllergen[conf.allergenCode] || {};
+      const matchedDish = dishes.find((d) => String(d._id) === String(chosen.replacementDishId));
+      return {
+        allergen: conf.allergenCode,
+        dishName: conf.dishes.map((d) => cleanFoodLabel(d.name)).join(', '),
+        replacementDishId: matchedDish?._id || null,
+        replacementDishName:
+          cleanFoodLabel(matchedDish?.name || chosen.customName || '') ||
+          `Khay ăn riêng không chứa ${conf.allergenLabel}`
+      };
+    });
+
+  // Chế độ sửa nhanh 1 ngày (Đồng bộ luôn cho Thực đơn Chung)
   if (mode === 'single_day' && singleDayForm) {
     const dayMeta = MENU_DAYS.find((d) => d.key === singleDayForm.dayOfWeek);
     return createPortal(
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="presentation">
         <form
           className="content-card student-form nt-builder-modal"
+          style={{ maxHeight: '92dvh', overflowY: 'auto' }}
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => e.stopPropagation()}
           onSubmit={onSaveSingleDay}
         >
           <div className="card-heading" style={{ padding: '0 0 14px' }}>
             <div>
-              <p className="card-kicker">CHỈNH SỬA MÓN ĂN TRONG NGÀY</p>
+              <p className="card-kicker">CHỈNH SỬA MÓN ĂN TRONG NGÀY (TỰ ĐỘNG ĐỒNG BỘ THỰC ĐƠN CHUNG)</p>
               <h2>{dayMeta?.label || singleDayForm.dayOfWeek} — Bấm chọn món phục vụ</h2>
             </div>
-            <button type="button" className="button button-secondary" onClick={onClose}>
-              Đóng
+            <button
+              type="button"
+              className="button button-secondary modal-close-btn"
+              aria-label="Đóng cửa sổ chỉnh sửa ngày"
+              disabled={submitting}
+              onClick={onClose}
+            >
+              <Icon name="close" size={18} />
             </button>
           </div>
-
-          {blockedAllergens.length > 0 && (
-            <div className="nt-allergy-strip">
-              <strong>Lưu ý dị ứng lớp này:</strong> Đã tự động ẩn các món chứa{' '}
-              <b>{blockedAllergens.map((a) => allergenLabels[a] || a).join(', ')}</b>.
-            </div>
-          )}
 
           <div className="nt-slot-grid">
             {MEAL_SLOTS.map((slot) => {
               const selectedIds = getSlotDishIds(singleDayForm, slot.key);
-              const options = getAllowedDishes(slot.categories);
+              const options = getDishesByCategories(slot.categories);
               return (
                 <div key={slot.key} className="nt-slot-box">
                   <div className="nt-slot-head">
@@ -190,7 +293,7 @@ export default function WeeklyMenuBuilderModal({
                           onClick={() => toggleDishInSingleDay(slot.key, dish._id)}
                         >
                           {active ? '✓ ' : ''}
-                          {dish.name}
+                          {cleanFoodLabel(dish.name)}
                         </button>
                       );
                     })}
@@ -201,12 +304,13 @@ export default function WeeklyMenuBuilderModal({
             })}
           </div>
 
-          <div className="form-actions">
-            <button type="button" className="button button-secondary" onClick={onClose}>
+          <div className="form-actions" style={{ marginTop: 16 }}>
+            <button type="button" className="button button-secondary" disabled={submitting} onClick={onClose}>
               Hủy
             </button>
-            <button type="submit" className="button button-primary" disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Lưu cập nhật ngày này'}
+            <button type="submit" className="button button-approve-solid" disabled={submitting}>
+              <Icon name="check" size={16} />
+              {submitting ? 'Đang đồng bộ...' : 'Lưu cập nhật ngày này'}
             </button>
           </div>
         </form>
@@ -215,24 +319,36 @@ export default function WeeklyMenuBuilderModal({
     );
   }
 
-  // Chế độ Lập Thực đơn cả tuần (Thứ 2 -> Thứ 6)
+  // Chế độ Lập Thực đơn Tuần Chung (Thứ 2 -> Thứ 6)
   const activeDay = menuForm.days[selectedDayIdx] || menuForm.days[0];
   const completedDaysCount = menuForm.days.filter(isDayComplete).length;
 
   return createPortal(
-    <div className="modal-backdrop">
-      <div className="content-card student-form nt-builder-modal">
+    <div className="modal-backdrop" role="presentation">
+      <div
+        className="content-card student-form nt-builder-modal"
+        style={{ maxHeight: '92dvh', overflowY: 'auto' }}
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="card-heading" style={{ padding: '0 0 14px' }}>
           <div>
-            <p className="card-kicker">TRƯỞNG BẾP / PHÓ BẾP LẬP THỰC ĐƠN TRƯỚC 1 TUẦN</p>
-            <h2>Lập Thực đơn Tuần & Trình Ban Giám hiệu / Tổng phụ trách duyệt</h2>
+            <p className="card-kicker">LẬP 1 LẦN DÙNG CHUNG ĐỒNG BỘ · TỰ ĐỘNG GẮN KHAY RIÊNG TRẺ DỊ ỨNG</p>
+            <h2>Lập Thực đơn Tuần Chung &amp; Gửi Ban Giám hiệu / Tổng phụ trách Duyệt</h2>
           </div>
-          <button type="button" className="button button-secondary" disabled={submitting} onClick={onClose}>
-            Đóng
+          <button
+            type="button"
+            className="button button-secondary modal-close-btn"
+            aria-label="Đóng cửa sổ lập thực đơn tuần"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            <Icon name="close" size={18} />
           </button>
         </div>
 
-        {/* Hàng cấu hình Tuần & Phạm vi Lớp cực gọn */}
+        {/* Hàng cấu hình Tuần & Phạm vi Thực đơn Chung */}
         <div className="nt-builder-top-controls">
           <div className="nt-builder-field">
             <span>1. Chọn tuần áp dụng thực đơn</span>
@@ -265,25 +381,43 @@ export default function WeeklyMenuBuilderModal({
           </div>
 
           <div className="nt-builder-field">
-            <span>2. Phạm vi lớp áp dụng</span>
+            <span>2. Phạm vi áp dụng Thực đơn Chung</span>
             <div className="nt-week-quick-row">
               <button
                 type="button"
-                className={`finance-filter-pill ${applyScope === 'all_classes' ? 'is-active' : ''}`}
-                onClick={() => setApplyScope('all_classes')}
+                className={`finance-filter-pill ${applyScope === 'school_wide' ? 'is-active' : ''}`}
+                onClick={() => setApplyScope('school_wide')}
               >
-                Tất cả các lớp ({classrooms.length} lớp)
+                ★ Chung Toàn trường ({classrooms.length} lớp)
               </button>
+              {nurseryClasses.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className={`finance-filter-pill ${applyScope === 'preschool_group' ? 'is-active' : ''}`}
+                    onClick={() => setApplyScope('preschool_group')}
+                  >
+                    Khối Mẫu giáo ({preschoolClasses.length} lớp)
+                  </button>
+                  <button
+                    type="button"
+                    className={`finance-filter-pill ${applyScope === 'nursery_group' ? 'is-active' : ''}`}
+                    onClick={() => setApplyScope('nursery_group')}
+                  >
+                    Khối Nhà trẻ ăn mềm/cháo ({nurseryClasses.length} lớp)
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className={`finance-filter-pill ${applyScope === 'single' ? 'is-active' : ''}`}
                 onClick={() => setApplyScope('single')}
               >
-                Chọn riêng 1 lớp
+                Tách riêng 1 lớp
               </button>
               {applyScope === 'single' && (
                 <select
-                  aria-label="Chọn lớp lập thực đơn"
+                  aria-label="Chọn lớp lập thực đơn riêng"
                   value={menuForm.classroomId}
                   onChange={(e) => onChangeClassroom?.(e.target.value)}
                 >
@@ -299,20 +433,77 @@ export default function WeeklyMenuBuilderModal({
           </div>
         </div>
 
-        {/* Cảnh báo dị ứng gọn gàng */}
-        {applyScope === 'single' && dietaryAlerts.length > 0 && (
-          <div className="nt-allergy-strip">
-            <strong>Cảnh báo dị ứng lớp đang chọn ({dietaryAlerts.length} trẻ):</strong>{' '}
-            {blockedAllergens.length > 0
-              ? `Hệ thống đã tự động lọc bỏ các món chứa: ${blockedAllergens
-                  .map((a) => allergenLabels[a] || a)
-                  .join(', ')}.`
-              : 'Kiểm tra lưu ý bệnh lý học sinh trước khi chốt món.'}
+        {/* KHUNG PHÁT HIỆN TRẺ DỊ ỨNG & CHỌN MÓN THAY THẾ KHAY ĂN RIÊNG (KHÔNG CHẶN THỰC ĐƠN CHUNG) */}
+        {detectedAllergyConflicts.length > 0 ? (
+          <div className="nt-allergy-tray-panel" style={{ marginBottom: 14 }}>
+            <div className="nt-allergy-tray-head">
+              <strong>
+                ⚠ Phát hiện trẻ dị ứng trùng với món trong tuần — Hãy chọn &ldquo;Món thay thế khay riêng&rdquo; (Thực đơn chung của trường vẫn giữ nguyên):
+              </strong>
+            </div>
+            <div style={{ display: 'grid', gap: 10 }}>
+              {detectedAllergyConflicts.map((conf) => {
+                const subVal = substitutionsByAllergen[conf.allergenCode] || {};
+                const studentSummary = conf.students
+                  .map((s) => `${s.studentName} (${s.className})`)
+                  .join(', ');
+                return (
+                  <div
+                    key={conf.allergenCode}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(240px, 1.3fr) minmax(240px, 1fr)',
+                      gap: 12,
+                      alignItems: 'center',
+                      padding: '10px 14px',
+                      borderRadius: 10,
+                      background: '#ffffff',
+                      border: '1px solid #fcd34d'
+                    }}
+                  >
+                    <div style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+                      <div>
+                        <strong style={{ color: '#b91c1c' }}>Dị ứng {conf.allergenLabel}:</strong>{' '}
+                        Món đang chọn có{' '}
+                        <b>{conf.dishes.map((d) => cleanFoodLabel(d.name)).join(', ')}</b>
+                      </div>
+                      <div style={{ color: '#334155', marginTop: 2 }}>
+                        Học sinh cần khay riêng ({conf.students.length} bé): <strong>{studentSummary}</strong>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <select
+                        value={subVal.replacementDishId || ''}
+                        onChange={(e) =>
+                          setSubstitutionsByAllergen((prev) => ({
+                            ...prev,
+                            [conf.allergenCode]: {
+                              ...prev[conf.allergenCode],
+                              replacementDishId: e.target.value
+                            }
+                          }))
+                        }
+                        style={{ flex: '1 1 180px', minHeight: 38, borderRadius: 8, border: '1.5px solid #059669' }}
+                      >
+                        <option value="">
+                          -- Chọn món thay thế an toàn (hoặc để Bếp nấu riêng) --
+                        </option>
+                        {conf.safeReplacementOptions.map((safeDish) => (
+                          <option key={safeDish._id} value={safeDish._id}>
+                            Khay riêng: {cleanFoodLabel(safeDish.name)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        )}
-        {applyScope === 'all_classes' && (
+        ) : (
           <div className="nt-info-strip">
-            Hệ thống sẽ tự động kiểm tra hồ sơ dị ứng riêng của từng lớp khi áp dụng đồng loạt. Lớp nào có trẻ dị ứng với món đã chọn sẽ được báo riêng để Bếp điều chỉnh.
+            ✓ Thực đơn tuần này sẽ áp dụng đồng bộ cho các lớp thuộc phạm vi đã chọn. Nếu chọn món có dị nguyên trùng với học sinh trong trường, hệ thống sẽ tự động gợi ý chọn <strong>Món thay thế khay ăn riêng</strong> và báo đỏ xuống Giáo viên lớp đó.
           </div>
         )}
 
@@ -361,12 +552,14 @@ export default function WeeklyMenuBuilderModal({
             <div className="nt-slot-grid">
               {MEAL_SLOTS.map((slot) => {
                 const selectedIds = getSlotDishIds(activeDay, slot.key);
-                const options = getAllowedDishes(slot.categories);
+                const options = getDishesByCategories(slot.categories);
                 return (
                   <div key={slot.key} className="nt-slot-box">
                     <div className="nt-slot-head">
                       <strong>{slot.label}</strong>
-                      <span>{selectedIds.length > 0 ? `Đã chọn ${selectedIds.length}` : slot.required ? 'Bắt buộc' : 'Tùy chọn'}</span>
+                      <span>
+                        {selectedIds.length > 0 ? `Đã chọn ${selectedIds.length}` : slot.required ? 'Bắt buộc' : 'Tùy chọn'}
+                      </span>
                     </div>
                     <div className="nt-chip-list">
                       {options.map((dish) => {
@@ -379,7 +572,7 @@ export default function WeeklyMenuBuilderModal({
                             onClick={() => toggleDishInWeekDay(selectedDayIdx, slot.key, dish._id)}
                           >
                             {active ? '✓ ' : ''}
-                            {dish.name}
+                            {cleanFoodLabel(dish.name)}
                           </button>
                         );
                       })}
@@ -404,7 +597,14 @@ export default function WeeklyMenuBuilderModal({
               type="button"
               className="button button-secondary"
               disabled={submitting || !dishes.length}
-              onClick={() => onSubmitWeek?.({ applyAllClasses: applyScope === 'all_classes', autoSubmit: false })}
+              onClick={() =>
+                onSubmitWeek?.({
+                  applyAllClasses: applyScope !== 'single',
+                  menuScope: applyScope === 'single' ? 'single_class' : applyScope,
+                  allergySubstitutions: buildSubstitutionPayload(),
+                  autoSubmit: false
+                })
+              }
             >
               {submitting ? 'Đang lưu...' : 'Lưu bản nháp'}
             </button>
@@ -412,10 +612,17 @@ export default function WeeklyMenuBuilderModal({
               type="button"
               className="button button-approve-solid"
               disabled={submitting || !dishes.length}
-              onClick={() => onSubmitWeek?.({ applyAllClasses: applyScope === 'all_classes', autoSubmit: true })}
+              onClick={() =>
+                onSubmitWeek?.({
+                  applyAllClasses: applyScope !== 'single',
+                  menuScope: applyScope === 'single' ? 'single_class' : applyScope,
+                  allergySubstitutions: buildSubstitutionPayload(),
+                  autoSubmit: true
+                })
+              }
             >
               <Icon name="check" size={16} />
-              {submitting ? 'Đang gửi duyệt...' : 'Lưu & Gửi trình duyệt ngay'}
+              {submitting ? 'Đang gửi duyệt...' : 'Lưu Thực đơn Chung & Gửi duyệt ngay'}
             </button>
           </div>
         </div>

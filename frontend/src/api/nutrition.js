@@ -3,6 +3,7 @@ import api from './axiosConfig';
 export const getWeeklyMenus = (params) => api.get('/nutrition/menus', { params });
 export const getMenuById = (id) => api.get(`/nutrition/menus/${id}`);
 export const getClassroomDietaryAlerts = (classroomId) => api.get(`/nutrition/classrooms/${classroomId}/dietary-alerts`);
+export const getSchoolAllergiesOverview = () => api.get('/nutrition/allergies-overview');
 export const createMenu = (data) => api.post('/nutrition/menus', data);
 export const createBulkMenus = (data) => api.post('/nutrition/menus/bulk-create', data);
 export const updateMenu = (id, data) => api.put(`/nutrition/menus/${id}`, data);
@@ -12,6 +13,7 @@ export const returnMenuForRevision = (id, data) => api.post(`/nutrition/menus/${
 export const archiveMenu = (id, data = {}) => api.post(`/nutrition/menus/${id}/archive`, data);
 export const cloneMenu = (data) => api.post('/nutrition/menus/clone', data);
 export const checkMenuAllergies = (data) => api.post('/nutrition/menus/check-allergies', data);
+export const normalizeKitchenRealData = () => api.post('/nutrition/normalize-real-data');
 
 export const getDishes = (params) => api.get('/nutrition/dishes', { params });
 export const createDish = (data) => api.post('/nutrition/dishes', data);
@@ -31,6 +33,7 @@ export const returnUnusedFood = (id, data) => api.post(`/nutrition/inventory/${i
 export const reconcileInventoryLot = (id, data) => api.post(`/nutrition/inventory/${id}/reconcile`, data);
 export const getInventoryReconciliations = () => api.get('/nutrition/inventory/reconciliations');
 export const getInventoryAlerts = () => api.get('/nutrition/inventory/alerts');
+export const reportInventoryShortage = (data = {}) => api.post('/nutrition/inventory/report-shortage', data);
 export const getInventoryTransactions = (params) => api.get('/nutrition/inventory/transactions', { params });
 
 export const getSuppliers = () => api.get('/nutrition/suppliers');

@@ -10,6 +10,7 @@ const {
     getKitchenClassrooms,
     createMenu,
     createBulkWeeklyMenus,
+    getSchoolAllergiesOverviewController,
     updateMenu,
     submitMenuForApproval,
     approveMenu,
@@ -36,6 +37,8 @@ const {
     reconcileInventoryLot,
     getInventoryReconciliations,
     getInventoryAlertsController,
+    reportInventoryShortageController,
+    normalizeKitchenRealDataController,
     getTransactions,
     // Suppliers
     getSuppliers,
@@ -68,8 +71,9 @@ const kitchenReconciliation = require('../controllers/kitchenReconciliationContr
 
 router.use(auth);
 
-// ===== THỰC ĐƠN TUẦN THEO LỚP & DỊ ỨNG =====
+// ===== THỰC ĐƠN TUẦN CHUNG & DỊ ỨNG =====
 router.get('/classrooms', roleCheck(['admin', 'principal', 'chef', 'teacher']), getKitchenClassrooms);
+router.get('/allergies-overview', roleCheck(['admin', 'principal', 'chef', 'teacher']), getSchoolAllergiesOverviewController);
 router.get('/menus', roleCheck(['admin', 'principal', 'chef', 'teacher', 'parent']), getMenus);
 router.get('/classrooms/:id/dietary-alerts', roleCheck(['admin', 'principal', 'chef', 'teacher']), getClassroomDietaryAlerts);
 router.get('/menus/:id', roleCheck(['admin', 'principal', 'chef', 'teacher', 'parent']), getMenuById);
@@ -82,9 +86,11 @@ router.post('/menus/:id/return', roleCheck(['admin', 'principal', 'teacher']), r
 router.post('/menus/:id/archive', roleCheck(['admin', 'principal', 'teacher']), archiveMenu);
 router.post('/menus/clone', roleCheck(['admin', 'chef']), cloneMenu);
 router.post('/menus/check-allergies', roleCheck(['admin', 'chef', 'teacher']), checkAllergiesDryRun);
+router.post('/normalize-real-data', roleCheck(['admin', 'principal', 'chef']), normalizeKitchenRealDataController);
 
 // ===== MÓN ĂN & NGUYÊN LIỆU =====
 router.get('/dishes', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishes);
+router.get('/dishes/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishById);
 router.post('/dishes', roleCheck(['admin', 'chef']), createDish);
 router.put('/dishes/:id', roleCheck(['admin', 'chef']), updateDish);
 router.delete('/dishes/:id', roleCheck(['admin', 'chef']), deleteDish);
@@ -94,7 +100,7 @@ router.post('/ingredients', roleCheck(['admin', 'chef']), createIngredient);
 router.put('/ingredients/:id', roleCheck(['admin', 'chef']), updateIngredient);
 router.delete('/ingredients/:id', roleCheck(['admin', 'chef']), deleteIngredient);
 
-// ===== KHO THỰC PHẨM & XUẤT NHẬP =====
+// ===== KHO THỰC PHẨM, CẢNH BÁO 4 MỨC & BÁO CÁO NHẬP KHẨN =====
 router.get('/inventory', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryList);
 router.post('/inventory/import', roleCheck(['admin', 'chef', 'accountant']), importStock);
 router.post('/inventory/export', roleCheck(['admin', 'chef']), exportStock);
@@ -103,6 +109,7 @@ router.post('/inventory/:id/return', roleCheck(['admin', 'chef']), returnUnusedF
 router.post('/inventory/:id/reconcile', roleCheck(['admin']), reconcileInventoryLot);
 router.get('/inventory/reconciliations', roleCheck(['admin', 'principal']), getInventoryReconciliations);
 router.get('/inventory/alerts', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryAlertsController);
+router.post('/inventory/report-shortage', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), reportInventoryShortageController);
 router.get('/inventory/transactions', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getTransactions);
 
 // ===== NHÀ CUNG CẤP =====

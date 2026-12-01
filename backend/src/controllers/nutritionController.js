@@ -19,7 +19,11 @@ const Employee = require('../models/zone2_hr/Employee');
 const Notification = require('../models/zone1_system/Notification');
 const {
     ALLERGEN_CODES,
+    ALLERGEN_LABELS_VI,
+    formatNutritionUnitVi,
+    normalizeRealKitchenDataForTenant,
     checkAllergyAndDiseaseConflicts,
+    getSchoolAllergiesOverview,
     calculateDailyMealReport,
     calculateDailyServingPlan,
     cloneWeeklyMenu,
@@ -334,6 +338,7 @@ const prepareMenuDays = async (days, startDate, req = null) => {
 
 const getMenus = async (req, res) => {
     try {
+        await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
         const { classroomId, weekNumber, schoolYear, status, startDate } = req.query;
         const query = { ...buildTenantFilter(req) };
         if (classroomId) assertValidObjectId(classroomId, 'ID lớp học');
@@ -504,12 +509,77 @@ const updateMenu = async (req, res) => {
             return res.status(400).json({ message: 'Không được đổi trạng thái bằng API cập nhật. Hãy dùng quy trình gửi duyệt hoặc duyệt thực đơn.' });
         }
 
+        const isSharedMenuMode = Boolean(
+            menu.sharedGroupKey
+            || (menu.menuScope && menu.menuScope !== 'single_class')
+            || Array.isArray(req.body?.allergySubstitutions)
+        );
+
+        if (Array.isArray(req.body?.allergySubstitutions)) {
+            menu.allergySubstitutions = req.body.allergySubstitutions.map((sub) => ({
+                allergen: normalizeAllergen(sub.allergen || ''),
+                dishId: isValidObjectId(sub.dishId) ? sub.dishId : null,
+                dishName: String(sub.dishName || '').trim(),
+                replacementDishId: isValidObjectId(sub.replacementDishId) ? sub.replacementDishId : null,
+                replacementDishName: String(sub.replacementDishName || '').trim(),
+                note: String(sub.note || '').trim()
+            }));
+        }
+
         if (days) {
             const startDate = getWorkDate(menu.startDate);
             const preparedDays = await prepareMenuDays(days, startDate, req);
-            await assertClassroomMenuIsAllergenSafe(menu.classroomId, preparedDays, req);
-            menu.days = preparedDays;
-            menu.allergyWarnings = [];
+            const tenantId = req.tenantId || req.user?.tenantId || null;
+
+            if (isSharedMenuMode) {
+                const rawConflicts = await checkAllergyAndDiseaseConflicts(
+                    menu.classroomId,
+                    preparedDays,
+                    tenantId,
+                    menu.allergySubstitutions || []
+                );
+                menu.days = preparedDays;
+                menu.allergyWarnings = rawConflicts.map((w) => ({
+                    ...w,
+                    replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
+                    resolved: true
+                }));
+                if (rawConflicts.length > 0 && menu.dietaryType === 'standard') {
+                    menu.dietaryType = 'allergy_adjusted';
+                }
+
+                // Đồng bộ cập nhật sang tất cả các lớp dùng chung Thực đơn Chung đang ở trạng thái nháp
+                if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
+                    const siblingMenus = await Menu.find({
+                        ...buildTenantFilter(req),
+                        sharedGroupKey: menu.sharedGroupKey,
+                        status: 'draft',
+                        _id: { $ne: menu._id }
+                    });
+                    for (const sib of siblingMenus) {
+                        const sibConflicts = await checkAllergyAndDiseaseConflicts(
+                            sib.classroomId,
+                            preparedDays,
+                            tenantId,
+                            menu.allergySubstitutions || []
+                        );
+                        sib.days = preparedDays;
+                        sib.allergySubstitutions = menu.allergySubstitutions;
+                        sib.allergyWarnings = sibConflicts.map((w) => ({
+                            ...w,
+                            replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
+                            resolved: true
+                        }));
+                        sib.dietaryType = sibConflicts.length > 0 ? 'allergy_adjusted' : (dietaryType || sib.dietaryType);
+                        appendMenuAudit(sib, req.user, 'updated', 'draft', 'draft', 'Đồng bộ từ Thực đơn Chung');
+                        await sib.save();
+                    }
+                }
+            } else {
+                await assertClassroomMenuIsAllergenSafe(menu.classroomId, preparedDays, req);
+                menu.days = preparedDays;
+                menu.allergyWarnings = [];
+            }
         }
         if (dietaryType) menu.dietaryType = dietaryType;
         if (medicalNotes !== undefined) menu.medicalNotes = medicalNotes;
@@ -617,11 +687,22 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
                 Student.find({ ...tenantFilter, classroomId: menu.classroomId, status: 'enrolled' }).select('_id').lean()
             ]);
 
+            const hasAllergyTrays = Array.isArray(menu.allergyWarnings) && menu.allergyWarnings.length > 0;
+            const allergyDigest = hasAllergyTrays
+                ? [...new Set(menu.allergyWarnings.map((w) => `${w.studentName} (dị ứng ${ALLERGEN_LABELS_VI[w.allergenCode] || w.allergenMatched} → ${w.replacementDishName || 'Khay riêng'})`))]
+                    .slice(0, 4)
+                    .join('; ')
+                : '';
+
             chefs.forEach((chef) => {
                 addNotif(
                     chef._id,
-                    `Thực đơn đã duyệt: ${menu.className} (Tuần ${menu.weekNumber})`,
-                    `${actorName} đã phê duyệt & công bố thực đơn Tuần ${menu.weekNumber} của lớp ${menu.className}. Bếp có thể chuẩn bị thực phẩm theo lịch.`
+                    hasAllergyTrays
+                        ? `⚠ Thực đơn đã duyệt & Lưu ý khay dị ứng: ${menu.className} (Tuần ${menu.weekNumber})`
+                        : `Thực đơn đã duyệt: ${menu.className} (Tuần ${menu.weekNumber})`,
+                    hasAllergyTrays
+                        ? `${actorName} đã duyệt thực đơn Tuần ${menu.weekNumber} lớp ${menu.className}. Bếp lưu ý chuẩn bị KHAY ĂN RIÊNG cho: ${allergyDigest}.`
+                        : `${actorName} đã phê duyệt & công bố thực đơn Tuần ${menu.weekNumber} của lớp ${menu.className}. Bếp có thể chuẩn bị thực phẩm theo lịch.`
                 );
             });
 
@@ -634,8 +715,12 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
             teacherIds.forEach((tid) => {
                 addNotif(
                     tid,
-                    `Thực đơn mới lớp ${menu.className} (Tuần ${menu.weekNumber})`,
-                    `Thực đơn bán trú Tuần ${menu.weekNumber} của lớp ${menu.className} đã được ${actorName} phê duyệt và công bố.`
+                    hasAllergyTrays
+                        ? `⚠ CẢNH BÁO DỊ ỨNG & Thực đơn lớp ${menu.className} (Tuần ${menu.weekNumber})`
+                        : `Thực đơn mới lớp ${menu.className} (Tuần ${menu.weekNumber})`,
+                    hasAllergyTrays
+                        ? `Thực đơn Tuần ${menu.weekNumber} đã công bố. LƯU Ý KHI CHIA SUẤT ĂN LỚP ${menu.className}: ${allergyDigest}.`
+                        : `Thực đơn bán trú Tuần ${menu.weekNumber} của lớp ${menu.className} đã được ${actorName} phê duyệt và công bố.`
                 );
             });
 
@@ -677,17 +762,57 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
     }
 };
 
+const hydrateMenuAllergyWarningsForWorkflow = async (menu, tenantId = null) => {
+    const isSharedOrSubMode = Boolean(
+        menu.sharedGroupKey
+        || (menu.menuScope && menu.menuScope !== 'single_class')
+        || (Array.isArray(menu.allergySubstitutions) && menu.allergySubstitutions.length > 0)
+    );
+    const freshWarnings = await checkAllergyAndDiseaseConflicts(
+        menu.classroomId,
+        menu.days,
+        tenantId,
+        menu.allergySubstitutions || []
+    );
+    if (isSharedOrSubMode) {
+        return freshWarnings.map((w) => ({
+            ...w,
+            replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
+            resolved: true
+        }));
+    }
+    return freshWarnings;
+};
+
 const submitMenuForApproval = async (req, res) => {
     try {
         const menu = await getMenuForWorkflow(req.params.id, req);
         if (menu.status !== 'draft') return res.status(409).json({ message: 'Chỉ bản nháp mới có thể gửi duyệt' });
-        const freshWarnings = await checkAllergyAndDiseaseConflicts(menu.classroomId, menu.days, req.tenantId || req.user?.tenantId);
-        menu.allergyWarnings = freshWarnings;
+        const tenantId = req.tenantId || req.user?.tenantId;
+        menu.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(menu, tenantId);
         validatePublishReadiness(menu);
         menu.status = 'pending_approval';
         menu.approvalNote = '';
         appendMenuAudit(menu, req.user, 'submitted', 'draft', 'pending_approval', req.body?.note || '');
         await menu.save();
+
+        if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
+            const siblingDrafts = await Menu.find({
+                ...buildTenantFilter(req),
+                sharedGroupKey: menu.sharedGroupKey,
+                status: 'draft',
+                _id: { $ne: menu._id }
+            });
+            for (const sib of siblingDrafts) {
+                sib.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(sib, tenantId);
+                validatePublishReadiness(sib);
+                sib.status = 'pending_approval';
+                sib.approvalNote = '';
+                appendMenuAudit(sib, req.user, 'submitted', 'draft', 'pending_approval', req.body?.note || '');
+                await sib.save();
+            }
+        }
+
         await dispatchMenuNotifications(menu, req.user, 'submitted', req);
         res.json({ success: true, message: 'Đã gửi thực đơn trình Ban Giám hiệu / Tổng phụ trách phê duyệt', data: menu });
     } catch (err) {
@@ -703,8 +828,8 @@ const approveMenu = async (req, res) => {
         if (req.user.role !== 'admin' && String(menu.createdBy) === String(req.user._id)) {
             return res.status(403).json({ message: 'Người lập thực đơn không thể tự phê duyệt thực đơn của mình' });
         }
-        const freshWarnings = await checkAllergyAndDiseaseConflicts(menu.classroomId, menu.days, req.tenantId || req.user?.tenantId);
-        menu.allergyWarnings = freshWarnings;
+        const tenantId = req.tenantId || req.user?.tenantId;
+        menu.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(menu, tenantId);
         validatePublishReadiness(menu);
         menu.status = 'published';
         menu.approvedBy = req.user._id;
@@ -713,6 +838,28 @@ const approveMenu = async (req, res) => {
         appendMenuAudit(menu, req.user, 'approved', 'pending_approval', 'published', menu.approvalNote);
         await menu.save();
         await dispatchMenuNotifications(menu, req.user, 'approved', req);
+
+        if (menu.sharedGroupKey && req.body?.syncSharedGroup === true) {
+            const siblingPendings = await Menu.find({
+                ...buildTenantFilter(req),
+                sharedGroupKey: menu.sharedGroupKey,
+                status: 'pending_approval',
+                _id: { $ne: menu._id }
+            });
+            for (const sib of siblingPendings) {
+                if (req.user.role !== 'admin' && String(sib.createdBy) === String(req.user._id)) continue;
+                sib.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(sib, tenantId);
+                validatePublishReadiness(sib);
+                sib.status = 'published';
+                sib.approvedBy = req.user._id;
+                sib.approvedByName = getActorName(req.user);
+                sib.approvalNote = menu.approvalNote;
+                appendMenuAudit(sib, req.user, 'approved', 'pending_approval', 'published', menu.approvalNote);
+                await sib.save();
+                await dispatchMenuNotifications(sib, req.user, 'approved', req);
+            }
+        }
+
         res.json({ success: true, message: 'Đã phê duyệt, công bố thực đơn và gửi thông báo đến các bộ phận liên quan', data: menu });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.message || 'Không thể phê duyệt thực đơn' });
@@ -752,70 +899,170 @@ const archiveMenu = async (req, res) => {
     }
 };
 
+const isNurseryClassroom = (cls = {}) => {
+    const age = String(cls.ageGroup || '').toLowerCase();
+    const name = String(cls.name || '').toLowerCase();
+    return (
+        /^(6-12m|1-2|2-3|18|24)/.test(age)
+        || /^(nt|nhà trẻ|nha tre|cháo|cơm nát)/.test(name)
+    );
+};
+
+const SCOPE_LABELS_MAP = {
+    school_wide: 'Thực đơn Chung Toàn trường',
+    preschool_group: 'Thực đơn Chung Khối Mẫu giáo (3–5 tuổi)',
+    nursery_group: 'Thực đơn Chung Khối Nhà trẻ (< 3 tuổi)',
+    single_class: 'Thực đơn riêng theo lớp'
+};
+
 /**
- * Lập trước thực đơn 1 tuần đồng loạt cho nhiều lớp (hoặc toàn trường).
- * Mỗi lớp được kiểm tra xung đột dị ứng độc lập để đảm bảo an toàn tuyệt đối cho học sinh.
+ * Lập trước Thực đơn Tuần Chung cho Toàn trường (hoặc tách Khối Nhà trẻ / Khối Mẫu giáo).
+ * - Không chặn thực đơn chung của toàn trường khi 1 lớp có học sinh dị ứng.
+ * - Tự động đối chiếu toàn bộ trẻ dị ứng từng lớp, gắn "Món thay thế khay riêng" (`allergySubstitutions`)
+ *   và lưu cảnh báo đỏ xuống Bếp + Giáo viên lớp có bé dị ứng.
  */
 const createBulkWeeklyMenus = async (req, res) => {
     try {
-        const { startDate, days, classroomIds, applyToAll, autoSubmit = false, dietaryType = 'standard' } = req.body || {};
+        const {
+            startDate,
+            days,
+            classroomIds,
+            applyToAll,
+            menuScope: rawScope,
+            overwriteDrafts = true,
+            allergySubstitutions: rawSubstitutions = [],
+            autoSubmit = false,
+            dietaryType = 'standard'
+        } = req.body || {};
+
         if (!startDate || !isValidWorkDate(startDate) || !isMonday(startDate)) {
             return res.status(400).json({ message: 'Ngày bắt đầu tuần thực đơn phải là ngày Thứ Hai hợp lệ' });
         }
+
         const tenantFilter = buildTenantFilter(req);
-        const targetFilter = { ...tenantFilter, status: 'active' };
-        const shouldApplyToAll = applyToAll !== undefined ? Boolean(applyToAll) : !Array.isArray(classroomIds);
-        if (!shouldApplyToAll) {
-            if (!Array.isArray(classroomIds) || !classroomIds.length) {
-                return res.status(400).json({ message: 'Vui lòng chọn ít nhất một lớp học để áp dụng thực đơn tuần' });
-            }
-            classroomIds.forEach((cid) => assertValidObjectId(cid, 'ID lớp học'));
-            targetFilter._id = { $in: classroomIds };
+        const allActiveClassrooms = await Classroom.find({ ...tenantFilter, status: 'active' })
+            .select('_id name ageGroup')
+            .sort({ name: 1 })
+            .lean();
+
+        if (!allActiveClassrooms.length) {
+            return res.status(404).json({ message: 'Không tìm thấy lớp học đang hoạt động trong trường' });
         }
-        const targetClassrooms = await Classroom.find(targetFilter).select('_id name').sort({ name: 1 }).lean();
+
+        const resolvedScope = ['school_wide', 'preschool_group', 'nursery_group'].includes(rawScope)
+            ? rawScope
+            : (Array.isArray(classroomIds) && classroomIds.length > 0 && !applyToAll ? 'single_class' : 'school_wide');
+
+        let targetClassrooms = allActiveClassrooms;
+        if (resolvedScope === 'nursery_group') {
+            targetClassrooms = allActiveClassrooms.filter(isNurseryClassroom);
+        } else if (resolvedScope === 'preschool_group') {
+            targetClassrooms = allActiveClassrooms.filter((c) => !isNurseryClassroom(c));
+        } else if (Array.isArray(classroomIds) && classroomIds.length > 0 && applyToAll === false) {
+            classroomIds.forEach((cid) => assertValidObjectId(cid, 'ID lớp học'));
+            const idSet = new Set(classroomIds.map(String));
+            targetClassrooms = allActiveClassrooms.filter((c) => idSet.has(String(c._id)));
+        }
+
         if (!targetClassrooms.length) {
-            return res.status(404).json({ message: 'Không tìm thấy lớp học đang hoạt động phù hợp' });
+            return res.status(404).json({ message: 'Không có lớp học nào thuộc nhóm khối đã chọn' });
         }
 
         const schoolYear = getSchoolYearForDate(startDate);
         const weekNumber = getIsoWeekNumber(startDate);
         const preparedDays = await prepareMenuDays(days, startDate, req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
+        const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}`;
+        const scopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
+
+        const cleanSubstitutions = (Array.isArray(rawSubstitutions) ? rawSubstitutions : []).map((sub) => ({
+            allergen: normalizeAllergen(sub.allergen || sub.allergenCode || ''),
+            dishId: isValidObjectId(sub.dishId) ? sub.dishId : null,
+            dishName: String(sub.dishName || '').trim(),
+            replacementDishId: isValidObjectId(sub.replacementDishId) ? sub.replacementDishId : null,
+            replacementDishName: String(sub.replacementDishName || '').trim(),
+            note: String(sub.note || '').trim()
+        }));
+
+        // Quét toàn bộ xung đột dị ứng của tất cả lớp đích chỉ trong 1 truy vấn gộp (O(1) query)
+        const allConflicts = await checkAllergyAndDiseaseConflicts(
+            targetClassrooms.map((c) => c._id),
+            preparedDays,
+            tenantId,
+            cleanSubstitutions
+        );
+        const conflictsByClass = new Map();
+        for (const warning of allConflicts) {
+            const cid = String(warning.classroomId);
+            if (!conflictsByClass.has(cid)) conflictsByClass.set(cid, []);
+            conflictsByClass.get(cid).push({
+                ...warning,
+                replacementDishName: warning.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
+                resolved: true
+            });
+        }
 
         const existingMenus = await Menu.find({
             ...tenantFilter,
             classroomId: { $in: targetClassrooms.map((c) => c._id) },
             schoolYear,
             weekNumber
-        }).select('classroomId className').lean();
-        const existingSet = new Set(existingMenus.map((m) => String(m.classroomId)));
+        });
+        const existingMap = new Map(existingMenus.map((m) => [String(m.classroomId), m]));
 
-        const createdMenus = [];
+        const savedMenus = [];
         const skippedExisting = [];
-        const allergyBlocked = [];
+        const allergyClassesSummary = [];
 
         for (const cls of targetClassrooms) {
-            if (existingSet.has(String(cls._id))) {
-                skippedExisting.push(cls.name);
-                continue;
-            }
-            const conflicts = await checkAllergyAndDiseaseConflicts(cls._id, preparedDays, tenantId);
-            if (conflicts.length > 0) {
-                const dishes = [...new Set(conflicts.map((c) => c.dishName).filter(Boolean))];
-                allergyBlocked.push({
+            const existing = existingMap.get(String(cls._id));
+            const classWarnings = conflictsByClass.get(String(cls._id)) || [];
+            const effectiveDietaryType = classWarnings.length > 0 ? 'allergy_adjusted' : dietaryType;
+            const targetStatus = autoSubmit ? 'pending_approval' : 'draft';
+
+            if (classWarnings.length > 0) {
+                allergyClassesSummary.push({
                     classroomId: cls._id,
                     className: cls.name,
-                    reason: `Có học sinh dị ứng với món: ${dishes.join(', ')}`
+                    studentsCount: new Set(classWarnings.map((w) => String(w.studentId))).size,
+                    warnings: classWarnings
                 });
+            }
+
+            if (existing) {
+                if (!overwriteDrafts || ['published', 'archived'].includes(existing.status)) {
+                    skippedExisting.push(cls.name);
+                    continue;
+                }
+                const prevStatus = existing.status;
+                existing.days = preparedDays;
+                existing.menuScope = resolvedScope;
+                existing.sharedGroupKey = sharedGroupKey;
+                existing.scopeLabel = scopeLabel;
+                existing.dietaryType = effectiveDietaryType;
+                existing.allergySubstitutions = cleanSubstitutions;
+                existing.allergyWarnings = classWarnings;
+                existing.status = targetStatus;
+                appendMenuAudit(
+                    existing,
+                    req.user,
+                    autoSubmit ? 'submitted' : 'updated',
+                    prevStatus,
+                    targetStatus,
+                    autoSubmit ? 'Cập nhật & gửi trình duyệt Thực đơn Chung' : 'Cập nhật Thực đơn Chung'
+                );
+                if (autoSubmit) validatePublishReadiness(existing);
+                await existing.save();
+                savedMenus.push(existing);
                 continue;
             }
 
-            const targetStatus = autoSubmit ? 'pending_approval' : 'draft';
             const auditEntries = [{
                 action: 'created',
                 actorId: req.user._id,
                 actorName: getActorName(req.user),
-                toStatus: 'draft'
+                toStatus: 'draft',
+                reason: scopeLabel
             }];
             if (autoSubmit) {
                 auditEntries.push({
@@ -824,7 +1071,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                     actorName: getActorName(req.user),
                     fromStatus: 'draft',
                     toStatus: 'pending_approval',
-                    reason: 'Lập trước thực đơn tuần & trình duyệt'
+                    reason: 'Lập trước Thực đơn Chung 1 tuần & trình duyệt'
                 });
             }
 
@@ -836,9 +1083,13 @@ const createBulkWeeklyMenus = async (req, res) => {
                 weekNumber,
                 startDate: startOfWorkDate(startDate),
                 endDate: startOfWorkDate(addWorkDays(startDate, 4)),
-                dietaryType,
+                dietaryType: effectiveDietaryType,
+                menuScope: resolvedScope,
+                sharedGroupKey,
+                scopeLabel,
                 days: preparedDays,
-                allergyWarnings: [],
+                allergySubstitutions: cleanSubstitutions,
+                allergyWarnings: classWarnings,
                 status: targetStatus,
                 createdBy: req.user._id,
                 createdByName: getActorName(req.user),
@@ -847,38 +1098,55 @@ const createBulkWeeklyMenus = async (req, res) => {
             if (autoSubmit) {
                 validatePublishReadiness(created);
             }
-            createdMenus.push(created);
+            savedMenus.push(created);
         }
 
-        if (autoSubmit && createdMenus.length > 0) {
-            await dispatchMenuNotifications(createdMenus[0], req.user, 'submitted', req);
+        if (autoSubmit && savedMenus.length > 0) {
+            await dispatchMenuNotifications(savedMenus[0], req.user, 'submitted', req);
         }
 
-        if (!createdMenus.length) {
+        if (!savedMenus.length) {
             return res.status(409).json({
-                message: allergyBlocked.length
-                    ? `Không thể lưu do vướng dị ứng học sinh tại: ${allergyBlocked.map((b) => `${b.className} (${b.reason})`).join('; ')}`
-                    : `Tất cả lớp đã chọn đều đã có thực đơn cho Tuần ${weekNumber}.`,
+                message: `Tất cả lớp thuộc phạm vi đã chọn đều đã công bố thực đơn cho Tuần ${weekNumber}.`,
                 skippedExisting,
-                allergyBlocked
+                allergyBlocked: []
             });
         }
 
         const summaryParts = [
-            `Đã ${autoSubmit ? 'lập và gửi duyệt' : 'lưu nháp'} thực đơn Tuần ${weekNumber} cho ${createdMenus.length} lớp.`
+            `Đã ${autoSubmit ? 'lập và gửi trình duyệt' : 'lưu nháp'} ${scopeLabel} Tuần ${weekNumber} đồng bộ cho ${savedMenus.length} lớp.`
         ];
-        if (skippedExisting.length) summaryParts.push(`Bỏ qua ${skippedExisting.length} lớp đã có thực đơn.`);
-        if (allergyBlocked.length) summaryParts.push(`Cần lập riêng cho ${allergyBlocked.length} lớp có trẻ dị ứng (${allergyBlocked.map((b) => b.className).join(', ')}).`);
+        if (allergyClassesSummary.length > 0) {
+            summaryParts.push(
+                `Đã tự động gắn chế độ Khay ăn riêng cho ${allergyClassesSummary.length} lớp có học sinh dị ứng (${allergyClassesSummary.map((a) => a.className).join(', ')}).`
+            );
+        }
+        if (skippedExisting.length) {
+            summaryParts.push(`Giữ nguyên ${skippedExisting.length} lớp đã công bố trước đó.`);
+        }
 
         return res.status(201).json({
             success: true,
             message: summaryParts.join(' '),
-            data: createdMenus,
+            data: savedMenus,
+            sharedGroupKey,
+            allergyClassesSummary,
             skippedExisting,
-            allergyBlocked
+            allergyBlocked: []
         });
     } catch (err) {
-        return res.status(err.statusCode || 400).json({ message: err.message || 'Không thể lập thực đơn hàng loạt' });
+        return res.status(err.statusCode || 400).json({ message: err.message || 'Không thể lập thực đơn tuần chung' });
+    }
+};
+
+const getSchoolAllergiesOverviewController = async (req, res) => {
+    try {
+        await assertNutritionOversightReader(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const overview = await getSchoolAllergiesOverview(tenantId);
+        return res.json({ success: true, data: overview });
+    } catch (err) {
+        return res.status(err.statusCode || 500).json({ message: err.message || 'Không thể tải tổng hợp học sinh dị ứng toàn trường' });
     }
 };
 
@@ -950,6 +1218,7 @@ const checkAllergiesDryRun = async (req, res) => {
 
 const getDishes = async (req, res) => {
     try {
+        await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
         const { category, search } = req.query;
         if (search !== undefined && typeof search !== 'string') {
             return res.status(400).json({ message: 'Từ khóa tìm kiếm món ăn không hợp lệ' });
@@ -1079,6 +1348,7 @@ const deleteDish = async (req, res) => {
 
 const getIngredients = async (req, res) => {
     try {
+        await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
         const { category } = req.query;
         const query = { status: 'active', ...buildTenantFilter(req) };
         if (category) query.category = category;
@@ -1247,6 +1517,7 @@ const getInventoryList = async (req, res) => {
     try {
         await assertNutritionOversightReader(req);
         const tenantFilter = buildTenantFilter(req);
+        await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
         const todayStart = startOfWorkDate(getWorkDate(new Date()));
         const threeDaysLater = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
         await Inventory.updateMany(
@@ -1265,9 +1536,14 @@ const getInventoryList = async (req, res) => {
             { quantity: { $gt: 0 }, expiryDate: { $gt: threeDaysLater }, status: 'near_expiry', ...tenantFilter },
             { $set: { status: 'available' } }
         );
-        const inventories = await Inventory.find(tenantFilter)
+        const rawInventories = await Inventory.find(tenantFilter)
             .populate('ingredientId', 'category minStockAlert standardPrice')
-            .sort({ createdAt: -1, _id: -1 });
+            .sort({ createdAt: -1, _id: -1 })
+            .lean();
+        const inventories = rawInventories.map((lot) => ({
+            ...lot,
+            unitLabel: formatNutritionUnitVi(lot.unit, lot.ingredientName)
+        }));
         res.json({ success: true, count: inventories.length, data: inventories });
     } catch (err) {
         res.status(500).json({ message: 'Không thể tải tồn kho' });
@@ -1388,13 +1664,73 @@ const importStock = async (req, res) => {
     }
 };
 
+/**
+ * Tự động gửi thông báo chuông cảnh báo tồn kho (chống trùng lặp mỗi ngày theo `deduplicationKey`)
+ * tới Trưởng/Phó bếp (`chef`), Hiệu trưởng (`principal`), Kế toán (`accountant`) và Quản trị trường (`admin`).
+ */
+const dispatchAutoInventoryNotifications = async (alerts, req) => {
+    try {
+        const urgentCount =
+            (alerts.depletedAlerts?.length || 0)
+            + (alerts.lowStockAlerts?.length || 0)
+            + (alerts.expiredItems?.length || 0)
+            + (alerts.expiringItems?.length || 0);
+        if (urgentCount === 0) return;
+
+        const tenantFilter = buildTenantFilter(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const todayKey = getWorkDate(new Date());
+
+        const recipients = await User.find({
+            ...tenantFilter,
+            status: 'active',
+            role: { $in: ['admin', 'principal', 'accountant', 'chef'] }
+        }).select('_id').lean();
+        if (!recipients.length) return;
+
+        const lowNames = [
+            ...(alerts.depletedAlerts || []).map((i) => `${i.name} (đã hết)`),
+            ...(alerts.lowStockAlerts || []).map((i) => `${i.name} (còn ${i.currentStock} ${i.unitVi || i.unit})`)
+        ].slice(0, 4);
+
+        const expiryNames = [
+            ...(alerts.expiredItems || []).map((i) => `${i.ingredientName} (quá hạn)`),
+            ...(alerts.expiringItems || []).map((i) => `${i.ingredientName} (cận hạn)`)
+        ].slice(0, 3);
+
+        const detailParts = [];
+        if (lowNames.length) detailParts.push(`Sắp hết / Cạn kho: ${lowNames.join(', ')}`);
+        if (expiryNames.length) detailParts.push(`Hạn dùng: ${expiryNames.join(', ')}`);
+
+        const docs = recipients.map((u) => ({
+            ...(tenantId ? { tenantId } : {}),
+            recipientId: u._id,
+            title: `⚠ Cảnh báo Kho Bếp bán trú (${urgentCount} mặt hàng cần xử lý)`,
+            message: `${detailParts.join(' · ')}. Vui lòng kiểm tra kho và lên phương án nhập bổ sung kịp thời.`,
+            type: 'nutrition',
+            link: '/nutrition?tab=inventory',
+            deduplicationKey: `inv-auto:${String(tenantId || 'default')}:${todayKey}:${String(u._id)}`
+        }));
+
+        await Notification.insertMany(docs, { ordered: false }).catch(() => {});
+    } catch {
+        // Không làm gián đoạn luồng đọc/xuất kho nếu gửi thông báo phụ gặp lỗi
+    }
+};
+
 const exportStock = async (req, res) => {
     try {
         const transaction = await exportInventoryFEFO(req.body, req.user);
+        const unitVi = formatNutritionUnitVi(transaction.unit, transaction.ingredientName);
+
+        // Kiểm tra tồn kho ngay sau khi xuất để tự động báo động nếu chạm ngưỡng sắp hết
+        fetchInventoryAlerts(req.tenantId || req.user?.tenantId)
+            .then((alerts) => dispatchAutoInventoryNotifications(alerts, req))
+            .catch(() => {});
 
         res.json({
             success: true,
-            message: `Đã xuất kho ${transaction.quantity} ${transaction.unit} ${transaction.ingredientName}`,
+            message: `Đã xuất kho ${transaction.quantity} ${unitVi} ${transaction.ingredientName}`,
             data: transaction
         });
     } catch (err) {
@@ -1405,10 +1741,124 @@ const exportStock = async (req, res) => {
 const getInventoryAlertsController = async (req, res) => {
     try {
         await assertNutritionOversightReader(req);
-        const alerts = await fetchInventoryAlerts(req.tenantId || req.user?.tenantId);
+        const tenantId = req.tenantId || req.user?.tenantId;
+        await normalizeRealKitchenDataForTenant(tenantId);
+        const alerts = await fetchInventoryAlerts(tenantId);
+        void dispatchAutoInventoryNotifications(alerts, req);
         res.json({ success: true, data: alerts });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Lỗi tải cảnh báo tồn kho' });
+    }
+};
+
+/**
+ * Nút 1 chạm "Báo sắp hết & Đề xuất nhập bổ sung khẩn":
+ * - Tự động lập phiếu `KitchenRequest` (`ingredient_purchase`, mức ưu tiên cao) cho các mặt hàng sắp hết / cạn kho.
+ * - Bắn thông báo tức thời tới Hiệu trưởng (`principal`), Kế toán (`accountant`), Quản trị trường (`admin`) và Trưởng bếp (`chef`).
+ */
+const reportInventoryShortageController = async (req, res) => {
+    try {
+        await assertNutritionOversightReader(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const tenantFilter = buildTenantFilter(req);
+        const { ingredientIds, note = '' } = req.body || {};
+
+        const alerts = await fetchInventoryAlerts(tenantId);
+        const idSet = Array.isArray(ingredientIds) && ingredientIds.length > 0
+            ? new Set(ingredientIds.map(String))
+            : null;
+
+        const targetItems = (alerts.stockLevels || []).filter((item) => {
+            if (idSet) return idSet.has(String(item.ingredientId));
+            return item.tier === 'critical' || item.tier === 'warning';
+        });
+
+        if (!targetItems.length) {
+            return res.status(400).json({
+                message: 'Hiện tất cả mặt hàng trong kho đều đang đủ dùng hoặc dồi dào, chưa có mặt hàng nào chạm ngưỡng sắp hết.'
+            });
+        }
+
+        const requestItems = targetItems.map((it) => {
+            const qty = Number(it.recommendedOrderQty) > 0 ? Number(it.recommendedOrderQty) : Math.max(Number(it.minStockAlert) || 5, 5);
+            const price = Number(it.standardPrice) || 0;
+            return {
+                name: `${it.name} (Tồn hiện tại: ${it.currentStock} ${it.unitVi})`,
+                quantity: qty,
+                unit: it.unitVi || formatNutritionUnitVi(it.unit, it.name),
+                estimatedCost: Math.round(qty * price)
+            };
+        });
+
+        const totalEstimatedCost = requestItems.reduce((sum, x) => sum + (x.estimatedCost || 0), 0);
+        const actorName = getActorName(req.user);
+        const requestCode = `NK-${getWorkDate(new Date()).replaceAll('-', '')}-${String(Date.now()).slice(-4)}`;
+        const title = note.trim()
+            ? `Đề xuất nhập bổ sung thực phẩm: ${note.trim()}`
+            : `Báo cáo thực phẩm sắp hết & Đề xuất nhập kho khẩn (${targetItems.length} mặt hàng)`;
+
+        const createdRequest = await KitchenRequest.create({
+            tenantId,
+            requestCode,
+            requestType: 'ingredient_purchase',
+            title,
+            requestedBy: req.user._id,
+            requestedByName: actorName,
+            items: requestItems,
+            totalEstimatedCost,
+            priority: 'high',
+            neededByDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            status: 'pending'
+        });
+
+        const recipients = await User.find({
+            ...tenantFilter,
+            status: 'active',
+            role: { $in: ['admin', 'principal', 'accountant', 'chef'] }
+        }).select('_id').lean();
+
+        const itemBrief = targetItems
+            .slice(0, 5)
+            .map((i) => `${i.name} (còn ${i.currentStock} ${i.unitVi})`)
+            .join(', ');
+
+        if (recipients.length > 0) {
+            await Notification.insertMany(
+                recipients.map((u) => ({
+                    ...(tenantId ? { tenantId } : {}),
+                    recipientId: u._id,
+                    createdBy: req.user._id,
+                    title: `🚨 Đề xuất nhập kho thực phẩm khẩn (${requestCode})`,
+                    message: `${actorName} vừa gửi cảnh báo thực phẩm sắp hết / cạn kho (${itemBrief}) và lập phiếu đề xuất mua bổ sung để Ban Giám hiệu & Kế toán phê duyệt ngay.`,
+                    type: 'nutrition',
+                    link: '/nutrition?tab=inventory'
+                })),
+                { ordered: false }
+            ).catch(() => {});
+        }
+
+        return res.status(201).json({
+            success: true,
+            message: `Đã gửi cảnh báo khẩn và lập phiếu đề xuất nhập bổ sung (${requestCode}) tới Hiệu trưởng, Kế toán và Quản trị trường!`,
+            data: createdRequest,
+            notifiedCount: recipients.length
+        });
+    } catch (err) {
+        return res.status(err.statusCode || 500).json({ message: err.message || 'Không thể gửi báo cáo cảnh báo tồn kho' });
+    }
+};
+
+const normalizeKitchenRealDataController = async (req, res) => {
+    try {
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const result = await normalizeRealKitchenDataForTenant(tenantId, true);
+        return res.json({
+            success: true,
+            message: 'Đã chuẩn hóa dữ liệu thực phẩm, tên món ăn và đơn vị tính tiếng Việt.',
+            data: result
+        });
+    } catch (err) {
+        return res.status(500).json({ message: err.message || 'Không thể chuẩn hóa dữ liệu bếp ăn' });
     }
 };
 
@@ -1772,8 +2222,9 @@ const getDailyFinancialReport = async (req, res) => {
 const getDailyServingPlan = async (req, res) => {
     try {
         const date = req.query.date || new Date().toISOString();
-        const classroomIds = req.user.role === 'teacher'
-            ? await getTeacherClassroomIds(req.user)
+        const isSchoolWide = await isSchoolWideNutritionReader(req.user, req);
+        const classroomIds = req.user.role === 'teacher' && !isSchoolWide
+            ? await getTeacherClassroomIds(req.user, req)
             : null;
         const report = await calculateDailyServingPlan(date, classroomIds, req.tenantId || req.user?.tenantId);
         res.json({ success: true, data: report });
@@ -1853,7 +2304,12 @@ const approveKitchenRequest = async (req, res) => {
 const getKitchenClassrooms = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req);
-        const filter = { status: 'active', ...tenantFilter };
+        const readableClassroomIds = await getReadableClassroomIds(req.user, req);
+        const filter = {
+            status: 'active',
+            ...tenantFilter,
+            ...(readableClassroomIds !== null ? { _id: { $in: readableClassroomIds } } : {})
+        };
         if (typeof req.query.schoolYear === 'string' && req.query.schoolYear.trim()) {
             filter.schoolYear = req.query.schoolYear.trim();
         }
@@ -1875,6 +2331,7 @@ module.exports = {
     getKitchenClassrooms,
     createMenu,
     createBulkWeeklyMenus,
+    getSchoolAllergiesOverviewController,
     updateMenu,
     submitMenuForApproval,
     approveMenu,
@@ -1901,6 +2358,8 @@ module.exports = {
     reconcileInventoryLot,
     getInventoryReconciliations,
     getInventoryAlertsController,
+    reportInventoryShortageController,
+    normalizeKitchenRealDataController,
     getTransactions,
     // Suppliers
     getSuppliers,

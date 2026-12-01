@@ -24,7 +24,7 @@ const IngredientMasterSchema = new mongoose.Schema({
     },
     unit: {
         type: String,
-        enum: ['kg', 'g', 'l', 'ml', 'piece', 'box', 'can', 'pack'],
+        enum: ['kg', 'g', 'l', 'ml', 'piece', 'box', 'can', 'pack', 'quả', 'cái', 'lít', 'hộp', 'lon', 'gói', 'chai'],
         required: true
     },
     standardPrice: {
@@ -71,4 +71,3 @@ IngredientMasterSchema.index(
 );
 
 module.exports = mongoose.model('IngredientMaster', IngredientMasterSchema);
-

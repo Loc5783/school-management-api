@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentExcelImportModal from '../components/StudentExcelImportModal';
 import { listStudents } from '../api/students';
+import { autoSyncParentAccounts, previewAutoSyncParentAccounts } from '../api/systemUsers';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 
@@ -43,7 +45,17 @@ export default function StudentList() {
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1, limit: PAGE_SIZE });
   const [state, setState] = useState({ loading: true, initialized: false, error: '' });
   const [showImportModal, setShowImportModal] = useState(false);
-  const role = getStoredUser().role;
+  const [showParentSyncModal, setShowParentSyncModal] = useState(false);
+  const [parentSyncClassId, setParentSyncClassId] = useState('');
+  const [parentSyncPreview, setParentSyncPreview] = useState(null);
+  const [parentSyncLoading, setParentSyncLoading] = useState(false);
+  const [parentSyncRunning, setParentSyncRunning] = useState(false);
+  const [parentSyncResult, setParentSyncResult] = useState(null);
+  const [parentSyncError, setParentSyncError] = useState('');
+  const user = getStoredUser();
+  const role = user.role;
+  const isRegularTeacher = role === 'teacher' && user.position !== 'head_teacher';
+  const canAutoProvisionParents = ['admin', 'principal'].includes(role);
 
   // Cập nhật query string mượt mà (replace: true) để không sinh rác lịch sử trình duyệt khi gõ tìm kiếm
   useEffect(() => {
@@ -120,6 +132,52 @@ export default function StudentList() {
     }));
   };
 
+  const fetchParentSyncPreview = useCallback(async (targetClassId = '') => {
+    setParentSyncLoading(true);
+    setParentSyncError('');
+    try {
+      const res = await previewAutoSyncParentAccounts(targetClassId);
+      setParentSyncPreview(res.data?.data || null);
+    } catch (err) {
+      setParentSyncError(err.response?.data?.message || 'Không thể kiểm tra danh sách tài khoản phụ huynh.');
+    } finally {
+      setParentSyncLoading(false);
+    }
+  }, []);
+
+  const openParentSyncDialog = () => {
+    const defaultCls = filters.classroomId || '';
+    setParentSyncClassId(defaultCls);
+    setParentSyncResult(null);
+    setParentSyncError('');
+    setShowParentSyncModal(true);
+    void fetchParentSyncPreview(defaultCls);
+  };
+
+  const handleConfirmParentAutoSync = async () => {
+    if (parentSyncRunning) return;
+    setParentSyncRunning(true);
+    setParentSyncError('');
+    try {
+      const res = await autoSyncParentAccounts(parentSyncClassId);
+      setParentSyncResult(res.data);
+      setParentSyncPreview(res.data?.data || null);
+    } catch (err) {
+      setParentSyncError(err.response?.data?.message || 'Không thể tự động tạo tài khoản phụ huynh.');
+    } finally {
+      setParentSyncRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showParentSyncModal) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showParentSyncModal]);
+
   const totalCount = Number(pagination.total) || 0;
   const currentPage = Number(pagination.page) || filters.page || 1;
   const totalPages = Math.max(1, Number(pagination.totalPages) || 1);
@@ -128,14 +186,28 @@ export default function StudentList() {
 
   return (
     <AppShell
-      title="Hồ sơ Học sinh"
-      subtitle="Tra cứu, lọc theo lớp học, nhập danh sách Excel và quản lý thông tin học sinh toàn trường."
+      title={isRegularTeacher ? 'Hồ sơ Học sinh Lớp tôi' : 'Hồ sơ Học sinh'}
+      subtitle={
+        isRegularTeacher
+          ? 'Tra cứu thông tin phụ huynh, dị ứng thực phẩm, cân đo chiều cao và tiêm chủng của học sinh lớp bạn.'
+          : 'Tra cứu, lọc theo lớp học, nhập danh sách Excel và quản lý thông tin học sinh toàn trường.'
+      }
       actions={
-        canWrite && (
+        canWrite && (!isRegularTeacher || classes.length > 0) && (
           <div className="toolbar-buttons student-list-actions">
+            {canAutoProvisionParents && (
+              <button
+                type="button"
+                className="button button-soft-violet"
+                onClick={openParentSyncDialog}
+              >
+                <Icon name="shield" size={17} />
+                Tự tạo TK Phụ huynh
+              </button>
+            )}
             <button
               type="button"
-              className="button button-secondary"
+              className="button button-soft-blue"
               onClick={() => setShowImportModal(true)}
             >
               <Icon name="upload" size={17} />
@@ -144,7 +216,7 @@ export default function StudentList() {
             {canCreateDirect && (
               <button
                 type="button"
-                className="button button-primary"
+                className="button button-emerald"
                 onClick={() => navigate('/students/new', { state: { returnTo: currentListUrl } })}
               >
                 <Icon name="plus" size={17} />
@@ -228,10 +300,23 @@ export default function StudentList() {
             </button>
           </div>
         ) : !items.length && !state.loading ? (
-          <div className="empty-state">
-            <strong>Chưa có học sinh nào phù hợp với bộ lọc</strong>
-            <span>Hãy thử xóa từ khóa tìm kiếm, chọn &ldquo;Tất cả lớp học&rdquo; hoặc thêm hồ sơ mới.</span>
-          </div>
+          isRegularTeacher && classes.length === 0 ? (
+            <div className="teacher-unassigned-card">
+              <div className="teacher-unassigned-icon">
+                <Icon name="students" size={28} />
+              </div>
+              <h3>Tài khoản của bạn chưa được phân công phụ trách lớp học</h3>
+              <p>
+                Vui lòng liên hệ Ban Giám hiệu hoặc Nhân sự (HR) gán lớp chủ nhiệm / đồng phụ trách trong phần{' '}
+                <strong>Quản lý Khung Lớp học</strong> để xem danh sách học sinh lớp mình.
+              </p>
+            </div>
+          ) : (
+            <div className="empty-state">
+              <strong>Chưa có học sinh nào phù hợp với bộ lọc</strong>
+              <span>Hãy thử xóa từ khóa tìm kiếm, chọn &ldquo;Tất cả lớp học&rdquo; hoặc thêm hồ sơ mới.</span>
+            </div>
+          )
         ) : (
           <div className={state.loading ? 'hn-table-updating' : ''}>
             <div className="student-table-wrap">
@@ -271,10 +356,11 @@ export default function StudentList() {
                       </td>
                       <td>
                         <Link
-                          className="button button-secondary"
+                          className="button button-soft-blue"
                           to={`/students/${student._id}`}
                           state={{ returnTo: currentListUrl }}
                         >
+                          <Icon name="eye" size={15} />
                           Xem hồ sơ
                         </Link>
                       </td>
@@ -322,6 +408,187 @@ export default function StudentList() {
           onSuccess={handleImportSuccess}
         />
       )}
+
+      {showParentSyncModal &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !parentSyncRunning) setShowParentSyncModal(false);
+            }}
+          >
+            <section
+              className="content-card student-form"
+              style={{ width: 'min(640px, 100%)', maxHeight: '90vh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">CẤP TÀI KHOẢN TỰ ĐỘNG SAU KHI NHẬP HỌC SINH</p>
+                  <h2>Tự tạo &amp; Gộp tài khoản Phụ huynh</h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={parentSyncRunning}
+                  onClick={() => setShowParentSyncModal(false)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  fontSize: 13.5,
+                  color: '#1e3a8a',
+                  lineHeight: 1.5,
+                  marginBottom: 14
+                }}
+              >
+                • Ưu tiên <strong>Phụ huynh 1</strong> làm tài khoản chính đại diện gia đình.<br />
+                • Tên đăng nhập: <strong>Số điện thoại</strong> (hoặc <strong>Email</strong> nếu không có SĐT).<br />
+                • Mật khẩu mặc định ban đầu: <strong>123456</strong> (kích hoạt ngay, không cần chờ duyệt).<br />
+                • Nếu học sinh mới trùng SĐT/Email với phụ huynh đã có tài khoản, hệ thống tự động <strong>cộng thêm con</strong> vào tài khoản đó.
+              </div>
+
+              <label style={{ display: 'block', marginBottom: 14, fontWeight: 700, fontSize: 13 }}>
+                Phạm vi lớp học cần quét &amp; tạo tài khoản
+                <select
+                  value={parentSyncClassId}
+                  disabled={parentSyncRunning || parentSyncLoading}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setParentSyncClassId(val);
+                    setParentSyncResult(null);
+                    void fetchParentSyncPreview(val);
+                  }}
+                  style={{ marginTop: 6, width: '100%' }}
+                >
+                  <option value="">Toàn bộ học sinh đang học trong trường</option>
+                  {classes.map((cls) => (
+                    <option key={cls._id} value={cls._id}>
+                      Lớp {cls.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {parentSyncError && <div className="form-error">{parentSyncError}</div>}
+
+              {parentSyncResult && (
+                <div className="timekeeping-notice success" style={{ marginBottom: 14 }}>
+                  <Icon name="check" size={17} />
+                  <span>{parentSyncResult.message}</span>
+                </div>
+              )}
+
+              {parentSyncLoading ? (
+                <div className="inline-loader">
+                  <span className="loading-orb" />
+                  Đang kiểm tra danh sách học sinh &amp; phụ huynh...
+                </div>
+              ) : (
+                parentSyncPreview && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                      gap: 10,
+                      marginBottom: 14
+                    }}
+                  >
+                    <div style={{ padding: 12, borderRadius: 10, background: '#f8fafc', border: '1px solid #cbd5e1' }}>
+                      <small style={{ color: '#475569', fontWeight: 700 }}>Học sinh đã quét</small>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#0f172a' }}>
+                        {parentSyncPreview.totalStudentsScanned}
+                      </div>
+                    </div>
+                    <div style={{ padding: 12, borderRadius: 10, background: '#eff6ff', border: '1px solid #93c5fd' }}>
+                      <small style={{ color: '#1e40af', fontWeight: 700 }}>Tạo TK Phụ huynh mới</small>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#1d4ed8' }}>
+                        {parentSyncResult ? parentSyncPreview.createdCount : parentSyncPreview.estimatedNewAccountsCount}
+                      </div>
+                    </div>
+                    <div style={{ padding: 12, borderRadius: 10, background: '#ecfdf5', border: '1px solid #6ee7b7' }}>
+                      <small style={{ color: '#065f46', fontWeight: 700 }}>Gộp vào TK Phụ huynh cũ</small>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#047857' }}>
+                        {parentSyncResult ? parentSyncPreview.linkedCount : parentSyncPreview.estimatedMergeIntoExistingCount}
+                      </div>
+                    </div>
+                    <div style={{ padding: 12, borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d' }}>
+                      <small style={{ color: '#92400e', fontWeight: 700 }}>Gia đình ≥ 2 con</small>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#b45309' }}>
+                        {parentSyncPreview.multiChildFamiliesCount}
+                      </div>
+                    </div>
+                  </div>
+                )
+              )}
+
+              {parentSyncPreview?.missingContactStudents?.length > 0 && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#fffbeb',
+                    border: '1px solid #fcd34d',
+                    fontSize: 12.5,
+                    color: '#92400e',
+                    marginBottom: 14
+                  }}
+                >
+                  <strong>Lưu ý ({parentSyncPreview.missingContactCount} học sinh chưa khai báo SĐT &amp; Email phụ huynh):</strong>{' '}
+                  {parentSyncPreview.missingContactStudents
+                    .slice(0, 6)
+                    .map((s) => `${s.fullName}${s.className ? ` (${s.className})` : ''}`)
+                    .join(', ')}
+                  {parentSyncPreview.missingContactCount > 6 ? '...' : ''}
+                </div>
+              )}
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={parentSyncRunning}
+                  onClick={() => setShowParentSyncModal(false)}
+                >
+                  Đóng
+                </button>
+                {role === 'admin' && parentSyncResult && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => {
+                      setShowParentSyncModal(false);
+                      navigate('/accounts?tab=handover');
+                    }}
+                  >
+                    <Icon name="fileText" size={15} />
+                    Mở Phiếu bàn giao TK →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={parentSyncRunning || parentSyncLoading}
+                  onClick={handleConfirmParentAutoSync}
+                >
+                  {parentSyncRunning ? 'Đang khởi tạo & gộp con...' : 'Xác nhận tự tạo & gộp TK Phụ huynh'}
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body
+        )}
     </AppShell>
   );
 }

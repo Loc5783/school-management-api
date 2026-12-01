@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const AuditLog = require('../models/zone1_system/AuditLog');
 const Tenant = require('../models/zone1_system/Tenant');
@@ -7,7 +8,14 @@ const Employee = require('../models/zone2_hr/Employee');
 const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
 const Classroom = require('../models/zone3_school/Classroom');
 const { hashPassword } = require('../utils/passwordHash');
+const { encryptHandoverPassword, decryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 const { assertPersonCodeAvailable, generateNextPersonCode } = require('../services/personCodeService');
+const {
+  DEFAULT_PARENT_PASSWORD,
+  normalizeParentPhoneUsername,
+  normalizeParentEmailUsername,
+  previewOrExecuteSchoolParentSync
+} = require('../services/parentAutoAccountService');
 const {
   normalizeDepartmentCode,
   getDepartmentLabel,
@@ -42,26 +50,44 @@ const validPositionsByRole = {
   hr: ['hr', 'office_admin']
 };
 
-const serializeParent = (user) => ({
-  _id: user._id,
-  username: user.username,
-  profile: {
-    fullName: user.profile?.fullName,
-    phone: user.profile?.phone,
-    email: user.profile?.email
-  },
-  status: user.status,
-  studentIds: (user.parentInfo?.studentIds || []).map((id) => id.toString()),
-  requestedClassroom: user.parentInfo?.requestedClassroomId ? {
-    _id: user.parentInfo.requestedClassroomId._id || user.parentInfo.requestedClassroomId,
-    name: user.parentInfo.requestedClassroomId.name || '',
-    fullName: user.parentInfo.requestedClassroomId.fullName || '',
-    ageGroup: user.parentInfo.requestedClassroomId.ageGroup || ''
-  } : null,
-  registrationNote: user.parentInfo?.registrationNote || '',
-  createdAt: user.createdAt,
-  lastLogin: user.lastLogin
-});
+const serializeParent = (user, studentMap = null) => {
+  const uniqueIds = [...new Set((user.parentInfo?.studentIds || []).map((id) => id.toString()))];
+  const linkedStudents = studentMap
+    ? uniqueIds
+        .map((sid) => studentMap.get(sid))
+        .filter(Boolean)
+        .map((s) => ({
+          _id: s._id,
+          fullName: s.fullName,
+          studentCode: s.studentCode || '',
+          className: s.className || '',
+          status: s.status || 'enrolled'
+        }))
+    : [];
+
+  return {
+    _id: user._id,
+    username: user.username,
+    profile: {
+      fullName: user.profile?.fullName,
+      phone: user.profile?.phone || '',
+      email: user.profile?.email || ''
+    },
+    status: user.status,
+    studentIds: uniqueIds,
+    childrenCount: linkedStudents.length || uniqueIds.length,
+    linkedStudents,
+    requestedClassroom: user.parentInfo?.requestedClassroomId ? {
+      _id: user.parentInfo.requestedClassroomId._id || user.parentInfo.requestedClassroomId,
+      name: user.parentInfo.requestedClassroomId.name || '',
+      fullName: user.parentInfo.requestedClassroomId.fullName || '',
+      ageGroup: user.parentInfo.requestedClassroomId.ageGroup || ''
+    } : null,
+    registrationNote: user.parentInfo?.registrationNote || '',
+    createdAt: user.createdAt,
+    lastLogin: user.lastLogin
+  };
+};
 
 const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
   const resolvedPosition = employee?.position || (employee ? positionByRole[user.role] : (user.employeeInfo?.position || ''));
@@ -153,7 +179,9 @@ const findParent = async (req, id) => {
 
 const listParents = async (req, res) => {
   try {
+    const tenantContext = assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
     const filter = { role: 'parent', ...tenantFilter };
     if (req.query.status) {
       if (!manageableStatuses.includes(req.query.status)) {
@@ -161,13 +189,48 @@ const listParents = async (req, res) => {
       }
       filter.status = req.query.status;
     }
-    const parents = await User.find(filter)
-      .select('username status profile parentInfo createdAt lastLogin')
-      .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
-    return res.json({ data: parents.map(serializeParent) });
+
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { username: regex },
+        { 'profile.fullName': regex },
+        { 'profile.phone': regex },
+        { 'profile.email': regex }
+      ];
+    }
+
+    const [parents, syncSummary] = await Promise.all([
+      User.find(filter)
+        .select('username status profile parentInfo createdAt lastLogin')
+        .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .lean(),
+      req.query.includeSyncSummary === '1'
+        ? previewOrExecuteSchoolParentSync({ tenantId: targetTenantId, dryRun: true })
+        : Promise.resolve(null)
+    ]);
+
+    const allStudentIds = [
+      ...new Set(
+        parents.flatMap((p) => (p.parentInfo?.studentIds || []).map(String))
+      )
+    ];
+
+    const linkedStudentsList = allStudentIds.length > 0
+      ? await Student.find({ _id: { $in: allStudentIds }, ...tenantFilter })
+          .select('_id fullName studentCode className status')
+          .lean()
+      : [];
+    const studentMap = new Map(linkedStudentsList.map((s) => [String(s._id), s]));
+
+    return res.json({
+      data: parents.map((p) => serializeParent(p, studentMap)),
+      ...(syncSummary ? { syncSummary } : {})
+    });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ message: error.message });
@@ -178,8 +241,9 @@ const listParents = async (req, res) => {
 };
 
 /**
- * Tạo trực tiếp tài khoản phụ huynh tại trường (do cổng tự đăng ký công khai đã khóa vì lý do bảo mật).
- * Ràng buộc: Cô lập theo `tenantId` và chỉ cho phép gắn học sinh `enrolled` thuộc cùng cơ sở.
+ * Tạo trực tiếp tài khoản Phụ huynh do nhà trường cấp (bỏ bước chờ phê duyệt — kích hoạt ngay `status: 'active'`).
+ * - Ưu tiên Số điện thoại hoặc Email làm `username` (mật khẩu mặc định `123456` nếu để trống).
+ * - Nếu SĐT / Email trùng với tài khoản Phụ huynh đã tồn tại trong trường, tự động cộng dồn (`$addToSet`) con mới vào tài khoản đó.
  */
 const createParentAccount = async (req, res) => {
   try {
@@ -188,12 +252,6 @@ const createParentAccount = async (req, res) => {
     const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
 
     const { username, password, profile = {}, studentIds = [], registrationNote = '' } = req.body || {};
-    if (typeof username !== 'string' || !usernamePattern.test(username.trim())) {
-      return res.status(422).json({ message: 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)' });
-    }
-    if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
-      return res.status(422).json({ message: 'Mật khẩu phải có từ 8 đến 72 ký tự' });
-    }
     if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) {
       return res.status(422).json({ message: 'Họ và tên phụ huynh phải có từ 1 đến 120 ký tự' });
     }
@@ -203,43 +261,151 @@ const createParentAccount = async (req, res) => {
     if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) {
       return res.status(422).json({ message: 'Số điện thoại phụ huynh không hợp lệ' });
     }
+
+    const normPhone = normalizeParentPhoneUsername(profile?.phone);
+    const normEmail = normalizeParentEmailUsername(profile?.email);
+    const rawUsername = typeof username === 'string' ? username.trim() : '';
+    const resolvedUsername = rawUsername
+      ? (normalizeParentPhoneUsername(rawUsername) || normalizeParentEmailUsername(rawUsername) || rawUsername)
+      : (normPhone || normEmail);
+
+    const isParentLoginValid =
+      Boolean(resolvedUsername) &&
+      resolvedUsername.length >= 3 &&
+      resolvedUsername.length <= 120 &&
+      (usernamePattern.test(resolvedUsername) || emailPattern.test(resolvedUsername));
+
+    if (!isParentLoginValid) {
+      return res.status(422).json({
+        message: 'Vui lòng nhập Số điện thoại hoặc Email hợp lệ để làm tên đăng nhập phụ huynh'
+      });
+    }
+
+    const effectivePassword =
+      typeof password === 'string' && password.trim() ? password.trim() : DEFAULT_PARENT_PASSWORD;
+    if (effectivePassword.length < 6 || effectivePassword.length > 72) {
+      return res.status(422).json({ message: 'Mật khẩu phụ huynh phải có từ 6 đến 72 ký tự (mặc định 123456)' });
+    }
+
     if (!Array.isArray(studentIds) || studentIds.some((id) => !mongoose.isValidObjectId(id))) {
       return res.status(400).json({ message: 'Danh sách mã học sinh liên kết không hợp lệ' });
     }
 
-    const normalizedUsername = username.trim();
-    if (await User.exists({ username: normalizedUsername, ...tenantFilter })) {
-      return res.status(409).json({ message: 'Tên đăng nhập đã tồn tại trong trường' });
-    }
-
     const uniqueStudentIds = [...new Set(studentIds.map(String))];
+    let validStudents = [];
     if (uniqueStudentIds.length > 0) {
-      const validStudentCount = await Student.countDocuments({
+      validStudents = await Student.find({
         _id: { $in: uniqueStudentIds },
-        status: 'enrolled',
+        status: { $in: ['enrolled', 'pending_admission', 'temporarily_absent'] },
         ...tenantFilter
-      });
-      if (validStudentCount !== uniqueStudentIds.length) {
-        return res.status(400).json({ message: 'Có học sinh không tồn tại hoặc không thuộc danh sách đang theo học của trường' });
+      })
+        .select('_id fullName studentCode className status')
+        .lean();
+      if (validStudents.length !== uniqueStudentIds.length) {
+        return res.status(400).json({ message: 'Có học sinh không tồn tại hoặc không thuộc danh sách đang học của trường' });
       }
     }
+    const studentMap = new Map(validStudents.map((s) => [String(s._id), s]));
 
-    const passwordHash = await hashPassword(password);
+    // Đối chiếu xem Phụ huynh này đã có tài khoản trong trường theo username, SĐT hoặc Email chưa
+    const duplicateParentOr = [{ username: resolvedUsername }];
+    if (normPhone) {
+      duplicateParentOr.push({ username: normPhone }, { 'profile.phone': normPhone });
+    }
+    if (normEmail) {
+      duplicateParentOr.push({ username: normEmail }, { 'profile.email': normEmail });
+    }
+
+    const existingSameParent = await User.findOne({
+      ...tenantFilter,
+      role: 'parent',
+      $or: duplicateParentOr
+    });
+
+    if (existingSameParent) {
+      if (uniqueStudentIds.length === 0) {
+        return res.status(409).json({
+          message: `Phụ huynh này đã có tài khoản (@${existingSameParent.username}). Hãy chọn tài khoản đó trong danh sách để gắn thêm con.`
+        });
+      }
+
+      const beforeIds = (existingSameParent.parentInfo?.studentIds || []).map(String);
+      const mergedSet = new Set([...beforeIds, ...uniqueStudentIds]);
+      existingSameParent.parentInfo = {
+        ...(existingSameParent.parentInfo?.toObject?.() || existingSameParent.parentInfo || {}),
+        studentIds: [...mergedSet]
+      };
+      if (existingSameParent.status === 'inactive') {
+        existingSameParent.status = 'active';
+      }
+      if (!existingSameParent.profile?.phone && normPhone) {
+        existingSameParent.profile.phone = normPhone;
+      }
+      if (!existingSameParent.profile?.email && normEmail) {
+        existingSameParent.profile.email = normEmail;
+      }
+      await existingSameParent.save();
+
+      await writeAudit(
+        req,
+        'PARENT_STUDENTS_LINKED',
+        existingSameParent,
+        { studentIds: beforeIds },
+        { studentIds: [...mergedSet] },
+        'Tự động gộp thêm học sinh vào tài khoản phụ huynh trùng SĐT/Email'
+      );
+
+      const allMergedDocs = await Student.find({
+        _id: { $in: [...mergedSet] },
+        ...tenantFilter
+      })
+        .select('_id fullName studentCode className status')
+        .lean();
+      const mergedMap = new Map(allMergedDocs.map((s) => [String(s._id), s]));
+
+      return res.status(200).json({
+        mergedExisting: true,
+        message: `Số điện thoại/Email này đã có tài khoản @${existingSameParent.username}. Đã tự động gắn thêm bé vào chung tài khoản phụ huynh (${mergedSet.size} con)!`,
+        data: serializeParent(existingSameParent, mergedMap)
+      });
+    }
+
+    // Kiểm tra xem username có bị trùng với tài khoản nhân sự nội bộ trong trường không
+    let finalUsername = resolvedUsername;
+    if (await User.exists({ username: finalUsername, ...tenantFilter })) {
+      const altCandidate = normEmail && normEmail !== finalUsername ? normEmail : `ph.${finalUsername}`;
+      if (await User.exists({ username: altCandidate, ...tenantFilter })) {
+        return res.status(409).json({ message: 'Tên đăng nhập đã tồn tại trong trường' });
+      }
+      finalUsername = altCandidate;
+    }
+
+    const passwordHash = await hashPassword(effectivePassword);
     const createdParent = await User.create({
-      username: normalizedUsername,
+      username: finalUsername,
       passwordHash,
       role: 'parent',
-      status: uniqueStudentIds.length > 0 ? 'active' : 'inactive',
+      status: 'active',
       permissions: [],
       tenantId: targetTenantId,
       profile: {
         fullName: profile.fullName.trim(),
-        phone: String(profile.phone || '').trim(),
-        email: String(profile.email || '').trim().toLowerCase()
+        phone: normPhone || String(profile.phone || '').trim(),
+        email: normEmail || String(profile.email || '').trim().toLowerCase()
       },
       parentInfo: {
         studentIds: uniqueStudentIds,
         registrationNote: String(registrationNote || 'Tài khoản do nhà trường cấp trực tiếp').trim().slice(0, 300)
+      },
+      handoverSlip: {
+        issuedAt: new Date(),
+        issuedBy: req.user._id,
+        issuedByName: req.user.profile?.fullName || req.user.username || 'Quản trị trường',
+        issueType: 'new_account',
+        encryptedPassword: encryptHandoverPassword(targetTenantId, effectivePassword),
+        deliveredAt: null,
+        deliveredByName: '',
+        passwordChangedByUser: false
       }
     });
 
@@ -250,10 +416,8 @@ const createParentAccount = async (req, res) => {
     });
 
     return res.status(201).json({
-      message: uniqueStudentIds.length > 0
-        ? 'Đã tạo và kích hoạt tài khoản phụ huynh thành công'
-        : 'Đã tạo tài khoản phụ huynh (chờ liên kết học sinh để kích hoạt)',
-      data: serializeParent(createdParent)
+      message: `Đã cấp tài khoản phụ huynh @${createdParent.username} (mật khẩu khởi tạo: ${effectivePassword}).`,
+      data: serializeParent(createdParent, studentMap)
     });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
@@ -278,26 +442,163 @@ const linkParentStudents = async (req, res) => {
       return res.status(400).json({ message: 'studentIds phải là danh sách mã học sinh hợp lệ' });
     }
     const uniqueIds = [...new Set(suppliedIds.map(String))];
+    let validStudents = [];
     if (uniqueIds.length > 0) {
-      const studentFilter = { _id: { $in: uniqueIds }, status: 'enrolled', ...tenantFilter };
-      const studentCount = await Student.countDocuments(studentFilter);
-      if (studentCount !== uniqueIds.length) {
-        return res.status(400).json({ message: 'Có học sinh không tồn tại hoặc không còn đang theo học tại trường' });
+      validStudents = await Student.find({
+        _id: { $in: uniqueIds },
+        status: { $in: ['enrolled', 'pending_admission', 'temporarily_absent'] },
+        ...tenantFilter
+      })
+        .select('_id fullName studentCode className status')
+        .lean();
+      if (validStudents.length !== uniqueIds.length) {
+        return res.status(400).json({ message: 'Có học sinh không tồn tại hoặc không còn theo học tại trường' });
       }
     }
+    const studentMap = new Map(validStudents.map((s) => [String(s._id), s]));
 
     const before = { studentIds: (parent.parentInfo?.studentIds || []).map(String) };
-    parent.parentInfo = { ...parent.parentInfo?.toObject?.(), studentIds: uniqueIds };
+    const removedIds = before.studentIds.filter((sid) => !uniqueIds.includes(sid));
+    parent.parentInfo = { ...(parent.parentInfo?.toObject?.() || parent.parentInfo || {}), studentIds: uniqueIds };
+    if (parent.status === 'inactive' && uniqueIds.length > 0) {
+      parent.status = 'active';
+    }
     await parent.save();
+
+    // Đồng bộ hai chiều khóa ngoại Student.parents[].userId
+    if (removedIds.length > 0) {
+      await Student.updateMany(
+        { _id: { $in: removedIds }, 'parents.userId': parent._id, ...tenantFilter },
+        { $set: { 'parents.$[elem].userId': null } },
+        { arrayFilters: [{ 'elem.userId': parent._id }] }
+      );
+    }
+
     const after = { studentIds: uniqueIds };
     await writeAudit(req, 'PARENT_STUDENTS_LINKED', parent, before, after, req.body.reason || '');
-    return res.json({ message: 'Đã liên kết hồ sơ học sinh với phụ huynh', data: serializeParent(parent) });
+    return res.json({
+      message: `Đã cập nhật liên kết (${uniqueIds.length} học sinh) cho tài khoản @${parent.username}.`,
+      data: serializeParent(parent, studentMap)
+    });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ message: error.message });
     }
     console.error('Link parent students failed:', error.message);
     return res.status(500).json({ message: 'Không thể liên kết học sinh cho phụ huynh' });
+  }
+};
+
+/**
+ * Xem trước số lượng tài khoản Phụ huynh sẽ được tự động tạo & gộp con từ danh sách Học sinh đang theo học.
+ */
+const previewAutoSyncParentAccounts = async (req, res) => {
+  try {
+    const tenantContext = assertTenantContext(req);
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
+    const classroomId = typeof req.query.classroomId === 'string' ? req.query.classroomId.trim() : '';
+
+    if (classroomId) {
+      if (!mongoose.isValidObjectId(classroomId)) {
+        return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
+      }
+      const clsExists = await Classroom.exists({ _id: classroomId, ...tenantFilter });
+      if (!clsExists) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học trong trường' });
+      }
+    }
+
+    const summary = await previewOrExecuteSchoolParentSync({
+      tenantId: targetTenantId,
+      classroomId,
+      dryRun: true
+    });
+
+    return res.json({ success: true, data: summary });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    console.error('Preview auto-sync parent accounts failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không thể kiểm tra đồng bộ tài khoản phụ huynh' });
+  }
+};
+
+/**
+ * Thực thi tự động tạo & gộp tài khoản Phụ huynh hàng loạt từ danh sách Học sinh của trường (hoặc 1 lớp):
+ * - Ưu tiên Phụ huynh 1 làm chính.
+ * - Dùng Số điện thoại hoặc Email làm `username`, mật khẩu mặc định `123456`.
+ * - Nếu SĐT/Email trùng với phụ huynh đã có tài khoản -> tự động add thêm con vào tài khoản đó.
+ */
+const autoSyncParentAccounts = async (req, res) => {
+  try {
+    const tenantContext = assertTenantContext(req);
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
+    const classroomId = typeof req.body?.classroomId === 'string' ? req.body.classroomId.trim() : '';
+
+    if (classroomId) {
+      if (!mongoose.isValidObjectId(classroomId)) {
+        return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
+      }
+      const clsExists = await Classroom.exists({ _id: classroomId, ...tenantFilter });
+      if (!clsExists) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học trong trường' });
+      }
+    }
+
+    const result = await runSafeTransaction(async (session) => {
+      const syncStats = await previewOrExecuteSchoolParentSync({
+        tenantId: targetTenantId,
+        classroomId,
+        dryRun: false,
+        session
+      });
+
+      await writeAudit(
+        req,
+        'PARENT_ACCOUNTS_AUTO_SYNCED',
+        req.user,
+        {},
+        {
+          classroomId: classroomId || 'ALL',
+          createdCount: syncStats.createdCount,
+          linkedCount: syncStats.linkedCount,
+          newlyLinkedStudentCount: syncStats.newlyLinkedStudentCount
+        },
+        'Đồng bộ tự động khởi tạo & gộp tài khoản Phụ huynh từ danh sách Học sinh',
+        session
+      );
+
+      return syncStats;
+    }, 'Không thể thực thi giao dịch đồng bộ tài khoản phụ huynh');
+
+    const parts = [];
+    if (result.createdCount > 0) {
+      parts.push(`tạo mới ${result.createdCount} tài khoản Phụ huynh (mật khẩu mặc định ${result.defaultPassword})`);
+    }
+    if (result.linkedCount > 0) {
+      parts.push(`gộp thêm con vào ${result.linkedCount} tài khoản Phụ huynh đã có`);
+    }
+
+    const message = parts.length > 0
+      ? `Đã hoàn tất đồng bộ: ${parts.join(' và ')}.`
+      : result.missingContactCount > 0
+        ? `Tất cả học sinh đủ thông tin đã có tài khoản Phụ huynh (còn ${result.missingContactCount} học sinh chưa khai báo SĐT/Email phụ huynh).`
+        : 'Tất cả học sinh đang theo học đều đã được cấp và liên kết tài khoản Phụ huynh đầy đủ.';
+
+    return res.json({
+      success: true,
+      message,
+      data: result
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    console.error('Auto-sync parent accounts failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không thể tự động tạo tài khoản phụ huynh' });
   }
 };
 
@@ -590,6 +891,16 @@ const createInternalAccount = async (req, res) => {
           phone: String(profile.phone || '').trim(),
           email: String(profile.email || '').trim().toLowerCase(),
           address: String(profile.address || '').trim()
+        },
+        handoverSlip: {
+          issuedAt: new Date(),
+          issuedBy: req.user._id,
+          issuedByName: req.user.profile?.fullName || req.user.username || 'Quản trị viên',
+          issueType: 'new_account',
+          encryptedPassword: encryptHandoverPassword(targetTenantId, password),
+          deliveredAt: null,
+          deliveredByName: '',
+          passwordChangedByUser: false
         }
       }], txOpts(session));
 
@@ -1045,7 +1356,19 @@ const updateInternalAccount = async (req, res) => {
       if (profile.email !== undefined) target.profile.email = String(profile.email || '').trim().toLowerCase();
       if (role !== undefined) target.role = role;
       if (status !== undefined) target.status = status;
-      if (password !== undefined) target.passwordHash = await hashPassword(password);
+      if (password !== undefined) {
+        target.passwordHash = await hashPassword(password);
+        target.handoverSlip = {
+          issuedAt: new Date(),
+          issuedBy: req.user._id,
+          issuedByName: req.user.profile?.fullName || req.user.username || 'Quản trị viên',
+          issueType: 'password_reset',
+          encryptedPassword: encryptHandoverPassword(target.tenantId || null, password),
+          deliveredAt: null,
+          deliveredByName: '',
+          passwordChangedByUser: false
+        };
+      }
       target.authVersion = (target.authVersion || 0) + 1;
       target.assignmentVersion = (target.assignmentVersion || 0) + 1;
 
@@ -1183,14 +1506,407 @@ const deactivateInternalAccount = async (req, res) => {
   }
 };
 
+const generateRandomReadablePassword = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let pass = 'Hn@';
+  for (let i = 0; i < 6; i += 1) {
+    pass += chars.charAt(crypto.randomInt(0, chars.length));
+  }
+  return pass;
+};
+
+/**
+ * Lấy danh sách Phiếu bàn giao Tài khoản & Mật khẩu khởi tạo lọc chính xác theo khoảng Ngày cấp (`fromDate` -> `toDate`).
+ * - `admin` trường: xem phiếu bàn giao của cả Nhân sự và Phụ huynh thuộc cùng `tenantId`.
+ * - `hr` trường: chỉ xem phiếu bàn giao của Nhân sự thuộc quyền quản lý (không bao gồm Phụ huynh, Admin hoặc Hiệu trưởng).
+ */
+const listAccountHandoverSlips = async (req, res) => {
+  try {
+    const tenantContext = assertTenantContext(req);
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const isHrActor = req.user?.role === 'hr';
+
+    const rawPage = Number(req.query.page || 1);
+    const rawLimit = Number(req.query.limit || 20);
+    if (!Number.isInteger(rawPage) || rawPage < 1 || !Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
+      return res.status(400).json({ success: false, message: 'Thông tin phân trang không hợp lệ' });
+    }
+
+    const fromDateStr = typeof req.query.fromDate === 'string' ? req.query.fromDate.trim() : '';
+    const toDateStr = typeof req.query.toDate === 'string' ? req.query.toDate.trim() : '';
+    const ymdPattern = /^\d{4}-\d{2}-\d{2}$/;
+
+    if ((fromDateStr && !ymdPattern.test(fromDateStr)) || (toDateStr && !ymdPattern.test(toDateStr))) {
+      return res.status(400).json({ success: false, message: 'Định dạng ngày lọc phải là YYYY-MM-DD' });
+    }
+    if (fromDateStr && toDateStr && fromDateStr > toDateStr) {
+      return res.status(400).json({ success: false, message: 'Ngày bắt đầu không được lớn hơn ngày kết thúc' });
+    }
+
+    // Loại bỏ nhân sự đã thu hồi quyền đăng nhập (`inactive`) và phụ huynh đang tạm ngưng (`suspended`);
+    // giữ lại tài khoản phụ huynh vừa tạo đang ở trạng thái `inactive` (Chờ liên kết bé & kích hoạt).
+    const andConditions = [
+      tenantFilter,
+      {
+        $or: [
+          { role: 'parent', status: { $ne: 'suspended' } },
+          { role: { $ne: 'parent' }, status: { $ne: 'inactive' } }
+        ]
+      }
+    ];
+
+    // Giới hạn phạm vi nhóm tài khoản theo đúng thẩm quyền người tra cứu
+    const accountType = typeof req.query.accountType === 'string' ? req.query.accountType.trim() : 'all';
+    if (isHrActor) {
+      andConditions.push({
+        role: { $in: assignableStaffRoles },
+        $nor: [{ role: 'principal', 'employeeInfo.position': { $in: ['principal', '', null] } }]
+      });
+    } else if (accountType === 'staff') {
+      andConditions.push({ role: { $in: assignableStaffRoles } });
+    } else if (accountType === 'parent') {
+      andConditions.push({ role: 'parent' });
+    } else {
+      andConditions.push({ role: { $in: [...assignableStaffRoles, 'parent'] } });
+    }
+
+    // Lọc chuẩn theo Ngày cấp (`handoverSlip.issuedAt`, fallback sang `createdAt` cho tài khoản chưa có issuedAt)
+    if (fromDateStr || toDateStr) {
+      const range = {};
+      if (fromDateStr) range.$gte = new Date(`${fromDateStr}T00:00:00.000+07:00`);
+      if (toDateStr) range.$lte = new Date(`${toDateStr}T23:59:59.999+07:00`);
+      andConditions.push({
+        $or: [
+          { 'handoverSlip.issuedAt': range },
+          {
+            'handoverSlip.issuedAt': { $in: [null, undefined] },
+            createdAt: range
+          }
+        ]
+      });
+    }
+
+    // Lọc trạng thái bàn giao (Tất cả / Chưa bàn giao / Đã bàn giao)
+    const deliveryStatus = typeof req.query.deliveryStatus === 'string' ? req.query.deliveryStatus.trim() : 'all';
+    if (deliveryStatus === 'undelivered') {
+      andConditions.push({ 'handoverSlip.deliveredAt': { $in: [null, undefined] } });
+    } else if (deliveryStatus === 'delivered') {
+      andConditions.push({ 'handoverSlip.deliveredAt': { $ne: null } });
+    }
+
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      andConditions.push({
+        $or: [
+          { username: regex },
+          { 'profile.fullName': regex },
+          { 'profile.phone': regex },
+          { 'employeeInfo.employeeId': regex }
+        ]
+      });
+    }
+
+    const queryFilter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+
+    const [users, total, tenantDoc] = await Promise.all([
+      User.find(queryFilter)
+        .select(
+          'username role status profile employeeInfo parentInfo createdAt lastLogin tenantId ' +
+          'handoverSlip.issuedAt handoverSlip.issuedBy handoverSlip.issuedByName handoverSlip.issueType ' +
+          'handoverSlip.deliveredAt handoverSlip.deliveredByName handoverSlip.passwordChangedByUser ' +
+          '+handoverSlip.encryptedPassword.iv +handoverSlip.encryptedPassword.tag +handoverSlip.encryptedPassword.cipherText'
+        )
+        .sort({ 'handoverSlip.issuedAt': -1, createdAt: -1, _id: -1 })
+        .skip((rawPage - 1) * rawLimit)
+        .limit(rawLimit)
+        .lean(),
+      User.countDocuments(queryFilter),
+      tenantContext.isSaaS && mongoose.isValidObjectId(tenantContext.tenantId)
+        ? Tenant.findById(tenantContext.tenantId).select('code name').lean()
+        : Promise.resolve(null)
+    ]);
+
+    const staffUserIds = users.filter((u) => u.role !== 'parent').map((u) => u._id);
+    const allStudentIds = [
+      ...new Set(
+        users
+          .filter((u) => u.role === 'parent')
+          .flatMap((u) => (u.parentInfo?.studentIds || []).map(String))
+      )
+    ];
+
+    const [employees, students] = await Promise.all([
+      staffUserIds.length > 0
+        ? Employee.find({ userId: { $in: staffUserIds }, ...tenantFilter })
+            .select('userId employeeCode position campus departmentName')
+            .lean()
+        : Promise.resolve([]),
+      allStudentIds.length > 0
+        ? Student.find({ _id: { $in: allStudentIds }, ...tenantFilter })
+            .select('fullName className studentCode')
+            .lean()
+        : Promise.resolve([])
+    ]);
+
+    const empByUserId = new Map(employees.map((e) => [String(e.userId), e]));
+    const stuById = new Map(students.map((s) => [String(s._id), s]));
+
+    const items = users
+      .filter((u) => {
+        if (!isHrActor) return true;
+        const emp = empByUserId.get(String(u._id));
+        const pos = emp?.position || u.employeeInfo?.position || '';
+        return !(u.role === 'principal' && pos !== 'vice_principal');
+      })
+      .map((u) => {
+        const emp = empByUserId.get(String(u._id)) || null;
+        const resolvedPos = emp?.position || u.employeeInfo?.position || (u.role === 'parent' ? 'parent' : positionByRole[u.role] || '');
+        const linkedStudents =
+          u.role === 'parent'
+            ? (u.parentInfo?.studentIds || [])
+                .map((sid) => stuById.get(String(sid)))
+                .filter(Boolean)
+                .map((s) => ({
+                  _id: s._id,
+                  fullName: s.fullName,
+                  className: s.className || '',
+                  studentCode: s.studentCode || ''
+                }))
+            : [];
+
+        const passwordChangedByUser = Boolean(u.handoverSlip?.passwordChangedByUser);
+        const decryptedPassword = !passwordChangedByUser
+          ? decryptHandoverPassword(u.tenantId || null, u.handoverSlip?.encryptedPassword)
+          : '';
+
+        return {
+          _id: u._id,
+          username: u.username,
+          role: u.role,
+          position: resolvedPos,
+          status: u.status,
+          fullName: u.profile?.fullName || u.username,
+          phone: u.profile?.phone || '',
+          email: u.profile?.email || '',
+          employeeCode: emp?.employeeCode || u.employeeInfo?.employeeId || '',
+          campus: emp?.campus || 'Cơ sở chính',
+          linkedStudents,
+          schoolCode: tenantDoc?.code || '',
+          schoolName: tenantDoc?.name || 'Trường Mầm non',
+          issuedAt: u.handoverSlip?.issuedAt || u.createdAt,
+          createdAt: u.createdAt,
+          issueType: u.handoverSlip?.issueType || 'new_account',
+          issuedByName: u.handoverSlip?.issuedByName || '',
+          initialPassword: decryptedPassword,
+          hasInitialPassword: Boolean(decryptedPassword),
+          passwordChangedByUser,
+          deliveredAt: u.handoverSlip?.deliveredAt || null,
+          deliveredByName: u.handoverSlip?.deliveredByName || '',
+          lastLogin: u.lastLogin || null
+        };
+      });
+
+    return res.json({
+      success: true,
+      data: items,
+      schoolInfo: {
+        code: tenantDoc?.code || '',
+        name: tenantDoc?.name || 'Trường Mầm non'
+      },
+      pagination: {
+        page: rawPage,
+        limit: rawLimit,
+        total,
+        totalPages: Math.ceil(total / rawLimit)
+      }
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    console.error('List handover slips failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không thể tải danh sách phiếu bàn giao tài khoản' });
+  }
+};
+
+/**
+ * Đánh dấu 1 hoặc nhiều Phiếu bàn giao là Đã bàn giao cho người nhận (hoặc bỏ đánh dấu).
+ */
+const markHandoverSlipsDelivered = async (req, res) => {
+  try {
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const rawIds = Array.isArray(req.body?.accountIds)
+      ? req.body.accountIds
+      : req.params.id
+        ? [req.params.id]
+        : [];
+
+    const validIds = [...new Set(rawIds.map(String).filter((id) => mongoose.isValidObjectId(id)))];
+    if (validIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Danh sách tài khoản cần xác nhận bàn giao không hợp lệ' });
+    }
+
+    const delivered = req.body?.delivered !== false;
+    const actorFullName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
+    const roleConstraint =
+      req.user?.role === 'hr'
+        ? {
+            role: { $in: assignableStaffRoles },
+            $nor: [{ role: 'principal', 'employeeInfo.position': { $in: ['principal', '', null] } }]
+          }
+        : { role: { $in: [...assignableStaffRoles, 'parent'] } };
+
+    const updateSet = delivered
+      ? { 'handoverSlip.deliveredAt': new Date(), 'handoverSlip.deliveredByName': actorFullName }
+      : { 'handoverSlip.deliveredAt': null, 'handoverSlip.deliveredByName': '' };
+
+    const result = await User.updateMany(
+      { _id: { $in: validIds }, ...roleConstraint, ...tenantFilter },
+      { $set: updateSet }
+    );
+
+    return res.json({
+      success: true,
+      message: delivered
+        ? `Đã đánh dấu bàn giao thành công ${result.modifiedCount || validIds.length} phiếu tài khoản.`
+        : 'Đã chuyển về trạng thái chưa bàn giao.',
+      modifiedCount: result.modifiedCount || 0
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: 'Không thể cập nhật trạng thái bàn giao' });
+  }
+};
+
+/**
+ * Cấp lại mật khẩu khởi tạo & xuất mới Phiếu bàn giao cho Nhân sự hoặc Phụ huynh (khi tài khoản cũ chưa lưu mật khẩu hoặc người dùng quên mật khẩu).
+ */
+const reissueHandoverPassword = async (req, res) => {
+  try {
+    const tenantContext = assertTenantContext(req);
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'ID tài khoản không hợp lệ' });
+    }
+
+    const target = await User.findOne({ _id: req.params.id, ...tenantFilter });
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản trong trường' });
+    }
+
+    if (String(target._id) === String(req.user._id)) {
+      return res.status(409).json({ success: false, message: 'Vui lòng đổi mật khẩu của chính bạn tại mục Hồ sơ cá nhân' });
+    }
+    if (target.role === 'admin') {
+      return res.status(409).json({ success: false, message: 'Không thể cấp lại mật khẩu tài khoản Quản trị viên qua màn hình này' });
+    }
+
+    const linkedEmployee =
+      target.role !== 'parent'
+        ? await Employee.findOne({ userId: target._id, ...tenantFilter }).select('employeeCode position campus').lean()
+        : null;
+
+    if (req.user?.role === 'hr') {
+      if (target.role === 'parent') {
+        return res.status(403).json({ success: false, message: 'Nhân sự (HR) không quản lý tài khoản Phụ huynh' });
+      }
+      const targetErr = canManageInternalTarget(req.user, target, linkedEmployee);
+      if (targetErr) return res.status(409).json({ success: false, message: targetErr });
+    }
+
+    const requestedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const defaultPwdForRole =
+      target.role === 'parent' && req.body?.useRandomPassword !== true
+        ? DEFAULT_PARENT_PASSWORD
+        : generateRandomReadablePassword();
+    const nextPlainPassword = requestedPassword || defaultPwdForRole;
+    const minPwdLength = target.role === 'parent' ? 6 : 8;
+    if (nextPlainPassword.length < minPwdLength || nextPlainPassword.length > 72) {
+      return res.status(422).json({
+        success: false,
+        message: `Mật khẩu bàn giao mới phải có từ ${minPwdLength} đến 72 ký tự`
+      });
+    }
+
+    const now = new Date();
+    const actorFullName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
+    target.passwordHash = await hashPassword(nextPlainPassword);
+    target.authVersion = (target.authVersion || 0) + 1;
+    target.handoverSlip = {
+      issuedAt: now,
+      issuedBy: req.user._id,
+      issuedByName: actorFullName,
+      issueType: 'password_reset',
+      encryptedPassword: encryptHandoverPassword(target.tenantId || null, nextPlainPassword),
+      deliveredAt: null,
+      deliveredByName: '',
+      passwordChangedByUser: false
+    };
+    await target.save();
+
+    await writeAudit(
+      req,
+      'ACCOUNT_HANDOVER_PASSWORD_REISSUED',
+      target,
+      {},
+      { username: target.username, role: target.role, authVersion: target.authVersion },
+      'Cấp mới mật khẩu phục vụ bàn giao tài khoản'
+    );
+
+    const tenantDoc =
+      tenantContext.isSaaS && mongoose.isValidObjectId(tenantContext.tenantId)
+        ? await Tenant.findById(tenantContext.tenantId).select('code name').lean()
+        : null;
+
+    return res.json({
+      success: true,
+      message: `Đã cấp mật khẩu bàn giao mới cho @${target.username}.`,
+      data: {
+        _id: target._id,
+        username: target.username,
+        role: target.role,
+        position: linkedEmployee?.position || target.employeeInfo?.position || (target.role === 'parent' ? 'parent' : positionByRole[target.role] || ''),
+        fullName: target.profile?.fullName || target.username,
+        phone: target.profile?.phone || '',
+        email: target.profile?.email || '',
+        employeeCode: linkedEmployee?.employeeCode || target.employeeInfo?.employeeId || '',
+        schoolCode: tenantDoc?.code || '',
+        schoolName: tenantDoc?.name || 'Trường Mầm non',
+        issuedAt: now,
+        issueType: 'password_reset',
+        issuedByName: actorFullName,
+        initialPassword: nextPlainPassword,
+        hasInitialPassword: true,
+        passwordChangedByUser: false,
+        deliveredAt: null
+      }
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    console.error('Reissue handover password failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không thể cấp lại mật khẩu bàn giao' });
+  }
+};
+
 module.exports = {
   createParentAccount,
   linkParentStudents,
   listParents,
   updateParentStatus,
+  previewAutoSyncParentAccounts,
+  autoSyncParentAccounts,
   listInternalAccounts,
   createInternalAccount,
   updateInternalAccountRole,
   updateInternalAccount,
-  deactivateInternalAccount
+  deactivateInternalAccount,
+  listAccountHandoverSlips,
+  markHandoverSlipsDelivered,
+  reissueHandoverPassword
 };

@@ -1,1 +1,807 @@
-.hr-journal{padding:24px;color:#243865}.hr-journal header small{color:#7180bc;letter-spacing:.08em}.hr-journal h2{margin:8px 0}.hr-journal p{line-height:1.65}.hr-journal-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:14px;align-items:end;margin:24px 0}.hr-journal label{display:grid;gap:8px;font-size:14px;font-weight:600}.hr-journal input,.hr-journal select{width:100%;min-height:46px;border:1px solid #dbe3f7;border-radius:12px;background:#fff;padding:10px;color:#243865}.hr-journal-table{overflow-x:auto;border:1px solid #e5eafb;border-radius:14px}.hr-journal-table table{width:100%;border-collapse:collapse;text-align:left}.hr-journal-table th{background:#f2f5ff;padding:14px;font-size:13px}.hr-journal-table td{padding:14px;border-top:1px solid #edf0fa;vertical-align:top;overflow-wrap:anywhere;min-width:120px}.hr-journal-table small{display:block;color:#7b88a4;margin-top:6px;font-size:12px}.hr-journal footer{display:flex;align-items:center;gap:12px;margin:20px 0}.hr-journal footer span{margin-right:auto}.hr-journal details{padding:18px;background:#f5f7ff;border-radius:14px}.hr-journal summary{cursor:pointer;font-weight:700}.hr-journal-error{background:#fff0f0;padding:12px;border-radius:10px;color:#aa3047}.hr-journal-overlay{position:fixed;inset:0;z-index:10000;background:#16264f88;display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(5px)}.hr-journal-overlay>section{background:white;border-radius:22px;width:min(100%,1000px);max-height:90dvh;overflow:auto;padding:28px;box-shadow:0 24px 80px #182a5555;color:#243865}.hr-journal-overlay header{display:flex;justify-content:space-between;align-items:center;gap:20px}.hr-journal-overlay p{overflow-wrap:anywhere}@media(max-width:900px){.hr-journal-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.hr-journal footer{flex-wrap:wrap}.hr-journal{padding:16px}}
+/* ==========================================================================
+   NHẬT KÝ HOẠT ĐỘNG PHÂN HIỆU (Audit Journal)
+   Thiết kế độ tương phản cao, chữ rõ nét cho người cận & người lớn tuổi,
+   hiển thị ngôn ngữ tự nhiên tiếng Việt và modal cô lập tương tác tuyệt đối.
+   ========================================================================== */
+
+.audit-journal {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: #0f172a;
+}
+
+/* 1. Dải thẻ thống kê tổng quan (4 KPI Cards) */
+.audit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.audit-kpi-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.audit-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.audit-kpi-card.is-active {
+  border-width: 2px;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.14);
+}
+
+.audit-kpi-card.kpi-total.is-active {
+  border-color: #1d4ed8;
+  background: #f8fbff;
+}
+
+.audit-kpi-card.kpi-change {
+  border-color: #a7f3d0;
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+}
+.audit-kpi-card.kpi-change.is-active {
+  border-color: #059669;
+}
+
+.audit-kpi-card.kpi-read {
+  border-color: #bfdbfe;
+  background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
+}
+.audit-kpi-card.kpi-read.is-active {
+  border-color: #2563eb;
+}
+
+.audit-kpi-card.kpi-blocked {
+  border-color: #e2e8f0;
+  background: #ffffff;
+}
+.audit-kpi-card.kpi-blocked.has-alerts {
+  border-color: #fca5a5;
+  background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%);
+}
+.audit-kpi-card.kpi-blocked.is-active {
+  border-color: #dc2626;
+}
+
+.audit-kpi-meta span {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 4px;
+}
+
+.audit-kpi-meta strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.15;
+}
+
+.audit-kpi-meta small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.audit-kpi-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kpi-total .audit-kpi-icon {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.kpi-change .audit-kpi-icon {
+  background: #d1fae5;
+  color: #047857;
+}
+.kpi-read .audit-kpi-icon {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.kpi-blocked .audit-kpi-icon {
+  background: #f1f5f9;
+  color: #475569;
+}
+.kpi-blocked.has-alerts .audit-kpi-icon {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* 2. Khung Bộ lọc & Thanh chọn nhanh */
+.audit-filter-panel {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.audit-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.audit-op-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.audit-op-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.audit-op-pill:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.audit-op-pill.active-all {
+  background: #1e3a8a;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}
+
+.audit-op-pill.active-change {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.audit-op-pill.active-read {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.audit-op-pill.active-export {
+  background: #7c3aed;
+  border-color: #6d28d9;
+  color: #ffffff;
+}
+
+.audit-op-pill.active-blocked {
+  background: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.audit-date-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.audit-date-presets > span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+  margin-right: 2px;
+}
+
+.audit-preset-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.audit-preset-btn:hover,
+.audit-preset-btn.is-selected {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.audit-filter-grid {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.audit-filter-row-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 220px)) 1fr auto;
+  gap: 12px;
+  align-items: end;
+  margin-top: 12px;
+}
+
+.audit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.audit-field input,
+.audit-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.audit-field input:focus,
+.audit-field select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.audit-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.audit-search-input-wrap svg {
+  position: absolute;
+  left: 12px;
+  color: #475569;
+  pointer-events: none;
+}
+
+.audit-search-input-wrap input {
+  padding-left: 38px;
+}
+
+.audit-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* 3. Khung danh sách Nhật ký */
+.audit-list-card {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.audit-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-bottom: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.audit-list-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.audit-list-head p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.audit-table-wrap {
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.audit-table th {
+  padding: 13px 16px;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1.5px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.audit-table td {
+  padding: 15px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+  font-size: 14.5px;
+  color: #0f172a;
+}
+
+.audit-table tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+.audit-table tbody tr:hover {
+  background: #f8fbff;
+}
+
+.audit-table tbody tr.row-blocked {
+  background: #fffafa;
+}
+
+.audit-table tbody tr.row-blocked:hover {
+  background: #fef2f2;
+}
+
+/* Cột Thời điểm */
+.audit-time-cell strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-time-cell span {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  margin-top: 2px;
+}
+
+.audit-time-cell small {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Cột Người thực hiện */
+.audit-actor-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.audit-actor-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #dbeafe;
+  color: #1e40af;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.audit-actor-info strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.audit-role-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.audit-role-badge.tone-violet {
+  background: #f5f3ff;
+  color: #5b21b6;
+  border-color: #ddd6fe;
+}
+.audit-role-badge.tone-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+.audit-role-badge.tone-emerald {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+.audit-role-badge.tone-amber {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+.audit-role-badge.tone-sky {
+  background: #f0f9ff;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+.audit-role-badge.tone-orange {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+.audit-role-badge.tone-teal {
+  background: #f0fdfa;
+  color: #0f766e;
+  border-color: #99f6e4;
+}
+.audit-role-badge.tone-slate {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+/* Cột Phân loại thao tác */
+.audit-op-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.audit-op-badge.op-change {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1.5px solid #6ee7b7;
+}
+
+.audit-op-badge.op-read {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1.5px solid #93c5fd;
+}
+
+.audit-op-badge.op-export {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1.5px solid #c4b5fd;
+}
+
+.audit-op-badge.op-blocked {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1.5px solid #fca5a5;
+}
+
+.audit-category-sub {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #475569;
+}
+
+/* Cột Nội dung ngôn ngữ tự nhiên */
+.audit-story-title {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.4;
+}
+
+.audit-story-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.45;
+}
+
+/* Chân trang phân trang */
+.audit-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 20px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  font-size: 14px;
+  color: #1e293b;
+}
+
+.audit-pagination-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Quyền xem dữ liệu */
+.audit-policy-box {
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+
+.audit-policy-box summary {
+  cursor: pointer;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.audit-policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.audit-policy-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.audit-policy-item strong {
+  display: block;
+  color: #0f172a;
+  margin-bottom: 3px;
+}
+
+/* 4. MODAL CHI TIẾT NHẬT KÝ — CÔ LẬP TƯƠNG TÁC TUYỆT ĐỐI */
+.audit-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(9, 14, 28, 0.8);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+.audit-modal-dialog {
+  width: min(780px, 100%);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border-radius: 20px;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 28px 70px rgba(2, 6, 23, 0.5);
+  color: #0f172a;
+  overflow: hidden;
+}
+
+.audit-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.audit-modal-header h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.audit-modal-body {
+  padding: 20px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.audit-modal-sentence {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #eff6ff;
+  border: 1.5px solid #93c5fd;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: #0f172a;
+}
+
+.audit-modal-sentence.is-blocked {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.audit-modal-sentence.is-change {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.audit-modal-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.audit-modal-meta-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+}
+
+.audit-modal-meta-box span {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.audit-modal-meta-box strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.audit-modal-meta-box small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13.5px;
+  color: #334155;
+}
+
+.audit-changes-section h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.audit-diff-before {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 600;
+}
+
+.audit-diff-after {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-weight: 800;
+}
+
+.audit-context-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #1e293b;
+}
+
+.audit-tech-details {
+  border-top: 1px dashed #cbd5e1;
+  padding-top: 10px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.audit-tech-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #475569;
+}
+
+.audit-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+@media (max-width: 1024px) {
+  .audit-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-filter-row-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .audit-kpi-grid,
+  .audit-filter-grid,
+  .audit-filter-row-dates,
+  .audit-modal-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}

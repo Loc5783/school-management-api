@@ -25,6 +25,36 @@ const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { generateSchoolUserToken, generatePlatformAdminToken } = require('../utils/saasJwt');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
+const {
+  normalizeParentPhoneUsername,
+  normalizeParentEmailUsername
+} = require('../../services/parentAutoAccountService');
+
+/**
+ * Tạo điều kiện đối chiếu đăng nhập linh hoạt:
+ * - Khớp trực tiếp `username` (hỗ trợ cả chữ thường cho email/SĐT).
+ * - Với tài khoản Phụ huynh (`role: 'parent'`), cho phép đăng nhập bằng cả **Số điện thoại** hoặc **Email** lưu trong hồ sơ.
+ */
+const buildSchoolUserLookupOr = (rawUsername) => {
+  const clean = String(rawUsername || '').trim();
+  const lower = clean.toLowerCase();
+  const normPhone = normalizeParentPhoneUsername(clean);
+  const normEmail = normalizeParentEmailUsername(clean);
+
+  const orList = [{ username: clean }];
+  if (lower !== clean) {
+    orList.push({ username: lower });
+  }
+  if (normPhone) {
+    if (normPhone !== clean) orList.push({ username: normPhone });
+    orList.push({ role: 'parent', 'profile.phone': normPhone });
+  }
+  if (normEmail) {
+    if (normEmail !== clean && normEmail !== lower) orList.push({ username: normEmail });
+    orList.push({ role: 'parent', 'profile.email': normEmail });
+  }
+  return orList;
+};
 
 const buildSuperAdminPayload = (platformAdmin) => ({
   success: true,
@@ -173,10 +203,11 @@ const login = async (req, res) => {
         }
       }
 
-      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username + password (tránh bắt người dùng nhớ mã trường)
+      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username / SĐT / Email + password
+      const userLookupOr = buildSchoolUserLookupOr(cleanUsername);
       const candidateUsers = await User.find({
         tenantId: { $ne: null },
-        username: cleanUsername
+        $or: userLookupOr
       }).limit(30);
 
       if (candidateUsers.length > 0) {
@@ -227,12 +258,14 @@ const login = async (req, res) => {
       }
 
       // Bước 1C: Tương thích ngược tài khoản đơn trường Legacy (tenantId: null)
-      const legacyUser = await User.findOne({
+      const legacyCandidates = await User.find({
         tenantId: { $in: [null, undefined] },
-        username: cleanUsername
-      });
+        $or: userLookupOr
+      }).limit(10);
 
-      if (legacyUser) {
+      for (const legacyUser of legacyCandidates) {
+        const isLegacyMatch = await bcrypt.compare(password, legacyUser.passwordHash);
+        if (!isLegacyMatch) continue;
         if (isUserLockedOrExpired(legacyUser, now)) {
           return res.status(401).json({
             success: false,
@@ -240,29 +273,25 @@ const login = async (req, res) => {
             message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
           });
         }
+        legacyUser.lastLogin = now;
+        await legacyUser.save();
 
-        const isLegacyMatch = await bcrypt.compare(password, legacyUser.passwordHash);
-        if (isLegacyMatch) {
-          legacyUser.lastLogin = now;
-          await legacyUser.save();
+        const { generateToken } = require('../../utils/jwt');
+        const token = generateToken(legacyUser);
 
-          const { generateToken } = require('../../utils/jwt');
-          const token = generateToken(legacyUser);
-
-          return res.status(200).json({
-            success: true,
-            message: 'Đăng nhập thành công',
-            token,
-            tenant: null,
-            user: {
-              _id: legacyUser._id,
-              username: legacyUser.username,
-              role: legacyUser.role,
-              profile: legacyUser.profile,
-              tenantId: null
-            }
-          });
-        }
+        return res.status(200).json({
+          success: true,
+          message: 'Đăng nhập thành công',
+          token,
+          tenant: null,
+          user: {
+            _id: legacyUser._id,
+            username: legacyUser.username,
+            role: legacyUser.role,
+            profile: legacyUser.profile,
+            tenantId: null
+          }
+        });
       }
 
       return res.status(401).json({
@@ -279,14 +308,22 @@ const login = async (req, res) => {
     let schoolUser = null;
 
     if (tenant) {
-      schoolUser = await User.findOne({
+      const schoolCandidates = await User.find({
         tenantId: tenant._id,
-        username: cleanUsername
+        $or: buildSchoolUserLookupOr(cleanUsername)
+      }).limit(10);
+
+      // Ưu tiên khớp chính xác username trước, sau đó mới khớp SĐT/Email phụ huynh
+      schoolCandidates.sort((a, b) => {
+        const aExact = a.username.toLowerCase() === cleanUsername.toLowerCase() ? 1 : 0;
+        const bExact = b.username.toLowerCase() === cleanUsername.toLowerCase() ? 1 : 0;
+        return bExact - aExact;
       });
 
-      if (schoolUser) {
-        const isSchoolMatch = await bcrypt.compare(password, schoolUser.passwordHash);
+      for (const candidate of schoolCandidates) {
+        const isSchoolMatch = await bcrypt.compare(password, candidate.passwordHash);
         if (isSchoolMatch) {
+          schoolUser = candidate;
           if (isTenantSuspended(tenant)) {
             return res.status(403).json({
               success: false,
@@ -305,6 +342,9 @@ const login = async (req, res) => {
           const payload = await buildSchoolUserPayload(schoolUser, tenant);
           return res.status(200).json(payload);
         }
+      }
+      if (!schoolUser && schoolCandidates.length === 1) {
+        schoolUser = schoolCandidates[0];
       }
     }
 

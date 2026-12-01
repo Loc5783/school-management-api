@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import {
   createFoodSample,
   disposeFoodSample,
@@ -103,6 +104,16 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     const timer = window.setInterval(() => setNowTs(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useModalIsolation(
+    showCreateModal || Boolean(disposeTarget),
+    () => {
+      if (submitting) return;
+      if (showCreateModal) setShowCreateModal(false);
+      if (disposeTarget) setDisposeTarget(null);
+    },
+    submitting
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -271,9 +282,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
         <button
           type="button"
-          className={`nt-kpi-card ${readyDisposeCount > 0 ? 'is-warning' : ''} ${
-            statusFilter === 'ready_dispose' ? 'is-active' : ''
-          }`}
+          className={`nt-kpi-card ${readyDisposeCount > 0 ? 'is-warning' : ''} ${statusFilter === 'ready_dispose' ? 'is-active' : ''
+            }`}
           onClick={() => setStatusFilter(statusFilter === 'ready_dispose' ? 'all' : 'ready_dispose')}
         >
           <span className="nt-kpi-label">Đã đủ ≥ 24 giờ (Chờ hủy)</span>
@@ -430,7 +440,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                       </td>
                       <td>
                         <div className="finance-student-cell">
-                          <strong>{sample.dishName}</strong>
+                          <strong>{cleanFoodLabel(sample.dishName)}</strong>
                           <span>{MEAL_LABELS[sample.mealType] || sample.mealType}</span>
                         </div>
                       </td>
@@ -468,9 +478,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                       </td>
                       <td>
                         <span
-                          className={`finance-badge ${
-                            sample.isReadyToDispose ? 'is-partial' : statusMeta.cls
-                          }`}
+                          className={`finance-badge ${sample.isReadyToDispose ? 'is-partial' : statusMeta.cls
+                            }`}
                         >
                           {sample.isReadyToDispose ? 'Đủ 24h · Chờ hủy mẫu' : statusMeta.label}
                         </span>
@@ -543,10 +552,13 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       {/* MODAL GHI NHẬN LƯU MẪU 24H TINH GỌN, ĐÚNG PHÁP LUẬT */}
       {showCreateModal &&
         createPortal(
-          <div className="modal-backdrop">
+          <div className="modal-backdrop" role="presentation">
             <form
               className="content-card student-form"
-              style={{ width: 'min(660px, 100%)' }}
+              style={{ width: 'min(660px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
               onSubmit={handleSubmitSample}
             >
               <div className="card-heading" style={{ padding: '0 0 14px' }}>
@@ -557,11 +569,12 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 </div>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng cửa sổ lưu mẫu"
                   disabled={submitting}
                   onClick={() => setShowCreateModal(false)}
                 >
-                  Đóng
+                  <Icon name="close" size={18} />
                 </button>
               </div>
 
@@ -574,11 +587,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                       <button
                         key={`${item.mealType}-${item.dishName}`}
                         type="button"
-                        className={`nt-chip ${
-                          sampleForm.dishName === item.dishName && sampleForm.mealType === item.mealType
+                        className={`nt-chip ${sampleForm.dishName === item.dishName && sampleForm.mealType === item.mealType
                             ? 'is-selected'
                             : ''
-                        }`}
+                          }`}
                         onClick={() => {
                           const guessed = guessUnitForDish(item.dishName);
                           setSampleForm((prev) => ({
@@ -750,10 +762,13 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       {/* MODAL HỦY MẪU SAU 24H HOẶC NIÊM PHONG SỰ CỐ */}
       {disposeTarget &&
         createPortal(
-          <div className="modal-backdrop">
+          <div className="modal-backdrop" role="presentation">
             <form
               className="content-card student-form"
-              style={{ width: 'min(520px, 100%)' }}
+              style={{ width: 'min(520px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
               onSubmit={handleConfirmDispose}
             >
               <div className="card-heading" style={{ padding: '0 0 14px' }}>
@@ -765,16 +780,17 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                       : 'Niêm phong / Gửi xét nghiệm ATTP'}
                   </h2>
                   <p>
-                    Mẫu: <strong>{disposeTarget.dishName}</strong> ({disposeTarget.sampleCode})
+                    Mẫu: <strong>{cleanFoodLabel(disposeTarget.dishName)}</strong> ({disposeTarget.sampleCode})
                   </p>
                 </div>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng cửa sổ xử lý mẫu"
                   disabled={submitting}
                   onClick={() => setDisposeTarget(null)}
                 >
-                  Đóng
+                  <Icon name="close" size={18} />
                 </button>
               </div>
 
@@ -829,3 +845,4 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     </div>
   );
 }
+

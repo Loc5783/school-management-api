@@ -50,12 +50,12 @@ export default function Dashboard() {
 
   const todayText = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const headerProps = {
-    title: isPrincipal ? 'Tổng quan hiệu trưởng' : 'Tổng quan',
+    title: isPrincipal ? 'Tổng quan hiệu trưởng' : isTeacher ? 'Tổng quan Lớp học của tôi' : 'Tổng quan',
     subtitle: `Hôm nay là ${todayText}.`,
     actions: (
-      <Link className="button button-primary" to={isPrincipal ? '/reports' : '/attendance'}>
+      <Link className={`button ${isPrincipal ? 'button-primary' : 'button-emerald'}`} to={isPrincipal ? '/reports' : '/attendance'}>
         <Icon name={isPrincipal ? 'chart' : 'attendance'} size={18} />
-        {isPrincipal ? 'Xem báo cáo trường' : 'Điểm danh hôm nay'}
+        {isPrincipal ? 'Xem báo cáo trường' : 'Điểm danh & Trả trẻ ngay'}
       </Link>
     )
   };
@@ -217,35 +217,94 @@ export default function Dashboard() {
 
       {isTeacher ? (
         <section className="content-card" aria-label="Công việc lớp học hôm nay" style={{ padding: '18px 22px', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
             <div>
-              <p className="card-kicker" style={{ marginBottom: '2px' }}>LỚP HỌC CỦA TÔI HÔM NAY</p>
-              <h2 style={{ margin: 0, fontSize: '17px' }}>Thao tác nhanh dành riêng cho Giáo viên đứng lớp</h2>
+              <p className="card-kicker" style={{ marginBottom: '2px', color: '#047857', fontWeight: 800 }}>
+                4 VIỆC TRỌNG TÂM HẰNG NGÀY CỦA GIÁO VIÊN
+              </p>
+              <h2 style={{ margin: 0, fontSize: '19px', color: '#0f172a' }}>
+                Chọn nhanh chức năng cần thực hiện (Phân màu trực quan)
+              </h2>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: '14px' }}>
             {[
-              { title: isTenantModuleEnabled('pickups', tenant) ? 'Điểm danh & Trả trẻ' : 'Điểm danh Lớp học', desc: isTenantModuleEnabled('pickups', tenant) ? 'Ghi nhận trẻ đến lớp & bàn giao chiều' : 'Ghi nhận trẻ đến lớp trong ngày', to: '/attendance', tone: 'green', icon: 'attendance' },
-              { title: 'Sổ chăm sóc hằng ngày', desc: 'Cập nhật ăn, ngủ, vệ sinh & sức khỏe', to: '/daily-care', tone: 'blue', icon: 'card' },
-              { title: 'Tin nhắn Phụ huynh', desc: 'Trao đổi trực tiếp với phụ huynh lớp', to: '/messages', tone: 'violet', icon: 'chat' },
-              { title: 'Thực đơn & Dị ứng lớp', desc: 'Kiểm tra món ăn & trẻ dị ứng hôm nay', to: '/nutrition', tone: 'orange', icon: 'utensils' }
+              {
+                title: isTenantModuleEnabled('pickups', tenant) ? '1. Điểm danh & Trả trẻ' : '1. Điểm danh Lớp học',
+                desc: isTenantModuleEnabled('pickups', tenant)
+                  ? 'Đón trẻ đến lớp buổi sáng & bàn giao trả trẻ buổi chiều'
+                  : 'Ghi nhận sĩ số học sinh có mặt, đi muộn, nghỉ phép',
+                cta: 'Mở Điểm danh ngay →',
+                btnCls: 'button-emerald',
+                bg: '#ecfdf5',
+                border: '#34d399',
+                to: '/attendance',
+                icon: 'attendance'
+              },
+              {
+                title: '2. Sổ chăm sóc lớp',
+                desc: 'Cập nhật nhanh ăn, ngủ, sức khỏe & gửi thông báo lớp',
+                cta: 'Ghi Sổ chăm sóc →',
+                btnCls: 'button-primary',
+                bg: '#eff6ff',
+                border: '#60a5fa',
+                to: '/daily-care',
+                icon: 'card'
+              },
+              {
+                title: '3. Thực đơn & Trẻ dị ứng',
+                desc: 'Xem món ăn từng buổi, danh sách dị ứng & nhận suất ăn',
+                cta: 'Xem Thực đơn & Dị ứng →',
+                btnCls: 'button-amber',
+                bg: '#fffbeb',
+                border: '#fbbf24',
+                to: '/nutrition',
+                icon: 'utensils'
+              },
+              {
+                title: '4. Tin nhắn Phụ huynh',
+                desc: 'Nhắn tin riêng 1-1 với bố mẹ từng học sinh trong lớp',
+                cta: 'Mở Tin nhắn lớp →',
+                btnCls: 'button-violet',
+                bg: '#f5f3ff',
+                border: '#a78bfa',
+                to: '/messages',
+                icon: 'chat'
+              }
             ]
               .filter((item) => isRouteAllowedByTenant(item.to, tenant))
               .map((item) => (
-              <Link
-                key={item.title}
-                to={item.to}
-                className="quick-action"
-                style={{ margin: 0, padding: '12px 14px', border: '1px solid #e2e8f0', borderRadius: '14px', background: '#f8fafc' }}
-              >
-                <span className={`quick-icon ${item.tone}`}><Icon name={item.icon} /></span>
-                <span>
-                  <strong style={{ display: 'block' }}>{item.title}</strong>
-                  <small>{item.desc}</small>
-                </span>
-                <Icon name="chevronRight" size={16} />
-              </Link>
-            ))}
+                <article
+                  key={item.title}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '16px',
+                    border: `1.5px solid ${item.border}`,
+                    borderRadius: '14px',
+                    background: item.bg
+                  }}
+                >
+                  <div>
+                    <strong style={{ display: 'block', fontSize: '16.5px', color: '#0f172a', marginBottom: 4 }}>
+                      {item.title}
+                    </strong>
+                    <p style={{ margin: 0, fontSize: '14px', color: '#1e293b', lineHeight: 1.45 }}>
+                      {item.desc}
+                    </p>
+                  </div>
+                  <Link
+                    to={item.to}
+                    className={`button ${item.btnCls}`}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    <Icon name={item.icon} size={17} />
+                    {item.cta}
+                  </Link>
+                </article>
+              ))}
           </div>
         </section>
       ) : (
@@ -394,9 +453,9 @@ export default function Dashboard() {
         </article>
 
         <aside className="quick-panel">
-          <p className="card-kicker">TRUY CẬP NHANH</p>
-          <h2>Công việc hôm nay</h2>
-          {isRouteAllowedByTenant('/attendance', tenant) && (
+          <p className="card-kicker">TIỆN ÍCH &amp; CHẾ ĐỘ CÁ NHÂN</p>
+          <h2>{isTeacher ? 'Công việc & Chế độ của tôi' : 'Công việc hôm nay'}</h2>
+          {!isTeacher && isRouteAllowedByTenant('/attendance', tenant) && (
             <Link to="/attendance" className="quick-action">
               <span className="quick-icon blue"><Icon name="attendance" /></span>
               <span>
@@ -411,21 +470,40 @@ export default function Dashboard() {
               {isRouteAllowedByTenant('/attendance/leave-requests', tenant) && (
                 <Link to="/attendance/leave-requests" className="quick-action">
                   <span className="quick-icon orange"><Icon name="attendance" /></span>
-                  <span><strong>Đơn nghỉ lớp tôi</strong><small>Theo dõi đơn phụ huynh đã gửi</small></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Đơn xin nghỉ của học sinh</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Xem các bé có đơn xin nghỉ phép hôm nay</small>
+                  </span>
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/nutrition', tenant) && (
-                <Link to="/nutrition" className="quick-action">
-                  <span className="quick-icon violet"><Icon name="utensils" /></span>
-                  <span><strong>Thực đơn & lưu ý ăn uống</strong><small>Xem thực đơn và cảnh báo của lớp</small></span>
+              {isRouteAllowedByTenant('/my-staffing', tenant) && (
+                <Link to="/my-staffing" className="quick-action">
+                  <span className="quick-icon blue"><Icon name="calendar" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Lịch phân công &amp; Dạy thay</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Kiểm tra ca đứng lớp trong ngày</small>
+                  </span>
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/messages', tenant) && (
-                <Link to="/messages" className="quick-action">
-                  <span className="quick-icon blue"><Icon name="chat" /></span>
-                  <span><strong>Trao đổi phụ huynh</strong><small>Tin nhắn theo từng học sinh</small></span>
+              {isRouteAllowedByTenant('/assets', tenant) && (
+                <Link to="/assets" className="quick-action">
+                  <span className="quick-icon green"><Icon name="settings" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Đề xuất mua sắm lớp</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Xin cấp học cụ, đồ chơi, vật tư lớp</small>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/my-leave-requests', tenant) && (
+                <Link to="/my-leave-requests" className="quick-action">
+                  <span className="quick-icon violet"><Icon name="clock" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Xin nghỉ phép cá nhân</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Gửi đơn nghỉ phép lên Ban Giám hiệu</small>
+                  </span>
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}

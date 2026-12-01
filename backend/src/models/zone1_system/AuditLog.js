@@ -81,7 +81,9 @@ const AuditLogSchema = new mongoose.Schema({
       'CAMPUS_CONFIG_UPDATED',
       'TIMEKEEPING_DEVICE_MANAGED',
       'BIOMETRIC_SYNC_EXECUTED',
-      'SELF_PROFILE_UPDATED'
+      'SELF_PROFILE_UPDATED',
+      'ACCOUNT_HANDOVER_PASSWORD_REISSUED',
+      'PARENT_ACCOUNTS_AUTO_SYNCED'
     ],
     required: true
   },

@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+/**
+ * Hộp thoại Nhập danh sách Học sinh từ Excel (.xlsx):
+ * - Chuẩn hóa Mã ID Học sinh dạng số nguyên dương 8 chữ số `YY1YY2SSSS` (VD: `26270001` cho niên khóa `2026-2027`),
+ *   tương thích 100% với máy chấm công Hikvision ISAPI, ZKTeco, Ronald Jack (`Int32`) và không bị Excel cắt số đầu.
+ * - Xem trước chính xác Mã ID sẽ tự cấp, phát hiện trùng mã với học sinh cũ/nhân sự và hỗ trợ tự động cấp lại mã không trùng 1 chạm.
+ * - Nút đóng `✕` nổi bật độ tương phản cao trên mọi kích thước màn hình + hỗ trợ phím `Esc` và đóng khi bấm nền ngoài.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import Icon from './Icon';
 import StudentPagination from './StudentPagination';
 import { downloadExcelTemplate, previewExcelImport, confirmExcelImport } from '../api/students';
@@ -7,9 +15,27 @@ import { getStoredUser } from '../utils/storage';
 
 const MULTI_CLASS_TARGET = '__ALL__';
 
+const computeCurrentSchoolYearInfo = (schoolYearStr = '') => {
+  const now = new Date();
+  const curStart = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
+  const match = String(schoolYearStr || '').trim().match(/^(\d{4})\s*[-–/]\s*(\d{4})$/);
+  const startYear = match ? Math.max(Number(match[1]), curStart) : curStart;
+  const endYear = startYear + 1;
+  const yy1 = String(startYear % 100).padStart(2, '0');
+  const yy2 = String(endYear % 100).padStart(2, '0');
+  const prefix = `${yy1}${yy2}`.startsWith('0') ? String(startYear) : `${yy1}${yy2}`;
+  return {
+    schoolYearLabel: `${startYear}–${endYear}`,
+    prefix,
+    exampleCode: `${prefix}0001`
+  };
+};
+
 export default function StudentExcelImportModal({ isOpen, onClose, defaultClassroomId, classrooms = [], onSuccess }) {
-  const userRole = getStoredUser().role;
-  const canMultiClassImport = ['admin', 'principal'].includes(userRole);
+  const navigate = useNavigate();
+  const userRole = getStoredUser()?.role || '';
+  const isAdmin = userRole === 'admin';
+  const canMultiClassImport = ['admin', 'principal', 'hr'].includes(userRole);
 
   const [prevDefaultClassroomId, setPrevDefaultClassroomId] = useState(defaultClassroomId);
   const [selectedClassId, setSelectedClassId] = useState(() => {
@@ -122,6 +148,16 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
     };
   }, [isOpen]);
 
+  const currentClass = useMemo(
+    () => classrooms.find((c) => String(c._id) === String(selectedClassId)),
+    [classrooms, selectedClassId]
+  );
+
+  const yearCodeMeta = useMemo(
+    () => computeCurrentSchoolYearInfo(currentClass?.schoolYear || classrooms[0]?.schoolYear || ''),
+    [currentClass, classrooms]
+  );
+
   const handleDownloadTemplate = async () => {
     if (downloading) return;
     try {
@@ -143,7 +179,6 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('Lỗi tải template:', err);
       setError(err.response?.data?.message || err.message || 'Không thể tải file mẫu. Vui lòng thử lại sau.');
     } finally {
       setDownloading(false);
@@ -203,12 +238,45 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       const stableKey = `import-${selectedClassId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setImportKey(stableKey);
     } catch (err) {
-      console.error('Lỗi xem trước import:', err);
       setError(err.response?.data?.message || 'Không thể đọc và phân tích tập tin Excel.');
     } finally {
       previewingRef.current = false;
       setPreviewing(false);
     }
+  };
+
+  // Tự động xóa mã nhập tay bị trùng để hệ thống cấp Mã ID số nguyên niên khóa tiếp theo không trùng
+  const handleAutoResolveCodeConflicts = () => {
+    if (!previewData?.rows?.length) return;
+    setPreviewData((prev) => {
+      if (!prev) return prev;
+      const updatedRows = prev.rows.map((r) => {
+        if (!r.canAutoReassignCode) return r;
+        return {
+          ...r,
+          studentCode: '',
+          canAutoReassignCode: false,
+          isValid: true,
+          errors: []
+        };
+      });
+
+      const validCount = updatedRows.filter((r) => r.isValid).length;
+      const rowErrorCount = updatedRows.filter((r) => !r.isValid).length;
+      const capacityBlocked = Boolean(prev.capacityExceeded);
+
+      return {
+        ...prev,
+        rows: updatedRows,
+        totalValid: validCount,
+        totalErrors: rowErrorCount + (capacityBlocked ? 1 : 0),
+        autoFixableCodeConflicts: 0,
+        isValid: rowErrorCount === 0 && validCount > 0 && !capacityBlocked,
+        canImport: rowErrorCount === 0 && validCount > 0 && !capacityBlocked
+      };
+    });
+    setImportKey(`import-${selectedClassId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    setError('');
   };
 
   const handleConfirmImport = async () => {
@@ -238,7 +306,6 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
         onSuccess(res.data.data, selectedClassId === MULTI_CLASS_TARGET ? '' : selectedClassId);
       }
     } catch (err) {
-      console.error('Lỗi xác nhận import:', err);
       setError(err.response?.data?.message || 'Không thể lưu học sinh vào hệ thống.');
     } finally {
       confirmingRef.current = false;
@@ -260,13 +327,20 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
   if (!isOpen) return null;
 
   const isMultiMode = selectedClassId === MULTI_CLASS_TARGET;
-  const currentClass = classrooms.find((c) => String(c._id) === String(selectedClassId));
   const previewRows = previewData?.rows || [];
   const pageSize = 10;
   const currentPreviewRows = previewRows.slice((previewPage - 1) * pageSize, previewPage * pageSize);
 
   return createPortal(
-    <div className="account-modal-backdrop" role="presentation">
+    <div
+      className="modal-backdrop account-modal-backdrop"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !confirming && !previewing) {
+          onClose?.();
+        }
+      }}
+    >
       <div
         className="account-modal-card student-excel-import-dialog"
         role="dialog"
@@ -277,14 +351,15 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       >
         <div className="account-modal-header">
           <div>
-            <p className="card-kicker">NHẬP DỮ LIỆU HÀNG LOẠT</p>
+            <p className="card-kicker">NHẬP DỮ LIỆU HÀNG LOẠT &amp; ĐỒNG BỘ MÁY CHẤM CÔNG</p>
             <h2 id="import-excel-modal-title">Nhập danh sách học sinh từ Excel</h2>
           </div>
           <button
             type="button"
-            className="mobile-nav-close"
+            className="modal-close-btn"
             onClick={onClose}
             disabled={confirming || previewing}
+            title="Đóng cửa sổ (Esc)"
             aria-label="Đóng cửa sổ"
           >
             <Icon name="close" size={20} />
@@ -293,7 +368,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
 
         <div className="excel-import-modal-body">
           {error && (
-            <div className="timekeeping-notice error" role="alert">
+            <div className="timekeeping-notice error" role="alert" style={{ marginBottom: '14px' }}>
               <Icon name="alertCircle" size={17} />
               <span>{error}</span>
             </div>
@@ -310,12 +385,43 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                 {isMultiMode ? 'vào các lớp tương ứng theo file tổng.' : <>vào lớp <strong>{currentClass?.name || 'đã chọn'}</strong>.</>}
               </p>
               {successResult.parentSyncStats && (successResult.parentSyncStats.createdCount > 0 || successResult.parentSyncStats.linkedCount > 0) && (
-                <div className="timekeeping-notice success" style={{ marginBottom: '12px', textAlign: 'left' }}>
-                  <Icon name="check" size={16} />
-                  <span>
-                    Đã tự động cấp mới <strong>{successResult.parentSyncStats.createdCount}</strong> tài khoản Phụ huynh (Tên ĐN = SĐT, mật khẩu mặc định <strong>123456</strong>)
-                    {successResult.parentSyncStats.linkedCount > 0 ? ` và liên kết chung ${successResult.parentSyncStats.linkedCount} tài khoản anh/chị/em cùng SĐT.` : '.'}
+                <div
+                  className="timekeeping-notice success"
+                  style={{
+                    marginBottom: '14px',
+                    textAlign: 'left',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flex: '1 1 380px' }}>
+                    <Icon name="check" size={16} />
+                    <span>
+                      <strong>Tài khoản Phụ huynh (ưu tiên Phụ huynh 1):</strong> Đã tự động tạo mới{' '}
+                      <strong>{successResult.parentSyncStats.createdCount}</strong> tài khoản (Tên ĐN = SĐT hoặc Email, mật khẩu mặc định{' '}
+                      <strong>123456</strong>)
+                      {successResult.parentSyncStats.linkedCount > 0
+                        ? ` và gộp thêm con vào ${successResult.parentSyncStats.linkedCount} tài khoản phụ huynh anh/chị/em đã có.`
+                        : '.'}
+                    </span>
                   </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      style={{ padding: '6px 12px', fontSize: '12.5px' }}
+                      onClick={() => {
+                        onClose?.();
+                        navigate('/accounts?tab=handover');
+                      }}
+                    >
+                      <Icon name="fileText" size={14} />
+                      Xem &amp; In Phiếu bàn giao →
+                    </button>
+                  )}
                 </div>
               )}
               <div className="success-students-list" style={{ width: '100%' }}>
@@ -324,7 +430,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                     <thead>
                       <tr>
                         <th>STT</th>
-                        <th>Mã ID HS</th>
+                        <th>Mã ID (Máy chấm công)</th>
                         <th>Mã định danh</th>
                         <th>Họ và tên</th>
                         <th>Lớp</th>
@@ -336,9 +442,11 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                       {successResult.data?.map((s, idx) => (
                         <tr key={s._id || idx}>
                           <td>{idx + 1}</td>
-                          <td><strong>{s.studentCode}</strong></td>
+                          <td>
+                            <span className="excel-id-code-pill">{s.studentCode}</span>
+                          </td>
                           <td>{s.identityCode || '—'}</td>
-                          <td>{s.fullName}</td>
+                          <td><strong>{s.fullName}</strong></td>
                           <td>{s.currentClassName || s.className || '—'}</td>
                           <td>{s.gender === 'female' ? 'Nữ' : 'Nam'}</td>
                           <td>{s.birthDate ? new Date(s.birthDate).toLocaleDateString('vi-VN') : '—'}</td>
@@ -349,31 +457,41 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                 </div>
               </div>
               <div className="form-actions" style={{ marginTop: '20px' }}>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={resetImport}
-                >
+                <button type="button" className="button button-secondary" onClick={resetImport}>
                   Nhập thêm file khác
                 </button>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={onClose}
-                >
-                  Xem danh sách học sinh
+                <button type="button" className="button button-primary" onClick={onClose}>
+                  Đóng &amp; Xem danh sách học sinh
                 </button>
               </div>
             </div>
           ) : (
             <>
-              {/* Bước 1: Chọn chế độ nhập (Tổng toàn trường hoặc Từng lớp) & tải mẫu */}
+              {/* Khung quy tắc chuẩn Mã ID Học sinh dạng số nguyên Int32 tương thích Hikvision & mọi máy chấm công */}
+              <div className="excel-id-rule-banner">
+                <div>
+                  <div className="excel-id-rule-formula">
+                    <span>Chuẩn Mã ID Học sinh (Int32):</span>
+                    <span className="excel-id-code-pill">{yearCodeMeta.prefix}</span>
+                    <span>(Niên khóa {yearCodeMeta.schoolYearLabel}) +</span>
+                    <span className="excel-id-code-pill">0001</span>
+                    <span>(Số thứ tự) =</span>
+                    <span className="excel-id-code-pill">{yearCodeMeta.exampleCode}</span>
+                  </div>
+                  <div style={{ marginTop: '5px', fontSize: '13px', color: '#334155', fontWeight: 600 }}>
+                    Tương thích 100% máy chấm công <strong>Hikvision, ZKTeco, Ronald Jack...</strong> · Khuyến khích{' '}
+                    <strong>để trống cột &ldquo;Mã ID học sinh&rdquo;</strong> để hệ thống tự cấp nối tiếp, không bao giờ trùng học sinh cũ.
+                  </div>
+                </div>
+              </div>
+
+              {/* Bước 1: Chọn chế độ nhập & tải mẫu */}
               <section className="excel-import-step-card">
                 <div className="step-title-row">
                   <span className="step-badge">Bước 1</span>
                   <h4>Chọn phạm vi tiếp nhận và tải file Excel mẫu</h4>
                 </div>
-                <div className="step-content-grid">
+                <div className="import-setup-grid">
                   <label className="import-field">
                     <span>Phạm vi / Lớp học tiếp nhận (*)</span>
                     <select
@@ -402,7 +520,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                     </select>
                     <small className="field-hint">
                       {isMultiMode
-                        ? 'Dành cho Ban giám hiệu / Tổng phụ trách đẩy 1 file tổng cho nhiều lớp cùng lúc.'
+                        ? 'Dành cho Ban Giám hiệu / Nhân sự đẩy 1 file tổng cho nhiều lớp cùng lúc.'
                         : 'Dành cho Giáo viên chủ nhiệm hoặc khi đẩy danh sách của riêng 1 lớp.'}
                     </small>
                     {!classrooms.length && (
@@ -413,64 +531,78 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                   </label>
 
                   <div className="import-field download-action">
-                    <span>Mẫu Excel đầy đủ (2 Phụ huynh & Lớp)</span>
+                    <span>Mẫu Excel chuẩn (2 Phụ huynh &amp; Chuẩn Mã ID {yearCodeMeta.exampleCode})</span>
                     <button
                       type="button"
                       className="button button-secondary download-template-btn"
                       onClick={handleDownloadTemplate}
                       disabled={downloading}
+                      style={{ width: '100%', justifyContent: 'center' }}
                     >
                       <Icon name="download" size={16} />
                       {downloading ? 'Đang tải mẫu...' : 'Tải file Excel mẫu (.xlsx)'}
                     </button>
                     <small className="field-hint">
-                      Có sẵn cột Lớp (dropdown lớp của trường), Mã ID, Mã định danh và 2 Phụ huynh (hệ thống tự tạo tài khoản Phụ huynh theo SĐT với mật khẩu mặc định 123456).
+                      Có sẵn dropdown Lớp, cột Mã ID máy chấm công (để trống tự sinh {yearCodeMeta.exampleCode}) và cột Mã định danh cá nhân 12 số riêng biệt.
                     </small>
                   </div>
                 </div>
               </section>
 
               {/* Bước 2: Chọn file và xem trước */}
-              <section className="excel-import-step-card">
+              <section className="excel-import-step-card" style={{ marginBottom: previewData ? '16px' : '0' }}>
                 <div className="step-title-row">
                   <span className="step-badge">Bước 2</span>
                   <h4>Chọn file Excel đã điền và kiểm tra dữ liệu</h4>
                 </div>
-                <div className="step-upload-row">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    onChange={handleFileChange}
-                    style={{ display: 'none' }}
-                    id="excel-file-upload-input"
-                    disabled={previewing || confirming}
-                  />
-                  <label htmlFor="excel-file-upload-input" className="button button-secondary upload-btn">
-                    <Icon name="upload" size={16} />
-                    {file ? 'Chọn file khác' : 'Chọn file Excel (.xlsx)'}
-                  </label>
-                  {file && (
-                    <span className="selected-file-info">
-                      <strong>{file.name}</strong> ({(file.size / 1024).toFixed(1)} KB)
-                    </span>
+                <div className="step-upload-row" style={{ justifyContent: 'space-between' }}>
+                  <div className="step-upload-row">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      onChange={handleFileChange}
+                      style={{ display: 'none' }}
+                      id="excel-file-upload-input"
+                      disabled={previewing || confirming}
+                    />
+                    <label htmlFor="excel-file-upload-input" className="button button-secondary upload-btn">
+                      <Icon name="upload" size={16} />
+                      {file ? 'Chọn file khác' : 'Chọn file Excel (.xlsx)'}
+                    </label>
+                    {file && (
+                      <span className="selected-file-info">
+                        <strong>{file.name}</strong> ({(file.size / 1024).toFixed(1)} KB)
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="button button-primary check-file-btn"
+                      onClick={handleUploadAndPreview}
+                      disabled={!file || !selectedClassId || !classrooms.length || previewing || confirming}
+                    >
+                      {previewing ? 'Đang kiểm tra...' : 'Kiểm tra & Xem trước'}
+                    </button>
+                  </div>
+
+                  {!previewData && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={onClose}
+                      disabled={previewing || confirming}
+                    >
+                      Đóng
+                    </button>
                   )}
-                  <button
-                    type="button"
-                    className="button button-primary check-file-btn"
-                    onClick={handleUploadAndPreview}
-                    disabled={!file || !selectedClassId || !classrooms.length || previewing || confirming}
-                  >
-                    {previewing ? 'Đang kiểm tra...' : 'Kiểm tra & Xem trước'}
-                  </button>
                 </div>
               </section>
 
-              {/* Bước 3: Bảng xem trước dữ liệu và đối chiếu lỗi */}
+              {/* Bước 3: Bảng xem trước dữ liệu, Mã ID dự kiến và đối chiếu trùng lặp */}
               {previewData && (
                 <section className="excel-import-preview-section">
                   <div className="preview-summary-bar">
-                    <div className="summary-tags">
+                    <div className="summary-tags" style={{ alignItems: 'center' }}>
                       <span className="summary-item total">
                         Tổng số: <strong>{previewData.totalRows}</strong> dòng
                       </span>
@@ -487,7 +619,19 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                           Lỗi: <strong>{previewData.totalErrors}</strong>
                         </span>
                       )}
+
+                      {previewData.autoFixableCodeConflicts > 0 && (
+                        <button
+                          type="button"
+                          className="button button-primary"
+                          style={{ minHeight: '36px', padding: '0 14px', fontSize: '13px' }}
+                          onClick={handleAutoResolveCodeConflicts}
+                        >
+                          Tự động cấp lại Mã ID chuẩn không trùng ({previewData.autoFixableCodeConflicts} dòng)
+                        </button>
+                      )}
                     </div>
+
                     {previewData.capacityWarning && (
                       <div className={`preview-capacity-alert ${previewData.capacityExceeded ? 'capacity-exceeded' : ''}`}>
                         <Icon name="alertCircle" size={16} />
@@ -502,11 +646,11 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                         <tr>
                           <th>Dòng</th>
                           <th>Lớp</th>
-                          <th>Mã ID / Định danh</th>
+                          <th>Mã ID (Máy chấm công)</th>
                           <th>Họ và tên</th>
                           <th>Ngày sinh</th>
                           <th>Giới tính</th>
-                          <th>Phụ huynh 1 & 2</th>
+                          <th>Phụ huynh 1 &amp; 2</th>
                           <th>Trạng thái kiểm tra</th>
                         </tr>
                       </thead>
@@ -516,8 +660,28 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                             <td><strong>{row.rowNumber}</strong></td>
                             <td><strong>{row.resolvedClassName || row.classNameInput || '—'}</strong></td>
                             <td>
-                              {row.studentCode ? <div><b>ID:</b> {row.studentCode}</div> : <small style={{ color: '#64748b' }}>Tự sinh mã</small>}
-                              {row.identityCode && <small>ĐD: {row.identityCode}</small>}
+                              {row.studentCode ? (
+                                <div>
+                                  <strong>{row.studentCode}</strong>
+                                  {row.canAutoReassignCode && row.suggestedStudentCode && (
+                                    <div className="excel-auto-id-tag">
+                                      Gợi ý mã trống: {row.suggestedStudentCode}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div>
+                                  <strong>{row.suggestedStudentCode || previewData.codeFormatExample || yearCodeMeta.exampleCode}</strong>
+                                  <div>
+                                    <span className="excel-auto-id-tag">Tự cấp không trùng</span>
+                                  </div>
+                                </div>
+                              )}
+                              {row.identityCode && (
+                                <small style={{ display: 'block', marginTop: '3px', color: '#475569' }}>
+                                  ĐD: {row.identityCode}
+                                </small>
+                              )}
                             </td>
                             <td><strong>{row.fullName || '—'}</strong></td>
                             <td>{row.birthDateFormatted || '—'}</td>
@@ -525,12 +689,14 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                             <td>
                               {row.parent1Name ? (
                                 <div>
-                                  <b>PH1:</b> {row.parent1Name} {row.parent1Phone ? `(${row.parent1Phone})` : ''}
+                                  <b>PH1 (TK chính):</b> {row.parent1Name}{' '}
+                                  {row.parent1Phone || row.parent1Email ? `(${row.parent1Phone || row.parent1Email})` : ''}
                                 </div>
                               ) : '—'}
                               {row.parent2Name && (
                                 <small style={{ display: 'block', color: '#475569' }}>
-                                  <b>PH2:</b> {row.parent2Name} {row.parent2Phone ? `(${row.parent2Phone})` : ''}
+                                  <b>PH2:</b> {row.parent2Name}{' '}
+                                  {row.parent2Phone || row.parent2Email ? `(${row.parent2Phone || row.parent2Email})` : ''}
                                 </small>
                               )}
                             </td>
@@ -566,17 +732,25 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                     <div className="policy-notice">
                       <Icon name="shield" size={16} />
                       <span>
-                        Chính sách nhập nguyên khối: Toàn bộ danh sách chỉ được lưu khi tất cả các dòng hợp lệ, không trùng lặp và không vượt sĩ số lớp.
+                        Mã ID tự động cấp trong giao dịch nguyên khối, đảm bảo không bao giờ trùng học sinh cũ và nạp thẳng được lên máy chấm công Hikvision / ZKTeco.
                       </span>
                     </div>
                     <div className="footer-actions">
                       <button
                         type="button"
                         className="button button-secondary"
+                        onClick={onClose}
+                        disabled={confirming}
+                      >
+                        Đóng
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
                         onClick={resetImport}
                         disabled={confirming}
                       >
-                        Hủy / Chọn file khác
+                        Chọn file khác
                       </button>
                       <button
                         type="button"

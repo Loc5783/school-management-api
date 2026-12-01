@@ -209,16 +209,16 @@ export default function StudentForm() {
     event.preventDefault();
     if (saving || loadingInitial) return;
 
-    // Ngăn chặn mất dữ liệu phụ huynh âm thầm nếu người dùng chỉ điền Tên mà quên SĐT (hoặc ngược lại)
+    // Ngăn chặn mất dữ liệu phụ huynh âm thầm nếu người dùng chỉ điền Tên mà quên SĐT/Email (hoặc ngược lại)
     if (manager || !editing) {
       const p1HasAny = Boolean(form.parent1Name.trim() || form.parent1Phone.trim() || form.parent1Email.trim());
-      if (p1HasAny && (!form.parent1Name.trim() || !form.parent1Phone.trim())) {
-        setError("Phụ huynh 1: Vui lòng nhập đầy đủ cả Họ tên và Số điện thoại (hoặc để trống cả hai).");
+      if (p1HasAny && (!form.parent1Name.trim() || (!form.parent1Phone.trim() && !form.parent1Email.trim()))) {
+        setError("Phụ huynh 1: Vui lòng nhập Họ tên kèm Số điện thoại hoặc Email (hoặc để trống cả nhóm).");
         return;
       }
       const p2HasAny = Boolean(form.parent2Name.trim() || form.parent2Phone.trim() || form.parent2Email.trim());
-      if (p2HasAny && (!form.parent2Name.trim() || !form.parent2Phone.trim())) {
-        setError("Phụ huynh 2: Vui lòng nhập đầy đủ cả Họ tên và Số điện thoại (hoặc để trống cả hai).");
+      if (p2HasAny && (!form.parent2Name.trim() || (!form.parent2Phone.trim() && !form.parent2Email.trim()))) {
+        setError("Phụ huynh 2: Vui lòng nhập Họ tên kèm Số điện thoại hoặc Email (hoặc để trống cả nhóm).");
         return;
       }
     }
@@ -251,20 +251,20 @@ export default function StudentForm() {
           : teacherCreateFields;
       const data = Object.fromEntries(fields.map((key) => [key, form[key]]));
       const builtParents = [];
-      if (form.parent1Name.trim() && form.parent1Phone.trim()) {
+      if (form.parent1Name.trim() && (form.parent1Phone.trim() || form.parent1Email.trim())) {
         builtParents.push({
           fullName: form.parent1Name.trim(),
-          phone: form.parent1Phone.trim(),
-          email: form.parent1Email.trim() || undefined,
+          phone: form.parent1Phone.trim() || "",
+          email: form.parent1Email.trim().toLowerCase() || undefined,
           relationship: form.parent1Relationship || "father",
           isPrimary: true,
         });
       }
-      if (form.parent2Name.trim() && form.parent2Phone.trim()) {
+      if (form.parent2Name.trim() && (form.parent2Phone.trim() || form.parent2Email.trim())) {
         builtParents.push({
           fullName: form.parent2Name.trim(),
-          phone: form.parent2Phone.trim(),
-          email: form.parent2Email.trim() || undefined,
+          phone: form.parent2Phone.trim() || "",
+          email: form.parent2Email.trim().toLowerCase() || undefined,
           relationship: form.parent2Relationship || "mother",
           isPrimary: builtParents.length === 0,
         });
@@ -386,11 +386,11 @@ export default function StudentForm() {
           {error && <p className="form-error">{error}</p>}
           <div className="student-form-grid">
             <label>
-              Mã ID học sinh / Mã máy chấm công
+              Mã ID học sinh / Máy chấm công (Int)
               <input
                 disabled={editing && !manager}
                 maxLength="30"
-                placeholder="Để trống tự đánh số (1, 2, 3...) hoặc nhập mã riêng"
+                placeholder="Để trống tự cấp chuẩn niên khóa (VD: 26270001 — Hikvision/ZKTeco)"
                 value={form.studentCode || ""}
                 onChange={(e) => set("studentCode", e.target.value)}
               />

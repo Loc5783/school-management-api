@@ -9,7 +9,7 @@ const { applyStudentListScope, canAccessStudent, isParent, isValidStudentId } = 
 const { buildTenantFilter, applyTenantFilter, assertTenantContext } = require('../services/tenantFilterService');
 const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccess } = require('../services/schoolDataAccessService');
 const { STUDENT_STATUSES, isClassroomCountedStatus, canTransitionStudentStatus, generateStudentCode, runStudentTransaction, serializeStudent } = require('../services/studentCoreService');
-const { assertPersonCodeAvailable } = require('../services/personCodeService');
+const { assertPersonCodeAvailable, resolveEffectiveStudentSchoolYear } = require('../services/personCodeService');
 const { buildAuthorizedPickersFromParents, normalizeParentPhoneUsername, syncParentAccountsForStudents } = require('../services/parentAutoAccountService');
 const { isValidWorkDate, getWorkDate } = require('../utils/dateHelpers');
 
@@ -120,8 +120,9 @@ const validatePayload = (data, creating = false) => {
     }
     if (Array.isArray(data.parents)) {
         for (const p of data.parents) {
-            if (!String(p?.fullName || '').trim() || !String(p?.phone || '').trim()) {
-                throw httpError('Thông tin phụ huynh cần có đầy đủ cả Họ tên và Số điện thoại', 422);
+            const hasContact = Boolean(String(p?.phone || '').trim() || String(p?.email || '').trim());
+            if (!String(p?.fullName || '').trim() || !hasContact) {
+                throw httpError('Thông tin phụ huynh cần có đầy đủ Họ tên và ít nhất Số điện thoại hoặc Email', 422);
             }
             const rawRel = String(p.relationship || '').trim().toLowerCase();
             if (rawRel === 'father' || /^(bố|cha|ba)$/i.test(rawRel)) {
@@ -188,12 +189,16 @@ const createStudent = async (req, res) => {
         const status = req.user.role === 'teacher' ? 'enrolled' : (req.body.status || 'enrolled');
         if (!STUDENT_STATUSES.includes(status)) return res.status(422).json({ message: 'Trạng thái học sinh không hợp lệ' });
         const admissionDate = data.admissionDate || new Date();
-        data.schoolYear = data.schoolYear || deriveSchoolYear(admissionDate);
+        data.schoolYear = resolveEffectiveStudentSchoolYear({
+            explicitSchoolYear: data.schoolYear,
+            admissionDate,
+            classroomSchoolYear: classroom.schoolYear
+        });
         const student = await runStudentTransaction(async (session) => {
             const rawManualCode = String(data.studentCode || '').trim();
             const resolvedStudentCode = rawManualCode
                 ? await assertPersonCodeAvailable({ code: rawManualCode, tenantId, session })
-                : await generateStudentCode(admissionDate, session, tenantId);
+                : await generateStudentCode(admissionDate, session, tenantId, data.schoolYear);
 
             const studentPayload = {
                 ...data,
@@ -754,7 +759,10 @@ const confirmExcelImport = async (req, res) => {
                 allergiesText: parsedData.allergiesText || '',
                 diseaseText: parsedData.diseaseText || '',
                 status: 'enrolled',
-                schoolYear: targetClass.schoolYear || currentYear
+                schoolYear: resolveEffectiveStudentSchoolYear({
+                    admissionDate: parsedData.admissionDateObj,
+                    classroomSchoolYear: targetClass.schoolYear
+                })
             });
         }
 
@@ -944,7 +952,7 @@ const confirmExcelImport = async (req, res) => {
                 const effectiveAdmissionDate = data.admissionDateObj || now;
                 const resolvedCode = data.studentCode
                     ? data.studentCode
-                    : await generateStudentCode(effectiveAdmissionDate, session, tenantId);
+                    : await generateStudentCode(effectiveAdmissionDate, session, tenantId, data.schoolYear);
 
                 const doc = {
                     studentCode: resolvedCode,
@@ -1033,7 +1041,7 @@ const confirmExcelImport = async (req, res) => {
                 : `lớp ${selectedClassroom.name}`;
 
             const parentAccountNote = (parentSyncStats.createdCount > 0 || parentSyncStats.linkedCount > 0)
-                ? ` (Đã tự động cấp ${parentSyncStats.createdCount} tài khoản phụ huynh mới & liên kết ${parentSyncStats.linkedCount} tài khoản hiện có theo SĐT)`
+                ? ` (Đã tự động cấp ${parentSyncStats.createdCount} tài khoản Phụ huynh mới với mật khẩu mặc định 123456 & gộp thêm con vào ${parentSyncStats.linkedCount} tài khoản đã có)`
                 : '';
 
             const responsePayload = {

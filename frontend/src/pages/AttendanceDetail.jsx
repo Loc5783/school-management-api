@@ -254,28 +254,28 @@ export default function AttendanceDetail() {
             </div>
           )}
 
-          {/* Tab Switcher: chỉ hiển thị tab Trả trẻ khi trường kích hoạt gói Add-on Đón trả trẻ ('pickups') */}
+          {/* Tab Switcher phân màu rõ nét: Đón trẻ buổi sáng (Xanh dương) vs Trả trẻ buổi chiều (Xanh ngọc) */}
           {hasPickups && (
-            <div className="attendance-workflow-tabs" role="tablist" aria-label="Luồng đón và trả trẻ">
+            <div className="teacher-mode-tabs" role="tablist" aria-label="Luồng đón và trả trẻ">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'arrival'}
-                className={`attendance-workflow-tab ${activeTab === 'arrival' ? 'active' : ''}`}
+                className={`teacher-mode-tab ${activeTab === 'arrival' ? 'active-blue' : ''}`}
                 onClick={() => setTab('arrival')}
               >
-                <Icon name="attendance" size={17} />
-                <span>Đón trẻ (Tiếp nhận đến lớp)</span>
+                <Icon name="attendance" size={19} />
+                <span>1. Điểm Danh Đón Trẻ Sáng ({presentCount}/{students.length} có mặt)</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'departure'}
-                className={`attendance-workflow-tab ${activeTab === 'departure' ? 'active' : ''}`}
+                className={`teacher-mode-tab ${activeTab === 'departure' ? 'active-emerald' : ''}`}
                 onClick={() => setTab('departure')}
               >
-                <Icon name="users" size={17} />
-                <span>Trả trẻ (Bàn giao người đón)</span>
+                <Icon name="users" size={19} />
+                <span>2. Bàn Giao Trả Trẻ Chiều</span>
               </button>
             </div>
           )}
@@ -308,13 +308,17 @@ export default function AttendanceDetail() {
           <section className="content-card roster-card">
             <div className="list-toolbar">
               <div>
-                <p className="card-kicker">TIẾP NHẬN ĐẦU NGÀY</p>
-                <h2>{students.length} học sinh</h2>
+                <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>TIẾP NHẬN ĐẦU NGÀY</p>
+                <h2 style={{ fontSize: '20px', color: '#0f172a' }}>Danh sách lớp ({students.length} học sinh)</h2>
               </div>
               <div className="toolbar-buttons">
-                <button className="button button-secondary" onClick={markAllPresent}>
+                <button type="button" className="button button-soft-emerald" onClick={markAllPresent}>
                   <Icon name="check" size={17} />
-                  Tất cả có mặt
+                  Chọn tất cả Có mặt
+                </button>
+                <button type="button" className="button button-emerald" onClick={handleSubmit} disabled={saving}>
+                  <Icon name="check" size={18} />
+                  {saving ? 'Đang lưu...' : 'Lưu bảng điểm danh'}
                 </button>
                 <label className="search-box">
                   <Icon name="search" size={18} />
@@ -324,7 +328,7 @@ export default function AttendanceDetail() {
                       setQuery(event.target.value);
                       setPage(1);
                     }}
-                    placeholder="Tìm học sinh..."
+                    placeholder="Tìm tên học sinh..."
                   />
                 </label>
               </div>
@@ -375,9 +379,9 @@ export default function AttendanceDetail() {
             <StudentPagination total={visible.length} page={currentPage} onChange={setPage} />
           </section>
           <div className="form-actions">
-            <button className="button button-primary" onClick={handleSubmit} disabled={saving}>
+            <button type="button" className="button button-emerald" onClick={handleSubmit} disabled={saving}>
               <Icon name="check" size={18} />
-              {saving ? 'Đang lưu...' : 'Lưu điểm danh'}
+              {saving ? 'Đang lưu...' : 'Lưu bảng điểm danh hôm nay'}
             </button>
           </div>
         </>

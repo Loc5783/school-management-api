@@ -190,6 +190,22 @@ export default function StudentDetail() {
     return () => clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (!showTransferModal) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !transferring && !refreshing) {
+        setShowTransferModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showTransferModal, transferring, refreshing]);
+
   const saveStatus = async () => {
     try {
       await changeStudentStatus(id, { status, effectiveDate: new Date().toISOString() });
@@ -455,16 +471,17 @@ export default function StudentDetail() {
       subtitle="Tổng quan hồ sơ cá nhân, y tế - tiêm chủng, điều chuyển lớp và lịch sử trạng thái."
       actions={
         <div className="toolbar-buttons">
-          <button type="button" className="button button-secondary" onClick={() => navigate(backToListUrl)}>
+          <button type="button" className="button button-soft-blue" onClick={() => navigate(backToListUrl)}>
             <Icon name="arrowLeft" size={16} />
             Quay lại danh sách
           </button>
           {student && ['admin', 'principal', 'teacher'].includes(role) && (
             <Link
-              className="button button-primary"
+              className="button button-emerald"
               to={`/students/${id}/edit`}
               state={{ returnTo: `/students/${id}`, listReturnTo: backToListUrl }}
             >
+              <Icon name="edit" size={16} />
               Chỉnh sửa hồ sơ
             </Link>
           )}
@@ -497,7 +514,7 @@ export default function StudentDetail() {
                 {canTransfer && ['enrolled', 'temporarily_absent'].includes(student.status) && (
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-soft-amber"
                     onClick={() => { setTransferError(''); setShowTransferModal(true); }}
                   >
                     Chuyển lớp
@@ -505,10 +522,11 @@ export default function StudentDetail() {
                 )}
                 {['admin', 'principal', 'teacher'].includes(role) && (
                   <Link
-                    className="button button-primary"
+                    className="button button-emerald"
                     to={`/students/${id}/edit`}
                     state={{ returnTo: `/students/${id}`, listReturnTo: backToListUrl }}
                   >
+                    <Icon name="edit" size={16} />
                     Chỉnh sửa
                   </Link>
                 )}
@@ -543,12 +561,16 @@ export default function StudentDetail() {
                 </dl>
               </article>
 
-              <article>
+              <article style={student.allergies?.length ? { borderColor: '#f59e0b', background: '#fffbeb' } : undefined}>
                 <h3>Y tế & Ghi chú chuyên môn</h3>
-                <p><b>Bảo hiểm y tế:</b> {student.healthInsuranceCode || 'Chưa cập nhật'} · <b>Nhóm máu:</b> {student.bloodType || 'Chưa rõ'}</p>
-                <p><b>Dị ứng:</b> {student.allergies?.map((item) => item.allergen).join(', ') || 'Không có dữ liệu'}</p>
-                <p><b>Bệnh lý:</b> {student.disease?.name || 'Không có dữ liệu'}</p>
-                <p><b>Ghi chú:</b> {student.notes || '—'}</p>
+                <p style={{ fontSize: '14.5px', color: '#1e293b' }}>
+                  <b>Bảo hiểm y tế:</b> {student.healthInsuranceCode || 'Chưa cập nhật'} · <b>Nhóm máu:</b> {student.bloodType || 'Chưa rõ'}
+                </p>
+                <p style={{ fontSize: '14.5px', color: student.allergies?.length ? '#9a3412' : '#1e293b', fontWeight: student.allergies?.length ? 700 : 500 }}>
+                  <b>Dị ứng thực phẩm / thuốc:</b> {student.allergies?.map((item) => item.allergen).join(', ') || 'Không ghi nhận dị ứng'}
+                </p>
+                <p style={{ fontSize: '14.5px', color: '#1e293b' }}><b>Bệnh lý lưu ý:</b> {student.disease?.name || 'Không ghi nhận'}</p>
+                <p style={{ fontSize: '14.5px', color: '#1e293b' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
               </article>
 
               {role !== 'hr' && (
@@ -613,28 +635,28 @@ export default function StudentDetail() {
 
             {/* Khu vực theo dõi Thể chất theo tháng & Sổ tiêm chủng */}
             <div style={{ marginTop: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-              <section style={{ border: '1px solid #dbe6f7', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #cbd5e1', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">PHÁT TRIỂN THỂ CHẤT</p>
-                  <h3 style={{ margin: '4px 0', color: '#1e3a8a', fontSize: '17px' }}>Cân nặng & Chiều cao theo tháng</h3>
-                  <p style={{ margin: 0, fontSize: '12.5px', color: '#64748b' }}>
+                  <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Cân nặng & Chiều cao theo tháng</h3>
+                  <p style={{ margin: 0, fontSize: '14px', color: '#334155', lineHeight: 1.5 }}>
                     Ghi nhận số đo định kỳ hàng tháng để theo dõi tốc độ tăng trưởng và thể trạng dinh dưỡng của trẻ.
                   </p>
                 </div>
 
                 {canUpdateHealth && (
-                  <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb', boxShadow: 'none' }}>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                  <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#f1f6ff', border: '1.5px solid #bfdbfe', boxShadow: 'none' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Tháng đo *
                       <input
                         type="month"
                         required
                         value={growthForm.month}
                         onChange={(e) => setGrowthForm({ ...growthForm, month: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Cân nặng (kg) *
                       <input
                         type="number"
@@ -645,10 +667,10 @@ export default function StudentDetail() {
                         placeholder="VD: 14.5"
                         value={growthForm.weightKg}
                         onChange={(e) => setGrowthForm({ ...growthForm, weightKg: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Chiều cao (cm) *
                       <input
                         type="number"
@@ -659,19 +681,20 @@ export default function StudentDetail() {
                         placeholder="VD: 96.5"
                         value={growthForm.heightCm}
                         onChange={(e) => setGrowthForm({ ...growthForm, heightCm: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', gridColumn: '1 / -1' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', gridColumn: '1 / -1' }}>
                       Nhận xét / Ghi chú tháng
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '5px', flexWrap: 'wrap' }}>
                         <input
                           placeholder="VD: Bé ăn ngon miệng, tăng 0.4kg"
                           value={growthForm.note}
                           onChange={(e) => setGrowthForm({ ...growthForm, note: e.target.value })}
-                          style={{ flex: 1 }}
+                          style={{ flex: '1 1 200px', fontSize: '14.5px' }}
                         />
-                        <button type="submit" className="button button-primary" disabled={savingGrowth}>
+                        <button type="submit" className="button button-emerald" disabled={savingGrowth}>
+                          <Icon name="check" size={16} />
                           {savingGrowth ? 'Đang lưu...' : 'Lưu chỉ số'}
                         </button>
                       </div>
@@ -702,7 +725,7 @@ export default function StudentDetail() {
                               <td>
                                 <strong>{rec.weightKg} kg</strong>
                                 {diffW !== null && (
-                                  <small style={{ display: 'block', color: diffW >= 0 ? '#15803d' : '#b45309' }}>
+                                  <small style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: diffW >= 0 ? '#15803d' : '#b45309' }}>
                                     {diffW >= 0 ? `+${diffW}` : diffW} kg
                                   </small>
                                 )}
@@ -710,22 +733,22 @@ export default function StudentDetail() {
                               <td>
                                 <strong>{rec.heightCm} cm</strong>
                                 {diffH !== null && (
-                                  <small style={{ display: 'block', color: diffH >= 0 ? '#15803d' : '#64748b' }}>
+                                  <small style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: diffH >= 0 ? '#15803d' : '#475569' }}>
                                     {diffH >= 0 ? `+${diffH}` : diffH} cm
                                   </small>
                                 )}
                               </td>
                               <td>
                                 <div>BMI: <b>{rec.bmi || '—'}</b> · {rec.nutritionStatus || 'Bình thường'}</div>
-                                {rec.note && <small style={{ color: '#64748b' }}>{rec.note}</small>}
+                                {rec.note && <small style={{ color: '#334155', fontSize: '13px' }}>{rec.note}</small>}
                               </td>
                               {canUpdateHealth && (
                                 <td>
                                   {rec._id && (
                                     <button
                                       type="button"
-                                      className="button button-secondary"
-                                      style={{ minHeight: '28px', padding: '0 8px', fontSize: '11px' }}
+                                      className="button button-soft-amber"
+                                      style={{ minHeight: '32px', padding: '0 10px', fontSize: '12.5px' }}
                                       onClick={() => handleDeleteGrowth(rec._id)}
                                     >
                                       Xóa
@@ -740,22 +763,22 @@ export default function StudentDetail() {
                     </table>
                   </div>
                 ) : (
-                  <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>Chưa có bản ghi cân nặng – chiều cao theo tháng.</p>
+                  <p style={{ margin: 0, fontSize: '14px', color: '#475569' }}>Chưa có bản ghi cân nặng – chiều cao theo tháng.</p>
                 )}
               </section>
 
-              <section style={{ border: '1px solid #dbe6f7', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #cbd5e1', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">Y TẾ HỌC ĐƯỜNG</p>
-                  <h3 style={{ margin: '4px 0', color: '#1e3a8a', fontSize: '17px' }}>Sổ theo dõi tiêm chủng</h3>
-                  <p style={{ margin: 0, fontSize: '12.5px', color: '#64748b' }}>
+                  <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Sổ theo dõi tiêm chủng</h3>
+                  <p style={{ margin: 0, fontSize: '14px', color: '#334155', lineHeight: 1.5 }}>
                     Lưu trữ các mũi vắc-xin đã tiêm hoặc lịch hẹn tiêm nhắc lại của bé.
                   </p>
                 </div>
 
                 {canUpdateHealth && (
-                  <form className="student-form" onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '14px', padding: '12px', borderRadius: '12px', background: '#f1f6ff', border: '1px solid #dce7fb', boxShadow: 'none' }}>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', gridColumn: 'span 2' }}>
+                  <form className="student-form" onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#f1f6ff', border: '1.5px solid #bfdbfe', boxShadow: 'none' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', gridColumn: 'span 2' }}>
                       Tên vắc-xin *
                       <input
                         list="preschool-vaccine-presets"
@@ -763,7 +786,7 @@ export default function StudentDetail() {
                         placeholder="VD: Sởi - Rubella, Viêm não Nhật Bản..."
                         value={vaxForm.vaccineName}
                         onChange={(e) => setVaxForm({ ...vaxForm, vaccineName: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                       <datalist id="preschool-vaccine-presets">
                         <option value="Lao (BCG)" />
@@ -777,7 +800,7 @@ export default function StudentDetail() {
                         <option value="Cúm mùa" />
                       </datalist>
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Mũi số *
                       <input
                         type="number"
@@ -786,40 +809,41 @@ export default function StudentDetail() {
                         required
                         value={vaxForm.doseNumber}
                         onChange={(e) => setVaxForm({ ...vaxForm, doseNumber: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Ngày tiêm
                       <input
                         type="date"
                         value={vaxForm.vaccinatedDate}
                         onChange={(e) => setVaxForm({ ...vaxForm, vaccinatedDate: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       />
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Trạng thái
                       <select
                         value={vaxForm.status}
                         onChange={(e) => setVaxForm({ ...vaxForm, status: e.target.value })}
-                        style={{ width: '100%', marginTop: '4px' }}
+                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
                       >
                         <option value="completed">Đã tiêm</option>
                         <option value="scheduled">Lịch hẹn</option>
                         <option value="missed">Tạm hoãn / Chưa tiêm</option>
                       </select>
                     </label>
-                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', gridColumn: '1 / -1' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', gridColumn: '1 / -1' }}>
                       Cơ sở tiêm / Ghi chú
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '5px', flexWrap: 'wrap' }}>
                         <input
                           placeholder="VD: Trạm y tế phường / VNVC"
                           value={vaxForm.facility}
                           onChange={(e) => setVaxForm({ ...vaxForm, facility: e.target.value })}
-                          style={{ flex: 1 }}
+                          style={{ flex: '1 1 200px', fontSize: '14.5px' }}
                         />
-                        <button type="submit" className="button button-primary" disabled={savingVax}>
+                        <button type="submit" className="button button-emerald" disabled={savingVax}>
+                          <Icon name="plus" size={16} />
                           {savingVax ? 'Đang lưu...' : 'Thêm mũi tiêm'}
                         </button>
                       </div>
@@ -911,8 +935,22 @@ export default function StudentDetail() {
 
             {/* Transfer Modal */}
             {showTransferModal && createPortal(
-              <div className="modal-backdrop">
-                <form className="content-card student-form hr-modal handover-modal" onSubmit={handleTransfer}>
+              <div
+                className="modal-backdrop"
+                role="presentation"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget && !transferring && !refreshing) {
+                    setShowTransferModal(false);
+                  }
+                }}
+              >
+                <form
+                  className="content-card student-form hr-modal handover-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleTransfer}
+                >
                   <div className="card-heading">
                     <div>
                       <p className="card-kicker">ĐIỀU CHUYỂN HỌC SINH</p>
@@ -920,11 +958,12 @@ export default function StudentDetail() {
                     </div>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="button button-secondary modal-close-btn"
+                      aria-label="Đóng cửa sổ chuyển lớp"
                       disabled={transferring || refreshing}
                       onClick={() => setShowTransferModal(false)}
                     >
-                      Đóng
+                      <Icon name="close" size={18} />
                     </button>
                   </div>
 

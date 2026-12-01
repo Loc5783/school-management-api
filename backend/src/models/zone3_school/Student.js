@@ -109,15 +109,27 @@ const StudentSchema = new mongoose.Schema({
         default: '2025-2026'
     },
     parents: [{
+        userId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'User',
+            default: null
+        },
         fullName: {
             type: String,
-            required: true
+            required: true,
+            trim: true
         },
         phone: {
             type: String,
-            required: true
+            trim: true,
+            default: ''
         },
-        email: String,
+        email: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            default: ''
+        },
         relationship: {
             type: String,
             enum: PARENT_RELATION_ENUM,
@@ -285,10 +297,36 @@ StudentSchema.index({ faceProfileId: 1 }, {
 
 StudentSchema.index({ tenantId: 1, classroomId: 1, status: 1 });
 StudentSchema.index({ classroomId: 1, status: 1, fullName: 1 });
+StudentSchema.index({ tenantId: 1, 'parents.phone': 1 });
+StudentSchema.index({ tenantId: 1, 'parents.email': 1 });
+StudentSchema.index({ tenantId: 1, 'parents.userId': 1 });
 
-// Chuẩn hóa các trường Enum trước khi kiểm tra ràng buộc CSDL để tương thích ngược dữ liệu cũ
+// Chuẩn hóa các trường Enum & ràng buộc Phụ huynh 1 chính (isPrimary) trước khi kiểm tra CSDL
 StudentSchema.pre('validate', function () {
     this.ethnicity = normalizeEthnicity(this.ethnicity);
+    if (Array.isArray(this.parents) && this.parents.length > 0) {
+        let primaryAssigned = false;
+        this.parents.forEach((parent) => {
+            if (!parent) return;
+            parent.phone = String(parent.phone || '').trim();
+            parent.email = String(parent.email || '').trim().toLowerCase();
+            if (parent.isPrimary && !primaryAssigned) {
+                primaryAssigned = true;
+            } else if (parent.isPrimary && primaryAssigned) {
+                parent.isPrimary = false;
+            }
+        });
+        // Luôn bảo đảm Phụ huynh 1 (hoặc người đầu tiên trong danh sách) là người đại diện chính (isPrimary = true)
+        if (!primaryAssigned && this.parents[0]) {
+            this.parents[0].isPrimary = true;
+        } else if (primaryAssigned) {
+            const primaryIdx = this.parents.findIndex((p) => p && p.isPrimary);
+            if (primaryIdx > 0) {
+                const [primaryItem] = this.parents.splice(primaryIdx, 1);
+                this.parents.unshift(primaryItem);
+            }
+        }
+    }
     if (Array.isArray(this.authorizedPickers)) {
         this.authorizedPickers.forEach((picker) => {
             if (!picker) return;

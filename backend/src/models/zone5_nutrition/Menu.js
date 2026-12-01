@@ -106,6 +106,22 @@ const MenuSchema = new mongoose.Schema({
         enum: ['standard', 'allergy_adjusted', 'medical_diet', 'custom'],
         default: 'standard'
     },
+    menuScope: {
+        type: String,
+        enum: ['school_wide', 'preschool_group', 'nursery_group', 'single_class'],
+        default: 'single_class'
+    },
+    sharedGroupKey: {
+        type: String,
+        trim: true,
+        default: '',
+        index: true
+    },
+    scopeLabel: {
+        type: String,
+        trim: true,
+        default: ''
+    },
     medicalNotes: {
         type: String,
         default: ''
@@ -116,14 +132,29 @@ const MenuSchema = new mongoose.Schema({
         lowercase: true
     }],
     days: [DayMealSchema],
+    allergySubstitutions: [{
+        allergen: { type: String, trim: true, lowercase: true, default: '' },
+        dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish', default: null },
+        dishName: { type: String, default: '' },
+        replacementDishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish', default: null },
+        replacementDishName: { type: String, default: '' },
+        note: { type: String, default: '' }
+    }],
     allergyWarnings: [{
         studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
         studentName: String,
+        classroomId: { type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' },
+        className: { type: String, default: '' },
         allergenMatched: String,
+        allergenCode: { type: String, default: '' },
+        severity: { type: String, default: 'moderate' },
         diseaseMatched: String,
+        dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish', default: null },
         dishName: String,
         dayOfWeek: String,
         mealType: String,
+        replacementDishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish', default: null },
+        replacementDishName: { type: String, default: '' },
         resolved: { type: Boolean, default: false }
     }],
     status: {
@@ -140,8 +171,7 @@ const MenuSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
     },
-    approvedByName: String
-    ,
+    approvedByName: String,
     approvalNote: {
         type: String,
         trim: true,

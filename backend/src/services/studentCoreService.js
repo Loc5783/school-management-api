@@ -1,6 +1,6 @@
 const StudentCodeCounter = require('../models/zone3_school/StudentCodeCounter');
 const mongoose = require('mongoose');
-const { generateNextPersonCode } = require('./personCodeService');
+const { generateNextStudentCodeBySchoolYear } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 
 const STUDENT_STATUSES = Object.freeze([
@@ -20,17 +20,24 @@ const isClassroomCountedStatus = (status) => ACTIVE_CLASSROOM_STATUSES.has(statu
 const canTransitionStudentStatus = (fromStatus, toStatus) => fromStatus === toStatus || STATUS_TRANSITIONS[fromStatus]?.has(toStatus);
 
 /**
- * Sinh mã học sinh theo dãy số nguyên tăng dần dùng chung toàn trường (1, 2, 3...)
- * để đồng bộ trực tiếp với ID trên máy chấm công Hikvision và không đụng mã nhân sự.
+ * Sinh Mã ID Học sinh chuẩn số nguyên dương 8 chữ số theo Niên khóa `YY1YY2SSSS` (VD: `26270001` cho niên khóa `2026-2027`):
+ * - 4 chữ số đầu (`YY1YY2`): Năm bắt đầu và năm kết thúc của niên khóa.
+ * - 4 chữ số sau (`SSSS`): Số thứ tự định danh duy nhất tăng dần trong niên khóa tại trường, không trùng với học sinh cũ hay nhân sự.
+ * - Kiểu số nguyên `Int32` (<= 2.147.483.647) tương thích 100% với máy chấm công Hikvision, ZKTeco, Ronald Jack...
  */
-const generateStudentCode = async (date = new Date(), session = null, tenantId = null) => {
+const generateStudentCode = async (date = new Date(), session = null, tenantId = null, schoolYear = '') => {
     const normalizedDate = date instanceof Date ? date : new Date(date);
     if (Number.isNaN(normalizedDate.getTime())) {
         const error = new Error('Ngày nhập học không hợp lệ để tạo mã học sinh');
         error.statusCode = 422;
         throw error;
     }
-    return generateNextPersonCode({ tenantId, session });
+    return generateNextStudentCodeBySchoolYear({
+        tenantId,
+        schoolYear,
+        date: normalizedDate,
+        session
+    });
 };
 
 const runStudentTransaction = async (operation) =>

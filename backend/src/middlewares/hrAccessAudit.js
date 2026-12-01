@@ -67,7 +67,8 @@ const extractShallowIds = (body) => {
 };
 
 const hrAccessAudit = (area = 'hr') => (req, res, next) => {
-  if (!req.user || (area === 'accounts' && !req.path.startsWith('/accounts') && !req.path.startsWith('/parents'))) return next();
+  // Không tự ghi log cho API tải danh mục tùy chọn bộ lọc (/audit/options) để tránh sinh dòng nhiễu mỗi lần mở trang Nhật ký
+  if (!req.user || req.path === '/audit/options' || (area === 'accounts' && !req.path.startsWith('/accounts') && !req.path.startsWith('/parents'))) return next();
   const description = descriptor(area, req.path);
   const json = res.json.bind(res); const send = res.send.bind(res);
   let intercepted = false;

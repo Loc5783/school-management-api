@@ -4,6 +4,10 @@ const mongoose = require('mongoose');
 const Permission = require('../models/zone1_system/Permission');
 const { hashPassword, comparePassword } = require('../utils/passwordHash');
 const { generateToken } = require('../utils/jwt');
+const {
+  normalizeParentPhoneUsername,
+  normalizeParentEmailUsername
+} = require('../services/parentAutoAccountService');
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,50}$/;
 const hasLinkedStudent = (user) => Array.isArray(user?.parentInfo?.studentIds) && user.parentInfo.studentIds.length > 0;
@@ -48,7 +52,12 @@ const changeMyPassword = async (req, res) => {
     const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('passwordHash authVersion');
     if (!account || !await comparePassword(currentPassword, account.passwordHash)) return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
     const changed = await User.updateOne({ _id: account._id, ...tenantScope, authVersion: account.authVersion || 0 }, {
-      $set: { passwordHash: await hashPassword(newPassword) }, $inc: { authVersion: 1 }
+      $set: {
+        passwordHash: await hashPassword(newPassword),
+        'handoverSlip.encryptedPassword': { iv: '', tag: '', cipherText: '' },
+        'handoverSlip.passwordChangedByUser': true
+      },
+      $inc: { authVersion: 1 }
     });
     if (!changed.modifiedCount) return res.status(409).json({ message: 'Tài khoản vừa thay đổi, vui lòng đăng nhập lại' });
     return res.json({ message: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại.' });
@@ -74,8 +83,16 @@ const login = async (req, res) => {
       return res.status(400).json({ message: 'Vui lòng nhập tên đăng nhập và mật khẩu' });
     }
 
-    // Tìm user
-    const user = await User.findOne({ username: username.trim(), tenantId: { $in: [null, undefined] } });
+    // Tìm user theo username hoặc SĐT / Email (đối với Phụ huynh)
+    const cleanInput = username.trim();
+    const normPhone = normalizeParentPhoneUsername(cleanInput);
+    const normEmail = normalizeParentEmailUsername(cleanInput);
+    const orQuery = [{ username: cleanInput }];
+    if (cleanInput !== cleanInput.toLowerCase()) orQuery.push({ username: cleanInput.toLowerCase() });
+    if (normPhone) orQuery.push({ username: normPhone }, { role: 'parent', 'profile.phone': normPhone });
+    if (normEmail) orQuery.push({ username: normEmail }, { role: 'parent', 'profile.email': normEmail });
+
+    const user = await User.findOne({ $or: orQuery, tenantId: { $in: [null, undefined] } });
     if (!user) {
       return res.status(401).json({ message: 'Tên đăng nhập hoặc mật khẩu không đúng' });
     }

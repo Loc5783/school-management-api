@@ -979,5 +979,226 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
             expect(sampleRes.body.data.sampleUnit).toBe('ml');
             expect(sampleRes.body.data.sampleWeightGram).toBe(160);
         });
+
+        it('Cô lập danh sách lớp học và suất ăn theo đúng lớp Giáo viên được phân công (không gây lỗi 403 khi chưa phân lớp)', async () => {
+            // 1. Giáo viên chưa được phân công lớp nào -> GET /classrooms & GET /servings/daily trả về mảng rỗng 200 OK (không lộ lớp khác)
+            const unassignedClassRes = await request(app)
+                .get('/api/nutrition/classrooms')
+                .set(authHeader(teacherUser));
+            expect(unassignedClassRes.status).toBe(200);
+            expect(unassignedClassRes.body.data).toEqual([]);
+
+            const unassignedServingsRes = await request(app)
+                .get('/api/nutrition/servings/daily')
+                .set(authHeader(teacherUser));
+            expect(unassignedServingsRes.status).toBe(200);
+            expect(unassignedServingsRes.body.data.classBreakdown).toEqual([]);
+
+            // 2. Sau khi phân công giáo viên phụ trách classroom1 -> chỉ nhận đúng classroom1, truy vấn menu/dị ứng lớp mình trả 200 OK
+            await Promise.all([
+                Classroom.updateOne({ _id: classroom1._id }, { $set: { homeroomTeacherId: teacherUser._id } }),
+                User.updateOne({ _id: teacherUser._id }, { $set: { 'employeeInfo.classroomIds': [classroom1._id] } })
+            ]);
+
+            const assignedClassRes = await request(app)
+                .get('/api/nutrition/classrooms')
+                .set(authHeader(teacherUser));
+            expect(assignedClassRes.status).toBe(200);
+            expect(assignedClassRes.body.data).toHaveLength(1);
+            expect(String(assignedClassRes.body.data[0]._id)).toBe(String(classroom1._id));
+
+            const menuRes = await request(app)
+                .get(`/api/nutrition/menus?classroomId=${classroom1._id}&startDate=2026-11-30`)
+                .set(authHeader(teacherUser));
+            expect(menuRes.status).toBe(200);
+
+            const alertsRes = await request(app)
+                .get(`/api/nutrition/classrooms/${classroom1._id}/dietary-alerts`)
+                .set(authHeader(teacherUser));
+            expect(alertsRes.status).toBe(200);
+            expect(alertsRes.body.count).toBe(1);
+            expect(alertsRes.body.data).toHaveLength(1);
+        });
+    });
+
+    describe('8. Thực đơn Tuần Chung + Khay ăn riêng dị ứng, Cảnh báo Kho 4 mức & Chuẩn hóa Dữ liệu thật', () => {
+        it('Lập Thực đơn Tuần Chung có món Tôm không chặn toàn trường: tự động gắn Khay ăn thay thế cho lớp có bé dị ứng và duyệt đồng bộ 1 chạm', async () => {
+            const principalUser = await User.create({
+                username: 'principal_shared',
+                passwordHash: 'hash',
+                role: 'principal',
+                profile: { fullName: 'Hiệu Trưởng Trương Đình Hoàng' },
+                status: 'active'
+            });
+            await Promise.all([
+                Classroom.updateOne({ _id: classroom1._id }, { $set: { homeroomTeacherId: teacherUser._id } }),
+                User.updateOne({ _id: teacherUser._id }, { $set: { 'employeeInfo.classroomIds': [classroom1._id] } })
+            ]);
+
+            const [chaoTom, chaoGaAnToan, banhYenMach, comThit, canhBi] = await Dish.create([
+                { name: 'Cháo tôm biển tươi', category: 'main_course', calories: 210, allergens: ['shrimp'] },
+                { name: 'Cháo gà nấm hương an toàn', category: 'main_course', calories: 195, allergens: [] },
+                { name: 'Bánh quy yến mạch', category: 'snack', calories: 90, allergens: [] },
+                { name: 'Cơm thịt heo hấp', category: 'main_course', calories: 250, allergens: [] },
+                { name: 'Canh bí đỏ nấu thịt', category: 'soup', calories: 75, allergens: [] }
+            ]);
+
+            const sharedDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dayOfWeek) => ({
+                dayOfWeek,
+                breakfast: { items: [{ dishId: dayOfWeek === 'monday' ? chaoTom._id : chaoGaAnToan._id }] },
+                morningSnack: { items: [{ dishId: banhYenMach._id }] },
+                lunch: {
+                    mainDishes: [{ dishId: comThit._id }],
+                    soupDishes: [{ dishId: canhBi._id }]
+                },
+                afternoonSnack: { items: [{ dishId: banhYenMach._id }] }
+            }));
+
+            // 1. Tra cứu tổng quan học sinh dị ứng toàn trường trước khi lập thực đơn chung
+            const allergyOverviewRes = await request(app)
+                .get('/api/nutrition/allergies-overview')
+                .set(authHeader(chefUser));
+            expect(allergyOverviewRes.status).toBe(200);
+            expect(allergyOverviewRes.body.data.totalAllergicStudents).toBe(1);
+
+            // 2. Bếp lập Thực đơn Tuần Chung cho toàn trường kèm Món thay thế riêng cho dị nguyên tôm
+            const bulkRes = await request(app)
+                .post('/api/nutrition/menus/bulk-create')
+                .set(authHeader(chefUser))
+                .send({
+                    startDate: '2026-10-12',
+                    menuScope: 'school_wide',
+                    dietaryType: 'standard',
+                    days: sharedDays,
+                    allergySubstitutions: [
+                        {
+                            allergenCode: 'shrimp',
+                            allergenLabel: 'Tôm',
+                            replacementDishId: chaoGaAnToan._id,
+                            note: 'Bếp múc khay cháo gà riêng dán tên bé'
+                        }
+                    ],
+                    autoSubmit: true
+                });
+
+            expect(bulkRes.status).toBe(201);
+            expect(bulkRes.body.data).toHaveLength(2);
+            expect(bulkRes.body.allergyBlocked).toEqual([]);
+            expect(bulkRes.body.allergyClassesSummary).toHaveLength(1);
+            expect(bulkRes.body.allergyClassesSummary[0].className).toBe(classroom1.name);
+
+            const class1Menu = bulkRes.body.data.find((m) => String(m.classroomId) === String(classroom1._id));
+            expect(class1Menu.menuScope).toBe('school_wide');
+            expect(class1Menu.sharedGroupKey).toBeTruthy();
+            expect(class1Menu.allergyWarnings.length).toBeGreaterThan(0);
+            expect(class1Menu.allergyWarnings[0].resolved).toBe(true);
+            expect(class1Menu.allergyWarnings[0].replacementDishName).toBe('Cháo gà nấm hương an toàn');
+
+            await Notification.deleteMany({});
+
+            // 3. Hiệu trưởng phê duyệt 1 lần với syncSharedGroup = true -> công bố đồng bộ toàn trường & gửi cảnh báo khay ăn riêng
+            const approveRes = await request(app)
+                .post(`/api/nutrition/menus/${class1Menu._id}/approve`)
+                .set(authHeader(principalUser))
+                .send({ syncSharedGroup: true, note: 'Đồng ý thực đơn chung toàn trường và suất riêng cho bé dị ứng tôm' });
+
+            expect(approveRes.status).toBe(200);
+            const publishedMenus = await Menu.find({ sharedGroupKey: class1Menu.sharedGroupKey, status: 'published' }).lean();
+            expect(publishedMenus).toHaveLength(2);
+
+            const teacherNotif = await Notification.findOne({ recipientId: teacherUser._id, type: 'nutrition' }).lean();
+            expect(teacherNotif).toBeTruthy();
+            expect(teacherNotif.title).toMatch(/CẢNH BÁO DỊ ỨNG/);
+            expect(teacherNotif.message).toMatch(/Cháo gà nấm hương an toàn/);
+        });
+
+        it('Phân loại Kho thực phẩm 4 mức, Việt hóa đơn vị tính, chuẩn hóa hậu tố (TN) và gửi Báo cáo sắp hết khẩn cho BGH & Kế toán', async () => {
+            const principalUser = await User.create({
+                username: 'principal_inv',
+                passwordHash: 'hash',
+                role: 'principal',
+                profile: { fullName: 'Hiệu Trưởng Hoàng' },
+                status: 'active'
+            });
+            const accountantUser = await User.create({
+                username: 'accountant_inv',
+                passwordHash: 'hash',
+                role: 'accountant',
+                profile: { fullName: 'Kế Toán Lan' },
+                status: 'active'
+            });
+
+            // Tạo dữ liệu có hậu tố (TN), NCC Thử nghiệm và đơn vị tiếng Anh piece / l
+            const [eggIng, milkIng, riceIng, vegIng] = await IngredientMaster.create([
+                { name: 'Trứng gà (TN)', code: 'NL_TRUNG_GA', category: 'other', unit: 'piece', minStockAlert: 50, standardPrice: 3500 },
+                { name: 'Sữa tươi (TN)', code: 'NL_SUA_TUOI', category: 'dairy', unit: 'l', minStockAlert: 20, standardPrice: 32000 },
+                { name: 'Gạo tám thơm', code: 'NL_GAO_TAM', category: 'dry_grain', unit: 'kg', minStockAlert: 30, standardPrice: 22000 },
+                { name: 'Rau cải xanh', code: 'NL_RAU_CAI', category: 'vegetable', unit: 'kg', minStockAlert: 10, standardPrice: 18000 }
+            ]);
+            await Dish.create({ name: 'Trứng đúc thịt (TN)', category: 'main_course', calories: 180 });
+
+            const safeExpiry = new Date(Date.now() + 15 * 86400000);
+            await Inventory.create([
+                // 1. Trứng gà: 200 quả >= 2 * 50 -> abundant (Còn nhiều)
+                {
+                    ingredientId: eggIng._id, ingredientName: 'Trứng gà (TN)', batchNumber: 'LOT-EGG-01',
+                    quantity: 200, unit: 'piece', costPerUnit: 3500, supplierName: 'NCC Thử nghiệm',
+                    expiryDate: safeExpiry, status: 'available'
+                },
+                // 2. Sữa tươi: 12 lít < minStockAlert (20) -> warning (Sắp hết)
+                {
+                    ingredientId: milkIng._id, ingredientName: 'Sữa tươi (TN)', batchNumber: 'LOT-MILK-01',
+                    quantity: 12, unit: 'l', costPerUnit: 32000, supplierName: 'NCC Thử nghiệm',
+                    expiryDate: safeExpiry, status: 'available'
+                },
+                // 3. Gạo tám: 40 kg (trong khoảng 30..60) -> adequate (Đủ dùng)
+                {
+                    ingredientId: riceIng._id, ingredientName: 'Gạo tám thơm', batchNumber: 'LOT-RICE-01',
+                    quantity: 40, unit: 'kg', costPerUnit: 22000, supplierName: 'Công ty Lương thực Miền Bắc',
+                    expiryDate: safeExpiry, status: 'available'
+                }
+                // 4. Rau cải xanh: 0 kg (minStockAlert = 10) -> critical (Đã cạn kho)
+            ]);
+
+            // Gọi GET /inventory -> tự động làm sạch (TN) và NCC Thử nghiệm, đồng thời gắn unitLabel tiếng Việt
+            const invRes = await request(app)
+                .get('/api/nutrition/inventory')
+                .set(authHeader(principalUser));
+            expect(invRes.status).toBe(200);
+            const eggLot = invRes.body.data.find((l) => l.batchNumber === 'LOT-EGG-01');
+            expect(eggLot.ingredientName).toBe('Trứng gà');
+            expect(eggLot.supplierName).toBe('Công ty Thực phẩm Sạch An Việt');
+            expect(eggLot.unitLabel).toBe('quả');
+
+            // Gọi GET /inventory/alerts -> trả đủ 4 mức tồn kho
+            const alertsRes = await request(app)
+                .get('/api/nutrition/inventory/alerts')
+                .set(authHeader(principalUser));
+            expect(alertsRes.status).toBe(200);
+            expect(alertsRes.body.data.tierCounts).toEqual({
+                critical: 1,
+                warning: 1,
+                adequate: 1,
+                abundant: 1
+            });
+
+            await Notification.deleteMany({});
+
+            // Bếp bấm 1 chạm gửi Báo cáo sắp hết & Đề xuất nhập kho khẩn tới Hiệu trưởng, Kế toán và Admin
+            const shortageRes = await request(app)
+                .post('/api/nutrition/inventory/report-shortage')
+                .set(authHeader(chefUser))
+                .send({ note: 'Đề nghị nhập gấp rau cải xanh và sữa tươi cho thực đơn sáng mai' });
+
+            expect(shortageRes.status).toBe(201);
+            expect(shortageRes.body.data.requestType).toBe('ingredient_purchase');
+            expect(shortageRes.body.data.items.length).toBe(2);
+
+            const urgentNotifs = await Notification.find({ type: 'nutrition' }).lean();
+            const recipientIds = urgentNotifs.map((n) => String(n.recipientId));
+            expect(recipientIds).toContain(String(principalUser._id));
+            expect(recipientIds).toContain(String(accountantUser._id));
+            expect(recipientIds).toContain(String(adminUser._id));
+        });
     });
 });

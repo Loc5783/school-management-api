@@ -102,7 +102,8 @@ const adminNavSections = [
     theme: 'hr',
     items: [
       { to: '/accounts', label: 'Cấp Tài khoản Nhân sự (GĐ, GV, Bếp...)', icon: 'users' },
-      { to: '/accounts?tab=parents', label: 'Duyệt Tài khoản Phụ huynh', icon: 'shield' },
+      { to: '/accounts?tab=parents', label: 'Tài khoản Phụ huynh & Gộp con', icon: 'shield' },
+      { to: '/accounts?tab=handover', label: 'Phiếu bàn giao Tài khoản', icon: 'fileText' },
       { to: '/accounts?tab=profile-requests', label: 'Duyệt Cập nhật Hồ sơ', icon: 'card' },
     ],
   },
@@ -307,6 +308,7 @@ const hrNavSections = [
     items: [
       { to: '/hr', label: 'Hồ sơ Nhân sự & Hợp đồng', icon: 'users' },
       { to: '/accounts', label: 'Cấp Tài khoản Nhân viên', icon: 'shield' },
+      { to: '/accounts?tab=handover', label: 'Phiếu bàn giao Tài khoản', icon: 'fileText' },
       { to: '/hr?tab=staffing', label: 'Phân công Giáo viên & Ca', icon: 'calendar' },
       { to: '/hr?tab=timekeeping', label: 'Chấm công toàn trường', icon: 'clock' },
       { to: '/hr?tab=devices', label: 'Ánh xạ Máy chấm công', icon: 'settings' },
@@ -1389,8 +1391,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                 onClick={() => onToggle(section.id)}
               >
                 <span className="nav-accordion-header-title">
-                  <span className="nav-theme-dot" aria-hidden="true" />
-                  {section.icon && <Icon name={section.icon} size={15} />}
+                  {section.icon ? <Icon name={section.icon} size={15} /> : <span className="nav-theme-dot" aria-hidden="true" />}
                   <span>{section.label}</span>
                 </span>
                 <span className={`nav-accordion-chevron ${isOpen ? 'expanded' : ''}`}>
@@ -1724,32 +1725,33 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       <main className="main-content">
         <header className="topbar">
           <div className="topbar-copy">
-            <div className="topbar-title-row">
-              <button type="button" className="mobile-menu-toggle" onClick={() => setMobileNavOpen(true)} aria-label="Mở menu điều hướng">
-                <Icon name="menu" size={22} />
-              </button>
-              <div>
-                <div className="topbar-eyebrow-row">
-                  <p className="eyebrow">HỆ THỐNG QUẢN LÝ TRƯỜNG MẦM NON</p>
-                  {tenant && (
-                    <span className="topbar-tenant-tag" title={`Cơ sở: ${tenant.name || tenant.code}`}>
-                      <Icon name="shield" size={13} />
-                      {tenant.code}
-                    </span>
-                  )}
-                </div>
+            <button type="button" className="mobile-menu-toggle" onClick={() => setMobileNavOpen(true)} aria-label="Mở menu điều hướng">
+              <Icon name="menu" size={20} />
+            </button>
+            <div className="topbar-heading-stack">
+              <div className="topbar-title-inline">
                 {isPersistentLayout ? (
                   <div ref={setTitleSlot} className="topbar-title-slot" />
                 ) : (
                   <h1>{title}</h1>
                 )}
+                {tenant && (
+                  <span className="topbar-tenant-tag" title={`Cơ sở: ${tenant.name || tenant.code}`}>
+                    <Icon name="shield" size={12} />
+                    {tenant.code}
+                  </span>
+                )}
               </div>
+              {isPersistentLayout ? (
+                <div ref={setSubtitleSlot} className="topbar-subtitle-slot" />
+              ) : (
+                subtitle && (
+                  <p className="page-subtitle" title={typeof subtitle === 'string' ? subtitle : undefined}>
+                    {subtitle}
+                  </p>
+                )
+              )}
             </div>
-            {isPersistentLayout ? (
-              <div ref={setSubtitleSlot} className="topbar-subtitle-slot" />
-            ) : (
-              subtitle && <p className="page-subtitle">{subtitle}</p>
-            )}
           </div>
           <div className="topbar-actions">
             {isPersistentLayout ? (
@@ -1969,7 +1971,15 @@ export default function AppShell({ title, subtitle, actions, children }) {
     return (
       <>
         {slots.titleSlot && createPortal(<h1>{title}</h1>, slots.titleSlot)}
-        {slots.subtitleSlot && createPortal(subtitle ? <p className="page-subtitle">{subtitle}</p> : null, slots.subtitleSlot)}
+        {slots.subtitleSlot &&
+          createPortal(
+            subtitle ? (
+              <p className="page-subtitle" title={typeof subtitle === 'string' ? subtitle : undefined}>
+                {subtitle}
+              </p>
+            ) : null,
+            slots.subtitleSlot
+          )}
         {slots.actionsSlot && createPortal(actions || null, slots.actionsSlot)}
         {children}
       </>

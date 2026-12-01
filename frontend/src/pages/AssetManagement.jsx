@@ -304,16 +304,20 @@ export default function AssetManagement() {
 
   return (
     <AppShell
-      title="Cơ sở vật chất & Mua sắm"
-      subtitle="Quản lý tài sản, bảo trì, đề xuất và tiến độ mua sắm của nhà trường"
+      title={canViewAssetsAndOrders ? 'Cơ sở vật chất & Mua sắm' : 'Đề xuất Mua sắm Học cụ & Vật tư Lớp'}
+      subtitle={
+        canViewAssetsAndOrders
+          ? 'Quản lý tài sản, bảo trì, đề xuất và tiến độ mua sắm của nhà trường'
+          : 'Gửi đề xuất bổ sung đồ dùng dạy học, đồ chơi, vật tư lớp và theo dõi kết quả duyệt từ Ban Giám hiệu'
+      }
       actions={(
         <div className="toolbar-buttons">
-          <button type="button" className="button button-secondary" onClick={loadData} disabled={loading || submitting}>
-            <Icon name="refresh" size={15} /> Làm mới
+          <button type="button" className="button button-soft-blue" onClick={loadData} disabled={loading || submitting}>
+            <Icon name="refresh" size={16} /> Làm mới
           </button>
           {activeTab === 'requests' && (
-            <button type="button" className="button button-primary" onClick={() => setShowRequestModal(true)} disabled={submitting}>
-              <Icon name="plus" size={16} /> Tạo đề xuất
+            <button type="button" className="button button-emerald" onClick={() => setShowRequestModal(true)} disabled={submitting}>
+              <Icon name="plus" size={17} /> Tạo đề xuất mua sắm mới
             </button>
           )}
           {activeTab === 'assets' && canManageAssets && (
@@ -327,21 +331,52 @@ export default function AssetManagement() {
       <section className="asset-console">
         {message && <div className={`asset-feedback ${message.type}`}><Icon name={message.type === 'success' ? 'check' : 'alertCircle'} size={17} /><span>{message.text}</span><button onClick={() => setMessage(null)}>×</button></div>}
 
-        <section className="asset-overview">
-          <div className="asset-overview-copy"><p className="card-kicker">TRUNG TÂM VẬN HÀNH</p><h2>Toàn cảnh tài sản nhà trường</h2><p>Theo dõi tài sản đang sử dụng, việc bảo trì và các đề xuất cần được xử lý kịp thời.</p><div><span><b>{summary.locations}</b> vị trí quản lý</span><i /> <span><b>{assets.length}</b> tài sản đã ghi nhận</span></div></div>
-          <div className="asset-overview-status"><span className={summary.maintenance ? 'has-alert' : ''}><Icon name="settings" size={20} /><b>{summary.maintenance}</b><small>thiết bị cần theo dõi</small></span></div>
-        </section>
+        {canViewAssetsAndOrders ? (
+          <>
+            <section className="asset-overview">
+              <div className="asset-overview-copy"><p className="card-kicker">TRUNG TÂM VẬN HÀNH</p><h2>Toàn cảnh tài sản nhà trường</h2><p>Theo dõi tài sản đang sử dụng, việc bảo trì và các đề xuất cần được xử lý kịp thời.</p><div><span><b>{summary.locations}</b> vị trí quản lý</span><i /> <span><b>{assets.length}</b> tài sản đã ghi nhận</span></div></div>
+              <div className="asset-overview-status"><span className={summary.maintenance ? 'has-alert' : ''}><Icon name="settings" size={20} /><b>{summary.maintenance}</b><small>thiết bị cần theo dõi</small></span></div>
+            </section>
 
-        <section className="asset-metrics" aria-label="Tổng quan tài sản">
-          <article><span className="metric-icon indigo"><Icon name="classes" size={19} /></span><div><small>TÀI SẢN ĐANG DÙNG</small><strong>{summary.active}</strong><em>đang hoạt động bình thường</em></div></article>
-          <article><span className="metric-icon amber"><Icon name="settings" size={19} /></span><div><small>CẦN BẢO TRÌ</small><strong>{summary.maintenance}</strong><em>{summary.maintenance ? 'cần lên lịch xử lý' : 'chưa có việc cần xử lý'}</em></div></article>
-          <article><span className="metric-icon purple"><Icon name="grid" size={19} /></span><div><small>ĐỀ XUẤT CẦN DUYỆT</small><strong>{summary.pending}</strong><em>đang chờ quyết định</em></div></article>
-          <article><span className="metric-icon green"><Icon name="money" size={19} /></span><div><small>NGUYÊN GIÁ ĐANG QUẢN LÝ</small><strong>{money(summary.totalValue)}</strong><em>không gồm tài sản thanh lý</em></div></article>
-        </section>
+            <section className="asset-metrics" aria-label="Tổng quan tài sản">
+              <article><span className="metric-icon indigo"><Icon name="classes" size={19} /></span><div><small>TÀI SẢN ĐANG DÙNG</small><strong>{summary.active}</strong><em>đang hoạt động bình thường</em></div></article>
+              <article><span className="metric-icon amber"><Icon name="settings" size={19} /></span><div><small>CẦN BẢO TRÌ</small><strong>{summary.maintenance}</strong><em>{summary.maintenance ? 'cần lên lịch xử lý' : 'chưa có việc cần xử lý'}</em></div></article>
+              <article><span className="metric-icon purple"><Icon name="grid" size={19} /></span><div><small>ĐỀ XUẤT CẦN DUYỆT</small><strong>{summary.pending}</strong><em>đang chờ quyết định</em></div></article>
+              <article><span className="metric-icon green"><Icon name="money" size={19} /></span><div><small>NGUYÊN GIÁ ĐANG QUẢN LÝ</small><strong>{money(summary.totalValue)}</strong><em>không gồm tài sản thanh lý</em></div></article>
+            </section>
 
-        <nav className="asset-tabs" aria-label="Các phân hệ cơ sở vật chất">
-          {tabs.map(([key, label, icon, count]) => <button key={key} onClick={() => setActiveTab(key)} className={activeTab === key ? 'active' : ''}><Icon name={icon} size={17} /><span>{label}</span><b>{count}</b></button>)}
-        </nav>
+            <nav className="asset-tabs" aria-label="Các phân hệ cơ sở vật chất">
+              {tabs.map(([key, label, icon, count]) => <button key={key} onClick={() => setActiveTab(key)} className={activeTab === key ? 'active' : ''}><Icon name={icon} size={17} /><span>{label}</span><b>{count}</b></button>)}
+            </nav>
+          </>
+        ) : (
+          <section className="asset-metrics" aria-label="Thống kê đề xuất của lớp" style={{ marginBottom: 14 }}>
+            <article>
+              <span className="metric-icon indigo"><Icon name="grid" size={19} /></span>
+              <div>
+                <small style={{ color: '#334155', fontWeight: 700 }}>TỔNG ĐỀ XUẤT ĐÃ GỬI</small>
+                <strong>{requests.length}</strong>
+                <em style={{ color: '#334155' }}>phiếu đề xuất của bạn</em>
+              </div>
+            </article>
+            <article>
+              <span className="metric-icon amber"><Icon name="clock" size={19} /></span>
+              <div>
+                <small style={{ color: '#92400e', fontWeight: 700 }}>ĐANG CHỜ PHÊ DUYỆT</small>
+                <strong>{requests.filter((r) => ['pending', 'approved_l1'].includes(r.status)).length}</strong>
+                <em style={{ color: '#334155' }}>Ban Giám hiệu đang xem xét</em>
+              </div>
+            </article>
+            <article>
+              <span className="metric-icon green"><Icon name="check" size={19} /></span>
+              <div>
+                <small style={{ color: '#065f46', fontWeight: 700 }}>ĐÃ DUYỆT / ĐÃ MUA</small>
+                <strong>{requests.filter((r) => ['approved_l2', 'purchased'].includes(r.status)).length}</strong>
+                <em style={{ color: '#334155' }}>được chấp thuận cấp phát</em>
+              </div>
+            </article>
+          </section>
+        )}
 
         {loading ? <section className="asset-panel asset-loading"><span className="loading-orb" /> Đang cập nhật dữ liệu vận hành...</section> : <>
           {activeTab === 'assets' && <section className="asset-panel">
@@ -476,7 +511,7 @@ export default function AssetManagement() {
 }
 
 function EmptyState({ icon, title, text, action, onAction }) {
-  return <div className="asset-empty"><span><Icon name={icon} size={26} /></span><h3>{title}</h3><p>{text}</p>{action && <button className="button button-primary" onClick={onAction}><Icon name="plus" size={15} /> {action}</button>}</div>;
+  return <div className="asset-empty"><span><Icon name={icon} size={26} /></span><h3>{title}</h3><p>{text}</p>{action && <button type="button" className="button button-emerald" onClick={onAction}><Icon name="plus" size={16} /> {action}</button>}</div>;
 }
 
 function RequestCard({ request, canReview, canManage, submitting, onReview, onCreateOrder }) {
@@ -531,17 +566,23 @@ function Modal({ title, subtitle, onClose, children }) {
   }, [onClose]);
 
   return createPortal(
-    <div className="asset-modal-backdrop" role="presentation">
-      <section className="asset-modal" role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop asset-modal-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose();
+      }}
+    >
+      <section className="asset-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
-            <p className="card-kicker">CƠ SỞ VẬT CHẤT</p>
-            <h2>{title}</h2>
-            <p>{subtitle}</p>
+            <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>ĐỀ XUẤT &amp; VẬT TƯ</p>
+            <h2 style={{ fontSize: '20px', color: '#0f172a' }}>{title}</h2>
+            <p style={{ fontSize: '14.5px', color: '#334155' }}>{subtitle}</p>
           </div>
           {onClose && (
-            <button type="button" className="button button-secondary" onClick={onClose}>
-              Đóng
+            <button type="button" className="button button-secondary modal-close-btn" aria-label="Đóng" onClick={onClose}>
+              <Icon name="close" size={18} />
             </button>
           )}
         </header>
@@ -555,8 +596,8 @@ function Modal({ title, subtitle, onClose, children }) {
 function ModalActions({ onCancel, submitting, submit }) {
   return (
     <div className="asset-modal-actions">
-      <button type="button" className="button button-secondary" disabled={submitting} onClick={onCancel}>Hủy</button>
-      <button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Đang lưu...' : submit}</button>
+      <button type="button" className="button button-secondary" disabled={submitting} onClick={onCancel}>Hủy bỏ</button>
+      <button type="submit" className="button button-emerald" disabled={submitting}>{submitting ? 'Đang gửi...' : submit}</button>
     </div>
   );
 }

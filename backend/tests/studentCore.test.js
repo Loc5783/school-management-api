@@ -31,13 +31,88 @@ beforeEach(async () => {
 });
 
 describe('Student Core Pha 1', () => {
-  test('creates immutable, sequential student codes and increments class size atomically', async () => {
+  test('creates sequential school-year Int32 student codes (YY1YY2SSSS), prevents collisions and increments class size atomically', async () => {
     const [one, two] = await Promise.all([request(app).post('/api/students').set(token(admin)).send(payload({ fullName: 'Bé Một', admissionDate: '2026-08-01' })), request(app).post('/api/students').set(token(admin)).send(payload({ fullName: 'Bé Hai', admissionDate: '2026-08-01' }))]);
     expect([one.status, two.status].sort()).toEqual([201, 201]);
     expect(new Set([one.body.data.studentCode, two.body.data.studentCode]).size).toBe(2);
-    expect(one.body.data.studentCode).toMatch(/^HS-2026-\d{6}$/);
-    await request(app).put(`/api/students/${one.body.data._id}`).set(token(admin)).send({ studentCode: 'HS-2026-999999' }).expect(400);
+    expect(one.body.data.studentCode).toMatch(/^2627\d{4}$/);
+    expect(Number(one.body.data.studentCode)).toBeLessThanOrEqual(2147483647);
+    await request(app).put(`/api/students/${one.body.data._id}`).set(token(admin)).send({ studentCode: 'HS-2026-000100' }).expect(409);
     expect((await Classroom.findById(classroomA)).statistics.currentStudents).toBe(3);
+  });
+
+  test('auto-skips manually entered school-year IDs and previews/imports Excel with non-colliding Int32 student codes', async () => {
+    const ExcelJS = require('exceljs');
+    // Giả lập đã có sẵn học sinh mang mã số nguyên niên khóa 26270005
+    await Student.create({
+      studentCode: '26270005',
+      fullName: 'Bé Nhập Tay Trước',
+      birthDate: '2022-03-01',
+      gender: 'male',
+      classroomId: classroomA,
+      className: 'Lớp A',
+      schoolYear: '2026-2027',
+      status: 'enrolled'
+    });
+
+    // Thêm mới tự động phải nhảy lên 26270006 (không bao giờ trùng 26270005)
+    const nextCreated = await request(app)
+      .post('/api/students')
+      .set(token(admin))
+      .send(payload({ fullName: 'Bé Tự Sinh Sau 0005', admissionDate: '2026-09-05' }))
+      .expect(201);
+    expect(nextCreated.body.data.studentCode).toBe('26270006');
+
+    // Kiểm tra Excel Preview phát hiện trùng mã 26270005, chặn nhầm CCCD 12 số và gợi ý mã 26270007
+    const wbConflict = new ExcelJS.Workbook();
+    const sheetConflict = wbConflict.addWorksheet('Danh sách học sinh');
+    sheetConflict.addRow(['Mã ID học sinh', 'Mã định danh học sinh', 'Họ và tên (*)', 'Ngày sinh (*)', 'Giới tính (*)']);
+    sheetConflict.addRow(['26270005', '001222000777', 'Bé Bị Trùng Mã Cũ', '12/04/2022', 'Nữ']);
+    sheetConflict.addRow(['001222000888', '', 'Bé Nhầm CCCD Vào Cột ID', '15/05/2022', 'Nam']);
+    const bufConflict = Buffer.from(await wbConflict.xlsx.writeBuffer());
+
+    const previewConflict = await request(app)
+      .post('/api/students/excel/preview')
+      .set(token(admin))
+      .field('classroomId', String(classroomA))
+      .attach('file', bufConflict, 'conflict.xlsx')
+      .expect(200);
+
+    expect(previewConflict.body.data.canImport).toBe(false);
+    expect(previewConflict.body.data.rows[0].canAutoReassignCode).toBe(true);
+    expect(previewConflict.body.data.rows[0].suggestedStudentCode).toBe('26270007');
+    expect(previewConflict.body.data.rows[1].errors.join(' ')).toMatch(/Mã định danh học sinh/i);
+
+    // Sau khi để trống cột Mã ID để hệ thống tự cấp nối tiếp -> nhập thành công với mã 26270007, 26270008
+    const wbClean = new ExcelJS.Workbook();
+    const sheetClean = wbClean.addWorksheet('Danh sách học sinh');
+    sheetClean.addRow(['Mã ID học sinh', 'Mã định danh học sinh', 'Họ và tên (*)', 'Ngày sinh (*)', 'Giới tính (*)']);
+    sheetClean.addRow(['', '001222000777', 'Bé Excel Một', '12/04/2022', 'Nữ']);
+    sheetClean.addRow(['', '001222000888', 'Bé Excel Hai', '15/05/2022', 'Nam']);
+    const bufClean = Buffer.from(await wbClean.xlsx.writeBuffer());
+
+    const previewClean = await request(app)
+      .post('/api/students/excel/preview')
+      .set(token(admin))
+      .field('classroomId', String(classroomA))
+      .attach('file', bufClean, 'clean.xlsx')
+      .expect(200);
+
+    expect(previewClean.body.data.canImport).toBe(true);
+    expect(previewClean.body.data.rows[0].suggestedStudentCode).toBe('26270007');
+    expect(previewClean.body.data.rows[1].suggestedStudentCode).toBe('26270008');
+
+    const confirmClean = await request(app)
+      .post('/api/students/excel/confirm')
+      .set(token(admin))
+      .set('Idempotency-Key', 'idem-student-code-int32-test')
+      .send({
+        classroomId: String(classroomA),
+        students: previewClean.body.data.rows
+      })
+      .expect(201);
+
+    expect(confirmClean.body.data.map((s) => s.studentCode)).toEqual(['26270007', '26270008']);
   });
 
   test('validates ObjectId, dates, contacts, filter/search/pagination and school year', async () => {

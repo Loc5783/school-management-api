@@ -156,7 +156,26 @@ const UserSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
-  accessEndsAt: { type: Date, default: null }
+  accessEndsAt: { type: Date, default: null },
+  // Thông tin phục vụ xuất/in Phiếu bàn giao tài khoản mới cấp hoặc cấp lại mật khẩu (cô lập theo trường)
+  handoverSlip: {
+    issuedAt: { type: Date, default: null, index: true },
+    issuedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    issuedByName: { type: String, trim: true, default: '' },
+    issueType: {
+      type: String,
+      enum: ['new_account', 'password_reset', 'auto_parent', ''],
+      default: ''
+    },
+    encryptedPassword: {
+      iv: { type: String, default: '', select: false },
+      tag: { type: String, default: '', select: false },
+      cipherText: { type: String, default: '', select: false }
+    },
+    deliveredAt: { type: Date, default: null },
+    deliveredByName: { type: String, trim: true, default: '' },
+    passwordChangedByUser: { type: Boolean, default: false }
+  }
 }, {
   timestamps: true,
   autoIndex: false,
@@ -214,5 +233,9 @@ UserSchema.index(
 );
 
 UserSchema.index({ tenantId: 1, status: 1 });
+// Chỉ mục phục vụ tra cứu nhanh mối quan hệ 1 Phụ huynh – Nhiều Học sinh (1-N / N-N) và đối chiếu SĐT / Email không trùng lặp
+UserSchema.index({ tenantId: 1, role: 1, 'parentInfo.studentIds': 1 });
+UserSchema.index({ tenantId: 1, role: 1, 'profile.phone': 1 });
+UserSchema.index({ tenantId: 1, role: 1, 'profile.email': 1 });
 
 module.exports = mongoose.model('User', UserSchema);

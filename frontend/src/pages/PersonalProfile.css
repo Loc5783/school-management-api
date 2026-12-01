@@ -7,42 +7,45 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 18px;
   flex-wrap: wrap;
-  padding: 22px 26px;
-  margin-bottom: 18px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #ffffff 0%, #f8faff 60%, #eff6ff 100%);
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 68%, #eff6ff 100%);
   border: 1px solid #dbeafe;
-  box-shadow: 0 8px 24px -14px rgba(30, 58, 138, 0.14);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.025),
+    0 10px 26px -14px rgba(30, 58, 138, 0.12);
 }
 
 .hn-profile-hero-left {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
 }
 
 .hn-profile-avatar-xl {
-  width: 68px;
-  height: 68px;
-  border-radius: 20px;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
   background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   color: #ffffff;
-  font-size: 26px;
+  font-size: 23px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 10px 20px -8px rgba(37, 99, 235, 0.55);
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.45);
 }
 
 .hn-profile-hero-meta h2 {
   margin: 0 0 6px;
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 800;
+  letter-spacing: -0.015em;
   color: #0f172a;
   display: flex;
   align-items: center;
@@ -53,7 +56,7 @@
 .hn-profile-badges-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
@@ -61,39 +64,46 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 3.5px 10px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  background: #f1f5f9;
+  background: #f8fafc;
   color: #334155;
   border: 1px solid #e2e8f0;
 }
 
 .hn-profile-tag.primary {
-  background: #dbeafe;
+  background: #eff6ff;
   color: #1d4ed8;
   border-color: #bfdbfe;
 }
 
 .hn-profile-tag.emerald {
-  background: #dcfce7;
-  color: #15803d;
-  border-color: #bbf7d0;
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
 }
 
 .hn-profile-tag.amber {
-  background: #fef3c7;
+  background: #fffbeb;
   color: #b45309;
   border-color: #fde68a;
 }
 
+.hn-profile-tag.danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
 .hn-profile-completeness-box {
-  min-width: 210px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  min-width: 215px;
+  padding: 11px 15px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #dbe4f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
 }
 
 .hn-profile-completeness-head {
@@ -126,44 +136,50 @@
   transition: width 0.25s ease;
 }
 
-/* Thanh Tab ngang */
+/* Thanh Tab ngang phân đoạn (Segmented Pill Bar) hài hòa, nổi bật mượt mà */
 .hn-profile-tabs-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  padding: 7px;
-  margin-bottom: 20px;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  width: 100%;
+  padding: 5px;
+  margin-bottom: 18px;
+  border-radius: 13px;
+  background: #e9eff7;
+  border: 1px solid #dde6f2;
 }
 
 .hn-profile-tab-btn {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 10px 16px;
-  border-radius: 10px;
-  border: none;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: 1px solid transparent;
   background: transparent;
   color: #475569;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
 .hn-profile-tab-btn:hover {
-  background: #f1f5f9;
+  background: rgba(255, 255, 255, 0.65);
   color: #0f172a;
 }
 
 .hn-profile-tab-btn.active {
-  background: #eff6ff;
+  background: #ffffff;
   color: #1d4ed8;
-  box-shadow: inset 0 0 0 1.5px #93c5fd;
+  border-color: #dbeafe;
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.07),
+    0 4px 10px -4px rgba(30, 64, 175, 0.12);
 }
 
 /* Lưới hiển thị thông tin chỉ đọc (HR quản lý) */

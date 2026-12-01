@@ -392,7 +392,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   return (
     <AppShell
       title="Hồ sơ Cá nhân & Tài khoản"
-      subtitle="Quản lý thông tin định danh cá nhân, gia đình, chế độ lương theo tháng và bảo mật tài khoản đăng nhập."
+      subtitle="Thông tin định danh, liên hệ gia đình, chế độ lương tháng và bảo mật tài khoản."
       actions={
         <div className="toolbar-buttons">
           <button
@@ -472,7 +472,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
           onClick={() => switchTab('overview')}
         >
           <Icon name="users" size={16} />
-          <span>1. Thông tin cá nhân &amp; CCCD</span>
+          <span>Thông tin &amp; CCCD</span>
         </button>
         <button
           type="button"
@@ -481,7 +481,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
           onClick={() => switchTab('family')}
         >
           <Icon name="students" size={16} />
-          <span>2. Gia đình &amp; Liên hệ khẩn cấp</span>
+          <span>Gia đình &amp; Khẩn cấp</span>
         </button>
         {hasHrModule && (
           <button
@@ -491,7 +491,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
             onClick={() => switchTab('payroll')}
           >
             <Icon name="money" size={16} />
-            <span>3. Công tác &amp; Xem lương</span>
+            <span>Công tác &amp; Phiếu lương</span>
           </button>
         )}
         <button
@@ -501,7 +501,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
           onClick={() => switchTab('security')}
         >
           <Icon name="lock" size={16} />
-          <span>{hasHrModule ? '4.' : '3.'} Đổi mật khẩu &amp; Bảo mật</span>
+          <span>Mật khẩu &amp; Bảo mật</span>
         </button>
       </nav>
 

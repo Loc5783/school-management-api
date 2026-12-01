@@ -189,6 +189,25 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     if (selected) setPickers(selected.authorizedPickers || []);
   }, [selected]);
 
+  // Khóa cuộn trang bên ngoài và hỗ trợ phím Esc cho cả 3 hộp thoại Modal trong màn hình Đón trả trẻ
+  const hasActiveModal = Boolean(confirmationRecord || showOtpModal || pickerToRemove != null);
+  useEffect(() => {
+    if (!hasActiveModal) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleEsc = (e) => {
+      if (e.key !== 'Escape' || state.saving) return;
+      if (confirmationRecord) setConfirmationRecord(null);
+      else if (showOtpModal) setShowOtpModal(false);
+      else if (pickerToRemove != null) setPickerToRemove(null);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [hasActiveModal, confirmationRecord, showOtpModal, pickerToRemove, state.saving]);
+
   const handleDirectHandover = async (rosterItem) => {
     const sid = String(rosterItem.studentId);
     if (handoverStudentId) return;
@@ -470,7 +489,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               </button>
               <button
                 type="button"
-                className="button button-secondary"
+                className="button button-soft-violet"
                 onClick={() => {
                   setShowOtpModal(true);
                   setOtpChallenge(null);
@@ -508,7 +527,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               {embedded && (
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-soft-violet"
                   onClick={() => {
                     setShowOtpModal(true);
                     setOtpChallenge(null);
@@ -664,11 +683,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                               {isTodaySelected && item.confirmedPickupId && (
                                 <button
                                   type="button"
-                                  className="button button-secondary"
+                                  className="button button-soft-amber"
                                   disabled={Boolean(handoverStudentId)}
                                   onClick={() => handleUndoHandover(item)}
                                   title="Hoàn tác nếu bấm nhầm học sinh hoặc chọn nhầm người đón"
-                                  style={{ padding: '4px 10px', fontSize: '12px' }}
+                                  style={{ padding: '4px 12px', fontSize: '13px' }}
                                 >
                                   {isSubmittingThis ? 'Đang xử lý...' : 'Hoàn tác'}
                                 </button>
@@ -677,10 +696,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                           ) : (
                             <button
                               type="button"
-                              className="button button-primary"
+                              className="button button-emerald"
                               disabled={!isTodaySelected || Boolean(handoverStudentId)}
                               onClick={() => handleDirectHandover(item)}
                             >
+                              <Icon name="check" size={16} />
                               {isSubmittingThis ? 'Đang lưu...' : 'Trả trẻ'}
                             </button>
                           )}
@@ -900,10 +920,32 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       </section>
 
       {confirmationRecord && createPortal(
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pickup-verification-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pickup-verification-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !state.saving) setConfirmationRecord(null);
+          }}
+        >
           <section className="content-card pickup-confirm-modal pickup-identity-modal" onClick={(e) => e.stopPropagation()}>
-            <h2 id="pickup-verification-title">Đối chiếu trước khi bàn giao</h2>
-            <p>Học sinh: <strong>{confirmationRecord.studentName}</strong> · {confirmationRecord.className}</p>
+            <div className="card-heading" style={{ padding: '0 0 10px' }}>
+              <div>
+                <p className="card-kicker">XÁC MINH AN TOÀN ĐÓN TRẺ</p>
+                <h2 id="pickup-verification-title">Đối chiếu trước khi bàn giao</h2>
+              </div>
+              <button
+                type="button"
+                className="button button-secondary modal-close-btn"
+                aria-label="Đóng"
+                disabled={state.saving}
+                onClick={() => setConfirmationRecord(null)}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: '15px', color: '#0f172a' }}>Học sinh: <strong>{confirmationRecord.studentName}</strong> · {confirmationRecord.className}</p>
             <div className="pickup-identity-grid">
               <div>
                 {confirmationRecord.picker?.photoURL
@@ -942,10 +984,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               <button type="button" className="button button-secondary" data-no-progress="true" disabled={state.saving} onClick={() => setConfirmationRecord(null)}>Quay lại</button>
               <button
                 type="button"
-                className="button button-primary"
+                className="button button-emerald"
                 disabled={state.saving || !identityVerified || (confirmationRecord.picker?.photoURL && !photoCompared) || (confirmationRecord.picker?.vehiclePlate && !vehicleCompared)}
                 onClick={() => confirm(confirmationRecord._id)}
               >
+                <Icon name="check" size={17} />
                 {state.saving ? 'Đang xác nhận...' : 'Xác nhận đã bàn giao'}
               </button>
             </div>
@@ -955,14 +998,30 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       )}
 
       {showOtpModal && createPortal(
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !state.saving) setShowOtpModal(false);
+          }}
+        >
           <section className="content-card pickup-confirm-modal pickup-otp-modal" onClick={(e) => e.stopPropagation()}>
             <div className="card-heading">
               <div>
                 <p className="card-kicker">NGƯỜI ĐÓN THAY MỘT LẦN</p>
                 <h2>Xác nhận bằng OTP phụ huynh</h2>
               </div>
-              <button type="button" className="button button-secondary" data-no-progress="true" onClick={() => setShowOtpModal(false)}>Đóng</button>
+              <button
+                type="button"
+                className="button button-secondary modal-close-btn"
+                aria-label="Đóng"
+                data-no-progress="true"
+                disabled={state.saving}
+                onClick={() => setShowOtpModal(false)}
+              >
+                <Icon name="close" size={18} />
+              </button>
             </div>
             {state.error && <div className="form-error guard-inline-message" style={{ margin: '14px 24px 0' }}>{state.error}</div>}
             {!otpChallenge ? (

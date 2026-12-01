@@ -1,27 +1,244 @@
-/* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
+import { getVietnamToday } from '../utils/dateHelpers';
 
-const workDate = (offset = 0) => { const date = new Date(); date.setDate(date.getDate() + offset); return date.toISOString().slice(0, 10); };
+const shiftIsoDate = (baseIso, offsetDays) => {
+  const date = new Date(`${baseIso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+};
 
 export default function AttendanceAbsenceReport() {
+  const today = getVietnamToday();
   const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState({ startDate: workDate(-29), endDate: workDate(), classroomId: '' });
-  const [classrooms, setClassrooms] = useState([]); const [report, setReport] = useState(null); const [state, setState] = useState({ loading: true, error: '' });
+  const [filters, setFilters] = useState(() => ({
+    startDate: shiftIsoDate(today, -29),
+    endDate: today,
+    classroomId: ''
+  }));
+  const [classrooms, setClassrooms] = useState([]);
+  const [report, setReport] = useState(null);
+  const [state, setState] = useState({ loading: true, error: '' });
+
+  const loadReport = useCallback(async (activeFilters) => {
+    setState({ loading: true, error: '' });
+    try {
+      const [classesRes, reportRes] = await Promise.all([
+        api.get('/classrooms'),
+        api.get('/attendance/reports/absence', { params: activeFilters })
+      ]);
+      setClassrooms(classesRes.data?.data || []);
+      setReport(reportRes.data?.data || null);
+      setState({ loading: false, error: '' });
+    } catch (err) {
+      setState({
+        loading: false,
+        error: err.response?.data?.message || 'Không thể tổng hợp báo cáo chuyên cần.'
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadReport(filters);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // Chỉ tự tải lần đầu khi mở trang; các lần đổi ngày bấm "Xem báo cáo" hoặc chọn mốc nhanh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const applyQuickRange = (daysBack) => {
+    const next = {
+      ...filters,
+      startDate: shiftIsoDate(today, -daysBack),
+      endDate: today
+    };
+    setFilters(next);
+    setPage(1);
+    void loadReport(next);
+  };
+
   const currentPage = Math.min(page, Math.max(1, Math.ceil((report?.students?.length || 0) / 10)));
-  const load = async () => { setState({ loading: true, error: '' }); try { const [classesRes, reportRes] = await Promise.all([api.get('/classrooms'), api.get('/attendance/reports/absence', { params: filters })]); setClassrooms(classesRes.data.data || []); setReport(reportRes.data.data); setState({ loading: false, error: '' }); } catch (err) { setState({ loading: false, error: err.response?.data?.message || 'Không thể lập báo cáo.' }); } };
-  useEffect(() => { load(); }, []);
-  return <AppShell title="Báo cáo vắng mặt" subtitle="Theo dõi nghỉ không phép, nghỉ có phép và đi muộn theo khoảng thời gian.">
-    <PageBackBar to="/attendance" label="Quay lại Điểm danh các lớp" breadcrumbs={[{ label: 'Điểm danh các lớp', to: '/attendance' }, { label: 'Báo cáo vắng mặt & chuyên cần' }]} />
-    {state.error && <div className="form-error">{state.error}</div>}
-    <section className="content-card student-list-card"><div className="list-toolbar"><div><p className="card-kicker">BÁO CÁO ĐIỂM DANH</p><h2>Tổng hợp tình hình chuyên cần</h2></div><Link to="/attendance" className="button button-secondary"><Icon name="arrowLeft" size={16} />Điểm danh theo lớp</Link></div>
-      <div className="student-filter-grid"><label>Từ ngày<input type="date" value={filters.startDate} onChange={(e) => { setFilters({ ...filters, startDate: e.target.value }); setPage(1); }} /></label><label>Đến ngày<input type="date" value={filters.endDate} onChange={(e) => { setFilters({ ...filters, endDate: e.target.value }); setPage(1); }} /></label><label>Lớp học<select value={filters.classroomId} onChange={(e) => { setFilters({ ...filters, classroomId: e.target.value }); setPage(1); }}><option value="">Tất cả lớp được phân quyền</option>{classrooms.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><button type="button" className="button button-primary" onClick={() => { setPage(1); load(); }} disabled={state.loading}><Icon name="search" size={17} />Xem báo cáo</button></div>
-      {state.loading ? <div className="inline-loader"><span className="loading-orb" />Đang tổng hợp...</div> : <><div className="parent-summary-grid"><article><div><small>Vắng không phép</small><strong>{report?.totals?.absent || 0} lượt</strong></div></article><article><div><small>Nghỉ có phép</small><strong>{report?.totals?.permitted || 0} lượt</strong></div></article><article><div><small>Đi muộn</small><strong>{report?.totals?.late || 0} lượt</strong></div></article></div><div className="table-wrap"><table className="data-table"><thead><tr><th>Học sinh</th><th>Lớp</th><th>Vắng</th><th>Có phép</th><th>Muộn</th><th>Tổng lượt</th></tr></thead><tbody>{report?.students?.length ? report.students.slice((currentPage - 1) * 10, currentPage * 10).map((item) => <tr key={item.studentId}><td>{item.studentName}</td><td>{item.className}</td><td>{item.absent}</td><td>{item.permitted}</td><td>{item.late}</td><td><b>{item.total}</b></td></tr>) : <tr><td colSpan="6">Không có lượt vắng hoặc đi muộn trong khoảng đã chọn.</td></tr>}</tbody></table></div><StudentPagination total={report?.students?.length || 0} page={currentPage} onChange={setPage} /></>}
-    </section>
-  </AppShell>;
+
+  return (
+    <AppShell
+      title="Báo cáo Vắng mặt & Chuyên cần"
+      subtitle="Theo dõi số lượt nghỉ không phép, nghỉ có phép và đi muộn của học sinh theo khoảng thời gian."
+      actions={
+        <Link to="/attendance" className="button button-soft-blue">
+          <Icon name="arrowLeft" size={16} />
+          Về Điểm danh lớp
+        </Link>
+      }
+    >
+      <PageBackBar
+        to="/attendance"
+        label="Quay lại Điểm danh các lớp"
+        breadcrumbs={[
+          { label: 'Điểm danh các lớp', to: '/attendance' },
+          { label: 'Báo cáo vắng mặt & chuyên cần' }
+        ]}
+      />
+
+      {state.error && <div className="form-error">{state.error}</div>}
+
+      <section className="content-card student-list-card">
+        <div className="list-toolbar">
+          <div>
+            <p className="card-kicker">THỐNG KÊ CHUYÊN CẦN LỚP HỌC</p>
+            <h2>Tổng hợp lượt vắng mặt &amp; đi muộn</h2>
+          </div>
+          <div className="teacher-quick-chips">
+            <button type="button" className="teacher-quick-chip" onClick={() => applyQuickRange(6)}>
+              7 ngày qua
+            </button>
+            <button type="button" className="teacher-quick-chip" onClick={() => applyQuickRange(29)}>
+              30 ngày qua
+            </button>
+          </div>
+        </div>
+
+        <div className="student-filter-grid" style={{ alignItems: 'end' }}>
+          <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+            Từ ngày
+            <input
+              type="date"
+              value={filters.startDate}
+              onChange={(e) => {
+                setFilters({ ...filters, startDate: e.target.value });
+                setPage(1);
+              }}
+              style={{ marginTop: 4 }}
+            />
+          </label>
+          <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+            Đến ngày
+            <input
+              type="date"
+              value={filters.endDate}
+              onChange={(e) => {
+                setFilters({ ...filters, endDate: e.target.value });
+                setPage(1);
+              }}
+              style={{ marginTop: 4 }}
+            />
+          </label>
+          <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+            Lớp học
+            <select
+              value={filters.classroomId}
+              onChange={(e) => {
+                setFilters({ ...filters, classroomId: e.target.value });
+                setPage(1);
+              }}
+              style={{ marginTop: 4 }}
+            >
+              <option value="">Tất cả lớp được phân quyền</option>
+              {classrooms.map((item) => (
+                <option key={item._id} value={item._id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="button button-emerald"
+            onClick={() => {
+              setPage(1);
+              void loadReport(filters);
+            }}
+            disabled={state.loading}
+          >
+            <Icon name="search" size={17} />
+            Xem báo cáo
+          </button>
+        </div>
+
+        {state.loading ? (
+          <div className="inline-loader">
+            <span className="loading-orb" />
+            Đang tổng hợp dữ liệu điểm danh...
+          </div>
+        ) : (
+          <>
+            <div className="parent-summary-grid" style={{ marginBottom: 16 }}>
+              <article style={{ border: '1.5px solid #fecaca', background: '#fef2f2' }}>
+                <div>
+                  <small style={{ color: '#991b1b', fontWeight: 700, fontSize: 13 }}>Vắng không phép</small>
+                  <strong style={{ color: '#b91c1c', fontSize: 22 }}>{report?.totals?.absent || 0} lượt</strong>
+                </div>
+              </article>
+              <article style={{ border: '1.5px solid #fcd34d', background: '#fffbeb' }}>
+                <div>
+                  <small style={{ color: '#92400e', fontWeight: 700, fontSize: 13 }}>Nghỉ có phép</small>
+                  <strong style={{ color: '#b45309', fontSize: 22 }}>{report?.totals?.permitted || 0} lượt</strong>
+                </div>
+              </article>
+              <article style={{ border: '1.5px solid #bfdbfe', background: '#eff6ff' }}>
+                <div>
+                  <small style={{ color: '#1e40af', fontWeight: 700, fontSize: 13 }}>Đi muộn</small>
+                  <strong style={{ color: '#1d4ed8', fontSize: 22 }}>{report?.totals?.late || 0} lượt</strong>
+                </div>
+              </article>
+            </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Học sinh</th>
+                    <th>Lớp</th>
+                    <th>Vắng không phép</th>
+                    <th>Nghỉ có phép</th>
+                    <th>Đi muộn</th>
+                    <th>Tổng lượt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report?.students?.length ? (
+                    report.students.slice((currentPage - 1) * 10, currentPage * 10).map((item) => (
+                      <tr key={item.studentId}>
+                        <td>
+                          <strong style={{ fontSize: 15, color: '#0f172a' }}>{item.studentName}</strong>
+                        </td>
+                        <td>
+                          <strong style={{ color: '#1d4ed8' }}>{item.className}</strong>
+                        </td>
+                        <td style={{ fontWeight: 700, color: item.absent > 0 ? '#b91c1c' : '#64748b' }}>
+                          {item.absent}
+                        </td>
+                        <td style={{ fontWeight: 700, color: item.permitted > 0 ? '#b45309' : '#64748b' }}>
+                          {item.permitted}
+                        </td>
+                        <td style={{ fontWeight: 700, color: item.late > 0 ? '#1d4ed8' : '#64748b' }}>
+                          {item.late}
+                        </td>
+                        <td>
+                          <strong style={{ fontSize: 15, color: '#0f172a' }}>{item.total}</strong>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan="6" style={{ textAlign: 'center', padding: '22px 12px', fontSize: 14.5, color: '#475569' }}>
+                        Lớp đi học đầy đủ — không có lượt vắng hoặc đi muộn trong khoảng thời gian đã chọn.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <StudentPagination total={report?.students?.length || 0} page={currentPage} onChange={setPage} />
+          </>
+        )}
+      </section>
+    </AppShell>
+  );
 }

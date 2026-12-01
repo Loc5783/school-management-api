@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import Icon from '../components/Icon';
 import { getMyInternalAnnouncements, getMyTimesheets, respondMonthlyTimesheet } from '../api/hr';
 import api from '../api/axiosConfig';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
@@ -83,6 +84,21 @@ export default function InternalNotices() {
       }
     };
   }, []);
+
+  // Khóa cuộn nền bên ngoài và hỗ trợ phím Esc khi mở Modal xác nhận bảng công
+  useEffect(() => {
+    if (!reply) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !busy) setReply(null);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [reply, busy]);
 
   const changeTab = (next) => {
     if (abortCtrlRef.current) {
@@ -227,17 +243,18 @@ export default function InternalNotices() {
                           <div className="classroom-actions" style={{ marginTop: '12px' }}>
                             <button
                               type="button"
-                              className="button button-primary"
+                              className="button button-emerald"
                               onClick={() => { setError(''); setReply({ sheet, status: 'confirmed', note: '' }); }}
                             >
-                              Xác nhận đúng
+                              <Icon name="check" size={17} />
+                              Xác nhận bảng công đúng
                             </button>
                             <button
                               type="button"
-                              className="button button-secondary"
+                              className="button button-soft-amber"
                               onClick={() => { setError(''); setReply({ sheet, status: 'disputed', note: '' }); }}
                             >
-                              Báo có sai lệch
+                              Báo có sai lệch ngày công
                             </button>
                           </div>
                         )}
@@ -300,23 +317,32 @@ export default function InternalNotices() {
               <div className="card-heading">
                 <div>
                   <p className="card-kicker">BẢNG CÔNG THÁNG {reply.sheet.period}</p>
-                  <h2>{reply.status === 'confirmed' ? 'Xác nhận công đúng' : 'Báo sai lệch cho HR'}</h2>
+                  <h2>{reply.status === 'confirmed' ? 'Xác nhận ngày công chính xác' : 'Báo sai lệch cho bộ phận Nhân sự'}</h2>
                 </div>
-                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setReply(null)}>
-                  Đóng
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={busy}
+                  onClick={() => setReply(null)}
+                >
+                  <Icon name="close" size={18} />
                 </button>
               </div>
               {error && <div className="form-error" role="alert">{error}</div>}
-              <p>{reply.sheet.totalWorkdays} công · Lần gửi {reply.sheet.revision}. Sau khi xác nhận không thể tự hủy hoặc gửi lại.</p>
+              <p style={{ fontSize: '15px', color: '#0f172a', fontWeight: 600 }}>
+                Tổng cộng: <strong>{reply.sheet.totalWorkdays} công</strong> · Lần gửi {reply.sheet.revision}.
+              </p>
               {reply.status === 'disputed' && (
-                <label>
-                  Ngày và chi tiết sai lệch
+                <label style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
+                  Ngày và chi tiết cần đối soát lại *
                   <textarea
                     required
                     maxLength="1000"
                     value={reply.note}
                     onChange={(e) => setReply({ ...reply, note: e.target.value })}
                     placeholder="Ví dụ: Ngày 15/09 có đi làm từ 07:30 đến 17:00 nhưng trên bảng công hiển thị thiếu giờ ra."
+                    style={{ fontSize: '15px' }}
                   />
                 </label>
               )}
@@ -324,8 +350,12 @@ export default function InternalNotices() {
                 <button type="button" className="button button-secondary" disabled={busy} onClick={() => setReply(null)}>
                   Hủy bỏ
                 </button>
-                <button type="submit" className="button button-primary" disabled={busy}>
-                  {busy ? 'Đang gửi...' : 'Gửi xác nhận'}
+                <button
+                  type="submit"
+                  className={`button ${reply.status === 'confirmed' ? 'button-emerald' : 'button-amber'}`}
+                  disabled={busy}
+                >
+                  {busy ? 'Đang gửi...' : reply.status === 'confirmed' ? '✓ Gửi xác nhận đúng' : 'Gửi báo sai lệch'}
                 </button>
               </div>
             </form>

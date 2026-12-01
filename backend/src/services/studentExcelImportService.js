@@ -5,6 +5,12 @@ const Employee = require('../models/zone2_hr/Employee');
 const User = require('../models/zone1_system/User');
 const { getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+  normalizePersonCode,
+  previewSequentialStudentCodes,
+  resolveEffectiveStudentSchoolYear,
+  resolveSchoolYearPrefix
+} = require('../services/personCodeService');
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_ROWS = 500;
@@ -209,13 +215,13 @@ const generateTemplateWorkbook = async (classrooms = []) => {
   const guideData = [
     ['1. Hai chế độ nhập linh hoạt', '• Đẩy danh sách tổng toàn trường (Admin / Hiệu trưởng / Tổng phụ trách): Chọn "Đẩy danh sách tổng theo cột Lớp" trên web và điền tên lớp vào cột "Lớp" ở từng dòng.\n• Đẩy theo từng lớp (Giáo viên chủ nhiệm): Chọn sẵn 1 lớp trên web (cột "Lớp" có thể để trống hoặc ghi đúng tên lớp đó).'],
     ['2. Các cột bắt buộc (*)', 'Họ và tên (*), Ngày sinh (*), Giới tính (*). Khi đẩy danh sách tổng toàn trường, cột "Lớp" là bắt buộc ở mọi dòng.'],
-    ['3. Mã ID & Mã định danh học sinh', '• Mã ID học sinh: Mã nội bộ/máy chấm công của trường (để trống hệ thống tự sinh số tăng dần 1, 2, 3...).\n• Mã định danh học sinh: Mã định danh cá nhân / mã Bộ GD&ĐT (tùy chọn, tối đa 40 ký tự).'],
-    ['4. Thông tin 2 Phụ huynh', 'Khuyến khích điền đủ Phụ huynh 1 và Phụ huynh 2 (Họ tên, Điện thoại, Hòm thư Email, Quan hệ Bố/Mẹ/Người giám hộ) để nhà trường luôn có số gọi dự phòng khi khẩn cấp.'],
+    ['3. Chuẩn đặt Mã ID học sinh (Máy chấm công Hikvision / ZKTeco...)', '• Chuẩn số nguyên 8 chữ số (Int32): [4 số Niên khóa YY1YY2] + [4 số Thứ tự SSSS]. Ví dụ niên khóa 2026-2027: 26270001, 26270002... (tương thích 100% Hikvision, ZKTeco, Ronald Jack và không bị Excel cắt số đầu).\n• Khuyến khích ĐỂ TRỐNG cột "Mã ID học sinh" để hệ thống tự động cấp nối tiếp theo niên khóa, đảm bảo không bao giờ trùng với học sinh cũ hay nhân sự.\n• Mã định danh học sinh: Mã định danh cá nhân CCCD / mã Bộ GD&ĐT 12 số (điền riêng tại cột C, không điền vào cột Mã ID máy chấm công).'],
+    ['4. Thông tin 2 Phụ huynh & Tự động cấp tài khoản', '• Hệ thống ưu tiên Phụ huynh 1 làm tài khoản chính: sử dụng Số điện thoại (hoặc Hòm thư Email nếu không có SĐT) làm Tên đăng nhập, mật khẩu mặc định ban đầu là 123456.\n• Nếu trường có nhiều anh/chị/em ruột trùng SĐT hoặc Email phụ huynh, hệ thống tự động gộp thêm con vào chung tài khoản phụ huynh đó (không tạo trùng tài khoản).'],
     ['5. Định dạng Ngày tháng', 'Hỗ trợ dd/MM/yyyy (ví dụ: 15/08/2022) hoặc yyyy-MM-dd. Ngày sinh không được ở tương lai; nhận trẻ từ bậc Nhà trẻ (6 tháng tuổi) đến Mẫu giáo.'],
     ['6. Không dùng công thức Excel', 'Hệ thống từ chối ô chứa công thức để bảo đảm an toàn dữ liệu. Vui lòng dán giá trị tĩnh (Paste Values).'],
     ['7. Chính sách nhập nguyên khối', 'Tối đa 500 học sinh / lần import (tối đa 5 MB). Chỉ lưu khi tất cả các dòng hợp lệ, không trùng lặp và không vượt sĩ số tối đa của từng lớp.'],
     ['---', '---'],
-    ['Ví dụ dòng mẫu', 'Lớp: Mầm 1 | Mã ID: (để trống) | Mã định danh: 001322001234 | Họ tên: Nguyễn Minh An | Ngày sinh: 12/05/2023 | Giới tính: Nam | PH1: Nguyễn Văn Hùng - 0901234567 - hung@gmail.com (Bố) | PH2: Trần Thị Lan - 0912345678 - lan@gmail.com (Mẹ)']
+    ['Ví dụ dòng mẫu', 'Lớp: Mầm 1 | Mã ID: (để trống -> tự cấp 26270001) | Mã định danh: 001322001234 | Họ tên: Nguyễn Minh An | Ngày sinh: 12/05/2023 | Giới tính: Nam | PH1: Nguyễn Văn Hùng - 0901234567 - hung@gmail.com (Bố) | PH2: Trần Thị Lan - 0912345678 - lan@gmail.com (Mẹ)']
   ];
 
   guideData.forEach((row) => guideSheet.addRow(row));
@@ -420,7 +426,8 @@ const normalizeExcelPhone = (rawVal) => {
 const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = false) => {
   const errors = [];
   const classNameInput = pickString(item, 'classNameInput', 'rawClassNameInput');
-  const studentCode = pickString(item, 'studentCode', 'rawStudentCode').toUpperCase();
+  const rawStudentCodeInput = pickString(item, 'studentCode', 'rawStudentCode').toUpperCase();
+  let studentCode = rawStudentCodeInput;
   const identityCode = pickString(item, 'identityCode', 'rawIdentityCode').toUpperCase();
   const fullName = pickString(item, 'fullName', 'rawFullName').replace(/\s+/g, ' ');
   const rawGender = pickString(item, 'gender', 'rawGender');
@@ -445,10 +452,14 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
   const parent2Email = pickString(item, 'parent2Email', 'rawParent2Email').replace(/^mailto:/i, '').trim().toLowerCase();
   const parent2RelRaw = pickString(item, 'parent2Relationship', 'rawParent2Relationship');
 
-  // 1. Mã ID & Mã định danh
-  if (studentCode) {
-    if (!/^[A-Z0-9_-]{1,30}$/.test(studentCode) || /^0+$/.test(studentCode)) {
-      errors.push('Mã ID học sinh chỉ được chứa chữ cái không dấu, chữ số (khác 0), dấu gạch ngang/dưới (tối đa 30 ký tự)');
+  // 1. Mã ID máy chấm công (chuẩn Int32 / YY1YY2SSSS) & Mã định danh cá nhân
+  let hasCodeFormatError = false;
+  if (rawStudentCodeInput) {
+    try {
+      studentCode = normalizePersonCode(rawStudentCodeInput);
+    } catch (codeErr) {
+      hasCodeFormatError = true;
+      errors.push(codeErr.message);
     }
   }
   if (identityCode.length > 40) {
@@ -526,8 +537,8 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
   if ((parent1Phone || parent1Email) && !parent1Name) {
     errors.push('Vui lòng nhập Họ tên phụ huynh 1 khi đã khai báo SĐT/Hòm thư phụ huynh 1');
   }
-  if (parent1Name && !parent1Phone) {
-    errors.push('Vui lòng nhập SĐT phụ huynh 1 khi đã khai báo Họ tên phụ huynh 1');
+  if (parent1Name && !parent1Phone && !parent1Email) {
+    errors.push('Vui lòng nhập Số điện thoại hoặc Email phụ huynh 1 khi đã khai báo Họ tên phụ huynh 1');
   }
 
   if (parent2Phone && !phoneRegex.test(parent2Phone)) {
@@ -539,25 +550,25 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
   if ((parent2Phone || parent2Email) && !parent2Name) {
     errors.push('Vui lòng nhập Họ tên phụ huynh 2 khi đã khai báo SĐT/Hòm thư phụ huynh 2');
   }
-  if (parent2Name && !parent2Phone) {
-    errors.push('Vui lòng nhập SĐT phụ huynh 2 khi đã khai báo Họ tên phụ huynh 2');
+  if (parent2Name && !parent2Phone && !parent2Email) {
+    errors.push('Vui lòng nhập Số điện thoại hoặc Email phụ huynh 2 khi đã khai báo Họ tên phụ huynh 2');
   }
 
   const parents = [];
-  if (parent1Name && parent1Phone) {
+  if (parent1Name && (parent1Phone || parent1Email)) {
     parents.push({
       fullName: parent1Name,
-      phone: parent1Phone,
-      ...(parent1Email ? { email: parent1Email } : {}),
+      phone: parent1Phone || '',
+      ...(parent1Email ? { email: parent1Email.toLowerCase() } : {}),
       relationship: normalizeRelationship(parent1RelRaw, 'father'),
       isPrimary: true
     });
   }
-  if (parent2Name && parent2Phone) {
+  if (parent2Name && (parent2Phone || parent2Email)) {
     parents.push({
       fullName: parent2Name,
-      phone: parent2Phone,
-      ...(parent2Email ? { email: parent2Email } : {}),
+      phone: parent2Phone || '',
+      ...(parent2Email ? { email: parent2Email.toLowerCase() } : {}),
       relationship: normalizeRelationship(parent2RelRaw, 'mother'),
       isPrimary: parents.length === 0
     });
@@ -615,7 +626,8 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     birthPlace,
     notes,
     healthInsuranceCode,
-    bloodType: rawBloodType
+    bloodType: rawBloodType,
+    hasCodeFormatError
   };
 
   return {
@@ -1009,6 +1021,11 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
         if (matched.classroom) {
           validated.resolvedClassroomId = String(matched.classroom._id);
           validated.resolvedClassName = matched.classroom.name;
+          validated.resolvedSchoolYear = resolveEffectiveStudentSchoolYear({
+            admissionDate: validated.admissionDateObj,
+            classroomSchoolYear: matched.classroom.schoolYear,
+            now
+          });
         } else {
           validated.errors.push(matched.ambiguousError || matched.notFoundError);
           validated.isValid = false;
@@ -1024,6 +1041,11 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       }
       validated.resolvedClassroomId = String(selectedClassroom._id);
       validated.resolvedClassName = selectedClassroom.name;
+      validated.resolvedSchoolYear = resolveEffectiveStudentSchoolYear({
+        admissionDate: validated.admissionDateObj,
+        classroomSchoolYear: selectedClassroom.schoolYear,
+        now
+      });
     }
 
     if (validated.fullName && validated.birthDate && validated.gender) {
@@ -1046,6 +1068,10 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
   }
 
   for (const row of validatedRows) {
+    row.codeErrorMessages = [];
+    if (row.hasCodeFormatError && row.errors.length > 0) {
+      row.codeErrorMessages.push(row.errors[0]);
+    }
     if (row.fullName && row.birthDate && row.gender) {
       const dupKey = `${row.fullName.toLowerCase()}||${row.birthDate}||${row.gender}`;
       const dupRows = inMemoryDuplicates.get(dupKey) || [];
@@ -1054,11 +1080,13 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
         row.errors.push(`Trùng lặp thông tin với dòng ${dupRows.filter((r) => r !== row.rowNumber).join(', ')} trong file này`);
       }
     }
-    if (row.studentCode) {
+    if (row.studentCode && !row.hasCodeFormatError) {
       const dupCodeRows = inMemoryStudentCodes.get(row.studentCode) || [];
       if (dupCodeRows.length > 1) {
         row.isValid = false;
-        row.errors.push(`Mã ID học sinh "${row.studentCode}" bị trùng ở dòng ${dupCodeRows.filter((r) => r !== row.rowNumber).join(', ')} trong file này`);
+        const msg = `Mã ID học sinh "${row.studentCode}" bị trùng ở dòng ${dupCodeRows.filter((r) => r !== row.rowNumber).join(', ')} trong file này`;
+        row.errors.push(msg);
+        row.codeErrorMessages.push(msg);
       }
     }
     if (row.identityCode) {
@@ -1077,13 +1105,14 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
   }
 
   const tenantFilter = reqContext ? buildTenantFilter(reqContext) : (user?.tenantId ? { tenantId: user.tenantId } : {});
-  const validCandidates = validatedRows.filter((r) => r.isValid);
+  const resolvedTenantId = reqContext?.tenantId || user?.tenantId || null;
+  const dbCheckCandidates = validatedRows.filter((r) => r.fullName);
 
-  if (validCandidates.length > 0) {
+  if (dbCheckCandidates.length > 0) {
     const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const uniqueLowerNames = [...new Set(validCandidates.map((r) => r.fullName.toLowerCase()))];
-    const manualCodes = [...new Set(validCandidates.map((r) => r.studentCode).filter(Boolean))];
-    const manualIdentities = [...new Set(validCandidates.map((r) => r.identityCode).filter(Boolean))];
+    const uniqueLowerNames = [...new Set(dbCheckCandidates.map((r) => r.fullName.toLowerCase()))];
+    const manualCodes = [...new Set(dbCheckCandidates.map((r) => (!r.hasCodeFormatError ? r.studentCode : '')).filter(Boolean))];
+    const manualIdentities = [...new Set(dbCheckCandidates.map((r) => r.identityCode).filter(Boolean))];
     const nameRegexes = uniqueLowerNames.map((n) => new RegExp(`^${escapeRegex(n)}$`, 'i'));
     const orConditions = [{ fullName: { $in: nameRegexes } }];
     if (manualCodes.length > 0) {
@@ -1111,18 +1140,21 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       ...conflictingUsers.map((u) => String(u.employeeInfo?.employeeId || '').toUpperCase())
     ]);
 
-    for (const row of validCandidates) {
-      if (row.studentCode) {
+    for (const row of dbCheckCandidates) {
+      if (row.studentCode && !row.hasCodeFormatError) {
         if (staffUsedCodes.has(row.studentCode)) {
           row.isValid = false;
-          row.errors.push(`Mã ID "${row.studentCode}" đã được cấp cho nhân sự trong trường. Vui lòng chọn mã khác hoặc để trống tự sinh`);
-          continue;
-        }
-        const codeConflict = existingStudents.find((s) => String(s.studentCode || '').toUpperCase() === row.studentCode);
-        if (codeConflict) {
-          row.isValid = false;
-          row.errors.push(`Mã ID học sinh "${row.studentCode}" đã được cấp cho học sinh "${codeConflict.fullName}"`);
-          continue;
+          const msg = `Mã ID "${row.studentCode}" đã được cấp cho nhân sự trong trường. Vui lòng để trống để hệ thống tự cấp mã niên khóa không trùng`;
+          row.errors.push(msg);
+          row.codeErrorMessages.push(msg);
+        } else {
+          const codeConflict = existingStudents.find((s) => String(s.studentCode || '').toUpperCase() === row.studentCode);
+          if (codeConflict) {
+            row.isValid = false;
+            const msg = `Mã ID "${row.studentCode}" đã được cấp cho học sinh "${codeConflict.fullName}"${codeConflict.className ? ` (Lớp ${codeConflict.className})` : ''}`;
+            row.errors.push(msg);
+            row.codeErrorMessages.push(msg);
+          }
         }
       }
 
@@ -1131,14 +1163,13 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
         if (identityConflict) {
           row.isValid = false;
           row.errors.push(`Mã định danh "${row.identityCode}" đã tồn tại trên hồ sơ học sinh "${identityConflict.fullName}"`);
-          continue;
         }
       }
 
       const match = existingStudents.find((s) => {
         if (s.fullName.toLowerCase() !== row.fullName.toLowerCase()) return false;
         if (s.gender !== row.gender) return false;
-        if (s.birthDate) {
+        if (s.birthDate && row.birthDate) {
           const sDate = s.birthDate instanceof Date ? s.birthDate.toISOString().slice(0, 10) : String(s.birthDate).slice(0, 10);
           return sDate === row.birthDate;
         }
@@ -1159,15 +1190,41 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
     }
   }
 
+  // Bước 3: Tính toán trước Mã ID số nguyên niên khóa (YY1YY2SSSS, VD: 26270001) cho các dòng để trống hoặc cần cấp lại mã không trùng
+  const previewCodeInputs = validatedRows.map((r) => ({
+    schoolYear: r.resolvedSchoolYear || deriveSchoolYear(r.admissionDateObj || now),
+    admissionDate: r.admissionDateObj || now,
+    manualCode: r.studentCode && r.codeErrorMessages.length === 0 ? r.studentCode : ''
+  }));
+  const previewedCodes = await previewSequentialStudentCodes({
+    tenantId: resolvedTenantId,
+    items: previewCodeInputs
+  });
+
+  validatedRows.forEach((r, idx) => {
+    r.suggestedStudentCode = previewedCodes[idx] || '';
+    const codeErrSet = new Set(r.codeErrorMessages);
+    r.nonCodeErrors = r.errors.filter((e) => !codeErrSet.has(e));
+    r.canAutoReassignCode = !r.isValid && r.codeErrorMessages.length > 0 && r.nonCodeErrors.length === 0;
+  });
+
+  const samplePrefix = resolveSchoolYearPrefix(
+    selectedClassroom?.schoolYear || availableClassrooms[0]?.schoolYear || deriveSchoolYear(now),
+    now
+  );
+
   const totalRows = validatedRows.length;
   const totalValid = validatedRows.filter((r) => r.isValid).length;
   const totalErrors = validatedRows.filter((r) => !r.isValid).length;
+  const autoFixableCodeConflicts = validatedRows.filter((r) => r.canAutoReassignCode).length;
   const fingerprint = computeBatchFingerprint(classroomId, validatedRows);
 
   return {
     totalRows,
     totalValid,
     totalErrors,
+    autoFixableCodeConflicts,
+    codeFormatExample: `${samplePrefix}0001`,
     isMultiClassMode,
     isValid: totalErrors === 0 && totalValid > 0,
     canImport: totalErrors === 0 && totalValid > 0,
@@ -1177,7 +1234,10 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       classNameInput: r.classNameInput || r.resolvedClassName || '',
       resolvedClassroomId: r.resolvedClassroomId || '',
       resolvedClassName: r.resolvedClassName || '',
+      resolvedSchoolYear: r.resolvedSchoolYear || '',
       studentCode: r.studentCode || '',
+      suggestedStudentCode: r.suggestedStudentCode || '',
+      canAutoReassignCode: Boolean(r.canAutoReassignCode),
       identityCode: r.identityCode || '',
       fullName: r.fullName,
       birthDate: r.birthDate,

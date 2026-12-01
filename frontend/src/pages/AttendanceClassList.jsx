@@ -59,13 +59,13 @@ export default function AttendanceClassList() {
           </div>
           <div className="toolbar-buttons">
             {['admin', 'principal', 'teacher'].includes(role) && (
-              <Link className="button button-secondary" to="/attendance/reports">
+              <Link className="button button-soft-blue" to="/attendance/reports">
                 <Icon name="chart" size={17} />Báo cáo vắng mặt
               </Link>
             )}
             {['admin', 'principal', 'teacher'].includes(role) && (
-              <Link className="button button-secondary" to="/attendance/leave-requests">
-                <Icon name="attendance" size={17} />{role === 'teacher' ? 'Đơn nghỉ lớp tôi' : 'Duyệt đơn nghỉ'}
+              <Link className="button button-soft-amber" to="/attendance/leave-requests">
+                <Icon name="attendance" size={17} />{role === 'teacher' ? 'Đơn nghỉ học sinh lớp tôi' : 'Duyệt đơn nghỉ'}
               </Link>
             )}
             <label className="search-box">
@@ -82,13 +82,21 @@ export default function AttendanceClassList() {
               <Link key={cls._id} to={`/attendance/class/${cls._id}${cleanClassSearch}`} className="class-card">
                 <span className={`class-symbol symbol-${index % 4}`}>{cls.name?.charAt(0) || 'L'}</span>
                 <div className="class-info">
-                  <h3>{cls.name}</h3>
-                  <p>{cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}</p>
-                  <span><Icon name="students" size={15} />{cls.statistics?.currentStudents || 0} / {cls.maxSize || 25} học sinh</span>
+                  <h3 style={{ fontSize: '18px', color: '#0f172a' }}>{cls.name}</h3>
+                  <p style={{ fontSize: '14px', color: '#334155' }}>{cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}</p>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#047857' }}>
+                    <Icon name="students" size={16} />{cls.statistics?.currentStudents || 0} / {cls.maxSize || 25} học sinh
+                  </span>
                 </div>
                 <span className="round-arrow"><Icon name="chevronRight" size={18} /></span>
               </Link>
             ))}
+          </div>
+        ) : role === 'teacher' && classrooms.length === 0 ? (
+          <div className="teacher-unassigned-card">
+            <Icon name="classes" size={30} />
+            <h3>Tài khoản của bạn chưa được phân công phụ trách lớp học</h3>
+            <p>Vui lòng báo Ban Giám hiệu hoặc Nhân sự (HR) gán lớp chủ nhiệm / phụ trách để bắt đầu điểm danh và trả trẻ hằng ngày.</p>
           </div>
         ) : (
           <div className="empty-state">

@@ -1,5 +1,5 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { getLeaveRequests, reviewLeaveRequest } from '../api/attendance';
 import AppShell from '../components/AppShell';
@@ -7,17 +7,369 @@ import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
 
-const dateText = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
-const text = { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', cancelled: 'Đã hủy' };
+const formatDate = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
+
+const STATUS_LABELS = {
+  pending: 'Chờ duyệt',
+  approved: 'Đã duyệt nghỉ có phép',
+  rejected: 'Đã từ chối',
+  cancelled: 'Phụ huynh đã hủy'
+};
+
+const STATUS_TABS = [
+  { key: 'pending', label: 'Chờ duyệt', tone: 'active-amber', icon: 'clock' },
+  { key: 'approved', label: 'Đã duyệt', tone: 'active-emerald', icon: 'check' },
+  { key: 'rejected', label: 'Đã từ chối', tone: 'active-blue', icon: 'close' },
+  { key: '', label: 'Tất cả đơn', tone: 'active-blue', icon: 'fileText' }
+];
 
 export default function AttendanceLeaveManagement() {
-  const [requests, setRequests] = useState([]); const [status, setStatus] = useState('pending'); const [state, setState] = useState({ loading: true, error: '' }); const [workingId, setWorkingId] = useState('');
-  const role = getStoredUser().role; const canReview = ['admin', 'principal'].includes(role);
-  const load = async () => { setState({ loading: true, error: '' }); try { const res = await getLeaveRequests(status ? { status } : {}); setRequests(res.data.data || []); setState({ loading: false, error: '' }); } catch (err) { setState({ loading: false, error: err.response?.data?.message || 'Không thể tải đơn xin nghỉ.' }); } };
-  useEffect(() => { load(); }, [status]);
-  const review = async (item, decision) => { const reviewNote = window.prompt(decision === 'approved' ? 'Ghi chú cho phụ huynh (có thể để trống):' : 'Lý do từ chối (có thể để trống):', '') ?? null; if (reviewNote === null) return; setWorkingId(item._id); try { await reviewLeaveRequest(item._id, { decision, reviewNote }); await load(); } catch (err) { setState((old) => ({ ...old, error: err.response?.data?.message || 'Không thể xử lý đơn.' })); } finally { setWorkingId(''); } };
-  return <AppShell title={canReview ? 'Duyệt đơn xin nghỉ' : 'Đơn xin nghỉ của lớp'} subtitle={canReview ? 'Duyệt đơn của phụ huynh; hệ thống tự ghi nhận nghỉ có phép vào điểm danh.' : 'Theo dõi các đơn nghỉ của học sinh thuộc lớp bạn được phân công. Ban giám hiệu là người duyệt đơn.'}>
-    <PageBackBar to="/attendance" label="Quay lại Điểm danh các lớp" breadcrumbs={[{ label: 'Điểm danh các lớp', to: '/attendance' }, { label: canReview ? 'Duyệt đơn xin nghỉ' : 'Đơn xin nghỉ của lớp' }]} />
-    {state.error && <div className="form-error">{state.error}</div>}<section className="content-card student-list-card"><div className="list-toolbar"><div><p className="card-kicker">ĐƠN XIN NGHỈ</p><h2>Danh sách cần xử lý</h2></div><Link to="/attendance" className="button button-secondary"><Icon name="arrowLeft" size={16} />Điểm danh theo lớp</Link></div><div className="student-filter-grid"><label>Trạng thái<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Từ chối</option><option value="">Tất cả</option></select></label></div>{state.loading ? <div className="inline-loader"><span className="loading-orb" />Đang tải...</div> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Học sinh</th><th>Thời gian</th><th>Lý do</th><th>Phụ huynh</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>{requests.length ? requests.map((item) => <tr key={item._id}><td>{item.studentName}<small>{item.className}</small></td><td>{dateText(item.startDate)} – {dateText(item.endDate)}</td><td>{item.reason}<small>{item.reviewNote}</small></td><td>{item.requesterName}</td><td><span className={`student-status ${item.status === 'approved' ? 'enrolled' : item.status === 'pending' ? 'temporarily_absent' : 'withdrawn'}`}>{text[item.status]}</span></td><td>{canReview && item.status === 'pending' ? <div className="classroom-actions"><button type="button" className="button button-primary" disabled={workingId === item._id} onClick={() => review(item, 'approved')}>Duyệt</button><button type="button" className="button button-secondary" disabled={workingId === item._id} onClick={() => review(item, 'rejected')}>Từ chối</button></div> : '—'}</td></tr>) : <tr><td colSpan="6">Không có đơn phù hợp.</td></tr>}</tbody></table></div>}</section>
-  </AppShell>;
+  const [requests, setRequests] = useState([]);
+  const [status, setStatus] = useState('pending');
+  const [state, setState] = useState({ loading: true, error: '', notice: '' });
+  const [reviewModal, setReviewModal] = useState(null); // { item, decision }
+  const [reviewNote, setReviewNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const role = getStoredUser().role;
+  const canReview = ['admin', 'principal'].includes(role);
+
+  const load = useCallback(async (targetStatus = status) => {
+    setState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const res = await getLeaveRequests(targetStatus ? { status: targetStatus } : {});
+      setRequests(res.data?.data || []);
+      setState((prev) => ({ ...prev, loading: false, error: '' }));
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        error: err.response?.data?.message || 'Không thể tải danh sách đơn xin nghỉ.'
+      }));
+    }
+  }, [status]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load(status);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load, status]);
+
+  useEffect(() => {
+    if (!reviewModal) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !submitting) {
+        setReviewModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [reviewModal, submitting]);
+
+  const openReviewModal = (item, decision) => {
+    setReviewNote('');
+    setReviewModal({ item, decision });
+  };
+
+  const handleConfirmReview = async (e) => {
+    e.preventDefault();
+    if (!reviewModal || submitting) return;
+    setSubmitting(true);
+    try {
+      await reviewLeaveRequest(reviewModal.item._id, {
+        decision: reviewModal.decision,
+        reviewNote: reviewNote.trim()
+      });
+      setState((prev) => ({
+        ...prev,
+        error: '',
+        notice:
+          reviewModal.decision === 'approved'
+            ? `Đã duyệt đơn xin nghỉ của bé ${reviewModal.item.studentName}.`
+            : `Đã từ chối đơn xin nghỉ của bé ${reviewModal.item.studentName}.`
+      }));
+      setReviewModal(null);
+      await load(status);
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        error: err.response?.data?.message || 'Không thể xử lý đơn xin nghỉ.'
+      }));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <AppShell
+      title={canReview ? 'Duyệt Đơn Xin Nghỉ Học Sinh' : 'Đơn Xin Nghỉ Của Học Sinh Lớp Tôi'}
+      subtitle={
+        canReview
+          ? 'Duyệt đơn của phụ huynh gửi lên; hệ thống tự động ghi nhận "Nghỉ có phép" vào bảng điểm danh để khấu trừ tiền ăn đúng quy định.'
+          : 'Theo dõi các đơn phụ huynh xin nghỉ cho bé thuộc lớp bạn phụ trách để nắm rõ sĩ số và lý do vắng mặt trong ngày.'
+      }
+      actions={
+        <Link to="/attendance" className="button button-soft-blue">
+          <Icon name="arrowLeft" size={16} />
+          Về Điểm danh lớp
+        </Link>
+      }
+    >
+      <PageBackBar
+        to="/attendance"
+        label="Quay lại Điểm danh các lớp"
+        breadcrumbs={[
+          { label: 'Điểm danh các lớp', to: '/attendance' },
+          { label: canReview ? 'Duyệt đơn xin nghỉ' : 'Đơn xin nghỉ của lớp' }
+        ]}
+      />
+
+      {state.error && <div className="form-error">{state.error}</div>}
+      {state.notice && (
+        <div className="timekeeping-notice success" style={{ marginBottom: 14 }}>
+          <Icon name="check" size={17} />
+          <span>{state.notice}</span>
+        </div>
+      )}
+
+      <div className="teacher-mode-tabs" role="tablist" aria-label="Bộ lọc trạng thái đơn nghỉ">
+        {STATUS_TABS.map((tab) => {
+          const active = status === tab.key;
+          return (
+            <button
+              key={tab.key || 'all'}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`teacher-mode-tab ${active ? `active ${tab.tone}` : ''}`}
+              onClick={() => setStatus(tab.key)}
+            >
+              <Icon name={tab.icon} size={18} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="content-card student-list-card">
+        <div className="list-toolbar">
+          <div>
+            <p className="card-kicker">THEO DÕI CHUYÊN CẦN &amp; NGHỈ CÓ PHÉP</p>
+            <h2>
+              {canReview ? 'Danh sách đơn xin nghỉ từ phụ huynh' : 'Đơn xin nghỉ của học sinh trong lớp'} ({requests.length})
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={state.loading}
+            onClick={() => load(status)}
+          >
+            <Icon name="refresh" size={16} />
+            Làm mới
+          </button>
+        </div>
+
+        {state.loading ? (
+          <div className="inline-loader">
+            <span className="loading-orb" />
+            Đang tải danh sách đơn xin nghỉ...
+          </div>
+        ) : !requests.length ? (
+          <div className="empty-state">
+            <strong>Chưa có đơn xin nghỉ nào ở mục này</strong>
+            <span>Khi phụ huynh gửi đơn xin nghỉ qua ứng dụng, thông tin bé và lý do nghỉ sẽ hiển thị ngay tại đây.</span>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Học sinh &amp; Lớp</th>
+                  <th>Ngày xin nghỉ</th>
+                  <th>Lý do phụ huynh báo</th>
+                  <th>Phụ huynh gửi</th>
+                  <th>Trạng thái</th>
+                  {canReview && <th>Phê duyệt</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {requests.map((item) => (
+                  <tr key={item._id}>
+                    <td>
+                      <strong style={{ fontSize: 15, color: '#0f172a' }}>{item.studentName}</strong>
+                      <small style={{ display: 'block', fontSize: 13.5, color: '#1d4ed8', fontWeight: 700 }}>
+                        {item.className || 'Chưa rõ lớp'}
+                      </small>
+                    </td>
+                    <td>
+                      <strong style={{ fontSize: 14.5, color: '#0f172a' }}>
+                        {formatDate(item.startDate)} → {formatDate(item.endDate)}
+                      </strong>
+                    </td>
+                    <td style={{ maxWidth: 340 }}>
+                      <div style={{ fontSize: 14.5, color: '#1e293b', fontWeight: 600 }}>{item.reason || '—'}</div>
+                      {item.reviewNote && (
+                        <small style={{ display: 'block', marginTop: 4, fontSize: 13, color: '#475569' }}>
+                          Phản hồi nhà trường: <b>{item.reviewNote}</b>
+                        </small>
+                      )}
+                    </td>
+                    <td style={{ fontSize: 14.5, color: '#1e293b', fontWeight: 600 }}>
+                      {item.requesterName || 'Phụ huynh'}
+                    </td>
+                    <td>
+                      <span
+                        className={`student-status ${
+                          item.status === 'approved'
+                            ? 'enrolled'
+                            : item.status === 'pending'
+                              ? 'temporarily_absent'
+                              : 'withdrawn'
+                        }`}
+                      >
+                        {STATUS_LABELS[item.status] || item.status}
+                      </span>
+                    </td>
+                    {canReview && (
+                      <td>
+                        {item.status === 'pending' ? (
+                          <div className="classroom-actions">
+                            <button
+                              type="button"
+                              className="button button-emerald"
+                              onClick={() => openReviewModal(item, 'approved')}
+                            >
+                              <Icon name="check" size={15} />
+                              Duyệt có phép
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-soft-amber"
+                              onClick={() => openReviewModal(item, 'rejected')}
+                            >
+                              Từ chối
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ color: '#64748b', fontSize: 13.5 }}>Đã xử lý</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {reviewModal &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !submitting) setReviewModal(null);
+            }}
+          >
+            <form
+              className="content-card student-form"
+              style={{ width: 'min(520px, 100%)' }}
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleConfirmReview}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">XỬ LÝ ĐƠN XIN NGHỈ CỦA PHỤ HUYNH</p>
+                  <h2>
+                    {reviewModal.decision === 'approved'
+                      ? `Duyệt nghỉ có phép — ${reviewModal.item.studentName}`
+                      : `Từ chối đơn xin nghỉ — ${reviewModal.item.studentName}`}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={submitting}
+                  onClick={() => setReviewModal(null)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: reviewModal.decision === 'approved' ? '#ecfdf5' : '#fffbeb',
+                  border: `1.5px solid ${reviewModal.decision === 'approved' ? '#6ee7b7' : '#fcd34d'}`,
+                  fontSize: 14.5,
+                  color: '#0f172a',
+                  marginBottom: 14,
+                  lineHeight: 1.5
+                }}
+              >
+                <div>
+                  <strong>Lớp:</strong> {reviewModal.item.className || '—'} ·{' '}
+                  <strong>Thời gian:</strong> {formatDate(reviewModal.item.startDate)} → {formatDate(reviewModal.item.endDate)}
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <strong>Lý do phụ huynh báo:</strong> {reviewModal.item.reason || '—'}
+                </div>
+              </div>
+
+              <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: '#0f172a' }}>
+                {reviewModal.decision === 'approved'
+                  ? 'Lời nhắn gửi lại phụ huynh (không bắt buộc)'
+                  : 'Lý do từ chối gửi phụ huynh (khuyến nghị ghi rõ)'}
+                <textarea
+                  rows={3}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder={
+                    reviewModal.decision === 'approved'
+                      ? 'VD: Nhà trường đã ghi nhận nghỉ có phép và chúc bé mau khỏe...'
+                      : 'VD: Phụ huynh vui lòng chọn lại đúng ngày nghỉ...'
+                  }
+                  style={{ width: '100%', marginTop: 6, fontSize: 14.5 }}
+                />
+              </label>
+
+              <div className="form-actions" style={{ marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={submitting}
+                  onClick={() => setReviewModal(null)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className={`button ${reviewModal.decision === 'approved' ? 'button-emerald' : 'button-amber'}`}
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? 'Đang lưu...'
+                    : reviewModal.decision === 'approved'
+                      ? '✓ Xác nhận duyệt có phép'
+                      : 'Xác nhận từ chối đơn'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+    </AppShell>
+  );
 }

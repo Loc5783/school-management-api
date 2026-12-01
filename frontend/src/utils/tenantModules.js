@@ -145,6 +145,7 @@ export const ROUTE_MODULE_MAP = Object.freeze({
 const QUERY_TAB_MODULE_MAP = Object.freeze({
   '/accounts:profile-requests': ['accounts', 'feedback'],
   '/accounts:parents': ['accounts'],
+  '/accounts:handover': ['accounts'],
   '/hr:timekeeping': ['hr', 'timekeeping'],
   '/hr:devices': ['hr', 'timekeeping'],
   '/hr:transfers': ['hr', 'students'],

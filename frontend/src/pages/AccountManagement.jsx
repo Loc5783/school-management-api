@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import QrCodeImage from '../components/QrCodeImage';
+import AccountHandoverTab from '../components/AccountHandoverTab';
 import ParentAccountPanel from '../components/ParentAccountPanel';
 import StudentProfileChangeRequests from './StudentProfileChangeRequests';
 import {
@@ -124,10 +124,10 @@ export default function AccountManagement() {
 
   const tabParam = searchParams.get('tab');
   const activeTab = useMemo(() => {
+    if (tabParam === 'handover') return 'handover';
     if (isAdmin) {
       if (tabParam === 'parents' && hasStudentsModule) return 'parents';
       if ((tabParam === 'profile-requests' || tabParam === 'profiles') && hasFeedbackModule) return 'profile-requests';
-      return 'internal';
     }
     return 'internal';
   }, [isAdmin, tabParam, hasStudentsModule, hasFeedbackModule]);
@@ -149,8 +149,8 @@ export default function AccountManagement() {
   const [form, setForm] = useState(() => createInitialForm(defaultCampusName));
   const [showModal, setShowModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [handoverCredential, setHandoverCredential] = useState(null);
-  const [copiedHandover, setCopiedHandover] = useState(false);
+  const [lastIssuedAccountId, setLastIssuedAccountId] = useState('');
+  const [handoverRefreshKey, setHandoverRefreshKey] = useState(0);
   const [copiedUsernameId, setCopiedUsernameId] = useState('');
   const [modalError, setModalError] = useState('');
   const [page, setPage] = useState(1);
@@ -426,34 +426,6 @@ export default function AccountManagement() {
     }
   };
 
-  const copyHandoverInfo = async () => {
-    if (!handoverCredential) return;
-    const text = [
-      `THÔNG TIN TÀI KHOẢN LÀM VIỆC — ${handoverCredential.schoolName.toUpperCase()}`,
-      `• Họ và tên: ${handoverCredential.fullName}`,
-      `• Chức danh & Vai trò: ${handoverCredential.positionLabel}`,
-      `• Không gian làm việc: ${handoverCredential.homeLabel}`,
-      ...(handoverCredential.phone ? [`• Số điện thoại: ${handoverCredential.phone}`] : []),
-      ...(handoverCredential.email ? [`• Email: ${handoverCredential.email}`] : []),
-      `• Tên đăng nhập: ${handoverCredential.username}`,
-      `• Mật khẩu khởi tạo: ${handoverCredential.password}`,
-      ...(handoverCredential.schoolCode ? [`• Mã phân hiệu: ${handoverCredential.schoolCode}`] : []),
-      `• Đường dẫn đăng nhập: ${window.location.origin}/login`,
-      `(Vui lòng đổi mật khẩu cá nhân ngay sau lần đăng nhập đầu tiên)`
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedHandover(true);
-      window.setTimeout(() => setCopiedHandover(false), 2500);
-    } catch {
-      // Bỏ qua nếu trình duyệt chặn clipboard
-    }
-  };
-
-  const printHandoverSlip = () => {
-    window.print();
-  };
-
   const selectedGroupMeta = useMemo(
     () => availableRoleGroups.find((g) => g.groupKey === form.groupKey) || availableRoleGroups[0],
     [availableRoleGroups, form.groupKey]
@@ -490,7 +462,6 @@ export default function AccountManagement() {
 
     setSaving(true);
     setModalError('');
-    const currentSchool = getStoredTenant() || {};
     const positionLabel = POSITION_LABELS[form.position] || selectedPositionMeta.label;
 
     try {
@@ -515,21 +486,15 @@ export default function AccountManagement() {
         if (form.password) payload.password = form.password;
         await updateInternalAccount(editingAccount._id, payload);
         if (form.password) {
-          setHandoverCredential({
-            schoolCode: currentSchool.code || storedUser?.schoolCode || '',
-            schoolName: currentSchool.name || 'Nhà trường',
-            fullName: form.fullName.trim(),
-            username: form.username.trim(),
-            password: form.password,
-            phone: cleanPhone,
-            email: cleanEmail,
-            positionLabel,
-            homeLabel: selectedPositionMeta?.homeLabel || selectedGroupMeta?.homeLabel || 'Theo đúng vai trò'
-          });
+          setLastIssuedAccountId(editingAccount._id);
+          setHandoverRefreshKey((k) => k + 1);
         }
         setNotice({
           type: 'success',
-          text: `Đã cập nhật tài khoản @${form.username.trim()} (${positionLabel}).`
+          text: form.password
+            ? `Đã cập nhật tài khoản & mật khẩu bàn giao mới cho @${form.username.trim()} (${positionLabel}).`
+            : `Đã cập nhật tài khoản @${form.username.trim()} (${positionLabel}).`,
+          showHandoverCta: Boolean(form.password)
         });
       } else {
         const createPayload = {
@@ -556,25 +521,16 @@ export default function AccountManagement() {
         const createdAccount = createRes.data?.data;
         if (createdAccount?._id) {
           setHighlightedAccountId(createdAccount._id);
+          setLastIssuedAccountId(createdAccount._id);
         }
-        setHandoverCredential({
-          schoolCode: currentSchool.code || storedUser?.schoolCode || '',
-          schoolName: currentSchool.name || 'Nhà trường',
-          fullName: form.fullName.trim(),
-          username: form.username.trim(),
-          password: form.password,
-          phone: cleanPhone,
-          email: cleanEmail,
-          employeeCode: createdAccount?.employeeId || form.employeeCode.trim(),
-          positionLabel,
-          homeLabel: selectedGroupMeta?.homeLabel || 'Theo đúng vai trò'
-        });
+        setHandoverRefreshKey((k) => k + 1);
         setNotice({
           type: 'success',
           text:
             form.sourceMode === 'link_existing' && form.existingEmployeeId
               ? `Đã cấp tài khoản @${form.username.trim()} (${positionLabel}) và liên kết với hồ sơ nhân sự ${createdAccount?.employeeId || ''}.`
-              : `Đã cấp tài khoản @${form.username.trim()} (${positionLabel}) kèm hồ sơ nhân sự mới.`
+              : `Đã cấp tài khoản @${form.username.trim()} (${positionLabel}) kèm hồ sơ nhân sự mới.`,
+          showHandoverCta: true
         });
       }
       setShowPassword(false);
@@ -622,7 +578,7 @@ export default function AccountManagement() {
       subtitle={
         currentRole === 'hr'
           ? 'Cấp tài khoản nhân viên, gán đúng chức danh thực tế và tự động phân tách giao diện làm việc cho từng bộ phận.'
-          : 'Quản lý tài khoản nhân sự theo đúng chức trách (Ban Giám hiệu, Tổng phụ trách, Giáo viên, Kế toán, HR, Bếp, Bảo vệ, Y tế, Tạp vụ...) và duyệt Phụ huynh.'
+          : 'Quản lý tài khoản nhân sự theo đúng chức trách (Ban Giám hiệu, Tổng phụ trách, Giáo viên, Kế toán, HR, Bếp, Bảo vệ, Y tế, Tạp vụ...) và tự động cấp Tài khoản Phụ huynh từ danh sách học sinh.'
       }
       actions={
         activeTab === 'internal' ? (
@@ -638,127 +594,96 @@ export default function AccountManagement() {
       }
     >
       {notice && (
-        <div className={`timekeeping-notice ${notice.type}`}>
-          <Icon name={notice.type === 'success' ? 'check' : 'shield'} size={17} />
-          {notice.text}
+        <div
+          className={`timekeeping-notice ${notice.type}`}
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Icon name={notice.type === 'success' ? 'check' : 'shield'} size={17} />
+            {notice.text}
+          </span>
+          {notice.showHandoverCta && activeTab !== 'handover' && (
+            <button
+              type="button"
+              className="button button-primary"
+              style={{ padding: '6px 14px', fontSize: 12.5 }}
+              onClick={() => setTab('handover')}
+            >
+              <Icon name="fileText" size={14} />
+              Mở Phiếu bàn giao vừa cấp →
+            </button>
+          )}
         </div>
       )}
 
-      {/* Phiếu bàn giao đa phương tiện kèm Mã QR đăng nhập */}
-      {handoverCredential && (
-        <section className="acc-handover-banner" aria-label="Phiếu bàn giao tài khoản nhân sự">
-          <div style={{ flex: '1 1 420px' }}>
-            <p className="card-kicker" style={{ color: '#047857', margin: 0 }}>
-              PHIẾU BÀN GIAO TÀI KHOẢN NHÂN SỰ VỪA CẤP
-            </p>
-            <h3 style={{ margin: '4px 0 0', fontSize: 17, color: '#0f172a' }}>
-              {handoverCredential.fullName} — <span style={{ color: '#1d4ed8' }}>{handoverCredential.positionLabel}</span>
-            </h3>
-            <div className="acc-handover-meta-grid">
-              <span>
-                Tên đăng nhập: <code style={{ fontWeight: 800, color: '#1e3a8a' }}>{handoverCredential.username}</code>
-              </span>
-              <span>
-                Mật khẩu khởi tạo: <code style={{ fontWeight: 800, color: '#b45309' }}>{handoverCredential.password}</code>
-              </span>
-              {handoverCredential.employeeCode && (
-                <span>
-                  Mã nhân sự: <strong>{handoverCredential.employeeCode}</strong>
-                </span>
-              )}
-              {handoverCredential.phone && (
-                <span>
-                  Điện thoại: <strong>{handoverCredential.phone}</strong>
-                </span>
-              )}
-              <span>
-                Giao diện mở ra: <strong>{handoverCredential.homeLabel}</strong>
-              </span>
-              <span>
-                Đăng nhập tại: <code>{window.location.origin}/login</code>
-              </span>
-            </div>
-          </div>
-
-          <div className="acc-handover-qr-box">
-            <div
-              style={{
-                padding: 6,
-                borderRadius: 12,
-                background: '#ffffff',
-                border: '1px solid #d1fae5',
-                textAlign: 'center'
-              }}
-            >
-              <QrCodeImage value={`${window.location.origin}/login`} size={76} label="Mã QR cổng đăng nhập" />
-              <small style={{ display: 'block', fontSize: 10, color: '#64748b', marginTop: 2 }}>Quét mở trang</small>
-            </div>
-            <div style={{ display: 'grid', gap: 7 }}>
-              <button type="button" className="button button-primary" onClick={copyHandoverInfo}>
-                <Icon name="copy" size={15} />
-                {copiedHandover ? 'Đã sao chép nội dung!' : 'Sao chép gửi Zalo / Email'}
-              </button>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="button button-secondary" style={{ flex: 1 }} onClick={printHandoverSlip}>
-                  In phiếu
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => setHandoverCredential(null)}
-                >
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {isAdmin && (hasStudentsModule || hasFeedbackModule) && (
-        <div className="account-tabs" role="tablist" style={{ marginBottom: 16 }}>
+      <div className="account-tabs" role="tablist" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className={activeTab === 'internal' ? 'active' : ''}
+          onClick={() => setTab('internal')}
+        >
+          <Icon name="shield" size={16} />
+          Tài khoản Nhân sự ({totalAccountsCount})
+        </button>
+        {isAdmin && hasStudentsModule && (
           <button
             type="button"
-            className={activeTab === 'internal' ? 'active' : ''}
-            onClick={() => setTab('internal')}
+            className={activeTab === 'parents' ? 'active' : ''}
+            onClick={() => setTab('parents')}
           >
-            <Icon name="shield" size={16} />
-            Tài khoản Nhân sự ({totalAccountsCount})
+            <Icon name="users" size={16} />
+            Tài khoản Phụ huynh
           </button>
-          {hasStudentsModule && (
-            <button
-              type="button"
-              className={activeTab === 'parents' ? 'active' : ''}
-              onClick={() => setTab('parents')}
-            >
-              <Icon name="users" size={16} />
-              Tài khoản Phụ huynh
-            </button>
-          )}
-          {hasFeedbackModule && (
-            <button
-              type="button"
-              className={activeTab === 'profile-requests' ? 'active' : ''}
-              onClick={() => setTab('profile-requests')}
-            >
-              <Icon name="card" size={16} />
-              Duyệt cập nhật hồ sơ
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          className={activeTab === 'handover' ? 'active' : ''}
+          onClick={() => setTab('handover')}
+        >
+          <Icon name="fileText" size={16} />
+          Phiếu bàn giao Tài khoản
+        </button>
+        {isAdmin && hasFeedbackModule && (
+          <button
+            type="button"
+            className={activeTab === 'profile-requests' ? 'active' : ''}
+            onClick={() => setTab('profile-requests')}
+          >
+            <Icon name="card" size={16} />
+            Duyệt cập nhật hồ sơ
+          </button>
+        )}
+      </div>
 
       {activeTab === 'parents' && isAdmin && hasStudentsModule && (
         <section className="account-parent-workspace">
           <div className="account-workspace-heading">
             <div>
-              <p className="card-kicker">CỔNG GIA ĐÌNH & ĐÓN TRẢ TRẺ</p>
-              <h2>Quản lý & Duyệt tài khoản Phụ huynh</h2>
-              <p>Cấp tài khoản riêng cho Phụ huynh, liên kết đúng hồ sơ bé đang theo học để mở Sổ chăm sóc, Học phí & Mã QR đón trẻ.</p>
+              <p className="card-kicker">CỔNG GIA ĐÌNH · TỰ ĐỘNG CẤP TÀI KHOẢN &amp; GỘP NHIỀU CON</p>
+              <h2>Quản lý Tài khoản Phụ huynh &amp; Liên kết Học sinh</h2>
+              <p>
+                Nhà trường trực tiếp cấp tài khoản Phụ huynh từ danh sách học sinh (ưu tiên <strong>Phụ huynh 1</strong>, tài khoản là <strong>Số điện thoại hoặc Email</strong>, mật khẩu mặc định <strong>123456</strong>). Nếu phụ huynh có nhiều con theo học tại trường, hệ thống tự động gộp tất cả các bé vào chung một tài khoản.
+              </p>
             </div>
           </div>
-          <ParentAccountPanel embedded />
+          <ParentAccountPanel
+            embedded
+            onAccountIssued={(created) => {
+              if (created?._id) setLastIssuedAccountId(created._id);
+              setHandoverRefreshKey((k) => k + 1);
+            }}
+            onOpenHandoverTab={() => setTab('handover')}
+          />
         </section>
+      )}
+
+      {activeTab === 'handover' && (
+        <AccountHandoverTab
+          isAdmin={isAdmin}
+          focusAccountId={lastIssuedAccountId}
+          refreshTrigger={handoverRefreshKey}
+          onFeedback={(type, text) => setNotice({ type, text })}
+        />
       )}
 
       {activeTab === 'profile-requests' && isAdmin && hasFeedbackModule && (
