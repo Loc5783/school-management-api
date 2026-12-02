@@ -104,7 +104,7 @@ export default function MyPayroll() {
                   hasAutoFallbackRef.current = true;
                   setPeriod((old) => ({ ...old, month: Number(event.target.value) }));
                 }}
-                style={{ minHeight: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #cbd5e1', fontWeight: 700 }}
+                style={{ minHeight: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #DFD3B6', fontWeight: 700 }}
               >
                 {Array.from({ length: 12 }, (_, index) => (
                   <option key={index + 1} value={index + 1}>
@@ -125,7 +125,7 @@ export default function MyPayroll() {
                   hasAutoFallbackRef.current = true;
                   setPeriod((old) => ({ ...old, year: Number(event.target.value) }));
                 }}
-                style={{ width: 92, minHeight: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #cbd5e1', fontWeight: 700 }}
+                style={{ width: 92, minHeight: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #DFD3B6', fontWeight: 700 }}
               />
             </div>
 
@@ -276,7 +276,7 @@ export default function MyPayroll() {
               </p>
             )}
 
-            <div className="content-card" style={{ padding: '14px 18px', background: '#f8fafc' }}>
+            <div className="content-card" style={{ padding: '14px 18px', background: '#FAF3DF' }}>
               <strong>Làm thêm đã duyệt</strong>
               <p style={{ margin: '4px 0 0', fontSize: 13.5, color: '#334155' }}>
                 {payroll.overtimeMinutes || 0} phút · Đơn giá {money(payroll.overtimeHourlyAmount || 0)}/giờ · Thành tiền{' '}

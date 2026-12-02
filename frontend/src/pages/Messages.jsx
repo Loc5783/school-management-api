@@ -348,7 +348,7 @@ export default function Messages() {
               <Icon name="chat" size={21} />
             </span>
             <div>
-              <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>
+              <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
                 LIÊN LẠC LỚP HỌC
               </p>
               <h2 style={{ fontSize: '18px', color: '#0f172a' }}>
@@ -376,8 +376,8 @@ export default function Messages() {
               style={{
                 minHeight: 40,
                 borderRadius: 9,
-                border: activeTab === 'conversations' ? '1.5px solid #1d4ed8' : '1px solid #cbd5e1',
-                background: activeTab === 'conversations' ? '#2563eb' : '#f8fafc',
+                border: activeTab === 'conversations' ? '1.5px solid #1B6B32' : '1px solid #cbd5e1',
+                background: activeTab === 'conversations' ? '#237B3D' : '#FAF3DF',
                 color: activeTab === 'conversations' ? '#ffffff' : '#0f172a',
                 fontWeight: 800,
                 fontSize: '13.5px',
@@ -409,7 +409,7 @@ export default function Messages() {
                 minHeight: 40,
                 borderRadius: 9,
                 border: activeTab === 'archived' ? '1.5px solid #b45309' : '1px solid #cbd5e1',
-                background: activeTab === 'archived' ? '#d97706' : '#f8fafc',
+                background: activeTab === 'archived' ? '#d97706' : '#FAF3DF',
                 color: activeTab === 'archived' ? '#ffffff' : '#334155',
                 fontWeight: 700,
                 fontSize: '13.5px',
@@ -469,7 +469,7 @@ export default function Messages() {
                       <strong style={{ fontSize: '15px', color: '#0f172a' }}>
                         {item.otherUser?.profile?.fullName || 'Người dùng'}
                       </strong>
-                      <small style={{ fontSize: '13px', color: '#1d4ed8', fontWeight: 700 }}>
+                      <small style={{ fontSize: '13px', color: '#1B6B32', fontWeight: 700 }}>
                         Bé: {item.student?.fullName || 'Học sinh'}
                         {item.student?.className ? ` (${item.student.className})` : ''}
                       </small>
@@ -490,7 +490,7 @@ export default function Messages() {
                   style={{
                     padding: '18px 14px',
                     borderRadius: 12,
-                    background: '#f8fafc',
+                    background: '#FAF3DF',
                     border: '1px dashed #94a3b8',
                     textAlign: 'center',
                     color: '#1e293b'
@@ -629,7 +629,7 @@ export default function Messages() {
                   </h2>
                   <p style={{ fontSize: '14px', color: '#334155', fontWeight: 600 }}>
                     {currentUser.role === 'parent' ? 'Giáo viên lớp' : 'Phụ huynh'} · Trao đổi về bé{' '}
-                    <strong style={{ color: '#1d4ed8' }}>{selected.student?.fullName}</strong>
+                    <strong style={{ color: '#1B6B32' }}>{selected.student?.fullName}</strong>
                     {selected.student?.className ? ` · Lớp ${selected.student.className}` : ''}
                   </p>
                 </div>

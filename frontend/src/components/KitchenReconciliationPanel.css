@@ -3,10 +3,10 @@
 .kr-scroll { overflow-x: auto; padding: 0 23px 20px; }
 .kr-scroll table { width: 100%; min-width: 760px; border-collapse: collapse; color: #25426c; font-size: 13px; }
 .kr-scroll th, .kr-scroll td { padding: 12px; border-bottom: 1px solid #e4ecf7; text-align: left; vertical-align: top; }
-.kr-scroll th { color: #647b9e; background: #f4f7fc; font-size: 11px; text-transform: uppercase; }
+.kr-scroll th { color: #3B4E40; background: #F5EDD8; font-size: 11px; text-transform: uppercase; }
 .kr-scroll td:first-child { font-weight: 700; }
 .kr-variance { background: #fff9f0; }
-.kr-stock { margin: 3px 23px 18px; border: 1px solid #e1e9f5; border-radius: 13px; overflow: hidden; }
+.kr-stock { margin: 3px 23px 18px; border: 1px solid #DFD3B6; border-radius: 13px; overflow: hidden; background: #FFFDF8; }
 .kr-stock .kr-hint { padding-bottom: 18px; }
 .kr-footer { display: grid; gap: 12px; padding: 18px 23px 23px; border-top: 1px solid #e4ecf7; }
 .kr-footer label { color: #344b70; font-weight: 700; font-size: 13px; }

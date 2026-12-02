@@ -270,8 +270,8 @@ export default function Dashboard() {
                 desc: 'Cập nhật nhanh ăn, ngủ, sức khỏe & gửi thông báo lớp',
                 cta: 'Ghi Sổ chăm sóc →',
                 btnCls: 'button-primary',
-                bg: '#eff6ff',
-                border: '#60a5fa',
+                bg: '#F2FCE2',
+                border: '#82D62E',
                 to: '/daily-care',
                 icon: 'card'
               },
@@ -346,11 +346,11 @@ export default function Dashboard() {
                 key={item.step}
                 to={item.to}
                 className="quick-action"
-                style={{ margin: 0, padding: '12px 14px', border: '1px solid #e2e8f0', borderRadius: '14px', background: '#f8fafc' }}
+                style={{ margin: 0, padding: '12px 14px', border: '1px solid #DFD3B6', borderRadius: '14px', background: '#FAF3DF' }}
               >
                 <span className={`quick-icon ${item.tone}`}><Icon name={item.icon} /></span>
                 <span>
-                  <small style={{ fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', fontSize: '11px' }}>{item.step}</small>
+                  <small style={{ fontWeight: 700, color: '#237B3D', textTransform: 'uppercase', fontSize: '11px' }}>{item.step}</small>
                   <strong style={{ display: 'block' }}>{item.title}</strong>
                   <small>{item.desc}</small>
                 </span>

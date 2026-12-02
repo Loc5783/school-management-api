@@ -159,7 +159,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
             const draft = drafts[id] || {};
 
             return (
-              <article key={id} style={{ border: '1.5px solid #cbd5e1', borderRadius: '14px' }}>
+              <article key={id} style={{ border: '1.5px solid #DFD3B6', borderRadius: '14px' }}>
                 <div className="meal-serving-class">
                   <div>
                     <strong style={{ fontSize: '17px', color: '#0f172a' }}>Lớp {classroom.className}</strong>
@@ -195,7 +195,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
                 <div className="meal-serving-counts">
                   <div>
                     <small style={{ color: '#334155', fontWeight: 700 }}>Có mặt điểm danh</small>
-                    <strong style={{ fontSize: '20px', color: '#1d4ed8' }}>{classroom.recommendedServings}</strong>
+                    <strong style={{ fontSize: '20px', color: '#1B6B32' }}>{classroom.recommendedServings}</strong>
                   </div>
                   <div>
                     <small style={{ color: '#334155', fontWeight: 700 }}>Bếp đã nấu</small>

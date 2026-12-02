@@ -135,8 +135,8 @@ function ModuleGateRoute({ moduleKey, children }) {
           padding: '32px 28px',
           textAlign: 'center',
           borderRadius: 18,
-          border: '1px solid #dbeafe',
-          background: 'linear-gradient(180deg, #f8fbff 0%, #ffffff 100%)'
+          border: '1px solid #E5F7CA',
+          background: 'linear-gradient(180deg, #FFFDF7 0%, #ffffff 100%)'
         }}
       >
         <div
@@ -145,8 +145,8 @@ function ModuleGateRoute({ moduleKey, children }) {
             height: 56,
             margin: '0 auto 14px',
             borderRadius: 16,
-            background: '#eff6ff',
-            color: '#2563eb',
+            background: '#F2FCE2',
+            color: '#237B3D',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center'
@@ -154,7 +154,7 @@ function ModuleGateRoute({ moduleKey, children }) {
         >
           <Icon name="lock" size={24} />
         </div>
-        <p className="card-kicker" style={{ color: '#2563eb', marginBottom: 6 }}>
+        <p className="card-kicker" style={{ color: '#237B3D', marginBottom: 6 }}>
           GÓI TÍNH NĂNG MỞ RỘNG (ADD-ON)
         </p>
         <h2 style={{ margin: '0 0 10px', fontSize: 20, color: '#0f172a' }}>

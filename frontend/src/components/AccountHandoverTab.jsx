@@ -698,13 +698,13 @@ export default function AccountHandoverTab({
                   </strong>
                 </div>
               </div>
-              <div style={{ textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px' }}>
+              <div style={{ textAlign: 'center', border: '1px solid #DFD3B6', borderRadius: '8px', padding: '6px' }}>
                 <QrCodeImage value={loginUrl} size={68} label="QR đăng nhập" />
                 <div style={{ fontSize: '10px', marginTop: '2px' }}>Quét mã đăng nhập</div>
               </div>
             </div>
 
-            <div style={{ fontSize: '12.5px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px 12px' }}>
+            <div style={{ fontSize: '12.5px', background: '#FAF3DF', border: '1px solid #DFD3B6', borderRadius: '8px', padding: '8px 12px' }}>
               <strong>Hướng dẫn 3 bước thực hiện dành cho người nhận:</strong>
               <ol style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
                 <li>Quét mã QR bên trên bằng điện thoại hoặc truy cập đường dẫn <strong>{loginUrl}</strong>.</li>

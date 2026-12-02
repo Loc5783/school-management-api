@@ -613,7 +613,7 @@ function Modal({ title, subtitle, onClose, children }) {
       <section className="asset-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
-            <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>ĐỀ XUẤT &amp; VẬT TƯ</p>
+            <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>ĐỀ XUẤT &amp; VẬT TƯ</p>
             <h2 style={{ fontSize: '20px', color: '#0f172a' }}>{title}</h2>
             <p style={{ fontSize: '14.5px', color: '#334155' }}>{subtitle}</p>
           </div>

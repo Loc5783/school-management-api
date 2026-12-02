@@ -422,7 +422,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
           <form className="sa-account-inline-form student-form" autoComplete="off" onSubmit={handleSubmitForm}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
               <div>
-                <p className="card-kicker" style={{ margin: 0, color: '#1d4ed8' }}>
+                <p className="card-kicker" style={{ margin: 0, color: '#1B6B32' }}>
                   {formMode === 'create' ? 'CẤP TÀI KHOẢN MỚI CHO TRƯỜNG' : `CẬP NHẬT / ĐẶT LẠI MẬT KHẨU (@${editingAcc?.username})`}
                 </p>
                 <h3 style={{ margin: '3px 0 0', fontSize: 16, color: '#0f172a' }}>
@@ -628,7 +628,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
             <Icon name="alertCircle" size={16} /> {error}
           </div>
         ) : (
-          <div className="table-wrap" style={{ border: '1px solid #e2e8f0', borderRadius: 14 }}>
+          <div className="table-wrap" style={{ border: '1px solid #DFD3B6', borderRadius: 14 }}>
             <table className="data-table sa-clean-table">
               <thead>
                 <tr>
@@ -687,7 +687,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                         <td>{getRoleBadge(acc.role)}</td>
                         <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>
                           {acc.role === 'admin' ? (
-                            <span style={{ color: '#1d4ed8', fontWeight: 700 }}>Quản trị toàn trường</span>
+                            <span style={{ color: '#1B6B32', fontWeight: 700 }}>Quản trị toàn trường</span>
                           ) : acc.role === 'parent' ? (
                             <span>Liên kết {acc.linkedStudentsCount || 0} bé</span>
                           ) : acc.employeeCode ? (

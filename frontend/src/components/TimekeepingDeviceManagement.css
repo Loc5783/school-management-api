@@ -34,9 +34,9 @@
 }
 
 .hik-alert-info {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e40af;
+  background: #EFFBD9;
+  border: 1px solid #B5E67A;
+  color: #18622D;
 }
 
 .hik-alert-close {
@@ -50,11 +50,11 @@
 
 /* ─── KHỐI BANNER ĐIỀU KHIỂN TRUNG TÂM & 4 THẺ KPI ─── */
 .hik-hero-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  border: 1px solid #DFD3B6;
   border-radius: 18px;
   padding: 20px 22px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -94,9 +94,9 @@
   align-items: center;
   padding: 3px 10px;
   border-radius: 999px;
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  color: #4338ca;
+  background: #EFFBD9;
+  border: 1px solid #B5E67A;
+  color: #18622D;
   font-size: 11px;
   font-weight: 800;
 }
@@ -104,7 +104,7 @@
 .hik-hero-subtitle {
   margin: 0;
   font-size: 12.5px;
-  color: #64748b;
+  color: #52616E;
   line-height: 1.5;
 }
 
@@ -124,8 +124,8 @@
   flex-wrap: wrap;
   padding: 10px 14px;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #DFD3B6;
 }
 
 .hik-campus-tabs {
@@ -138,14 +138,14 @@
 .hik-campus-label {
   font-size: 12px;
   font-weight: 700;
-  color: #475569;
+  color: #52616E;
   margin-right: 4px;
 }
 
 .hik-campus-chip {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid #D5C8AB;
+  background: #FFFDF8;
+  color: #21365A;
   border-radius: 999px;
   padding: 5px 13px;
   font-size: 12px;
@@ -155,15 +155,15 @@
 }
 
 .hik-campus-chip:hover {
-  border-color: #818cf8;
-  color: #4338ca;
+  border-color: #82D62E;
+  color: #18622D;
 }
 
 .hik-campus-chip.active {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #237B3D;
+  border-color: #1F7337;
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.24);
+  box-shadow: 0 2px 6px rgba(35, 123, 61, 0.24);
 }
 
 /* Hệ thống nút bấm phong cách JussStudio */
@@ -198,22 +198,22 @@
 }
 
 .hik-btn-neutral {
-  background: #f1f5f9;
-  border-color: #e2e8f0;
-  color: #1e293b;
+  background: #FAF3DF;
+  border-color: #DFD3B6;
+  color: #21365A;
 }
 .hik-btn-neutral:hover:not(:disabled) {
-  background: #e2e8f0;
+  background: #EFFAD9;
 }
 
 .hik-btn-indigo {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  border-color: #1F7337;
   color: #ffffff;
-  box-shadow: 0 1px 3px rgba(79, 70, 229, 0.25);
+  box-shadow: 0 2px 6px rgba(35, 123, 61, 0.24);
 }
 .hik-btn-indigo:hover:not(:disabled) {
-  background: #4338ca;
+  background: #19612F;
 }
 
 .hik-btn-sky {
@@ -253,23 +253,23 @@
 }
 
 .hik-btn-soft-indigo {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-  color: #4338ca;
+  background: #EFFBD9;
+  border-color: #BCE784;
+  color: #1B6B32;
 }
 .hik-btn-soft-indigo:hover:not(:disabled) {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #237B3D;
+  border-color: #237B3D;
   color: #ffffff;
 }
 
 .hik-btn-outline-indigo {
   background: #ffffff;
-  border-color: #c7d2fe;
-  color: #4f46e5;
+  border-color: #BCE784;
+  color: #237B3D;
 }
 .hik-btn-outline-indigo:hover:not(:disabled) {
-  background: #eef2ff;
+  background: #EFFBD9;
 }
 
 .hik-btn-danger {
@@ -341,12 +341,12 @@
 }
 
 .hik-kpi-indigo {
-  background: #eef2ff;
-  border-color: #c7d2fe;
+  background: #EFFBD9;
+  border-color: #BCE784;
   color: #1e1b4b;
 }
 .hik-kpi-indigo .hik-kpi-label {
-  color: #4338ca;
+  color: #1B6B32;
 }
 
 .hik-kpi-emerald {
@@ -424,7 +424,7 @@
 
 .hik-lan-controls input:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: #237B3D;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
@@ -462,8 +462,8 @@
   width: 42px;
   height: 42px;
   border-radius: 11px;
-  background: #eff6ff;
-  color: #2563eb;
+  background: #F2FCE2;
+  color: #237B3D;
   flex-shrink: 0;
 }
 
@@ -514,7 +514,7 @@
 /* ─── FORM THÊM / SỬA MÁY CHẤM CÔNG ─── */
 .hik-device-form-card {
   background: #ffffff;
-  border: 1.5px solid #c7d2fe;
+  border: 1.5px solid #BCE784;
   border-radius: 18px;
   padding: 20px 22px;
   box-shadow: 0 6px 20px rgba(79, 70, 229, 0.08);
@@ -577,7 +577,7 @@
 .hik-field input:focus,
 .hik-field select:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: #237B3D;
   box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.14);
 }
 
@@ -687,9 +687,9 @@
 .hik-campus-pill {
   padding: 3px 8px;
   border-radius: 6px;
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  color: #4338ca;
+  background: #EFFBD9;
+  border: 1px solid #BCE784;
+  color: #1B6B32;
   font-size: 11px;
   font-weight: 800;
 }
@@ -731,7 +731,7 @@
 
 .hik-icon-btn:hover {
   background: #f1f5f9;
-  color: #4f46e5;
+  color: #237B3D;
 }
 
 .hik-icon-btn.danger:hover {
@@ -768,7 +768,7 @@
 
 .hik-capacity-count {
   font-weight: 800;
-  color: #4338ca;
+  color: #1B6B32;
 }
 
 .hik-capacity-count.danger {
@@ -786,7 +786,7 @@
 .hik-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: #4f46e5;
+  background: #237B3D;
   transition: width 0.25s ease;
 }
 
@@ -810,7 +810,7 @@
 
 .hik-capacity-summary {
   font-weight: 700;
-  color: #4338ca;
+  color: #1B6B32;
 }
 
 .hik-device-controls {
@@ -824,8 +824,8 @@
 
 /* ─── DẢI ĐƯỜNG DẪN WEBHOOK ĐUÔI MÃ TRƯỜNG ─── */
 .hik-webhook-strip {
-  background: linear-gradient(135deg, #eff6ff, #f8fafc);
-  border: 1px solid #bfdbfe;
+  background: linear-gradient(135deg, #F2FCE2, #f8fafc);
+  border: 1px solid #BCE784;
   border-radius: 16px;
   padding: 14px 18px;
   display: flex;
@@ -849,7 +849,7 @@
 .hik-webhook-url-box code {
   font-size: 12.5px;
   font-weight: 800;
-  color: #1e3a8a;
+  color: #165B2B;
   word-break: break-all;
 }
 
@@ -943,7 +943,7 @@
 
 .hik-code-cell {
   font-weight: 800;
-  color: #4338ca;
+  color: #1B6B32;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: nowrap;
 }
@@ -1078,7 +1078,7 @@
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: #4f46e5;
+  background: #237B3D;
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -1418,13 +1418,13 @@
 }
 
 .hik-workspace-tab:hover {
-  color: #1d4ed8;
+  color: #1B6B32;
   background: #f1f5f9;
 }
 
 .hik-workspace-tab.active {
   color: #ffffff;
-  background: linear-gradient(115deg, #2563eb, #3b82f6);
+  background: linear-gradient(115deg, #237B3D, #4EB33A);
   box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
 }
 
@@ -1486,14 +1486,14 @@
 }
 
 .hik-btn-primary {
-  background: linear-gradient(115deg, #2563eb, #1d4ed8);
-  border-color: #1d4ed8;
+  background: linear-gradient(115deg, #237B3D, #1B6B32);
+  border-color: #1B6B32;
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .hik-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(115deg, #1d4ed8, #1e40af);
+  background: linear-gradient(115deg, #1B6B32, #18622D);
 }
 
 .hik-btn-secondary {
@@ -1503,9 +1503,9 @@
 }
 
 .hik-btn-secondary:hover:not(:disabled) {
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  background: #f8fbff;
+  border-color: #9AE058;
+  color: #1B6B32;
+  background: #FFFDF7;
 }
 
 /* Hộp Hiệu Ứng Đang Quét Radar Mạng LAN Thời Gian Thực */
@@ -1516,7 +1516,7 @@
   padding: 20px 22px;
   border-radius: 14px;
   background: #ffffff;
-  border: 1px solid #bfdbfe;
+  border: 1px solid #BCE784;
   box-shadow: 0 6px 20px rgba(37, 99, 235, 0.06);
 }
 
@@ -1527,8 +1527,8 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: #eff6ff;
-  color: #2563eb;
+  background: #F2FCE2;
+  color: #237B3D;
   flex-shrink: 0;
 }
 
@@ -1568,7 +1568,7 @@
 .hik-scan-progress-pct {
   font-size: 12.5px;
   font-weight: 800;
-  color: #2563eb;
+  color: #237B3D;
 }
 
 .hik-scan-progress-track {
@@ -1583,7 +1583,7 @@
 .hik-scan-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb, #60a5fa, #2563eb);
+  background: linear-gradient(90deg, #237B3D, #82D62E, #237B3D);
   background-size: 200% 100%;
   animation: hikShimmerSlide 1.6s linear infinite;
   transition: width 0.28s ease;
@@ -1607,7 +1607,7 @@
   left: 0;
   right: 0;
   height: 3.5px;
-  background: linear-gradient(90deg, #2563eb, #38bdf8, #2563eb);
+  background: linear-gradient(90deg, #237B3D, #38bdf8, #237B3D);
   background-size: 200% 100%;
   animation: hikShimmerSlide 1.3s linear infinite;
 }
@@ -1706,7 +1706,7 @@
 
 .hik-live-feed-card {
   background: #ffffff;
-  border: 1px solid #dbeafe;
+  border: 1px solid #E5F7CA;
   border-radius: 16px;
   padding: 16px 20px;
   display: flex;
@@ -1775,15 +1775,15 @@
 }
 
 .hik-floating-toast.info {
-  background: #eff6ff;
-  border: 1.5px solid #93c5fd;
-  color: #1e3a8a;
+  background: #F2FCE2;
+  border: 1.5px solid #9AE058;
+  color: #165B2B;
 }
 
 /* ─── BẢNG HỒ SƠ ĐANG LƯU TRONG MÁY CHẤM CÔNG (HIỂN THỊ RÕ NGAY DƯỚI THẺ MÁY) ─── */
 .hik-machine-roster-card {
   background: #ffffff;
-  border: 1.5px solid #bfdbfe;
+  border: 1.5px solid #BCE784;
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 8px 24px rgba(37, 99, 235, 0.05);
@@ -1791,8 +1791,8 @@
 
 .hik-machine-roster-head {
   padding: 16px 20px;
-  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
-  border-bottom: 1px solid #dbeafe;
+  background: linear-gradient(180deg, #FFFDF7 0%, #ffffff 100%);
+  border-bottom: 1px solid #E5F7CA;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1855,13 +1855,13 @@
 }
 
 .hik-filter-pill:hover {
-  border-color: #93c5fd;
-  color: #1d4ed8;
+  border-color: #9AE058;
+  color: #1B6B32;
 }
 
 .hik-filter-pill.active {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: #237B3D;
+  border-color: #237B3D;
   color: #ffffff;
 }
 
@@ -1870,9 +1870,9 @@
   align-items: center;
   padding: 3px 9px;
   border-radius: 7px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background: #F2FCE2;
+  border: 1px solid #BCE784;
+  color: #1B6B32;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   font-weight: 800;

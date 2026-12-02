@@ -3,13 +3,13 @@
 .kitchen-safety-heading h2 { margin: 4px 0 7px; color: #203c72; font-size: 21px; }
 .kitchen-safety-heading p:last-child { margin: 0; color: #6d809f; font-size: 13px; }
 .kitchen-safety-meals { display: grid; gap: 15px; padding: 20px 23px; }
-.kitchen-safety-meals > article { padding: 17px; border: 1px solid #dce7f5; border-radius: 13px; background: #fbfdff; }
+.kitchen-safety-meals > article { padding: 17px; border: 1px solid #DFD3B6; border-radius: 13px; background: #FFFDF8; }
 .kitchen-safety-meal-head { display: flex; justify-content: space-between; gap: 12px; }
-.kitchen-safety-meal-head strong { color: #254678; font-size: 16px; }
-.kitchen-safety-meal-head span { color: #5b76ab; font-size: 12px; font-weight: 700; }
-.kitchen-safety-dishes { margin: 13px 0; color: #5d7192; font-size: 13px; line-height: 1.5; }
+.kitchen-safety-meal-head strong { color: #21365A; font-size: 16px; }
+.kitchen-safety-meal-head span { color: #1B6B32; font-size: 12px; font-weight: 700; }
+.kitchen-safety-dishes { margin: 13px 0; color: #52616E; font-size: 13px; line-height: 1.5; }
 .kitchen-safety-samples { display: grid; gap: 8px; }
-.kitchen-safety-samples > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #e3eaf5; border-radius: 10px; background: #fff; }
+.kitchen-safety-samples > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #E2D6BA; border-radius: 10px; background: #FAF3DF; }
 .kitchen-safety-samples strong { color: #284779; font-size: 13px; }
 .kitchen-safety-samples span { color: #9a622e; font-size: 12px; }
 .kitchen-safety-samples .is-stored { color: #17805c; font-weight: 700; }

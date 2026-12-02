@@ -1025,7 +1025,7 @@ function EmployeeDetailModalBody({
                       padding: '32px 20px',
                       textAlign: 'center',
                       borderRadius: 14,
-                      background: '#f8fafc',
+                      background: '#FAF3DF',
                       border: '1px dashed #cbd5e1',
                       color: '#64748b'
                     }}
@@ -1107,8 +1107,8 @@ function EmployeeDetailModalBody({
                     style={{
                       padding: '24px 18px',
                       borderRadius: 12,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
+                      background: '#FAF3DF',
+                      border: '1px solid #DFD3B6',
                       color: '#64748b',
                       fontSize: 13.5
                     }}

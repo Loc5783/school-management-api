@@ -616,7 +616,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                 value={selectedKey}
                                 disabled={!isTodaySelected || isSubmittingThis}
                                 onChange={(e) => setSelectedPickerByStudent((prev) => ({ ...prev, [sid]: e.target.value }))}
-                                style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                                style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #DFD3B6' }}
                               >
                                 {item.pickerOptions.map((opt) => (
                                   <option key={opt.key} value={opt.key}>
@@ -636,7 +636,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                         [sid]: { ...customVal, fullName: e.target.value }
                                       }))
                                     }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
                                   />
                                   <select
                                     value={customVal.relationship || 'Người thân'}
@@ -646,7 +646,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                         [sid]: { ...customVal, relationship: e.target.value }
                                       }))
                                     }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
                                   >
                                     {PICKER_RELATION_OPTIONS.map((rel) => (
                                       <option key={rel} value={rel}>{rel}</option>
@@ -661,7 +661,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                         [sid]: { ...customVal, phone: e.target.value }
                                       }))
                                     }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
                                   />
                                 </div>
                               )}
@@ -829,7 +829,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     setRecordPage(1);
                   }}
                   placeholder="Lọc nhật ký..."
-                  style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                  style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #DFD3B6' }}
                 />
                 <select
                   value={recordStatus}
@@ -837,7 +837,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     setRecordStatus(event.target.value);
                     setRecordPage(1);
                   }}
-                  style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                  style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #DFD3B6' }}
                 >
                   <option value="">Tất cả trạng thái</option>
                   {Object.entries(statusText).map(([key, label]) => (

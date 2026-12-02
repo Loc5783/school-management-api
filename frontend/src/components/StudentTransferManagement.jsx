@@ -370,7 +370,7 @@ export default function StudentTransferManagement() {
               width: '100%',
               padding: '8px 12px',
               borderRadius: '8px',
-              border: '1px solid #cbd5e1',
+              border: '1px solid #DFD3B6',
               marginBottom: '12px',
               opacity: (saving || refreshing || !!indeterminateOp) ? 0.7 : 1,
               cursor: (saving || refreshing || !!indeterminateOp) ? 'not-allowed' : 'text'
@@ -393,8 +393,8 @@ export default function StudentTransferManagement() {
                     textAlign: 'left',
                     padding: '8px 12px',
                     borderRadius: '8px',
-                    border: selectedStudent?._id === s._id ? '2px solid #3b82f6' : '1px solid #e2e8f0',
-                    background: selectedStudent?._id === s._id ? '#eff6ff' : '#fff',
+                    border: selectedStudent?._id === s._id ? '2px solid #4EB33A' : '1px solid #e2e8f0',
+                    background: selectedStudent?._id === s._id ? '#F2FCE2' : '#fff',
                     cursor: (saving || refreshing || !!indeterminateOp) ? 'not-allowed' : 'pointer',
                     opacity: (saving || refreshing || !!indeterminateOp) ? 0.6 : 1
                   }}
@@ -418,8 +418,8 @@ export default function StudentTransferManagement() {
             <div>
               {/* Selected Student Banner */}
               <div style={{
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
+                background: '#FAF3DF',
+                border: '1px solid #DFD3B6',
                 borderRadius: '10px',
                 padding: '14px 18px',
                 marginBottom: '18px',
@@ -433,7 +433,7 @@ export default function StudentTransferManagement() {
                   <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 800 }}>
                     HỌC SINH ĐƯỢC CHỌN
                   </span>
-                  <h3 style={{ margin: '2px 0', color: '#1e3a8a', fontSize: '17px' }}>{selectedStudent.fullName}</h3>
+                  <h3 style={{ margin: '2px 0', color: '#165B2B', fontSize: '17px' }}>{selectedStudent.fullName}</h3>
                   <small style={{ color: '#475569' }}>
                     Mã: <b>{selectedStudent.studentCode}</b> · Lớp hiện tại: <b>{selectedStudent.className || 'Chưa có'}</b> · Năm học: <b>{selectedStudent.schoolYear || '2026-2027'}</b>
                   </small>
@@ -442,7 +442,7 @@ export default function StudentTransferManagement() {
               </div>
 
               {/* Transfer Form */}
-              <form onSubmit={handleTransfer} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '16px', marginBottom: '24px' }}>
+              <form onSubmit={handleTransfer} style={{ border: '1px solid #DFD3B6', borderRadius: '10px', padding: '16px', marginBottom: '24px' }}>
                 <h4 style={{ margin: '0 0 12px', color: '#1e293b' }}>Thực hiện chuyển sang lớp mới</h4>
 
                 {indeterminateOp && (
@@ -472,7 +472,7 @@ export default function StudentTransferManagement() {
                       disabled={saving || refreshing || !!indeterminateOp}
                       value={toClassroomId}
                       onChange={(e) => handleFieldChange('toClassroomId', e.target.value)}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
                     >
                       <option value="">-- Chọn lớp tiếp nhận --</option>
                       {destinationOptions.map((c) => {
@@ -497,7 +497,7 @@ export default function StudentTransferManagement() {
                       disabled={saving || refreshing || !!indeterminateOp}
                       value={effectiveDate}
                       onChange={(e) => handleFieldChange('effectiveDate', e.target.value)}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
                     />
                   </label>
 
@@ -512,7 +512,7 @@ export default function StudentTransferManagement() {
                       value={reason}
                       onChange={(e) => handleFieldChange('reason', e.target.value)}
                       placeholder="Nhập lý do chuyển lớp (ví dụ: Thay đổi độ tuổi, theo nguyện vọng phụ huynh, điều chỉnh sĩ số)..."
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
                     />
                   </label>
 
@@ -553,7 +553,7 @@ export default function StudentTransferManagement() {
                       {history.map((h) => (
                         <tr key={h._id}>
                           <td><b>{h.fromClassName}</b></td>
-                          <td><b style={{ color: '#1d4ed8' }}>{h.toClassName}</b></td>
+                          <td><b style={{ color: '#1B6B32' }}>{h.toClassName}</b></td>
                           <td>{new Date(h.effectiveDate).toLocaleDateString('vi-VN')}</td>
                           <td>{h.reason}</td>
                           <td><small>{h.transferredByName}</small></td>

@@ -65,7 +65,7 @@ export default function MyStaffing() {
     >
       <section className="content-card staffing-heading">
         <div>
-          <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>
+          <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
             LỊCH TRỰC &amp; ĐỨNG LỚP
           </p>
           <h2 style={{ fontSize: '20px', color: '#0f172a' }}>Phân công ngày {formatDateVN(date)}</h2>
@@ -115,10 +115,10 @@ export default function MyStaffing() {
             <article
               className="content-card"
               key={item._id}
-              style={{ border: '1.5px solid #93c5fd', background: '#f8fafc' }}
+              style={{ border: '1.5px solid #9AE058', background: '#FAF3DF' }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>
+                <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
                   LỚP PHỤ TRÁCH
                 </p>
                 <span
@@ -153,7 +153,7 @@ export default function MyStaffing() {
                 </b>
               </small>
               {item.replacements && item.replacements.length > 0 && (
-                <p style={{ marginTop: '8px', color: '#1d4ed8', fontWeight: 700, fontSize: '14px' }}>
+                <p style={{ marginTop: '8px', color: '#1B6B32', fontWeight: 700, fontSize: '14px' }}>
                   Giáo viên dạy thay: {item.replacements.map((entry) => entry.name).join(', ')}
                 </p>
               )}
@@ -171,12 +171,12 @@ export default function MyStaffing() {
           ))}
 
           {duties.map((item) => (
-            <article className="content-card" key={item._id} style={{ border: '1.5px solid #cbd5e1' }}>
+            <article className="content-card" key={item._id} style={{ border: '1.5px solid #DFD3B6' }}>
               <p className="card-kicker" style={{ fontWeight: 800 }}>
                 {item.role === 'chef' ? 'CA TRỰC BẾP' : 'CA TRỰC CỔNG'}
               </p>
               <h3 style={{ fontSize: '19px', color: '#0f172a' }}>{item.name}</h3>
-              <p style={{ fontSize: '15px', fontWeight: 700, color: '#1d4ed8' }}>
+              <p style={{ fontSize: '15px', fontWeight: 700, color: '#1B6B32' }}>
                 {item.startTime} – {item.endTime}
                 {item.endTime < item.startTime ? ' (+1 ngày)' : ''}
               </p>
@@ -184,7 +184,7 @@ export default function MyStaffing() {
                 Phân công chính: <strong>{item.employeeName || '—'}</strong>
               </small>
               {item.replacement && (
-                <p style={{ marginTop: '6px', color: '#1d4ed8', fontSize: '14px' }}>
+                <p style={{ marginTop: '6px', color: '#1B6B32', fontSize: '14px' }}>
                   Người trực thay: <strong>{item.replacement.name}</strong>
                 </p>
               )}

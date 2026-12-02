@@ -19,13 +19,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  background: #FFFDF7;
+  border: 1px solid #D5C8AB;
+  border-radius: 12px;
   padding: 5px 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
+  color: #21365A;
 }
 
 .bgh-month-picker input[type='month'] {
@@ -33,7 +33,7 @@
   background: transparent;
   font-size: 13.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: #21365A;
   outline: none;
   padding: 2px 0;
   cursor: pointer;
@@ -70,11 +70,11 @@
 
 /* THẺ KHỐI DÙNG CHUNG */
 .bgh-section-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  border: 1px solid #DFD3B6;
+  border-radius: 20px;
   padding: 20px 22px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 3px 12px rgba(92, 70, 28, 0.05);
 }
 
 .bgh-section-head {
@@ -91,7 +91,7 @@
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  color: #2563eb;
+  color: #1B6B32;
   text-transform: uppercase;
   margin-bottom: 3px;
 }
@@ -100,7 +100,7 @@
   margin: 0;
   font-size: 17px;
   font-weight: 800;
-  color: #0f172a;
+  color: #21365A;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -109,14 +109,14 @@
 
 .bgh-updated-hint {
   font-size: 12.2px;
-  color: #64748b;
+  color: #52616E;
   align-self: center;
 }
 
 .bgh-card-link {
   font-size: 13px;
   font-weight: 700;
-  color: #2563eb;
+  color: #1B6B32;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -126,7 +126,7 @@
 }
 
 .bgh-inline-link {
-  color: #1d4ed8;
+  color: #1B6B32;
   text-decoration: none;
 }
 
@@ -179,8 +179,8 @@
   gap: 8px;
   padding: 14px 16px;
   border-radius: 14px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border: 1px solid #E2D6BA;
+  background: #FFFDF8;
   text-decoration: none;
   color: inherit;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
@@ -188,12 +188,12 @@
 
 .bgh-approval-card:hover {
   transform: translateY(-2px);
-  border-color: #93c5fd;
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.08);
+  border-color: #82D62E;
+  box-shadow: 0 8px 18px rgba(35, 123, 61, 0.09);
 }
 
 .bgh-approval-card.has-pending {
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  background: linear-gradient(180deg, #fffbeb 0%, #FFFDF8 100%);
   border-color: #fcd34d;
 }
 
@@ -207,7 +207,7 @@
 .bgh-approval-title {
   font-size: 13.5px;
   font-weight: 800;
-  color: #0f172a;
+  color: #21365A;
 }
 
 .bgh-approval-count {
@@ -215,8 +215,8 @@
   height: 30px;
   padding: 0 8px;
   border-radius: 999px;
-  background: #e2e8f0;
-  color: #334155;
+  background: #EFE5CB;
+  color: #21365A;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -239,14 +239,14 @@
 .bgh-approval-desc {
   margin: 0;
   font-size: 12px;
-  color: #64748b;
+  color: #52616E;
   line-height: 1.4;
 }
 
 .bgh-approval-cta {
   font-size: 12px;
   font-weight: 700;
-  color: #2563eb;
+  color: #1B6B32;
 }
 
 /* 4 THẺ KPI LỚN */
@@ -257,13 +257,13 @@
 }
 
 .bgh-kpi-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  border: 1px solid #DFD3B6;
+  border-radius: 18px;
   padding: 18px;
   display: grid;
   gap: 8px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 3px 10px rgba(92, 70, 28, 0.04);
 }
 
 .bgh-kpi-head {
@@ -295,13 +295,13 @@
 }
 
 .bgh-kpi-icon.blue {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #E8F8D1;
+  color: #18622D;
 }
 
 .bgh-kpi-icon.violet {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: #FFF2C2;
+  color: #8A5200;
 }
 
 .bgh-kpi-icon.amber {
@@ -338,7 +338,7 @@
 }
 
 .bgh-mini-progress.violet > i {
-  background: linear-gradient(90deg, #7c3aed, #4f46e5);
+  background: linear-gradient(90deg, #F59E0B, #D97706);
 }
 
 /* THANH CHUYỂN TAB / BỘ LỌC NHANH */
@@ -357,21 +357,27 @@
   gap: 7px;
   padding: 9px 15px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid #D5C8AB;
+  background: #FAF3DF;
+  color: #21365A;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
+.bgh-view-pills button:hover,
+.bgh-chip:hover {
+  background: #EFFAD9;
+  border-color: #82D62E;
+}
+
 .bgh-view-pills button.active,
 .bgh-chip.active {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  border-color: #1F7337;
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.2);
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22);
 }
 
 /* BỐ CỤC 2 CỘT & 3 CỘT */
@@ -426,7 +432,7 @@
 }
 
 .bgh-bar-fill.tone-blue {
-  background: linear-gradient(90deg, #3b82f6, #2563eb);
+  background: linear-gradient(90deg, #68C83A, #237B3D);
 }
 
 .bgh-bar-fill.tone-emerald {
@@ -442,7 +448,7 @@
 }
 
 .bgh-bar-fill.tone-violet {
-  background: linear-gradient(90deg, #8b5cf6, #6d28d9);
+  background: linear-gradient(90deg, #80D629, #2D8E47);
 }
 
 .bgh-bar-fill.tone-slate {
@@ -467,9 +473,9 @@
   padding: 5px 10px;
   border-radius: 8px;
   font-size: 12px;
-  background: #f8fafc;
-  color: #334155;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  color: #21365A;
+  border: 1px solid #E2D6BA;
 }
 
 .bgh-stat-pill.emerald {
@@ -491,9 +497,9 @@
 }
 
 .bgh-stat-pill.blue {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1e40af;
+  background: #EFFBD9;
+  border-color: #B5E67A;
+  color: #18622D;
 }
 
 /* SĨ SỐ & BIẾN ĐỘNG HỌC SINH */
@@ -507,8 +513,8 @@
 .bgh-mini-metric {
   padding: 11px 13px;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #E2D6BA;
   display: grid;
   gap: 2px;
 }
@@ -630,7 +636,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb, #10b981);
+  background: linear-gradient(90deg, #80D629, #237B3D);
 }
 
 .bgh-table-progress > span {
@@ -682,8 +688,8 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 11px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #E2D6BA;
 }
 
 .bgh-compact-item strong {
@@ -709,8 +715,9 @@
 .bgh-empty-inline {
   padding: 18px;
   border-radius: 12px;
-  background: #f8fafc;
-  color: #64748b;
+  background: #FAF3DF;
+  border: 1px dashed #DFD3B6;
+  color: #52616E;
   font-size: 13px;
   text-align: center;
 }

@@ -95,16 +95,16 @@
 .nutrition-report-filter strong { color: #1e293b; font-size: 14px; }.nutrition-report-filter span { margin-top: 3px; color: #71809a; font-size: 12px; }
 .nutrition-report-filter label { color: #64748b; font-size: 11px; font-weight: 700; }
 .nutrition-report-filter input { display: block; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px; color: #334155; }
-.nutrition-report-filter button { border: 1px solid #c7d2fe; border-radius: 7px; background: #eef2ff; padding: 9px 11px; color: #3730a3; font-size: 12px; font-weight: 700; }
-.nutrition-report-filter button:hover { background: #e0e7ff; }
+.nutrition-report-filter button { border: 1px solid #BCE784; border-radius: 7px; background: #EFFBD9; padding: 9px 11px; color: #18622D; font-size: 12px; font-weight: 700; }
+.nutrition-report-filter button:hover { background: #E8F8D1; }
 .nutrition-finance-dashboard { display: grid; gap: 20px; }
 .nutrition-finance-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px; border-radius: 16px; background: linear-gradient(125deg, #172554, #3346a4); color: #fff; }
-.nutrition-finance-hero p { margin: 0 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #c7d2fe; }
+.nutrition-finance-hero p { margin: 0 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #BCE784; }
 .nutrition-finance-hero h3 { margin: 0; font-size: 22px; }
-.nutrition-finance-hero span { display: block; margin-top: 7px; color: #dbeafe; font-size: 12px; }
+.nutrition-finance-hero span { display: block; margin-top: 7px; color: #E5F7CA; font-size: 12px; }
 .nutrition-finance-health { min-width: 172px; padding: 13px 15px; border-radius: 12px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
 .nutrition-finance-health small, .nutrition-finance-health strong { display: block; }
-.nutrition-finance-health small { color: #dbeafe; font-size: 10px; font-weight: 700; }
+.nutrition-finance-health small { color: #E5F7CA; font-size: 10px; font-weight: 700; }
 .nutrition-finance-health strong { margin-top: 4px; font-size: 14px; }
 .nutrition-finance-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .nutrition-finance-kpis article, .nutrition-finance-panel { padding: 18px; border: 1px solid #e3e9f4; border-radius: 14px; background: #fff; box-shadow: 0 4px 14px rgba(15,23,42,.04); }
@@ -118,17 +118,17 @@
 .nutrition-finance-panel h4 { margin: 0; color: #1e293b; font-size: 15px; }
 .nutrition-finance-muted { margin: 5px 0 16px; color: #7b879c; font-size: 12px; }
 .nutrition-finance-cost-row, .nutrition-finance-breakdown > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid #edf1f7; font-size: 13px; }
-.nutrition-finance-cost-row strong, .nutrition-finance-breakdown strong { color: #1e3a8a; }
+.nutrition-finance-cost-row strong, .nutrition-finance-breakdown strong { color: #165B2B; }
 .nutrition-finance-breakdown small { margin-left: 5px; color: #94a3b8; font-size: 11px; }
 .nutrition-finance-progress { height: 9px; margin: 14px 0 11px; overflow: hidden; border-radius: 99px; background: #e9eff9; }
-.nutrition-finance-progress span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: linear-gradient(90deg, #38bdf8, #2563eb); }
+.nutrition-finance-progress span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: linear-gradient(90deg, #38bdf8, #237B3D); }
 .nutrition-finance-ok, .nutrition-finance-warning { margin: 0; font-size: 12px; font-weight: 600; }
 .nutrition-finance-ok { color: #047857; }.nutrition-finance-warning { color: #b91c1c; }
 .nutrition-finance-table-panel table { border-collapse: collapse; }
 .nutrition-finance-table-panel th { padding: 8px 6px; color: #71809a; font-size: 11px; text-transform: uppercase; }
 .nutrition-finance-table-panel td { padding: 10px 6px; border-top: 1px solid #edf1f7; color: #475569; }
 .nutrition-finance-table-panel td small { display: block; margin-top: 3px; color: #94a3b8; font-size: 11px; }
-.nutrition-finance-number { color: #1e3a8a !important; font-weight: 700; text-align: right; white-space: nowrap; }
+.nutrition-finance-number { color: #165B2B !important; font-weight: 700; text-align: right; white-space: nowrap; }
 .nutrition-finance-empty { padding: 15px !important; text-align: center; color: #94a3b8 !important; font-size: 12px; }
 .nutrition-module .gap-1 { gap: 4px !important; }
 .nutrition-module .gap-2 { gap: 8px !important; }
@@ -176,8 +176,8 @@
 .nutrition-module .border-gray-100 { border-color: #f3f4f6 !important; }
 .nutrition-module .border-gray-200 { border-color: #e5e7eb !important; }
 .nutrition-module .border-gray-300 { border-color: #d1d5db !important; }
-.nutrition-module .border-indigo-100 { border-color: #e0e7ff !important; }
-.nutrition-module .border-indigo-600 { border-color: #4f46e5 !important; }
+.nutrition-module .border-indigo-100 { border-color: #E8F8D1 !important; }
+.nutrition-module .border-indigo-600 { border-color: #237B3D !important; }
 .nutrition-module .border-amber-200 { border-color: #fde68a !important; }
 .nutrition-module .border-amber-300 { border-color: #fcd34d !important; }
 .nutrition-module .border-emerald-200 { border-color: #a7f3d0 !important; }
@@ -195,7 +195,7 @@
 .nutrition-module .bg-gray-50 { background: #f9fafb !important; }
 .nutrition-module .bg-gray-100 { background: #f3f4f6 !important; }
 .nutrition-module .bg-gray-200 { background: #e5e7eb !important; }
-.nutrition-module .bg-indigo-50 { background: #eef2ff !important; }
+.nutrition-module .bg-indigo-50 { background: #EFFBD9 !important; }
 .nutrition-module .bg-indigo-50\/40 { background: rgba(238, 242, 255, .6) !important; }
 .nutrition-module .bg-indigo-50\/70 { background: rgba(238, 242, 255, .85) !important; }
 .nutrition-module .bg-indigo-200\/60 { background: rgba(199, 210, 254, .6) !important; }
@@ -229,9 +229,9 @@
 .nutrition-module .text-gray-700 { color: #374151 !important; }
 .nutrition-module .text-gray-800 { color: #1f2937 !important; }
 .nutrition-module .text-gray-900 { color: #111827 !important; }
-.nutrition-module .text-indigo-600 { color: #4f46e5 !important; }
-.nutrition-module .text-indigo-700 { color: #4338ca !important; }
-.nutrition-module .text-indigo-800 { color: #3730a3 !important; }
+.nutrition-module .text-indigo-600 { color: #237B3D !important; }
+.nutrition-module .text-indigo-700 { color: #1B6B32 !important; }
+.nutrition-module .text-indigo-800 { color: #18622D !important; }
 .nutrition-module .text-indigo-900 { color: #312e81 !important; }
 .nutrition-module .text-amber-600 { color: #d97706 !important; }
 .nutrition-module .text-amber-700 { color: #b45309 !important; }
@@ -286,7 +286,7 @@
 .nutrition-module .hover\:bg-gray-300:hover { background: #d1d5db !important; }
 .nutrition-module .hover\:bg-gray-50\/50:hover { background: rgba(249, 250, 251, .5) !important; }
 .nutrition-module .hover\:text-gray-700:hover { color: #374151 !important; }
-.nutrition-module .hover\:text-indigo-800:hover { color: #3730a3 !important; }
+.nutrition-module .hover\:text-indigo-800:hover { color: #18622D !important; }
 .nutrition-module .hover\:text-rose-600:hover { color: #e11d48 !important; }
 .nutrition-module .hover\:text-rose-800:hover { color: #9f1239 !important; }
 .nutrition-module .animate-spin { animation: nutrition-spin .8s linear infinite !important; }
@@ -391,9 +391,9 @@
   display: grid;
   gap: 14px;
   padding: 18px 22px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 16px;
-  background: #ffffff;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
 }
 
 .nt-week-top-row {
@@ -410,7 +410,7 @@
 }
 
 .nt-week-picker-group > span {
-  color: #0f172a;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 800;
 }
@@ -427,9 +427,9 @@
   align-items: center;
   padding: 7px 14px;
   border-radius: 10px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #1e3a8a;
+  border: 1px solid #B5E67A;
+  background: #EFFBD9;
+  color: #18622D;
   font-size: 13.5px;
   font-weight: 800;
 }
@@ -441,11 +441,11 @@
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid #E2D6BA;
 }
 
 .nt-class-strip-label {
-  color: #1e293b;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 800;
   margin-right: 4px;
@@ -457,10 +457,10 @@
   gap: 7px;
   min-height: 40px;
   padding: 0 14px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #D5C8AB;
   border-radius: 11px;
-  background: #f8fafc;
-  color: #0f172a;
+  background: #FAF3DF;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
@@ -468,16 +468,16 @@
 }
 
 .nt-class-pill:hover {
-  border-color: #60a5fa;
-  background: #f0f7ff;
+  border-color: #82D62E;
+  background: #EFFAD9;
 }
 
 .nt-class-pill.is-selected {
-  border-color: #1d4ed8;
+  border-color: #2D8E47;
   border-width: 2px;
-  background: #eff6ff;
-  color: #1e3a8a;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.12);
+  background: #EFFBD9;
+  color: #155728;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.12);
 }
 
 .nt-dot {
@@ -490,7 +490,7 @@
 
 .nt-dot.published { background: #059669; }
 .nt-dot.pending_approval { background: #d97706; }
-.nt-dot.draft { background: #2563eb; }
+.nt-dot.draft { background: #2D8E47; }
 .nt-dot.empty { background: #cbd5e1; }
 
 /* Thanh Trạng thái & Phê duyệt Thực đơn gọn gàng */
@@ -501,9 +501,9 @@
   flex-wrap: wrap;
   gap: 12px 18px;
   padding: 16px 22px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 16px;
-  background: #ffffff;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
 }
 
 .nt-workflow-bar.is-pending {
@@ -532,9 +532,9 @@
 .nt-day-card {
   display: flex;
   flex-direction: column;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 16px;
-  background: #ffffff;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 18px;
+  background: #FFFDF8;
   overflow: hidden;
 }
 
@@ -544,19 +544,19 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 16px;
-  background: #eff6ff;
-  border-bottom: 1px solid #bfdbfe;
+  background: linear-gradient(135deg, #EFFBD9 0%, #FAF3DF 100%);
+  border-bottom: 1px solid #D6E7B9;
 }
 
 .nt-day-card-head strong {
-  color: #1e3a8a;
+  color: #18622D;
   font-size: 15px;
   font-weight: 800;
 }
 
 .nt-day-card-head small {
   display: block;
-  color: #334155;
+  color: #52616E;
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -564,9 +564,9 @@
 .nt-kcal-pill {
   padding: 4px 9px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid #93c5fd;
-  color: #1e40af;
+  background: #FFFDF8;
+  border: 1px solid #B5E67A;
+  color: #18622D;
   font-size: 12.5px;
   font-weight: 800;
   white-space: nowrap;
@@ -601,14 +601,14 @@
 .nt-lunch-highlight {
   padding: 11px 13px;
   border-radius: 12px;
-  border: 1px solid #dbeafe;
-  background: #f8fbff;
+  border: 1px solid #D6E7B9;
+  background: #F6FCEE;
 }
 
 .nt-lunch-highlight > span {
   display: block;
   margin-bottom: 6px;
-  color: #1e40af;
+  color: #18622D;
   font-size: 12.5px;
   font-weight: 800;
   text-transform: uppercase;
@@ -642,21 +642,21 @@
   flex-wrap: wrap;
   gap: 14px 20px;
   padding: 16px 20px;
-  border: 1.5px solid #93c5fd;
+  border: 1.5px solid #B5E67A;
   border-radius: 16px;
-  background: #eff6ff;
+  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF5 100%);
 }
 
 .nt-law-title {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  color: #1e3a8a;
+  color: #18622D;
 }
 
 .nt-law-title strong {
   display: block;
-  color: #0f172a;
+  color: #21365A;
   font-size: 15px;
   font-weight: 800;
 }
@@ -664,7 +664,7 @@
 .nt-law-title span {
   display: block;
   margin-top: 2px;
-  color: #334155;
+  color: #52616E;
   font-size: 13.5px;
   font-weight: 500;
 }
@@ -678,9 +678,9 @@
 .nt-law-rules span {
   padding: 6px 12px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid #bfdbfe;
-  color: #0f172a;
+  background: #FFFDF8;
+  border: 1px solid #B5E67A;
+  color: #21365A;
   font-size: 13px;
   font-weight: 600;
 }
@@ -695,9 +695,9 @@
   display: grid;
   gap: 6px;
   padding: 16px 18px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 15px;
-  background: #ffffff;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
   text-align: left;
   cursor: pointer;
 }
@@ -709,8 +709,8 @@
 
 .nt-kpi-card.is-active {
   border-width: 2px;
-  border-color: #1d4ed8;
-  background: #f8fbff;
+  border-color: #2D8E47;
+  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF5 100%);
 }
 
 .nt-kpi-label {
@@ -846,9 +846,9 @@
 }
 
 .nt-info-strip {
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #1e3a8a;
+  border: 1px solid #BCE784;
+  background: #F2FCE2;
+  color: #165B2B;
 }
 
 .nt-day-tabs-bar {
@@ -912,13 +912,13 @@
 }
 
 .nt-day-tab.is-active {
-  border-color: #1d4ed8;
-  background: #1d4ed8;
+  border-color: #1B6B32;
+  background: #1B6B32;
   color: #ffffff;
 }
 
 .nt-day-tab.is-active small {
-  color: #dbeafe;
+  color: #E5F7CA;
 }
 
 .nt-day-tools {
@@ -980,13 +980,13 @@
 }
 
 .nt-chip:hover {
-  border-color: #60a5fa;
-  background: #eff6ff;
+  border-color: #82D62E;
+  background: #F2FCE2;
 }
 
 .nt-chip.is-selected {
-  border-color: #1d4ed8;
-  background: #1d4ed8;
+  border-color: #1B6B32;
+  background: #1B6B32;
   color: #ffffff;
   font-weight: 700;
 }
@@ -1062,9 +1062,9 @@
   gap: 10px 18px;
   padding: 13px 18px;
   margin-bottom: 16px;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 14px;
-  background: #f8fafc;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 16px;
+  background: #FAF3DF;
 }
 
 .nt-role-steps {
@@ -1073,7 +1073,7 @@
   flex-wrap: wrap;
   gap: 8px 12px;
   font-size: 13.5px;
-  color: #1e293b;
+  color: #21365A;
   font-weight: 600;
 }
 
@@ -1083,17 +1083,17 @@
   gap: 6px;
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid #D5C8AB;
+  background: #FFFDF8;
+  color: #21365A;
   font-size: 13px;
   font-weight: 700;
 }
 
 .nt-step-pill.is-mine {
-  border-color: #1d4ed8;
-  background: #eff6ff;
-  color: #1e3a8a;
+  border-color: #4EB33A;
+  background: #EFFBD9;
+  color: #155728;
   font-weight: 800;
 }
 
@@ -1202,8 +1202,8 @@
   padding: 8px;
   margin-bottom: 18px;
   border-radius: 16px;
-  border: 1.5px solid #cbd5e1;
-  background: #f8fafc;
+  border: 1.5px solid #DFD3B6;
+  background: #F4ECD6;
 }
 
 .nutrition-module .finance-tab,
@@ -1216,7 +1216,7 @@
   border-radius: 12px;
   border: 1.5px solid transparent;
   background: transparent;
-  color: #1e293b;
+  color: #21365A;
   font-size: 14.5px;
   font-weight: 800;
   cursor: pointer;
@@ -1225,17 +1225,17 @@
 
 .nutrition-module .finance-tab:hover,
 .nt-main-tab:hover {
-  background: #ffffff;
-  border-color: #cbd5e1;
-  color: #0f172a;
+  background: #EFFAD9;
+  border-color: #B5E67A;
+  color: #18622D;
 }
 
 .nutrition-module .finance-tab.is-active,
 .nt-main-tab.is-active {
-  background: #1d4ed8;
-  border-color: #1e40af;
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  border-color: #1F7337;
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.24);
+  box-shadow: 0 6px 16px rgba(35, 123, 61, 0.24);
 }
 
 .nutrition-module .finance-tab-badge,
@@ -1270,9 +1270,9 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: 10px;
-  border: 1.5px solid #cbd5e1;
-  background: #ffffff;
-  color: #1e293b;
+  border: 1.5px solid #D5C8AB;
+  background: #FFFDF8;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
@@ -1281,27 +1281,27 @@
 
 .nutrition-module .finance-filter-pill:hover,
 .nt-filter-pill:hover {
-  border-color: #60a5fa;
-  background: #eff6ff;
-  color: #1e3a8a;
+  border-color: #82D62E;
+  background: #EFFAD9;
+  color: #18622D;
 }
 
 .nutrition-module .finance-filter-pill.is-active,
 .nt-filter-pill.is-active {
-  background: #1d4ed8;
-  border-color: #1e40af;
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  border-color: #1F7337;
   color: #ffffff;
-  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.18);
+  box-shadow: 0 4px 10px rgba(35, 123, 61, 0.18);
 }
 
 /* 3. Khung thẻ Card & Bảng dữ liệu chuẩn mực (Sửa lỗi dính cột bảng Kho & Món ăn) */
 .nutrition-module .finance-card,
 .nutrition-module .finance-panel,
 .nt-panel-card {
-  border: 1.5px solid #cbd5e1;
-  border-radius: 18px;
-  background: #ffffff;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  border: 1.5px solid #DFD3B6;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  box-shadow: 0 4px 14px rgba(92, 70, 28, 0.05);
   overflow: hidden;
 }
 
@@ -1313,14 +1313,14 @@
   flex-wrap: wrap;
   gap: 12px 16px;
   padding: 18px 22px;
-  border-bottom: 1.5px solid #e2e8f0;
-  background: #f8fafc;
+  border-bottom: 1.5px solid #E2D6BA;
+  background: #FAF3DF;
 }
 
 .nutrition-module .finance-card-title h3,
 .nutrition-module .finance-panel-title h2 {
   margin: 0;
-  color: #0f172a;
+  color: #21365A;
   font-size: 18px;
   font-weight: 800;
 }
@@ -1332,8 +1332,8 @@
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 22px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #ffffff;
+  border-bottom: 1px solid #E2D6BA;
+  background: #FFFDF8;
 }
 
 .nutrition-module .finance-pill-group {
@@ -1374,7 +1374,7 @@
 }
 
 .nutrition-module .finance-table tbody tr:hover {
-  background: #f8fbff;
+  background: #FFFDF7;
 }
 
 .nutrition-module .finance-table code {
@@ -1452,9 +1452,9 @@
 
 .nutrition-module .finance-status-pill.is-draft,
 .nutrition-module .finance-badge.is-cancelled {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1e40af;
+  background: #F2FCE2;
+  border-color: #9AE058;
+  color: #18622D;
 }
 
 .button-approve-solid {
@@ -1527,9 +1527,9 @@
   min-height: 42px;
   padding: 0 16px;
   border-radius: 12px;
-  border: 1.5px solid #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
+  border: 1.5px solid #D5C8AB;
+  background: #FAF3DF;
+  color: #21365A;
   font-size: 14px;
   font-weight: 800;
   cursor: pointer;
@@ -1537,11 +1537,11 @@
 }
 
 .nt-shared-group-btn.is-selected {
-  border-color: #1d4ed8;
+  border-color: #2D8E47;
   border-width: 2px;
-  background: #eff6ff;
-  color: #1e3a8a;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.12);
+  background: #EFFBD9;
+  color: #155728;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.12);
 }
 
 .nt-allergy-tray-panel {
@@ -1649,10 +1649,10 @@
 .nt-stock-tier-card.tier-abundant.is-selected { border-color: #059669; }
 
 .nt-stock-tier-card.tier-adequate {
-  border-color: #bfdbfe;
-  background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
+  border-color: #B5E67A;
+  background: linear-gradient(180deg, #FFFDF7 0%, #EFFBD9 100%);
 }
-.nt-stock-tier-card.tier-adequate.is-selected { border-color: #2563eb; }
+.nt-stock-tier-card.tier-adequate.is-selected { border-color: #2D8E47; }
 
 .nt-stock-tier-card.tier-warning {
   border-color: #fde68a;
@@ -1678,7 +1678,7 @@
 }
 
 .nt-tier-pill.tier-abundant { background: #ecfdf5; color: #047857; border: 1px solid #6ee7b7; }
-.nt-tier-pill.tier-adequate { background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd; }
+.nt-tier-pill.tier-adequate { background: #EFFBD9; color: #18622D; border: 1px solid #B5E67A; }
 .nt-tier-pill.tier-warning { background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; }
 .nt-tier-pill.tier-critical { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
 

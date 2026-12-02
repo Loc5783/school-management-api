@@ -180,10 +180,10 @@ export default function AttendanceAbsenceReport() {
                   <strong style={{ color: '#b45309', fontSize: 22 }}>{report?.totals?.permitted || 0} lượt</strong>
                 </div>
               </article>
-              <article style={{ border: '1.5px solid #bfdbfe', background: '#eff6ff' }}>
+              <article style={{ border: '1.5px solid #BCE784', background: '#F2FCE2' }}>
                 <div>
-                  <small style={{ color: '#1e40af', fontWeight: 700, fontSize: 13 }}>Đi muộn</small>
-                  <strong style={{ color: '#1d4ed8', fontSize: 22 }}>{report?.totals?.late || 0} lượt</strong>
+                  <small style={{ color: '#18622D', fontWeight: 700, fontSize: 13 }}>Đi muộn</small>
+                  <strong style={{ color: '#1B6B32', fontSize: 22 }}>{report?.totals?.late || 0} lượt</strong>
                 </div>
               </article>
             </div>
@@ -208,7 +208,7 @@ export default function AttendanceAbsenceReport() {
                           <strong style={{ fontSize: 15, color: '#0f172a' }}>{item.studentName}</strong>
                         </td>
                         <td>
-                          <strong style={{ color: '#1d4ed8' }}>{item.className}</strong>
+                          <strong style={{ color: '#1B6B32' }}>{item.className}</strong>
                         </td>
                         <td style={{ fontWeight: 700, color: item.absent > 0 ? '#b91c1c' : '#64748b' }}>
                           {item.absent}
@@ -216,7 +216,7 @@ export default function AttendanceAbsenceReport() {
                         <td style={{ fontWeight: 700, color: item.permitted > 0 ? '#b45309' : '#64748b' }}>
                           {item.permitted}
                         </td>
-                        <td style={{ fontWeight: 700, color: item.late > 0 ? '#1d4ed8' : '#64748b' }}>
+                        <td style={{ fontWeight: 700, color: item.late > 0 ? '#1B6B32' : '#64748b' }}>
                           {item.late}
                         </td>
                         <td>

@@ -268,12 +268,12 @@ export default function SuperAdminAuditPanel({
                 value={schoolLookupQuery}
                 onChange={(e) => setSchoolLookupQuery(e.target.value)}
                 placeholder="Gõ mã/tên trường để lọc danh sách..."
-                style={{ padding: '10px 13px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', minWidth: 210 }}
+                style={{ padding: '10px 13px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', minWidth: 210 }}
               />
               <select
                 value={selectedSchoolId}
                 onChange={(e) => setSelectedSchoolId(e.target.value)}
-                style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #93c5fd', background: '#eff6ff', color: '#1e3a8a', fontWeight: 700, minWidth: 250 }}
+                style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #9AE058', background: '#F2FCE2', color: '#165B2B', fontWeight: 700, minWidth: 250 }}
               >
                 <option value="all">
                   Tất cả các trường trên nền tảng ({totalSchoolsCount || selectableSchools.length} trường)
@@ -304,7 +304,7 @@ export default function SuperAdminAuditPanel({
             <select
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff' }}
+              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}
             >
               <option value="">Mọi trạng thái xử lý</option>
               <option value="PROCESSED">Đã đồng bộ thành công (PROCESSED)</option>
@@ -317,7 +317,7 @@ export default function SuperAdminAuditPanel({
             <select
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff' }}
+              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7' }}
             >
               <option value="">Tất cả thao tác SuperAdmin</option>
               <option value="CREATE_SCHOOL_WITH_ADMIN">Khởi tạo trường mới</option>
@@ -368,7 +368,7 @@ export default function SuperAdminAuditPanel({
                     <tr key={log._id}>
                       <td style={{ whiteSpace: 'nowrap' }}>{formatDateTime(log.occurredAt)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <strong style={{ color: '#1d4ed8' }}>{log.schoolCode}</strong>
+                        <strong style={{ color: '#1B6B32' }}>{log.schoolCode}</strong>
                         {log.schoolName && <small>{log.schoolName}</small>}
                       </td>
                       <td>

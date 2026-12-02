@@ -272,8 +272,8 @@ function StaffingManagementInner({ employees, initialDate }) {
                 {filterRole !== 'chef' && filterRole !== 'guard' && (timetableData?.classes || []).map((cls) => {
                   return (
                     <tr key={cls._id}>
-                      <td style={{ verticalAlign: 'top', background: '#f8fafc' }}>
-                        <strong style={{ color: '#1e3a8a', display: 'block' }}>{cls.name}</strong>
+                      <td style={{ verticalAlign: 'top', background: '#FAF3DF' }}>
+                        <strong style={{ color: '#165B2B', display: 'block' }}>{cls.name}</strong>
                         <small style={{ color: '#64748b' }}>Năm học: {cls.schoolYear}</small>
                       </td>
                       {(timetableData?.timetable || []).map((dayCol) => {
@@ -311,7 +311,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                                   </div>
                                 ))}
                                 {classDay.replacements.map((r) => (
-                                  <div key={r._id} style={{ color: '#2563eb', fontWeight: 600 }}>
+                                  <div key={r._id} style={{ color: '#237B3D', fontWeight: 600 }}>
                                     ↳ {r.name} (thay)
                                   </div>
                                 ))}
@@ -334,8 +334,8 @@ function StaffingManagementInner({ employees, initialDate }) {
                     </tr>
                     {snapshot?.shifts.map((shift) => (
                       <tr key={shift._id}>
-                        <td style={{ verticalAlign: 'top', background: '#f8fafc' }}>
-                          <strong style={{ display: 'block', color: '#1e3a8a' }}>{shift.name}</strong>
+                        <td style={{ verticalAlign: 'top', background: '#FAF3DF' }}>
+                          <strong style={{ display: 'block', color: '#165B2B' }}>{shift.name}</strong>
                           <small style={{ color: '#64748b' }}>
                             {shift.role === 'chef' ? 'Bếp' : 'Bảo vệ'} · {shift.startTime}–{shift.endTime}
                           </small>
@@ -362,7 +362,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                                   {duty.employeeName}
                                 </div>
                                 {duty.replacement && (
-                                  <div style={{ color: '#2563eb', fontWeight: 600 }}>
+                                  <div style={{ color: '#237B3D', fontWeight: 600 }}>
                                     ↳ {duty.replacement.name} (thay)
                                   </div>
                                 )}
@@ -385,9 +385,9 @@ function StaffingManagementInner({ employees, initialDate }) {
                 <article
                   key={dayCol.date}
                   style={{
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid #DFD3B6',
                     borderRadius: '12px',
-                    background: '#fff',
+                    background: '#FFFDF7',
                     overflow: 'hidden',
                     boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
                   }}
@@ -397,11 +397,11 @@ function StaffingManagementInner({ employees, initialDate }) {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     padding: '12px 16px',
-                    background: '#f8fafc',
+                    background: '#FAF3DF',
                     borderBottom: '1px solid #e2e8f0'
                   }}>
                     <div>
-                      <strong style={{ fontSize: '15px', color: '#1e3a8a' }}>
+                      <strong style={{ fontSize: '15px', color: '#165B2B' }}>
                         {fullWeekdays[dayCol.weekday]} ({dayCol.date})
                       </strong>
                     </div>
@@ -443,7 +443,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                             if (!classDay) return null;
                             if (!classDay.schoolDay) {
                               return (
-                                <div key={cls._id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '12px', color: '#94a3b8' }}>
+                                <div key={cls._id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#FAF3DF', borderRadius: '6px', fontSize: '12px', color: '#94a3b8' }}>
                                   <span>{cls.name}</span>
                                   <em>Nghỉ học</em>
                                 </div>
@@ -455,14 +455,14 @@ function StaffingManagementInner({ employees, initialDate }) {
                                 key={cls._id}
                                 style={{
                                   padding: '8px 10px',
-                                  background: isShortage ? '#fff5f5' : '#f8fafc',
+                                  background: isShortage ? '#fff5f5' : '#FAF3DF',
                                   border: isShortage ? '1px solid #fecaca' : '1px solid #e2e8f0',
                                   borderRadius: '8px',
                                   fontSize: '12px'
                                 }}
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                                  <strong style={{ color: '#1e3a8a' }}>{cls.name}</strong>
+                                  <strong style={{ color: '#165B2B' }}>{cls.name}</strong>
                                   <span style={{
                                     padding: '1px 6px',
                                     borderRadius: '4px',
@@ -483,7 +483,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                                     </div>
                                   ))}
                                   {classDay.replacements.map((r) => (
-                                    <div key={r._id} style={{ color: '#2563eb', fontWeight: 600 }}>
+                                    <div key={r._id} style={{ color: '#237B3D', fontWeight: 600 }}>
                                       ↳ {r.name} (thay)
                                     </div>
                                   ))}
@@ -511,7 +511,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                                 key={shift._id}
                                 style={{
                                   padding: '8px 10px',
-                                  background: isUncovered ? '#fff5f5' : '#f8fafc',
+                                  background: isUncovered ? '#fff5f5' : '#FAF3DF',
                                   border: isUncovered ? '1px solid #fecaca' : '1px solid #e2e8f0',
                                   borderRadius: '8px',
                                   fontSize: '12px'
@@ -535,7 +535,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                                   {duty.employeeName}
                                 </div>
                                 {duty.replacement && (
-                                  <div style={{ color: '#2563eb', fontWeight: 600 }}>
+                                  <div style={{ color: '#237B3D', fontWeight: 600 }}>
                                     ↳ {duty.replacement.name} (thay)
                                   </div>
                                 )}

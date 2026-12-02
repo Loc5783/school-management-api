@@ -6,12 +6,12 @@
 .chef-toolbar-actions label { display: grid; gap: 6px; color: #536584; font-size: 12px; font-weight: 700; }
 .chef-toolbar-actions input { height: 43px; padding: 0 12px; border: 1px solid #d6e2f5; border-radius: 11px; color: #26416f; background: #fff; }
 .chef-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
-.chef-metric { display: grid; gap: 5px; min-width: 0; padding: 20px; border: 1px solid #dce6f6; border-radius: 18px; background: #fff; box-shadow: var(--hn-shadow-card, 0 4px 20px -2px rgba(27, 48, 87, 0.05)), var(--hn-rim-light, inset 0 1px 0 rgba(255, 255, 255, 0.85)); transition: transform var(--hn-dur-fast, 150ms) var(--hn-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow var(--hn-dur-fast, 150ms) ease, border-color var(--hn-dur-fast, 150ms) ease; will-change: transform; }
-.chef-metric:hover { transform: translateY(-4px); box-shadow: var(--hn-shadow-card-hover, 0 14px 32px -4px rgba(65, 105, 225, 0.15)), var(--hn-rim-light, inset 0 1px 0 rgba(255, 255, 255, 0.85)); border-color: #b7d6f8; }
-.chef-metric small { color: #6e81a3; font-size: 11px; font-weight: 800; }
-.chef-metric strong { color: #264b95; font-size: 35px; line-height: 1.1; }
-.chef-metric span { color: #7183a0; font-size: 12px; }
-.chef-metric-main { border-color: #b7d6f8; background: #eef6ff; }
+.chef-metric { display: grid; gap: 5px; min-width: 0; padding: 20px; border: 1px solid #DFD3B6; border-radius: 18px; background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%); box-shadow: 0 4px 16px rgba(92, 70, 28, 0.05); transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease; will-change: transform; }
+.chef-metric:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(35, 123, 61, 0.12); border-color: #82D62E; }
+.chef-metric small { color: #52616E; font-size: 11px; font-weight: 800; }
+.chef-metric strong { color: #1B6B32; font-size: 35px; line-height: 1.1; }
+.chef-metric span { color: #52616E; font-size: 12px; }
+.chef-metric-main { border-color: #9EE05B; background: linear-gradient(140deg, #FFFDF6 25%, #EFFBD9 100%); }
 .chef-metric-alert { border-color: #f1d3ad; background: #fff9ed; }
 .chef-metric-alert strong { color: #a05a1e; }
 .chef-attendance-note { padding: 14px 18px; border: 1px solid #f0d6ad; border-radius: 13px; color: #86582a; background: #fff9ed; line-height: 1.5; }
@@ -27,15 +27,15 @@
 .chef-ingredient-table .is-short { color: #bd4753; font-weight: 800; }
 .chef-ingredient-table .is-enough { color: #17805c; }
 .chef-menu-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 15px; padding: 20px 23px; }
-.chef-menu-list article { min-width: 0; padding: 18px; border: 1px solid #dce7f5; border-radius: 16px; background: #fbfdff; box-shadow: var(--hn-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04)), var(--hn-rim-light, inset 0 1px 0 rgba(255, 255, 255, 0.85)); transition: transform var(--hn-dur-fast, 150ms) var(--hn-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow var(--hn-dur-fast, 150ms) ease; will-change: transform; }
-.chef-menu-list article:hover { transform: translateY(-3px); box-shadow: var(--hn-shadow-md, 0 4px 16px -2px rgba(27, 48, 87, 0.06)), var(--hn-rim-light, inset 0 1px 0 rgba(255, 255, 255, 0.85)); }
+.chef-menu-list article { min-width: 0; padding: 18px; border: 1px solid #DFD3B6; border-radius: 16px; background: #FFFDF8; box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04); transition: transform 150ms ease, box-shadow 150ms ease; will-change: transform; }
+.chef-menu-list article:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(92, 70, 28, 0.08); }
 .chef-menu-list article.chef-menu-missing { border-color: #f0d7b6; background: #fffaf2; }
 .chef-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
-.chef-menu-head strong { color: #244573; font-size: 16px; }
-.chef-menu-head span { flex: none; padding: 5px 9px; border-radius: 99px; color: #315c9f; background: #e9f2ff; font-size: 11px; font-weight: 700; }
+.chef-menu-head strong { color: #21365A; font-size: 16px; }
+.chef-menu-head span { flex: none; padding: 5px 9px; border-radius: 99px; color: #18622D; background: #EFFBD9; font-size: 11px; font-weight: 700; }
 .chef-menu-status { margin: 0; color: #98612a; line-height: 1.5; }
 .chef-meal-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.chef-meal-list div { padding: 10px 12px; border: 1px solid #e5ebf5; border-radius: 10px; background: #fff; }
+.chef-meal-list div { padding: 10px 12px; border: 1px solid #E2D6BA; border-radius: 10px; background: #FAF3DF; }
 .chef-meal-list small { display: block; margin-bottom: 5px; color: #7184a1; font-size: 11px; }
 .chef-meal-list strong { color: #244573; line-height: 1.45; font-size: 13px; }
 .chef-menu-conflict { margin: 14px 0 0; padding: 11px 12px; border-radius: 9px; color: #9e4050; background: #fff0f2; line-height: 1.5; }
@@ -49,7 +49,7 @@
 .chef-safety-note { margin: 0; padding: 0 23px 20px; color: #7f6071; font-size: 12px; }
 .chef-empty { margin: 0; padding: 20px 23px; color: #7283a0; }
 .chef-class-list { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-.chef-class-list article { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid #dfe8f7; border-radius: 12px; background: #fbfdff; }
+.chef-class-list article { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid #DFD3B6; border-radius: 12px; background: #FFFDF8; }
 .chef-class-count { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .chef-class-count strong { font-size: 24px; }
 .chef-class-count span { color: #7184a1; font-size: 11px; }

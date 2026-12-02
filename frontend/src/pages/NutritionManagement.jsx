@@ -1810,7 +1810,7 @@ export default function NutritionManagement() {
                             style={{
                               padding: '6px 12px',
                               borderRadius: 9,
-                              background: '#ffffff',
+                              background: '#FFFDF7',
                               border: '1.5px solid #fbbf24',
                               fontSize: 14,
                               fontWeight: 700,
@@ -2112,7 +2112,7 @@ export default function NutritionManagement() {
                 }}
               >
                 <span className="nt-kpi-label">3. Đủ dùng ổn định</span>
-                <strong className="nt-kpi-val" style={{ color: '#1d4ed8' }}>
+                <strong className="nt-kpi-val" style={{ color: '#1B6B32' }}>
                   {tierCounts.adequate} mặt hàng
                 </strong>
                 <small>Đạt từ 100% – 150% định mức an toàn</small>

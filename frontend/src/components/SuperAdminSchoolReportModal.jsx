@@ -261,18 +261,18 @@ export default function SuperAdminSchoolReportModal({
                       padding: '0 22px 22px'
                     }}
                   >
-                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                       <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ TRƯỜNG HỌC</small>
                       <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{school.address || report.campuses?.[0]?.address || 'Chưa cập nhật địa chỉ'}</strong>
                     </div>
-                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                       <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>NGƯỜI ĐẠI DIỆN &amp; LIÊN HỆ</small>
                       <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                         {school.representativeName || report.campuses?.[0]?.managerName || '—'}
                         {school.contactPhone ? ` · ${school.contactPhone}` : ''}
                       </strong>
                     </div>
-                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                       <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>QUY MÔ LỚP &amp; HẠN MỨC CẤP PHÉP</small>
                       <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                         {report.classrooms?.length || 0} lớp học · Quota {school.quotas.maxStudents} HS / {school.quotas.maxStaff} NS
@@ -368,7 +368,7 @@ export default function SuperAdminSchoolReportModal({
             {activeTab === 'licensing' && (
               <div>
                 <section className="content-card" style={{ padding: '18px 22px', marginBottom: 16 }}>
-                  <p className="card-kicker" style={{ color: '#1d4ed8' }}>BẢNG TÍNH PHÍ BẢN QUYỀN NĂM CỦA TRƯỜNG</p>
+                  <p className="card-kicker" style={{ color: '#1B6B32' }}>BẢNG TÍNH PHÍ BẢN QUYỀN NĂM CỦA TRƯỜNG</p>
                   <div className="sa-form-grid-4" style={{ marginTop: 10 }}>
                     <div className="superadmin-health-box">
                       <small>SĨ SỐ TÍNH PHÍ / NĂM</small>

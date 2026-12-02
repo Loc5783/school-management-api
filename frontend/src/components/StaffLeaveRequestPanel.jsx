@@ -87,7 +87,7 @@ export default function MyLeaveRequests() {
       <form className="adjustment-form-card content-card" onSubmit={submit}>
         <div className="card-heading compact-heading">
           <div>
-            <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>
+            <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
               ĐƠN XIN NGHỈ PHÉP CÁ NHÂN
             </p>
             <h2 style={{ fontSize: '20px', color: '#0f172a' }}>Lập đơn xin nghỉ &amp; Báo xếp người dạy thay</h2>

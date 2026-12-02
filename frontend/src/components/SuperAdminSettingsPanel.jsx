@@ -491,7 +491,7 @@ export default function SuperAdminSettingsPanel({
                     <div>
                       <strong>
                         Phạm vi trường nhận System Banner:{' '}
-                        <span style={{ color: '#1d4ed8' }}>
+                        <span style={{ color: '#1B6B32' }}>
                           {targetCodes.length === 0
                             ? `Tất cả trường đang hoạt động (${schools.length} trường)`
                             : `Chỉ ${targetCodes.length}/${schools.length} trường được chọn`}
@@ -1091,7 +1091,7 @@ export default function SuperAdminSettingsPanel({
       {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI */}
       <aside className="hn-settings-summary-aside">
         <div className="hn-summary-card">
-          <p className="card-kicker" style={{ color: '#2563eb' }}>TRẠNG THÁI HẠ TẦNG HIỆN HÀNH</p>
+          <p className="card-kicker" style={{ color: '#237B3D' }}>TRẠNG THÁI HẠ TẦNG HIỆN HÀNH</p>
           <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
             {form.branding.systemName || 'Hoa Nắng SaaS'}
           </h3>
@@ -1106,7 +1106,7 @@ export default function SuperAdminSettingsPanel({
             </div>
             <div className="hn-summary-row">
               <span>System Banner</span>
-              <strong style={{ color: form.systemBanner.enabled ? '#2563eb' : '#64748b' }}>
+              <strong style={{ color: form.systemBanner.enabled ? '#237B3D' : '#64748b' }}>
                 {form.systemBanner.enabled
                   ? targetCodes.length === 0
                     ? 'Đang phát toàn chuỗi'
@@ -1158,7 +1158,7 @@ export default function SuperAdminSettingsPanel({
         </div>
 
         {onNavigateSection && (
-          <div className="hn-summary-card" style={{ background: '#ffffff', borderColor: '#e2e8f0' }}>
+          <div className="hn-summary-card" style={{ background: '#FFFDF7', borderColor: '#DFD3B6' }}>
             <p className="card-kicker">LỐI TẮT ĐIỀU HÀNH NHANH</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
               <button
@@ -1171,8 +1171,8 @@ export default function SuperAdminSettingsPanel({
                   justifyContent: 'space-between',
                   padding: '10px 12px',
                   borderRadius: 11,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: '#FAF3DF',
+                  border: '1px solid #DFD3B6',
                   fontSize: 13,
                   fontWeight: 700,
                   color: '#0f172a',
@@ -1194,8 +1194,8 @@ export default function SuperAdminSettingsPanel({
                   justifyContent: 'space-between',
                   padding: '10px 12px',
                   borderRadius: 11,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: '#FAF3DF',
+                  border: '1px solid #DFD3B6',
                   fontSize: 13,
                   fontWeight: 700,
                   color: '#0f172a',
@@ -1217,8 +1217,8 @@ export default function SuperAdminSettingsPanel({
                   justifyContent: 'space-between',
                   padding: '10px 12px',
                   borderRadius: 11,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
+                  background: '#FAF3DF',
+                  border: '1px solid #DFD3B6',
                   fontSize: 13,
                   fontWeight: 700,
                   color: '#0f172a',

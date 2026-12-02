@@ -169,7 +169,7 @@
   color: #ffffff !important;
 }
 .sidebar .tenant-school-code {
-  color: #bfdbfe !important;
+  color: #BCE784 !important;
 }
 
 /* Status Dot nhịp thở nhẹ nhàng */
@@ -337,7 +337,7 @@
 }
 .quick-action:hover {
   transform: translateX(5px);
-  background: #f8fbff !important;
+  background: #FFFDF7 !important;
 }
 .quick-action:hover .quick-icon {
   transform: scale(1.12) rotate(8deg);
@@ -416,7 +416,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 2px solid #3b82f6 !important;
+  outline: 2px solid #4EB33A !important;
   outline-offset: 2px !important;
 }
 
@@ -473,7 +473,7 @@ a:focus-visible {
 .chat-tabs button:hover:not(.active),
 .method-tabs button:hover:not(.active),
 .filter-tabs button:hover:not(.active) {
-  color: #2563eb !important;
+  color: #237B3D !important;
   transform: translateY(-1px);
 }
 

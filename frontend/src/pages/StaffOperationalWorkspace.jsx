@@ -148,16 +148,16 @@ export default function StaffOperationalWorkspace() {
         {
           to: '/attendance',
           icon: 'attendance',
-          tone: '#2563eb',
-          bg: '#eff6ff',
+          tone: '#237B3D',
+          bg: '#F2FCE2',
           title: 'Điểm danh & Sĩ số các lớp',
           desc: 'Kiểm tra tình hình học sinh đến lớp và trả trẻ theo thời gian thực'
         },
         {
           to: '/attendance/reports',
           icon: 'chart',
-          tone: '#4f46e5',
-          bg: '#eef2ff',
+          tone: '#237B3D',
+          bg: '#EFFBD9',
           title: 'Báo cáo Chuyên cần & Vắng mặt',
           desc: 'Tổng hợp danh sách trẻ nghỉ có phép, không phép và đi muộn'
         },
@@ -206,8 +206,8 @@ export default function StaffOperationalWorkspace() {
         {
           to: '/timekeeping',
           icon: 'clock',
-          tone: '#2563eb',
-          bg: '#eff6ff',
+          tone: '#237B3D',
+          bg: '#F2FCE2',
           title: 'Chấm công Vào / Ra ca',
           desc: 'Ghi nhận giờ đến làm việc và giờ tan ca hằng ngày nhanh chóng'
         },
@@ -269,7 +269,7 @@ export default function StaffOperationalWorkspace() {
             alignItems: 'center',
             gap: 16,
             background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
-            borderLeft: '4px solid #3b82f6'
+            borderLeft: '4px solid #4EB33A'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 15 }}>
@@ -279,8 +279,8 @@ export default function StaffOperationalWorkspace() {
                 width: 52,
                 height: 52,
                 fontSize: 20,
-                background: '#dbeafe',
-                color: '#1d4ed8'
+                background: '#E5F7CA',
+                color: '#1B6B32'
               }}
             >
               {fullName.charAt(0).toUpperCase()}
@@ -295,8 +295,8 @@ export default function StaffOperationalWorkspace() {
                   style={{
                     padding: '3px 10px',
                     borderRadius: 999,
-                    background: '#eff6ff',
-                    color: '#1d4ed8',
+                    background: '#F2FCE2',
+                    color: '#1B6B32',
                     fontWeight: 700,
                     fontSize: 12
                   }}
@@ -346,7 +346,7 @@ export default function StaffOperationalWorkspace() {
                 alignItems: 'flex-start',
                 gap: 14,
                 textDecoration: 'none',
-                border: '1px solid #e2e8f0',
+                border: '1px solid #DFD3B6',
                 transition: 'transform 0.16s ease, box-shadow 0.16s ease'
               }}
             >
@@ -407,8 +407,8 @@ export default function StaffOperationalWorkspace() {
                     style={{
                       padding: '12px 14px',
                       borderRadius: 10,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0'
+                      background: '#FAF3DF',
+                      border: '1px solid #DFD3B6'
                     }}
                   >
                     <strong style={{ color: '#0f172a', fontSize: 14 }}>{duty.name}</strong>
@@ -439,7 +439,7 @@ export default function StaffOperationalWorkspace() {
                 style={{
                   padding: '14px 16px',
                   borderRadius: 10,
-                  background: '#f8fafc',
+                  background: '#FAF3DF',
                   border: '1px dashed #cbd5e1',
                   fontSize: 13,
                   color: '#475569'
@@ -483,8 +483,8 @@ export default function StaffOperationalWorkspace() {
                       style={{
                         padding: '11px 14px',
                         borderRadius: 10,
-                        background: n.isRead ? '#f8fafc' : '#eff6ff',
-                        border: `1px solid ${n.isRead ? '#e2e8f0' : '#bfdbfe'}`
+                        background: n.isRead ? '#FAF3DF' : '#F2FCE2',
+                        border: `1px solid ${n.isRead ? '#e2e8f0' : '#BCE784'}`
                       }}
                     >
                       <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>{n.title}</strong>
@@ -497,7 +497,7 @@ export default function StaffOperationalWorkspace() {
                   style={{
                     padding: '18px 16px',
                     borderRadius: 10,
-                    background: '#f8fafc',
+                    background: '#FAF3DF',
                     border: '1px dashed #cbd5e1',
                     fontSize: 13,
                     color: '#64748b',

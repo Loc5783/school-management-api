@@ -728,7 +728,7 @@ export default function PayrollManagement() {
                           </span>
                         </td>
                         <td>
-                          <span className="finance-money" style={{ fontSize: '15.5px', color: '#1e3a8a' }}>
+                          <span className="finance-money" style={{ fontSize: '15.5px', color: '#165B2B' }}>
                             {money(p.netSalary)}
                           </span>
                         </td>

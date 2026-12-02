@@ -483,23 +483,23 @@ a { color: inherit; text-decoration: none; }
 .account-create-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; min-height: 38px; font-size: 12px; font-weight: 700; border-radius: 11px; }
 
 /* Account Modal Styling & Global Modal Stabilization */
-.account-modal-backdrop { position: fixed; z-index: 1250; inset: 0; display: grid; place-items: center; padding: 20px; overflow-y: auto; background: rgba(15, 23, 42, 0.56); backdrop-filter: blur(5px); }
-.account-modal-card { width: min(720px, 100%); max-height: calc(100dvh - 36px); overflow-y: auto; margin: auto; padding: 24px 28px; border: 1px solid #dbe4f3; border-radius: 20px; background: #fff; box-shadow: 0 28px 70px rgba(15, 23, 42, 0.28); animation: modalScaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.account-modal-header { position: sticky; top: -24px; z-index: 6; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin: -24px -28px 18px; padding: 20px 28px 15px; background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(8px); border-bottom: 1px solid #e2e8f0; border-radius: 20px 20px 0 0; }
-.account-modal-header h2 { margin: 4px 0 0; color: #0f172a; font: 800 20px 'Plus Jakarta Sans', sans-serif; line-height: 1.3; }
-.modal-close-btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1.5px solid #cbd5e1; border-radius: 11px; background: #f8fafc; color: #0f172a; cursor: pointer; flex-shrink: 0; transition: all 0.15s ease; }
+.account-modal-backdrop { position: fixed; z-index: 1250; inset: 0; display: grid; place-items: center; padding: 20px; overflow-y: auto; background: rgba(20, 36, 28, 0.56); backdrop-filter: blur(5px); }
+.account-modal-card { width: min(720px, 100%); max-height: calc(100dvh - 36px); overflow-y: auto; margin: auto; padding: 24px 28px; border: 1.5px solid #DFD3B6; border-radius: 22px; background: linear-gradient(180deg, #FFFDF6 0%, #F9F0D8 100%); box-shadow: 0 28px 70px rgba(24, 40, 30, 0.32); animation: modalScaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.account-modal-header { position: sticky; top: -24px; z-index: 6; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin: -24px -28px 18px; padding: 20px 28px 15px; background: linear-gradient(135deg, #FCF6E3 0%, #EFFAD9 100%); backdrop-filter: blur(8px); border-bottom: 1px solid #DFD3B6; border-radius: 20px 20px 0 0; }
+.account-modal-header h2 { margin: 4px 0 0; color: #21365A; font: 800 20px 'Quicksand', 'Nunito', sans-serif; line-height: 1.3; }
+.modal-close-btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1.5px solid #D5C8AB; border-radius: 11px; background: #FFFDF7; color: #21365A; cursor: pointer; flex-shrink: 0; transition: all 0.15s ease; }
 .modal-close-btn:hover:not(:disabled) { border-color: #fda4af; background: #fff1f2; color: #be123c; }
 .modal-close-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.excel-id-rule-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 16px; padding: 14px 18px; border: 1.5px solid #93c5fd; border-radius: 14px; background: #eff6ff; color: #0f172a; }
-.excel-id-rule-formula { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 700; color: #1e3a8a; }
-.excel-id-code-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 8px; background: #1d4ed8; color: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 800; letter-spacing: 0.03em; }
+.excel-id-rule-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 16px; padding: 14px 18px; border: 1.5px solid #B5E67A; border-radius: 14px; background: #F1FBE1; color: #21365A; }
+.excel-id-rule-formula { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 700; color: #18622D; }
+.excel-id-code-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 8px; background: #237B3D; color: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 800; letter-spacing: 0.03em; }
 .excel-auto-id-tag { display: inline-block; margin-top: 2px; padding: 2px 7px; border-radius: 6px; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; font-size: 11.5px; font-weight: 700; }
 .account-modal-error { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; padding: 11px 14px; border: 1px solid #fecdd3; border-radius: 10px; color: #be123c; background: #fff1f2; font-size: 13px; font-weight: 600; }
 .account-modal-form { display: grid; gap: 16px; padding: 0 !important; }
-.account-modal-form label { color: #334155; font-size: 12.5px; font-weight: 700; }
-.account-modal-form label > input:not([type='checkbox']):not([type='radio']), .account-modal-form label > select { display: block; box-sizing: border-box; width: 100%; min-height: 42px; margin-top: 7px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 10px; color: #0f172a; background: #fff; font: 500 13.5px 'Plus Jakarta Sans', sans-serif; }
-.account-modal-form input:not([type='checkbox']):not([type='radio']):focus, .account-modal-form select:focus { outline: 0; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
-.account-modal-actions, .modal-sticky-footer { position: sticky; bottom: -24px; z-index: 6; display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin: 18px -28px -24px; padding: 14px 28px 18px; background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(8px); border-top: 1px solid #e2e8f0; border-radius: 0 0 20px 20px; }
+.account-modal-form label { color: #21365A; font-size: 12.5px; font-weight: 700; }
+.account-modal-form label > input:not([type='checkbox']):not([type='radio']), .account-modal-form label > select { display: block; box-sizing: border-box; width: 100%; min-height: 42px; margin-top: 7px; padding: 0 12px; border: 1px solid #D5C8AB; border-radius: 10px; color: #21365A; background: #FFFDF9; font: 600 13.5px 'Nunito', sans-serif; }
+.account-modal-form input:not([type='checkbox']):not([type='radio']):focus, .account-modal-form select:focus { outline: 0; border-color: #3EA63B; box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22); }
+.account-modal-actions, .modal-sticky-footer { position: sticky; bottom: -24px; z-index: 6; display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin: 18px -28px -24px; padding: 14px 28px 18px; background: linear-gradient(180deg, #FAF3DF 0%, #F5EBD0 100%); backdrop-filter: blur(8px); border-top: 1px solid #DFD3B6; border-radius: 0 0 20px 20px; }
 
 /* Chuẩn hóa kích thước Checkbox & Radio toàn cục — tuyệt đối không bị kéo giãn thành ô nhập chữ */
 input[type='checkbox'],
@@ -513,7 +513,7 @@ input[type='radio'] {
   flex: 0 0 18px !important;
   display: inline-block !important;
   vertical-align: middle;
-  accent-color: #2563eb;
+  accent-color: #237B3D;
   cursor: pointer;
 }
 input[type='checkbox']:disabled,

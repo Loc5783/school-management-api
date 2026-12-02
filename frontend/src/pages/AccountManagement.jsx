@@ -795,8 +795,8 @@ export default function AccountManagement() {
                   height: 39,
                   padding: '0 12px',
                   borderRadius: 9,
-                  border: '1px solid #cbd5e1',
-                  background: '#fff',
+                  border: '1px solid #DFD3B6',
+                  background: '#FFFDF7',
                   fontSize: 12.5,
                   fontWeight: 600,
                   color: '#334155'
@@ -1133,9 +1133,9 @@ export default function AccountManagement() {
                               height: 34,
                               padding: '0 10px',
                               borderRadius: 8,
-                              border: '1px solid #cbd5e1',
+                              border: '1px solid #DFD3B6',
                               fontSize: 12.5,
-                              background: '#fff'
+                              background: '#FFFDF7'
                             }}
                           />
                         </div>
@@ -1183,7 +1183,7 @@ export default function AccountManagement() {
                 <div>
                   <div className="acc-section-label">
                     <span>1. Chọn Vai trò &amp; Chức trách thực tế trong trường *</span>
-                    <span style={{ fontWeight: 600, textTransform: 'none', color: '#2563eb' }}>
+                    <span style={{ fontWeight: 600, textTransform: 'none', color: '#237B3D' }}>
                       Đang gán: {selectedPositionMeta.label}
                     </span>
                   </div>
@@ -1238,7 +1238,7 @@ export default function AccountManagement() {
                     {selectedGroupMeta && (
                       <aside className="acc-role-preview-panel" aria-label="Xem trước quyền hạn tài khoản">
                         <div>
-                          <span className="card-kicker" style={{ color: '#1d4ed8', margin: 0 }}>
+                          <span className="card-kicker" style={{ color: '#1B6B32', margin: 0 }}>
                             GIAO DIỆN SẼ HIỂN THỊ CHO TÀI KHOẢN NÀY
                           </span>
                           <h4>{selectedPositionMeta.label}</h4>
@@ -1265,11 +1265,11 @@ export default function AccountManagement() {
                         marginTop: 12,
                         padding: '11px 14px',
                         borderRadius: 11,
-                        border: '1px solid #bfdbfe',
-                        background: '#eff6ff',
+                        border: '1px solid #BCE784',
+                        background: '#F2FCE2',
                         fontSize: 12.5,
                         fontWeight: 600,
-                        color: '#1e3a8a',
+                        color: '#165B2B',
                         cursor: 'pointer'
                       }}
                     >
@@ -1418,8 +1418,8 @@ export default function AccountManagement() {
                         style={{
                           padding: '10px 14px',
                           borderRadius: 11,
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
+                          background: '#FAF3DF',
+                          border: '1px solid #DFD3B6',
                           fontSize: 12,
                           color: '#475569',
                           alignSelf: 'end'

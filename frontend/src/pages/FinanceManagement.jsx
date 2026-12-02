@@ -2047,7 +2047,7 @@ export default function FinanceManagement() {
 
               <div
                 className="form-wide content-card"
-                style={{ padding: '16px 18px', background: '#f8fafc', border: '1px solid #cbd5e1', boxShadow: 'none' }}
+                style={{ padding: '16px 18px', background: '#FAF3DF', border: '1px solid #DFD3B6', boxShadow: 'none' }}
               >
                 <label
                   style={{
@@ -2742,7 +2742,7 @@ export default function FinanceManagement() {
                 <div
                   key={request._id}
                   className="content-card"
-                  style={{ padding: 16, marginBottom: 12, border: '1.5px solid #cbd5e1' }}
+                  style={{ padding: 16, marginBottom: 12, border: '1.5px solid #DFD3B6' }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                     <strong style={{ fontSize: 16, color: '#0f172a' }}>

@@ -1683,7 +1683,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                             style={{
                               border: 'none',
                               background: 'transparent',
-                              color: '#2563eb',
+                              color: '#237B3D',
                               fontSize: 11,
                               fontWeight: 700,
                               cursor: 'pointer',
@@ -1772,19 +1772,19 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   ? '#fef2f2'
                   : systemBanner.level === 'warning'
                     ? '#fffbeb'
-                    : '#eff6ff',
+                    : '#F2FCE2',
               color:
                 systemBanner.level === 'critical'
                   ? '#991b1b'
                   : systemBanner.level === 'warning'
                     ? '#92400e'
-                    : '#1e40af',
+                    : '#18622D',
               borderBottom:
                 systemBanner.level === 'critical'
                   ? '1px solid #fecaca'
                   : systemBanner.level === 'warning'
                     ? '1px solid #fde68a'
-                    : '1px solid #bfdbfe'
+                    : '1px solid #BCE784'
             }}
           >
             <Icon name="alertCircle" size={16} />

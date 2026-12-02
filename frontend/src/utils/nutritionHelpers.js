@@ -54,7 +54,7 @@ export const STOCK_TIER_META = {
     label: 'Đủ dùng ổn định',
     shortLabel: 'Đủ dùng',
     cls: 'tier-adequate',
-    barColor: '#2563eb'
+    barColor: '#237B3D'
   },
   warning: {
     label: 'Sắp hết / Cận hạn',

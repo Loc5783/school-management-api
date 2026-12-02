@@ -8,8 +8,8 @@ const METRIC_META = {
     title: 'Số trường sử dụng',
     cumulativeLabel: 'Tổng trường lũy kế',
     newLabel: 'Trường mở mới trong kỳ',
-    lineColor: '#2563eb',
-    barColor: '#93c5fd',
+    lineColor: '#237B3D',
+    barColor: '#A9E668',
     formatAxis: (v) => `${formatInt(v)}`,
     formatValue: (v) => `${formatInt(v)} trường`,
     getCumulative: (d) => Number(d.cumulativeSchools) || 0,
@@ -263,9 +263,9 @@ export function SaasRevenueBreakdownDonut({
   const estimatedMrr = Math.round(totalArr / 12);
 
   const segments = [
-    { key: 'core', label: 'Gói Nền (Thu theo Học sinh/năm)', value: safeCore, color: '#2563eb' },
-    { key: 'stuAddon', label: 'Add-on theo Học sinh/năm (Bếp, Đón trẻ...)', value: safeStuAddon, color: '#16a34a' },
-    { key: 'flatAddon', label: 'Add-on trọn gói Trường/năm (Chấm công, NS...)', value: safeFlatAddon, color: '#f59e0b' }
+    { key: 'core', label: 'Gói Nền (Thu theo Học sinh/năm)', value: safeCore, color: '#237B3D' },
+    { key: 'stuAddon', label: 'Add-on theo Học sinh/năm (Bếp, Đón trẻ...)', value: safeStuAddon, color: '#80D629' },
+    { key: 'flatAddon', label: 'Add-on trọn gói Trường/năm (Chấm công, NS...)', value: safeFlatAddon, color: '#F59E0B' }
   ];
 
   const radius = 58;
@@ -334,9 +334,9 @@ export function SaasRevenueBreakdownDonut({
         </div>
 
         {potentialTrialArr > 0 && (
-          <div className="sa-donut-row" style={{ background: '#eff6ff', borderColor: '#bfdbfe' }}>
-            <span style={{ color: '#1e40af', fontWeight: 600 }}>Tiềm năng chuyển đổi từ trường Dùng thử</span>
-            <strong style={{ color: '#1d4ed8' }}>+{formatFullVnd(potentialTrialArr)} / năm</strong>
+          <div className="sa-donut-row" style={{ background: '#FFF5CC', borderColor: '#F3CE6B' }}>
+            <span style={{ color: '#784B00', fontWeight: 700 }}>Tiềm năng chuyển đổi từ trường Dùng thử</span>
+            <strong style={{ color: '#92400E' }}>+{formatFullVnd(potentialTrialArr)} / năm</strong>
           </div>
         )}
       </div>
@@ -432,7 +432,7 @@ export function SchoolComparisonBarChart({ schools = [], totalSchools = 0 }) {
           <div key={s._id} className="sa-hbar-item">
             <div className="sa-hbar-head">
               <div>
-                <strong style={{ color: '#1d4ed8' }}>{s.code}</strong> · <strong>{s.name}</strong>
+                <strong style={{ color: '#1B6B32' }}>{s.code}</strong> · <strong>{s.name}</strong>
               </div>
               <span className="sa-hbar-metrics">
                 <b>{totalAcc}</b> TK ({staffAcc} NS · {parentAcc} PH) · <b>{billableStu}</b> HS tính phí ·{' '}

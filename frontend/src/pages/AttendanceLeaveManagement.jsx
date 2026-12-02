@@ -204,7 +204,7 @@ export default function AttendanceLeaveManagement() {
                   <tr key={item._id}>
                     <td>
                       <strong style={{ fontSize: 15, color: '#0f172a' }}>{item.studentName}</strong>
-                      <small style={{ display: 'block', fontSize: 13.5, color: '#1d4ed8', fontWeight: 700 }}>
+                      <small style={{ display: 'block', fontSize: 13.5, color: '#1B6B32', fontWeight: 700 }}>
                         {item.className || 'Chưa rõ lớp'}
                       </small>
                     </td>

@@ -647,7 +647,7 @@ export default function ParentPortal() {
             )}
             <div style={{ marginTop: "20px", display: "grid", gap: "16px" }}>
               <div>
-                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#1e3a8a" }}>Theo dõi Cân nặng & Chiều cao theo tháng</h3>
+                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#165B2B" }}>Theo dõi Cân nặng & Chiều cao theo tháng</h3>
                 {child.growthRecords?.length ? (
                   <div className="table-wrap">
                     <table className="data-table">
@@ -679,7 +679,7 @@ export default function ParentPortal() {
               </div>
 
               <div>
-                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#1e3a8a" }}>Sổ tiêm chủng</h3>
+                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#165B2B" }}>Sổ tiêm chủng</h3>
                 {child.vaccinations?.length ? (
                   <div className="table-wrap">
                     <table className="data-table">

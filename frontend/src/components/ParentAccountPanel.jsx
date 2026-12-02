@@ -542,8 +542,8 @@ export default function ParentAccountManagement({
         style={{
           padding: '18px 20px',
           marginBottom: 16,
-          background: 'linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%)',
-          border: '1.5px solid #bfdbfe'
+          background: 'linear-gradient(135deg, #F2FCE2 0%, #f8fafc 100%)',
+          border: '1.5px solid #BCE784'
         }}
       >
         <div
@@ -556,7 +556,7 @@ export default function ParentAccountManagement({
           }}
         >
           <div style={{ flex: '1 1 460px' }}>
-            <p className="card-kicker" style={{ color: '#1d4ed8', margin: 0 }}>
+            <p className="card-kicker" style={{ color: '#1B6B32', margin: 0 }}>
               TỰ ĐỘNG CẤP TÀI KHOẢN TỪ DANH SÁCH HỌC SINH (KHÔNG CẦN DUYỆT)
             </p>
             <h3 style={{ margin: '4px 0 6px', fontSize: 17, color: '#0f172a' }}>
@@ -585,8 +585,8 @@ export default function ParentAccountManagement({
                 style={{
                   padding: '5px 11px',
                   borderRadius: 999,
-                  background: '#ffffff',
-                  border: '1px solid #cbd5e1',
+                  background: '#FFFDF7',
+                  border: '1px solid #DFD3B6',
                   fontSize: 12.5,
                   fontWeight: 700,
                   color: '#0f172a'
@@ -612,11 +612,11 @@ export default function ParentAccountManagement({
                   style={{
                     padding: '5px 11px',
                     borderRadius: 999,
-                    background: '#dbeafe',
-                    border: '1px solid #60a5fa',
+                    background: '#E5F7CA',
+                    border: '1px solid #82D62E',
                     fontSize: 12.5,
                     fontWeight: 800,
-                    color: '#1e3a8a'
+                    color: '#165B2B'
                   }}
                 >
                   Cần tạo / gộp tự động: <strong>{unlinkedReadyCount} học sinh</strong>
@@ -646,10 +646,10 @@ export default function ParentAccountManagement({
               flexDirection: 'column',
               gap: 8,
               minWidth: 270,
-              background: '#ffffff',
+              background: '#FFFDF7',
               padding: 12,
               borderRadius: 12,
-              border: '1px solid #dbeafe'
+              border: '1px solid #E5F7CA'
             }}
           >
             <select
@@ -661,7 +661,7 @@ export default function ParentAccountManagement({
                 minHeight: 38,
                 padding: '0 10px',
                 borderRadius: 8,
-                border: '1px solid #cbd5e1',
+                border: '1px solid #DFD3B6',
                 fontSize: 13,
                 fontWeight: 600,
                 color: '#0f172a'
@@ -735,7 +735,7 @@ export default function ParentAccountManagement({
                   minHeight: 38,
                   padding: '0 12px',
                   borderRadius: 9,
-                  border: '1px solid #cbd5e1',
+                  border: '1px solid #DFD3B6',
                   fontSize: 13
                 }}
               />
@@ -754,8 +754,8 @@ export default function ParentAccountManagement({
                     style={{
                       padding: '4px 10px',
                       borderRadius: 999,
-                      border: parentQuickFilter === chip.key ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                      background: parentQuickFilter === chip.key ? '#2563eb' : '#f8fafc',
+                      border: parentQuickFilter === chip.key ? '1px solid #237B3D' : '1px solid #cbd5e1',
+                      background: parentQuickFilter === chip.key ? '#237B3D' : '#FAF3DF',
                       color: parentQuickFilter === chip.key ? '#ffffff' : '#334155',
                       fontSize: 12,
                       fontWeight: 700,
@@ -798,7 +798,7 @@ export default function ParentAccountManagement({
                         <small
                           style={{
                             display: 'block',
-                            color: childCount >= 2 ? '#1d4ed8' : childCount === 1 ? '#047857' : '#b45309',
+                            color: childCount >= 2 ? '#1B6B32' : childCount === 1 ? '#047857' : '#b45309',
                             fontWeight: 700,
                             marginTop: 2
                           }}
@@ -879,8 +879,8 @@ export default function ParentAccountManagement({
                     style={{
                       padding: '12px 14px',
                       borderRadius: 12,
-                      background: '#f8fafc',
-                      border: '1px solid #cbd5e1',
+                      background: '#FAF3DF',
+                      border: '1px solid #DFD3B6',
                       marginBottom: 14
                     }}
                   >
@@ -901,8 +901,8 @@ export default function ParentAccountManagement({
                           style={{
                             padding: '2px 9px',
                             borderRadius: 999,
-                            background: '#dbeafe',
-                            color: '#1e3a8a',
+                            background: '#E5F7CA',
+                            color: '#165B2B',
                             fontSize: 11.5,
                             fontWeight: 800
                           }}
@@ -923,8 +923,8 @@ export default function ParentAccountManagement({
                               gap: 8,
                               padding: '6px 10px',
                               borderRadius: 9,
-                              background: '#ffffff',
-                              border: '1px solid #93c5fd',
+                              background: '#FFFDF7',
+                              border: '1px solid #9AE058',
                               fontSize: 13,
                               color: '#0f172a'
                             }}
@@ -980,7 +980,7 @@ export default function ParentAccountManagement({
                         <select
                           value={selectedClassFilter}
                           onChange={(e) => handleClassFilterChange(e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #DFD3B6', fontSize: 13 }}
                         >
                           <option value="">Tất cả lớp đang học</option>
                           {classrooms.map((cls) => (
@@ -997,7 +997,7 @@ export default function ParentAccountManagement({
                             setStudentPage(1);
                           }}
                           placeholder="Tìm tên hoặc mã ID học sinh..."
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
+                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #DFD3B6', fontSize: 13 }}
                         />
                       </div>
                     </div>
@@ -1104,10 +1104,10 @@ export default function ParentAccountManagement({
                 style={{
                   padding: '10px 12px',
                   borderRadius: 10,
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
+                  background: '#F2FCE2',
+                  border: '1px solid #BCE784',
                   fontSize: 12.5,
-                  color: '#1e3a8a',
+                  color: '#165B2B',
                   marginBottom: 14
                 }}
               >
@@ -1210,7 +1210,7 @@ export default function ParentAccountManagement({
                         width: 220,
                         padding: '5px 10px',
                         borderRadius: 8,
-                        border: '1px solid #cbd5e1',
+                        border: '1px solid #DFD3B6',
                         fontSize: 12.5
                       }}
                     />
@@ -1219,12 +1219,12 @@ export default function ParentAccountManagement({
                     style={{
                       maxHeight: 165,
                       overflowY: 'auto',
-                      border: '1px solid #cbd5e1',
+                      border: '1px solid #DFD3B6',
                       borderRadius: 10,
                       padding: 8,
                       display: 'grid',
                       gap: 6,
-                      background: '#f8fafc'
+                      background: '#FAF3DF'
                     }}
                   >
                     {createModalFilteredStudents.length ? (
@@ -1238,7 +1238,7 @@ export default function ParentAccountManagement({
                             fontSize: 13,
                             padding: '4px 6px',
                             borderRadius: 6,
-                            background: '#ffffff',
+                            background: '#FFFDF7',
                             cursor: 'pointer'
                           }}
                         >

@@ -998,7 +998,7 @@ export default function DailyCare() {
                 <form className="content-card student-form" onSubmit={sendAnnouncement}>
                   <div className="card-heading">
                     <div>
-                      <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>
+                      <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
                         BẢNG TIN &amp; DẶN DÒ PHỤ HUYNH
                       </p>
                       <h2 style={{ fontSize: '19px', color: '#0f172a' }}>Gửi thông báo chung tới Phụ huynh lớp</h2>
@@ -1142,7 +1142,7 @@ export default function DailyCare() {
 
                   <div className="student-form-grid" style={{ marginTop: 14 }}>
                     <div className="form-wide">
-                      <span style={{ display: 'block', fontSize: '13.5px', fontWeight: 800, color: '#1e3a8a', marginBottom: 6 }}>
+                      <span style={{ display: 'block', fontSize: '13.5px', fontWeight: 800, color: '#165B2B', marginBottom: 6 }}>
                         2. Mẫu thông báo điền nhanh 1 chạm (bấm để tự điền tiêu đề &amp; gợi ý nội dung):
                       </span>
                       <div className="teacher-quick-chips" style={{ marginTop: 0 }}>
@@ -1311,7 +1311,7 @@ export default function DailyCare() {
           <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <p className="card-kicker" style={{ color: '#1d4ed8' }}>
+                <p className="card-kicker" style={{ color: '#1B6B32' }}>
                   XÁC NHẬN PHÁT THÔNG BÁO ĐỒNG LOẠT
                 </p>
                 <h2 id="dc-broadcast-confirm-title" style={{ margin: '2px 0 0', fontSize: 18 }}>
@@ -1348,8 +1348,8 @@ export default function DailyCare() {
                 style={{
                   padding: '12px 14px',
                   borderRadius: 10,
-                  border: '1px solid #e2e8f0',
-                  background: '#f8fafc'
+                  border: '1px solid #DFD3B6',
+                  background: '#FAF3DF'
                 }}
               >
                 <strong style={{ display: 'block', fontSize: 14.5, color: '#0f172a', marginBottom: 4 }}>

@@ -308,7 +308,7 @@ export default function AttendanceDetail() {
           <section className="content-card roster-card">
             <div className="list-toolbar">
               <div>
-                <p className="card-kicker" style={{ color: '#1d4ed8', fontWeight: 800 }}>TIẾP NHẬN ĐẦU NGÀY</p>
+                <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>TIẾP NHẬN ĐẦU NGÀY</p>
                 <h2 style={{ fontSize: '20px', color: '#0f172a' }}>Danh sách lớp ({students.length} học sinh)</h2>
               </div>
               <div className="toolbar-buttons">

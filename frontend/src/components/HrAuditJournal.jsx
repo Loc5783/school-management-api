@@ -277,7 +277,7 @@ export default function HrAuditJournal() {
         >
           <div className="audit-kpi-meta">
             <span>Lượt tra cứu &amp; Xuất báo cáo</span>
-            <strong style={{ color: '#1d4ed8' }}>
+            <strong style={{ color: '#1B6B32' }}>
               {(Number(summary?.read || 0) + Number(summary?.export || 0)).toLocaleString('vi-VN')}
             </strong>
             <small>
@@ -793,7 +793,7 @@ export default function HrAuditJournal() {
                 (entry.formattedChanges || entry.changes).length > 0 ? (
                   <div className="audit-changes-section">
                     <h3>Chi tiết thông tin thay đổi (Trước → Sau)</h3>
-                    <div className="audit-table-wrap" style={{ border: '1px solid #cbd5e1', borderRadius: 12 }}>
+                    <div className="audit-table-wrap" style={{ border: '1px solid #DFD3B6', borderRadius: 12 }}>
                       <table className="audit-table">
                         <thead>
                           <tr>

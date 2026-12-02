@@ -24,10 +24,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 16px 18px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1.5px solid #cbd5e1;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  border: 1.5px solid #DFD3B6;
+  box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04);
   cursor: pointer;
   text-align: left;
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
@@ -35,33 +35,33 @@
 
 .audit-kpi-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 6px 16px rgba(92, 70, 28, 0.08);
 }
 
 .audit-kpi-card.is-active {
   border-width: 2px;
-  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.14);
+  box-shadow: 0 6px 18px rgba(35, 123, 61, 0.14);
 }
 
 .audit-kpi-card.kpi-total.is-active {
-  border-color: #1d4ed8;
-  background: #f8fbff;
+  border-color: #2D8E47;
+  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF5 100%);
 }
 
 .audit-kpi-card.kpi-change {
   border-color: #a7f3d0;
-  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  background: linear-gradient(180deg, #FFFDF7 0%, #f0fdf4 100%);
 }
 .audit-kpi-card.kpi-change.is-active {
   border-color: #059669;
 }
 
 .audit-kpi-card.kpi-read {
-  border-color: #bfdbfe;
-  background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
+  border-color: #B5E67A;
+  background: linear-gradient(180deg, #FFFDF7 0%, #EFFBD9 100%);
 }
 .audit-kpi-card.kpi-read.is-active {
-  border-color: #2563eb;
+  border-color: #2D8E47;
 }
 
 .audit-kpi-card.kpi-blocked {
@@ -111,20 +111,20 @@
 }
 
 .kpi-total .audit-kpi-icon {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #E8F8D1;
+  color: #18622D;
 }
 .kpi-change .audit-kpi-icon {
   background: #d1fae5;
   color: #047857;
 }
 .kpi-read .audit-kpi-icon {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: #FFF2C2;
+  color: #784B00;
 }
 .kpi-blocked .audit-kpi-icon {
-  background: #f1f5f9;
-  color: #475569;
+  background: #EFE5CB;
+  color: #52616E;
 }
 .kpi-blocked.has-alerts .audit-kpi-icon {
   background: #fee2e2;
@@ -133,11 +133,11 @@
 
 /* 2. Khung Bộ lọc & Thanh chọn nhanh */
 .audit-filter-panel {
-  background: #ffffff;
-  border: 1.5px solid #cbd5e1;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+  border: 1.5px solid #DFD3B6;
   border-radius: 18px;
   padding: 18px 20px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 2px 10px rgba(92, 70, 28, 0.04);
 }
 
 .audit-quick-bar {
@@ -148,7 +148,7 @@
   gap: 12px;
   padding-bottom: 14px;
   margin-bottom: 16px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #E2D6BA;
 }
 
 .audit-op-pills {
@@ -164,9 +164,9 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: 10px;
-  border: 1.5px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e293b;
+  border: 1.5px solid #D5C8AB;
+  background: #FAF3DF;
+  color: #21365A;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -174,13 +174,13 @@
 }
 
 .audit-op-pill:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
+  background: #EFFAD9;
+  border-color: #82D62E;
 }
 
 .audit-op-pill.active-all {
-  background: #1e3a8a;
-  border-color: #1e3a8a;
+  background: #237B3D;
+  border-color: #1F7337;
   color: #ffffff;
 }
 
@@ -191,8 +191,8 @@
 }
 
 .audit-op-pill.active-read {
-  background: #2563eb;
-  border-color: #1d4ed8;
+  background: #2D8E47;
+  border-color: #1F7337;
   color: #ffffff;
 }
 
@@ -236,9 +236,9 @@
 
 .audit-preset-btn:hover,
 .audit-preset-btn.is-selected {
-  background: #eff6ff;
-  border-color: #2563eb;
-  color: #1d4ed8;
+  background: #F2FCE2;
+  border-color: #237B3D;
+  color: #1B6B32;
 }
 
 .audit-filter-grid {
@@ -281,7 +281,7 @@
 .audit-field input:focus,
 .audit-field select:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: #237B3D;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
@@ -377,7 +377,7 @@
 }
 
 .audit-table tbody tr:hover {
-  background: #f8fbff;
+  background: #FFFDF7;
 }
 
 .audit-table tbody tr.row-blocked {
@@ -427,8 +427,8 @@
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: #dbeafe;
-  color: #1e40af;
+  background: #E5F7CA;
+  color: #18622D;
   font-size: 15px;
   font-weight: 800;
   display: inline-flex;
@@ -460,9 +460,9 @@
   border-color: #ddd6fe;
 }
 .audit-role-badge.tone-blue {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
+  background: #F2FCE2;
+  color: #1B6B32;
+  border-color: #BCE784;
 }
 .audit-role-badge.tone-emerald {
   background: #ecfdf5;
@@ -514,9 +514,9 @@
 }
 
 .audit-op-badge.op-read {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1.5px solid #93c5fd;
+  background: #F2FCE2;
+  color: #1B6B32;
+  border: 1.5px solid #9AE058;
 }
 
 .audit-op-badge.op-export {
@@ -589,7 +589,7 @@
   cursor: pointer;
   font-size: 14.5px;
   font-weight: 800;
-  color: #1e3a8a;
+  color: #165B2B;
 }
 
 .audit-policy-grid {
@@ -672,8 +672,8 @@
 .audit-modal-sentence {
   padding: 14px 16px;
   border-radius: 14px;
-  background: #eff6ff;
-  border: 1.5px solid #93c5fd;
+  background: #F2FCE2;
+  border: 1.5px solid #9AE058;
   font-size: 15.5px;
   line-height: 1.55;
   color: #0f172a;

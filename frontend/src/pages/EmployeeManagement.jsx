@@ -1816,7 +1816,7 @@ export default function EmployeeManagement() {
                     <input
                       readOnly
                       value={payrollRoleText[ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole] || 'Giáo viên'}
-                      style={{ background: '#f8fafc', fontWeight: 700, color: '#1e3a8a' }}
+                      style={{ background: '#FAF3DF', fontWeight: 700, color: '#165B2B' }}
                     />
                   </label>
 
@@ -1826,19 +1826,19 @@ export default function EmployeeManagement() {
                       style={{
                         padding: '14px 16px',
                         borderRadius: 12,
-                        border: '1px solid #93c5fd',
-                        background: 'linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%)',
+                        border: '1px solid #9AE058',
+                        background: 'linear-gradient(135deg, #F2FCE2 0%, #f5f3ff 100%)',
                         display: 'grid',
                         gap: 10
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ fontSize: 13, color: '#1e3a8a', lineHeight: 1.5 }}>
+                        <div style={{ fontSize: 13, color: '#165B2B', lineHeight: 1.5 }}>
                           <strong style={{ display: 'block', fontSize: 13.5 }}>
                             Quyết định bổ nhiệm / thay đổi chức vụ nhân sự
                           </strong>
                           Chuyển từ <b>{positionText[editingEmployee.position] || editingEmployee.position}</b> sang{' '}
-                          <b style={{ color: '#2563eb' }}>{positionText[form.position] || form.position}</b>
+                          <b style={{ color: '#237B3D' }}>{positionText[form.position] || form.position}</b>
                           {editingEmployee.userId?.username
                             ? ` — tự động đồng bộ vai trò & giao diện cho tài khoản @${editingEmployee.userId.username}.`
                             : '.'}
@@ -2363,7 +2363,7 @@ export default function EmployeeManagement() {
 
                   {pendingMediaQueue.length > 0 && (
                     <div style={{ marginBottom: 16 }}>
-                      <strong style={{ display: 'block', fontSize: 13, color: '#1d4ed8', marginBottom: 8 }}>
+                      <strong style={{ display: 'block', fontSize: 13, color: '#1B6B32', marginBottom: 8 }}>
                         Tệp mới chờ tải lên khi bấm Lưu ({pendingMediaQueue.length}):
                       </strong>
                       <div style={{ display: 'grid', gap: 8 }}>
@@ -2377,8 +2377,8 @@ export default function EmployeeManagement() {
                               gap: 10,
                               padding: '9px 12px',
                               borderRadius: 10,
-                              background: '#eff6ff',
-                              border: '1px solid #bfdbfe',
+                              background: '#F2FCE2',
+                              border: '1px solid #BCE784',
                               fontSize: 13
                             }}
                           >
@@ -2421,8 +2421,8 @@ export default function EmployeeManagement() {
                               gap: 10,
                               padding: '9px 12px',
                               borderRadius: 10,
-                              background: '#f8fafc',
-                              border: '1px solid #e2e8f0',
+                              background: '#FAF3DF',
+                              border: '1px solid #DFD3B6',
                               fontSize: 13
                             }}
                           >

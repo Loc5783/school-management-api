@@ -858,7 +858,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
               {/* CỘT PHẢI: TÓM TẮT CÔNG VỤ & ĐỊNH DANH */}
               <aside className="hn-settings-summary-aside">
                 <div className="hn-summary-card">
-                  <p className="card-kicker" style={{ color: '#2563eb' }}>THẺ NHÂN SỰ ĐIỆN TỬ</p>
+                  <p className="card-kicker" style={{ color: '#237B3D' }}>THẺ NHÂN SỰ ĐIỆN TỬ</p>
                   <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
                     {form.fullName || `@${currentUser?.username}`}
                   </h3>
@@ -869,7 +869,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                   <div className="hn-summary-list">
                     <div className="hn-summary-row">
                       <span>Chức vụ / Vai trò</span>
-                      <strong style={{ color: '#1d4ed8' }}>{positionLabel}</strong>
+                      <strong style={{ color: '#1B6B32' }}>{positionLabel}</strong>
                     </div>
                     <div className="hn-summary-row">
                       <span>Mã nhân sự / Chấm công</span>
@@ -1111,7 +1111,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                     </div>
                     <div className="hn-summary-row">
                       <span>SĐT khẩn cấp</span>
-                      <strong style={{ color: '#1d4ed8' }}>{form.emergencyContactPhone || '—'}</strong>
+                      <strong style={{ color: '#1B6B32' }}>{form.emergencyContactPhone || '—'}</strong>
                     </div>
                   </div>
                 </div>
@@ -1161,7 +1161,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                       </div>
                       <div className="hn-readonly-info-item">
                         <small>Chức danh công tác</small>
-                        <strong style={{ color: '#1d4ed8' }}>{positionLabel}</strong>
+                        <strong style={{ color: '#1B6B32' }}>{positionLabel}</strong>
                       </div>
                       <div className="hn-readonly-info-item">
                         <small>Phân hiệu &amp; Bộ phận</small>
@@ -1299,7 +1299,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                         onChange={(e) =>
                           setPayrollPeriod((p) => ({ ...p, month: Number(e.target.value) }))
                         }
-                        style={{ height: 38, padding: '0 12px', borderRadius: 10, border: '1px solid #cbd5e1', fontWeight: 700 }}
+                        style={{ height: 38, padding: '0 12px', borderRadius: 10, border: '1px solid #DFD3B6', fontWeight: 700 }}
                       >
                         {Array.from({ length: 12 }, (_, idx) => (
                           <option key={idx + 1} value={idx + 1}>
@@ -1316,7 +1316,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                         onChange={(e) =>
                           setPayrollPeriod((p) => ({ ...p, year: Number(e.target.value) }))
                         }
-                        style={{ width: 92, height: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #cbd5e1', fontWeight: 700 }}
+                        style={{ width: 92, height: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #DFD3B6', fontWeight: 700 }}
                       />
                     </div>
                   </div>
@@ -1365,7 +1365,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                             </div>
                             <div className="hn-payslip-kpi-box">
                               <small>TRẠNG THÁI CHI TRẢ</small>
-                              <strong style={{ color: payrollDetail.status === 'paid' ? '#15803d' : '#1d4ed8' }}>
+                              <strong style={{ color: payrollDetail.status === 'paid' ? '#15803d' : '#1B6B32' }}>
                                 {PAYROLL_STATUS_LABELS[payrollDetail.status] || payrollDetail.status}
                               </strong>
                             </div>
@@ -1543,8 +1543,8 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                           minHeight: 30,
                           padding: '0 10px',
                           borderRadius: 8,
-                          border: '1px solid #cbd5e1',
-                          background: '#f8fafc',
+                          border: '1px solid #DFD3B6',
+                          background: '#FAF3DF',
                           color: '#334155',
                           fontSize: 11.5,
                           fontWeight: 700
@@ -1583,8 +1583,8 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                             minHeight: 30,
                             padding: '0 10px',
                             borderRadius: 8,
-                            border: '1px solid #cbd5e1',
-                            background: '#f8fafc',
+                            border: '1px solid #DFD3B6',
+                            background: '#FAF3DF',
                             color: '#334155',
                             fontSize: 11.5,
                             fontWeight: 700
@@ -1622,8 +1622,8 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                             minHeight: 30,
                             padding: '0 10px',
                             borderRadius: 8,
-                            border: '1px solid #cbd5e1',
-                            background: '#f8fafc',
+                            border: '1px solid #DFD3B6',
+                            background: '#FAF3DF',
                             color: '#334155',
                             fontSize: 11.5,
                             fontWeight: 700
@@ -1664,7 +1664,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
 
               <aside className="hn-settings-summary-aside">
                 <div className="hn-summary-card">
-                  <p className="card-kicker" style={{ color: '#2563eb' }}>AN TOÀN PHIÊN ĐĂNG NHẬP</p>
+                  <p className="card-kicker" style={{ color: '#237B3D' }}>AN TOÀN PHIÊN ĐĂNG NHẬP</p>
                   <div className="hn-summary-list" style={{ marginTop: 10 }}>
                     <div className="hn-summary-row">
                       <span>Tên đăng nhập</span>
@@ -1672,7 +1672,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                     </div>
                     <div className="hn-summary-row">
                       <span>Vai trò phân quyền</span>
-                      <strong style={{ color: '#1d4ed8' }}>{roleBadgeLabel}</strong>
+                      <strong style={{ color: '#1B6B32' }}>{roleBadgeLabel}</strong>
                     </div>
                     <div className="hn-summary-row">
                       <span>Trạng thái bảo vệ</span>

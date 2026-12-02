@@ -662,7 +662,7 @@ export default function StudentDetail() {
 
             {/* Khu vực theo dõi Thể chất theo tháng & Sổ tiêm chủng */}
             <div style={{ marginTop: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-              <section style={{ border: '1.5px solid #cbd5e1', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">PHÁT TRIỂN THỂ CHẤT</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Cân nặng & Chiều cao theo tháng</h3>
@@ -672,7 +672,7 @@ export default function StudentDetail() {
                 </div>
 
                 {canUpdateHealth && (
-                  <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#f1f6ff', border: '1.5px solid #bfdbfe', boxShadow: 'none' }}>
+                  <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#F4FCE6', border: '1.5px solid #BCE784', boxShadow: 'none' }}>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Tháng đo *
                       <input
@@ -794,7 +794,7 @@ export default function StudentDetail() {
                 )}
               </section>
 
-              <section style={{ border: '1.5px solid #cbd5e1', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">Y TẾ HỌC ĐƯỜNG</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Sổ theo dõi tiêm chủng</h3>
@@ -804,7 +804,7 @@ export default function StudentDetail() {
                 </div>
 
                 {canUpdateHealth && (
-                  <form className="student-form" onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#f1f6ff', border: '1.5px solid #bfdbfe', boxShadow: 'none' }}>
+                  <form className="student-form" onSubmit={handleAddVaccination} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#F4FCE6', border: '1.5px solid #BCE784', boxShadow: 'none' }}>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', gridColumn: 'span 2' }}>
                       Tên vắc-xin *
                       <input
@@ -936,10 +936,10 @@ export default function StudentDetail() {
             {/* Transfer History Section */}
             {transferHistory.length > 0 && (
               <div style={{ marginTop: '24px', padding: '0 4px' }}>
-                <h3 style={{ margin: '0 0 12px', color: '#1e3a8a', fontSize: '17px' }}>Lịch sử chuyển lớp</h3>
+                <h3 style={{ margin: '0 0 12px', color: '#165B2B', fontSize: '17px' }}>Lịch sử chuyển lớp</h3>
                 <div style={{ display: 'grid', gap: '10px' }}>
                   {transferHistory.map((item) => (
-                    <article key={item._id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px 18px', background: '#fff' }}>
+                    <article key={item._id} style={{ border: '1px solid #DFD3B6', borderRadius: '10px', padding: '14px 18px', background: '#FFFDF7' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                         <strong style={{ color: '#1e293b' }}>
                           Lớp {item.fromClassName} → Lớp {item.toClassName}

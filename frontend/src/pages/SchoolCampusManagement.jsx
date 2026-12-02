@@ -628,7 +628,7 @@ export default function SchoolCampusManagement() {
             {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI */}
             <aside className="hn-settings-summary-aside">
               <div className="hn-summary-card">
-                <p className="card-kicker" style={{ color: '#2563eb' }}>TÓM TẮT ĐANG ÁP DỤNG</p>
+                <p className="card-kicker" style={{ color: '#237B3D' }}>TÓM TẮT ĐANG ÁP DỤNG</p>
                 <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
                   {school?.name || 'Nhà trường'}
                 </h3>
@@ -655,7 +655,7 @@ export default function SchoolCampusManagement() {
                   </div>
                   <div className="hn-summary-row">
                     <span>Chốt cắt suất bếp</span>
-                    <strong style={{ color: '#2563eb' }}>{settingsForm.mealCancelCutoffTime}</strong>
+                    <strong style={{ color: '#237B3D' }}>{settingsForm.mealCancelCutoffTime}</strong>
                   </div>
                   <div className="hn-summary-row">
                     <span>Quét QR đón trẻ</span>
@@ -667,7 +667,7 @@ export default function SchoolCampusManagement() {
               </div>
 
               {isAdmin && (
-                <div className="hn-summary-card" style={{ background: '#ffffff', borderColor: '#e2e8f0' }}>
+                <div className="hn-summary-card" style={{ background: '#FFFDF7', borderColor: '#DFD3B6' }}>
                   <p className="card-kicker">LỐI TẮT QUẢN TRỊ NHÀ TRƯỜNG</p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                     {canOpenAccounts && (
@@ -679,8 +679,8 @@ export default function SchoolCampusManagement() {
                           justifyContent: 'space-between',
                           padding: '10px 12px',
                           borderRadius: 11,
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
+                          background: '#FAF3DF',
+                          border: '1px solid #DFD3B6',
                           fontSize: 13,
                           fontWeight: 700,
                           color: '#0f172a'
@@ -701,8 +701,8 @@ export default function SchoolCampusManagement() {
                           justifyContent: 'space-between',
                           padding: '10px 12px',
                           borderRadius: 11,
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
+                          background: '#FAF3DF',
+                          border: '1px solid #DFD3B6',
                           fontSize: 13,
                           fontWeight: 700,
                           color: '#0f172a'
@@ -723,8 +723,8 @@ export default function SchoolCampusManagement() {
                           justifyContent: 'space-between',
                           padding: '10px 12px',
                           borderRadius: 11,
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
+                          background: '#FAF3DF',
+                          border: '1px solid #DFD3B6',
                           fontSize: 13,
                           fontWeight: 700,
                           color: '#0f172a'
@@ -800,23 +800,23 @@ export default function SchoolCampusManagement() {
                   gap: 14
                 }}
               >
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                   <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ NHÀ TRƯỜNG</small>
                   <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{settingsForm.headquartersAddress || 'Chưa cập nhật địa chỉ'}</strong>
                 </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                   <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>NGƯỜI PHỤ TRÁCH &amp; ĐIỆN THOẠI</small>
                   <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                     {settingsForm.managerName || 'Chưa cập nhật'} {settingsForm.hotline ? `· ${settingsForm.hotline}` : ''}
                   </strong>
                 </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                   <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>KHUNG GIỜ HOẠT ĐỘNG &amp; BẾP ĂN</small>
                   <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                     Đón {settingsForm.standardCheckInTime} – Trả {settingsForm.standardCheckOutTime} · Chốt bếp {settingsForm.mealCancelCutoffTime}
                   </strong>
                 </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                   <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>HẠN MỨC CẤP PHÉP TỪ NHÀ CUNG CẤP</small>
                   <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
                     Tối đa {maxStudentsQuota} học sinh · {maxStaffQuota} nhân sự
@@ -830,12 +830,12 @@ export default function SchoolCampusManagement() {
                 className="content-card"
                 style={{
                   padding: '20px 24px',
-                  border: '1px solid #bfdbfe',
-                  background: 'linear-gradient(135deg, #f8fbff 0%, #eff6ff 100%)'
+                  border: '1px solid #BCE784',
+                  background: 'linear-gradient(135deg, #FFFDF7 0%, #F2FCE2 100%)'
                 }}
               >
                 <div style={{ marginBottom: 14 }}>
-                  <p className="card-kicker" style={{ color: '#1d4ed8' }}>ĐIỀU HÀNH NHANH NHÀ TRƯỜNG ({school?.code || 'TRƯỜNG'})</p>
+                  <p className="card-kicker" style={{ color: '#1B6B32' }}>ĐIỀU HÀNH NHANH NHÀ TRƯỜNG ({school?.code || 'TRƯỜNG'})</p>
                   <h3 style={{ margin: '4px 0 4px', fontSize: 17, color: '#0f172a' }}>
                     Quản lý tài khoản chức năng, lớp học &amp; thiết bị của nhà trường
                   </h3>
@@ -851,8 +851,8 @@ export default function SchoolCampusManagement() {
                         gap: 12,
                         padding: '13px 15px',
                         borderRadius: 14,
-                        background: '#ffffff',
-                        border: '1px solid #dbeafe'
+                        background: '#FFFDF7',
+                        border: '1px solid #E5F7CA'
                       }}
                     >
                       <span className="quick-icon blue"><Icon name="users" size={18} /></span>
@@ -872,8 +872,8 @@ export default function SchoolCampusManagement() {
                         gap: 12,
                         padding: '13px 15px',
                         borderRadius: 14,
-                        background: '#ffffff',
-                        border: '1px solid #dbeafe'
+                        background: '#FFFDF7',
+                        border: '1px solid #E5F7CA'
                       }}
                     >
                       <span className="quick-icon green"><Icon name="classes" size={18} /></span>
@@ -893,8 +893,8 @@ export default function SchoolCampusManagement() {
                         gap: 12,
                         padding: '13px 15px',
                         borderRadius: 14,
-                        background: '#ffffff',
-                        border: '1px solid #dbeafe'
+                        background: '#FFFDF7',
+                        border: '1px solid #E5F7CA'
                       }}
                     >
                       <span className="quick-icon violet"><Icon name="clock" size={18} /></span>
@@ -913,8 +913,8 @@ export default function SchoolCampusManagement() {
                       gap: 12,
                       padding: '13px 15px',
                       borderRadius: 14,
-                      background: '#ffffff',
-                      border: '1px solid #dbeafe'
+                      background: '#FFFDF7',
+                      border: '1px solid #E5F7CA'
                     }}
                   >
                     <span className="quick-icon amber"><Icon name="fileText" size={18} /></span>
@@ -929,7 +929,7 @@ export default function SchoolCampusManagement() {
 
             <section className="content-card" style={{ padding: '24px 26px' }}>
               <p className="card-kicker">GÓI TÍNH NĂNG &amp; PHÂN HỆ ĐANG CẤP PHÉP</p>
-              <h3 style={{ margin: '4px 0 8px', fontSize: 17, color: '#1e3a8a' }}>
+              <h3 style={{ margin: '4px 0 8px', fontSize: 17, color: '#165B2B' }}>
                 {hasTimekeepingAddon
                   ? 'Địa chỉ nhận điểm danh khuôn mặt tự động & Danh sách phân hệ mở'
                   : 'Danh sách các phân hệ phần mềm đang kích hoạt cho nhà trường'}
@@ -951,13 +951,13 @@ export default function SchoolCampusManagement() {
                         padding: '12px 16px',
                         marginBottom: 18,
                         borderRadius: 12,
-                        background: '#f8fafc',
-                        border: '1px dashed #93c5fd'
+                        background: '#FAF3DF',
+                        border: '1px dashed #9AE058'
                       }}
                     >
                       <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
                         Địa chỉ nhận dữ liệu tự động của trường:{' '}
-                        <code style={{ fontWeight: 800, color: '#1e3a8a' }}>{dynamicWebhookUrl}</code>
+                        <code style={{ fontWeight: 800, color: '#165B2B' }}>{dynamicWebhookUrl}</code>
                       </span>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
@@ -986,9 +986,9 @@ export default function SchoolCampusManagement() {
                         style={{
                           padding: '6px 13px',
                           borderRadius: '999px',
-                          background: '#eff6ff',
-                          border: '1px solid #bfdbfe',
-                          color: '#1e40af',
+                          background: '#F2FCE2',
+                          border: '1px solid #BCE784',
+                          color: '#18622D',
                           fontSize: '12.5px',
                           fontWeight: 600
                         }}

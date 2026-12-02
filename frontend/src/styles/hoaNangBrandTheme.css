@@ -15,16 +15,16 @@
   --hn-primary-hover: #19612F;
   --hn-lime: #C8F28A;
   --hn-lime-soft: #ECFAD4;
-  --hn-cream: #FFFBF0;
-  --hn-cream-light: #FFFEF6;
-  --hn-surface: #FFFFFF;
+  --hn-cream: #F8EFD8;
+  --hn-cream-light: #FFFDF5;
+  --hn-surface: #FFFBF0;
   --hn-sun: #FFCE42;
   --hn-sun-soft: #FFF5CC;
   --hn-navy: #21365A;
   --hn-text-secondary: #52616E;
   --hn-pink: #FFB0A7;
-  --hn-border: #D4DDD2;
-  --hn-border-soft: #E1ECD9;
+  --hn-border: #DFD4BA;
+  --hn-border-soft: #E6DCC4;
 
   --hn-font-heading: 'Quicksand', 'Nunito', 'Be Vietnam Pro', system-ui, sans-serif;
   --hn-font-body: 'Nunito', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -37,7 +37,7 @@
 body {
   font-family: var(--hn-font-body);
   color: var(--hn-navy);
-  background-color: var(--hn-cream);
+  background-color: var(--hn-cream) !important;
 }
 
 h1,
@@ -54,17 +54,27 @@ h3,
 }
 
 /* ============================================================================
- * 1. NỀN TRANG KEM NẮNG ẤM & THẺ NỘI DUNG TRẮNG TINH BO TRÒN 20PX
+ * 1. NỀN TRANG & KHỐI CONTENT MÀU KEM ĐỒNG BỘ ẤM ÁP (WARM CREAM WORKSPACE)
  * ============================================================================ */
-.app-shell {
+.app-shell,
+.main-content {
   background:
-    radial-gradient(circle at 85% 3%, rgba(200, 242, 138, 0.24), transparent 26%),
-    radial-gradient(circle at 12% 96%, rgba(255, 206, 66, 0.14), transparent 28%),
-    var(--hn-cream) !important;
+    radial-gradient(circle at 86% 4%, rgba(200, 242, 138, 0.22), transparent 28%),
+    radial-gradient(circle at 12% 95%, rgba(255, 206, 66, 0.16), transparent 30%),
+    linear-gradient(180deg, #FAF2DD 0%, #F7EDD3 55%, #F5E9CA 100%) !important;
+}
+
+.page-content {
+  background: transparent !important;
 }
 
 .page-loader {
   background: var(--hn-cream) !important;
+  color: var(--hn-navy) !important;
+}
+
+.inline-loader {
+  background: var(--hn-surface) !important;
   color: var(--hn-navy) !important;
 }
 
@@ -81,29 +91,56 @@ h3,
 .hn-page-back-bar,
 .stat-card,
 .superadmin-kpi-card,
+.sa-quick-support-card,
 .finance-card,
 .report-panel,
 .classroom-summary article,
 .classroom-summary-grid > article {
   border-radius: 20px !important;
   border: 1px solid var(--hn-border-soft) !important;
-  background: var(--hn-surface) !important;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
   box-shadow:
-    0 2px 6px rgba(33, 54, 90, 0.025),
-    0 10px 26px -12px rgba(33, 54, 90, 0.06) !important;
+    0 2px 6px rgba(92, 70, 28, 0.04),
+    0 10px 26px -12px rgba(92, 70, 28, 0.08) !important;
+}
+
+/* Đồng bộ toàn bộ các hộp con bên trong Content (không còn nền trắng xanh lạnh #f8fafc/#eff6ff) */
+.app-shell .sa-quick-school-box,
+.app-shell .sa-hbar-item,
+.app-shell .sa-donut-row,
+.app-shell .superadmin-health-box,
+.app-shell .sa-school-account-card,
+.app-shell .sa-chart-tooltip-bar,
+.app-shell .dc-history-card,
+.app-shell .asset-order-items,
+.app-shell .student-picker-list p {
+  background: #FFFDF7 !important;
+  border: 1px solid #E4D9BF !important;
+  box-shadow: 0 3px 10px rgba(92, 70, 28, 0.04) !important;
+}
+
+.app-shell .sa-quick-webhook-line,
+.app-shell .sa-webhook-cell-box {
+  background: #F7EFE0 !important;
+  border: 1px dashed #D6C8A9 !important;
+}
+
+.app-shell .sa-quick-webhook-line code,
+.app-shell .sa-webhook-cell-box code {
+  color: #1B6B32 !important;
 }
 
 .stat-card:nth-child(1) {
-  background: linear-gradient(140deg, #FFFFFF 45%, #F3FCE4 100%) !important;
+  background: linear-gradient(140deg, #FFFDF6 35%, #EEF9D6 100%) !important;
 }
 .stat-card:nth-child(2) {
-  background: linear-gradient(140deg, #FFFFFF 45%, #FFF9E2 100%) !important;
+  background: linear-gradient(140deg, #FFFDF6 35%, #FFF3C9 100%) !important;
 }
 .stat-card:nth-child(3) {
-  background: linear-gradient(140deg, #FFFFFF 45%, #EEF8FF 100%) !important;
+  background: linear-gradient(140deg, #FFFDF6 35%, #EAF7E4 100%) !important;
 }
 .stat-card:nth-child(4) {
-  background: linear-gradient(140deg, #FFFFFF 45%, #FFF2F0 100%) !important;
+  background: linear-gradient(140deg, #FFFDF6 35%, #FFEFE8 100%) !important;
 }
 
 .stat-card p,
@@ -130,9 +167,9 @@ h3,
  * ============================================================================ */
 .sidebar,
 .mobile-sidebar {
-  background: linear-gradient(180deg, #FFFFFF 0%, #FFFDF7 62%, #F6FCEB 100%) !important;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FAF2DD 62%, #F1F8DC 100%) !important;
   border-right: 1px solid var(--hn-border-soft) !important;
-  box-shadow: 8px 0 28px rgba(33, 54, 90, 0.045) !important;
+  box-shadow: 8px 0 28px rgba(92, 70, 28, 0.055) !important;
   color: var(--hn-navy) !important;
 }
 
@@ -412,7 +449,7 @@ h3,
   border-color: #FCA5A5 !important;
 }
 
-/* Chân Sidebar & Nút Đăng xuất */
+/* Chân Sidebar & Nút Đăng xuất MÀU ĐỎ nổi bật theo yêu cầu */
 .sidebar .sidebar-bottom,
 .mobile-sidebar .sidebar-bottom {
   border-top: 1px solid var(--hn-border-soft) !important;
@@ -421,26 +458,34 @@ h3,
 
 .sidebar .sidebar-logout,
 .mobile-sidebar .sidebar-logout {
-  color: var(--hn-navy) !important;
-  background: #FFFFFF !important;
-  border: 1px solid var(--hn-border) !important;
+  color: #FFFFFF !important;
+  background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%) !important;
+  border: 1px solid #B91C1C !important;
   border-radius: 14px !important;
+  font-size: 13px !important;
   font-weight: 800 !important;
-  box-shadow: 0 2px 6px rgba(33, 54, 90, 0.03) !important;
+  box-shadow: 0 5px 14px rgba(220, 38, 38, 0.26) !important;
+}
+
+.sidebar .sidebar-logout svg,
+.mobile-sidebar .sidebar-logout svg {
+  color: #FFFFFF !important;
 }
 
 .sidebar .sidebar-logout:hover,
 .mobile-sidebar .sidebar-logout:hover {
-  background: #FFF1F2 !important;
-  border-color: #FDA4AF !important;
-  color: #BE123C !important;
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+  border-color: #991B1B !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 7px 18px rgba(185, 28, 28, 0.34) !important;
+  transform: translateY(-1px) !important;
 }
 
 /* ============================================================================
- * 3. THANH TIÊU ĐỀ TRÊN CÙNG (TOPBAR) GỌN SÁNG & TƯƠNG PHẢN CAO
+ * 3. THANH TIÊU ĐỀ TRÊN CÙNG (TOPBAR) MÀU KEM ĐỒNG BỘ & TƯƠNG PHẢN CAO
  * ============================================================================ */
 .topbar {
-  background: rgba(255, 253, 247, 0.94) !important;
+  background: rgba(252, 245, 227, 0.95) !important;
   border-bottom: 1px solid var(--hn-border-soft) !important;
   backdrop-filter: blur(10px);
 }
@@ -475,7 +520,7 @@ h3,
 .topbar-utility-group .icon-button {
   border-radius: 12px !important;
   border: 1px solid var(--hn-border) !important;
-  background: #FFFFFF !important;
+  background: #FFFDF6 !important;
   color: var(--hn-navy) !important;
 }
 
@@ -488,7 +533,7 @@ h3,
 .topbar-profile {
   border-radius: 14px !important;
   border: 1px solid var(--hn-border) !important;
-  background: #FFFFFF !important;
+  background: #FFFDF6 !important;
   color: var(--hn-navy) !important;
 }
 
@@ -535,15 +580,15 @@ h3,
 
 .button-secondary,
 .btn-secondary {
-  background: #FFFFFF !important;
+  background: #FFFDF6 !important;
   border: 1.5px solid var(--hn-border) !important;
   color: var(--hn-navy) !important;
 }
 
 .button-secondary:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled) {
-  background: #F4FCE7 !important;
-  border-color: #96D857 !important;
+  background: #EFF9DA !important;
+  border-color: #8FD44E !important;
   color: #18622D !important;
 }
 
@@ -554,6 +599,7 @@ h3,
 ) {
   border-radius: 14px;
   border-color: var(--hn-border);
+  background-color: #FFFDF7;
   color: var(--hn-navy);
 }
 
@@ -568,6 +614,7 @@ h3,
 .search-box {
   border-radius: 14px !important;
   border-color: var(--hn-border) !important;
+  background: #FFFDF7 !important;
 }
 
 /* Chuẩn hóa Thanh Tab (Bếp ăn, Tài chính, Báo cáo, Chat, Kiosk) không bao giờ rớt CSS */
@@ -580,7 +627,7 @@ h3,
   gap: 6px;
   padding: 6px;
   border-radius: 16px !important;
-  background: #F3F9EC !important;
+  background: #F4ECD6 !important;
   border: 1px solid var(--hn-border-soft) !important;
   box-shadow: none !important;
 }
@@ -642,12 +689,13 @@ h3,
   color: #5C3D00;
 }
 
-/* Chuẩn hóa Bảng dữ liệu thoáng sạch trên toàn hệ thống */
+/* Chuẩn hóa Bảng dữ liệu tông Kem ấm áp trên toàn hệ thống */
 .data-table th,
 .finance-table th,
-.report-table th {
-  background: #F6FAF1 !important;
-  color: #3D5446 !important;
+.report-table th,
+.app-shell .sa-clean-table th {
+  background: #F5EDD8 !important;
+  color: #3B4E40 !important;
   border-top-color: var(--hn-border-soft) !important;
   border-bottom-color: var(--hn-border-soft) !important;
   font-weight: 800 !important;
@@ -655,15 +703,17 @@ h3,
 
 .data-table td,
 .finance-table td,
-.report-table td {
+.report-table td,
+.app-shell .sa-clean-table td {
   color: var(--hn-navy) !important;
-  border-bottom-color: #EDF3E8 !important;
+  border-bottom-color: #ECE3CC !important;
 }
 
 .data-table tbody tr:hover td,
 .finance-table tbody tr:hover td,
-.report-table tr:hover td {
-  background: #FAFDF6 !important;
+.report-table tr:hover td,
+.app-shell .sa-clean-table tbody tr:hover td {
+  background: #FAF3DF !important;
 }
 
 /* Đảm bảo .finance-card & .finance-table luôn đầy đủ bố cục kể cả khi mở độc lập ở trang Bếp ăn */
@@ -1511,3 +1561,539 @@ h3,
     padding-bottom: 8px;
   }
 }
+
+/* ============================================================================
+ * 8. HỆ THỐNG PORTAL MODAL & HỘP THOẠI TOÀN CỤC ĐỒNG BỘ MÀU KEM ẤM & XANH LÁ HOA NẮNG
+ * NOTE: Toàn bộ Modal render qua `createPortal(..., document.body)` nằm ngoài `.app-shell`,
+ * đồng thời các file CSS của route lazy-load chèn sau `main.jsx`. Do đó sử dụng tiền tố
+ * `html body` để áp dụng đồng nhất cho mọi Modal trên toàn hệ thống.
+ * ============================================================================ */
+
+/* 8.1 Lớp phủ nền mờ ấm áp (Warm Forest-Navy Scrim) */
+html body .modal-backdrop,
+html body .account-modal-backdrop,
+html body .report-modal-backdrop,
+html body .asset-modal-backdrop,
+html body .nutrition-modal-backdrop,
+html body .hik-modal-backdrop,
+html body .audit-modal-backdrop,
+html body .hr-journal-overlay,
+html body .student-excel-import-modal-overlay {
+  background: rgba(20, 36, 28, 0.56) !important;
+  backdrop-filter: blur(5px) !important;
+  -webkit-backdrop-filter: blur(5px) !important;
+}
+
+/* 8.2 Vỏ hộp thoại màu Kem Nắng Ấm (Không còn nền trắng tinh #ffffff lệch tông) */
+html body .modal-backdrop > div:not(.hr-lightbox-bar):not(.hr-lightbox-stage),
+html body .modal-backdrop > form,
+html body .modal-backdrop > section,
+html body .modal-backdrop > article,
+html body .account-modal-backdrop > div,
+html body .account-modal-backdrop > form,
+html body .account-modal-backdrop > section,
+html body .report-modal-backdrop > div,
+html body .report-modal-backdrop > form,
+html body .asset-modal-backdrop > div,
+html body .asset-modal-backdrop > form,
+html body .nutrition-modal-backdrop > div,
+html body .nutrition-modal-backdrop > form,
+html body .hik-modal-backdrop > div,
+html body .audit-modal-backdrop > div,
+html body .hr-journal-overlay > div,
+html body .student-excel-import-modal-overlay > div,
+html body .account-modal-card,
+html body .hr-modern-modal,
+html body .audit-modal-dialog,
+html body .hik-camera-modal,
+html body .hik-confirm-modal,
+html body .report-modal,
+html body .asset-modal,
+html body .classroom-modal,
+html body .student-import-modal,
+html body .modal-large,
+html body .hn-guide-modal {
+  background: linear-gradient(180deg, #FFFDF6 0%, #F9F0D8 100%) !important;
+  border: 1.5px solid #DFD3B6 !important;
+  border-radius: 22px !important;
+  color: var(--hn-navy) !important;
+  box-shadow:
+    0 28px 68px rgba(24, 40, 30, 0.34),
+    0 8px 22px rgba(92, 70, 28, 0.14) !important;
+}
+
+/* 8.3 Header & Footer dính (Sticky Header / Sticky Footer) trong tất cả Modal */
+html body .account-modal-header,
+html body .hr-modern-modal-hero,
+html body .audit-modal-header,
+html body .nutrition-modal-backdrop > div > header,
+html body .modal-backdrop > div > header.modal-head,
+html body .modal-backdrop > div > .modal-header {
+  background: linear-gradient(135deg, #FCF6E3 0%, #EFFAD9 100%) !important;
+  border-bottom: 1px solid #DFD3B6 !important;
+}
+
+html body .modal-head,
+html body .modal-header {
+  border-bottom-color: #DFD3B6 !important;
+}
+
+html body .account-modal-header h2,
+html body .modal-head h2,
+html body .modal-header h2,
+html body .hr-modern-title-block h2,
+html body .audit-modal-header h2,
+html body .report-modal h2,
+html body .asset-modal h2,
+html body .nutrition-modal-backdrop h3 {
+  font-family: var(--hn-font-heading) !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .account-modal-actions,
+html body .modal-sticky-footer,
+html body .hr-modern-footer,
+html body .audit-modal-footer,
+html body .nt-builder-footer {
+  background: linear-gradient(180deg, #FAF3DF 0%, #F5EBD0 100%) !important;
+  border-top: 1px solid #DFD3B6 !important;
+}
+
+/* 8.4 Nút đóng Modal (X) hài hòa tông Kem, khi rê chuột chuyển Đỏ san hô rõ ràng */
+html body .modal-close-btn,
+html body .audit-modal-close {
+  background: #FFFDF7 !important;
+  border: 1.5px solid #D5C8AB !important;
+  color: var(--hn-navy) !important;
+  border-radius: 12px !important;
+}
+
+html body .modal-close-btn:hover:not(:disabled),
+html body .audit-modal-close:hover:not(:disabled) {
+  background: #FEE2E2 !important;
+  border-color: #FCA5A5 !important;
+  color: #B91C1C !important;
+}
+
+/* 8.5 Checkbox, Radio & Ô nhập liệu bên trong mọi Portal Modal chuẩn Xanh Rừng Hoa Nắng */
+html body input[type='checkbox'],
+html body input[type='radio'] {
+  accent-color: #237B3D !important;
+}
+
+html body .modal-backdrop input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']),
+html body .modal-backdrop select,
+html body .modal-backdrop textarea,
+html body .account-modal-backdrop input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']),
+html body .account-modal-backdrop select,
+html body .account-modal-backdrop textarea,
+html body .nutrition-modal-backdrop input:not([type='checkbox']):not([type='radio']):not([type='file']),
+html body .nutrition-modal-backdrop select,
+html body .nutrition-modal-backdrop textarea,
+html body .report-modal-backdrop input:not([type='checkbox']):not([type='radio']),
+html body .report-modal-backdrop select,
+html body .asset-modal-backdrop input:not([type='checkbox']):not([type='radio']),
+html body .asset-modal-backdrop select,
+html body .asset-modal-backdrop textarea {
+  background-color: #FFFDF9 !important;
+  border-color: #D5C8AB !important;
+  color: var(--hn-navy) !important;
+  border-radius: 11px !important;
+}
+
+html body .modal-backdrop input:not([type='checkbox']):not([type='radio']):focus,
+html body .modal-backdrop select:focus,
+html body .modal-backdrop textarea:focus,
+html body .account-modal-backdrop input:not([type='checkbox']):not([type='radio']):focus,
+html body .account-modal-backdrop select:focus,
+html body .account-modal-backdrop textarea:focus,
+html body .nutrition-modal-backdrop input:not([type='checkbox']):not([type='radio']):focus,
+html body .nutrition-modal-backdrop select:focus,
+html body .nutrition-modal-backdrop textarea:focus {
+  border-color: #3EA63B !important;
+  box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.24) !important;
+  outline: none !important;
+}
+
+/* 8.6 Các khung nhóm con (Form Sections, Module Cards, Role Cards, Excel Banner) trong Modal */
+html body .sa-form-section-card,
+html body .sa-target-schools-box,
+html body .acc-candidate-picker,
+html body .acc-subposition-box,
+html body .nt-builder-top-controls,
+html body .nt-modal-dish-picks,
+html body .student-allergy-fieldset,
+html body .department-form-note,
+html body .audit-modal-meta-box {
+  background: #FAF3DF !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .sa-module-group-block,
+html body .sa-module-inline-price-bar,
+html body .hr-detail-card:not(.highlight-salary),
+html body .nt-slot-box {
+  background: #FFFDF8 !important;
+  border-color: #E2D6BA !important;
+}
+
+html body .sa-module-card-box,
+html body .superadmin-module-Option,
+html body .sa-target-school-card,
+html body .acc-role-card,
+html body .acc-candidate-card {
+  background: #FAF3DF !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .sa-module-card-box:hover,
+html body .superadmin-module-Option:hover,
+html body .sa-target-school-card:hover,
+html body .acc-role-card:hover,
+html body .acc-candidate-card:hover {
+  background: #F4FCE6 !important;
+  border-color: #82D62E !important;
+}
+
+html body .sa-module-card-box.checked,
+html body .superadmin-module-Option.checked,
+html body .sa-target-school-card.checked,
+html body .acc-role-card.selected,
+html body .acc-candidate-card.selected {
+  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF4 100%) !important;
+  border-color: #4EB33A !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.12) !important;
+}
+
+html body .sa-module-group-title,
+html body .sa-form-section-head strong,
+html body .acc-section-label {
+  color: #1B6B32 !important;
+}
+
+html body .sa-core-pill {
+  background: #FFF2C2 !important;
+  border: 1px solid #F2CE68 !important;
+  color: #784B00 !important;
+}
+
+html body .excel-id-rule-banner,
+html body .nt-info-strip {
+  background: #F1FBE1 !important;
+  border-color: #B5E67A !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .excel-id-rule-formula {
+  color: #18622D !important;
+}
+
+html body .excel-id-code-pill {
+  background: #237B3D !important;
+  color: #FFFFFF !important;
+}
+
+/* Các nút chọn chip/tab đang active bên trong Modal */
+html body .acc-source-tab.active,
+html body .acc-subposition-pill.active,
+html body .sa-role-chip.active,
+html body .hr-modern-tab-btn.active,
+html body .nt-day-tab.is-active,
+html body .nt-chip.is-selected {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+}
+
+html body .nt-day-tab.is-active small {
+  color: #E7F9CE !important;
+}
+
+/* ============================================================================
+ * 9. ĐỒNG BỘ MỌI THẺ PHỤ, THANH TAB PHÂN HỆ & KHỐI CON TRÊN TOÀN BỘ 10 VAI TRÒ
+ * Đảm bảo mọi thành phần trong trang (Học sinh, Lớp học, Nhân sự, Thiết bị,
+ * Bếp ăn, Kế toán, Ban Giám hiệu, Bảo vệ, Phụ huynh) không còn nền trắng/xanh dương lẻ loi
+ * ============================================================================ */
+html body .bgh-section-card,
+html body .bgh-kpi-card,
+html body .exec-finance-switcher,
+html body .finance-shared-bar,
+html body .finance-kpi-card:not(.tone-warning),
+html body .finance-panel,
+html body .nt-week-control-card,
+html body .nt-workflow-bar:not(.is-pending),
+html body .nt-kpi-card:not(.is-warning),
+html body .nt-panel-card,
+html body .nt-subview-bar,
+html body .acc-kpi-card,
+html body .handover-filter-card,
+html body .handover-slip-card,
+html body .audit-kpi-card:not(.kpi-change):not(.has-alerts),
+html body .audit-filter-panel,
+html body .hik-hero-card,
+html body .hn-profile-hero-card,
+html body .dc-class-picker-card,
+html body .classroom-card {
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+  border-color: #DFD3B6 !important;
+}
+
+html body .student-detail-grid article,
+html body .staff-account-panel,
+html body .staff-account-list article,
+html body .hik-device-card,
+html body .hik-kpi-card,
+html body .audit-table-card,
+html body .nt-day-card,
+html body .chef-menu-list article:not(.chef-menu-missing),
+html body .chef-class-list article,
+html body .accounting-request-item,
+html body .finance-refund-card:not(.is-pending) {
+  background: #FFFDF8 !important;
+  border-color: #E2D6BA !important;
+}
+
+/* Đồng bộ mọi Tab / Segmented Bar & Nút Tab đang chọn trên tất cả trang */
+html body .account-tabs,
+html body .hr-tabs,
+html body .employee-tabs,
+html body .hn-profile-tabs-bar,
+html body .finance-tabs-card,
+html body .nt-main-tabs,
+html body .sa-range-segmented,
+html body .sa-metric-pills {
+  background: #F4ECD6 !important;
+  border-color: #DFD3B6 !important;
+}
+
+html body .account-tabs button.active,
+html body .account-tabs .is-active,
+html body .hr-tabs button.active,
+html body .employee-tabs button.active,
+html body .bgh-view-pills button.active,
+html body .bgh-chip.active,
+html body .finance-tab-btn.is-active,
+html body .finance-filter-pill.is-active,
+html body .nt-main-tab.is-active,
+html body .nt-filter-pill.is-active,
+html body .acc-role-chip.active,
+html body .handover-preset-btn.is-active,
+html body .superadmin-report-tab.active,
+html body .sa-range-segmented button.active,
+html body .sa-metric-pills button.active,
+html body .hn-profile-tab-btn.active,
+html body .hik-campus-chip.active,
+html body .hik-tab-btn.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22) !important;
+}
+
+/* Thẻ chọn lớp Sổ chăm sóc / Điểm danh (.dc-class-chip) sang Xanh lá Hoa Nắng */
+html body .dc-class-chip {
+  background: #FFFDF8 !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .dc-class-chip:hover {
+  background: #F4FCE6 !important;
+  border-color: #82D62E !important;
+}
+
+html body .dc-class-chip.is-selected,
+html body .dc-class-chip.is-selected-blue,
+html body .dc-class-chip.is-selected-emerald {
+  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF4 100%) !important;
+  border-color: #4EB33A !important;
+  color: #155728 !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.14) !important;
+}
+
+html body .dc-reuse-btn {
+  background: #EFFBD9 !important;
+  border-color: #B5E67A !important;
+  color: #18622D !important;
+}
+
+/* 9.4 Thẻ KPI Nhân sự, Phụ huynh, Điểm danh, Báo cáo, Sổ chăm sóc & Thanh Tab Chấm công/Nhân sự */
+html body .hr-summary article,
+html body .parent-summary-grid article,
+html body .attendance-summary-grid article,
+html body .finance-summary-grid article,
+html body .report-metric-grid article,
+html body .report-filter-card,
+html body .development-summary span {
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+  border: 1px solid #DFD3B6 !important;
+  border-radius: 18px !important;
+  box-shadow: 0 3px 10px rgba(92, 70, 28, 0.04) !important;
+}
+
+html body .hr-summary article > span,
+html body .parent-registration-summary > span,
+html body .classroom-summary-icon.blue,
+html body .classroom-summary-grid > article > span:not(.amber):not(.rose),
+html body .quick-icon.blue,
+html body .staff-account-avatar {
+  background: #E8F8D1 !important;
+  color: #18622D !important;
+}
+
+html body .hr-summary article:nth-child(2) > span {
+  background: #FFF3C4 !important;
+  color: #8A5200 !important;
+}
+
+html body .care-note-builder,
+html body .parent-registration-summary {
+  background: #FAF3DF !important;
+  border-color: #DFD3B6 !important;
+}
+
+html body .timekeeping-hub-tabs,
+html body .teacher-mode-tabs {
+  background: #F4ECD6 !important;
+  border-color: #DFD3B6 !important;
+  border-radius: 16px !important;
+  padding: 6px !important;
+}
+
+html body .timekeeping-hub-tabs button,
+html body .teacher-mode-tab,
+html body .parent-child-switcher button {
+  background: #FFFDF8 !important;
+  border: 1.5px solid #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+  border-radius: 12px !important;
+}
+
+html body .timekeeping-hub-tabs button:hover,
+html body .teacher-mode-tab:hover,
+html body .parent-child-switcher button:hover {
+  background: #EFFAD9 !important;
+  border-color: #82D62E !important;
+  color: #18622D !important;
+}
+
+html body .timekeeping-hub-tabs button.active,
+html body .teacher-mode-tab.active-blue,
+html body .teacher-mode-tab.active-emerald,
+html body .parent-child-switcher button.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22) !important;
+}
+
+html body .history-count,
+html body .badge-time,
+html body .account-new-pill,
+html body .account-role-badge,
+html body .account-role-badge.role-teacher,
+html body .teacher-quick-chip,
+html body .button.button-soft-blue {
+  background: #EFFBD9 !important;
+  border: 1px solid #B5E67A !important;
+  color: #18622D !important;
+}
+
+html body .hn-back-btn {
+  background: #EFFBD9 !important;
+  border: 1.5px solid #63BE3A !important;
+  color: #165B2B !important;
+}
+
+html body .hn-back-btn:hover {
+  background: #237B3D !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+}
+
+html body .hn-breadcrumbs a {
+  color: #1B6B32 !important;
+}
+
+html body .dc-check-box.is-checked {
+  background: #237B3D !important;
+  border-color: #1F7337 !important;
+}
+
+/* 9.5 Hoàn thiện Cổng Phụ huynh, Chuông Thông báo, Đón trả QR & Hộp thông tin Sổ chăm sóc */
+html body .dc-inline-alert.is-info,
+html body .pickup-security-note,
+html body .parent-feedback-note,
+html body .finance-invoice-total td {
+  background: #EFFBD9 !important;
+  border-color: #B5E67A !important;
+  color: #165B2B !important;
+}
+
+html body .dc-history-class-badge,
+html body .parent-summary-grid article > span,
+html body .parent-action-item.notification > span,
+html body .parent-dashboard-notifications button > span,
+html body .parent-today-icon:not(.good):not(.warm):not(.purple),
+html body .parent-form-section-title > span:not(.warm):not(.green),
+html body .parent-payment-icon {
+  background: #E8F8D1 !important;
+  color: #18622D !important;
+}
+
+html body .parent-quick-card button,
+html body .pickup-picker-form,
+html body .invoice-extra-items,
+html body .parent-allergy-field,
+html body .parent-profile-request-history,
+html body .parent-payment-summary {
+  background: #FAF3DF !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .parent-quick-card button:hover {
+  background: #EFFAD9 !important;
+  border-color: #82D62E !important;
+  color: #18622D !important;
+}
+
+html body .parent-portal-tabs {
+  background: #F4ECD6 !important;
+  border-color: #DFD3B6 !important;
+}
+
+html body .parent-portal-tabs button:hover {
+  background: #EFFAD9 !important;
+  color: #18622D !important;
+}
+
+html body .parent-portal-tabs button.active {
+  background: linear-gradient(180deg, #EFFBD9 0%, #DCF6B4 100%) !important;
+  border-bottom-color: #237B3D !important;
+  color: #155728 !important;
+}
+
+html body .parent-child-switcher button.active small {
+  color: #E7F9CE !important;
+}
+
+html body .notification-popover {
+  background: linear-gradient(180deg, #FFFDF6 0%, #FAF2DD 100%) !important;
+  border: 1.5px solid #DFD3B6 !important;
+}
+
+html body .notification-popover > button {
+  background: transparent !important;
+  border-bottom-color: #EAE0C8 !important;
+}
+
+html body .notification-popover > button.unread {
+  background: #EFFBD9 !important;
+}
+
+
+
+

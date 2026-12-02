@@ -336,7 +336,7 @@ export default function SuperAdminUsageAnalyticsPanel({
       {/* THANH ĐIỀU KHIỂN KHUNG THỜI GIAN ĐỘNG & CẤU HÌNH BẢNG GIÁ HỌC SINH / ADD-ON */}
       <section className="sa-exec-toolbar-card">
         <div>
-          <p className="card-kicker" style={{ color: '#1d4ed8', margin: 0 }}>
+          <p className="card-kicker" style={{ color: '#1B6B32', margin: 0 }}>
             BÁO CÁO TỔNG KẾT NHÀ CUNG CẤP PHẦN MỀM SAAS
           </p>
           <h2 style={{ margin: '3px 0 2px', fontSize: 18, color: '#0f172a' }}>
@@ -385,7 +385,7 @@ export default function SuperAdminUsageAnalyticsPanel({
         <form className="sa-pricing-config-card" onSubmit={handleSavePricingPolicy}>
           <div className="sa-form-section-head">
             <div>
-              <strong style={{ fontSize: 14, color: '#1e3a8a' }}>
+              <strong style={{ fontSize: 14, color: '#165B2B' }}>
                 Cấu hình Công thức Thu phí theo Học sinh/năm &amp; Giá bán các Module Add-on
               </strong>
               <div style={{ fontSize: 12.5, color: '#475569', marginTop: 2 }}>
@@ -695,7 +695,7 @@ export default function SuperAdminUsageAnalyticsPanel({
               setPlanFilter(e.target.value);
               setTablePage(1);
             }}
-            style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 600 }}
+            style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #DFD3B6', background: '#FFFDF7', fontWeight: 600 }}
           >
             <option value="all">Tất cả gói hợp đồng ({schools.length})</option>
             <option value="professional">Gói Toàn diện (Professional)</option>
@@ -748,7 +748,7 @@ export default function SuperAdminUsageAnalyticsPanel({
 
                       <td style={{ minWidth: 210 }}>
                         <div>
-                          <strong style={{ color: '#1e3a8a', fontSize: 14 }}>
+                          <strong style={{ color: '#165B2B', fontSize: 14 }}>
                             {formatInt(s.accountStats?.activeAccounts || 0)} tài khoản hoạt động
                           </strong>
                         </div>
@@ -800,7 +800,7 @@ export default function SuperAdminUsageAnalyticsPanel({
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {bill.isTrial ? (
                           <>
-                            <strong style={{ color: '#2563eb' }}>Đang dùng thử (0 đ)</strong>
+                            <strong style={{ color: '#237B3D' }}>Đang dùng thử (0 đ)</strong>
                             <small>Quy đổi sau Trial: {formatFullVnd(bill.netAnnualAmount || 0)}/năm</small>
                           </>
                         ) : (
@@ -893,7 +893,7 @@ export default function SuperAdminUsageAnalyticsPanel({
               >
                 ← Trang trước
               </button>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#1e3a8a', padding: '0 6px' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#165B2B', padding: '0 6px' }}>
                 Trang {safeTablePage} / {totalTablePages}
               </span>
               <button

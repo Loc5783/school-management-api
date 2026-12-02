@@ -457,7 +457,7 @@ export default function WeeklyMenuBuilderModal({
                       alignItems: 'center',
                       padding: '10px 14px',
                       borderRadius: 10,
-                      background: '#ffffff',
+                      background: '#FFFDF7',
                       border: '1px solid #fcd34d'
                     }}
                   >

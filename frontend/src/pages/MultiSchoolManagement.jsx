@@ -906,7 +906,7 @@ export default function MultiSchoolManagement() {
           />
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <strong style={{ color: checked ? '#1e3a8a' : '#0f172a', fontSize: '12.8px' }}>{mod.label}</strong>
+              <strong style={{ color: checked ? '#165B2B' : '#0f172a', fontSize: '12.8px' }}>{mod.label}</strong>
               {addonCfg ? (
                 <span className="sa-addon-price-pill">
                   {effMode === 'free' || effPrice <= 0
@@ -1370,7 +1370,7 @@ export default function MultiSchoolManagement() {
                 <section className="sa-quick-support-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                     <div>
-                      <p className="card-kicker" style={{ color: '#1d4ed8' }}>HỖ TRỢ KỸ THUẬT &amp; BÀN GIAO NHANH CHO CÁC TRƯỜNG</p>
+                      <p className="card-kicker" style={{ color: '#1B6B32' }}>HỖ TRỢ KỸ THUẬT &amp; BÀN GIAO NHANH CHO CÁC TRƯỜNG</p>
                       <h2 style={{ margin: '2px 0 4px', color: '#0f172a' }}>
                         Trường hoạt động gần nhất ({Math.min(6, (recentSchools.length ? recentSchools : schools).length)} / {summary.totalSchools || schools.length} trường)
                       </h2>
@@ -1390,7 +1390,7 @@ export default function MultiSchoolManagement() {
                         <article key={s._id} className="sa-quick-school-box">
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                             <div>
-                              <strong style={{ color: '#1d4ed8', fontSize: 14 }}>{s.code}</strong> · <strong>{s.name}</strong>
+                              <strong style={{ color: '#1B6B32', fontSize: 14 }}>{s.code}</strong> · <strong>{s.name}</strong>
                               <small style={{ display: 'block', color: '#64748b', marginTop: 2 }}>
                                 Admin trường: <strong>{s.primaryAdmin ? `@${s.primaryAdmin.username}` : 'Chưa có'}</strong> · Khai thác: <strong>{s.usage?.usageScorePercent || 0}%</strong>
                               </small>
@@ -1599,7 +1599,7 @@ export default function MultiSchoolManagement() {
                         {(topSchools.length ? topSchools : schools).map((s) => (
                           <tr key={s._id}>
                             <td>
-                              <strong style={{ color: '#1d4ed8' }}>{s.code}</strong> · <strong>{s.name}</strong>
+                              <strong style={{ color: '#1B6B32' }}>{s.code}</strong> · <strong>{s.name}</strong>
                               <small style={{ display: 'block', color: '#64748b' }}>
                                 {s.classCount} lớp · {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
                               </small>
@@ -1773,7 +1773,7 @@ export default function MultiSchoolManagement() {
                       setStatusFilter(e.target.value);
                       setSchoolsPage(1);
                     }}
-                    style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 600 }}
+                    style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #DFD3B6', background: '#FFFDF7', fontWeight: 600 }}
                   >
                     <option value="all">Tất cả trạng thái ({summary.totalSchools || schoolsPagination.total})</option>
                     <option value="active">Đang hoạt động ({summary.activeSchools})</option>
@@ -1989,7 +1989,7 @@ export default function MultiSchoolManagement() {
                       flexWrap: 'wrap',
                       padding: '14px 22px',
                       borderTop: '1px solid #e2e8f0',
-                      background: '#f8fafc'
+                      background: '#FAF3DF'
                     }}
                   >
                     <span style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>
@@ -2006,7 +2006,7 @@ export default function MultiSchoolManagement() {
                       >
                         ← Trang trước
                       </button>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: '#1e3a8a', padding: '0 8px' }}>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: '#165B2B', padding: '0 8px' }}>
                         Trang {schoolsPagination.page} / {schoolsPagination.totalPages}
                       </span>
                       <button
@@ -2333,7 +2333,7 @@ export default function MultiSchoolManagement() {
               <div className="sa-form-section-head">
                 <strong>1. Thông tin Trường học &amp; Địa chỉ Liên hệ</strong>
                 {createForm.code && (
-                  <small style={{ color: '#1d4ed8', fontWeight: 700 }}>
+                  <small style={{ color: '#1B6B32', fontWeight: 700 }}>
                     Webhook riêng: <code>/api/attendance/webhook/{createForm.code}</code>
                   </small>
                 )}
@@ -2769,7 +2769,7 @@ export default function MultiSchoolManagement() {
             <div className="sa-form-section-card">
               <div className="sa-form-section-head">
                 <strong>1. Thông tin Định danh, Liên hệ &amp; Trạng thái Hoạt động</strong>
-                <code style={{ fontSize: 12, color: '#1e3a8a', fontWeight: 700 }}>
+                <code style={{ fontSize: 12, color: '#165B2B', fontWeight: 700 }}>
                   Webhook: /api/attendance/webhook/{editingSchool.code}
                 </code>
               </div>

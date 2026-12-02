@@ -337,7 +337,7 @@ export default function FinanceExcelImportModal({
                   }}
                   placeholder="Ví dụ: 10-2026"
                   disabled={confirming || previewing}
-                  style={{ width: '100%', padding: '8px 12px', border: '1px solid #CBD5E1', borderRadius: '6px' }}
+                  style={{ width: '100%', padding: '8px 12px', border: '1px solid #DFD3B6', borderRadius: '6px' }}
                 />
               </div>
 
@@ -408,7 +408,7 @@ export default function FinanceExcelImportModal({
             {previewData && !previewing && (
               <div style={{ marginTop: '16px' }}>
                 {/* Thanh thống kê tóm tắt */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '14px', background: '#F8FAFC', padding: '12px 16px', borderRadius: '8px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginBottom: '14px', background: '#FAF3DF', padding: '12px 16px', borderRadius: '8px' }}>
                   <div>
                     <span style={{ fontSize: '0.875rem', color: '#64748B' }}>Tổng số dòng: </span>
                     <strong>{previewData.totalRows}</strong>
@@ -431,7 +431,7 @@ export default function FinanceExcelImportModal({
                   )}
                   <div style={{ marginLeft: 'auto' }}>
                     <span style={{ fontSize: '0.875rem', color: '#64748B' }}>Tổng dự kiến: </span>
-                    <strong style={{ color: '#1E3A8A', fontSize: '1.05rem' }}>{money(previewData.totalEstimatedAmount)}</strong>
+                    <strong style={{ color: '#165B2B', fontSize: '1.05rem' }}>{money(previewData.totalEstimatedAmount)}</strong>
                   </div>
                 </div>
 

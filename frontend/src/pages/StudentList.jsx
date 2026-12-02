@@ -415,10 +415,10 @@ export default function StudentList() {
                 style={{
                   padding: '12px 14px',
                   borderRadius: 10,
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
+                  background: '#F2FCE2',
+                  border: '1px solid #BCE784',
                   fontSize: 13.5,
-                  color: '#1e3a8a',
+                  color: '#165B2B',
                   lineHeight: 1.5,
                   marginBottom: 14
                 }}
@@ -475,15 +475,15 @@ export default function StudentList() {
                       marginBottom: 14
                     }}
                   >
-                    <div style={{ padding: 12, borderRadius: 10, background: '#f8fafc', border: '1px solid #cbd5e1' }}>
+                    <div style={{ padding: 12, borderRadius: 10, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
                       <small style={{ color: '#475569', fontWeight: 700 }}>Học sinh đã quét</small>
                       <div style={{ fontSize: 20, fontWeight: 800, color: '#0f172a' }}>
                         {parentSyncPreview.totalStudentsScanned}
                       </div>
                     </div>
-                    <div style={{ padding: 12, borderRadius: 10, background: '#eff6ff', border: '1px solid #93c5fd' }}>
-                      <small style={{ color: '#1e40af', fontWeight: 700 }}>Tạo TK Phụ huynh mới</small>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#1d4ed8' }}>
+                    <div style={{ padding: 12, borderRadius: 10, background: '#F2FCE2', border: '1px solid #9AE058' }}>
+                      <small style={{ color: '#18622D', fontWeight: 700 }}>Tạo TK Phụ huynh mới</small>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#1B6B32' }}>
                         {parentSyncResult ? parentSyncPreview.createdCount : parentSyncPreview.estimatedNewAccountsCount}
                       </div>
                     </div>

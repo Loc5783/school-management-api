@@ -11,12 +11,12 @@
   flex-wrap: wrap;
   padding: 18px 22px;
   margin-bottom: 16px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 68%, #eff6ff 100%);
-  border: 1px solid #dbeafe;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #FFFDF6 0%, #FAF2DD 68%, #EFFBD9 100%);
+  border: 1px solid #DFD3B6;
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.025),
-    0 10px 26px -14px rgba(30, 58, 138, 0.12);
+    0 2px 6px rgba(92, 70, 28, 0.04),
+    0 10px 26px -14px rgba(35, 123, 61, 0.14);
 }
 
 .hn-profile-hero-left {
@@ -30,7 +30,7 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background: linear-gradient(135deg, #2D8E47 0%, #1B6B32 100%);
   color: #ffffff;
   font-size: 23px;
   font-weight: 800;
@@ -38,7 +38,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.45);
+  box-shadow: 0 6px 16px -6px rgba(35, 123, 61, 0.42);
 }
 
 .hn-profile-hero-meta h2 {
@@ -68,15 +68,15 @@
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  background: #f8fafc;
-  color: #334155;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  color: #21365A;
+  border: 1px solid #DFD3B6;
 }
 
 .hn-profile-tag.primary {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
+  background: #EFFBD9;
+  color: #18622D;
+  border-color: #B5E67A;
 }
 
 .hn-profile-tag.emerald {
@@ -101,9 +101,9 @@
   min-width: 215px;
   padding: 11px 15px;
   border-radius: 13px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #dbe4f0;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+  background: rgba(255, 253, 246, 0.94);
+  border: 1px solid #DFD3B6;
+  box-shadow: 0 1px 2px rgba(92, 70, 28, 0.03);
 }
 
 .hn-profile-completeness-head {
@@ -112,12 +112,12 @@
   justify-content: space-between;
   font-size: 12px;
   font-weight: 700;
-  color: #475569;
+  color: #52616E;
   margin-bottom: 7px;
 }
 
 .hn-profile-completeness-head strong {
-  color: #1d4ed8;
+  color: #1B6B32;
   font-size: 13.5px;
 }
 
@@ -125,14 +125,14 @@
   width: 100%;
   height: 7px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: #EAE0C8;
   overflow: hidden;
 }
 
 .hn-profile-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb 0%, #10b981 100%);
+  background: linear-gradient(90deg, #80D629 0%, #237B3D 100%);
   transition: width 0.25s ease;
 }
 
@@ -145,9 +145,9 @@
   width: 100%;
   padding: 5px;
   margin-bottom: 18px;
-  border-radius: 13px;
-  background: #e9eff7;
-  border: 1px solid #dde6f2;
+  border-radius: 14px;
+  background: #F4ECD6;
+  border: 1px solid #DFD3B6;
 }
 
 .hn-profile-tab-btn {
@@ -158,10 +158,10 @@
   gap: 8px;
   min-height: 40px;
   padding: 8px 16px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: #52616E;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
@@ -169,17 +169,15 @@
 }
 
 .hn-profile-tab-btn:hover {
-  background: rgba(255, 255, 255, 0.65);
-  color: #0f172a;
+  background: #EFFAD9;
+  color: #18622D;
 }
 
 .hn-profile-tab-btn.active {
-  background: #ffffff;
-  color: #1d4ed8;
-  border-color: #dbeafe;
-  box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.07),
-    0 4px 10px -4px rgba(30, 64, 175, 0.12);
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  color: #FFFFFF;
+  border-color: #1F7337;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22);
 }
 
 /* Lưới hiển thị thông tin chỉ đọc (HR quản lý) */
@@ -192,8 +190,8 @@
 .hn-readonly-info-item {
   padding: 12px 14px;
   border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #E2D6BA;
 }
 
 .hn-readonly-info-item small {
@@ -221,9 +219,9 @@
   padding: 11px 14px;
   margin-bottom: 14px;
   border-radius: 11px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  color: #0369a1;
+  background: #EFFBD9;
+  border: 1px solid #B5E67A;
+  color: #18622D;
   font-size: 12.8px;
   line-height: 1.5;
 }
@@ -239,8 +237,8 @@
 .hn-payslip-kpi-box {
   padding: 14px 16px;
   border-radius: 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #E2D6BA;
 }
 
 .hn-payslip-kpi-box.highlight {
@@ -274,7 +272,8 @@
   padding: 6px;
   margin: 10px 0 16px;
   border-radius: 12px;
-  background: #f1f5f9;
+  background: #F4ECD6;
+  border: 1px solid #DFD3B6;
 }
 
 .hr-modal-subtab-btn {
@@ -283,7 +282,7 @@
   border-radius: 9px;
   border: none;
   background: transparent;
-  color: #475569;
+  color: #52616E;
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
@@ -291,9 +290,9 @@
 }
 
 .hr-modal-subtab-btn.active {
-  background: #ffffff;
-  color: #1d4ed8;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(35, 123, 61, 0.2);
 }
 
 @media (max-width: 768px) {

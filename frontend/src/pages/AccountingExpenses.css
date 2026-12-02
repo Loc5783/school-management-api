@@ -46,9 +46,9 @@
 .accounting-order-balance {
   padding: 14px 16px;
   border-radius: 12px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
+  background: #EFFBD9;
+  border: 1px solid #B5E67A;
+  color: #18622D;
   font-size: 14px;
   font-weight: 600;
 }
@@ -65,9 +65,9 @@
   justify-content: space-between;
   gap: 18px;
   padding: 18px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #DFD3B6;
   border-radius: 16px;
-  background: #ffffff;
+  background: #FFFDF8;
 }
 
 .accounting-request-item > div:first-child {
@@ -113,9 +113,9 @@
 }
 
 .accounting-request-status.approved {
-  color: #1e40af;
-  background: #eff6ff;
-  border-color: #93c5fd;
+  color: #18622D;
+  background: #EFFBD9;
+  border-color: #B5E67A;
 }
 
 .accounting-request-status.paid {

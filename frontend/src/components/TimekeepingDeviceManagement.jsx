@@ -1876,7 +1876,7 @@ export default function TimekeepingDeviceManagement() {
             {lanScanResult.needsLocalConnector ? (
               <div
                 style={{
-                  background: '#ffffff',
+                  background: '#FFFDF7',
                   padding: '14px 18px',
                   borderRadius: 12,
                   fontSize: 13,
@@ -1920,13 +1920,13 @@ export default function TimekeepingDeviceManagement() {
             ) : lanScanResult.discoveredDevices?.length === 0 ? (
               <div
                 style={{
-                  background: '#ffffff',
+                  background: '#FFFDF7',
                   padding: '14px 16px',
                   borderRadius: 12,
                   fontSize: 13,
                   color: '#475569',
                   lineHeight: 1.55,
-                  border: '1px solid #e2e8f0'
+                  border: '1px solid #DFD3B6'
                 }}
               >
                 Chưa tìm thấy máy chấm công nào đang bật trong dải mạng này. Bạn hãy kiểm tra xem máy chấm công ở cổng đã cắm điện và dùng chung mạng Wi-Fi/dây mạng với máy tính này chưa, hoặc nhập địa chỉ của máy (ví dụ: <code>192.168.1.8</code>) vào ô bên trên rồi bấm <strong>Quét lại</strong>.
@@ -2240,7 +2240,7 @@ export default function TimekeepingDeviceManagement() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', paddingTop: 4 }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, color: '#1d4ed8', cursor: 'pointer' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, color: '#1B6B32', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={deviceForm.autoSyncOnChange}
@@ -2287,8 +2287,8 @@ export default function TimekeepingDeviceManagement() {
                 width: 54,
                 height: 54,
                 borderRadius: 16,
-                background: '#eff6ff',
-                color: '#2563eb',
+                background: '#F2FCE2',
+                color: '#237B3D',
                 display: 'grid',
                 placeItems: 'center'
               }}
@@ -3135,7 +3135,7 @@ export default function TimekeepingDeviceManagement() {
       {/* ─── KHỐI 5: ĐỊA CHỈ NHẬN ĐIỂM DANH TỰ ĐỘNG THEO TÊN MIỀN & THÔNG BÁO TRỰC TIẾP ─── */}
       <section className="hik-webhook-strip">
         <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#1d4ed8', textTransform: 'uppercase', marginBottom: 4 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#1B6B32', textTransform: 'uppercase', marginBottom: 4 }}>
             Địa chỉ nhận điểm danh tự động theo tên miền hiện tại ({resolvedSchoolCode})
           </div>
           <div className="hik-webhook-url-box">
@@ -3225,8 +3225,8 @@ export default function TimekeepingDeviceManagement() {
                       fontSize: 10.5,
                       fontWeight: 800,
                       marginBottom: 6,
-                      background: confirmState.tone === 'danger' ? '#fff1f2' : '#eef2ff',
-                      color: confirmState.tone === 'danger' ? '#be123c' : '#4338ca'
+                      background: confirmState.tone === 'danger' ? '#fff1f2' : '#EFFBD9',
+                      color: confirmState.tone === 'danger' ? '#be123c' : '#1B6B32'
                     }}
                   >
                     {confirmState.badge}
@@ -3261,8 +3261,8 @@ export default function TimekeepingDeviceManagement() {
                       alignItems: 'flex-start',
                       padding: 12,
                       borderRadius: 12,
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
+                      background: '#FAF3DF',
+                      border: '1px solid #DFD3B6',
                       fontSize: 12.5,
                       cursor: 'pointer'
                     }}
@@ -3706,8 +3706,8 @@ export default function TimekeepingDeviceManagement() {
                   padding: '11px 14px',
                   marginBottom: 16,
                   borderRadius: 11,
-                  background: '#f8fafc',
-                  border: '1px solid #dbeafe',
+                  background: '#FAF3DF',
+                  border: '1px solid #E5F7CA',
                   fontSize: 13,
                   color: '#334155',
                   lineHeight: 1.5
@@ -3734,9 +3734,9 @@ export default function TimekeepingDeviceManagement() {
                     marginBottom: 14,
                     padding: '10px 14px',
                     borderRadius: 10,
-                    background: '#eff6ff',
-                    border: '1px solid #93c5fd',
-                    color: '#1d4ed8',
+                    background: '#F2FCE2',
+                    border: '1px solid #9AE058',
+                    color: '#1B6B32',
                     fontSize: 12.5,
                     fontWeight: 700,
                     display: 'flex',
