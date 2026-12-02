@@ -5,7 +5,7 @@
  */
 
 export const ROLE_LABELS_VI = {
-  admin: 'Quản trị phân hiệu',
+  admin: 'Quản trị viên nhà trường',
   principal: 'Hiệu trưởng / Ban giám hiệu',
   hr: 'Nhân sự & Hành chính (HR)',
   accountant: 'Kế toán tài chính',
@@ -13,7 +13,7 @@ export const ROLE_LABELS_VI = {
   chef: 'Bếp bán trú',
   guard: 'Bảo vệ cổng trường',
   parent: 'Phụ huynh học sinh',
-  superadmin: 'Quản trị hệ thống tổng',
+  superadmin: 'Quản trị nền tảng SaaS',
   system: 'Hệ thống tự động'
 };
 
@@ -72,13 +72,13 @@ export const CATEGORY_LABELS_VI = {
   requests: 'Yêu cầu cá nhân',
   internal: 'Thông báo nội bộ',
   finance: 'Tài chính & Học phí',
-  system: 'Cài đặt phân hiệu',
+  system: 'Cài đặt nhà trường',
   reports: 'Báo cáo thống kê',
   audit: 'Nhật ký hoạt động'
 };
 
 const SCOPE_LABELS_VI = {
-  management: 'Quản lý toàn phân hiệu',
+  management: 'Quản lý toàn trường',
   self: 'Hồ sơ cá nhân của chính mình',
   scoped: 'Trong phạm vi lớp / bộ phận phụ trách'
 };
@@ -93,7 +93,7 @@ const FALLBACK_ROUTE_TITLES = [
   [/\/system\/accounts\/handover-slips/, 'Tra cứu Phiếu bàn giao tài khoản & mật khẩu'],
   [/\/system\/accounts/, 'Xem danh sách Tài khoản nhân sự trong trường'],
   [/\/system\/parents/, 'Xem danh sách Tài khoản phụ huynh'],
-  [/\/hr\/audit/, 'Mở xem Nhật ký hoạt động phân hiệu'],
+  [/\/hr\/audit/, 'Mở xem Nhật ký hoạt động nhà trường'],
   [/\/hr\/internal\/my-announcements/, 'Xem hộp thư Thông báo nội bộ cá nhân'],
   [/\/hr\/internal\/my-timesheets/, 'Xem phiếu đối chiếu Bảng công cá nhân'],
   [/\/hr\/internal/, 'Xem quản lý Thông báo nội bộ & Bảng công'],

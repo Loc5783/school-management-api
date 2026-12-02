@@ -62,9 +62,11 @@ const extractModulePricingList = (saasPricing) => {
 const PLAN_LABELS = {
   professional: 'Gói Toàn diện',
   standard: 'Gói Tiêu chuẩn',
-  enterprise: 'Gói Chuỗi trường',
+  enterprise: 'Gói Mở rộng Cao cấp',
   trial: 'Dùng thử'
 };
+
+const ANALYTICS_PAGE_SIZE = 10;
 
 const formatInt = (val) => new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0));
 
@@ -106,6 +108,7 @@ export default function SuperAdminUsageAnalyticsPanel({
 
   const [query, setQuery] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
+  const [tablePage, setTablePage] = useState(1);
 
   // Khung cấu hình nhanh Bảng giá Học sinh/năm & Giá bán từng Add-on ngay trên trang Báo cáo
   const [showPricingDrawer, setShowPricingDrawer] = useState(false);
@@ -238,6 +241,13 @@ export default function SuperAdminUsageAnalyticsPanel({
       );
     });
   }, [schools, query, planFilter]);
+
+  const totalTablePages = Math.max(1, Math.ceil(filteredSchools.length / ANALYTICS_PAGE_SIZE));
+  const safeTablePage = Math.min(tablePage, totalTablePages);
+  const pagedSchools = useMemo(
+    () => filteredSchools.slice((safeTablePage - 1) * ANALYTICS_PAGE_SIZE, safeTablePage * ANALYTICS_PAGE_SIZE),
+    [filteredSchools, safeTablePage]
+  );
 
   const handleExportSummaryCsv = () => {
     const headers = [
@@ -672,19 +682,25 @@ export default function SuperAdminUsageAnalyticsPanel({
             <Icon name="search" size={16} />
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setTablePage(1);
+              }}
               placeholder="Tìm theo mã trường, tên trường hoặc người đại diện..."
             />
           </label>
           <select
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setTablePage(1);
+            }}
             style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 600 }}
           >
             <option value="all">Tất cả gói hợp đồng ({schools.length})</option>
             <option value="professional">Gói Toàn diện (Professional)</option>
             <option value="standard">Gói Tiêu chuẩn</option>
-            <option value="enterprise">Gói Chuỗi trường (Enterprise)</option>
+            <option value="enterprise">Gói Mở rộng Cao cấp (Enterprise)</option>
             <option value="trial">Đang Dùng thử (Trial)</option>
           </select>
         </div>
@@ -702,14 +718,14 @@ export default function SuperAdminUsageAnalyticsPanel({
               </tr>
             </thead>
             <tbody>
-              {filteredSchools.length === 0 ? (
+              {pagedSchools.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: '32px 0', color: '#64748b' }}>
                     Không có trường học nào khớp điều kiện tìm kiếm.
                   </td>
                 </tr>
               ) : (
-                filteredSchools.map((s) => {
+                pagedSchools.map((s) => {
                   const rc = s.accountStats?.roleCounts || {};
                   const bill = s.saasBilling || {};
                   const activeAddons = bill.activeAddons || [];
@@ -850,6 +866,47 @@ export default function SuperAdminUsageAnalyticsPanel({
             </tbody>
           </table>
         </div>
+
+        {totalTablePages > 1 && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+              padding: '14px 22px',
+              borderTop: '1px solid #e2e8f0'
+            }}
+          >
+            <small style={{ color: '#475569', fontWeight: 600 }}>
+              Hiển thị {(safeTablePage - 1) * ANALYTICS_PAGE_SIZE + 1}–
+              {Math.min(safeTablePage * ANALYTICS_PAGE_SIZE, filteredSchools.length)} trên tổng số{' '}
+              {formatInt(filteredSchools.length)} trường
+            </small>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={safeTablePage <= 1}
+                onClick={() => setTablePage((p) => Math.max(1, p - 1))}
+              >
+                ← Trang trước
+              </button>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#1e3a8a', padding: '0 6px' }}>
+                Trang {safeTablePage} / {totalTablePages}
+              </span>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={safeTablePage >= totalTablePages}
+                onClick={() => setTablePage((p) => Math.min(totalTablePages, p + 1))}
+              >
+                Trang sau →
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

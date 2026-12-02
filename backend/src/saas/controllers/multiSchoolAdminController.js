@@ -25,6 +25,7 @@ const {
   updateSystemSettings,
   invalidatePlatformDashboardCache,
   getPlatformDashboardAndSchools,
+  searchPlatformSchoolsLookup,
   getPlatformGrowthAnalytics,
   getSchoolDetailedReport,
   listPlatformAuditLogs,
@@ -45,7 +46,7 @@ const BCRYPT_SALT_ROUNDS = 10;
 const parseQuotasInput = (rawQuotas, defaultStandards = {}) => {
   const maxCampuses = rawQuotas?.maxCampuses != null
     ? Number(rawQuotas.maxCampuses)
-    : (defaultStandards.defaultMaxCampusesPerSchool || 10);
+    : (defaultStandards.defaultMaxCampusesPerSchool || 1);
   const maxStudents = rawQuotas?.maxStudents != null
     ? Number(rawQuotas.maxStudents)
     : (defaultStandards.defaultMaxStudentsPerSchool || 800);
@@ -340,11 +341,11 @@ const changeSuperAdminPassword = async (req, res) => {
 };
 
 /**
- * Trả về toàn bộ Dashboard Hiệu năng, Cảnh báo, Sức khỏe Hệ thống & Danh sách Trường học.
+ * Trả về Dashboard Hiệu năng, Cảnh báo, Sức khỏe Hệ thống & Danh sách Trường học (có phân trang & tìm kiếm Server-side).
  */
 const listAllSchoolsOverview = async (req, res) => {
   try {
-    const dashboardData = await getPlatformDashboardAndSchools();
+    const dashboardData = await getPlatformDashboardAndSchools(req.query || {});
     return res.json({
       success: true,
       data: dashboardData
@@ -352,6 +353,22 @@ const listAllSchoolsOverview = async (req, res) => {
   } catch (err) {
     console.error('Lỗi tải Dashboard hệ thống đa trường:', err);
     return res.status(500).json({ success: false, message: 'Không thể tải dữ liệu điều hành hệ thống trường học' });
+  }
+};
+
+/**
+ * Tra cứu nhanh danh sách gọn nhẹ các trường học theo từ khóa (`q`, `status`, `limit`) cho ô chọn trường khi có hàng nghìn trường.
+ */
+const searchSchoolsLookupHandler = async (req, res) => {
+  try {
+    const items = await searchPlatformSchoolsLookup(req.query || {});
+    return res.json({
+      success: true,
+      data: items
+    });
+  } catch (err) {
+    console.error('Lỗi tra cứu nhanh trường học:', err);
+    return res.status(500).json({ success: false, message: 'Không thể tra cứu danh sách trường học' });
   }
 };
 
@@ -673,10 +690,13 @@ const createSchoolWithAdmin = async (req, res) => {
       });
     }
 
+    if (rawQuotas?.maxCampuses == null && parsedCampuses.length > quotas.maxCampuses) {
+      quotas.maxCampuses = parsedCampuses.length;
+    }
     if (parsedCampuses.length > quotas.maxCampuses) {
       return res.status(422).json({
         success: false,
-        message: `Số phân hiệu ban đầu (${parsedCampuses.length}) vượt quá hạn mức tối đa đã cấp (${quotas.maxCampuses})`
+        message: `Số đơn vị ban đầu (${parsedCampuses.length}) vượt quá hạn mức tối đa đã cấp (${quotas.maxCampuses})`
       });
     }
 
@@ -1174,6 +1194,7 @@ module.exports = {
   getSuperAdminMe,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
+  searchSchoolsLookupHandler,
   getPlatformGrowthReportHandler,
   getSchoolDetailedReportHandler,
   getSystemSettingsHandler,

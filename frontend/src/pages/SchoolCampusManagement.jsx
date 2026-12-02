@@ -187,14 +187,14 @@ export default function SchoolCampusManagement() {
 
       setNotice({
         type: 'success',
-        text: 'Đã lưu thành công toàn bộ cài đặt vận hành cho phân hiệu trường của bạn!'
+        text: 'Đã lưu thành công toàn bộ cài đặt vận hành cho nhà trường!'
       });
       await load();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setNotice({
         type: 'error',
-        text: toFriendlyVietnameseNotice(err, 'Chưa lưu được cài đặt của phân hiệu. Bạn vui lòng kiểm tra lại các ô vừa nhập nhé.')
+        text: toFriendlyVietnameseNotice(err, 'Chưa lưu được cài đặt của nhà trường. Bạn vui lòng kiểm tra lại các ô vừa nhập nhé.')
       });
     } finally {
       setSavingSettings(false);
@@ -229,15 +229,15 @@ export default function SchoolCampusManagement() {
     <AppShell
       title={
         activeTab === 'settings'
-          ? 'Cài đặt Vận hành Phân hiệu'
+          ? 'Cài đặt Vận hành Nhà trường'
           : isAdmin
-            ? 'Hồ sơ Phân hiệu & Gói Phần mềm'
-            : 'Thông tin Phân hiệu Trường'
+            ? 'Hồ sơ Nhà trường & Gói Phần mềm'
+            : 'Thông tin Nhà trường'
       }
       subtitle={
         activeTab === 'settings'
-          ? 'Thiết lập thông tin liên hệ, khung giờ đón trả trẻ, giờ chốt suất ăn bếp và quy tắc an toàn riêng cho phân hiệu.'
-          : 'Theo dõi quy mô lớp học, thông tin đơn vị, đường dẫn nhận điểm danh tự động và các phân hệ được cấp phép.'
+          ? 'Thiết lập thông tin liên hệ, khung giờ đón trả trẻ, giờ chốt suất ăn bếp và quy tắc an toàn của nhà trường.'
+          : 'Theo dõi quy mô lớp học, thông tin nhà trường, đường dẫn nhận điểm danh tự động và các phân hệ được cấp phép.'
       }
       actions={(
         <div className="toolbar-buttons">
@@ -273,8 +273,8 @@ export default function SchoolCampusManagement() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Icon name="wrench" size={16} />
               <span>
-                <strong>Phiên Kỹ thuật viên Nhà cung cấp:</strong> Đang cấu hình bàn giao cho{' '}
-                <strong>{school?.name || '—'} ({school?.code || '—'})</strong>. Bạn có thể chuyển nhanh sang phân hiệu khác ở thanh menu bên trái.
+                <strong>Phiên Hỗ trợ Kỹ thuật (SuperAdmin):</strong> Đang hỗ trợ cấu hình trực tiếp cho{' '}
+                <strong>{school?.name || '—'} ({school?.code || '—'})</strong>.
               </span>
             </div>
             {canOpenDevices && (
@@ -293,7 +293,7 @@ export default function SchoolCampusManagement() {
             onClick={() => switchTab('settings')}
           >
             <Icon name="settings" size={15} />
-            <span>Cài đặt Vận hành Phân hiệu</span>
+            <span>Cài đặt Vận hành Nhà trường</span>
           </button>
           <button
             type="button"
@@ -301,7 +301,7 @@ export default function SchoolCampusManagement() {
             onClick={() => switchTab('overview')}
           >
             <Icon name="shield" size={15} />
-            <span>Hồ sơ Phân hiệu &amp; Gói Phần mềm</span>
+            <span>Hồ sơ Nhà trường &amp; Gói Phần mềm</span>
           </button>
         </div>
 
@@ -319,7 +319,7 @@ export default function SchoolCampusManagement() {
         {loading ? (
           <div className="content-card inline-loader">
             <span className="loading-orb" />
-            Đang tải thông tin cấu hình của phân hiệu...
+            Đang tải thông tin cấu hình của nhà trường...
           </div>
         ) : activeTab === 'settings' ? (
           /* ─── CHẾ ĐỘ 1: BIỂU MẪU CÀI ĐẶT VẬN HÀNH 3 KHỐI CÂN ĐỐI + CỘT TÓM TẮT TRỰC QUAN ─── */
@@ -329,17 +329,17 @@ export default function SchoolCampusManagement() {
               autoComplete="off"
               onSubmit={handleSaveCampusSettings}
             >
-              {/* KHỐI 1: THÔNG TIN ĐƠN VỊ & LIÊN HỆ PHÂN HIỆU */}
+              {/* KHỐI 1: THÔNG TIN ĐƠN VỊ & LIÊN HỆ NHÀ TRƯỜNG */}
               <section className="hn-form-section-card">
                 <div className="hn-section-head">
                   <span className="hn-section-icon blue">
                     <Icon name="shield" size={20} />
                   </span>
                   <div>
-                    <h3>1. Thông tin Đại diện &amp; Liên hệ của Phân hiệu</h3>
+                    <h3>1. Thông tin Đại diện &amp; Liên hệ của Nhà trường</h3>
                     <p>
                       Hiển thị trên phiếu thông báo, sổ liên lạc điện tử và thông tin liên hệ dành cho phụ huynh của{' '}
-                      <strong>{school?.name || 'phân hiệu'}</strong>.
+                      <strong>{school?.name || 'nhà trường'}</strong>.
                     </p>
                   </div>
                 </div>
@@ -406,7 +406,7 @@ export default function SchoolCampusManagement() {
 
                     <div className="hn-field">
                       <label className="hn-field-label" htmlFor="cfg-address">
-                        Địa chỉ phân hiệu trường
+                        Địa chỉ nhà trường
                       </label>
                       <input
                         id="cfg-address"
@@ -506,7 +506,7 @@ export default function SchoolCampusManagement() {
 
                   <div className="hn-field">
                     <label className="hn-field-label" htmlFor="cfg-gate-notes">
-                      Hướng dẫn đón trả trẻ tại cổng phân hiệu
+                      Hướng dẫn đón trả trẻ tại cổng trường
                     </label>
                     <textarea
                       id="cfg-gate-notes"
@@ -600,8 +600,8 @@ export default function SchoolCampusManagement() {
                     <span className="hn-save-dot" />
                     <span>
                       {hasUnsavedChanges
-                        ? 'Bạn có thay đổi mới chưa lưu — hãy bấm Lưu cài đặt để áp dụng cho phân hiệu.'
-                        : 'Toàn bộ thông số đang đồng bộ với cấu hình hiện hành của phân hiệu.'}
+                        ? 'Bạn có thay đổi mới chưa lưu — hãy bấm Lưu cài đặt để áp dụng cho nhà trường.'
+                        : 'Toàn bộ thông số đang đồng bộ với cấu hình hiện hành của nhà trường.'}
                     </span>
                   </div>
 
@@ -618,7 +618,7 @@ export default function SchoolCampusManagement() {
                     )}
                     <button type="submit" className="button button-primary" disabled={savingSettings}>
                       <Icon name="check" size={16} />
-                      {savingSettings ? 'Đang lưu cài đặt...' : 'Lưu cài đặt phân hiệu'}
+                      {savingSettings ? 'Đang lưu cài đặt...' : 'Lưu cài đặt nhà trường'}
                     </button>
                   </div>
                 </div>
@@ -630,15 +630,15 @@ export default function SchoolCampusManagement() {
               <div className="hn-summary-card">
                 <p className="card-kicker" style={{ color: '#2563eb' }}>TÓM TẮT ĐANG ÁP DỤNG</p>
                 <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                  {school?.name || 'Phân hiệu hiện tại'}
+                  {school?.name || 'Nhà trường'}
                 </h3>
                 <p style={{ margin: 0, fontSize: 12.2, color: '#64748b', lineHeight: 1.45 }}>
-                  Bảng xem nhanh các mốc vận hành tự động của phân hiệu <strong>{school?.code || '—'}</strong>.
+                  Bảng xem nhanh các mốc vận hành tự động của trường <strong>{school?.code || '—'}</strong>.
                 </p>
 
                 <div className="hn-summary-list">
                   <div className="hn-summary-row">
-                    <span>Mã phân hiệu</span>
+                    <span>Mã trường học</span>
                     <strong>{school?.code || '—'}</strong>
                   </div>
                   <div className="hn-summary-row">
@@ -668,7 +668,7 @@ export default function SchoolCampusManagement() {
 
               {isAdmin && (
                 <div className="hn-summary-card" style={{ background: '#ffffff', borderColor: '#e2e8f0' }}>
-                  <p className="card-kicker">LỐI TẮT QUẢN TRỊ PHÂN HIỆU</p>
+                  <p className="card-kicker">LỐI TẮT QUẢN TRỊ NHÀ TRƯỜNG</p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                     {canOpenAccounts && (
                       <Link
@@ -742,13 +742,13 @@ export default function SchoolCampusManagement() {
             </aside>
           </div>
         ) : (
-          /* ─── CHẾ ĐỘ 2: HỒ SƠ PHÂN HIỆU, CHỈ SỐ TỔNG QUAN & GÓI PHẦN MỀM ─── */
+          /* ─── CHẾ ĐỘ 2: HỒ SƠ NHÀ TRƯỜNG, CHỈ SỐ TỔNG QUAN & GÓI PHẦN MỀM ─── */
           <div style={{ display: 'grid', gap: 20 }}>
             <div className="classroom-summary-grid" style={{ marginBottom: 0 }}>
               <article>
                 <span className="summary-badge blue"><Icon name="shield" size={20} /></span>
                 <div>
-                  <small>MÃ PHÂN HIỆU TRƯỜNG</small>
+                  <small>MÃ ĐỊNH DANH TRƯỜNG</small>
                   <strong>{school?.code || 'HOANANG'}</strong>
                 </div>
               </article>
@@ -778,17 +778,17 @@ export default function SchoolCampusManagement() {
             <section className="content-card" style={{ padding: '24px 26px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
                 <div>
-                  <p className="card-kicker">THÔNG TIN ĐƠN VỊ PHÂN HIỆU</p>
+                  <p className="card-kicker">THÔNG TIN ĐƠN VỊ TRƯỜNG HỌC</p>
                   <h2 style={{ margin: '4px 0 6px', fontSize: 20, color: '#0f172a' }}>
                     {school?.name || 'Trường Mầm non'} ({school?.code || '—'})
                   </h2>
                   <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-                    Thông tin hồ sơ và định mức hoạt động của phân hiệu. Bấm <strong>Chỉnh sửa cài đặt phân hiệu</strong> để đổi giờ đón trả, hotline hoặc địa chỉ.
+                    Thông tin hồ sơ và định mức hoạt động của nhà trường. Bấm <strong>Chỉnh sửa cài đặt nhà trường</strong> để đổi giờ đón trả, hotline hoặc địa chỉ.
                   </p>
                 </div>
                 {isAdmin && (
                   <button type="button" className="button button-primary" onClick={() => switchTab('settings')}>
-                    <Icon name="settings" size={15} /> Chỉnh sửa cài đặt phân hiệu
+                    <Icon name="settings" size={15} /> Chỉnh sửa cài đặt nhà trường
                   </button>
                 )}
               </div>
@@ -801,7 +801,7 @@ export default function SchoolCampusManagement() {
                 }}
               >
                 <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ PHÂN HIỆU</small>
+                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ NHÀ TRƯỜNG</small>
                   <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{settingsForm.headquartersAddress || 'Chưa cập nhật địa chỉ'}</strong>
                 </div>
                 <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
@@ -835,9 +835,9 @@ export default function SchoolCampusManagement() {
                 }}
               >
                 <div style={{ marginBottom: 14 }}>
-                  <p className="card-kicker" style={{ color: '#1d4ed8' }}>ĐIỀU HÀNH NHANH PHÂN HIỆU ({school?.code || 'TRƯỜNG'})</p>
+                  <p className="card-kicker" style={{ color: '#1d4ed8' }}>ĐIỀU HÀNH NHANH NHÀ TRƯỜNG ({school?.code || 'TRƯỜNG'})</p>
                   <h3 style={{ margin: '4px 0 4px', fontSize: 17, color: '#0f172a' }}>
-                    Quản lý tài khoản chức năng, lớp học &amp; thiết bị của phân hiệu
+                    Quản lý tài khoản chức năng, lớp học &amp; thiết bị của nhà trường
                   </h3>
                 </div>
 
@@ -878,7 +878,7 @@ export default function SchoolCampusManagement() {
                     >
                       <span className="quick-icon green"><Icon name="classes" size={18} /></span>
                       <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học Phân hiệu</strong>
+                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học của Trường</strong>
                         <small style={{ color: '#64748b', fontSize: 12 }}>Mở lớp mới &amp; gán Giáo viên chủ nhiệm</small>
                       </span>
                     </Link>
@@ -920,7 +920,7 @@ export default function SchoolCampusManagement() {
                     <span className="quick-icon amber"><Icon name="fileText" size={18} /></span>
                     <span style={{ minWidth: 0 }}>
                       <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Nhật ký Hoạt động Trường</strong>
-                      <small style={{ color: '#64748b', fontSize: 12 }}>Tra cứu lịch sử thao tác trong phân hiệu</small>
+                      <small style={{ color: '#64748b', fontSize: 12 }}>Tra cứu lịch sử thao tác trong nhà trường</small>
                     </span>
                   </Link>
                 </div>
@@ -932,7 +932,7 @@ export default function SchoolCampusManagement() {
               <h3 style={{ margin: '4px 0 8px', fontSize: 17, color: '#1e3a8a' }}>
                 {hasTimekeepingAddon
                   ? 'Địa chỉ nhận điểm danh khuôn mặt tự động & Danh sách phân hệ mở'
-                  : 'Danh sách các phân hệ phần mềm đang kích hoạt cho phân hiệu'}
+                  : 'Danh sách các phân hệ phần mềm đang kích hoạt cho nhà trường'}
               </h3>
               {hasTimekeepingAddon && (
                 <>
@@ -956,7 +956,7 @@ export default function SchoolCampusManagement() {
                       }}
                     >
                       <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
-                        Địa chỉ nhận dữ liệu tự động của phân hiệu:{' '}
+                        Địa chỉ nhận dữ liệu tự động của trường:{' '}
                         <code style={{ fontWeight: 800, color: '#1e3a8a' }}>{dynamicWebhookUrl}</code>
                       </span>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -977,7 +977,7 @@ export default function SchoolCampusManagement() {
               {Array.isArray(school?.enabledModules) && school.enabledModules.length > 0 && (
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#475569', marginBottom: 10 }}>
-                    CÁC PHÂN HỆ CHỨC NĂNG ĐANG ĐƯỢC BẬT CHO PHÂN HIỆU ({school.enabledModules.length} phân hệ):
+                    CÁC PHÂN HỆ CHỨC NĂNG ĐANG ĐƯỢC BẬT CHO NHÀ TRƯỜNG ({school.enabledModules.length} phân hệ):
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {school.enabledModules.map((modKey) => (

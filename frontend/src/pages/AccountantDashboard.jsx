@@ -84,8 +84,10 @@ export default function AccountantDashboard() {
           <article className="content-card"><small>CÒN PHẢI THU</small><strong>{state.finance ? money(state.finance.totalRemaining) : '—'}</strong><span>Chưa bao gồm kỳ khác</span><Link to={`/finance?tab=debts&period=${period}`}>Xem công nợ →</Link></article>
           <article className="content-card accounting-metric-warning"><small>NỢ QUÁ HẠN</small><strong>{state.debts ? money(state.debts.summary?.overdueDebt) : '—'}</strong><span>{state.debts?.summary?.invoices ?? '—'} hóa đơn còn nợ trong kỳ</span><Link to={`/finance?tab=debts&period=${period}`}>Xem danh sách →</Link></article>
         </div>
-        <Link className="button button-secondary" to="/accounting/cashbook">Mở sổ đối soát thu – chi →</Link>
-        <Link className="button button-secondary" to="/accounting/report">Xem báo cáo kế toán →</Link>
+        <div className="toolbar-buttons" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <Link className="button button-secondary" to="/accounting/cashbook">Mở sổ đối soát thu – chi →</Link>
+          <Link className="button button-secondary" to="/accounting/report">Xem báo cáo kế toán →</Link>
+        </div>
         {(state.errors.finance || state.errors.debts) && <p className="accounting-error" role="alert">{state.errors.finance && `Báo cáo thu: ${state.errors.finance}. `}{state.errors.debts && `Công nợ: ${state.errors.debts}.`}</p>}
         <section className="content-card accounting-section">
           <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to="/finance">Mở sổ học phí</Link></div>

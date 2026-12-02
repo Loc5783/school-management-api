@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import Icon from '../components/Icon';
+import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
 import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
 
 export default function Login() {
@@ -77,9 +78,9 @@ export default function Login() {
         setError(err.response?.data?.message || 'Tài khoản trùng ở nhiều trường, vui lòng nhập thêm Mã trường học.');
         setTimeout(() => schoolCodeInputRef.current?.focus(), 60);
       } else if (errCode === 'ACCOUNT_LOCKED') {
-        setError('Tài khoản đã bị tạm khóa hoặc ngưng hoạt động. Vui lòng liên hệ quản trị hệ thống.');
+        setError('Tài khoản đã bị tạm khóa hoặc ngưng hoạt động. Vui lòng liên hệ quản trị nhà trường.');
       } else if (errCode === 'TENANT_SUSPENDED') {
-        setError('Cơ sở trường học đang tạm ngừng hoạt động. Vui lòng liên hệ quản trị hệ thống.');
+        setError('Trường học đang tạm ngừng hoạt động. Vui lòng liên hệ quản trị hệ thống.');
       } else {
         setError(err.response?.data?.message || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin tài khoản.');
       }
@@ -89,75 +90,114 @@ export default function Login() {
   };
 
   return (
-    <main className="login-page login-page-refresh">
-      <section className="login-presentation" aria-label="Giới thiệu hệ thống Hoa Nắng">
-        <div className="login-glow glow-one" />
-        <div className="login-glow glow-two" />
-
-        <div className="login-brand">
-          <span className="brand-mark"><span>H</span></span>
-          <span><strong>Hoa Nắng</strong><small>School Management</small></span>
+    <main className="login-page login-page-refresh hn-login-meadow">
+      <section className="login-presentation" aria-label="Giới thiệu hệ thống Hoa Nắng School – Mầm Non">
+        <div className="hn-login-top-lockup">
+          <img
+            src={HOA_NANG_ASSETS.logos.appIconRounded}
+            alt="Biểu tượng Hoa Nắng School"
+            width={42}
+            height={42}
+          />
+          <div>
+            <strong>Hoa Nắng School</strong>
+            <small>Mầm Non · Phát triển &amp; Nuôi dưỡng</small>
+          </div>
         </div>
 
-        <div className="presentation-copy">
-          <span className="login-story-label">NỀN TẢNG QUẢN LÝ MẦM NON ĐA TRƯỜNG</span>
-          <h1>Mọi việc của trường,<br /><em>gọn trong một nơi.</em></h1>
-          <p>Hỗ trợ quản trị tập trung toàn hệ thống chuỗi trường, tài khoản độc lập từng trường và chia tách nhiều phân hiệu.</p>
+        <div className="hn-login-hero-stage">
+          <div className="presentation-copy">
+            <span className="login-story-label">ĐỒNG BỘ WEB &amp; MOBILE APP HOA NẮNG</span>
+            <h1>
+              Mọi việc của trường,<br />
+              <em>ấm áp trong một nơi.</em>
+            </h1>
+            <p>
+              Nền tảng SaaS vận hành độc lập cho từng trường mầm non, mở rộng linh hoạt hàng nghìn trường trên toàn quốc và kết nối tức thời Nhà trường – Giáo viên – Phụ huynh.
+            </p>
+          </div>
+
+          <div className="hn-login-mascot-figure" aria-hidden="true">
+            <img
+              src={HOA_NANG_ASSETS.illustrations3D.fullBody}
+              alt=""
+              width={196}
+              height={196}
+              loading="eager"
+              decoding="async"
+            />
+          </div>
         </div>
 
         <div className="login-platform-preview" aria-hidden="true">
           <div className="preview-heading">
-            <span>Hôm nay tại Hoa Nắng</span>
-            <span className="preview-live-badge"><i />Trực tuyến</span>
+            <span>Hôm nay tại Hoa Nắng School</span>
+            <span className="preview-live-badge"><i />Đồng bộ thời gian thực</span>
           </div>
           <div className="preview-main-row">
-            <b>Vận hành thông suốt</b>
-            <p>Dữ liệu điểm danh, sức khỏe, lớp học và bán trú được đồng bộ tức thời</p>
+            <b>Chăm sóc trẻ chu đáo &amp; minh bạch</b>
+            <p>Điểm danh QR/Khuôn mặt, thực đơn lưu mẫu 24h, sổ chăm sóc bé và học phí đồng bộ xuyên suốt</p>
           </div>
           <div className="preview-metrics-grid">
             <div className="preview-metric-card">
               <span className="metric-icon green"><Icon name="attendance" size={17} /></span>
               <div>
                 <strong>98.5%</strong>
-                <small>Điểm danh</small>
+                <small>Điểm danh &amp; Đón trẻ</small>
               </div>
             </div>
             <div className="preview-metric-card">
               <span className="metric-icon blue"><Icon name="classes" size={17} /></span>
               <div>
-                <strong>Đa cơ sở</strong>
-                <small>Trường & Phân hiệu</small>
+                <strong>1.000+</strong>
+                <small>Trường độc lập</small>
               </div>
             </div>
             <div className="preview-metric-card">
               <span className="metric-icon amber"><Icon name="utensils" size={17} /></span>
               <div>
-                <strong>An toàn</strong>
-                <small>Bếp ăn & Y tế</small>
+                <strong>Chuẩn 24h</strong>
+                <small>Bếp ăn &amp; Y tế</small>
               </div>
             </div>
           </div>
         </div>
 
         <div className="login-highlights">
-          <span><b><Icon name="attendance" size={18} /></b>Theo dõi điểm danh tức thời</span>
-          <span><b><Icon name="shield" size={18} /></b>Tự động nhận diện vai trò</span>
-          <span><b><Icon name="users" size={18} /></b>Kết nối nhà trường và phụ huynh</span>
+          <span><b><Icon name="attendance" size={18} /></b>Điểm danh &amp; trả trẻ an toàn</span>
+          <span><b><Icon name="shield" size={18} /></b>Cách ly dữ liệu từng trường</span>
+          <span><b><Icon name="users" size={18} /></b>Đồng bộ App Phụ huynh &amp; Web</span>
         </div>
       </section>
 
       <section className="login-form-section">
         <div className="login-form-wrap">
-          <div className="mobile-brand login-brand">
-            <span className="brand-mark"><span>H</span></span>
-            <span><strong>Hoa Nắng</strong><small>School Management</small></span>
+          <div className="mobile-brand login-brand" style={{ marginBottom: 18 }}>
+            <img
+              src={HOA_NANG_ASSETS.logos.appIconRounded}
+              alt="Hoa Nắng School"
+              width={40}
+              height={40}
+              style={{ borderRadius: 12 }}
+            />
+            <span>
+              <strong style={{ color: '#1B6B32' }}>Hoa Nắng School</strong>
+              <small style={{ color: '#52616E', textTransform: 'none' }}>Mầm Non · Nuôi dưỡng</small>
+            </span>
           </div>
 
-          <div className="login-welcome-icon"><Icon name="shield" size={22} /></div>
+          <div className="hn-login-welcome-sprout" aria-hidden="true">
+            <img
+              src={HOA_NANG_ASSETS.illustrations3D.appIconTransparent}
+              alt=""
+              width={56}
+              height={56}
+            />
+          </div>
           <p className="eyebrow">CHÀO MỪNG TRỞ LẠI</p>
-          <h2>Đăng nhập hệ thống</h2>
+          <h2>Đăng nhập Hoa Nắng</h2>
           <p className="login-intro">
-            Nhập tài khoản và mật khẩu — hệ thống tự động nhận diện vai trò và chuyển vào đúng giao diện làm việc.
+            Nhập tài khoản và mật khẩu — hệ thống tự động nhận diện vai trò và mở đúng không gian làm việc của trường bạn.
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
@@ -234,7 +274,7 @@ export default function Login() {
                       setSchoolCode(event.target.value.toUpperCase());
                       if (error) setError('');
                     }}
-                    placeholder="VD: HOANANG-A (để trống nếu là Admin Tổng)"
+                    placeholder="VD: HOANANG-A (để trống nếu là SuperAdmin)"
                     spellCheck="false"
                   />
                   {schoolCode && (
@@ -261,26 +301,29 @@ export default function Login() {
                   background: 'none',
                   border: 'none',
                   padding: 0,
-                  color: '#4f46e5',
-                  fontSize: '13px',
-                  fontWeight: 600,
+                  color: '#237B3D',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
                   cursor: 'pointer'
                 }}
               >
                 {showSchoolCodeField ? 'Ẩn ô Mã trường học' : 'Nhập Mã trường học (nếu trùng tài khoản)'}
               </button>
-              <a href="mailto:admin@hoanang.edu.vn">Cần hỗ trợ?</a>
+              <a href="mailto:admin@hoanang.edu.vn" style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
             </div>
 
             {error && <p className="form-error" role="alert"><Icon name="alertCircle" size={16} />{error}</p>}
             <button className="button button-primary login-button" type="submit" disabled={loading}>
               {loading
                 ? <><span className="loading-orb" />Đang xác thực...</>
-                : <>Đăng nhập <Icon name="chevronRight" size={18} /></>}
+                : <>Đăng nhập hệ thống <Icon name="chevronRight" size={18} /></>}
             </button>
           </form>
 
-          <div className="login-support"><Icon name="shield" size={17} /><span>Thông tin của bạn được bảo vệ an toàn.</span></div>
+          <div className="login-support">
+            <Icon name="shield" size={17} />
+            <span>Dữ liệu từng trường được cách ly &amp; bảo mật an toàn.</span>
+          </div>
         </div>
       </section>
     </main>

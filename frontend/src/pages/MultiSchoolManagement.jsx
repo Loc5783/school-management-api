@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import { HoaNangBrandMark } from '../components/HoaNangBrandAssets';
+import RoleFeatureGuideModal from '../components/RoleFeatureGuideModal';
 import {
   SaasRevenueBreakdownDonut,
   SchoolComparisonBarChart
@@ -14,6 +16,7 @@ import SuperAdminSettingsPanel from '../components/SuperAdminSettingsPanel';
 import SuperAdminAuditPanel from '../components/SuperAdminAuditPanel';
 import {
   getSuperAdminSchools,
+  searchSuperAdminSchoolsLookup,
   createSchoolWithAdmin,
   updateSchoolAndAdmin,
   enterSchoolWorkspace,
@@ -141,9 +144,11 @@ const DEFAULT_MODULE_CATALOG = [
 const PLAN_LABELS = {
   professional: 'Gói Toàn diện (Professional)',
   standard: 'Gói Tiêu chuẩn',
-  enterprise: 'Gói Chuỗi trường (Enterprise)',
+  enterprise: 'Gói Mở rộng Cao cấp (Enterprise)',
   trial: 'Gói Dùng thử 30 ngày'
 };
+
+const SCHOOLS_PAGE_SIZE = 8;
 
 const CORE_ONLY_PRESET_MODULES = [
   'classrooms',
@@ -244,7 +249,7 @@ const makeEmptyCreateForm = (standards = {}, allModuleKeys = []) => ({
   adminPassword: generateRandomAdminPassword(),
   adminFullName: '',
   adminPhone: '',
-  maxCampuses: standards.defaultMaxCampusesPerSchool || 5,
+  maxCampuses: 1,
   maxStudents: standards.defaultMaxStudentsPerSchool || 800,
   maxStaff: standards.defaultMaxStaffPerSchool || 200,
   useCustomBasePrice: false,
@@ -296,6 +301,18 @@ export default function MultiSchoolManagement() {
   const [moduleCatalog, setModuleCatalog] = useState(DEFAULT_MODULE_CATALOG);
   const [systemSettings, setSystemSettings] = useState(null);
   const [schools, setSchools] = useState([]);
+  const [topSchools, setTopSchools] = useState([]);
+  const [recentSchools, setRecentSchools] = useState([]);
+  const [schoolsPage, setSchoolsPage] = useState(1);
+  const [schoolsPagination, setSchoolsPagination] = useState({
+    page: 1,
+    limit: SCHOOLS_PAGE_SIZE,
+    total: 0,
+    totalPages: 1
+  });
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [dispatchLookupQuery, setDispatchLookupQuery] = useState('');
+  const [dispatchSchoolOptions, setDispatchSchoolOptions] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
@@ -356,6 +373,7 @@ export default function MultiSchoolManagement() {
 
   // Modal Gửi Thông báo Hệ thống / Cấp phép xuống đúng Trường được chọn
   const [showDispatchModal, setShowDispatchModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
     targetScope: 'single',
     schoolId: '',
@@ -366,10 +384,22 @@ export default function MultiSchoolManagement() {
   const [dispatching, setDispatching] = useState(false);
   const [dispatchError, setDispatchError] = useState('');
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getSuperAdminSchools();
+      const res = await getSuperAdminSchools({
+        page: schoolsPage,
+        limit: SCHOOLS_PAGE_SIZE,
+        search: debouncedSearch || undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined
+      });
       const payload = res.data?.data || {};
       setSummary((prev) => ({ ...prev, ...(payload.summary || {}) }));
       setAddonAdoption(payload.addonAdoption || []);
@@ -384,6 +414,11 @@ export default function MultiSchoolManagement() {
         setSystemSettings(payload.settings);
       }
       setSchools(payload.schools || []);
+      setTopSchools(payload.topSchools || payload.schools || []);
+      setRecentSchools(payload.recentSchools || (payload.schools || []).slice(0, 6));
+      if (payload.pagination) {
+        setSchoolsPagination(payload.pagination);
+      }
     } catch (err) {
       if (err.response?.status === 401) {
         localStorage.removeItem('superadmin_token');
@@ -398,7 +433,7 @@ export default function MultiSchoolManagement() {
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, schoolsPage, debouncedSearch, statusFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -438,15 +473,39 @@ export default function MultiSchoolManagement() {
 
   const openDispatchNotificationModal = (school = null) => {
     setDispatchError('');
+    setDispatchLookupQuery('');
+    const fallbackList = recentSchools.length ? recentSchools : schools;
+    const initialChoices = school
+      ? [school, ...fallbackList.filter((s) => String(s._id) !== String(school._id))]
+      : fallbackList;
+    setDispatchSchoolOptions(initialChoices);
     setDispatchForm({
       targetScope: 'single',
-      schoolId: school?._id || schools[0]?._id || '',
+      schoolId: school?._id || initialChoices[0]?._id || '',
       type: 'system',
       title: '',
       message: ''
     });
     setShowDispatchModal(true);
   };
+
+  useEffect(() => {
+    if (!showDispatchModal) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchSuperAdminSchoolsLookup({ q: dispatchLookupQuery.trim(), status: 'active', limit: 30 })
+        .then((res) => {
+          if (!cancelled && Array.isArray(res.data?.data)) {
+            setDispatchSchoolOptions(res.data.data);
+          }
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showDispatchModal, dispatchLookupQuery]);
 
   const handleDispatchNotification = async (e) => {
     e.preventDefault();
@@ -576,7 +635,11 @@ export default function MultiSchoolManagement() {
   };
 
   const openEditModal = (school) => {
-    const fullSchool = schools.find((s) => String(s._id) === String(school._id)) || school;
+    const fullSchool =
+      schools.find((s) => String(s._id) === String(school._id)) ||
+      topSchools.find((s) => String(s._id) === String(school._id)) ||
+      recentSchools.find((s) => String(s._id) === String(school._id)) ||
+      school;
     const overrideObj = {};
     for (const ov of fullSchool.saasBilling?.addonOverrides || []) {
       if (ov?.moduleKey && ['free', 'per_student_year', 'flat_school_year'].includes(ov.pricingMode)) {
@@ -603,7 +666,7 @@ export default function MultiSchoolManagement() {
       adminFullName: fullSchool.primaryAdmin?.fullName || '',
       adminPhone: fullSchool.primaryAdmin?.phone || '',
       newAdminPassword: '',
-      maxCampuses: fullSchool.quotas?.maxCampuses || 10,
+      maxCampuses: 1,
       maxStudents: fullSchool.quotas?.maxStudents || 800,
       maxStaff: fullSchool.quotas?.maxStaff || 200,
       useCustomBasePrice: Boolean(fullSchool.saasBilling?.useCustomBasePrice),
@@ -750,19 +813,7 @@ export default function MultiSchoolManagement() {
     }
   };
 
-  const filteredSchools = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return schools.filter((s) => {
-      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        String(s.code || '').toLowerCase().includes(q) ||
-        String(s.name || '').toLowerCase().includes(q) ||
-        String(s.organizationCode || '').toLowerCase().includes(q) ||
-        String(s.primaryAdmin?.username || '').toLowerCase().includes(q)
-      );
-    });
-  }, [schools, searchQuery, statusFilter]);
+  const filteredSchools = schools;
 
   const addonCatalogMap = useMemo(() => {
     const list = saasPricing?.addonCatalog || [];
@@ -979,24 +1030,19 @@ export default function MultiSchoolManagement() {
 
   const sectionTitleMap = {
     overview: {
-      title: 'Trung tâm Điều hành Nền tảng Phần mềm SaaS Đa Trường',
-      subtitle: 'Giám sát tổng quan đơn vị trường sử dụng, tài khoản, doanh thu bản quyền phần mềm (ARR), các gói Add-on và sức khỏe hạ tầng máy chủ.'
+      title: 'Tổng quan Hệ thống Đa Trường'
     },
     analytics: {
-      title: 'Báo cáo Tổng kết Tăng trưởng, Tài khoản & Doanh thu Bản quyền SaaS',
-      subtitle: 'Theo dõi tăng trưởng số trường dùng theo thời điểm, số lượng tài khoản ở từng trường, định giá theo học sinh/năm và doanh thu từ các gói Add-on.'
+      title: 'Báo cáo Tăng trưởng & Doanh thu'
     },
     schools: {
-      title: 'Cấp phép Đơn vị Trường, Tài khoản Admin & Webhook',
-      subtitle: 'Phân phối gói phân hệ phần mềm và cấp tài khoản Admin riêng cho từng trường tự tạo Giám đốc, Giáo viên, Đầu bếp...'
+      title: 'Quản lý Trường & Tài khoản'
     },
     audit: {
-      title: 'Nhật ký Hoạt động Từng Trường, Webhook & Bảo mật',
-      subtitle: 'Tra cứu chi tiết nhật ký sử dụng nội bộ của từng trường, lịch sử gói tin máy chấm công và kiểm toán cấp nền tảng.'
+      title: 'Nhật ký Hệ thống & Webhook'
     },
     settings: {
-      title: 'Cấu hình Nền tảng Phân phối Phần mềm SaaS',
-      subtitle: 'Thiết lập thông tin đơn vị cung cấp phần mềm, thông báo bảo trì theo trường, hạn mức gói mặc định và chính sách bảo mật hạ tầng.'
+      title: 'Cấu hình Hệ thống'
     }
   };
 
@@ -1005,8 +1051,7 @@ export default function MultiSchoolManagement() {
       {isMobile ? (
         <div className="mobile-sidebar-header">
           <div className="brand">
-            <span className="brand-mark"><Icon name="sun" size={22} stroke={2.2} /></span>
-            <span><strong>Hoa Nắng</strong><small>SuperAdmin Center</small></span>
+            <HoaNangBrandMark title="Hoa Nắng School" subtitle="Trung tâm Đa Trường" iconSize={42} />
           </div>
           <button type="button" className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
             <Icon name="close" size={20} />
@@ -1014,11 +1059,7 @@ export default function MultiSchoolManagement() {
         </div>
       ) : (
         <div className="brand">
-          <span className="brand-mark"><Icon name="sun" size={22} stroke={2.2} /></span>
-          <span>
-            <strong>{systemSettings?.branding?.systemName ? 'Hoa Nắng SaaS' : 'Hoa Nắng'}</strong>
-            <small>Trung tâm Đa Trường</small>
-          </span>
+          <HoaNangBrandMark title="Hoa Nắng School" subtitle="Trung tâm Đa Trường" iconSize={44} />
         </div>
       )}
 
@@ -1094,36 +1135,37 @@ export default function MultiSchoolManagement() {
               >
                 <Icon name="menu" size={22} />
               </button>
-              <div>
-                <div className="topbar-eyebrow-row">
-                  <p className="eyebrow">
-                    {systemSettings?.branding?.systemName || 'TRUNG TÂM ĐIỀU HÀNH HỆ THỐNG ĐA TRƯỜNG'}
-                  </p>
-                  <span className="topbar-tenant-tag">
-                    <Icon name="shield" size={13} /> SUPERADMIN
-                  </span>
-                </div>
-                <h1>{activeMeta.title}</h1>
-                <p style={{ margin: '4px 0 0', fontSize: '13.5px', color: '#64748b' }}>{activeMeta.subtitle}</p>
+              <div className="topbar-heading-stack">
+                <h1 title={activeMeta.title}>{activeMeta.title}</h1>
               </div>
             </div>
           </div>
 
           <div className="topbar-actions">
-            <div className="toolbar-buttons" style={{ flexWrap: 'wrap' }}>
-              <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading}>
-                <Icon name="refresh" size={15} /> {loading ? 'Đang làm mới...' : 'Làm mới số liệu'}
+            <div className="toolbar-buttons">
+              <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading} title="Làm mới số liệu">
+                <Icon name="refresh" size={15} /> {loading ? 'Đang tải...' : 'Làm mới'}
               </button>
               {schools.length > 0 && (
-                <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(schools[0])}>
-                  <Icon name="bell" size={15} /> Gửi thông báo tới trường
+                <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(schools[0])} title="Gửi thông báo tới các trường">
+                  <Icon name="bell" size={15} /> Thông báo
                 </button>
               )}
               <button type="button" className="button button-primary" onClick={openCreateModal}>
-                <Icon name="plus" size={16} /> Cấp phép trường mới & Account
+                <Icon name="plus" size={16} /> Cấp phép trường
               </button>
             </div>
             <div className="topbar-utility-group">
+              <button
+                type="button"
+                className="topbar-guide-btn"
+                data-no-progress="true"
+                onClick={() => setShowGuideModal(true)}
+                title="Mở cẩm nang hướng dẫn cấp phép trường mới & giải thích trường dữ liệu SuperAdmin"
+              >
+                <span className="topbar-guide-qmark" aria-hidden="true">?</span>
+                <span>Hướng dẫn</span>
+              </button>
               <button
                 type="button"
                 className={`topbar-profile topbar-profile-role-superadmin ${activeSection === 'settings' ? 'active' : ''}`.trim()}
@@ -1136,10 +1178,10 @@ export default function MultiSchoolManagement() {
                 </span>
                 <span className="topbar-profile-meta">
                   <strong className="topbar-profile-name">@{superUser?.username || 'admin'}</strong>
-                  <small className="topbar-profile-role">
-                    <i className="topbar-role-dot" aria-hidden="true" />
-                    <span>SuperAdmin Toàn chuỗi</span>
-                  </small>
+                    <small className="topbar-profile-role">
+                      <i className="topbar-role-dot" aria-hidden="true" />
+                      <span>SuperAdmin Nền tảng</span>
+                    </small>
                 </span>
                 <span className="topbar-profile-chevron" aria-hidden="true">
                   <Icon name="chevronRight" size={14} />
@@ -1153,7 +1195,7 @@ export default function MultiSchoolManagement() {
           <div className={`system-global-banner ${systemSettings.systemBanner.level || 'info'}`}>
             <Icon name="alertCircle" size={17} />
             <span>
-              <strong>System Banner đang phát toàn chuỗi:</strong> {systemSettings.systemBanner.message}
+              <strong>System Banner toàn nền tảng:</strong> {systemSettings.systemBanner.message}
             </span>
           </div>
         )}
@@ -1227,10 +1269,10 @@ export default function MultiSchoolManagement() {
                 <article className="superadmin-kpi-card">
                   <span className="superadmin-kpi-icon blue"><Icon name="shield" size={21} /></span>
                   <div className="superadmin-kpi-body">
-                    <small>ĐƠN VỊ TRƯỜNG ĐƯỢC CẤP PHÉP</small>
+                    <small>ĐƠN VỊ TRƯỜNG TRÊN NỀN TẢNG</small>
                     <strong>{summary.activeSchools} / {summary.totalSchools} trường</strong>
                     <span className="superadmin-kpi-sub">
-                      {summary.totalCampuses} phân hiệu · {summary.suspendedSchools || 0} tạm khóa
+                      {summary.paidSchools || 0} chính thức · {summary.trialSchools || 0} dùng thử · {summary.suspendedSchools || 0} tạm khóa
                     </span>
                   </div>
                 </article>
@@ -1305,7 +1347,10 @@ export default function MultiSchoolManagement() {
                       Báo cáo Tăng trưởng &amp; Bảng giá →
                     </button>
                   </div>
-                  <SchoolComparisonBarChart schools={schools} />
+                  <SchoolComparisonBarChart
+                    schools={topSchools.length ? topSchools : schools}
+                    totalSchools={summary.totalSchools || schools.length}
+                  />
                 </section>
 
                 <section className="content-card" style={{ padding: '20px 22px' }}>
@@ -1320,21 +1365,26 @@ export default function MultiSchoolManagement() {
                 </section>
               </div>
 
-              {/* TRUNG TÂM HỖ TRỢ NHANH CÁC TRƯỜNG (QUICK SUPPORT) */}
-              {schools.length > 0 && (
+              {/* TRUNG TÂM HỖ TRỢ NHANH CÁC TRƯỜNG (HIỂN THỊ TỐI ĐA 6 TRƯỜNG MỚI / HOẠT ĐỘNG GẦN NHẤT ĐỂ MƯỢT MÀ VỚI HÀNG NGHÌN TRƯỜNG) */}
+              {(recentSchools.length > 0 || schools.length > 0) && (
                 <section className="sa-quick-support-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                     <div>
-                      <p className="card-kicker" style={{ color: '#1d4ed8' }}>HỖ TRỢ KỸ THUẬT & BÀN GIAO NHANH CHO CÁC TRƯỜNG</p>
-                      <h2 style={{ margin: '2px 0 4px', color: '#0f172a' }}>Hỗ trợ nhanh các trường ({schools.length} trường)</h2>
+                      <p className="card-kicker" style={{ color: '#1d4ed8' }}>HỖ TRỢ KỸ THUẬT &amp; BÀN GIAO NHANH CHO CÁC TRƯỜNG</p>
+                      <h2 style={{ margin: '2px 0 4px', color: '#0f172a' }}>
+                        Trường hoạt động gần nhất ({Math.min(6, (recentSchools.length ? recentSchools : schools).length)} / {summary.totalSchools || schools.length} trường)
+                      </h2>
                       <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
-                        Thao tác 1 chạm: Cấp/Đặt lại mật khẩu tài khoản Admin trường, sao chép đường dẫn Webhook <code>/api/attendance/webhook/&lt;MÃ_TRƯỜNG&gt;</code>, kiểm tra Log hoặc vào hỗ trợ trực tiếp.
+                        Thao tác 1 chạm: Quản lý tài khoản Admin của từng trường độc lập, sao chép Webhook <code>/api/attendance/webhook/&lt;MÃ_TRƯỜNG&gt;</code>, kiểm tra Log hoặc vào hỗ trợ trực tiếp.
                       </p>
                     </div>
+                    <button type="button" className="button button-secondary" onClick={() => setActiveSection('schools')}>
+                      Tra cứu toàn bộ {summary.totalSchools || schools.length} trường →
+                    </button>
                   </div>
 
                   <div className="sa-quick-support-grid">
-                    {schools.map((s) => {
+                    {(recentSchools.length ? recentSchools : schools).slice(0, 6).map((s) => {
                       const webhookUrl = `${window.location.origin}/api/attendance/webhook/${s.code}`;
                       return (
                         <article key={s._id} className="sa-quick-school-box">
@@ -1505,22 +1555,24 @@ export default function MultiSchoolManagement() {
                 </section>
               </div>
 
-              {/* BẢNG XẾP HẠNG & SO SÁNH HIỆU SUẤT CÁC TRƯỜNG */}
+              {/* BẢNG XẾP HẠNG & SO SÁNH HIỆU SUẤT TOP TRƯỜNG TIÊU BIỂU */}
               <section className="content-card student-list-card">
                 <div className="list-toolbar">
                   <div>
-                    <p className="card-kicker">BẢNG ĐỐI CHIẾU TÀI KHOẢN, QUY MÔ SỬ DỤNG &amp; HỢP ĐỒNG CÁC TRƯỜNG</p>
-                    <h2>Tổng hợp quy mô sử dụng &amp; phí bản quyền từng trường ({schools.length} trường)</h2>
-                    <p>Bấm <strong>&quot;Báo cáo 360°&quot;</strong> để xem chi tiết tài khoản từng bộ phận, các gói Add-on đang bật và cơ hội bán thêm cho trường đó.</p>
+                    <p className="card-kicker">BẢNG XẾP HẠNG QUY MÔ SỬ DỤNG &amp; HỢP ĐỒNG CÁC TRƯỜNG TIÊU BIỂU</p>
+                    <h2>
+                      Top {(topSchools.length ? topSchools : schools).length} / {summary.totalSchools || schools.length} trường dẫn đầu trên nền tảng
+                    </h2>
+                    <p>Bấm <strong>&quot;Báo cáo 360°&quot;</strong> để xem chi tiết tài khoản từng bộ phận, các gói Add-on đang bật hoặc mở mục Quản lý Trường để phân trang toàn bộ.</p>
                   </div>
                   <button type="button" className="button button-secondary" onClick={() => setActiveSection('schools')}>
-                    Mở quản lý & cấu hình trường →
+                    Danh sách toàn bộ ({summary.totalSchools || schools.length} trường) →
                   </button>
                 </div>
 
                 {loading ? (
                   <div className="inline-loader">Đang tổng hợp báo cáo các trường...</div>
-                ) : schools.length === 0 ? (
+                ) : (topSchools.length ? topSchools : schools).length === 0 ? (
                   <div className="multi-school-empty-state">
                     <span className="multi-school-empty-icon"><Icon name="classes" size={28} /></span>
                     <h3>Chưa có trường học nào trong hệ thống</h3>
@@ -1544,12 +1596,12 @@ export default function MultiSchoolManagement() {
                         </tr>
                       </thead>
                       <tbody>
-                        {schools.map((s) => (
+                        {(topSchools.length ? topSchools : schools).map((s) => (
                           <tr key={s._id}>
                             <td>
                               <strong style={{ color: '#1d4ed8' }}>{s.code}</strong> · <strong>{s.name}</strong>
                               <small style={{ display: 'block', color: '#64748b' }}>
-                                {s.campusCount} phân hiệu · {s.classCount} lớp · {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
+                                {s.classCount} lớp · {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
                               </small>
                             </td>
                             <td style={{ minWidth: '155px' }}>
@@ -1652,7 +1704,7 @@ export default function MultiSchoolManagement() {
              ================================================================ */}
           {activeSection === 'schools' && (
             <div>
-              {/* 4 THẺ TỔNG HỢP NHANH ACCOUNT & ĐƠN VỊ TRƯỜNG */}
+              {/* 4 THẺ TỔNG HỢP NHANH ACCOUNT & ĐƠN VỊ TRƯỜNG TOÀN NỀN TẢNG */}
               <div className="classroom-summary-grid">
                 <article>
                   <span><Icon name="classes" size={21} /></span>
@@ -1666,7 +1718,7 @@ export default function MultiSchoolManagement() {
                   <div>
                     <small>TÀI KHOẢN ADMIN TRƯỜNG</small>
                     <strong>
-                      {schools.reduce((sum, item) => sum + (item.accountStats?.roleCounts?.admin || (item.primaryAdmin ? 1 : 0)), 0)} Admin riêng
+                      {(roleDistribution.find((r) => r.role === 'admin')?.active ?? summary.activeSchools) || 0} Admin riêng
                     </strong>
                   </div>
                 </article>
@@ -1675,16 +1727,16 @@ export default function MultiSchoolManagement() {
                   <div>
                     <small>ACCOUNT NỘI BỘ CÁC TRƯỜNG</small>
                     <strong>
-                      {schools.reduce((sum, item) => sum + (item.accountStats?.internalActiveAccounts || 0), 0)} tài khoản nhân sự
+                      {summary.totalInternalAccounts || 0} tài khoản nhân sự
                     </strong>
                   </div>
                 </article>
                 <article>
                   <span className="summary-badge amber"><Icon name="clock" size={21} /></span>
                   <div>
-                    <small>PHỤ HUYNH & WEBHOOK ĐỒNG BỘ</small>
+                    <small>PHỤ HUYNH &amp; WEBHOOK ĐỒNG BỘ</small>
                     <strong>
-                      {schools.reduce((sum, item) => sum + (item.accountStats?.parentAccounts || 0), 0)} PH · {summary.totalWebhookEvents || 0} lượt quẹt
+                      {summary.totalParentAccounts || 0} PH · {summary.totalWebhookEvents || 0} lượt quẹt
                     </strong>
                   </div>
                 </article>
@@ -1693,10 +1745,12 @@ export default function MultiSchoolManagement() {
               <section className="content-card student-list-card">
                 <div className="list-toolbar" style={{ flexWrap: 'wrap' }}>
                   <div>
-                    <p className="card-kicker">QUẢN TRỊ ĐƠN VỊ TRƯỜNG, ACCOUNT TỪNG TRƯỜNG & ĐỒNG BỘ WEBHOOK</p>
-                    <h2>Danh sách Trường học &amp; Tài khoản theo từng trường ({filteredSchools.length})</h2>
+                    <p className="card-kicker">QUẢN TRỊ ĐƠN VỊ TRƯỜNG ĐỘC LẬP, ACCOUNT TỪNG TRƯỜNG &amp; ĐỒNG BỘ WEBHOOK</p>
+                    <h2>
+                      Danh sách Trường học trên Nền tảng ({schoolsPagination.total || summary.totalSchools || filteredSchools.length} trường)
+                    </h2>
                     <p style={{ maxWidth: 820, lineHeight: 1.55 }}>
-                      Mỗi trường có không gian dữ liệu và <strong>Tài khoản Admin riêng</strong> độc lập. Bấm <strong>&quot;Quản lý Account&quot;</strong> ở từng trường để cấp thêm Admin, đặt lại mật khẩu bàn giao hoặc kiểm tra toàn bộ tài khoản Giám đốc, Giáo viên, Đầu bếp, Kế toán của trường đó.
+                      Mỗi trường là một đơn vị hoàn toàn độc lập với dữ liệu riêng và <strong>Tài khoản Quản trị viên Nhà trường</strong> chỉ quản lý đúng trường đó. Hệ thống hỗ trợ phân trang, tìm kiếm tức thời hàng nghìn trường trên toàn nền tảng.
                     </p>
                   </div>
                 </div>
@@ -1706,16 +1760,22 @@ export default function MultiSchoolManagement() {
                     <Icon name="search" size={16} />
                     <input
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Tìm theo mã trường, tên trường, cụm trường hoặc @username Admin..."
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setSchoolsPage(1);
+                      }}
+                      placeholder="Tìm theo mã trường, tên trường, địa chỉ, SĐT hoặc @username Admin..."
                     />
                   </label>
                   <select
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setSchoolsPage(1);
+                    }}
                     style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: 600 }}
                   >
-                    <option value="all">Tất cả trạng thái ({schools.length})</option>
+                    <option value="all">Tất cả trạng thái ({summary.totalSchools || schoolsPagination.total})</option>
                     <option value="active">Đang hoạt động ({summary.activeSchools})</option>
                     <option value="suspended">Tạm ngưng ({summary.suspendedSchools || 0})</option>
                   </select>
@@ -1732,7 +1792,7 @@ export default function MultiSchoolManagement() {
                     <table className="data-table sa-clean-table">
                       <thead>
                         <tr>
-                          <th>Đơn vị Trường &amp; Phân hiệu</th>
+                          <th>Đơn vị Trường học</th>
                           <th>Tài khoản của Trường (Admin &amp; Nhân sự)</th>
                           <th>Webhook Máy chấm công &amp; Điểm danh</th>
                           <th>Quy mô &amp; Gói cấp phép</th>
@@ -1777,7 +1837,7 @@ export default function MultiSchoolManagement() {
                                       s.contactEmail || ''
                                     ]
                                       .filter(Boolean)
-                                      .join(' · ') || `${s.campusCount} cơ sở`}
+                                      .join(' · ') || `${s.classCount} lớp học`}
                                   </small>
                                 </div>
                               </td>
@@ -1918,6 +1978,48 @@ export default function MultiSchoolManagement() {
                     </table>
                   </div>
                 )}
+
+                {!loading && schoolsPagination.totalPages > 1 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                      padding: '14px 22px',
+                      borderTop: '1px solid #e2e8f0',
+                      background: '#f8fafc'
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>
+                      Hiển thị {(schoolsPagination.page - 1) * schoolsPagination.limit + 1}–
+                      {Math.min(schoolsPagination.page * schoolsPagination.limit, schoolsPagination.total)} trên tổng số{' '}
+                      <strong>{schoolsPagination.total}</strong> trường độc lập
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={schoolsPagination.page <= 1}
+                        onClick={() => setSchoolsPage((p) => Math.max(1, p - 1))}
+                      >
+                        ← Trang trước
+                      </button>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: '#1e3a8a', padding: '0 8px' }}>
+                        Trang {schoolsPagination.page} / {schoolsPagination.totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={schoolsPagination.page >= schoolsPagination.totalPages}
+                        onClick={() => setSchoolsPage((p) => Math.min(schoolsPagination.totalPages, p + 1))}
+                      >
+                        Trang sau →
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             </div>
           )}
@@ -1930,6 +2032,7 @@ export default function MultiSchoolManagement() {
               key={`${auditJumpSchoolId}-${auditJumpLogType}`}
               superUser={superUser}
               schools={schools}
+              totalSchoolsCount={summary.totalSchools || schoolsPagination.total}
               initialSchoolId={auditJumpSchoolId}
               initialLogType={auditJumpLogType}
               onSuperUserUpdated={(nextUser) => setSuperUser(nextUser)}
@@ -2021,20 +2124,30 @@ export default function MultiSchoolManagement() {
               </label>
 
               {dispatchForm.targetScope === 'single' && (
-                <label className="form-wide">
-                  Chọn đơn vị trường nhận thông báo *
-                  <select
-                    required
-                    value={dispatchForm.schoolId}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, schoolId: e.target.value })}
-                  >
-                    {schools.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        [{s.code}] {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="form-wide" style={{ display: 'grid', gap: 8 }}>
+                  <label>
+                    Tìm nhanh đơn vị trường nhận thông báo (hỗ trợ hàng nghìn trường)
+                    <input
+                      value={dispatchLookupQuery}
+                      onChange={(e) => setDispatchLookupQuery(e.target.value)}
+                      placeholder="Gõ mã trường hoặc tên trường..."
+                    />
+                  </label>
+                  <label>
+                    Chọn đơn vị trường nhận thông báo *
+                    <select
+                      required
+                      value={dispatchForm.schoolId}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, schoolId: e.target.value })}
+                    >
+                      {dispatchSchoolOptions.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          [{s.code}] {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               )}
 
               <label className="form-wide">
@@ -2228,12 +2341,12 @@ export default function MultiSchoolManagement() {
 
               <div className="student-form-grid" style={{ padding: 0 }}>
                 <label>
-                  Tên chính thức của Trường / Cơ sở *
+                  Tên chính thức của Trường *
                   <input
                     required
                     autoComplete="off"
                     maxLength={160}
-                    placeholder="VD: Trường Mầm non Hoa Nắng - Cơ sở Cầu Giấy"
+                    placeholder="VD: Trường Mầm non Hoa Nắng"
                     value={createForm.name}
                     onChange={(e) => {
                       const nextName = e.target.value;
@@ -2347,7 +2460,7 @@ export default function MultiSchoolManagement() {
               <div className="sa-form-section-head">
                 <strong>2. Gói Bản quyền, Hạn mức &amp; Tài khoản Admin Bàn giao</strong>
                 <small style={{ color: '#64748b' }}>
-                  Tài khoản Admin trường dùng để cài đặt phân hiệu, tạo lớp và cấp tài khoản nội bộ
+                  Tài khoản Quản trị viên Nhà trường chỉ quản lý duy nhất đơn vị trường này
                 </small>
               </div>
 
@@ -2401,14 +2514,14 @@ export default function MultiSchoolManagement() {
                 </label>
               </div>
 
-              <div className="sa-form-grid-3">
+              <div className="student-form-grid" style={{ padding: 0 }}>
                 <label>
                   Tên đăng nhập Admin trường *
                   <input
                     required
                     name="new_school_admin_username"
                     autoComplete="off"
-                    placeholder="VD: admin_hoanangcg"
+                    placeholder="VD: admin_hoanang"
                     value={createForm.adminUsername}
                     onChange={(e) =>
                       setCreateForm({
@@ -2427,17 +2540,6 @@ export default function MultiSchoolManagement() {
                     placeholder="VD: Nguyễn Thị Minh"
                     value={createForm.adminFullName}
                     onChange={(e) => setCreateForm({ ...createForm, adminFullName: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Hạn mức Phân hiệu trực thuộc
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={createForm.maxCampuses}
-                    onChange={(e) => setCreateForm({ ...createForm, maxCampuses: e.target.value })}
                   />
                 </label>
               </div>
@@ -2792,7 +2894,7 @@ export default function MultiSchoolManagement() {
                 </label>
               </div>
 
-              <div className="sa-form-grid-3">
+              <div className="student-form-grid" style={{ padding: 0 }}>
                 <label>
                   Tên đăng nhập Admin trường
                   <input
@@ -2809,17 +2911,6 @@ export default function MultiSchoolManagement() {
                     autoComplete="off"
                     value={editForm.adminFullName}
                     onChange={(e) => setEditForm({ ...editForm, adminFullName: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Hạn mức Phân hiệu
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={editForm.maxCampuses}
-                    onChange={(e) => setEditForm({ ...editForm, maxCampuses: e.target.value })}
                   />
                 </label>
               </div>
@@ -3014,6 +3105,12 @@ export default function MultiSchoolManagement() {
         </div>,
         document.body
       )}
+      <RoleFeatureGuideModal
+        open={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        currentPathname="/multi-school"
+        currentRole="superadmin"
+      />
     </div>
   );
 }

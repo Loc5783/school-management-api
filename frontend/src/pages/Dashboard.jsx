@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
@@ -88,7 +89,7 @@ export default function Dashboard() {
 
   const quickSetupSteps = [
     {
-      title: 'Tạo Phân hiệu & Lớp học',
+      title: 'Quản lý Lớp học Nhà trường',
       desc: `${summary.totalClassrooms || 0} lớp đang hoạt động`,
       to: '/classrooms',
       tone: 'orange',
@@ -216,7 +217,30 @@ export default function Dashboard() {
       )}
 
       {isTeacher ? (
-        <section className="content-card" aria-label="Công việc lớp học hôm nay" style={{ padding: '18px 22px', marginBottom: '18px' }}>
+        <>
+          <section className="hn-teacher-meadow-banner" aria-label="Chào mừng giáo viên lớp học">
+            <div>
+              <p className="card-kicker" style={{ marginBottom: 4 }}>
+                KHÔNG GIAN LỚP HỌC HOA NẮNG · {tenant?.name || 'MẦM NON'}
+              </p>
+              <h2 style={{ margin: '0 0 6px', fontSize: '20px', color: '#21365A' }}>
+                Chúc thầy cô một ngày đón trẻ thật vui &amp; ấm áp!
+              </h2>
+              <p style={{ margin: 0, fontSize: '13.5px', color: '#3E5263', fontWeight: 600 }}>
+                Mọi cập nhật điểm danh, thực đơn dị ứng và sổ chăm sóc lớp đều được đồng bộ tức thời tới ứng dụng Hoa Nắng của phụ huynh.
+              </p>
+            </div>
+            <img
+              className="hn-banner-mascot-art"
+              src={HOA_NANG_ASSETS.illustrations3D.fullBody}
+              alt=""
+              width={78}
+              height={78}
+              loading="lazy"
+              aria-hidden="true"
+            />
+          </section>
+          <section className="content-card" aria-label="Công việc lớp học hôm nay" style={{ padding: '18px 22px', marginBottom: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
             <div>
               <p className="card-kicker" style={{ marginBottom: '2px', color: '#047857', fontWeight: 800 }}>
@@ -306,7 +330,8 @@ export default function Dashboard() {
                 </article>
               ))}
           </div>
-        </section>
+          </section>
+        </>
       ) : (
         <section className="content-card" aria-label="Quy trình bắt đầu nhanh 4 bước" style={{ padding: '18px 22px', marginBottom: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>

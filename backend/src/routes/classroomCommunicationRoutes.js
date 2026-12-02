@@ -1,9 +1,10 @@
 const express = require('express');
 const auth = require('../middlewares/auth');
 const roleCheck = require('../middlewares/roleCheck');
-const { listAnnouncements, createAnnouncement, listClassCareReports, saveClassCareReport } = require('../controllers/classroomCommunicationController');
+const { listClassroomTargets, listAnnouncements, createAnnouncement, listClassCareReports, saveClassCareReport } = require('../controllers/classroomCommunicationController');
 const router = express.Router();
 router.use(auth);
+router.get('/classroom-targets', roleCheck(['admin', 'principal', 'teacher']), listClassroomTargets);
 router.get('/announcements', roleCheck(['admin', 'principal', 'teacher', 'parent']), listAnnouncements);
 router.post('/announcements', roleCheck(['admin', 'principal', 'teacher']), createAnnouncement);
 router.get('/care-reports', roleCheck(['admin', 'principal', 'teacher', 'parent']), listClassCareReports);

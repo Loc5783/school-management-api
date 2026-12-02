@@ -412,8 +412,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             </p>
           </div>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
+          <div className="finance-table-wrap">
+            <table className="finance-table">
               <thead>
                 <tr>
                   <th>Mã mẫu & Tem niêm phong</th>

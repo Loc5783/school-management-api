@@ -1898,16 +1898,39 @@ const getMyLeaveRequests = async (req, res) => {
 // restricted to HR/accounting roles in the endpoints above.
 const getMyPayroll = async (req, res) => {
     try {
-        const month = Number(req.query.month || (new Date().getMonth() + 1));
-        const year = Number(req.query.year || new Date().getFullYear());
+        const hasExplicitMonth = req.query.month !== undefined && req.query.month !== '';
+        let month = Number(hasExplicitMonth ? req.query.month : (new Date().getMonth() + 1));
+        let year = Number(req.query.year || new Date().getFullYear());
         if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
             return res.status(400).json({ message: 'Tháng hoặc năm không hợp lệ' });
         }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const employee = await Employee.findOne({ userId: req.user._id, ...tenantFilter }).select('_id employeeCode fullName position payrollRole status');
+        const employee = await Employee.findOne({ userId: req.user._id, ...tenantFilter })
+            .select('_id employeeCode fullName position payrollRole status')
+            .lean();
         if (!employee) return res.status(404).json({ message: 'Tài khoản chưa được liên kết với hồ sơ nhân sự. Vui lòng liên hệ bộ phận HR.' });
-        const payroll = await Payroll.findOne({ employeeId: employee._id, month, year, status: { $in: ['confirmed', 'paid'] }, ...tenantFilter }).lean();
-        return res.json({ success: true, message: payroll ? 'Lấy phiếu lương thành công' : 'Chưa có phiếu lương cho kỳ này', data: { employee, payroll, month, year } });
+
+        const [requestedPayroll, history] = await Promise.all([
+            Payroll.findOne({ employeeId: employee._id, month, year, status: { $in: ['confirmed', 'paid'] }, ...tenantFilter }).lean(),
+            Payroll.find({ employeeId: employee._id, status: { $in: ['confirmed', 'paid'] }, ...tenantFilter })
+                .select('_id month year netSalary grossSalary status paidAt')
+                .sort({ year: -1, month: -1 })
+                .limit(12)
+                .lean()
+        ]);
+
+        let payroll = requestedPayroll;
+        if (!payroll && !hasExplicitMonth && history.length > 0) {
+            month = history[0].month;
+            year = history[0].year;
+            payroll = await Payroll.findOne({ _id: history[0]._id, ...tenantFilter }).lean();
+        }
+
+        return res.json({
+            success: true,
+            message: payroll ? 'Lấy phiếu lương thành công' : 'Chưa có phiếu lương cho kỳ này',
+            data: { employee, payroll, history, month, year }
+        });
     } catch (error) {
         console.error(error);
         return res.status(500).json({ message: 'Không thể lấy phiếu lương cá nhân' });

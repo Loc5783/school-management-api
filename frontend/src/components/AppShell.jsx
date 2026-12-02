@@ -2,10 +2,12 @@ import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
+import { HoaNangBrandMark } from './HoaNangBrandAssets';
+import RoleFeatureGuideModal from './RoleFeatureGuideModal';
 import AppErrorBoundary from './ErrorBoundary';
 import api from '../api/axiosConfig';
 import { getUnreadChat } from '../api/chat';
-import { enterSchoolWorkspace, getPublicSystemMeta, getSuperAdminSchools } from '../api/multiSchool';
+import { getPublicSystemMeta } from '../api/multiSchool';
 import { playGentleAttendanceChime } from '../utils/vietnameseHardwareTranslator';
 import {
   getEffectivePosition,
@@ -35,7 +37,7 @@ const readStoredJson = (key) => {
 const allNavItems = [
   { to: '/dashboard', label: 'Tổng quan', icon: 'grid', roles: ['admin', 'principal', 'teacher'], theme: 'system' },
   { to: '/principal', label: 'Sổ điều hành', icon: 'chart', roles: ['admin', 'principal'], theme: 'system' },
-  { to: '/campuses', label: 'Trường & Phân hiệu', icon: 'classes', roles: ['admin', 'principal'], theme: 'system' },
+  { to: '/campuses', label: 'Hồ sơ & Cài đặt Trường', icon: 'classes', roles: ['admin', 'principal'], theme: 'system' },
   { to: '/accounts', label: 'Tài khoản & vai trò', icon: 'shield', roles: ['admin', 'hr'], theme: 'hr' },
   { to: '/students', label: 'Học sinh', icon: 'students', roles: ['admin', 'principal', 'teacher', 'hr'], theme: 'student' },
   { to: '/classrooms', label: 'Lớp học', icon: 'classes', roles: ['admin', 'principal'], theme: 'student' },
@@ -59,7 +61,6 @@ const allNavItems = [
   { to: '/reports', label: 'Báo cáo', icon: 'chart', roles: ['admin', 'principal', 'accountant'], theme: 'system' },
   { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'calendar', roles: ['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard'], theme: 'hr' },
   { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar', roles: ['teacher', 'chef', 'guard'], theme: 'personal' },
-  { to: '/my-payroll', label: 'Lương của tôi', icon: 'money', roles: ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'], theme: 'personal' },
   { to: '/student-profile-change-requests', label: 'Duyệt cập nhật hồ sơ', icon: 'card', roles: ['principal'], theme: 'student' },
   { to: '/parent-feedback', label: 'Phản hồi phụ huynh', icon: 'chat', roles: ['principal'], theme: 'student' },
   { to: '/parent-dashboard', label: 'Tổng quan', icon: 'grid', roles: ['parent'], theme: 'system' },
@@ -86,12 +87,12 @@ const ADMIN_SIDEBAR_STORAGE_KEY = 'admin_sidebar_open_groups';
 const adminNavSections = [
   {
     id: 'admin-campus-system',
-    label: 'CÀI ĐẶT PHÂN HIỆU TRƯỜNG',
+    label: 'CÀI ĐẶT NHÀ TRƯỜNG',
     icon: 'settings',
     theme: 'system',
     items: [
-      { to: '/campuses?tab=settings', label: 'Cài đặt Vận hành Phân hiệu', icon: 'settings' },
-      { to: '/campuses', label: 'Hồ sơ Phân hiệu & Gói Phần mềm', icon: 'classes' },
+      { to: '/campuses?tab=settings', label: 'Cài đặt Vận hành Nhà trường', icon: 'settings' },
+      { to: '/campuses', label: 'Hồ sơ Nhà trường & Gói Phần mềm', icon: 'classes' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'grid' },
     ],
   },
@@ -114,7 +115,7 @@ const adminNavSections = [
     theme: 'ops',
     items: [
       { to: '/devices', label: 'Máy chấm công & Cầu nối nội bộ', icon: 'clock' },
-      { to: '/audit-logs', label: 'Nhật ký Hoạt động Phân hiệu', icon: 'fileText' },
+      { to: '/audit-logs', label: 'Nhật ký Hoạt động Nhà trường', icon: 'fileText' },
     ],
   },
   {
@@ -249,13 +250,12 @@ const teacherNavSections = [
   },
   {
     id: 'teacher-personal',
-    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    label: 'CHẤM CÔNG & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'personal',
     items: [
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -276,23 +276,14 @@ const chefNavSections = [
   },
   {
     id: 'chef-shifts',
-    label: 'CA TRỰC & NỘI BỘ',
+    label: 'CA TRỰC & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'hr',
     items: [
       { to: '/timekeeping', label: 'Chấm công ca bếp', icon: 'clock' },
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
-      { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
-    ],
-  },
-  {
-    id: 'chef-personal',
-    label: 'CHẾ ĐỘ CÁ NHÂN',
-    icon: 'calendar',
-    theme: 'personal',
-    items: [
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
+      { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
   },
 ];
@@ -328,13 +319,12 @@ const hrNavSections = [
   },
   {
     id: 'hr-personal',
-    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    label: 'CHẤM CÔNG & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'personal',
     items: [
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -389,14 +379,13 @@ const accountantNavSections = [
   },
   {
     id: 'accountant-personal',
-    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    label: 'CHẤM CÔNG & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'personal',
     items: [
       { to: '/timekeeping', label: 'Chấm công của tôi', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -428,14 +417,13 @@ const generalSupervisorNavSections = [
   },
   {
     id: 'supervisor-personal',
-    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    label: 'CHẤM CÔNG & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'personal',
     items: [
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
       { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -453,7 +441,7 @@ const kitchenHelperNavSections = [
   },
   {
     id: 'helper-personal',
-    label: 'CHẤM CÔNG & CHẾ ĐỘ',
+    label: 'CHẤM CÔNG & NGHỈ PHÉP',
     icon: 'clock',
     theme: 'personal',
     items: [
@@ -461,7 +449,6 @@ const kitchenHelperNavSections = [
       { to: '/my-staffing', label: 'Lịch phân công ca', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/my-leave-requests', label: 'Xin nghỉ phép', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Phiếu lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -476,17 +463,8 @@ const supportStaffNavSections = [
       { to: '/staff-workspace', label: 'Không gian làm việc hôm nay', icon: 'grid' },
       { to: '/timekeeping', label: 'Chấm công vào / ra ca', icon: 'clock' },
       { to: '/my-staffing', label: 'Lịch phân công ca trực', icon: 'calendar' },
-      { to: '/internal-notices', label: 'Bảng tin nhà trường', icon: 'bell' },
-    ],
-  },
-  {
-    id: 'support-personal',
-    label: 'CHẾ ĐỘ CÁ NHÂN',
-    icon: 'calendar',
-    theme: 'personal',
-    items: [
       { to: '/my-leave-requests', label: 'Xin nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Phiếu lương tháng của tôi', icon: 'money' },
+      { to: '/internal-notices', label: 'Bảng tin nhà trường', icon: 'bell' },
     ],
   },
 ];
@@ -503,6 +481,7 @@ const guardNavSections = [
       { to: '/guard?tab=overview', label: 'Tổng quan ca trực & Quét QR', icon: 'grid' },
       { to: '/timekeeping', label: 'Chấm công vào/ra ca', icon: 'clock' },
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
+      { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
       { to: '/guard?tab=handover', label: 'Bàn giao ca trực', icon: 'clock' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
@@ -517,16 +496,6 @@ const guardNavSections = [
       { to: '/guard?tab=deliveries', label: 'Giao nhận hàng & Thực phẩm', icon: 'utensils' },
       { to: '/guard?tab=incidents', label: 'Sự cố an ninh', icon: 'alertCircle' },
       { to: '/guard?tab=emergency', label: 'Xử lý khẩn cấp', icon: 'shield' },
-    ],
-  },
-  {
-    id: 'guard-personal',
-    label: 'CHẾ ĐỘ CÁ NHÂN',
-    icon: 'calendar',
-    theme: 'personal',
-    items: [
-      { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/my-payroll', label: 'Lương của tôi', icon: 'money' },
     ],
   },
 ];
@@ -846,6 +815,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     setShowNotifications(false);
   }
 
+  const [showGuideModal, setShowGuideModal] = useState(false);
+
   // Luôn đưa khung nhìn về đầu trang mượt mà khi chuyển sang đường dẫn mới (VD: từ cuối bảng Học sinh sang Thêm mới / Chi tiết)
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -1007,9 +978,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   const isGuard = user?.role === 'guard';
   const isParent = user?.role === 'parent';
 
-  // Trạng thái chuyển nhanh Phân hiệu dành cho Kỹ thuật viên Nhà cung cấp & Luồng thông báo tiếng Việt thời gian thực (SSE)
-  const [vendorSchools, setVendorSchools] = useState([]);
-  const [switchingSchoolId, setSwitchingSchoolId] = useState('');
+  // Luồng thông báo tiếng Việt thời gian thực (SSE) trong phạm vi đúng nhà trường (`tenantId`)
   const [liveToasts, setLiveToasts] = useState([]);
   const [liveSoundEnabled, setLiveSoundEnabled] = useState(() => localStorage.getItem('hn_live_sound') !== 'off');
   const liveSoundRef = useRef(liveSoundEnabled);
@@ -1033,24 +1002,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [location.pathname, location.search]);
 
-  // Nếu là phiên Kỹ thuật viên Nhà cung cấp đang vào hỗ trợ bàn giao -> tải danh sách tất cả phân hiệu để chuyển 1 chạm
-  useEffect(() => {
-    const superToken = localStorage.getItem('superadmin_token');
-    if (!superToken) return undefined;
-    let cancelled = false;
-    getSuperAdminSchools()
-      .then((res) => {
-        if (cancelled) return;
-        const list = res.data?.data?.schools || [];
-        setVendorSchools(list.filter((s) => s.status === 'active'));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [tenant?._id]);
-
-  // Luồng SSE thời gian thực cô lập đúng phân hiệu: chỉ mở khi trường kích hoạt gói Máy chấm công ('timekeeping')
+  // Luồng SSE thời gian thực cô lập đúng nhà trường: chỉ mở khi trường kích hoạt gói Máy chấm công ('timekeeping')
   useEffect(() => {
     const token = localStorage.getItem('token');
     const canReceiveLiveGate = ['admin', 'principal', 'teacher', 'guard', 'hr'].includes(user?.role);
@@ -1086,29 +1038,6 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       es.close();
     };
   }, [tenant, user?.role]);
-
-  const handleVendorSwitchSchool = async (nextSchoolId) => {
-    if (!nextSchoolId || String(nextSchoolId) === String(tenant?._id) || switchingSchoolId) return;
-    setSwitchingSchoolId(nextSchoolId);
-    try {
-      const res = await enterSchoolWorkspace(nextSchoolId);
-      const { token: nextToken, tenant: nextTenant, user: nextUser } = res.data || {};
-      if (nextToken && nextUser) {
-        localStorage.setItem('token', nextToken);
-        localStorage.setItem('user', JSON.stringify(nextUser));
-        if (nextTenant) {
-          localStorage.setItem('tenant', JSON.stringify(nextTenant));
-        }
-        setUser(nextUser);
-        setTenant(nextTenant || null);
-        window.location.reload();
-      }
-    } catch {
-      // ignore switch error
-    } finally {
-      setSwitchingSchoolId('');
-    }
-  };
   const currentLocationKey = `${location.pathname}${location.search}`;
   const [prevLocationKey, setPrevLocationKey] = useState(currentLocationKey);
 
@@ -1623,16 +1552,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} role="presentation">
           <aside className="sidebar mobile-sidebar" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-sidebar-header">
-              <NavLink to={homePath} className="brand" onClick={() => setMobileNavOpen(false)} aria-label="Mầm Non Hoa Nắng">
-                <span className="brand-mark"><Icon name="sun" size={22} stroke={2.2} /></span>
-                <span><strong>Hoa Nắng</strong><small>Mầm Non Hạnh Phúc</small></span>
+              <NavLink to={homePath} className="brand" onClick={() => setMobileNavOpen(false)} aria-label="Hoa Nắng School – Mầm Non">
+                <HoaNangBrandMark title="Hoa Nắng School" subtitle="Mầm Non · Nuôi dưỡng" iconSize={42} />
               </NavLink>
               <button type="button" className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
                 <Icon name="close" size={20} />
               </button>
             </div>
             {tenant && (
-              <div className="school-tenant-badge" title={`Cơ sở: ${tenant.name || tenant.code} (${tenant.code})`}>
+              <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} (${tenant.code})`}>
                 <span className="tenant-status-dot" />
                 <div className="tenant-info-text">
                   <span className="tenant-school-name">{tenant.name || tenant.code}</span>
@@ -1643,23 +1571,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             {hasSuperAdminReturn && (
               <div className="vendor-campus-switcher">
                 <button type="button" className="superadmin-switch-btn" onClick={returnToMultiSchoolConsole}>
-                  <Icon name="shield" size={14} /> Về Trung tâm Nhà cung cấp
+                  <Icon name="shield" size={14} /> ← Về Trung tâm SuperAdmin
                 </button>
-                {vendorSchools.length > 1 && (
-                  <select
-                    aria-label="Chọn phân hiệu để cấu hình bàn giao"
-                    className="vendor-campus-select"
-                    disabled={Boolean(switchingSchoolId)}
-                    value={String(tenant?._id || '')}
-                    onChange={(e) => handleVendorSwitchSchool(e.target.value)}
-                  >
-                    {vendorSchools.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        Phân hiệu: {s.code} — {s.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
             )}
             <nav className="sidebar-nav" aria-label="Điều hướng chính di động">
@@ -1677,12 +1590,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
       {/* Desktop Persistent Sidebar */}
       <aside className="sidebar desktop-sidebar">
-        <NavLink to={homePath} className="brand" aria-label="Mầm Non Hoa Nắng">
-          <span className="brand-mark"><Icon name="sun" size={22} stroke={2.2} /></span>
-          <span><strong>Hoa Nắng</strong><small>Mầm Non Hạnh Phúc</small></span>
+        <NavLink to={homePath} className="brand" aria-label="Hoa Nắng School – Mầm Non">
+          <HoaNangBrandMark title="Hoa Nắng School" subtitle="Mầm Non · Nuôi dưỡng" iconSize={44} />
         </NavLink>
         {tenant && (
-          <div className="school-tenant-badge" title={`Cơ sở: ${tenant.name || tenant.code} (${tenant.code})`}>
+          <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} (${tenant.code})`}>
             <span className="tenant-status-dot" />
             <div className="tenant-info-text">
               <span className="tenant-school-name">{tenant.name || tenant.code}</span>
@@ -1693,23 +1605,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         {hasSuperAdminReturn && (
           <div className="vendor-campus-switcher">
             <button type="button" className="superadmin-switch-btn" onClick={returnToMultiSchoolConsole}>
-              <Icon name="shield" size={14} /> Về Trung tâm Nhà cung cấp
+              <Icon name="shield" size={14} /> ← Về Trung tâm SuperAdmin
             </button>
-            {vendorSchools.length > 1 && (
-              <select
-                aria-label="Chọn phân hiệu để cấu hình bàn giao"
-                className="vendor-campus-select"
-                disabled={Boolean(switchingSchoolId)}
-                value={String(tenant?._id || '')}
-                onChange={(e) => handleVendorSwitchSchool(e.target.value)}
-              >
-                {vendorSchools.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    Phân hiệu: {s.code} — {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
           </div>
         )}
         <nav ref={navRef} className="sidebar-nav" aria-label="Điều hướng chính">
@@ -1733,10 +1630,10 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                 {isPersistentLayout ? (
                   <div ref={setTitleSlot} className="topbar-title-slot" />
                 ) : (
-                  <h1>{title}</h1>
+                  <h1 title={typeof title === 'string' ? title : undefined}>{title}</h1>
                 )}
                 {tenant && (
-                  <span className="topbar-tenant-tag" title={`Cơ sở: ${tenant.name || tenant.code}`}>
+                  <span className="topbar-tenant-tag" title={`Trường học: ${tenant.name || tenant.code}`}>
                     <Icon name="shield" size={12} />
                     {tenant.code}
                   </span>
@@ -1760,6 +1657,16 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               actions
             )}
             <div className="topbar-utility-group">
+              <button
+                type="button"
+                className="topbar-guide-btn"
+                data-no-progress="true"
+                onClick={() => setShowGuideModal(true)}
+                title="Mở cẩm nang hướng dẫn thao tác & giải thích các trường thông tin cần nhập trên trang này"
+              >
+                <span className="topbar-guide-qmark" aria-hidden="true">?</span>
+                <span>Hướng dẫn</span>
+              </button>
               <div className="notification-menu" ref={notificationMenuRef}>
                 <button className="icon-button" aria-label={`Thông báo${totalUnread ? `, ${totalUnread} chưa đọc` : ''}`} onClick={toggleNotifications}>
                   <Icon name="bell" />{totalUnread > 0 && <span className="notification-count">{totalUnread > 99 ? '99+' : totalUnread}</span>}
@@ -1826,7 +1733,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                 className={({ isActive }) =>
                   `topbar-profile topbar-profile-role-${user?.role || 'default'} ${isActive ? 'active' : ''}`.trim()
                 }
-                title="Mở Hồ sơ cá nhân & Cài đặt tài khoản"
+                title={
+                  user?.role === 'parent'
+                    ? 'Mở Hồ sơ cá nhân & Cài đặt tài khoản'
+                    : 'Mở Hồ sơ cá nhân, Lương của tôi & Bảo mật tài khoản'
+                }
               >
                 <span className={`topbar-profile-avatar topbar-avatar-${user?.role || 'default'}`} aria-hidden="true">
                   <span>{displayName.charAt(0).toUpperCase()}</span>
@@ -1940,6 +1851,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             ))}
           </div>
         )}
+        <RoleFeatureGuideModal
+          open={showGuideModal}
+          onClose={() => setShowGuideModal(false)}
+          currentPathname={location.pathname}
+          currentRole={user?.role || 'admin'}
+        />
       </main>
     </div>
   );
@@ -1970,7 +1887,8 @@ export default function AppShell({ title, subtitle, actions, children }) {
   if (slots) {
     return (
       <>
-        {slots.titleSlot && createPortal(<h1>{title}</h1>, slots.titleSlot)}
+        {slots.titleSlot &&
+          createPortal(<h1 title={typeof title === 'string' ? title : undefined}>{title}</h1>, slots.titleSlot)}
         {slots.subtitleSlot &&
           createPortal(
             subtitle ? (

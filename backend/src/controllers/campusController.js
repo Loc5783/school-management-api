@@ -296,12 +296,15 @@ const createCampus = async (req, res) => {
 
     tenant.campuses = ensureMainCampusPresent(tenant.campuses, { openTime: defaultOpen, closeTime: defaultClose });
 
-    const maxAllowedCampuses = tenant.quotas?.maxCampuses || settings.preschoolStandards?.defaultMaxCampusesPerSchool || 10;
+    const maxAllowedCampuses = tenant.quotas?.maxCampuses || settings.preschoolStandards?.defaultMaxCampusesPerSchool || 1;
     if (tenant.campuses.length >= maxAllowedCampuses) {
       return res.status(403).json({
         success: false,
         code: 'QUOTA_EXCEEDED',
-        message: `Trường đã đạt giới hạn tối đa ${maxAllowedCampuses} phân hiệu theo cấu hình hệ thống. Vui lòng liên hệ Quản trị Tổng để nâng hạn mức.`
+        message:
+          maxAllowedCampuses <= 1
+            ? 'Quản trị viên của trường chỉ quản lý duy nhất đơn vị trường học của mình (không tách nhiều cơ sở trong cùng một trường). Nếu cần mở thêm trường mới, vui lòng liên hệ Quản trị Nền tảng (SuperAdmin) để cấp phép đơn vị trường độc lập.'
+            : `Trường đã đạt giới hạn tối đa ${maxAllowedCampuses} đơn vị theo cấu hình cấp phép. Vui lòng liên hệ Quản trị Nền tảng để điều chỉnh.`
       });
     }
 
@@ -506,7 +509,7 @@ const updateCurrentSchoolInfo = async (req, res) => {
       return res.status(403).json({
         success: false,
         code: 'SCHOOL_IDENTITY_LOCKED',
-        message: 'Thông tin cấp phép cấp Trường (Mã trường, Tên pháp lý, Gói phân hệ, Hạn mức Quota) do Quản trị Tổng Hệ thống (SuperAdmin) quản lý. Admin trường chỉ chỉnh sửa Cài đặt vận hành hệ thống của trường và các Phân hiệu trực thuộc.'
+        message: 'Thông tin cấp phép của trường (Mã trường, Tên pháp lý, Gói phân hệ, Hạn mức Quota) do Quản trị Nền tảng (SuperAdmin) quản lý. Quản trị viên của trường chỉ chỉnh sửa cài đặt vận hành nội bộ của nhà trường.'
       });
     }
 
@@ -617,13 +620,13 @@ const updateCurrentSchoolInfo = async (req, res) => {
         targetId: tenant._id,
         before: prevSettings,
         after: nextSettings,
-        reason: 'Cập nhật cài đặt hệ thống vận hành của trường & phân hiệu'
+        reason: 'Cập nhật cài đặt vận hành nội bộ của nhà trường'
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Đã lưu cài đặt hệ thống vận hành của trường & phân hiệu thành công',
+      message: 'Đã lưu cài đặt vận hành của nhà trường thành công',
       data: {
         contactEmail: tenant.contactEmail,
         schoolSettings: nextSettings

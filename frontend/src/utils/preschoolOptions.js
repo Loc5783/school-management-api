@@ -280,3 +280,18 @@ export function buildCampusOptions(tenantObj = null, extraCampuses = []) {
   return [...names];
 }
 
+export const AGE_GROUP_OPTIONS = [
+  { value: '6-12m', label: 'Nhà trẻ 6–12 tháng' },
+  { value: '1-2', label: 'Nhà trẻ 12–24 tháng (1–2 tuổi)' },
+  { value: '2-3', label: 'Nhà trẻ 24–36 tháng (2–3 tuổi)' },
+  { value: '3-4', label: 'Mẫu giáo bé 3–4 tuổi' },
+  { value: '4-5', label: 'Mẫu giáo nhỡ 4–5 tuổi' },
+  { value: '5-6', label: 'Mẫu giáo lớn 5–6 tuổi' }
+];
+
+export function formatAgeGroupLabel(ageGroup) {
+  if (!ageGroup) return '';
+  const found = AGE_GROUP_OPTIONS.find((opt) => opt.value === ageGroup);
+  return found ? found.label : `${ageGroup} tuổi`;
+}
+

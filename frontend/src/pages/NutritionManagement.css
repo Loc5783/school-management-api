@@ -901,6 +901,16 @@
   font-weight: 800;
 }
 
+.nt-day-tab.is-done:not(.is-active) {
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.nt-day-tab.is-done:not(.is-active) small {
+  color: #047857;
+}
+
 .nt-day-tab.is-active {
   border-color: #1d4ed8;
   background: #1d4ed8;
@@ -1157,6 +1167,16 @@
 .nt-wide-modal {
   width: min(860px, 100%) !important;
   max-width: 860px !important;
+}
+
+.nutrition-menu-archive {
+  display: grid;
+  gap: 16px;
+}
+
+.nutrition-module.finance-workspace {
+  display: grid;
+  gap: 18px;
 }
 
 @media (max-width: 900px) {

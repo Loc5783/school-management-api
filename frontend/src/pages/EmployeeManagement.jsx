@@ -1894,19 +1894,6 @@ export default function EmployeeManagement() {
                   )}
 
                   <label>
-                    Phân hiệu công tác chính
-                    <select
-                      value={form.campus}
-                      onChange={(e) => setForm({ ...form, campus: e.target.value })}
-                    >
-                      {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cName) => (
-                        <option key={cName} value={cName}>
-                          {cName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
                     Tổ / Bộ phận chuyên môn
                     <select
                       value={form.departmentCode}

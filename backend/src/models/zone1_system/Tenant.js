@@ -119,7 +119,9 @@ const TenantSchema = new mongoose.Schema({
   autoCreate: false
 });
 
-TenantSchema.index({ status: 1 });
+TenantSchema.index({ status: 1, createdAt: -1 });
+TenantSchema.index({ subscriptionPlan: 1, createdAt: -1 });
+TenantSchema.index({ name: 1 });
 TenantSchema.index({ organizationCode: 1 });
 TenantSchema.index({ parentTenantId: 1 });
 

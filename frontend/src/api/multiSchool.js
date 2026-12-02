@@ -15,7 +15,10 @@ export const getPublicSystemMeta = (schoolCode) =>
 export const loginSuperAdmin = (data) => api.post('/multi-school/login', data);
 export const getSuperAdminMe = () => api.get('/multi-school/me', { headers: superAdminHeaders() });
 export const changeSuperAdminPassword = (data) => api.post('/multi-school/me/password', data, { headers: superAdminHeaders() });
-export const getSuperAdminSchools = () => api.get('/multi-school/schools', { headers: superAdminHeaders() });
+export const getSuperAdminSchools = (params = {}) =>
+  api.get('/multi-school/schools', { params, headers: superAdminHeaders() });
+export const searchSuperAdminSchoolsLookup = (params = {}) =>
+  api.get('/multi-school/schools/lookup', { params, headers: superAdminHeaders() });
 export const getSuperAdminGrowthReport = (range = '12m') =>
   api.get('/multi-school/growth-report', {
     params: { range },

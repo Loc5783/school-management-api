@@ -8,8 +8,8 @@ import HrAuditJournal from '../components/HrAuditJournal';
 export default function SchoolAuditJournalPage() {
   return (
     <AppShell
-      title="Nhật ký Hoạt động Phân hiệu"
-      subtitle="Theo dõi dễ hiểu mọi hoạt động cấp tài khoản, thay đổi phân quyền, hồ sơ nhân sự, học sinh, bảng lương và cảnh báo bảo mật trong trường."
+      title="Nhật ký Hoạt động Nhà trường"
+      subtitle="Theo dõi mọi hoạt động cấp tài khoản, thay đổi phân quyền, hồ sơ nhân sự, học sinh, bảng lương và cảnh báo bảo mật của nhà trường."
     >
       <HrAuditJournal />
     </AppShell>

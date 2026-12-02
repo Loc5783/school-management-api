@@ -8,7 +8,7 @@ export default function SchoolDeviceSettings() {
   return (
     <AppShell
       title="Máy Chấm Công Khuôn Mặt & Cầu Nối Nội Bộ"
-      subtitle="Quét tìm máy chấm công ngay trong mạng trường, kéo/đẩy ảnh khuôn mặt học sinh & nhân sự an toàn theo đúng phân hiệu và nhận thông báo điểm danh trực tiếp."
+      subtitle="Quét tìm máy chấm công ngay trong mạng trường, kéo/đẩy ảnh khuôn mặt học sinh & nhân sự an toàn theo đúng mã trường và nhận điểm danh trực tiếp."
     >
       <TimekeepingDeviceManagement />
     </AppShell>

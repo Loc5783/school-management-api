@@ -292,6 +292,76 @@ const assignHomeroomTeacher = async (req, res) => {
         classroom.homeroomTeacherId = null;
       }
 
+      // Hỗ trợ phân công đồng thời Giáo viên phụ lớp / Bảo mẫu ngay tại màn Quản lý Lớp học (nếu gửi kèm supportTeacherIds)
+      if (Array.isArray(req.body?.supportTeacherIds)) {
+        const cleanSupportIds = [...new Set(
+          req.body.supportTeacherIds
+            .map((sid) => String(sid || '').trim())
+            .filter((sid) => sid && sid !== String(classroom.homeroomTeacherId || ''))
+        )];
+
+        if (cleanSupportIds.some((sid) => !isId(sid))) {
+          throw error('ID giáo viên phụ lớp không hợp lệ', 400);
+        }
+
+        const supportUsers = cleanSupportIds.length
+          ? await User.find({
+            _id: { $in: cleanSupportIds },
+            role: 'teacher',
+            status: 'active',
+            ...tenantFilter
+          })
+            .select('_id profile.fullName username')
+            .session(session)
+            .lean()
+          : [];
+
+        if (supportUsers.length !== cleanSupportIds.length) {
+          throw error('Chỉ có thể chọn tài khoản giáo viên phụ lớp đang hoạt động', 422);
+        }
+
+        if (cleanSupportIds.length > 0) {
+          const activeEmps = await Employee.find({
+            userId: { $in: cleanSupportIds },
+            status: 'active',
+            ...tenantFilter
+          })
+            .select('_id userId')
+            .session(session)
+            .lean();
+
+          const uniqueEmpUserIds = new Set(activeEmps.map((e) => String(e.userId)));
+          if (uniqueEmpUserIds.size !== cleanSupportIds.length) {
+            throw error('Giáo viên phụ lớp phải có hồ sơ nhân sự đang làm việc (active)', 422);
+          }
+
+          const hasSupportResign = await StaffHandover.exists({
+            employeeId: { $in: activeEmps.map((e) => e._id) },
+            kind: 'resignation',
+            status: 'scheduled',
+            ...tenantFilter
+          }).session(session);
+          if (hasSupportResign) {
+            throw error('Không thể phân công giáo viên phụ lớp đã có lịch hẹn nghỉ việc', 409);
+          }
+        }
+
+        const supportUserMap = new Map(supportUsers.map((u) => [String(u._id), u]));
+        const preservedNonSupport = (classroom.teachers || []).filter(
+          (entry) => entry.role !== 'support' && !cleanSupportIds.includes(String(entry.teacherId))
+        );
+        const supportEntries = cleanSupportIds.map((sid) => {
+          const u = supportUserMap.get(sid);
+          return {
+            teacherId: u._id,
+            teacherName: u.profile?.fullName || u.username,
+            role: 'support',
+            assignedAt: new Date()
+          };
+        });
+        classroom.teachers = [...preservedNonSupport, ...supportEntries];
+      }
+
       await classroom.save(sessionOpt);
 
       // 5. Audit log inside the SAME transaction session

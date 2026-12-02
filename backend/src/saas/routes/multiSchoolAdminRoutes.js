@@ -13,6 +13,7 @@ const {
   getSuperAdminMe,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
+  searchSchoolsLookupHandler,
   getPlatformGrowthReportHandler,
   getSchoolDetailedReportHandler,
   getSystemSettingsHandler,
@@ -35,6 +36,7 @@ router.post('/login', authLimiter, loginSuperAdmin);
 router.use(platformAuthMiddleware);
 router.get('/me', getSuperAdminMe);
 router.post('/me/password', authLimiter, changeSuperAdminPassword);
+router.get('/schools/lookup', searchSchoolsLookupHandler);
 router.get('/schools', listAllSchoolsOverview);
 router.get('/growth-report', getPlatformGrowthReportHandler);
 router.get('/schools/:id/report', getSchoolDetailedReportHandler);

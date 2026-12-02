@@ -491,7 +491,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
             onClick={() => switchTab('payroll')}
           >
             <Icon name="money" size={16} />
-            <span>Công tác &amp; Phiếu lương</span>
+            <span>Lương của tôi &amp; Hợp đồng</span>
           </button>
         )}
         <button

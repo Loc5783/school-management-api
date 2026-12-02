@@ -186,12 +186,12 @@ export default function StaffOperationalWorkspace() {
           desc: 'Gửi phiếu đề xuất trang thiết bị phục vụ hoạt động ngoại khóa & lớp học'
         },
         {
-          to: '/my-payroll',
+          to: '/profile?tab=payroll',
           icon: 'money',
           tone: '#7c3aed',
           bg: '#f5f3ff',
-          title: 'Chấm công & Phiếu lương cá nhân',
-          desc: 'Xem bảng lương tháng của tôi, lịch phân công và gửi đơn xin nghỉ phép'
+          title: 'Lương của tôi & Hợp đồng',
+          desc: 'Xem phiếu lương tháng của tôi, hợp đồng lao động và tài khoản nhận lương'
         },
         {
           to: '/profile',
@@ -228,12 +228,12 @@ export default function StaffOperationalWorkspace() {
           desc: 'Đăng ký nghỉ phép trực tuyến và theo dõi kết quả duyệt trên điện thoại'
         },
         {
-          to: '/my-payroll',
+          to: '/profile?tab=payroll',
           icon: 'money',
           tone: '#7c3aed',
           bg: '#f5f3ff',
-          title: 'Xem phiếu lương tháng của tôi',
-          desc: 'Tra cứu chi tiết số ngày công, phụ cấp và thực lĩnh từng tháng'
+          title: 'Hồ sơ & Lương của tôi',
+          desc: 'Tra cứu chi tiết số ngày công, phụ cấp, thực lĩnh từng tháng trong Hồ sơ cá nhân'
         },
         {
           to: '/internal-notices',

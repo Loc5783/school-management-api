@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -9,7 +9,6 @@ import { autoSyncParentAccounts, previewAutoSyncParentAccounts } from '../api/sy
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 
-const DEFAULT_CAMPUS = 'Cơ sở chính';
 const PAGE_SIZE = 10;
 
 const statusText = {
@@ -28,7 +27,6 @@ export default function StudentList() {
 
   const [items, setItems] = useState([]);
   const [classes, setClasses] = useState([]);
-  const [campusFilter, setCampusFilter] = useState(() => searchParams.get('campus') || 'all');
 
   // Đồng bộ bộ lọc & trang hiện tại lên thanh địa chỉ để khi xem Chi tiết / Thêm mới rồi bấm Quay lại vẫn giữ nguyên trang đang xem
   const [filters, setFilters] = useState(() => ({
@@ -61,7 +59,6 @@ export default function StudentList() {
   useEffect(() => {
     const nextParams = new URLSearchParams();
     if (filters.search.trim()) nextParams.set('search', filters.search.trim());
-    if (campusFilter && campusFilter !== 'all') nextParams.set('campus', campusFilter);
     if (filters.classroomId) nextParams.set('classroomId', filters.classroomId);
     if (filters.status && filters.status !== 'all') nextParams.set('status', filters.status);
     if (filters.schoolYear.trim()) nextParams.set('schoolYear', filters.schoolYear.trim());
@@ -70,7 +67,7 @@ export default function StudentList() {
     if (nextParams.toString() !== searchParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [filters, campusFilter, searchParams, setSearchParams]);
+  }, [filters, searchParams, setSearchParams]);
 
   const load = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
@@ -102,16 +99,7 @@ export default function StudentList() {
       .catch(() => {});
   }, []);
 
-  const campusOptions = useMemo(() => {
-    const unique = new Set();
-    classes.forEach((cls) => unique.add(cls.campus?.trim() || DEFAULT_CAMPUS));
-    return [...unique];
-  }, [classes]);
-
-  const visibleClasses = useMemo(() => {
-    if (campusFilter === 'all') return classes;
-    return classes.filter((cls) => (cls.campus?.trim() || DEFAULT_CAMPUS) === campusFilter);
-  }, [classes, campusFilter]);
+  const visibleClasses = classes;
 
   const change = (key, value) =>
     setFilters((old) => ({ ...old, [key]: value, page: key === 'page' ? value : 1 }));
@@ -237,23 +225,6 @@ export default function StudentList() {
               placeholder="Tìm theo tên, mã HS hoặc mã định danh..."
             />
           </label>
-          {campusOptions.length > 1 && (
-            <select
-              aria-label="Lọc theo phân hiệu"
-              value={campusFilter}
-              onChange={(e) => {
-                setCampusFilter(e.target.value);
-                change('classroomId', '');
-              }}
-            >
-              <option value="all">Tất cả phân hiệu</option>
-              {campusOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          )}
           <select
             aria-label="Lọc theo lớp học"
             value={filters.classroomId}
@@ -263,7 +234,6 @@ export default function StudentList() {
             {visibleClasses.map((item) => (
               <option key={item._id} value={item._id}>
                 {item.name}
-                {campusOptions.length > 1 ? ` (${item.campus || DEFAULT_CAMPUS})` : ''}
               </option>
             ))}
           </select>

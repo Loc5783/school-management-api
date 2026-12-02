@@ -7,15 +7,49 @@ const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
 const listTenants = async (req, res) => {
   try {
     const isSupport = req.platformAdmin?.role === 'platform_support';
+    const filter = {};
 
-    let query = Tenant.find().sort({ createdAt: -1 });
+    if (req.query?.status && ['onboarding', 'active', 'suspended', 'terminated'].includes(String(req.query.status))) {
+      filter.status = String(req.query.status);
+    }
+    if (req.query?.search && String(req.query.search).trim()) {
+      const escaped = String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { code: { $regex: escaped, $options: 'i' } },
+        { name: { $regex: escaped, $options: 'i' } },
+        { contactEmail: { $regex: escaped, $options: 'i' } }
+      ];
+    }
+
+    const hasPagination = req.query?.page !== undefined || req.query?.limit !== undefined;
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.max(1, Math.min(200, parseInt(req.query?.limit, 10) || (hasPagination ? 50 : 200)));
+
+    let query = Tenant.find(filter).sort({ createdAt: -1 });
 
     // Role-based projection: platform_support cannot view sensitive configs
     if (isSupport) {
       query = query.select('_id code name status contactEmail enabledModules createdAt updatedAt');
     }
 
-    const tenants = await query.exec();
+    if (hasPagination) {
+      const [tenants, total] = await Promise.all([
+        query.skip((page - 1) * limit).limit(limit).lean(),
+        Tenant.countDocuments(filter)
+      ]);
+      return res.status(200).json({
+        success: true,
+        data: tenants,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit))
+        }
+      });
+    }
+
+    const tenants = await query.limit(limit).lean();
     return res.status(200).json({
       success: true,
       data: tenants

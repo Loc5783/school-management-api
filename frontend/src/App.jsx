@@ -48,7 +48,6 @@ const MultiSchoolManagement = lazy(() => import('./pages/MultiSchoolManagement')
 const FinanceManagement = lazy(() => import('./pages/FinanceManagement'));
 const EmployeeManagement = lazy(() => import('./pages/EmployeeManagement'));
 const PayrollManagement = lazy(() => import('./pages/PayrollManagement'));
-const MyPayroll = lazy(() => import('./pages/MyPayroll'));
 const StaffSettings = lazy(() => import('./pages/StaffSettings'));
 const PersonalProfile = lazy(() => import('./pages/PersonalProfile'));
 const AssetManagement = lazy(() => import('./pages/AssetManagement'));
@@ -388,7 +387,7 @@ function App() {
             <Route path="/smart-attendance" element={<Navigate to="/timekeeping?tab=kiosk" replace />} />
             <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><TimekeepingHub /></ModuleGateRoute></SalariedStaffRoute>} />
             <Route path="/my-leave-requests" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><StaffLeaveRequests /></ModuleGateRoute></SalariedStaffRoute>} />
-            <Route path="/my-payroll" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><MyPayroll /></ModuleGateRoute></SalariedStaffRoute>} />
+            <Route path="/my-payroll" element={<InternalAccountRoute><Navigate to="/profile?tab=payroll" replace /></InternalAccountRoute>} />
             <Route path="/my-staffing" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><MyStaffing /></ModuleGateRoute></SalariedStaffRoute>} />
 
             {/* 7. Thông báo nội bộ, Hồ sơ cá nhân & Cài đặt tài khoản */}

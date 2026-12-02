@@ -1,0 +1,22 @@
+{
+  "name": "Hoa Nắng School – Hệ thống Quản lý Mầm non",
+  "short_name": "Hoa Nắng School",
+  "description": "Nền tảng Quản lý Trường Mầm non Đa Trường đồng bộ Web & Mobile App Hoa Nắng",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFEF6",
+  "theme_color": "#237B3D",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
+

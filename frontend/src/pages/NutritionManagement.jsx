@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import { HoaNangEmptyState } from '../components/HoaNangBrandAssets';
 import Icon from '../components/Icon';
 import MealServingOperations from '../components/MealServingOperations';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
@@ -1536,28 +1537,10 @@ export default function NutritionManagement() {
             </button>
           )}
           {activeTab === 'inventory' && canManageInventory && (
-            <>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => {
-                  setEditingIngredient(null);
-                  setShowIngredientManager(true);
-                }}
-              >
-                Danh mục nguyên liệu
-              </button>
-              <button type="button" className="button button-secondary" onClick={() => setShowExportStockModal(true)}>
-                Xuất cho bếp
-              </button>
-              <button type="button" className="button button-secondary" onClick={() => setShowReturnLotModal(true)}>
-                Hoàn chưa dùng
-              </button>
-              <button type="button" className="button button-primary" onClick={() => setShowImportStockModal(true)}>
-                <Icon name="plus" size={16} />
-                Nhập kho
-              </button>
-            </>
+            <button type="button" className="button button-primary" onClick={() => setShowImportStockModal(true)}>
+              <Icon name="plus" size={16} />
+              Nhập kho
+            </button>
           )}
           <button type="button" className="button button-secondary" onClick={() => void loadTabData()}>
             <Icon name="refresh" size={15} />
@@ -2028,15 +2011,16 @@ export default function NutritionManagement() {
               </>
             ) : (
               <div className="finance-empty-box">
-                <strong>
-                  Chưa có thực đơn cho tuần {formatShortDateVN(selectedWeekStart)} –{' '}
-                  {formatShortDateVN(addCalendarDays(selectedWeekStart, 4))}
-                </strong>
-                <p>
-                  {canManageMenuContent
-                    ? 'Trưởng bếp hoặc Phó bếp có thể bấm nút bên dưới để lập thực đơn trước 1 tuần (hỗ trợ áp dụng đồng loạt cho toàn bộ các lớp).'
-                    : 'Bộ phận Bếp chưa lập hoặc chưa gửi trình thực đơn cho tuần này.'}
-                </p>
+                <HoaNangEmptyState
+                  variant="empty"
+                  size={78}
+                  title={`Chưa có thực đơn cho tuần ${formatShortDateVN(selectedWeekStart)} – ${formatShortDateVN(addCalendarDays(selectedWeekStart, 4))}`}
+                  description={
+                    canManageMenuContent
+                      ? 'Trưởng bếp hoặc Phó bếp có thể bấm nút bên dưới để lập thực đơn trước 1 tuần (hỗ trợ áp dụng đồng loạt cho toàn bộ các lớp).'
+                      : 'Bộ phận Bếp chưa lập hoặc chưa gửi trình thực đơn cho tuần này.'
+                  }
+                />
                 {canManageMenuContent && (
                   <div style={{ marginTop: '14px' }}>
                     <button
@@ -2195,13 +2179,32 @@ export default function NutritionManagement() {
                   </button>
                 )}
                 {canManageInventory && (
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => setShowNewIngredientModal(true)}
-                  >
-                    + Thêm nguyên liệu chuẩn
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => {
+                        setEditingIngredient(null);
+                        setShowIngredientManager(true);
+                      }}
+                    >
+                      Danh mục nguyên liệu
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => setShowExportStockModal(true)}
+                    >
+                      Xuất cho bếp
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => setShowReturnLotModal(true)}
+                    >
+                      Hoàn chưa dùng
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -3551,7 +3554,7 @@ export default function NutritionManagement() {
                     <option value="">-- Chọn nguyên liệu --</option>
                     {ingredients.map((ing) => (
                       <option key={ing._id} value={ing._id}>
-                        {ing.name} ({ing.unit})
+                        {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
                       </option>
                     ))}
                   </select>
@@ -3687,7 +3690,7 @@ export default function NutritionManagement() {
                     <option value="">-- Chọn nguyên liệu --</option>
                     {ingredients.map((ing) => (
                       <option key={ing._id} value={ing._id}>
-                        {ing.name} ({ing.unit})
+                        {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
                       </option>
                     ))}
                   </select>
@@ -3788,8 +3791,8 @@ export default function NutritionManagement() {
                     <option value="">-- Chọn phiếu đã xuất --</option>
                     {exportTransactions.map((tx) => (
                       <option key={tx._id} value={tx._id}>
-                        {new Date(tx.createdAt).toLocaleString('vi-VN')} — {tx.ingredientName} ({Math.abs(tx.quantity)}{' '}
-                        {tx.unit})
+                        {new Date(tx.createdAt).toLocaleString('vi-VN')} — {cleanFoodLabel(tx.ingredientName)} ({Math.abs(tx.quantity)}{' '}
+                        {formatUnitVi(tx.unit, tx.ingredientName)})
                       </option>
                     ))}
                   </select>
@@ -3808,7 +3811,7 @@ export default function NutritionManagement() {
                       <option value="">-- Chọn lô --</option>
                       {returnableLots.map((lot) => (
                         <option key={lot.inventoryId} value={lot.inventoryId}>
-                          {lot.batchNumber} — tối đa {lot.remainingQuantity} {lot.unit}
+                          {lot.batchNumber} — tối đa {lot.remainingQuantity} {formatUnitVi(lot.unit)}
                         </option>
                       ))}
                     </select>

@@ -240,7 +240,7 @@ const DEFAULT_SYSTEM_SETTINGS = {
     accountingCloseDay: 5,
     referenceCaloriesPerDay: 1250,
     foodSampleRetentionHours: 24,
-    defaultMaxCampusesPerSchool: 10,
+    defaultMaxCampusesPerSchool: 1,
     defaultMaxStudentsPerSchool: 800,
     defaultMaxStaffPerSchool: 200
   },
@@ -831,17 +831,19 @@ const getVietnamDateBounds = () => {
 };
 
 /**
- * Tổng hợp Dashboard điều hành toàn diện & danh sách các trường (không N+1, dùng Promise.all + aggregate).
+ * Tổng hợp dữ liệu gốc của Nền tảng SaaS Đa Trường (dùng chung cho bộ nhớ đệm ngắn hạn 5 giây,
+ * cho phép phân trang / tìm kiếm hàng nghìn trường phản hồi tức thời mà không chạy lại 18 truy vấn gộp).
  *
+ * @param {{ bypassCache?: boolean }} [opts]
  * @returns {Promise<object>}
  */
-const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
+const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
   if (!isTestEnv && !bypassCache && cachedDashboard && Date.now() - cachedDashboardAt < DASHBOARD_CACHE_TTL_MS) {
     return cachedDashboard;
   }
 
-  const { todayKey, startOfToday, endOfToday, thirtyDaysAgo, sevenDaysAgo, isWeekend } = getVietnamDateBounds();
+  const { todayKey, startOfToday, endOfToday, thirtyDaysAgo, sevenDaysAgo } = getVietnamDateBounds();
 
   const [
     settings,
@@ -1213,17 +1215,6 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
           detail: `Đang sử dụng ${stu.enrolledCount}/${quotas.maxStudents} học sinh (${Math.round((stu.enrolledCount / quotas.maxStudents) * 100)}% hạn mức gói).`
         });
       }
-      if (mergedCampusNames.length >= quotas.maxCampuses && quotas.maxCampuses > 1) {
-        alerts.push({
-          severity: 'info',
-          category: 'quota',
-          schoolId: t._id,
-          schoolCode: t.code,
-          schoolName: t.name,
-          title: 'Đã sử dụng hết hạn mức số Phân hiệu được cấp',
-          detail: `Đang mở ${mergedCampusNames.length}/${quotas.maxCampuses} phân hiệu theo gói phần mềm.`
-        });
-      }
       if ((whStat.failedEvents || 0) > 0) {
         alerts.push({
           severity: 'critical',
@@ -1406,6 +1397,11 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
     }
   );
 
+  const severityRank = { critical: 0, warning: 1, info: 2 };
+  alerts.sort((a, b) => (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3));
+  const totalAlertCount = alerts.length;
+  const cappedAlerts = alerts.slice(0, 50);
+
   summary.estimatedMrr = Math.round(summary.totalContractedArr / 12);
   summary.avgArrPerPaidSchool = summary.paidSchools > 0
     ? Math.round(summary.totalContractedArr / summary.paidSchools)
@@ -1419,9 +1415,9 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
   summary.overallAttendanceTodayPercent = summary.todayStudentRecorded > 0
     ? Math.round((summary.todayStudentPresent / summary.todayStudentRecorded) * 100)
     : 0;
-  summary.alertCount = alerts.length;
+  summary.alertCount = totalAlertCount;
 
-  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn hệ thống
+  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn nền tảng SaaS
   const activeSchoolsList = schools.filter((s) => s.status === 'active');
   const addonAdoption = saasPricingConfig.addonCatalog.map((addon) => {
     let activatedSchoolsCount = 0;
@@ -1456,11 +1452,11 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
     };
   });
 
-  // Phân bố tài khoản theo vai trò trên toàn chuỗi trường
+  // Phân bố tài khoản theo vai trò trên toàn nền tảng SaaS
   const ROLE_CATALOG = [
-    { role: 'admin', label: 'Quản trị trường (School Admin)' },
-    { role: 'principal', label: 'Ban Giám đốc / Hiệu trưởng' },
-    { role: 'teacher', label: 'Giáo viên đứng lớp' },
+    { role: 'admin', label: 'Quản trị viên Nhà trường (School Admin)' },
+    { role: 'principal', label: 'Ban Giám hiệu / Hiệu trưởng' },
+    { role: 'teacher', label: 'Giáo viên & Bảo mẫu lớp' },
     { role: 'accountant', label: 'Kế toán học phí' },
     { role: 'hr', label: 'Nhân sự & Tiền lương' },
     { role: 'chef', label: 'Đầu bếp & Dinh dưỡng' },
@@ -1477,6 +1473,25 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
       active: found.active || 0
     };
   });
+
+  // Top 10 trường tiêu biểu theo giá trị hợp đồng ARR & quy mô học sinh (hiển thị gọn đẹp trên biểu đồ dù có hàng nghìn trường)
+  const topSchools = [...schools]
+    .sort(
+      (a, b) =>
+        (b.saasBilling?.netAnnualAmount || 0) - (a.saasBilling?.netAnnualAmount || 0) ||
+        (b.studentCount || 0) - (a.studentCount || 0) ||
+        (b.accountStats?.totalAccounts || 0) - (a.accountStats?.totalAccounts || 0)
+    )
+    .slice(0, 10);
+
+  const recentSchools = [...schools]
+    .filter((s) => s.status === 'active')
+    .sort((a, b) => {
+      const aTime = a.accountStats?.lastActivityAt ? new Date(a.accountStats.lastActivityAt).getTime() : 0;
+      const bTime = b.accountStats?.lastActivityAt ? new Date(b.accountStats.lastActivityAt).getTime() : 0;
+      return bTime - aTime || new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    })
+    .slice(0, 6);
 
   const dashboardPayload = {
     summary,
@@ -1503,8 +1518,8 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
           label,
           schoolCount: onboardedUpToMonth.length,
           activeSchoolCount: activeUpToMonth.length,
-          studentCount: activeUpToMonth.reduce((sum, s) => sum + (s.students?.total || 0), 0),
-          accountCount: activeUpToMonth.reduce((sum, s) => sum + (s.accounts?.total || 0), 0),
+          studentCount: activeUpToMonth.reduce((sum, s) => sum + (s.studentCount || 0), 0),
+          accountCount: activeUpToMonth.reduce((sum, s) => sum + (s.accountStats?.activeAccounts || 0), 0),
           contractedArr,
           estimatedMrr: Math.round(contractedArr / 12)
         });
@@ -1519,10 +1534,13 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
       antiBotShieldEnabled: settings.securityPolicy.antiBotShieldEnabled,
       maintenanceModeEnabled: settings.maintenanceMode.enabled
     },
-    alerts,
+    alerts: cappedAlerts,
+    totalAlerts: totalAlertCount,
+    topSchools,
+    recentSchools,
     moduleCatalog: ALL_MODULE_DEFINITIONS,
     settings,
-    schools
+    allSchools: schools
   };
 
   if (!isTestEnv) {
@@ -1531,6 +1549,110 @@ const getPlatformDashboardAndSchools = async ({ bypassCache = false } = {}) => {
   }
 
   return dashboardPayload;
+};
+
+/**
+ * Truy xuất Dashboard Điều hành & Danh sách Trường học có hỗ trợ tìm kiếm, lọc và phân trang Server-side
+ * (đảm bảo vận hành mượt mà khi nền tảng mở rộng lên hàng nghìn trường học độc lập).
+ *
+ * @param {{
+ *   bypassCache?: boolean,
+ *   page?: number | string,
+ *   limit?: number | string,
+ *   search?: string,
+ *   status?: string,
+ *   plan?: string,
+ *   sortBy?: string
+ * }} [options]
+ * @returns {Promise<object>}
+ */
+const getPlatformDashboardAndSchools = async (options = {}) => {
+  const base = await buildPlatformDashboardBase({ bypassCache: Boolean(options.bypassCache) });
+  const rawList = base.allSchools || [];
+
+  const q = String(options.search || '').trim().toLowerCase();
+  const statusFilter = String(options.status || 'all').trim();
+  const planFilter = String(options.plan || 'all').trim();
+  const sortBy = String(options.sortBy || '').trim();
+
+  let filtered = rawList;
+  if (statusFilter && statusFilter !== 'all') {
+    filtered = filtered.filter((s) => s.status === statusFilter);
+  }
+  if (planFilter && planFilter !== 'all') {
+    filtered = filtered.filter((s) => (s.subscriptionPlan || 'professional') === planFilter);
+  }
+  if (q) {
+    filtered = filtered.filter(
+      (s) =>
+        String(s.code || '').toLowerCase().includes(q) ||
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.address || '').toLowerCase().includes(q) ||
+        String(s.contactPhone || '').toLowerCase().includes(q) ||
+        String(s.contactEmail || '').toLowerCase().includes(q) ||
+        String(s.representativeName || '').toLowerCase().includes(q) ||
+        String(s.primaryAdmin?.username || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (sortBy === 'arr_desc') {
+    filtered = [...filtered].sort((a, b) => (b.saasBilling?.netAnnualAmount || 0) - (a.saasBilling?.netAnnualAmount || 0));
+  } else if (sortBy === 'students_desc') {
+    filtered = [...filtered].sort((a, b) => (b.studentCount || 0) - (a.studentCount || 0));
+  } else if (sortBy === 'accounts_desc') {
+    filtered = [...filtered].sort((a, b) => (b.accountStats?.totalAccounts || 0) - (a.accountStats?.totalAccounts || 0));
+  } else if (sortBy === 'newest') {
+    filtered = [...filtered].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  }
+
+  const hasExplicitPaging = options.page !== undefined || options.limit !== undefined;
+  const page = Math.max(1, parseInt(options.page, 10) || 1);
+  // Mặc định giới hạn an toàn 100 trường/trang nếu client chưa truyền limit (tránh trả về hàng nghìn trường gây nghẽn băng thông)
+  const limit = Math.max(5, Math.min(200, parseInt(options.limit, 10) || (hasExplicitPaging ? 20 : 100)));
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const pagedSchools = filtered.slice((safePage - 1) * limit, safePage * limit);
+
+  const { allSchools: _unusedAll, ...restPayload } = base;
+  return {
+    ...restPayload,
+    schools: pagedSchools,
+    pagination: {
+      page: safePage,
+      limit,
+      total,
+      totalPages
+    }
+  };
+};
+
+/**
+ * Tra cứu nhanh danh sách gọn nhẹ các trường học theo từ khóa (`code`, `name`, `address`)
+ * phục vụ các ô chọn trường / gửi thông báo / lọc nhật ký khi hệ thống có hàng nghìn trường.
+ *
+ * @param {{ q?: string, status?: string, limit?: number | string }} [query]
+ * @returns {Promise<Array<object>>}
+ */
+const searchPlatformSchoolsLookup = async (query = {}) => {
+  const limit = Math.max(5, Math.min(100, parseInt(query.limit, 10) || 30));
+  const filter = {};
+  if (query.status && query.status !== 'all' && ['onboarding', 'active', 'suspended', 'terminated'].includes(String(query.status))) {
+    filter.status = String(query.status);
+  }
+  if (query.q && String(query.q).trim()) {
+    const escaped = String(query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.$or = [
+      { code: { $regex: escaped, $options: 'i' } },
+      { name: { $regex: escaped, $options: 'i' } },
+      { address: { $regex: escaped, $options: 'i' } }
+    ];
+  }
+  return Tenant.find(filter)
+    .select('_id code name status subscriptionPlan address contactPhone')
+    .sort({ status: 1, createdAt: -1 })
+    .limit(limit)
+    .lean();
 };
 
 /**
@@ -1890,8 +2012,20 @@ const listSchoolOperationalLogs = async (query = {}) => {
   const limit = Math.max(5, Math.min(100, parseInt(query.limit, 10) || 25));
   const skip = (page - 1) * limit;
 
-  const tenants = await Tenant.find({}).select('code name').lean();
-  const tenantMap = new Map(tenants.map((t) => [String(t._id), { code: t.code, name: t.name }]));
+  // Tránh truy vấn toàn bộ hàng nghìn Tenant ở mỗi lần chuyển trang nhật ký:
+  // Chỉ truy vấn thông tin trường theo đúng các `tenantId` xuất hiện trong trang kết quả hiện tại (<= 25 trường).
+  const loadTenantMapForItems = async (rows = []) => {
+    const uniqueIds = [
+      ...new Set(
+        rows
+          .map((r) => (r?.tenantId ? String(r.tenantId) : ''))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    ];
+    if (!uniqueIds.length) return new Map();
+    const docs = await Tenant.find({ _id: { $in: uniqueIds } }).select('code name').lean();
+    return new Map(docs.map((t) => [String(t._id), { code: t.code, name: t.name }]));
+  };
 
   let tenantFilter = { $ne: null };
   if (query.schoolId && String(query.schoolId).trim() && String(query.schoolId).trim() !== 'all') {
@@ -1905,6 +2039,20 @@ const listSchoolOperationalLogs = async (query = {}) => {
   const escapedSearch = query.search && String(query.search).trim()
     ? String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     : '';
+  const matchedSearchTenantIds =
+    escapedSearch && typeof tenantFilter === 'object' && !(tenantFilter instanceof mongoose.Types.ObjectId)
+      ? (
+          await Tenant.find({
+            $or: [
+              { code: { $regex: escapedSearch, $options: 'i' } },
+              { name: { $regex: escapedSearch, $options: 'i' } }
+            ]
+          })
+            .select('_id')
+            .limit(100)
+            .lean()
+        ).map((t) => t._id)
+      : [];
 
   // Nhánh 1: Nhật ký gói tin Webhook máy chấm công & điểm danh học sinh của trường (`TimekeepingWebhookLog`)
   if (logType === 'webhook') {
@@ -1918,7 +2066,8 @@ const listSchoolOperationalLogs = async (query = {}) => {
         { deviceCode: { $regex: escapedSearch, $options: 'i' } },
         { processingNote: { $regex: escapedSearch, $options: 'i' } },
         { 'hikvisionSummary.employeeNoString': { $regex: escapedSearch, $options: 'i' } },
-        { 'hikvisionSummary.personName': { $regex: escapedSearch, $options: 'i' } }
+        { 'hikvisionSummary.personName': { $regex: escapedSearch, $options: 'i' } },
+        ...(matchedSearchTenantIds.length ? [{ tenantId: { $in: matchedSearchTenantIds } }] : [])
       ];
     }
 
@@ -1931,6 +2080,7 @@ const listSchoolOperationalLogs = async (query = {}) => {
         .lean(),
       TimekeepingWebhookLog.countDocuments(filter)
     ]);
+    const tenantMap = await loadTenantMapForItems(rawItems);
 
     const items = rawItems.map((item) => {
       const tInfo = item.tenantId ? tenantMap.get(String(item.tenantId)) : null;
@@ -1969,7 +2119,8 @@ const listSchoolOperationalLogs = async (query = {}) => {
         { actorName: { $regex: escapedSearch, $options: 'i' } },
         { action: { $regex: escapedSearch, $options: 'i' } },
         { entity: { $regex: escapedSearch, $options: 'i' } },
-        { reason: { $regex: escapedSearch, $options: 'i' } }
+        { reason: { $regex: escapedSearch, $options: 'i' } },
+        ...(matchedSearchTenantIds.length ? [{ tenantId: { $in: matchedSearchTenantIds } }] : [])
       ];
     }
 
@@ -1981,6 +2132,7 @@ const listSchoolOperationalLogs = async (query = {}) => {
         .lean(),
       AttendanceAuditLog.countDocuments(filter)
     ]);
+    const tenantMap = await loadTenantMapForItems(rawItems);
 
     const items = rawItems.map((item) => {
       const tInfo = item.tenantId ? tenantMap.get(String(item.tenantId)) : null;
@@ -2016,7 +2168,8 @@ const listSchoolOperationalLogs = async (query = {}) => {
       { actorName: { $regex: escapedSearch, $options: 'i' } },
       { action: { $regex: escapedSearch, $options: 'i' } },
       { targetType: { $regex: escapedSearch, $options: 'i' } },
-      { reason: { $regex: escapedSearch, $options: 'i' } }
+      { reason: { $regex: escapedSearch, $options: 'i' } },
+      ...(matchedSearchTenantIds.length ? [{ tenantId: { $in: matchedSearchTenantIds } }] : [])
     ];
   }
 
@@ -2028,6 +2181,7 @@ const listSchoolOperationalLogs = async (query = {}) => {
       .lean(),
     AuditLog.countDocuments(filter)
   ]);
+  const tenantMap = await loadTenantMapForItems(rawItems);
 
   const items = rawItems.map((item) => {
     const tInfo = item.tenantId ? tenantMap.get(String(item.tenantId)) : null;
@@ -2118,21 +2272,27 @@ const dispatchPlatformNotificationToSchools = async (payload = {}, actor) => {
     .lean();
 
   if (recipients.length > 0) {
-    await Notification.insertMany(
-      recipients.map((rec) => ({
-        tenantId: rec.tenantId,
-        recipientId: rec._id,
-        title: `[Hệ thống Phần mềm] ${cleanTitle}`,
-        message: cleanMessage,
-        type: notifType === 'warning' ? 'warning' : 'system',
-        link: rec.role === 'admin' ? '/campuses' : '/dashboard',
-        metadata: {
-          source: 'platform_distributor',
-          priority: notifType === 'warning' ? 'high' : 'normal',
-          dispatchedBy: actor?.username || 'superadmin'
-        }
-      }))
-    );
+    // Ghi theo lô 1.000 bản ghi/lần để an toàn tuyệt đối với giới hạn 16MB BSON khi phát tới hàng nghìn trường
+    const NOTIFICATION_BATCH_SIZE = 1000;
+    for (let i = 0; i < recipients.length; i += NOTIFICATION_BATCH_SIZE) {
+      const batch = recipients.slice(i, i + NOTIFICATION_BATCH_SIZE);
+      await Notification.insertMany(
+        batch.map((rec) => ({
+          tenantId: rec.tenantId,
+          recipientId: rec._id,
+          title: `[Hệ thống Phần mềm] ${cleanTitle}`,
+          message: cleanMessage,
+          type: notifType === 'warning' ? 'warning' : 'system',
+          link: rec.role === 'admin' ? '/campuses' : '/dashboard',
+          metadata: {
+            source: 'platform_distributor',
+            priority: notifType === 'warning' ? 'high' : 'normal',
+            dispatchedBy: actor?.username || 'superadmin'
+          }
+        })),
+        { ordered: false }
+      );
+    }
   }
 
   if (actor?._id) {
@@ -2156,7 +2316,7 @@ const dispatchPlatformNotificationToSchools = async (payload = {}, actor) => {
     targetScope,
     schoolCount: targetTenants.length,
     recipientCount: recipients.length,
-    schools: targetTenants.map((t) => ({ _id: t._id, code: t.code, name: t.name }))
+    schools: targetTenants.slice(0, 50).map((t) => ({ _id: t._id, code: t.code, name: t.name }))
   };
 };
 
@@ -2780,19 +2940,83 @@ const buildGrowthTimeBuckets = (rangeKey = '12m') => {
 const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
   const validRange = ['7d', '30d', '6m', '12m'].includes(range) ? range : '12m';
   const buckets = buildGrowthTimeBuckets(validRange);
+  const rangeStartDate = new Date(buckets[0]?.startMs || 0);
+  const rangeEndDate = new Date(buckets[buckets.length - 1]?.endMs || Date.now());
+  const isDailyBucket = validRange === '7d' || validRange === '30d';
+  const dateFmt = isDailyBucket ? '%Y-%m-%d' : '%Y-%m';
 
-  const [settings, tenants, users, students] = await Promise.all([
+  const toBucketMidMs = (periodStr) => {
+    if (!periodStr) return 0;
+    if (periodStr.length === 10) {
+      return new Date(`${periodStr}T12:00:00.000+07:00`).getTime();
+    }
+    return new Date(`${periodStr}-15T12:00:00.000+07:00`).getTime();
+  };
+
+  // Tối ưu quy mô hàng nghìn trường (hàng trăm nghìn User & Student):
+  // Thay vì nạp toàn bộ document vào RAM Node.js, gom nhóm trực tiếp ngay trong MongoDB Aggregation.
+  const [settings, tenants, userGrouped, activeLoginCountAgg, studentGrouped] = await Promise.all([
     getSystemSettings(),
     Tenant.find({})
       .select('_id code name status subscriptionPlan enabledModules config saasBilling createdAt licenseExpiresAt')
       .sort({ createdAt: 1 })
       .lean(),
-    User.find({ tenantId: { $ne: null } })
-      .select('tenantId role status createdAt lastLogin')
-      .lean(),
-    Student.find({ tenantId: { $ne: null } })
-      .select('tenantId status enrollmentDate createdAt')
-      .lean()
+    User.aggregate([
+      { $match: { tenantId: { $ne: null } } },
+      {
+        $group: {
+          _id: {
+            createdKey: {
+              $cond: [
+                { $ifNull: ['$createdAt', false] },
+                { $dateToString: { format: dateFmt, date: '$createdAt', timezone: '+07:00' } },
+                isDailyBucket ? '1970-01-01' : '1970-01'
+              ]
+            },
+            loginKey: {
+              $cond: [
+                { $ifNull: ['$lastLogin', false] },
+                { $dateToString: { format: dateFmt, date: '$lastLogin', timezone: '+07:00' } },
+                ''
+              ]
+            },
+            isParent: { $eq: ['$role', 'parent'] },
+            isActive: { $eq: ['$status', 'active'] }
+          },
+          count: { $sum: 1 }
+        }
+      }
+    ]),
+    User.countDocuments({
+      tenantId: { $ne: null },
+      lastLogin: { $gte: rangeStartDate, $lte: rangeEndDate }
+    }),
+    Student.aggregate([
+      { $match: { tenantId: { $ne: null } } },
+      {
+        $project: {
+          tenantId: 1,
+          isEnrolled: { $in: ['$status', ['enrolled', 'temporarily_absent']] },
+          effDate: { $ifNull: ['$enrollmentDate', '$createdAt'] }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            tenantId: '$tenantId',
+            isEnrolled: '$isEnrolled',
+            effKey: {
+              $cond: [
+                { $ifNull: ['$effDate', false] },
+                { $dateToString: { format: dateFmt, date: '$effDate', timezone: '+07:00' } },
+                isDailyBucket ? '1970-01-01' : '1970-01'
+              ]
+            }
+          },
+          count: { $sum: 1 }
+        }
+      }
+    ])
   ]);
 
   const saasPricingConfig = normalizeSaasPricingConfig(settings.saasPricing);
@@ -2806,19 +3030,19 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
       : [...ALL_ENABLED_MODULES]
   }));
 
-  const userRows = users.map((u) => ({
-    tidStr: String(u.tenantId),
-    role: u.role,
-    status: u.status,
-    createdMs: u.createdAt ? new Date(u.createdAt).getTime() : 0,
-    lastLoginMs: u.lastLogin ? new Date(u.lastLogin).getTime() : 0
+  const userGroupRows = userGrouped.map((g) => ({
+    createdMs: toBucketMidMs(g._id.createdKey),
+    loginMs: g._id.loginKey ? toBucketMidMs(g._id.loginKey) : 0,
+    isParent: Boolean(g._id.isParent),
+    isActive: Boolean(g._id.isActive),
+    count: g.count || 0
   }));
 
-  const studentRows = students.map((s) => ({
-    tidStr: String(s.tenantId),
-    status: s.status,
-    effectiveCreatedMs: (s.enrollmentDate ? new Date(s.enrollmentDate).getTime() : 0) ||
-      (s.createdAt ? new Date(s.createdAt).getTime() : 0)
+  const studentGroupRows = studentGrouped.map((g) => ({
+    tidStr: String(g._id.tenantId),
+    isEnrolled: Boolean(g._id.isEnrolled),
+    effMs: toBucketMidMs(g._id.effKey),
+    count: g.count || 0
   }));
 
   let prevArr = 0;
@@ -2845,20 +3069,20 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     let cumulativeParentAccounts = 0;
     let activeAccountsAtPoint = 0;
 
-    for (const u of userRows) {
-      if (u.createdMs >= b.startMs && u.createdMs <= b.endMs) {
-        newAccounts += 1;
+    for (const ug of userGroupRows) {
+      if (ug.createdMs >= b.startMs && ug.createdMs <= b.endMs) {
+        newAccounts += ug.count;
       }
-      if (u.createdMs <= b.endMs && u.status === 'active') {
-        cumulativeAccounts += 1;
-        if (u.role === 'parent') cumulativeParentAccounts += 1;
-        else cumulativeInternalAccounts += 1;
+      if (ug.createdMs <= b.endMs && ug.isActive) {
+        cumulativeAccounts += ug.count;
+        if (ug.isParent) cumulativeParentAccounts += ug.count;
+        else cumulativeInternalAccounts += ug.count;
       }
       if (
-        (u.lastLoginMs >= b.startMs && u.lastLoginMs <= b.endMs) ||
-        (u.createdMs >= b.startMs && u.createdMs <= b.endMs)
+        (ug.loginMs >= b.startMs && ug.loginMs <= b.endMs) ||
+        (ug.createdMs >= b.startMs && ug.createdMs <= b.endMs)
       ) {
-        activeAccountsAtPoint += 1;
+        activeAccountsAtPoint += ug.count;
       }
     }
 
@@ -2866,13 +3090,13 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     let cumulativeStudents = 0;
     const enrolledByTenantAtPoint = new Map();
 
-    for (const s of studentRows) {
-      if (s.effectiveCreatedMs >= b.startMs && s.effectiveCreatedMs <= b.endMs) {
-        newStudents += 1;
+    for (const sg of studentGroupRows) {
+      if (sg.effMs >= b.startMs && sg.effMs <= b.endMs) {
+        newStudents += sg.count;
       }
-      if (s.effectiveCreatedMs <= b.endMs && ['enrolled', 'temporarily_absent'].includes(s.status)) {
-        cumulativeStudents += 1;
-        enrolledByTenantAtPoint.set(s.tidStr, (enrolledByTenantAtPoint.get(s.tidStr) || 0) + 1);
+      if (sg.effMs <= b.endMs && sg.isEnrolled) {
+        cumulativeStudents += sg.count;
+        enrolledByTenantAtPoint.set(sg.tidStr, (enrolledByTenantAtPoint.get(sg.tidStr) || 0) + sg.count);
       }
     }
 
@@ -2889,9 +3113,9 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     if (idx === 0) {
       let beforeStartArr = 0;
       const enrolledBeforeStart = new Map();
-      for (const s of studentRows) {
-        if (s.effectiveCreatedMs < b.startMs && ['enrolled', 'temporarily_absent'].includes(s.status)) {
-          enrolledBeforeStart.set(s.tidStr, (enrolledBeforeStart.get(s.tidStr) || 0) + 1);
+      for (const sg of studentGroupRows) {
+        if (sg.effMs < b.startMs && sg.isEnrolled) {
+          enrolledBeforeStart.set(sg.tidStr, (enrolledBeforeStart.get(sg.tidStr) || 0) + sg.count);
         }
       }
       for (const t of tenantRows) {
@@ -2930,17 +3154,13 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     };
   });
 
-  const rangeStartMs = buckets[0]?.startMs || 0;
-  const rangeEndMs = buckets[buckets.length - 1]?.endMs || Date.now();
   const rangeSummary = {
     range: validRange,
     newSchoolsInRange: timeline.reduce((s, x) => s + x.newSchools, 0),
     newAccountsInRange: timeline.reduce((s, x) => s + x.newAccounts, 0),
     newStudentsInRange: timeline.reduce((s, x) => s + x.newStudents, 0),
     newArrInRange: timeline.reduce((s, x) => s + x.newArrAdded, 0),
-    activeLoginUsersInRange: userRows.filter(
-      (u) => u.lastLoginMs >= rangeStartMs && u.lastLoginMs <= rangeEndMs
-    ).length
+    activeLoginUsersInRange: activeLoginCountAgg
   };
 
   return {
@@ -2966,6 +3186,7 @@ module.exports = {
   isAntiBotShieldEnabledSync,
   measureSystemHealth,
   getPlatformDashboardAndSchools,
+  searchPlatformSchoolsLookup,
   getPlatformGrowthAnalytics,
   getSchoolDetailedReport,
   listPlatformAuditLogs,

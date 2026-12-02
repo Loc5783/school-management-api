@@ -111,7 +111,7 @@ export default function PrincipalOverview() {
 
   const pageTitle = isVPMode
     ? 'Điều hành Chuyên môn & Bán trú'
-    : 'Báo cáo Toàn trường & Phê duyệt';
+    : 'Điều hành & Phê duyệt';
 
   const pageSubtitle = isVPMode
     ? 'Theo dõi điểm danh các lớp, sổ chăm sóc bé, thực đơn – lưu mẫu 24h, lịch giáo viên và phản hồi phụ huynh trong ngày.'
@@ -153,7 +153,7 @@ export default function PrincipalOverview() {
             aria-busy={loading}
           >
             <Icon name="refresh" size={16} />
-            <span>{loading ? 'Đang tải...' : 'Làm mới số liệu'}</span>
+            <span>{loading ? 'Đang tải...' : 'Làm mới'}</span>
           </button>
         </div>
       }

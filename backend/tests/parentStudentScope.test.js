@@ -706,4 +706,92 @@ describe('parent student data scope', () => {
         expect((await User.findById(teacher._id)).profile.fullName).toBe('Giáo viên A');
         expect((await Employee.findOne({ userId: teacher._id })).fullName).toBe('Giáo viên A');
     });
+
+    test('supports assigning support teachers, loading classroom targets, and broadcasting multi-class announcements', async () => {
+        const supportTeacher = await User.create({
+            username: 'giaovienphu-test',
+            passwordHash: 'hash',
+            role: 'teacher',
+            status: 'active',
+            profile: { fullName: 'Cô Phụ Lớp B' },
+            employeeInfo: { position: 'assistant_teacher', department: 'NURSERY_BLOCK' }
+        });
+        await Employee.create([
+            {
+                employeeCode: 'GV-HOMEROOM-A',
+                fullName: 'Giáo viên A',
+                userId: teacher._id,
+                position: 'teacher',
+                payrollRole: 'teacher',
+                status: 'active',
+                salaryConfig: { baseSalary: 9500000 }
+            },
+            {
+                employeeCode: 'GV-SUP-TEST-01',
+                fullName: 'Cô Phụ Lớp B',
+                userId: supportTeacher._id,
+                position: 'assistant_teacher',
+                payrollRole: 'teacher',
+                status: 'active',
+                salaryConfig: { baseSalary: 8000000 }
+            }
+        ]);
+
+        // 1. Gán cả GV chủ nhiệm lẫn GV phụ lớp / Bảo mẫu cho Lớp A
+        const assignRes = await request(app)
+            .put(`/api/classrooms/${classroomA}/homeroom-teacher`)
+            .set(authHeader(admin))
+            .send({
+                teacherId: teacher._id,
+                supportTeacherIds: [supportTeacher._id]
+            })
+            .expect(200);
+        expect(assignRes.body.success).toBe(true);
+
+        // 2. GV phụ lớp gọi /api/class-communication/classroom-targets nhận đúng Lớp A với nhãn Phụ lớp / Bảo mẫu
+        const supportTargets = await request(app)
+            .get('/api/class-communication/classroom-targets')
+            .set(authHeader(supportTeacher))
+            .expect(200);
+        expect(supportTargets.body.data).toHaveLength(1);
+        expect(supportTargets.body.data[0]).toEqual(
+            expect.objectContaining({
+                name: 'Lớp A',
+                assignmentRole: 'support',
+                studentCount: 2
+            })
+        );
+
+        // 3. GV phụ lớp không được gửi thông báo sang Lớp B (chưa được phân công) -> trả 403 ổn định
+        await request(app)
+            .post('/api/class-communication/announcements')
+            .set(authHeader(supportTeacher))
+            .send({
+                classroomIds: [classroomA, classroomB],
+                title: 'Thông báo thử quyền',
+                content: 'Không được phát sang lớp chưa phân công'
+            })
+            .expect(403);
+
+        // 4. Ban Giám hiệu / Admin gửi thông báo đồng loạt cho nhiều lớp (Lớp A + Lớp B) -> lưu đủ 2 lớp + trả meta chuẩn
+        const broadcastRes = await request(app)
+            .post('/api/class-communication/announcements')
+            .set(authHeader(admin))
+            .send({
+                classroomIds: [classroomA, classroomB],
+                title: 'Dặn dò giữ ấm đầu tuần',
+                content: 'Nhờ Quý Phụ huynh chuẩn bị áo khoác mỏng trong ba lô cho các con.'
+            })
+            .expect(201);
+
+        expect(broadcastRes.body.success).toBe(true);
+        expect(broadcastRes.body.items).toHaveLength(2);
+        expect(broadcastRes.body.meta).toEqual(
+            expect.objectContaining({
+                classroomCount: 2,
+                totalStudents: 3
+            })
+        );
+        expect(broadcastRes.body.meta.notifiedParentCount).toBeGreaterThanOrEqual(1);
+    });
 });

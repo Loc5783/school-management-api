@@ -392,19 +392,34 @@ export function AddonAdoptionChart({ addonAdoption = [] }) {
 }
 
 /**
- * Biểu đồ So sánh Quy mô Tài khoản Sử dụng, Học sinh Tính phí & Giá trị Hợp đồng giữa các Trường.
+ * Biểu đồ So sánh Quy mô Tài khoản Sử dụng, Học sinh Tính phí & Giá trị Hợp đồng giữa các Trường (tự động lấy Top 8 trường tiêu biểu khi nền tảng có hàng trăm / hàng nghìn trường).
  */
-export function SchoolComparisonBarChart({ schools = [] }) {
+export function SchoolComparisonBarChart({ schools = [], totalSchools = 0 }) {
   if (!schools.length) {
     return <div className="sa-chart-empty">Chưa có trường học nào trên hệ thống để so sánh.</div>;
   }
 
-  const maxAccounts = Math.max(1, ...schools.map((s) => Number(s.accountStats?.totalAccounts) || 0));
-  const maxArr = Math.max(1, ...schools.map((s) => Number(s.saasBilling?.netAnnualAmount) || 0));
+  const ranked = [...schools]
+    .sort(
+      (a, b) =>
+        (Number(b.saasBilling?.netAnnualAmount) || 0) - (Number(a.saasBilling?.netAnnualAmount) || 0) ||
+        (Number(b.studentCount) || 0) - (Number(a.studentCount) || 0) ||
+        (Number(b.accountStats?.totalAccounts) || 0) - (Number(a.accountStats?.totalAccounts) || 0)
+    )
+    .slice(0, 8);
+
+  const effectiveTotal = Math.max(Number(totalSchools) || 0, schools.length);
+  const maxAccounts = Math.max(1, ...ranked.map((s) => Number(s.accountStats?.totalAccounts) || 0));
+  const maxArr = Math.max(1, ...ranked.map((s) => Number(s.saasBilling?.netAnnualAmount) || 0));
 
   return (
     <div className="sa-horizontal-bars">
-      {schools.map((s) => {
+      {effectiveTotal > ranked.length && (
+        <div style={{ fontSize: 12, color: '#475569', fontWeight: 600, marginBottom: 4 }}>
+          Hiển thị Top {ranked.length} / {formatInt(effectiveTotal)} trường dẫn đầu trên nền tảng (xem toàn bộ danh sách có phân trang ở mục Quản lý Trường).
+        </div>
+      )}
+      {ranked.map((s) => {
         const totalAcc = s.accountStats?.totalAccounts || 0;
         const staffAcc = s.accountStats?.internalActiveAccounts || 0;
         const parentAcc = s.accountStats?.parentAccounts || 0;

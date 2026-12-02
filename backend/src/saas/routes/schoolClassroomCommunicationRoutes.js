@@ -5,6 +5,7 @@ const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheck');
 const {
+  listClassroomTargets,
   listAnnouncements,
   createAnnouncement,
   listClassCareReports,
@@ -23,6 +24,7 @@ router.use((req, res, next) => {
 
 router.use(schoolAuthMiddleware);
 
+router.get('/classroom-targets', roleCheck(['admin', 'principal', 'teacher']), listClassroomTargets);
 router.get('/announcements', roleCheck(['admin', 'principal', 'teacher', 'parent']), listAnnouncements);
 router.post('/announcements', roleCheck(['admin', 'principal', 'teacher']), createAnnouncement);
 router.get('/care-reports', roleCheck(['admin', 'principal', 'teacher', 'parent']), listClassCareReports);

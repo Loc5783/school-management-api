@@ -490,9 +490,9 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
   if (isVendorSupport && role === 'admin') {
     return 'Kỹ thuật viên Nhà cung cấp';
   }
-  if (role === 'admin') return 'Quản trị Phân hiệu Trường';
+  if (role === 'admin') return 'Quản trị viên Nhà trường';
   if (role === 'parent') return 'Phụ huynh học sinh';
-  if (role === 'superadmin') return 'Quản trị Tổng Hệ thống';
+  if (role === 'superadmin') return 'Quản trị Nền tảng SaaS';
 
   const pos = getEffectivePosition(userOrAccount);
   if (pos && POSITION_LABELS[pos]) {
@@ -513,8 +513,8 @@ export function getWorkspaceSummaryForAccount(account) {
   if (!account) return { badgeLabel: '', workspaceLabel: '', tone: 'slate', groupKey: 'teacher' };
   if (account.role === 'admin') {
     return {
-      badgeLabel: 'Quản trị Phân hiệu',
-      workspaceLabel: 'Cấu hình Phân hiệu, Cấp TK & Máy chấm công',
+      badgeLabel: 'Quản trị Nhà trường',
+      workspaceLabel: 'Cài đặt Nhà trường, Cấp TK & Máy chấm công',
       tone: 'indigo',
       groupKey: 'admin'
     };

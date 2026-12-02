@@ -3,7 +3,8 @@ import Icon from './Icon';
 import {
   changeSuperAdminPassword,
   getSuperAdminAuditLogs,
-  getSuperAdminSchoolLogs
+  getSuperAdminSchoolLogs,
+  searchSuperAdminSchoolsLookup
 } from '../api/multiSchool';
 
 const PLATFORM_ACTION_LABELS = {
@@ -18,8 +19,8 @@ const PLATFORM_ACTION_LABELS = {
 };
 
 const SCHOOL_ACTION_LABELS = {
-  SCHOOL_SYSTEM_SETTINGS_UPDATED: 'Cập nhật Cài đặt Hệ thống Trường & Phân hiệu',
-  CAMPUS_CONFIG_UPDATED: 'Cập nhật Cấu hình Cơ sở / Phân hiệu',
+  SCHOOL_SYSTEM_SETTINGS_UPDATED: 'Cập nhật Cài đặt Vận hành Nhà trường',
+  CAMPUS_CONFIG_UPDATED: 'Cập nhật Thông tin Nhà trường',
   INTERNAL_ACCOUNT_CREATED: 'Tạo tài khoản nhân sự nội bộ (Giám đốc/GV/Bếp...)',
   INTERNAL_ACCOUNT_UPDATED: 'Cập nhật tài khoản nhân sự nội bộ',
   INTERNAL_ACCOUNT_ROLE_CHANGED: 'Đổi vai trò tài khoản nội bộ',
@@ -79,12 +80,15 @@ const formatDateTime = (val) => {
 export default function SuperAdminAuditPanel({
   superUser,
   schools = [],
+  totalSchoolsCount = 0,
   initialSchoolId = 'all',
   initialLogType = 'school_audit',
   onSuperUserUpdated
 }) {
   const [logType, setLogType] = useState(initialLogType || 'school_audit');
   const [selectedSchoolId, setSelectedSchoolId] = useState(initialSchoolId || 'all');
+  const [schoolLookupQuery, setSchoolLookupQuery] = useState('');
+  const [lookupSchools, setLookupSchools] = useState([]);
   const [logs, setLogs] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
   const [search, setSearch] = useState('');
@@ -138,6 +142,23 @@ export default function SuperAdminAuditPanel({
     }, 150);
     return () => window.clearTimeout(timer);
   }, [loadLogs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchSuperAdminSchoolsLookup({ q: schoolLookupQuery.trim(), limit: 40 })
+        .then((res) => {
+          if (!cancelled) setLookupSchools(res.data?.data || []);
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [schoolLookupQuery]);
+
+  const selectableSchools = lookupSchools.length > 0 ? lookupSchools : schools;
 
   const handleSaveSecurity = async (e) => {
     e.preventDefault();
@@ -242,18 +263,28 @@ export default function SuperAdminAuditPanel({
         {/* THANH BỘ LỌC THEO TRƯỜNG HỌC + TỪ KHÓA */}
         <div className="student-filters" style={{ padding: '0 22px 16px', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           {logType !== 'platform' && (
-            <select
-              value={selectedSchoolId}
-              onChange={(e) => setSelectedSchoolId(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #93c5fd', background: '#eff6ff', color: '#1e3a8a', fontWeight: 700, minWidth: 240 }}
-            >
-              <option value="all">Tất cả các trường trong chuỗi ({schools.length} trường)</option>
-              {schools.map((s) => (
-                <option key={s._id} value={s._id}>
-                  [{s.code}] {s.name}
+            <>
+              <input
+                value={schoolLookupQuery}
+                onChange={(e) => setSchoolLookupQuery(e.target.value)}
+                placeholder="Gõ mã/tên trường để lọc danh sách..."
+                style={{ padding: '10px 13px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', minWidth: 210 }}
+              />
+              <select
+                value={selectedSchoolId}
+                onChange={(e) => setSelectedSchoolId(e.target.value)}
+                style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #93c5fd', background: '#eff6ff', color: '#1e3a8a', fontWeight: 700, minWidth: 250 }}
+              >
+                <option value="all">
+                  Tất cả các trường trên nền tảng ({totalSchoolsCount || selectableSchools.length} trường)
                 </option>
-              ))}
-            </select>
+                {selectableSchools.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    [{s.code}] {s.name}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
 
           <label className="search-box" style={{ flex: '1 1 260px' }}>

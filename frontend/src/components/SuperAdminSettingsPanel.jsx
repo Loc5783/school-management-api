@@ -44,7 +44,7 @@ const emptySettings = {
   },
   preschoolStandards: {
     defaultSchoolYear: '2026-2027',
-    defaultMaxCampusesPerSchool: 10,
+    defaultMaxCampusesPerSchool: 1,
     defaultMaxStudentsPerSchool: 800,
     defaultMaxStaffPerSchool: 200
   },
@@ -514,7 +514,7 @@ export default function SuperAdminSettingsPanel({
                           }))
                         }
                       >
-                        Phát toàn chuỗi (Bỏ chọn riêng)
+                        Phát toàn nền tảng (Mặc định)
                       </button>
                       {allSchoolCodes.length > 1 && (
                         <button
@@ -825,32 +825,6 @@ export default function SuperAdminSettingsPanel({
                     <span className="hn-input-suffix-tag">NS</span>
                   </div>
                   <span className="hn-field-hint">Giáo viên &amp; nhân viên</span>
-                </div>
-
-                <div className="hn-field">
-                  <label className="hn-field-label" htmlFor="sa-def-campuses">
-                    Hạn mức Phân hiệu / trường
-                  </label>
-                  <div className="hn-input-suffix-wrap">
-                    <input
-                      id="sa-def-campuses"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={form.preschoolStandards.defaultMaxCampusesPerSchool}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          preschoolStandards: {
-                            ...form.preschoolStandards,
-                            defaultMaxCampusesPerSchool: Number(e.target.value)
-                          }
-                        })
-                      }
-                    />
-                    <span className="hn-input-suffix-tag">cơ sở</span>
-                  </div>
-                  <span className="hn-field-hint">Số cơ sở trực thuộc</span>
                 </div>
               </div>
 

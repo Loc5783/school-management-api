@@ -13,24 +13,9 @@ import {
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredUser } from '../utils/storage';
 import { syncStoredTenantModules } from '../utils/tenantModules';
-import { SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
+import { AGE_GROUP_OPTIONS, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 
 const DEFAULT_CAMPUS = 'Cơ sở chính';
-
-const AGE_GROUP_OPTIONS = [
-  { value: '6-12m', label: 'Nhà trẻ 6–12 tháng' },
-  { value: '1-2', label: 'Nhà trẻ 12–24 tháng (1–2 tuổi)' },
-  { value: '2-3', label: 'Nhà trẻ 24–36 tháng (2–3 tuổi)' },
-  { value: '3-4', label: 'Mẫu giáo bé 3–4 tuổi' },
-  { value: '4-5', label: 'Mẫu giáo nhỡ 4–5 tuổi' },
-  { value: '5-6', label: 'Mẫu giáo lớn 5–6 tuổi' },
-];
-
-const formatAgeGroupLabel = (ageGroup) => {
-  const found = AGE_GROUP_OPTIONS.find((opt) => opt.value === ageGroup);
-  if (found) return found.label;
-  return ageGroup ? `${ageGroup} tuổi` : '—';
-};
 
 const blank = {
   name: '',
@@ -46,12 +31,10 @@ export default function ClassroomManagement() {
   const role = getStoredUser()?.role || '';
   const canManage = ['admin', 'principal'].includes(role);
   const [items, setItems] = useState([]);
-  const [declaredCampuses, setDeclaredCampuses] = useState([]);
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const [selectedCampus, setSelectedCampus] = useState('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [archivingId, setArchivingId] = useState('');
@@ -76,7 +59,6 @@ export default function ClassroomManagement() {
         syncStoredTenantModules(campusResponse.data.data.school);
       }
       setItems(response.data.data || []);
-      setDeclaredCampuses(campusResponse.data?.data?.campuses || []);
       setTeacherAccounts((staffResponse.data.data || []).filter((account) => account.role === 'teacher' && account.status === 'active'));
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể tải danh sách lớp.');
@@ -87,21 +69,7 @@ export default function ClassroomManagement() {
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
-  const campusOptions = useMemo(() => {
-    const unique = new Set([DEFAULT_CAMPUS]);
-    declaredCampuses.forEach((c) => {
-      if (c?.name?.trim() && c.isActive !== false) unique.add(c.name.trim());
-    });
-    items.forEach((item) => {
-      if (item.campus?.trim()) unique.add(item.campus.trim());
-    });
-    return [...unique];
-  }, [items, declaredCampuses]);
-
-  const filteredItems = useMemo(() => {
-    if (selectedCampus === 'all') return items;
-    return items.filter((item) => (item.campus || DEFAULT_CAMPUS) === selectedCampus);
-  }, [items, selectedCampus]);
+  const filteredItems = items;
 
   const summary = useMemo(() => filteredItems.reduce((result, item) => ({
     active: result.active + (item.status === 'active' ? 1 : 0),
@@ -133,7 +101,7 @@ export default function ClassroomManagement() {
     setEditingId(null);
     setForm({
       ...blank,
-      campus: selectedCampus !== 'all' ? selectedCampus : DEFAULT_CAMPUS
+      campus: DEFAULT_CAMPUS
     });
     setError('');
     setNotice('');
@@ -203,9 +171,14 @@ export default function ClassroomManagement() {
   const openTeacherAssignment = (classroom) => {
     const homeroom = classroom.teachers?.find((assignment) => assignment.role === 'homeroom');
     const fallbackHomeroomId = classroom.homeroomTeacherId?._id || classroom.homeroomTeacherId || '';
+    const homeroomStr = homeroom?.teacherId ? String(homeroom.teacherId) : String(fallbackHomeroomId || '');
+    const supportIds = (classroom.teachers || [])
+      .filter((assignment) => assignment.role === 'support' && assignment.teacherId && String(assignment.teacherId) !== homeroomStr)
+      .map((assignment) => String(assignment.teacherId));
     setTeacherAssignment({
       classroom,
-      teacherId: homeroom?.teacherId ? String(homeroom.teacherId) : String(fallbackHomeroomId || '')
+      teacherId: homeroomStr,
+      supportTeacherIds: supportIds
     });
     setError('');
     setNotice('');
@@ -217,7 +190,11 @@ export default function ClassroomManagement() {
     setAssigningTeacher(true);
     setError('');
     try {
-      await assignHomeroomTeacher(teacherAssignment.classroom._id, teacherAssignment.teacherId || null);
+      await assignHomeroomTeacher(
+        teacherAssignment.classroom._id,
+        teacherAssignment.teacherId || null,
+        (teacherAssignment.supportTeacherIds || []).filter((id) => id !== teacherAssignment.teacherId)
+      );
       setTeacherAssignment(null);
       setNotice(teacherAssignment.teacherId ? 'Đã phân công giáo viên chủ nhiệm.' : 'Đã bỏ phân công giáo viên chủ nhiệm.');
       await load();
@@ -235,7 +212,7 @@ export default function ClassroomManagement() {
   ) : null;
 
   return (
-    <AppShell title="Lớp học" subtitle="Quản lý danh sách lớp, phân hiệu, độ tuổi (từ 6 tháng tuổi) và sĩ số hoạt động." actions={actions}>
+    <AppShell title="Lớp học" subtitle="Quản lý danh sách lớp học của trường, nhóm tuổi (từ 6 tháng tuổi), sĩ số và phân công giáo viên." actions={actions}>
       {notice && <div className="timekeeping-notice success"><Icon name="check" size={17} />{notice}</div>}
       {error && !showForm && !teacherAssignment && <div className="timekeeping-notice error"><Icon name="alertCircle" size={17} />{error}</div>}
 
@@ -248,22 +225,11 @@ export default function ClassroomManagement() {
       <section className="content-card classroom-list classroom-list-full">
         <div className="card-heading classroom-list-heading">
           <div>
-            <p className="card-kicker">DANH SÁCH LỚP HỌC</p>
+            <p className="card-kicker">DANH SÁCH LỚP HỌC CỦA TRƯỜNG</p>
             <h2>{filteredItems.length} lớp {showArchived ? 'được tìm thấy' : 'đang hiển thị'}</h2>
-            <p>Theo dõi phân hiệu, chương trình, nhóm tuổi (Nhà trẻ & Mẫu giáo), năm học và sĩ số từng lớp.</p>
+            <p>Theo dõi chương trình, nhóm tuổi (Nhà trẻ & Mẫu giáo), năm học và sĩ số từng lớp.</p>
           </div>
           <div className="toolbar-buttons">
-            <select
-              aria-label="Lọc theo phân hiệu"
-              value={selectedCampus}
-              onChange={(event) => setSelectedCampus(event.target.value)}
-              style={{ height: '38px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dbe7f8', background: '#fff', fontSize: '12.5px', fontWeight: 600, color: '#334155' }}
-            >
-              <option value="all">Tất cả phân hiệu ({campusOptions.length})</option>
-              {campusOptions.map((campusName) => (
-                <option key={campusName} value={campusName}>{campusName}</option>
-              ))}
-            </select>
             <label className="archive-filter">
               <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
               <span>Hiện lớp đã lưu trữ</span>
@@ -278,7 +244,6 @@ export default function ClassroomManagement() {
               <thead>
                 <tr>
                   <th>Lớp học</th>
-                  <th>Phân hiệu</th>
                   <th>Nhóm tuổi</th>
                   <th>Chương trình</th>
                   <th>Năm học</th>
@@ -309,9 +274,6 @@ export default function ClassroomManagement() {
                           </span>
                         </div>
                       </td>
-                      <td>
-                        <span className="classroom-subject">{item.campus || DEFAULT_CAMPUS}</span>
-                      </td>
                       <td>{formatAgeGroupLabel(item.ageGroup)}</td>
                       <td>
                         <span className={item.subject ? 'classroom-subject' : 'classroom-muted'}>
@@ -329,6 +291,15 @@ export default function ClassroomManagement() {
                         <span className={homeroomDisplayName ? 'classroom-subject' : 'classroom-muted'}>
                           {homeroomDisplayName || 'Chưa phân công'}
                         </span>
+                        {(item.teachers || []).filter((t) => t.role === 'support').length > 0 && (
+                          <small className="finance-subtext" style={{ marginTop: 2 }}>
+                            Phụ lớp:{' '}
+                            {(item.teachers || [])
+                              .filter((t) => t.role === 'support')
+                              .map((t) => t.teacherName || 'Giáo viên')
+                              .join(', ')}
+                          </small>
+                        )}
                       </td>
                       <td>
                         <span className={`student-status ${item.status === 'archived' ? 'withdrawn' : 'enrolled'}`}>
@@ -382,17 +353,6 @@ export default function ClassroomManagement() {
                 <input maxLength="120" value={form.fullName} onChange={(event) => set('fullName', event.target.value)} placeholder="Ví dụ: Nhà trẻ 6–12 tháng, lớp A" />
               </label>
               <label>
-                Phân hiệu / Cơ sở
-                <select
-                  value={form.campus}
-                  onChange={(event) => set('campus', event.target.value)}
-                >
-                  {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
                 Nhóm tuổi <span className="field-required">*</span>
                 <select value={form.ageGroup} onChange={(event) => set('ageGroup', event.target.value)}>
                   {AGE_GROUP_OPTIONS.map((opt) => (
@@ -442,8 +402,18 @@ export default function ClassroomManagement() {
             {error && <p className="form-error classroom-modal-error">{error}</p>}
             <div className="classroom-form-fields">
               <label className="form-wide">
-                Giáo viên chủ nhiệm
-                <select value={teacherAssignment.teacherId} onChange={(event) => setTeacherAssignment((current) => ({ ...current, teacherId: event.target.value }))}>
+                Giáo viên chủ nhiệm chính
+                <select
+                  value={teacherAssignment.teacherId}
+                  onChange={(event) => {
+                    const nextHomeroom = event.target.value;
+                    setTeacherAssignment((current) => ({
+                      ...current,
+                      teacherId: nextHomeroom,
+                      supportTeacherIds: (current.supportTeacherIds || []).filter((id) => id !== nextHomeroom)
+                    }));
+                  }}
+                >
                   <option value="">-- Chưa phân công --</option>
                   {teacherAccounts.map((teacher) => (
                     <option key={teacher._id} value={teacher._id}>
@@ -451,8 +421,46 @@ export default function ClassroomManagement() {
                     </option>
                   ))}
                 </select>
-                <small className="field-help">Chỉ hiển thị tài khoản giáo viên đang hoạt động. Chọn “Chưa phân công” để bỏ gán.</small>
+                <small className="field-help">Mỗi giáo viên chỉ chủ nhiệm chính 1 lớp đang hoạt động trong năm học.</small>
               </label>
+
+              <div className="form-wide" style={{ marginTop: 8 }}>
+                <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a', marginBottom: 6 }}>
+                  Giáo viên phụ lớp / Bảo mẫu (có thể chọn nhiều cô cùng chăm sóc lớp)
+                </strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {teacherAccounts
+                    .filter((t) => String(t._id) !== String(teacherAssignment.teacherId || ''))
+                    .map((teacher) => {
+                      const tid = String(teacher._id);
+                      const checked = (teacherAssignment.supportTeacherIds || []).includes(tid);
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          className={`finance-filter-pill ${checked ? 'is-active' : ''}`}
+                          onClick={() =>
+                            setTeacherAssignment((curr) => ({
+                              ...curr,
+                              supportTeacherIds: checked
+                                ? (curr.supportTeacherIds || []).filter((x) => x !== tid)
+                                : [...(curr.supportTeacherIds || []), tid]
+                            }))
+                          }
+                        >
+                          {checked ? '✓ ' : '+ '}
+                          {teacher.profile?.fullName || teacher.username} (@{teacher.username})
+                        </button>
+                      );
+                    })}
+                  {teacherAccounts.filter((t) => String(t._id) !== String(teacherAssignment.teacherId || '')).length === 0 && (
+                    <small className="field-help">Chưa có thêm tài khoản giáo viên nào khác đang hoạt động.</small>
+                  )}
+                </div>
+                <small className="field-help">
+                  Giáo viên phụ lớp được phép ghi Sổ chăm sóc lớp, Điểm danh &amp; xem Thực đơn/Dị ứng của lớp được gán.
+                </small>
+              </div>
             </div>
             <div className="form-actions">
               <button className="button button-secondary" type="button" onClick={() => setTeacherAssignment(null)} disabled={assigningTeacher}>Hủy</button>

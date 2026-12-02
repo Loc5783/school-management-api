@@ -54,7 +54,7 @@ router.use(schoolAuthMiddleware);
 router.use(hrAccessAudit('accounts'));
 
 // School Info & Campus (Phân hiệu / Cơ sở) Management Endpoints
-router.get('/campuses', roleCheck(['admin', 'principal']), listCampuses);
+router.get('/campuses', roleCheck(['admin', 'principal', 'hr']), listCampuses);
 router.post('/campuses', roleCheck(['admin']), createCampus);
 router.put('/campuses/:campusCode', roleCheck(['admin']), updateCampus);
 router.delete('/campuses/:campusCode', roleCheck(['admin']), deleteCampus);

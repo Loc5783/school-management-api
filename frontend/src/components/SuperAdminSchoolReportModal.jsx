@@ -181,7 +181,7 @@ export default function SuperAdminSchoolReportModal({
                 className={`superadmin-report-tab ${activeTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setActiveTab('overview')}
               >
-                1. Quy mô &amp; Phân hiệu ({report.campuses?.length || 0})
+                1. Tổng quan &amp; Hồ sơ Trường
               </button>
               <button
                 type="button"
@@ -249,44 +249,35 @@ export default function SuperAdminSchoolReportModal({
                 <section className="content-card student-list-card">
                   <div className="list-toolbar">
                     <div>
-                      <p className="card-kicker">CẤU TRÚC PHÂN HIỆU / CƠ SỞ</p>
-                      <h3 style={{ margin: '2px 0' }}>Danh sách Phân hiệu thuộc trường ({report.campuses.length} cơ sở)</h3>
+                      <p className="card-kicker">THÔNG TIN ĐỊNH DANH &amp; LIÊN HỆ NHÀ TRƯỜNG</p>
+                      <h3 style={{ margin: '2px 0' }}>{school.name} ({school.code})</h3>
                     </div>
                   </div>
-                  <div className="table-wrap">
-                    <table className="data-table sa-clean-table">
-                      <thead>
-                        <tr>
-                          <th>Mã cơ sở</th>
-                          <th>Tên phân hiệu</th>
-                          <th>Địa chỉ &amp; SĐT</th>
-                          <th>Người phụ trách</th>
-                          <th>Số lớp / Học sinh</th>
-                          <th>Trạng thái</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {report.campuses.map((c) => (
-                          <tr key={c.code + c.name}>
-                            <td><strong>{c.code}</strong></td>
-                            <td><strong>{c.name}</strong></td>
-                            <td>
-                              <div>{c.address || school.address || 'Chưa cập nhật địa chỉ'}</div>
-                              {(c.phone || school.contactPhone) && (
-                                <small style={{ color: '#64748b' }}>SĐT: {c.phone || school.contactPhone}</small>
-                              )}
-                            </td>
-                            <td>{c.managerName || school.representativeName || '—'}</td>
-                            <td><strong>{c.classCount} lớp</strong> · {c.studentCount} học sinh</td>
-                            <td>
-                              <span className={`student-status ${c.isActive ? 'enrolled' : 'temporarily_absent'}`}>
-                                {c.isActive ? 'Hoạt động' : 'Tạm ngưng'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                      gap: 14,
+                      padding: '0 22px 22px'
+                    }}
+                  >
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ TRƯỜNG HỌC</small>
+                      <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{school.address || report.campuses?.[0]?.address || 'Chưa cập nhật địa chỉ'}</strong>
+                    </div>
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>NGƯỜI ĐẠI DIỆN &amp; LIÊN HỆ</small>
+                      <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
+                        {school.representativeName || report.campuses?.[0]?.managerName || '—'}
+                        {school.contactPhone ? ` · ${school.contactPhone}` : ''}
+                      </strong>
+                    </div>
+                    <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>QUY MÔ LỚP &amp; HẠN MỨC CẤP PHÉP</small>
+                      <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
+                        {report.classrooms?.length || 0} lớp học · Quota {school.quotas.maxStudents} HS / {school.quotas.maxStaff} NS
+                      </strong>
+                    </div>
                   </div>
                 </section>
               </div>

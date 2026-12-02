@@ -5,7 +5,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axiosConfig";
 import { createLeaveRequest, getLeaveRequests } from "../api/attendance";
 import AppShell from "../components/AppShell";
+import { HoaNangEmptyState } from "../components/HoaNangBrandAssets";
 import Icon from "../components/Icon";
+import { HOA_NANG_ASSETS } from "../constants/hoaNangDesignTokens";
 import { getStoredTenant } from "../utils/storage";
 import { isTenantModuleEnabled } from "../utils/tenantModules";
 import { ETHNICITY_OPTIONS, PICKER_RELATION_OPTIONS, formatPickerRelationLabel } from "../utils/preschoolOptions";
@@ -55,7 +57,20 @@ const lunchDishes = (lunch) => {
     .filter(Boolean)
     .join(", ");
 };
-const today = () => new Date().toISOString().slice(0, 10);
+const vnDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const today = () => vnDateFormatter.format(new Date());
+const toSchoolDateKey = (value) => {
+  if (!value) return "";
+  const raw = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : vnDateFormatter.format(parsed);
+};
 const parentAllergens = [
   ["gluten", "Gluten / lúa mì"], ["crustacean", "Tôm, cua / giáp xác"],
   ["fish", "Cá"], ["egg", "Trứng"], ["milk", "Sữa"],
@@ -302,16 +317,17 @@ export default function ParentPortal() {
   );
   const latestMenu = data.menus[0];
   const child = data.profile || selected;
+  const todayKey = today();
   const todayAttendance = data.attendance.find(
-    (item) => String(item.attendDate || "").slice(0, 10) === today(),
+    (item) => (item.attendanceDateKey || toSchoolDateKey(item.attendDate)) === todayKey,
   );
   const pendingLeaves = data.leaves.filter((item) => item.status === "pending");
   const overdueInvoices = upcomingInvoices.filter(
-    (item) => item.dueDate && new Date(item.dueDate) < new Date(`${today()}T00:00:00`),
+    (item) => item.dueDate && toSchoolDateKey(item.dueDate) < todayKey,
   );
   const unreadNotifications = data.notifications.filter((item) => !item.isRead);
   const menuForToday = latestMenu?.days?.find(
-    (day) => String(day.date || "").slice(0, 10) === today(),
+    (day) => toSchoolDateKey(day.date) === todayKey,
   );
   const actionItems = [
     ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} hóa đơn quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
@@ -349,24 +365,21 @@ export default function ParentPortal() {
           Đang tải thông tin...
         </div>
       ) : !selected ? (
-        <div className="empty-state">
-          <span className="empty-icon">
-            <Icon name="students" />
-          </span>
-          <strong>Chưa có hồ sơ học sinh được liên kết</strong>
-          <p>
-            Vui lòng liên hệ nhà trường để xác minh thông tin phụ huynh và học
-            sinh.
-          </p>
+        <div className="content-card">
+          <HoaNangEmptyState
+            variant="empty"
+            title="Chưa có hồ sơ học sinh được liên kết"
+            description="Vui lòng liên hệ nhà trường để xác minh thông tin phụ huynh và học sinh."
+          />
         </div>
       ) : (
         <>
-          <section className="parent-child-hero">
-            <span className="student-avatar large">
+          <section className="parent-child-hero hn-parent-meadow-hero">
+            <span className="student-avatar large" style={{ background: "linear-gradient(135deg, #2D8E47, #1E7034)", color: "#fff" }}>
               {child.fullName?.charAt(0) || "B"}
             </span>
-            <div>
-              <p className="card-kicker">{child.studentCode}</p>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p className="card-kicker">{child.studentCode} · {tenant?.name || "Hoa Nắng School"}</p>
               <h2>{child.fullName}</h2>
               <p>
                 {child.currentClassName || "Chưa xếp lớp"} ·{" "}
@@ -374,10 +387,19 @@ export default function ParentPortal() {
                 {dateText(child.birthDate)}
               </p>
             </div>
-            <div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 14 }}>
               <span className="student-status enrolled">
                 {child.status === "enrolled" ? "Đang theo học" : child.status}
               </span>
+              <img
+                className="hn-banner-mascot-art"
+                src={HOA_NANG_ASSETS.illustrations3D.fullBody}
+                alt=""
+                width={70}
+                height={70}
+                loading="lazy"
+                aria-hidden="true"
+              />
             </div>
           </section>
           <section className="parent-summary-grid">

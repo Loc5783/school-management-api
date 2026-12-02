@@ -21,7 +21,7 @@ export const CORE_MODULE_KEYS = Object.freeze([
 
 export const MODULE_METADATA = Object.freeze({
   classrooms: {
-    label: 'Quản lý Lớp học & Phân hiệu',
+    label: 'Quản lý Lớp học của trường',
     tier: 'core',
     description: 'Mở lớp học theo độ tuổi, định mức sĩ số và gán giáo viên phụ trách lớp.'
   },
