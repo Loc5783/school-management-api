@@ -4,6 +4,7 @@ const IngredientMasterSchema = new mongoose.Schema({
     tenantId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Tenant',
+        default: null,
         index: true
     },
     name: {
@@ -37,6 +38,26 @@ const IngredientMasterSchema = new mongoose.Schema({
         default: 0,
         min: 0
     },
+    proteinPer100g: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    fatPer100g: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    carbsPer100g: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    isSystemStandard: {
+        type: Boolean,
+        default: false,
+        index: true
+    },
     minStockAlert: {
         type: Number,
         default: 5,
@@ -66,8 +87,9 @@ IngredientMasterSchema.index(
     { name: 'tenantId_1_code_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
 );
 IngredientMasterSchema.index(
-    { code: 1 },
-    { name: 'legacy_code_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+    { code: 1, isSystemStandard: 1 },
+    { name: 'legacy_code_1_system_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
 );
+IngredientMasterSchema.index({ tenantId: 1, isSystemStandard: 1, status: 1, category: 1 });
 
 module.exports = mongoose.model('IngredientMaster', IngredientMasterSchema);

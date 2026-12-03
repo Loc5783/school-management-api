@@ -727,6 +727,12 @@ h3,
   overflow: hidden;
 }
 
+.finance-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .finance-card-header {
   display: flex;
   align-items: center;

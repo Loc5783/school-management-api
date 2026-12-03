@@ -15,8 +15,10 @@ export const cloneMenu = (data) => api.post('/nutrition/menus/clone', data);
 export const checkMenuAllergies = (data) => api.post('/nutrition/menus/check-allergies', data);
 export const normalizeKitchenRealData = () => api.post('/nutrition/normalize-real-data');
 
+export const getMenuTemplates = (params) => api.get('/nutrition/menu-templates', { params });
 export const getDishes = (params) => api.get('/nutrition/dishes', { params });
 export const createDish = (data) => api.post('/nutrition/dishes', data);
+export const cloneDishToSchool = (id, data = {}) => api.post(`/nutrition/dishes/${id}/clone-to-school`, data);
 export const updateDish = (id, data) => api.put(`/nutrition/dishes/${id}`, data);
 export const deleteDish = (id) => api.delete(`/nutrition/dishes/${id}`);
 

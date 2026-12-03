@@ -19,7 +19,7 @@ const getMealItems = (day, mealType) => {
 };
 const expectedDishes = async (date, req = null) => {
     const tenantFilter = req ? buildTenantFilter(req) : {};
-    const tenantId = req?.tenantId || req?.user?.tenantId;
+    const tenantId = req?.tenantId || req?.user?.tenantId || null;
     const plan = await calculateDailyServingPlan(date, null, tenantId);
     const cooked = await MealServing.find({ dateKey: date, ...tenantFilter, cookedCount: { $gt: 0 } }).select('classroomId').lean();
     const activeClassIds = [...new Set([...plan.classBreakdown.filter((item) => item.recommendedServings > 0).map((item) => String(item.classroomId)), ...cooked.map((item) => String(item.classroomId))])];
@@ -36,7 +36,15 @@ const expectedDishes = async (date, req = null) => {
     });
     const conflicts = await Promise.all(menus.map(async (menu) => {
         const day = menu.days?.find((item) => item.dayOfWeek === weekday);
-        return day ? checkAllergyAndDiseaseConflicts(menu.classroomId, [day], tenantId) : [];
+        if (!day) return [];
+        const isSharedOrSubMode = Boolean(
+            menu.sharedGroupKey
+            || (menu.menuScope && menu.menuScope !== 'single_class')
+            || (Array.isArray(menu.allergySubstitutions) && menu.allergySubstitutions.length > 0)
+        );
+        if (isSharedOrSubMode) return [];
+        const raw = await checkAllergyAndDiseaseConflicts(menu.classroomId, [day], tenantId, menu.allergySubstitutions || []);
+        return raw.filter((w) => !w.resolved);
     }));
     return { expected: Object.fromEntries(MEALS.map((meal) => [meal, [...names[meal]].sort((a, b) => a.localeCompare(b, 'vi'))])), missingMenus: missingMenus.length,
         allergyConflicts: Object.fromEntries(MEALS.map((meal) => [meal, conflicts.flat().filter((item) => item.mealType?.split('.')[0] === meal).length])) };

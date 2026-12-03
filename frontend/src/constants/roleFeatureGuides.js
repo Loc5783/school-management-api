@@ -105,6 +105,7 @@ export const FEATURE_GUIDES = [
     ],
     tips: [
       'Khi nền tảng có hàng trăm đến hàng nghìn trường, sử dụng ô Tìm kiếm tức thời hoặc nút Phân trang (Trang trước / Trang sau) trong mục "Quản lý Trường & Account".',
+      'Trong mục "Kho Món ăn & Thực đơn Mẫu" trên Sidebar, SuperAdmin có thể ban hành Món ăn Chuẩn Hoa Nắng (tự động tính Kcal – Đạm – Béo – Tinh bột từ bảng nguyên liệu 100g) và Bộ Thực đơn Tuần Mẫu Mặc định để Bếp trưởng các trường chọn nhanh 1 chạm.',
       'Nút "Vào hỗ trợ trường" giúp SuperAdmin kiểm tra kỹ thuật trực tiếp trong không gian trường và quay lại Trung tâm bằng 1 chạm trên Sidebar.',
     ],
   },

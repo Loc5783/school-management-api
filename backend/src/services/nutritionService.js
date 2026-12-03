@@ -8,7 +8,7 @@ const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
-const { getWorkDate, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
+const { addWorkDays, getWorkDate, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -77,8 +77,21 @@ const formatNutritionUnitVi = (unit, itemName = '') => {
 
 const cleanTestTag = (str = '') => String(str || '').replace(/\s*\((?:TN|Test|Thử nghiệm)\)\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim();
 
+// NOTE: Bắt buộc lọc tường minh `{ tenantId: null }` ở chế độ đơn trường (Legacy) thay vì `{}`
+// để ngăn chặn rò rỉ dữ liệu chéo giữa các trường SaaS khi `tenantId` truyền vào là null.
+const buildServiceTenantFilter = (tenantId = null) => (tenantId ? { tenantId } : { tenantId: null });
+
 const normalizedTenantCache = new Map();
-const NORMALIZE_CACHE_TTL_MS = 30 * 1000;
+const NORMALIZE_CACHE_TTL_MS = 30 * 60 * 1000;
+const MAX_NORMALIZE_CACHE_SIZE = 1000;
+
+const setBoundedNormalizedCache = (key, timestamp) => {
+    if (normalizedTenantCache.size >= MAX_NORMALIZE_CACHE_SIZE && !normalizedTenantCache.has(key)) {
+        const oldestKey = normalizedTenantCache.keys().next().value;
+        if (oldestKey !== undefined) normalizedTenantCache.delete(oldestKey);
+    }
+    normalizedTenantCache.set(key, timestamp);
+};
 
 /**
  * Tự động chuẩn hóa dữ liệu mẫu thử nghiệm sang dữ liệu thực tế tiếng Việt (an toàn theo từng `tenantId`):
@@ -93,12 +106,12 @@ const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false)
         return { cleaned: false, skippedByCache: true };
     }
 
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantFilter = buildServiceTenantFilter(tenantId);
     const testPattern = /\((?:TN|Test|Thử nghiệm)\)|NCC Thử nghiệm/i;
 
     const [dirtyDishCount, dirtyIngCount, dirtyInvCount, dirtySupplierCount] = await Promise.all([
-        Dish.countDocuments({ ...tenantFilter, name: testPattern }),
-        IngredientMaster.countDocuments({ ...tenantFilter, name: testPattern }),
+        Dish.countDocuments({ ...tenantFilter, isSystemTemplate: { $ne: true }, name: testPattern }),
+        IngredientMaster.countDocuments({ ...tenantFilter, isSystemStandard: { $ne: true }, name: testPattern }),
         Inventory.countDocuments({
             ...tenantFilter,
             $or: [{ ingredientName: testPattern }, { supplierName: testPattern }]
@@ -107,15 +120,15 @@ const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false)
     ]);
 
     if (dirtyDishCount + dirtyIngCount + dirtyInvCount + dirtySupplierCount === 0) {
-        normalizedTenantCache.set(cacheKey, Date.now());
+        setBoundedNormalizedCache(cacheKey, Date.now());
         return { cleaned: false, updatedCount: 0 };
     }
 
     let updatedCount = 0;
 
-    // 1. Làm sạch Món ăn
+    // 1. Làm sạch Món ăn riêng của trường (không chạm Kho Chuẩn Hệ thống)
     if (dirtyDishCount > 0) {
-        const dirtyDishes = await Dish.find({ ...tenantFilter, name: testPattern }).select('_id name ingredients').lean();
+        const dirtyDishes = await Dish.find({ ...tenantFilter, isSystemTemplate: { $ne: true }, name: testPattern }).select('_id name ingredients').lean();
         const dishOps = dirtyDishes.map((d) => {
             const nextIngredients = Array.isArray(d.ingredients)
                 ? d.ingredients.map((ing) => ({
@@ -125,7 +138,7 @@ const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false)
                 : d.ingredients;
             return {
                 updateOne: {
-                    filter: { _id: d._id },
+                    filter: { _id: d._id, ...tenantFilter, isSystemTemplate: { $ne: true } },
                     update: { $set: { name: cleanTestTag(d.name), ingredients: nextIngredients } }
                 }
             };
@@ -136,12 +149,12 @@ const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false)
         }
     }
 
-    // 2. Làm sạch Nguyên liệu gốc
+    // 2. Làm sạch Nguyên liệu gốc của trường (không chạm Bảng Chuẩn 100g Hệ thống)
     if (dirtyIngCount > 0) {
-        const dirtyIngs = await IngredientMaster.find({ ...tenantFilter, name: testPattern }).select('_id name').lean();
+        const dirtyIngs = await IngredientMaster.find({ ...tenantFilter, isSystemStandard: { $ne: true }, name: testPattern }).select('_id name').lean();
         const ingOps = dirtyIngs.map((ing) => ({
             updateOne: {
-                filter: { _id: ing._id },
+                filter: { _id: ing._id, ...tenantFilter, isSystemStandard: { $ne: true } },
                 update: { $set: { name: cleanTestTag(ing.name) } }
             }
         }));
@@ -240,7 +253,7 @@ const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false)
         );
     }
 
-    normalizedTenantCache.set(cacheKey, Date.now());
+    setBoundedNormalizedCache(cacheKey, Date.now());
     return { cleaned: true, updatedCount };
 };
 
@@ -277,7 +290,7 @@ const toLunchItems = (lunch = {}, collectionKey, legacyKey) => (
  */
 const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tenantId = null, substitutions = []) => {
     if (!classroomIdOrIds || !days || !days.length) return [];
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantFilter = buildServiceTenantFilter(tenantId);
     const classIdArray = Array.isArray(classroomIdOrIds) ? classroomIdOrIds : [classroomIdOrIds];
     if (!classIdArray.length) return [];
 
@@ -322,7 +335,10 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
 
     const dishLookupMap = {};
     if (dishIdSet.size > 0) {
-        const dishes = await Dish.find({ ...tenantFilter, _id: { $in: Array.from(dishIdSet) } })
+        const sharedOrTenantFilter = tenantId
+            ? { $or: [{ tenantId }, { tenantId: null, isSystemTemplate: true }] }
+            : { tenantId: null };
+        const dishes = await Dish.find({ ...sharedOrTenantFilter, _id: { $in: Array.from(dishIdSet) } })
             .select('name allergens ingredients')
             .lean();
         dishes.forEach((d) => {
@@ -409,7 +425,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
  * để Bếp trưởng thiết lập "Món thay thế khay riêng" ngay khi lập Thực đơn Chung.
  */
 const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) => {
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantFilter = buildServiceTenantFilter(tenantId);
     const classQuery = { status: 'active', ...tenantFilter };
     if (Array.isArray(classroomIds) && classroomIds.length > 0) {
         classQuery._id = { $in: classroomIds };
@@ -508,22 +524,24 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         throw Object.assign(new Error('Ngày tra cứu kế hoạch suất ăn không hợp lệ'), { statusCode: 400 });
     }
     const dateKey = getWorkDate(targetDate, DEFAULT_SCHOOL_TIMEZONE);
-    const classroomQuery = { status: 'active' };
-    if (tenantId) classroomQuery.tenantId = tenantId;
+    const tenantFilter = buildServiceTenantFilter(tenantId);
+    const classroomQuery = { ...tenantFilter, status: 'active' };
     if (Array.isArray(classroomIds)) classroomQuery._id = { $in: classroomIds };
 
     const classrooms = await Classroom.find(classroomQuery).select('name fullName').lean();
     const activeClassroomIds = classrooms.map((item) => item._id);
-    const students = await Student.find({
-        classroomId: { $in: activeClassroomIds },
-        status: 'enrolled',
-        ...(tenantId ? { tenantId } : {})
-    }).select('_id fullName classroomId allergies disease').lean();
-    const attendances = await StudentAttendance.find({
-        attendanceDateKey: dateKey,
-        classroomId: { $in: activeClassroomIds },
-        ...(tenantId ? { tenantId } : {})
-    }).select('studentId classroomId status').lean();
+    const [students, attendances] = await Promise.all([
+        Student.find({
+            ...tenantFilter,
+            classroomId: { $in: activeClassroomIds },
+            status: 'enrolled'
+        }).select('_id fullName classroomId allergies disease').lean(),
+        StudentAttendance.find({
+            ...tenantFilter,
+            attendanceDateKey: dateKey,
+            classroomId: { $in: activeClassroomIds }
+        }).select('studentId classroomId status').lean()
+    ]);
 
     const attendanceByStudent = new Map(attendances.map((item) => [String(item.studentId), item]));
     const studentsByClassroom = students.reduce((result, student) => {
@@ -611,11 +629,12 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
     const endOfDay = new Date(targetDate);
     endOfDay.setHours(23, 59, 59, 999);
 
+    const tenantFilter = buildServiceTenantFilter(tenantId);
     const exportTransactions = await InventoryTransaction.find({
+        ...tenantFilter,
         type: 'export',
-        ...(tenantId ? { tenantId } : {}),
         createdAt: { $gte: startOfDay, $lte: endOfDay }
-    }).sort({ createdAt: -1 });
+    }).sort({ createdAt: -1 }).lean();
 
     const totalIngredientCost = exportTransactions.reduce((sum, item) => sum + (item.totalAmount || 0), 0);
 
@@ -665,6 +684,14 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
     };
 };
 
+const CLONE_DAY_OFFSETS = {
+    monday: 0,
+    tuesday: 1,
+    wednesday: 2,
+    thursday: 3,
+    friday: 4
+};
+
 /**
  * Sao chép thực đơn tuần sang lớp khác hoặc tuần khác
  */
@@ -678,21 +705,29 @@ const cloneWeeklyMenu = async (sourceMenuId, {
     userName,
     tenantId = null
 }) => {
-    const tenantFilter = tenantId ? { tenantId } : {};
-    const source = await Menu.findOne({ _id: sourceMenuId, ...tenantFilter });
-    if (!source) throw new Error('Không tìm thấy thực đơn nguồn');
+    const tenantFilter = buildServiceTenantFilter(tenantId);
+    const source = await Menu.findOne({ _id: sourceMenuId, ...tenantFilter }).lean();
+    if (!source) {
+        throw Object.assign(new Error('Không tìm thấy thực đơn nguồn'), { statusCode: 404 });
+    }
 
-    const targetClassroom = await Classroom.findOne({ _id: targetClassroomId, ...tenantFilter });
-    if (!targetClassroom) throw new Error('Không tìm thấy lớp học đích');
+    const targetClassroom = await Classroom.findOne({ _id: targetClassroomId, ...tenantFilter }).lean();
+    if (!targetClassroom) {
+        throw Object.assign(new Error('Không tìm thấy lớp học đích'), { statusCode: 404 });
+    }
 
     const existing = await Menu.findOne({
+        ...tenantFilter,
         classroomId: targetClassroomId,
         schoolYear: targetSchoolYear || source.schoolYear,
         weekNumber: targetWeekNumber,
-        ...tenantFilter
-    });
+        status: { $ne: 'archived' }
+    }).lean();
     if (existing) {
-        throw new Error(`Đã tồn tại thực đơn tuần ${targetWeekNumber} cho lớp ${targetClassroom.name}`);
+        throw Object.assign(
+            new Error(`Đã tồn tại thực đơn tuần ${targetWeekNumber} cho lớp ${targetClassroom.name}`),
+            { statusCode: 409 }
+        );
     }
 
     const parsedStart = targetStartDate ? new Date(targetStartDate) : new Date(source.startDate);
@@ -701,15 +736,26 @@ const cloneWeeklyMenu = async (sourceMenuId, {
         throw Object.assign(new Error('Ngày bắt đầu hoặc kết thúc thực đơn sao chép không hợp lệ'), { statusCode: 400 });
     }
 
+    const startWorkDate = getWorkDate(parsedStart, DEFAULT_SCHOOL_TIMEZONE);
+    const remappedDays = (source.days || []).map((day) => {
+        const offset = CLONE_DAY_OFFSETS[day.dayOfWeek];
+        return {
+            ...day,
+            date: offset !== undefined
+                ? startOfWorkDate(addWorkDays(startWorkDate, offset), DEFAULT_SCHOOL_TIMEZONE)
+                : day.date
+        };
+    });
+
     const allergyWarnings = await checkAllergyAndDiseaseConflicts(
         targetClassroomId,
-        source.days,
+        remappedDays,
         tenantId,
         source.allergySubstitutions || []
     );
 
     const newMenu = await Menu.create({
-        ...(tenantId ? { tenantId } : {}),
+        tenantId: tenantId || null,
         classroomId: targetClassroomId,
         className: targetClassroom.name,
         schoolYear: targetSchoolYear || source.schoolYear,
@@ -718,14 +764,23 @@ const cloneWeeklyMenu = async (sourceMenuId, {
         endDate: parsedEnd,
         dietaryType: source.dietaryType,
         menuScope: 'single_class',
+        sourceTemplateId: source.sourceTemplateId || null,
+        sourceTemplateName: source.sourceTemplateName || '',
         allergySubstitutions: source.allergySubstitutions || [],
         medicalNotes: source.medicalNotes || '',
         allergensExcluded: source.allergensExcluded || [],
-        days: source.days,
+        days: remappedDays,
         allergyWarnings,
         status: 'draft',
         createdBy: userId,
-        createdByName: userName
+        createdByName: userName,
+        auditTrail: [{
+            action: 'created',
+            actorId: userId,
+            actorName: userName || 'Người dùng',
+            toStatus: 'draft',
+            reason: `Sao chép từ thực đơn tuần ${source.weekNumber}`
+        }]
     });
 
     return newMenu;
@@ -739,7 +794,7 @@ const cloneWeeklyMenu = async (sourceMenuId, {
  * - `critical` (Đã cạn kho / Đã hết hạn): tồn = 0 hoặc còn lô quá hạn chưa hủy
  */
 const getInventoryAlerts = async (tenantId = null) => {
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantFilter = buildServiceTenantFilter(tenantId);
     const now = new Date();
     const threeDaysLater = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     const todayStart = startOfWorkDate(getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE));
@@ -750,14 +805,18 @@ const getInventoryAlerts = async (tenantId = null) => {
             quantity: { $gt: 0 },
             status: { $nin: ['disposed', 'depleted'] },
             expiryDate: { $lt: todayStart }
-        }).populate('ingredientId', 'name unit minStockAlert'),
+        }).populate('ingredientId', 'name unit minStockAlert').lean(),
         Inventory.find({
             ...tenantFilter,
             quantity: { $gt: 0 },
             status: { $nin: ['disposed', 'depleted'] },
             expiryDate: { $gte: todayStart, $lte: threeDaysLater }
-        }).populate('ingredientId', 'name unit minStockAlert'),
-        IngredientMaster.find({ status: 'active', ...tenantFilter }).sort({ name: 1 }).lean(),
+        }).populate('ingredientId', 'name unit minStockAlert').lean(),
+        IngredientMaster.find({
+            ...tenantFilter,
+            isSystemStandard: { $ne: true },
+            status: 'active'
+        }).sort({ name: 1 }).lean(),
         Inventory.find({
             ...tenantFilter,
             quantity: { $gt: 0 },

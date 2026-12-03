@@ -63,18 +63,24 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-top: 1px solid #e5e7eb;
-  color: #64748b;
-  font-size: 12px;
+  border-top: 1px solid #E5D9B8;
+  color: #58677E;
+  font-size: 12.5px;
 }
 .nutrition-pagination > div { display: flex; align-items: center; gap: 8px; }
 .nutrition-pagination button {
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #fff;
-  padding: 5px 8px;
-  color: #334155;
-  font-weight: 600;
+  border: 1px solid #D8CA9E;
+  border-radius: 8px;
+  background: #FFFDF8;
+  padding: 5px 10px;
+  color: #21365A;
+  font-weight: 700;
+  cursor: pointer;
+}
+.nutrition-pagination button:hover:not(:disabled) {
+  border-color: #237B3D;
+  background: #EFFBD9;
+  color: #1E6A34;
 }
 .nutrition-pagination button:disabled { cursor: not-allowed; opacity: .45; }
 .nutrition-disposed-badge {
@@ -89,28 +95,28 @@
   font-size: 12px;
   font-weight: 700;
 }
-.nutrition-report-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid #dbe4f0; border-radius: 14px; background: #fff; }
+.nutrition-report-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid #DFD3B6; border-radius: 14px; background: #FFFDF8; }
 .nutrition-report-filter > div { flex: 1 1 240px; }
 .nutrition-report-filter strong, .nutrition-report-filter span { display: block; }
-.nutrition-report-filter strong { color: #1e293b; font-size: 14px; }.nutrition-report-filter span { margin-top: 3px; color: #71809a; font-size: 12px; }
-.nutrition-report-filter label { color: #64748b; font-size: 11px; font-weight: 700; }
-.nutrition-report-filter input { display: block; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px; color: #334155; }
+.nutrition-report-filter strong { color: #21365A; font-size: 14px; }.nutrition-report-filter span { margin-top: 3px; color: #58677E; font-size: 12px; }
+.nutrition-report-filter label { color: #5C6F56; font-size: 11px; font-weight: 700; }
+.nutrition-report-filter input { display: block; margin-top: 4px; border: 1px solid #D8CA9E; border-radius: 7px; padding: 8px; color: #21365A; background: #FFFDF9; }
 .nutrition-report-filter button { border: 1px solid #BCE784; border-radius: 7px; background: #EFFBD9; padding: 9px 11px; color: #18622D; font-size: 12px; font-weight: 700; }
 .nutrition-report-filter button:hover { background: #E8F8D1; }
 .nutrition-finance-dashboard { display: grid; gap: 20px; }
-.nutrition-finance-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px; border-radius: 16px; background: linear-gradient(125deg, #172554, #3346a4); color: #fff; }
-.nutrition-finance-hero p { margin: 0 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #BCE784; }
+.nutrition-finance-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px; border-radius: 16px; background: linear-gradient(125deg, #1E6A34, #2D8E47); color: #fff; }
+.nutrition-finance-hero p { margin: 0 0 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #E8F8D1; }
 .nutrition-finance-hero h3 { margin: 0; font-size: 22px; }
-.nutrition-finance-hero span { display: block; margin-top: 7px; color: #E5F7CA; font-size: 12px; }
-.nutrition-finance-health { min-width: 172px; padding: 13px 15px; border-radius: 12px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); }
+.nutrition-finance-hero span { display: block; margin-top: 7px; color: #EFFBD9; font-size: 12px; }
+.nutrition-finance-health { min-width: 172px; padding: 13px 15px; border-radius: 12px; background: rgba(255,253,246,.16); border: 1px solid rgba(255,253,246,.28); }
 .nutrition-finance-health small, .nutrition-finance-health strong { display: block; }
-.nutrition-finance-health small { color: #E5F7CA; font-size: 10px; font-weight: 700; }
+.nutrition-finance-health small { color: #EFFBD9; font-size: 10px; font-weight: 700; }
 .nutrition-finance-health strong { margin-top: 4px; font-size: 14px; }
 .nutrition-finance-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.nutrition-finance-kpis article, .nutrition-finance-panel { padding: 18px; border: 1px solid #e3e9f4; border-radius: 14px; background: #fff; box-shadow: 0 4px 14px rgba(15,23,42,.04); }
-.nutrition-finance-kpis span, .nutrition-finance-kpis small { display: block; color: #71809a; font-size: 11px; }
+.nutrition-finance-kpis article, .nutrition-finance-panel { padding: 18px; border: 1px solid #DFD3B6; border-radius: 14px; background: #FFFDF8; box-shadow: 0 4px 14px rgba(92,70,28,.05); }
+.nutrition-finance-kpis span, .nutrition-finance-kpis small { display: block; color: #58677E; font-size: 11px; }
 .nutrition-finance-kpis span { font-weight: 800; letter-spacing: .03em; }
-.nutrition-finance-kpis strong { display: block; margin: 9px 0 5px; color: #172554; font-size: 21px; }
+.nutrition-finance-kpis strong { display: block; margin: 9px 0 5px; color: #21365A; font-size: 21px; }
 .nutrition-finance-kpis .is-expense strong, .nutrition-finance-number.is-expense { color: #e11d48; }
 .nutrition-finance-kpis .is-positive strong { color: #047857; }
 .nutrition-finance-kpis .is-negative strong { color: #dc2626; }
@@ -246,10 +252,10 @@
 .nutrition-module .text-rose-900 { color: #881337 !important; }
 .nutrition-module input,
 .nutrition-module select,
-.nutrition-module textarea { outline: 0; font: 500 13px 'DM Sans', Arial, sans-serif; color: #3e4b67; background: #fff; }
+.nutrition-module textarea { outline: 0; font: 500 13px 'DM Sans', Arial, sans-serif; color: #21365A; background: #FFFDF9; }
 .nutrition-module input:focus,
 .nutrition-module select:focus,
-.nutrition-module textarea:focus { border-color: #8193e4 !important; box-shadow: 0 0 0 3px #eef1ff; }
+.nutrition-module textarea:focus { border-color: #237B3D !important; box-shadow: 0 0 0 3px rgba(116, 204, 43, 0.22); }
 .nutrition-module .btn-primary,
 .nutrition-module .btn-secondary { white-space: nowrap; }
 .nutrition-modal-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; place-items: center; padding: 24px; overflow-y: auto; overscroll-behavior: contain; background: rgba(17, 35, 78, .52); backdrop-filter: blur(4px); }
@@ -320,52 +326,52 @@
 }
 .nutrition-archive-toolbar,
 .nutrition-serving-plan {
-  background: #fff;
-  border: 1px solid #dbe5f5;
+  background: #FFFDF8;
+  border: 1px solid #DFD3B6;
   border-radius: 20px;
-  box-shadow: 0 16px 40px rgba(30, 64, 175, .08);
+  box-shadow: 0 10px 28px rgba(92, 70, 28, .06);
 }
 
 .nutrition-archive-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 24px; margin-bottom: 18px; }
-.nutrition-archive-toolbar h3, .nutrition-serving-plan h3 { margin: 4px 0 6px; color: #172554; font-size: 1.25rem; }
-.nutrition-archive-toolbar p, .nutrition-serving-plan p { margin: 0; color: #64748b; font-size: .82rem; }
-.nutrition-archive-toolbar label { min-width: 230px; color: #64748b; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
-.nutrition-archive-toolbar select { display: block; width: 100%; margin-top: 7px; padding: 10px 12px; border: 1px solid #d7e0ee; border-radius: 11px; color: #334155; background: #fff; text-transform: none; }
+.nutrition-archive-toolbar h3, .nutrition-serving-plan h3 { margin: 4px 0 6px; color: #21365A; font-size: 1.25rem; }
+.nutrition-archive-toolbar p, .nutrition-serving-plan p { margin: 0; color: #58677E; font-size: .82rem; }
+.nutrition-archive-toolbar label { min-width: 230px; color: #5C6F56; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
+.nutrition-archive-toolbar select { display: block; width: 100%; margin-top: 7px; padding: 10px 32px 10px 12px; border: 1px solid #D8CA9E; border-radius: 11px; color: #21365A; background: #FFFDF9; text-transform: none; }
 .nutrition-archive-layout { display: grid; grid-template-columns: minmax(260px, 330px) minmax(0, 1fr); gap: 18px; align-items: start; }
-.nutrition-archive-list, .nutrition-archive-detail { background: #fff; border: 1px solid #dbe5f5; border-radius: 18px; overflow: hidden; }
-.nutrition-archive-list > button { width: 100%; display: grid; gap: 4px; padding: 16px 18px; border: 0; border-bottom: 1px solid #edf2f9; background: #fff; color: #475569; text-align: left; cursor: pointer; position: relative; }
-.nutrition-archive-list > button:hover, .nutrition-archive-list > button.is-active { background: #eef4ff; }
-.nutrition-archive-list > button.is-active::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: #4f67e8; }
-.nutrition-archive-list button span { color: #6379dd; font-size: .7rem; font-weight: 800; text-transform: uppercase; }
-.nutrition-archive-list button strong { color: #172554; }
+.nutrition-archive-list, .nutrition-archive-detail { background: #FFFDF8; border: 1px solid #DFD3B6; border-radius: 18px; overflow: hidden; }
+.nutrition-archive-list > button { width: 100%; display: grid; gap: 4px; padding: 16px 18px; border: 0; border-bottom: 1px solid #ECE2C6; background: #FFFDF8; color: #475569; text-align: left; cursor: pointer; position: relative; }
+.nutrition-archive-list > button:hover, .nutrition-archive-list > button.is-active { background: #F4FBE7; }
+.nutrition-archive-list > button.is-active::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: #237B3D; }
+.nutrition-archive-list button span { color: #1E6A34; font-size: .7rem; font-weight: 800; text-transform: uppercase; }
+.nutrition-archive-list button strong { color: #21365A; }
 .nutrition-archive-list button small { font-size: .74rem; }
 .nutrition-archive-list button em { width: max-content; margin-top: 4px; padding: 3px 8px; border-radius: 999px; background: #e8f7ef; color: #128254; font-size: .68rem; font-style: normal; font-weight: 700; }
 .nutrition-archive-detail { padding: 22px; }
-.nutrition-archive-detail > header { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid #e8eef7; }
-.nutrition-archive-detail header span { color: #667eea; font-size: .68rem; font-weight: 800; }
-.nutrition-archive-detail header h3 { margin: 3px 0 0; color: #172554; }
-.nutrition-archive-detail header small { color: #64748b; white-space: nowrap; }
+.nutrition-archive-detail > header { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid #ECE2C6; }
+.nutrition-archive-detail header span { color: #1E6A34; font-size: .68rem; font-weight: 800; }
+.nutrition-archive-detail header h3 { margin: 3px 0 0; color: #21365A; }
+.nutrition-archive-detail header small { color: #58677E; white-space: nowrap; }
 .nutrition-archive-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-.nutrition-archive-days article { border: 1px solid #e3eaf5; border-radius: 14px; overflow: hidden; }
-.nutrition-archive-days h4 { margin: 0; padding: 10px 13px; background: #f1f5ff; color: #32469a; font-size: .82rem; }
+.nutrition-archive-days article { border: 1px solid #E4D8B4; border-radius: 14px; overflow: hidden; background: #FFFDF9; }
+.nutrition-archive-days h4 { margin: 0; padding: 10px 13px; background: #FAF2DD; color: #21365A; font-size: .82rem; }
 .nutrition-archive-days dl { margin: 0; padding: 11px 13px; }
 .nutrition-archive-days dl > div { display: grid; grid-template-columns: 88px 1fr; gap: 8px; padding: 5px 0; font-size: .76rem; }
-.nutrition-archive-days dt { color: #8490a4; }.nutrition-archive-days dd { margin: 0; color: #334155; font-weight: 600; }
-.nutrition-archive-empty { padding: 28px; text-align: center; color: #94a3b8; font-size: .82rem; }
+.nutrition-archive-days dt { color: #5C6F56; font-weight: 600; }.nutrition-archive-days dd { margin: 0; color: #21365A; font-weight: 600; }
+.nutrition-archive-empty { padding: 28px; text-align: center; color: #7B8794; font-size: .82rem; }
 
 .nutrition-serving-plan { overflow: hidden; }
-.nutrition-serving-plan > header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; background: linear-gradient(120deg, #f5f8ff, #eef8ff); }
-.nutrition-serving-total { min-width: 160px; padding: 13px 18px; border-radius: 15px; background: #3857dc; color: #fff; text-align: center; box-shadow: 0 12px 24px rgba(56, 87, 220, .22); }
-.nutrition-serving-total small, .nutrition-serving-total span { display: block; font-size: .65rem; opacity: .85; }.nutrition-serving-total strong { font-size: 2rem; line-height: 1; }
-.nutrition-serving-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #e8eef7; border-block: 1px solid #e8eef7; }
-.nutrition-serving-kpis div { padding: 14px 18px; background: #fff; }.nutrition-serving-kpis span { display: block; color: #64748b; font-size: .7rem; }.nutrition-serving-kpis strong { color: #273b80; font-size: 1.3rem; }
+.nutrition-serving-plan > header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; background: linear-gradient(120deg, #FFFDF6, #EFFBD9); }
+.nutrition-serving-total { min-width: 160px; padding: 13px 18px; border-radius: 15px; background: linear-gradient(135deg, #237B3D, #1B6B32); color: #fff; text-align: center; box-shadow: 0 12px 24px rgba(35, 123, 61, .22); }
+.nutrition-serving-total small, .nutrition-serving-total span { display: block; font-size: .65rem; opacity: .9; }.nutrition-serving-total strong { font-size: 2rem; line-height: 1; }
+.nutrition-serving-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #E5D9B8; border-block: 1px solid #E5D9B8; }
+.nutrition-serving-kpis div { padding: 14px 18px; background: #FFFDF8; }.nutrition-serving-kpis span { display: block; color: #58677E; font-size: .7rem; }.nutrition-serving-kpis strong { color: #21365A; font-size: 1.3rem; }
 .nutrition-serving-kpis .is-green strong { color: #09875b; }.nutrition-serving-kpis .is-red strong { color: #dc4058; }.nutrition-serving-kpis .is-amber strong { color: #d47a0b; }
 .nutrition-serving-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
-.nutrition-serving-table th { padding: 11px 14px; background: #f8faff; color: #7180a1; text-align: left; font-size: .66rem; text-transform: uppercase; }
-.nutrition-serving-table td { padding: 13px 14px; border-top: 1px solid #edf1f7; color: #475569; vertical-align: top; }
-.nutrition-serving-table td strong { display: block; color: #172554; }.nutrition-serving-table td small { display: block; width: max-content; margin-top: 4px; padding: 2px 7px; border-radius: 999px; font-size: .62rem; }
+.nutrition-serving-table th { padding: 11px 14px; background: #FAF2DD; color: #5C6F56; text-align: left; font-size: .68rem; font-weight: 800; text-transform: uppercase; }
+.nutrition-serving-table td { padding: 13px 14px; border-top: 1px solid #ECE2C6; color: #334155; vertical-align: top; }
+.nutrition-serving-table td strong { display: block; color: #21365A; }.nutrition-serving-table td small { display: block; width: max-content; margin-top: 4px; padding: 2px 7px; border-radius: 999px; font-size: .62rem; }
 .nutrition-serving-table .is-complete { background: #e7f8ef; color: #087b51; }.nutrition-serving-table .is-pending { background: #fff3da; color: #a86407; }
-.nutrition-serving-table td.is-absent { color: #d83852; font-weight: 800; }.nutrition-serving-table td.is-unmarked { color: #cc7609; font-weight: 800; }.nutrition-serving-table td.is-serving { color: #304fd2; font-size: 1rem; font-weight: 900; }
+.nutrition-serving-table td.is-absent { color: #d83852; font-weight: 800; }.nutrition-serving-table td.is-unmarked { color: #cc7609; font-weight: 800; }.nutrition-serving-table td.is-serving { color: #1E6A34; font-size: 1rem; font-weight: 900; }
 
 @media (max-width: 900px) {
   .nutrition-archive-layout { grid-template-columns: 1fr; }
@@ -374,9 +380,10 @@
   .nutrition-archive-days { grid-template-columns: 1fr; }
   .nutrition-serving-kpis { grid-template-columns: repeat(2, 1fr); }
 }
-.nutrition-recipe-row { display: grid; grid-template-columns: minmax(140px, 2fr) minmax(110px, 1fr) 65px auto; align-items: center; gap: 8px; margin-top: 8px; }
-.nutrition-recipe-row select, .nutrition-recipe-row input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #d6e2f5; border-radius: 9px; background: #fff; }
-.nutrition-recipe-row span { color: #1e293b; font-size: 13.5px; font-weight: 700; }
+.nutrition-recipe-row { display: grid; grid-template-columns: minmax(160px, 2.2fr) minmax(96px, 0.9fr) minmax(74px, auto) auto; align-items: center; gap: 8px; margin-top: 8px; }
+.nutrition-recipe-row select { width: 100%; min-width: 0; padding: 9px 32px 9px 10px; border: 1px solid #D8CA9E; border-radius: 9px; background: #FFFDF9; color: #21365A; }
+.nutrition-recipe-row input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #D8CA9E; border-radius: 9px; background: #FFFDF9; color: #21365A; }
+.nutrition-recipe-row span { color: #21365A; font-size: 13px; font-weight: 700; line-height: 1.25; }
 @media (max-width: 620px) { .nutrition-recipe-row { grid-template-columns: 1fr 1fr; } }
 
 /* ============================================================================
@@ -807,9 +814,9 @@
   gap: 14px;
   padding: 14px 16px;
   margin-bottom: 14px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #E2D5B0;
   border-radius: 14px;
-  background: #f8fafc;
+  background: #FAF3DF;
 }
 
 .nt-builder-field {
@@ -818,7 +825,7 @@
 }
 
 .nt-builder-field > span {
-  color: #0f172a;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 800;
 }
@@ -873,17 +880,17 @@
   gap: 7px;
   min-height: 44px;
   padding: 0 15px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #D8CA9E;
   border-radius: 11px;
-  background: #f8fafc;
-  color: #1e293b;
+  background: #FFFDF8;
+  color: #21365A;
   font-size: 14px;
   font-weight: 800;
   cursor: pointer;
 }
 
 .nt-day-tab small {
-  color: #475569;
+  color: #58677E;
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -902,13 +909,13 @@
 }
 
 .nt-day-tab.is-done:not(.is-active) {
-  border-color: #6ee7b7;
-  background: #ecfdf5;
-  color: #065f46;
+  border-color: #9AE058;
+  background: #EFFBD9;
+  color: #155728;
 }
 
 .nt-day-tab.is-done:not(.is-active) small {
-  color: #047857;
+  color: #1E6A34;
 }
 
 .nt-day-tab.is-active {
@@ -935,9 +942,9 @@
 
 .nt-slot-box {
   padding: 12px 14px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #DFD3B6;
   border-radius: 12px;
-  background: #ffffff;
+  background: #FFFDF8;
 }
 
 .nt-slot-head {
@@ -949,13 +956,13 @@
 }
 
 .nt-slot-head strong {
-  color: #0f172a;
+  color: #21365A;
   font-size: 14px;
   font-weight: 800;
 }
 
 .nt-slot-head span {
-  color: #334155;
+  color: #5C6F56;
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -969,10 +976,10 @@
 .nt-chip {
   min-height: 36px;
   padding: 4px 12px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #D8CA9E;
   border-radius: 999px;
-  background: #f8fafc;
-  color: #0f172a;
+  background: #FAF3DF;
+  color: #21365A;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
@@ -981,7 +988,7 @@
 
 .nt-chip:hover {
   border-color: #82D62E;
-  background: #F2FCE2;
+  background: #EFFBD9;
 }
 
 .nt-chip.is-selected {
@@ -996,13 +1003,13 @@
   gap: 8px;
   padding: 12px 14px;
   margin-bottom: 14px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #DFD3B6;
   border-radius: 12px;
-  background: #f8fafc;
+  background: #FAF3DF;
 }
 
 .nt-modal-dish-picks > span {
-  color: #0f172a;
+  color: #21365A;
   font-size: 13px;
   font-weight: 800;
 }
@@ -1021,11 +1028,11 @@
   gap: 12px;
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid #E5D8B4;
 }
 
 .nt-builder-progress {
-  color: #1e293b;
+  color: #21365A;
   font-size: 14px;
   font-weight: 600;
 }
@@ -1115,10 +1122,26 @@
   color: #065f46;
 }
 
+.nt-feedback-banner.is-warning {
+  border: 1.5px solid #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
 .nt-feedback-banner.is-error {
   border: 1.5px solid #fda4af;
   background: #fff1f2;
   color: #9f1239;
+}
+
+.nt-feedback-floating {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 13000;
+  max-width: min(500px, calc(100vw - 32px));
+  margin-bottom: 0;
+  box-shadow: 0 14px 36px rgba(33, 54, 90, 0.22);
 }
 
 .nt-feedback-banner button {
@@ -1147,9 +1170,9 @@
   flex-wrap: wrap;
   gap: 10px 16px;
   padding: 14px 18px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #DFD3B6;
   border-radius: 15px;
-  background: #ffffff;
+  background: #FFFDF8;
 }
 
 .nt-subview-pills {
@@ -1167,6 +1190,38 @@
 .nt-wide-modal {
   width: min(860px, 100%) !important;
   max-width: 860px !important;
+}
+
+/* Cấu trúc chuẩn Modal Hoa Nắng: Sticky Header + Scrollable Body + Sticky Footer */
+.nt-modal-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: min(90dvh, 880px) !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.nt-modal-header {
+  padding: 18px 24px 14px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid #E5D8B4 !important;
+  background: #FFFDF8 !important;
+  flex-shrink: 0;
+}
+
+.nt-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px;
+}
+
+.nt-modal-footer {
+  padding: 13px 24px !important;
+  margin: 0 !important;
+  border-top: 1px solid #E5D8B4 !important;
+  background: #FAF3DF !important;
+  flex-shrink: 0;
 }
 
 .nutrition-menu-archive {
@@ -1355,20 +1410,20 @@
 
 .nutrition-module .finance-table th {
   padding: 13px 18px;
-  background: #f1f5f9;
-  color: #1e293b;
+  background: #FAF2DD;
+  color: #21365A;
   font-size: 12.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  border-bottom: 1.5px solid #cbd5e1;
+  border-bottom: 1.5px solid #DFD3B6;
   white-space: nowrap;
 }
 
 .nutrition-module .finance-table td {
   padding: 14px 18px;
-  border-bottom: 1px solid #e2e8f0;
-  color: #0f172a;
+  border-bottom: 1px solid #ECE2C6;
+  color: #21365A;
   font-size: 14.5px;
   vertical-align: middle;
 }
@@ -1381,9 +1436,9 @@
   display: inline-block;
   padding: 3px 8px;
   border-radius: 7px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  color: #334155;
+  background: #FAF2DD;
+  border: 1px solid #D8CA9E;
+  color: #21365A;
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -1482,8 +1537,8 @@
   padding: 36px 24px;
   text-align: center;
   border-radius: 16px;
-  border: 1.5px dashed #cbd5e1;
-  background: #f8fafc;
+  border: 1.5px dashed #D8CA9E;
+  background: #FFFDF8;
   color: #334155;
 }
 
@@ -1548,7 +1603,7 @@
   padding: 16px 20px;
   border-radius: 16px;
   border: 1.5px solid #f59e0b;
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  background: linear-gradient(180deg, #fffbeb 0%, #FFFDF7 100%);
   box-shadow: 0 4px 12px rgba(217, 119, 6, 0.08);
 }
 
@@ -1577,7 +1632,7 @@
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid #fde68a;
-  background: #ffffff;
+  background: #FFFDF9;
   font-size: 13.5px;
   line-height: 1.5;
   color: #1e293b;
@@ -1625,8 +1680,8 @@
   gap: 6px;
   padding: 16px 18px;
   border-radius: 16px;
-  border: 1.5px solid #cbd5e1;
-  background: #ffffff;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFDF8;
   text-align: left;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1634,17 +1689,17 @@
 
 .nt-stock-tier-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 6px 16px rgba(92, 70, 28, 0.09);
 }
 
 .nt-stock-tier-card.is-selected {
   border-width: 2px;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 18px rgba(92, 70, 28, 0.14);
 }
 
 .nt-stock-tier-card.tier-abundant {
   border-color: #a7f3d0;
-  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  background: linear-gradient(180deg, #FFFDF8 0%, #ecfdf5 100%);
 }
 .nt-stock-tier-card.tier-abundant.is-selected { border-color: #059669; }
 
@@ -1656,13 +1711,13 @@
 
 .nt-stock-tier-card.tier-warning {
   border-color: #fde68a;
-  background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%);
+  background: linear-gradient(180deg, #FFFDF8 0%, #fffbeb 100%);
 }
 .nt-stock-tier-card.tier-warning.is-selected { border-color: #d97706; }
 
 .nt-stock-tier-card.tier-critical {
   border-color: #fecaca;
-  background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%);
+  background: linear-gradient(180deg, #FFFDF8 0%, #fef2f2 100%);
 }
 .nt-stock-tier-card.tier-critical.is-selected { border-color: #dc2626; }
 

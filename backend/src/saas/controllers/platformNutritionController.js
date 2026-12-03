@@ -1,0 +1,817 @@
+'use strict';
+
+/**
+ * @fileoverview Bộ điều khiển Quản trị Kho Món ăn Chuẩn & Bộ Thực đơn Tuần Mẫu (`SuperAdmin Nutrition Library`).
+ *
+ * Trách nhiệm:
+ * - Quản lý Bảng Nguyên liệu Dinh dưỡng Chuẩn 100g (`IngredientMaster` với `tenantId: null, isSystemStandard: true`).
+ * - Quản lý Kho Món ăn Chuẩn Hoa Nắng (`Dish` với `tenantId: null, isSystemTemplate: true`), hỗ trợ tự động tính
+ *   Năng lượng (Kcal) – Đạm (P) – Béo (L) – Tinh bột (G) từ định lượng nguyên liệu hoặc nhập tay linh hoạt.
+ * - Quản lý Bộ Thực đơn Tuần Mẫu Mặc định (`MenuTemplate`) theo độ tuổi (Nhà trẻ / Mẫu giáo / Toàn trường) và mùa.
+ *
+ * // NOTE: Tuyệt đối chỉ thao tác trên bản ghi cấp nền tảng (`tenantId: null`), không đụng chạm dữ liệu riêng của từng trường.
+ */
+
+const Dish = require('../../models/zone5_nutrition/Dish');
+const IngredientMaster = require('../../models/zone5_nutrition/IngredientMaster');
+const Inventory = require('../../models/zone5_nutrition/Inventory');
+const Menu = require('../../models/zone5_nutrition/Menu');
+const MenuTemplate = require('../../models/zone5_nutrition/MenuTemplate');
+const { isValidObjectId } = require('../../utils/idValidation');
+const { ALLERGEN_CODES, normalizeAllergen } = require('../../services/nutritionService');
+const {
+    PRESCHOOL_NUTRITION_STANDARDS,
+    computeDishNutritionFromIngredients,
+    evaluateMacroBalance,
+    hydrateTemplateDaysFromDishes,
+    ensurePlatformNutritionLibrarySeeded
+} = require('../../services/platformNutritionLibraryService');
+
+const VALID_INGREDIENT_CATEGORIES = new Set([
+    'meat', 'seafood', 'vegetable', 'fruit', 'dry_grain', 'dairy', 'spice', 'other'
+]);
+const VALID_INGREDIENT_UNITS = new Set(['kg', 'g', 'l', 'ml', 'piece', 'box', 'can', 'pack']);
+const VALID_DISH_CATEGORIES = new Set([
+    'main_course', 'stir_fry', 'soup', 'side_dish', 'dessert', 'snack', 'beverage'
+]);
+const DISH_CATEGORY_ALIASES = {
+    main: 'main_course',
+    side: 'side_dish'
+};
+const VALID_AGE_GROUPS = new Set(['all', 'nursery', 'preschool']);
+const VALID_DISH_AGE_ENUM = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6', 'all']);
+const VALID_SEASONS = new Set(['all_year', 'spring_summer', 'autumn_winter']);
+
+const normalizeDishAgeGroups = (rawAgeGroup) => {
+    if (!Array.isArray(rawAgeGroup) || !rawAgeGroup.length) return ['all'];
+    const expanded = [];
+    for (const entry of rawAgeGroup) {
+        const val = String(entry || '').trim();
+        if (val === 'nursery') expanded.push('1-2', '2-3');
+        else if (val === 'preschool') expanded.push('3-4', '4-5', '5-6');
+        else if (VALID_DISH_AGE_ENUM.has(val)) expanded.push(val);
+        else throw Object.assign(new Error(`Độ tuổi món ăn không hợp lệ: ${val}`), { statusCode: 422 });
+    }
+    return [...new Set(expanded)];
+};
+
+const toSlugCode = (prefix, rawName = '') => {
+    const slug = String(rawName || 'ITEM')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/Đ/g, 'D')
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 20) || 'ITEM';
+    return `${prefix}_${slug}`;
+};
+
+const generateUniquePlatformCode = async (Model, prefix, rawName, extraFilter = {}) => {
+    const base = toSlugCode(prefix, rawName);
+    let candidate = base;
+    let seq = 2;
+    while (await Model.exists({ ...extraFilter, code: candidate })) {
+        candidate = `${base}_${seq}`;
+        seq += 1;
+    }
+    return candidate;
+};
+
+const sanitizeNonNegativeNumber = (val, fallback = 0, label = 'Giá trị số') => {
+    if (val === undefined || val === null || val === '') return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) {
+        throw Object.assign(new Error(`${label} phải là số hợp lệ không âm`), { statusCode: 422 });
+    }
+    return Math.round(num * 10) / 10;
+};
+
+/**
+ * Khi một Món ăn Chuẩn được cập nhật thông số dinh dưỡng hoặc tên gọi,
+ * tự động đồng bộ lại các Bộ Thực đơn Tuần Mẫu đang tham chiếu món đó bằng BulkWrite.
+ */
+const refreshTemplatesReferencingDish = async () => {
+    const [activeDishes, templates] = await Promise.all([
+        Dish.find({ tenantId: null, isSystemTemplate: true, status: 'active' }).lean(),
+        MenuTemplate.find({ status: 'active' }).lean()
+    ]);
+    if (!templates.length) return;
+    const dishLookup = new Map();
+    for (const d of activeDishes) {
+        dishLookup.set(String(d._id), d);
+        if (d.code) dishLookup.set(d.code, d);
+    }
+    const ops = templates.map((tpl) => {
+        const { days, averageNutrition } = hydrateTemplateDaysFromDishes(tpl.days, dishLookup);
+        return {
+            updateOne: {
+                filter: { _id: tpl._id },
+                update: { $set: { days, averageNutrition } }
+            }
+        };
+    });
+    await MenuTemplate.bulkWrite(ops, { ordered: false });
+};
+
+/**
+ * Tổng quan toàn bộ Thư viện Dinh dưỡng Chuẩn của Hệ thống (SuperAdmin).
+ */
+const getPlatformNutritionOverviewHandler = async (req, res) => {
+    try {
+        await ensurePlatformNutritionLibrarySeeded();
+
+        const [ingredients, dishes, rawTemplates] = await Promise.all([
+            IngredientMaster.find({ tenantId: null, isSystemStandard: true, status: 'active' })
+                .sort({ category: 1, name: 1 })
+                .lean(),
+            Dish.find({ tenantId: null, isSystemTemplate: true, status: 'active' })
+                .sort({ category: 1, name: 1 })
+                .lean(),
+            MenuTemplate.find({ status: 'active' })
+                .sort({ isDefault: -1, targetAgeGroup: 1, name: 1 })
+                .lean()
+        ]);
+
+        const templates = rawTemplates.map((tpl) => ({
+            ...tpl,
+            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool')
+        }));
+
+        const categoryCounts = dishes.reduce((acc, d) => {
+            acc[d.category] = (acc[d.category] || 0) + 1;
+            return acc;
+        }, {});
+
+        return res.json({
+            success: true,
+            data: {
+                standards: PRESCHOOL_NUTRITION_STANDARDS,
+                ingredients,
+                dishes,
+                templates,
+                summary: {
+                    totalStandardIngredients: ingredients.length,
+                    totalPlatformDishes: dishes.length,
+                    totalMenuTemplates: templates.length,
+                    categoryCounts
+                }
+            }
+        });
+    } catch (error) {
+        console.error('Lỗi getPlatformNutritionOverviewHandler:', error);
+        return res.status(500).json({ message: 'Không thể tải Kho Món ăn & Thực đơn Mẫu của hệ thống' });
+    }
+};
+
+/**
+ * Khôi phục / Đồng bộ lại bộ dữ liệu mẫu chuẩn Hoa Nắng (Idempotent Upsert).
+ */
+const reseedPlatformNutritionDefaultsHandler = async (req, res) => {
+    try {
+        const seedResult = await ensurePlatformNutritionLibrarySeeded({ force: true });
+        return res.json({
+            success: true,
+            message: `Đã đồng bộ chuẩn ${seedResult.dishesCount || 0} món ăn, ${seedResult.templatesCount || 0} bộ thực đơn tuần mẫu và ${seedResult.ingredientsCount || 0} nguyên liệu 100g.`,
+            data: seedResult
+        });
+    } catch (error) {
+        console.error('Lỗi reseedPlatformNutritionDefaultsHandler:', error);
+        return res.status(500).json({ message: 'Không thể đồng bộ lại bộ mẫu dinh dưỡng chuẩn' });
+    }
+};
+
+// ============================================================================
+// 1. NGUYÊN LIỆU DINH DƯỠNG CHUẨN (TRÊN 100G)
+// ============================================================================
+
+const listPlatformIngredientsHandler = async (req, res) => {
+    try {
+        await ensurePlatformNutritionLibrarySeeded();
+        const query = { tenantId: null, isSystemStandard: true, status: 'active' };
+        if (req.query?.category && VALID_INGREDIENT_CATEGORIES.has(req.query.category)) {
+            query.category = req.query.category;
+        }
+        const data = await IngredientMaster.find(query).sort({ category: 1, name: 1 }).lean();
+        return res.json({ success: true, count: data.length, data });
+    } catch (error) {
+        return res.status(500).json({ message: 'Không thể tải danh mục nguyên liệu chuẩn' });
+    }
+};
+
+const createPlatformIngredientHandler = async (req, res) => {
+    try {
+        const {
+            name,
+            code,
+            category,
+            unit = 'g',
+            caloriesPer100g,
+            proteinPer100g,
+            fatPer100g,
+            carbsPer100g,
+            standardPrice,
+            allergens = [],
+            description = ''
+        } = req.body || {};
+
+        const cleanName = String(name || '').trim();
+        if (!cleanName) {
+            return res.status(400).json({ message: 'Vui lòng nhập tên nguyên liệu chuẩn' });
+        }
+        if (!VALID_INGREDIENT_CATEGORIES.has(category)) {
+            return res.status(422).json({ message: 'Nhóm nguyên liệu không hợp lệ' });
+        }
+        if (!VALID_INGREDIENT_UNITS.has(unit)) {
+            return res.status(422).json({ message: 'Đơn vị tính không hợp lệ' });
+        }
+
+        const cleanAllergens = [...new Set((Array.isArray(allergens) ? allergens : [])
+            .map(normalizeAllergen)
+            .filter((al) => ALLERGEN_CODES.includes(al)))];
+
+        const resolvedCode = code
+            ? String(code).trim().toUpperCase()
+            : await generateUniquePlatformCode(IngredientMaster, 'NL', cleanName, { tenantId: null });
+
+        const created = await IngredientMaster.create({
+            tenantId: null,
+            isSystemStandard: true,
+            name: cleanName,
+            code: resolvedCode,
+            category,
+            unit,
+            caloriesPer100g: Math.round(sanitizeNonNegativeNumber(caloriesPer100g, 0)),
+            proteinPer100g: sanitizeNonNegativeNumber(proteinPer100g, 0),
+            fatPer100g: sanitizeNonNegativeNumber(fatPer100g, 0),
+            carbsPer100g: sanitizeNonNegativeNumber(carbsPer100g, 0),
+            standardPrice: Math.round(sanitizeNonNegativeNumber(standardPrice, 0)),
+            allergens: cleanAllergens,
+            description: String(description || 'Nguyên liệu chuẩn dinh dưỡng Hoa Nắng').trim(),
+            status: 'active'
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: 'Đã thêm nguyên liệu dinh dưỡng chuẩn vào kho hệ thống',
+            data: created
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Mã nguyên liệu chuẩn này đã tồn tại' });
+        }
+        return res.status(400).json({ message: error.message || 'Không thể tạo nguyên liệu chuẩn' });
+    }
+};
+
+const updatePlatformIngredientHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID nguyên liệu không hợp lệ' });
+        }
+        const existing = await IngredientMaster.findOne({
+            _id: req.params.id,
+            tenantId: null,
+            isSystemStandard: true
+        });
+        if (!existing) {
+            return res.status(404).json({ message: 'Không tìm thấy nguyên liệu chuẩn' });
+        }
+
+        const body = req.body || {};
+        if (body.name !== undefined) {
+            const cleanName = String(body.name || '').trim();
+            if (!cleanName) return res.status(422).json({ message: 'Tên nguyên liệu không được để trống' });
+            existing.name = cleanName;
+        }
+        if (body.category !== undefined) {
+            if (!VALID_INGREDIENT_CATEGORIES.has(body.category)) {
+                return res.status(422).json({ message: 'Nhóm nguyên liệu không hợp lệ' });
+            }
+            existing.category = body.category;
+        }
+        if (body.unit !== undefined) {
+            if (!VALID_INGREDIENT_UNITS.has(body.unit)) {
+                return res.status(422).json({ message: 'Đơn vị tính không hợp lệ' });
+            }
+            existing.unit = body.unit;
+        }
+        if (body.caloriesPer100g !== undefined) {
+            existing.caloriesPer100g = Math.round(sanitizeNonNegativeNumber(body.caloriesPer100g, 0));
+        }
+        if (body.proteinPer100g !== undefined) {
+            existing.proteinPer100g = sanitizeNonNegativeNumber(body.proteinPer100g, 0);
+        }
+        if (body.fatPer100g !== undefined) {
+            existing.fatPer100g = sanitizeNonNegativeNumber(body.fatPer100g, 0);
+        }
+        if (body.carbsPer100g !== undefined) {
+            existing.carbsPer100g = sanitizeNonNegativeNumber(body.carbsPer100g, 0);
+        }
+        if (body.standardPrice !== undefined) {
+            existing.standardPrice = Math.round(sanitizeNonNegativeNumber(body.standardPrice, 0));
+        }
+        if (Array.isArray(body.allergens)) {
+            existing.allergens = [...new Set(body.allergens.map(normalizeAllergen).filter((a) => ALLERGEN_CODES.includes(a)))];
+        }
+        if (body.description !== undefined) {
+            existing.description = String(body.description || '').trim();
+        }
+
+        await existing.save();
+
+        // Đồng bộ lại các món ăn chuẩn dùng chế độ tự động tính từ nguyên liệu này bằng BulkWrite
+        const impactedDishes = await Dish.find({
+            tenantId: null,
+            isSystemTemplate: true,
+            nutritionSourceMode: 'auto_from_ingredients',
+            'ingredients.ingredientId': existing._id
+        }).lean();
+        if (impactedDishes.length > 0) {
+            const neededIngIds = [...new Set(impactedDishes.flatMap((d) => (d.ingredients || []).map((i) => String(i.ingredientId))))];
+            const masters = await IngredientMaster.find({
+                _id: { $in: neededIngIds },
+                tenantId: null,
+                isSystemStandard: true
+            }).lean();
+            const masterById = new Map(masters.map((m) => [String(m._id), m]));
+            const dishOps = impactedDishes.map((d) => {
+                const computed = computeDishNutritionFromIngredients(d.ingredients, masterById);
+                return {
+                    updateOne: {
+                        filter: { _id: d._id },
+                        update: {
+                            $set: {
+                                ingredients: computed.ingredients,
+                                calories: computed.totals.calories,
+                                protein: computed.totals.protein,
+                                fat: computed.totals.fat,
+                                carbs: computed.totals.carbs,
+                                allergens: computed.allergens.filter((al) => ALLERGEN_CODES.includes(al))
+                            }
+                        }
+                    }
+                };
+            });
+            await Dish.bulkWrite(dishOps, { ordered: false });
+            await refreshTemplatesReferencingDish();
+        }
+
+        return res.json({
+            success: true,
+            message: 'Đã cập nhật nguyên liệu dinh dưỡng chuẩn',
+            data: existing
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Mã nguyên liệu chuẩn bị trùng lặp' });
+        }
+        return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể cập nhật nguyên liệu chuẩn' });
+    }
+};
+
+const deletePlatformIngredientHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID nguyên liệu không hợp lệ' });
+        }
+        const ingredient = await IngredientMaster.findOne({
+            _id: req.params.id,
+            tenantId: null,
+            isSystemStandard: true
+        });
+        if (!ingredient) {
+            return res.status(404).json({ message: 'Không tìm thấy nguyên liệu chuẩn' });
+        }
+
+        const [usedInDish, usedInInventory] = await Promise.all([
+            Dish.exists({ 'ingredients.ingredientId': ingredient._id }),
+            Inventory.exists({ ingredientId: ingredient._id })
+        ]);
+        if (usedInDish || usedInInventory) {
+            ingredient.status = 'inactive';
+            await ingredient.save();
+            return res.json({
+                success: true,
+                action: 'deactivated',
+                message: 'Nguyên liệu đang gắn với công thức món ăn hoặc lịch sử kho nên đã chuyển sang ngừng sử dụng để bảo toàn dữ liệu.'
+            });
+        }
+
+        await ingredient.deleteOne();
+        return res.json({ success: true, action: 'deleted', message: 'Đã xóa nguyên liệu chuẩn khỏi danh mục.' });
+    } catch (error) {
+        return res.status(400).json({ message: error.message || 'Không thể xóa nguyên liệu chuẩn' });
+    }
+};
+
+// ============================================================================
+// 2. KHO MÓN ĂN CHUẨN TOÀN HỆ THỐNG (SHARED DISH LIBRARY)
+// ============================================================================
+
+const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
+    const cleanName = String(body.name ?? existingDish?.name ?? '').trim();
+    if (!cleanName) {
+        throw Object.assign(new Error('Vui lòng nhập tên món ăn chuẩn'), { statusCode: 400 });
+    }
+
+    const rawCategory = String(body.category ?? existingDish?.category ?? 'main_course').trim();
+    const category = DISH_CATEGORY_ALIASES[rawCategory] || rawCategory;
+    if (!VALID_DISH_CATEGORIES.has(category)) {
+        throw Object.assign(new Error('Phân nhóm món ăn không hợp lệ'), { statusCode: 422 });
+    }
+
+    const rawIngredients = Array.isArray(body.ingredients)
+        ? body.ingredients
+        : (existingDish?.ingredients || []);
+
+    let computed = { ingredients: [], totals: { calories: 0, protein: 0, fat: 0, carbs: 0, servingSizeGram: 100 }, allergens: [] };
+    if (rawIngredients.length > 0) {
+        const ids = rawIngredients.map((i) => String(i?.ingredientId || '')).filter(isValidObjectId);
+        const masters = await IngredientMaster.find({
+            _id: { $in: ids },
+            tenantId: null,
+            isSystemStandard: true,
+            status: 'active'
+        }).lean();
+        const masterById = new Map(masters.map((m) => [String(m._id), m]));
+        computed = computeDishNutritionFromIngredients(rawIngredients, masterById);
+    }
+
+    const requestedMode = body.nutritionSourceMode || existingDish?.nutritionSourceMode || (computed.ingredients.length > 0 ? 'auto_from_ingredients' : 'manual');
+    const isAuto = requestedMode === 'auto_from_ingredients' && computed.ingredients.length > 0;
+
+    const calories = isAuto
+        ? computed.totals.calories
+        : Math.round(sanitizeNonNegativeNumber(body.calories ?? existingDish?.calories, computed.totals.calories));
+    const protein = isAuto
+        ? computed.totals.protein
+        : sanitizeNonNegativeNumber(body.protein ?? existingDish?.protein, computed.totals.protein);
+    const fat = isAuto
+        ? computed.totals.fat
+        : sanitizeNonNegativeNumber(body.fat ?? existingDish?.fat, computed.totals.fat);
+    const carbs = isAuto
+        ? computed.totals.carbs
+        : sanitizeNonNegativeNumber(body.carbs ?? existingDish?.carbs, computed.totals.carbs);
+    const servingSizeGram = Math.max(
+        20,
+        Math.round(sanitizeNonNegativeNumber(body.servingSizeGram ?? existingDish?.servingSizeGram, computed.totals.servingSizeGram || 120))
+    );
+
+    const manualAllergens = Array.isArray(body.allergens)
+        ? body.allergens.map(normalizeAllergen).filter((al) => ALLERGEN_CODES.includes(al))
+        : (existingDish?.allergens || []);
+    const mergedAllergens = [...new Set([...manualAllergens, ...(isAuto ? computed.allergens : [])])]
+        .filter((al) => ALLERGEN_CODES.includes(al));
+
+    const ageGroup = Array.isArray(body.ageGroup) && body.ageGroup.length > 0
+        ? normalizeDishAgeGroups(body.ageGroup)
+        : (existingDish?.ageGroup || ['all']);
+
+    return {
+        name: cleanName,
+        category,
+        ageGroup,
+        servingSizeGram,
+        calories,
+        protein,
+        fat,
+        carbs,
+        allergens: mergedAllergens,
+        ingredients: computed.ingredients,
+        nutritionSourceMode: isAuto ? 'auto_from_ingredients' : 'manual',
+        nutritionQualityNote: String(body.nutritionQualityNote ?? existingDish?.nutritionQualityNote ?? '').trim(),
+        recipe: String(body.recipe ?? existingDish?.recipe ?? '').trim()
+    };
+};
+
+const listPlatformDishesHandler = async (req, res) => {
+    try {
+        await ensurePlatformNutritionLibrarySeeded();
+        const query = { tenantId: null, isSystemTemplate: true, status: 'active' };
+        const normalizedCat = DISH_CATEGORY_ALIASES[req.query?.category] || req.query?.category;
+        if (normalizedCat && VALID_DISH_CATEGORIES.has(normalizedCat)) {
+            query.category = normalizedCat;
+        }
+        const data = await Dish.find(query).sort({ category: 1, name: 1 }).lean();
+        return res.json({ success: true, count: data.length, data });
+    } catch (error) {
+        return res.status(500).json({ message: 'Không thể tải Kho Món ăn Chuẩn' });
+    }
+};
+
+const createPlatformDishHandler = async (req, res) => {
+    try {
+        const payload = await buildPlatformDishPayload(req.body || {}, null);
+        const code = req.body?.code
+            ? String(req.body.code).trim().toUpperCase()
+            : await generateUniquePlatformCode(Dish, 'HN', payload.name, { tenantId: null, isSystemTemplate: true });
+
+        const created = await Dish.create({
+            ...payload,
+            code,
+            tenantId: null,
+            isSystemTemplate: true,
+            status: 'active'
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: `Đã thêm món chuẩn "${created.name}" (${created.calories} Kcal) vào Kho Hoa Nắng`,
+            data: created
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Tên món ăn chuẩn này đã tồn tại trong Kho Hoa Nắng' });
+        }
+        return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể tạo món ăn chuẩn' });
+    }
+};
+
+const updatePlatformDishHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID món ăn chuẩn không hợp lệ' });
+        }
+        const existing = await Dish.findOne({
+            _id: req.params.id,
+            tenantId: null,
+            isSystemTemplate: true
+        });
+        if (!existing) {
+            return res.status(404).json({ message: 'Không tìm thấy món ăn trong Kho Chuẩn Hoa Nắng' });
+        }
+
+        const payload = await buildPlatformDishPayload(req.body || {}, existing);
+        Object.assign(existing, payload);
+        await existing.save();
+        await refreshTemplatesReferencingDish();
+
+        return res.json({
+            success: true,
+            message: `Đã cập nhật món chuẩn "${existing.name}" và đồng bộ dinh dưỡng sang các Thực đơn Mẫu`,
+            data: existing
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Tên món ăn chuẩn bị trùng lặp trong Kho Hoa Nắng' });
+        }
+        return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể cập nhật món ăn chuẩn' });
+    }
+};
+
+const deletePlatformDishHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID món ăn chuẩn không hợp lệ' });
+        }
+        const dish = await Dish.findOne({
+            _id: req.params.id,
+            tenantId: null,
+            isSystemTemplate: true
+        });
+        if (!dish) {
+            return res.status(404).json({ message: 'Không tìm thấy món ăn trong Kho Chuẩn' });
+        }
+
+        const id = dish._id;
+        const [usedInTemplate, usedInSchoolMenus] = await Promise.all([
+            MenuTemplate.exists({
+                status: 'active',
+                $or: [
+                    { 'days.breakfast.items.dishId': id },
+                    { 'days.morningSnack.items.dishId': id },
+                    { 'days.afternoonSnack.items.dishId': id },
+                    { 'days.lunch.mainDishes.dishId': id },
+                    { 'days.lunch.stirFryDishes.dishId': id },
+                    { 'days.lunch.soupDishes.dishId': id },
+                    { 'days.lunch.desserts.dishId': id }
+                ]
+            }),
+            Menu.exists({
+                $or: [
+                    { 'days.breakfast.dishId': id }, { 'days.morningSnack.dishId': id }, { 'days.afternoonSnack.dishId': id },
+                    { 'days.breakfast.items.dishId': id }, { 'days.morningSnack.items.dishId': id }, { 'days.afternoonSnack.items.dishId': id },
+                    { 'days.lunch.mainDish.dishId': id }, { 'days.lunch.stirFryDish.dishId': id }, { 'days.lunch.soupDish.dishId': id }, { 'days.lunch.dessert.dishId': id },
+                    { 'days.lunch.mainDishes.dishId': id }, { 'days.lunch.stirFryDishes.dishId': id }, { 'days.lunch.soupDishes.dishId': id }, { 'days.lunch.desserts.dishId': id },
+                    { 'allergySubstitutions.dishId': id }, { 'allergySubstitutions.replacementDishId': id },
+                    { 'allergyWarnings.dishId': id }, { 'allergyWarnings.replacementDishId': id }
+                ]
+            })
+        ]);
+
+        if (usedInTemplate || usedInSchoolMenus) {
+            dish.status = 'inactive';
+            await dish.save();
+            return res.json({
+                success: true,
+                action: 'deactivated',
+                message: 'Món ăn đang nằm trong Bộ Thực đơn Mẫu hoặc thực đơn của trường nên đã được ngừng sử dụng để bảo toàn lịch sử.'
+            });
+        }
+
+        await dish.deleteOne();
+        return res.json({ success: true, action: 'deleted', message: 'Đã xóa món ăn khỏi Kho Chuẩn.' });
+    } catch (error) {
+        return res.status(400).json({ message: error.message || 'Không thể xóa món ăn chuẩn' });
+    }
+};
+
+// ============================================================================
+// 3. BỘ THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH (DEFAULT WEEKLY MENU TEMPLATES)
+// ============================================================================
+
+const listPlatformMenuTemplatesHandler = async (req, res) => {
+    try {
+        await ensurePlatformNutritionLibrarySeeded();
+        const templates = await MenuTemplate.find({ status: 'active' })
+            .sort({ isDefault: -1, targetAgeGroup: 1, name: 1 })
+            .lean();
+        const data = templates.map((tpl) => ({
+            ...tpl,
+            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool')
+        }));
+        return res.json({ success: true, count: data.length, data });
+    } catch (error) {
+        return res.status(500).json({ message: 'Không thể tải danh sách Thực đơn Tuần Mẫu' });
+    }
+};
+
+const createPlatformMenuTemplateHandler = async (req, res) => {
+    try {
+        const {
+            name,
+            code,
+            description = '',
+            targetAgeGroup = 'preschool',
+            season = 'all_year',
+            nutritionGoalNote = '',
+            days: rawDays = [],
+            isDefault = true
+        } = req.body || {};
+
+        const cleanName = String(name || '').trim();
+        if (!cleanName) {
+            return res.status(400).json({ message: 'Vui lòng nhập tên Bộ Thực đơn Tuần Mẫu' });
+        }
+        if (!VALID_AGE_GROUPS.has(targetAgeGroup)) {
+            return res.status(422).json({ message: 'Độ tuổi mục tiêu không hợp lệ' });
+        }
+        if (!VALID_SEASONS.has(season)) {
+            return res.status(422).json({ message: 'Mùa áp dụng không hợp lệ' });
+        }
+
+        const activeDishes = await Dish.find({
+            tenantId: null,
+            isSystemTemplate: true,
+            status: 'active'
+        }).lean();
+        const dishLookup = new Map();
+        for (const d of activeDishes) {
+            dishLookup.set(String(d._id), d);
+            if (d.code) dishLookup.set(d.code, d);
+        }
+
+        const { days, averageNutrition } = hydrateTemplateDaysFromDishes(rawDays, dishLookup);
+        if (!averageNutrition.calories || averageNutrition.calories <= 0) {
+            return res.status(422).json({ message: 'Vui lòng chọn ít nhất một món ăn cho Bộ Thực đơn Tuần Mẫu trước khi lưu' });
+        }
+        const resolvedCode = code
+            ? String(code).trim().toUpperCase()
+            : await generateUniquePlatformCode(MenuTemplate, 'TPL', cleanName);
+
+        const created = await MenuTemplate.create({
+            code: resolvedCode,
+            name: cleanName,
+            description: String(description || '').trim(),
+            targetAgeGroup,
+            season,
+            nutritionGoalNote: String(nutritionGoalNote || '').trim(),
+            days,
+            averageNutrition,
+            isDefault: Boolean(isDefault),
+            status: 'active',
+            createdByName: req.platformAdmin?.fullName || req.platformAdmin?.username || 'SuperAdmin Hệ thống'
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: `Đã tạo Bộ Thực đơn Tuần Mẫu "${created.name}" (${created.averageNutrition.calories} Kcal/ngày)`,
+            data: {
+                ...created.toObject(),
+                macroEvaluation: evaluateMacroBalance(created.averageNutrition, created.targetAgeGroup)
+            }
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Mã hoặc tên Bộ Thực đơn Mẫu đã tồn tại' });
+        }
+        return res.status(400).json({ message: error.message || 'Không thể tạo Bộ Thực đơn Tuần Mẫu' });
+    }
+};
+
+const updatePlatformMenuTemplateHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID Thực đơn Mẫu không hợp lệ' });
+        }
+        const existing = await MenuTemplate.findById(req.params.id);
+        if (!existing) {
+            return res.status(404).json({ message: 'Không tìm thấy Bộ Thực đơn Tuần Mẫu' });
+        }
+
+        const body = req.body || {};
+        if (body.name !== undefined) {
+            const cleanName = String(body.name || '').trim();
+            if (!cleanName) return res.status(422).json({ message: 'Tên Bộ Thực đơn Mẫu không được để trống' });
+            existing.name = cleanName;
+        }
+        if (body.description !== undefined) existing.description = String(body.description || '').trim();
+        if (body.nutritionGoalNote !== undefined) existing.nutritionGoalNote = String(body.nutritionGoalNote || '').trim();
+        if (body.targetAgeGroup !== undefined) {
+            if (!VALID_AGE_GROUPS.has(body.targetAgeGroup)) {
+                return res.status(422).json({ message: 'Độ tuổi mục tiêu không hợp lệ' });
+            }
+            existing.targetAgeGroup = body.targetAgeGroup;
+        }
+        if (body.season !== undefined) {
+            if (!VALID_SEASONS.has(body.season)) {
+                return res.status(422).json({ message: 'Mùa áp dụng không hợp lệ' });
+            }
+            existing.season = body.season;
+        }
+        if (body.isDefault !== undefined) existing.isDefault = Boolean(body.isDefault);
+
+        if (body.days !== undefined) {
+            const activeDishes = await Dish.find({
+                tenantId: null,
+                isSystemTemplate: true,
+                status: 'active'
+            }).lean();
+            const dishLookup = new Map();
+            for (const d of activeDishes) {
+                dishLookup.set(String(d._id), d);
+                if (d.code) dishLookup.set(d.code, d);
+            }
+            const { days, averageNutrition } = hydrateTemplateDaysFromDishes(body.days, dishLookup);
+            if (!averageNutrition.calories || averageNutrition.calories <= 0) {
+                return res.status(422).json({ message: 'Bộ Thực đơn Tuần Mẫu không được để trống hoàn toàn các món ăn' });
+            }
+            existing.days = days;
+            existing.averageNutrition = averageNutrition;
+        }
+
+        await existing.save();
+
+        return res.json({
+            success: true,
+            message: `Đã cập nhật Bộ Thực đơn Tuần Mẫu "${existing.name}"`,
+            data: {
+                ...existing.toObject(),
+                macroEvaluation: evaluateMacroBalance(existing.averageNutrition, existing.targetAgeGroup)
+            }
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Mã hoặc tên Bộ Thực đơn Tuần Mẫu bị trùng lặp' });
+        }
+        return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể cập nhật Bộ Thực đơn Tuần Mẫu' });
+    }
+};
+
+const deletePlatformMenuTemplateHandler = async (req, res) => {
+    try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'ID Thực đơn Mẫu không hợp lệ' });
+        }
+        const existing = await MenuTemplate.findById(req.params.id);
+        if (!existing) {
+            return res.status(404).json({ message: 'Không tìm thấy Bộ Thực đơn Tuần Mẫu' });
+        }
+        existing.status = 'inactive';
+        await existing.save();
+        return res.json({
+            success: true,
+            message: `Đã ngừng áp dụng Bộ Thực đơn Mẫu "${existing.name}"`
+        });
+    } catch (error) {
+        return res.status(400).json({ message: error.message || 'Không thể xóa Bộ Thực đơn Tuần Mẫu' });
+    }
+};
+
+module.exports = {
+    getPlatformNutritionOverviewHandler,
+    reseedPlatformNutritionDefaultsHandler,
+    listPlatformIngredientsHandler,
+    createPlatformIngredientHandler,
+    updatePlatformIngredientHandler,
+    deletePlatformIngredientHandler,
+    listPlatformDishesHandler,
+    createPlatformDishHandler,
+    updatePlatformDishHandler,
+    deletePlatformDishHandler,
+    listPlatformMenuTemplatesHandler,
+    createPlatformMenuTemplateHandler,
+    updatePlatformMenuTemplateHandler,
+    deletePlatformMenuTemplateHandler
+};

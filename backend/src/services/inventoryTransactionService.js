@@ -56,9 +56,42 @@ const importInventory = async (payload, user, createBatchNumber) => {
     if (Number.isNaN(parsedExpiryDate.getTime())) {
         const error = new Error('Hạn sử dụng không hợp lệ'); error.statusCode = 400; throw error;
     }
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId;
-    const tenantFilter = tenantId ? { tenantId } : {};
-    const ingredient = await IngredientMaster.findOne({ _id: ingredientId, ...tenantFilter }).lean();
+    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
+    let resolvedIngredientId = ingredientId;
+    let ingredient = await IngredientMaster.findOne({ _id: ingredientId, ...tenantFilter }).lean();
+    if (!ingredient && tenantId) {
+        // Nếu Bếp chọn nguyên liệu từ Kho Chuẩn Hệ thống (tenantId: null, isSystemStandard: true),
+        // tự động khởi tạo/ánh xạ sang danh mục nguyên liệu riêng của trường để cách ly tồn kho tuyệt đối.
+        const sysIng = await IngredientMaster.findOne({ _id: ingredientId, tenantId: null, isSystemStandard: true, status: 'active' }).lean();
+        if (sysIng) {
+            const schoolIng = await IngredientMaster.findOneAndUpdate(
+                { tenantId, code: sysIng.code },
+                {
+                    $setOnInsert: {
+                        tenantId,
+                        isSystemStandard: false,
+                        name: sysIng.name,
+                        code: sysIng.code,
+                        category: sysIng.category,
+                        unit: sysIng.unit,
+                        caloriesPer100g: sysIng.caloriesPer100g || 0,
+                        proteinPer100g: sysIng.proteinPer100g || 0,
+                        fatPer100g: sysIng.fatPer100g || 0,
+                        carbsPer100g: sysIng.carbsPer100g || 0,
+                        standardPrice: sysIng.standardPrice || 0,
+                        minStockAlert: sysIng.minStockAlert || 5,
+                        allergens: sysIng.allergens || [],
+                        description: sysIng.description || '',
+                        status: 'active'
+                    }
+                },
+                { upsert: true, returnDocument: 'after' }
+            ).lean();
+            ingredient = schoolIng;
+            resolvedIngredientId = schoolIng._id;
+        }
+    }
     if (!ingredient) {
         const error = new Error('Không tìm thấy nguyên liệu'); error.statusCode = 404; throw error;
     }
@@ -82,13 +115,13 @@ const importInventory = async (payload, user, createBatchNumber) => {
         verifiedSupplierId = supplier._id;
         resolvedSupplierName = supplier.name;
     }
-    const resolvedBatchNumber = String(batchNumber || createBatchNumber(ingredientId)).trim();
+    const resolvedBatchNumber = String(batchNumber || createBatchNumber(resolvedIngredientId)).trim();
     const resolvedStorageLocation = String(storageLocation).trim();
 
     return runInTransaction(async (session) => {
         const status = calculateLotStatus(importQuantity, parsedExpiryDate);
         const inventory = await Inventory.findOneAndUpdate(
-            { ingredientId, batchNumber: resolvedBatchNumber, ...tenantFilter },
+            { ingredientId: resolvedIngredientId, batchNumber: resolvedBatchNumber, ...tenantFilter },
             {
                 $inc: { quantity: importQuantity },
                 $set: {
@@ -109,7 +142,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
         );
         const transaction = await InventoryTransaction.create([{
             ...(tenantId ? { tenantId } : {}),
-            type: 'import', ingredientId, ingredientName: ingredient.name, batchNumber: resolvedBatchNumber,
+            type: 'import', ingredientId: resolvedIngredientId, ingredientName: ingredient.name, batchNumber: resolvedBatchNumber,
             quantity: importQuantity, unit: ingredient.unit, costPerUnit: unitCost,
             totalAmount: importQuantity * unitCost, supplierId: verifiedSupplierId, supplierName: resolvedSupplierName,
             storageLocation: resolvedStorageLocation, reason: 'Nhập kho từ nhà cung cấp', ...buildActor(user),

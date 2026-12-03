@@ -1,14 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import MealServingOperations from '../components/MealServingOperations';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
-import { checkMenuAllergies, getClassroomDietaryAlerts, getDailyServingPlan, getDishes, getInventory, getWeeklyMenus } from '../api/nutrition';
+import {
+  getDailyServingPlan,
+  getDishes,
+  getInventory,
+  getSchoolAllergiesOverview,
+  getWeeklyMenus
+} from '../api/nutrition';
 import { buildKitchenIngredientPlan, displayIngredientQuantity } from '../utils/kitchenIngredientPlan';
+import { ALLERGEN_LABELS_VI } from '../utils/nutritionAnalytics';
 import { kitchenErrorMessage } from '../utils/kitchenErrorMessage';
 import './ChefDashboard.css';
 import { getStoredUser } from '../utils/storage';
+
+const SEVERITY_LABELS_VI = {
+  mild: 'Mức nhẹ',
+  moderate: 'Trung bình',
+  severe: 'Nghiêm trọng'
+};
+
+const formatAllergenLabelVi = (raw) => {
+  const key = String(raw || '').trim().toLowerCase();
+  return ALLERGEN_LABELS_VI[key] || raw || 'Dị nguyên';
+};
 
 const today = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -48,37 +66,63 @@ export default function ChefDashboard() {
   const [inventory, setInventory] = useState([]);
   const [state, setState] = useState({ loading: true, error: '', updatedAt: '' });
   const requestId = useRef(0);
+  const userRole = getStoredUser()?.role || 'chef';
 
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
-      const [response, menuResponse, dishResponse, inventoryResponse] = await Promise.all([
-        getDailyServingPlan(date), getWeeklyMenus({ startDate: weekStart(date) }), getDishes(), getInventory()
+      // NOTE: Gom toàn bộ dữ liệu vận hành bếp trong đúng 5 request song song thay vì N+1 theo từng lớp
+      const [response, menuResponse, dishResponse, inventoryResponse, allergiesResponse] = await Promise.all([
+        getDailyServingPlan(date),
+        getWeeklyMenus({ startDate: weekStart(date) }),
+        getDishes(),
+        getInventory(),
+        getSchoolAllergiesOverview().catch(() => ({ data: { data: { students: [] } } }))
       ]);
+      if (currentRequest !== requestId.current) return;
+
       const nextPlan = response.data.data;
       const weeklyMenus = menuResponse.data.data || [];
       const classes = nextPlan?.classBreakdown || [];
-      const alerts = await Promise.all(classes.filter((item) => item.actualPresentStudents > 0).map(async (item) => {
-        const alertResponse = await getClassroomDietaryAlerts(item.classroomId);
-        const presentIds = new Set((item.presentStudentIds || []).map(String));
-        return (alertResponse.data.data || [])
-          .filter((student) => presentIds.has(String(student.studentId)))
-          .map((student) => ({ ...student, className: item.className, classroomId: item.classroomId }));
-      }));
-      const conflictPairs = await Promise.all(weeklyMenus.filter((menu) => menu.status === 'published').map(async (menu) => {
-        const selectedDay = menu.days?.find((entry) => entry.dayOfWeek === dayKey(date));
-        if (!selectedDay) return [String(menu.classroomId), []];
-        const result = await checkMenuAllergies({ classroomId: menu.classroomId, days: [selectedDay] });
-        return [String(menu.classroomId), result.data.warnings || []];
-      }));
-      if (currentRequest !== requestId.current) return;
+      const selectedDayKey = dayKey(date);
+
+      const presentIds = new Set(
+        classes.flatMap((item) => (item.presentStudentIds || []).map(String))
+      );
+      const classNameById = new Map(
+        classes.map((item) => [String(item.classroomId), item.className])
+      );
+      const overviewStudents = allergiesResponse?.data?.data?.students || [];
+      const presentAlerts = overviewStudents
+        .filter((st) => presentIds.has(String(st.studentId)))
+        .map((st) => ({
+          ...st,
+          className: classNameById.get(String(st.classroomId)) || st.className || '',
+          medicalReviewRequired: Boolean(st.medicalNote)
+        }));
+
+      const conflictMap = {};
+      weeklyMenus
+        .filter((menu) => menu.status === 'published')
+        .forEach((menu) => {
+          const cid = String(menu.classroomId);
+          const dayWarnings = (menu.allergyWarnings || []).filter(
+            (w) => !w.dayOfWeek || w.dayOfWeek === selectedDayKey
+          );
+          conflictMap[cid] = dayWarnings;
+        });
+
       setPlan(nextPlan);
-      setWarnings(alerts.flat());
+      setWarnings(presentAlerts);
       setMenus(weeklyMenus);
-      setMenuConflicts(Object.fromEntries(conflictPairs));
+      setMenuConflicts(conflictMap);
       setDishes(dishResponse.data.data || []);
       setInventory(inventoryResponse.data.data || []);
-      setState({ loading: false, error: '', updatedAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) });
+      setState({
+        loading: false,
+        error: '',
+        updatedAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+      });
     } catch (error) {
       if (currentRequest !== requestId.current) return;
       setPlan(null);
@@ -108,14 +152,24 @@ export default function ChefDashboard() {
     setState((old) => ({ ...old, loading: true, error: '' }));
     setRefreshKey((value) => value + 1);
   };
-  const menuByClass = new Map();
-  menus.forEach((menu) => {
-    const key = String(menu.classroomId);
-    if (!menuByClass.has(key) || (menu.status === 'published' && menuByClass.get(key).status !== 'published')) menuByClass.set(key, menu);
-  });
-  const ingredientPlan = plan ? buildKitchenIngredientPlan({
-    classes: plan.classBreakdown || [], menus, dishes, inventory, date, dayOfWeek: dayKey(date)
-  }) : null;
+
+  const menuByClass = useMemo(() => {
+    const map = new Map();
+    menus.forEach((menu) => {
+      const key = String(menu.classroomId);
+      if (!map.has(key) || (menu.status === 'published' && map.get(key).status !== 'published')) {
+        map.set(key, menu);
+      }
+    });
+    return map;
+  }, [menus]);
+
+  const ingredientPlan = useMemo(
+    () => (plan ? buildKitchenIngredientPlan({
+      classes: plan.classBreakdown || [], menus, dishes, inventory, date, dayOfWeek: dayKey(date)
+    }) : null),
+    [plan, menus, dishes, inventory, date]
+  );
 
   return <AppShell title="Bếp hôm nay" subtitle="Suất ăn, điểm danh và lưu ý trước khi chế biến">
     <main className="chef-dashboard">
@@ -142,17 +196,32 @@ export default function ChefDashboard() {
             const menu = menuByClass.get(String(item.classroomId));
             const day = menu?.status === 'published' ? menu.days?.find((entry) => entry.dayOfWeek === dayKey(date)) : null;
             const conflicts = menu?.status === 'published' ? menuConflicts[String(item.classroomId)] || [] : [];
+            const unresolvedConflicts = conflicts.filter((w) => !w.resolved);
+            const traySubstitutions = conflicts.filter((w) => w.resolved);
             return <article key={item.classroomId} className={day ? '' : 'chef-menu-missing'}>
               <div className="chef-menu-head"><strong>{item.className}</strong><span>{item.recommendedServings} suất</span></div>
               {!day ? <p className="chef-menu-status">{menu && menu.status !== 'published' ? 'Thực đơn tuần chưa được phê duyệt, không dùng bản nháp để nấu.' : 'Chưa có thực đơn đã công bố cho ngày này. Cần xác nhận với người phụ trách trước khi nấu.'}</p>
-                : <><div className="chef-meal-list">{todayMeals(day).map(([label, dishes]) => <div key={label}><small>{label}</small><strong>{dishes}</strong></div>)}</div>{conflicts.length > 0 && <p className="chef-menu-conflict" role="alert">{conflicts.length} xung đột dị ứng theo hồ sơ hiện tại: {conflicts.map((warning) => `${warning.dishName} (${warning.allergenMatched || warning.studentName})`).join('; ')}. Không chế biến món liên quan cho lớp này; báo người phụ trách điều chỉnh thực đơn.</p>}</>}
+                : <>
+                  <div className="chef-meal-list">{todayMeals(day).map(([label, mealDishes]) => <div key={label}><small>{label}</small><strong>{mealDishes}</strong></div>)}</div>
+                  {traySubstitutions.length > 0 && (
+                    <p className="chef-menu-tray-note" role="status">
+                      🍱 <strong>Khay ăn riêng ({traySubstitutions.length} lưu ý):</strong>{' '}
+                      {traySubstitutions.map((w) => `${w.studentName} (${formatAllergenLabelVi(w.allergenCode || w.allergenMatched)} → ${w.replacementDishName || 'Khay chế biến riêng'})`).join('; ')}.
+                    </p>
+                  )}
+                  {unresolvedConflicts.length > 0 && (
+                    <p className="chef-menu-conflict" role="alert">
+                      {unresolvedConflicts.length} xung đột dị ứng chưa xử lý: {unresolvedConflicts.map((warning) => `${warning.dishName} (${formatAllergenLabelVi(warning.allergenCode || warning.allergenMatched)} · ${warning.studentName})`).join('; ')}. Không chế biến món liên quan cho lớp này; báo người phụ trách điều chỉnh thực đơn.
+                    </p>
+                  )}
+                </>}
             </article>;
           })}</div>
         </section>
 
         <section className="content-card chef-warnings">
           <div className="chef-section-heading"><div><p className="card-kicker">CẦN XEM TRƯỚC KHI NẤU</p><h2>Cảnh báo ăn uống hôm nay</h2></div><span>{warnings.length} trẻ cần lưu ý</span></div>
-          {warnings.length ? <div className="chef-warning-list">{warnings.map((student) => <article key={`${student.classroomId}-${student.studentId}`}><div><strong>{student.studentName}</strong><small>{student.className}</small></div><div>{student.allergies?.length > 0 && <p><b>Dị ứng:</b> {student.allergies.map((allergy) => [allergy.allergen, allergy.severity, allergy.note].filter(Boolean).join(' · ')).join('; ')}</p>}{student.medicalReviewRequired && <p><b>Cần xác nhận với y tế trường:</b> {student.medicalNote}</p>}</div></article>)}</div>
+          {warnings.length ? <div className="chef-warning-list">{warnings.map((student) => <article key={`${student.classroomId}-${student.studentId}`}><div><strong>{student.studentName}</strong><small>{student.className}</small></div><div>{student.allergies?.length > 0 && <p><b>Dị ứng:</b> {student.allergies.map((allergy) => [allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen), SEVERITY_LABELS_VI[allergy.severity] || allergy.severity, allergy.note].filter(Boolean).join(' · ')).join('; ')}</p>}{student.medicalReviewRequired && <p><b>Cần xác nhận với y tế trường:</b> {student.medicalNote}</p>}</div></article>)}</div>
             : <p className="chef-empty">Không có lưu ý ăn uống của trẻ đã điểm danh có mặt. Vẫn phải đối chiếu thực đơn được duyệt trước khi nấu.</p>}
           <p className="chef-safety-note">Không tự thay đổi chế độ ăn theo ghi chú bệnh lý; cần xác nhận với y tế trường và người phụ trách.</p>
         </section>
@@ -161,7 +230,7 @@ export default function ChefDashboard() {
           <div className="chef-section-heading"><div><p className="card-kicker">CHUẨN BỊ NGUYÊN LIỆU</p><h2>Định lượng và tồn kho</h2></div><Link className="button button-secondary" to="/nutrition?tab=inventory">Mở kho thực phẩm</Link></div>
           <p className="chef-ingredient-hint">Nhu cầu = định lượng của món cho một trẻ × số suất theo điểm danh. Tồn kho là số lượng hiện tại ở các lô còn hạn vào ngày phục vụ; số liệu chưa thay thế bước kiểm tra thực tế.</p>
           {(ingredientPlan.missingMenus.length > 0 || ingredientPlan.missingRecipes.length > 0 || ingredientPlan.incompatibleStockUnits.length > 0) && <div className="chef-ingredient-warning" role="status"><strong>Chưa thể đối chiếu đầy đủ nguyên liệu:</strong>{ingredientPlan.missingMenus.length > 0 && <p>Thiếu thực đơn đã công bố: {ingredientPlan.missingMenus.join(', ')}.</p>}{ingredientPlan.missingRecipes.length > 0 && <p>Món chưa có công thức/định lượng hợp lệ: {ingredientPlan.missingRecipes.join(', ')}. Cập nhật trong “Món ăn & Dinh dưỡng”.</p>}{ingredientPlan.incompatibleStockUnits.length > 0 && <p>Đơn vị công thức và kho không tương thích: {ingredientPlan.incompatibleStockUnits.join('; ')}. Cần đối chiếu thủ công.</p>}</div>}
-          <div className="chef-ingredient-table-wrap"><table className="chef-ingredient-table"><thead><tr><th>Nguyên liệu</th><th>Cần chuẩn bị</th><th>Tồn khả dụng</th><th>Còn thiếu</th></tr></thead><tbody>{ingredientPlan.rows.map((row) => <tr key={`${row.ingredientId}:${row.unit}`}><td>{row.ingredientName}</td><td>{displayIngredientQuantity(row.required, row.unit)}</td><td>{displayIngredientQuantity(row.available, row.unit)}</td><td className={row.shortage > 0 ? 'is-short' : 'is-enough'}>{row.shortage > 0 ? displayIngredientQuantity(row.shortage, row.unit) : 'Đủ theo sổ kho'}</td></tr>)}</tbody></table>{!ingredientPlan.rows.length && <p className="chef-empty">Chưa có định lượng nguyên liệu để đối chiếu. Hãy thêm công thức cho món ăn trong thực đơn.</p>}</div>
+          <div className="chef-ingredient-table-wrap"><table className="chef-ingredient-table"><thead><tr><th>Nguyên liệu</th><th>Cần chuẩn bị</th><th>Tồn khả dụng</th><th>Còn thiếu</th></tr></thead><tbody>{ingredientPlan.rows.map((row) => <tr key={row.key || `${row.ingredientId || row.nameKey}:${row.unit}`}><td>{row.ingredientName}</td><td>{displayIngredientQuantity(row.required, row.unit, row.ingredientName)}</td><td>{displayIngredientQuantity(row.available, row.unit, row.ingredientName)}</td><td className={row.shortage > 0 ? 'is-short' : 'is-enough'}>{row.shortage > 0 ? displayIngredientQuantity(row.shortage, row.unit, row.ingredientName) : 'Đủ theo sổ kho'}</td></tr>)}</tbody></table>{!ingredientPlan.rows.length && <p className="chef-empty">Chưa có định lượng nguyên liệu để đối chiếu. Hãy thêm công thức cho món ăn trong thực đơn.</p>}</div>
         </section>
 
         <section className="content-card chef-classes">
@@ -170,9 +239,9 @@ export default function ChefDashboard() {
           {!plan.classBreakdown?.length && <p className="chef-empty">Chưa có lớp đang hoạt động.</p>}
         </section>
 
-        <MealServingOperations key={`servings-${date}`} role={getStoredUser().role} date={date} classes={plan.classBreakdown || []} />
-        <KitchenSafetyPanel key={`safety-${date}`} role={getStoredUser().role} date={date} />
-        <KitchenReconciliationPanel key={`reconciliation-${date}`} role={getStoredUser().role} date={date} />
+        <MealServingOperations key={`servings-${date}`} role={userRole} date={date} classes={plan.classBreakdown || []} />
+        <KitchenSafetyPanel key={`safety-${date}`} role={userRole} date={date} />
+        <KitchenReconciliationPanel key={`reconciliation-${date}`} role={userRole} date={date} />
 
         <div className="chef-actions"><Link className="button button-primary" to="/nutrition?tab=menus">Xem thực đơn theo lớp</Link><Link className="button button-secondary" to="/nutrition?tab=dailyKitchenReport">Xem báo cáo suất ăn & kho</Link><Link className="button button-secondary" to="/nutrition?tab=inventory">Kiểm tra kho thực phẩm</Link></div>
       </>}

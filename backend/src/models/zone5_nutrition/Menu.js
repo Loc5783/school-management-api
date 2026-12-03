@@ -4,6 +4,12 @@ const MealItemSchema = new mongoose.Schema({
     dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish' },
     dishName: { type: String, default: '' },
     calories: { type: Number, default: 0 },
+    protein: { type: Number, default: 0 },
+    fat: { type: Number, default: 0 },
+    carbs: { type: Number, default: 0 },
+    servingSizeGram: { type: Number, default: 0 },
+    allergens: [{ type: String, trim: true, lowercase: true }],
+    isSystemTemplate: { type: Boolean, default: false },
     notes: { type: String, default: '' }
 }, { _id: false });
 
@@ -20,6 +26,9 @@ const DayMealSchema = new mongoose.Schema({
         dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish' },
         dishName: { type: String, default: '' },
         calories: { type: Number, default: 0 },
+        protein: { type: Number, default: 0 },
+        fat: { type: Number, default: 0 },
+        carbs: { type: Number, default: 0 },
         notes: { type: String, default: '' },
         items: [MealItemSchema]
     },
@@ -27,6 +36,9 @@ const DayMealSchema = new mongoose.Schema({
         dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish' },
         dishName: { type: String, default: '' },
         calories: { type: Number, default: 0 },
+        protein: { type: Number, default: 0 },
+        fat: { type: Number, default: 0 },
+        carbs: { type: Number, default: 0 },
         notes: { type: String, default: '' },
         items: [MealItemSchema]
     },
@@ -52,6 +64,9 @@ const DayMealSchema = new mongoose.Schema({
         soupDishes: [MealItemSchema],
         desserts: [MealItemSchema],
         calories: { type: Number, default: 0 },
+        protein: { type: Number, default: 0 },
+        fat: { type: Number, default: 0 },
+        carbs: { type: Number, default: 0 },
         notes: { type: String, default: '' },
         items: [MealItemSchema]
     },
@@ -59,10 +74,25 @@ const DayMealSchema = new mongoose.Schema({
         dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish' },
         dishName: { type: String, default: '' },
         calories: { type: Number, default: 0 },
+        protein: { type: Number, default: 0 },
+        fat: { type: Number, default: 0 },
+        carbs: { type: Number, default: 0 },
         notes: { type: String, default: '' },
         items: [MealItemSchema]
     },
     totalCalories: {
+        type: Number,
+        default: 0
+    },
+    totalProtein: {
+        type: Number,
+        default: 0
+    },
+    totalFat: {
+        type: Number,
+        default: 0
+    },
+    totalCarbs: {
         type: Number,
         default: 0
     }
@@ -118,6 +148,16 @@ const MenuSchema = new mongoose.Schema({
         index: true
     },
     scopeLabel: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    sourceTemplateId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'MenuTemplate',
+        default: null
+    },
+    sourceTemplateName: {
         type: String,
         trim: true,
         default: ''
@@ -217,6 +257,8 @@ MenuSchema.index(
         }
     }
 );
+MenuSchema.index({ tenantId: 1, status: 1, startDate: 1, endDate: 1 });
+MenuSchema.index({ tenantId: 1, sharedGroupKey: 1, status: 1 });
 MenuSchema.index({ startDate: 1, endDate: 1 });
 MenuSchema.index({ status: 1 });
 

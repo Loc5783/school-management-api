@@ -19,10 +19,12 @@ const {
     cloneMenu,
     checkAllergiesDryRun,
     // Dishes & Ingredients
+    getMenuTemplatesForSchool,
     getDishes,
     getDishById,
     createDish,
     updateDish,
+    cloneSystemDishToSchool,
     deleteDish,
     getIngredients,
     createIngredient,
@@ -89,10 +91,12 @@ router.post('/menus/clone', roleCheck(['admin', 'chef']), cloneMenu);
 router.post('/menus/check-allergies', roleCheck(['admin', 'chef', 'teacher']), checkAllergiesDryRun);
 router.post('/normalize-real-data', roleCheck(['admin', 'principal', 'chef']), normalizeKitchenRealDataController);
 
-// ===== MÓN ĂN & NGUYÊN LIỆU =====
+// ===== MÓN ĂN, THỰC ĐƠN MẪU & NGUYÊN LIỆU =====
+router.get('/menu-templates', roleCheck(['admin', 'principal', 'chef', 'teacher']), getMenuTemplatesForSchool);
 router.get('/dishes', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishes);
 router.get('/dishes/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishById);
 router.post('/dishes', roleCheck(['admin', 'chef']), createDish);
+router.post('/dishes/:id/clone-to-school', roleCheck(['admin', 'chef']), cloneSystemDishToSchool);
 router.put('/dishes/:id', roleCheck(['admin', 'chef']), updateDish);
 router.delete('/dishes/:id', roleCheck(['admin', 'chef']), deleteDish);
 

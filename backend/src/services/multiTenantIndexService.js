@@ -146,9 +146,29 @@ const MULTI_TENANT_INDEX_GROUPS = [
   {
     col: 'ingredientmasters',
     legacyGlobalIndex: 'code_1',
+    extraDropIndexes: ['legacy_code_1_unique'],
     specs: [
       { name: 'tenantId_1_code_1_unique', keys: { tenantId: 1, code: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_code_1_unique', keys: { code: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'legacy_code_1_system_1_unique', keys: { code: 1, isSystemStandard: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+    ]
+  },
+  {
+    col: 'dishes',
+    legacyGlobalIndex: 'name_1',
+    specs: [
+      { name: 'tenantId_1_name_1_unique', keys: { tenantId: 1, name: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_name_1_system_1_unique', keys: { name: 1, isSystemTemplate: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } },
+      {
+        name: 'platform_dish_code_1_unique',
+        keys: { code: 1 },
+        options: { unique: true, partialFilterExpression: { tenantId: null, isSystemTemplate: true, code: { $type: 'string', $gt: '' } } }
+      }
+    ]
+  },
+  {
+    col: 'menutemplates',
+    specs: [
+      { name: 'code_1_unique', keys: { code: 1 }, options: { unique: true } }
     ]
   },
   {
@@ -342,6 +362,11 @@ const PERFORMANCE_READ_INDEXES = [
   { col: 'classrooms', name: 'perf_tenant_status_campus_1', keys: { tenantId: 1, status: 1, campus: 1 } },
   { col: 'employees', name: 'perf_tenant_status_1', keys: { tenantId: 1, status: 1 } },
   { col: 'foodsamples', name: 'perf_tenant_mealDate_status_1', keys: { tenantId: 1, mealDate: -1, status: 1 } },
+  { col: 'dishes', name: 'perf_tenant_system_status_cat_1', keys: { tenantId: 1, isSystemTemplate: 1, status: 1, category: 1 } },
+  { col: 'ingredientmasters', name: 'perf_tenant_std_status_cat_1', keys: { tenantId: 1, isSystemStandard: 1, status: 1, category: 1 } },
+  { col: 'menus', name: 'perf_tenant_status_dates_1', keys: { tenantId: 1, status: 1, startDate: 1, endDate: 1 } },
+  { col: 'menus', name: 'perf_tenant_sharedGroup_status_1', keys: { tenantId: 1, sharedGroupKey: 1, status: 1 } },
+  { col: 'menutemplates', name: 'perf_status_default_age_1', keys: { status: 1, isDefault: -1, targetAgeGroup: 1 } },
   { col: 'platformauditlogs', name: 'perf_createdAt_desc_1', keys: { createdAt: -1 } }
 ];
 

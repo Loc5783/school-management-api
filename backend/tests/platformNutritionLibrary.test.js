@@ -1,0 +1,298 @@
+process.env.JWT_SECRET = 'test-secret-that-is-long-enough-to-sign-jwt-tokens-123456789';
+process.env.PLATFORM_JWT_SECRET = 'platform-test-secret-long-enough-for-superadmin-12345';
+process.env.JWT_ISSUER = 'school-management-api';
+process.env.JWT_AUDIENCE = 'school-management-web';
+jest.setTimeout(60000);
+
+const mongoose = require('mongoose');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
+const request = require('supertest');
+const assembleSaasApp = require('../src/saas/assembleSaasApp');
+const PlatformAdmin = require('../src/models/zone1_system/PlatformAdmin');
+const Tenant = require('../src/models/zone1_system/Tenant');
+const User = require('../src/models/zone1_system/User');
+const Classroom = require('../src/models/zone3_school/Classroom');
+const Student = require('../src/models/zone3_school/Student');
+const StudentAttendance = require('../src/models/zone3_school/StudentAttendance');
+const Dish = require('../src/models/zone5_nutrition/Dish');
+const IngredientMaster = require('../src/models/zone5_nutrition/IngredientMaster');
+const MenuTemplate = require('../src/models/zone5_nutrition/MenuTemplate');
+const Menu = require('../src/models/zone5_nutrition/Menu');
+const { getWorkDate, startOfWorkDate, addWorkDays } = require('../src/utils/dateHelpers');
+const { generatePlatformAdminToken, generateSchoolUserToken } = require('../src/saas/utils/saasJwt');
+
+const app = assembleSaasApp({ saasMode: 'phase1e' });
+
+describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế thừa Bếp Trường', () => {
+    let mongoServer;
+    let superAdminToken;
+    let schoolChefToken;
+    let schoolPrincipalToken;
+    let chefUser;
+    let tenantA;
+    let classroomA;
+
+    beforeAll(async () => {
+        mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+        await mongoose.connect(mongoServer.getUri());
+
+        const superAdmin = await PlatformAdmin.create({
+            username: 'superadmin_nut_test',
+            passwordHash: 'hash',
+            totpSecret: 'TESTSECRET123456',
+            role: 'platform_lead',
+            status: 'active'
+        });
+        superAdminToken = generatePlatformAdminToken(superAdmin);
+
+        tenantA = await Tenant.create({
+            name: 'Trường Mầm non Hoa Nắng Test',
+            code: 'HOANANG-TEST',
+            status: 'active'
+        });
+
+        chefUser = await User.create({
+            tenantId: tenantA._id,
+            username: 'chef_hoanang_test',
+            passwordHash: 'hash',
+            role: 'chef',
+            profile: { fullName: 'Bếp Trưởng Mai' },
+            status: 'active'
+        });
+        schoolChefToken = generateSchoolUserToken(chefUser, tenantA);
+
+        const principalUser = await User.create({
+            tenantId: tenantA._id,
+            username: 'principal_hoanang_test',
+            passwordHash: 'hash',
+            role: 'principal',
+            profile: { fullName: 'Hiệu Trưởng Lan' },
+            status: 'active'
+        });
+        schoolPrincipalToken = generateSchoolUserToken(principalUser, tenantA);
+
+        classroomA = await Classroom.create({
+            tenantId: tenantA._id,
+            name: 'Lớp Mẫu giáo Nhỡ A1',
+            ageGroup: '4-5',
+            schoolYear: '2026-2027',
+            status: 'active'
+        });
+    });
+
+    afterAll(async () => {
+        await mongoose.disconnect();
+        if (mongoServer) await mongoServer.stop();
+    });
+
+    it('SuperAdmin khởi tạo Kho Món ăn Chuẩn + 4 Thực đơn Tuần Mẫu đạt chuẩn MOET và Bếp trường kế thừa, nhân bản & lập thực đơn tuần có đủ Kcal/P/L/G', async () => {
+        // 1. SuperAdmin đồng bộ bộ mẫu mặc định
+        const reseedRes = await request(app)
+            .post('/api/multi-school/nutrition/reseed')
+            .set('Authorization', `Bearer ${superAdminToken}`)
+            .send({});
+
+        expect(reseedRes.status).toBe(200);
+        expect(reseedRes.body.data.dishesCount).toBeGreaterThanOrEqual(35);
+        expect(reseedRes.body.data.templatesCount).toBeGreaterThanOrEqual(4);
+
+        const libRes = await request(app)
+            .get('/api/multi-school/nutrition/library')
+            .set('Authorization', `Bearer ${superAdminToken}`);
+        expect(libRes.status).toBe(200);
+        expect(libRes.body.data.dishes.length).toBeGreaterThanOrEqual(35);
+        expect(libRes.body.data.templates.length).toBeGreaterThanOrEqual(4);
+
+        // Kiểm tra cả 4 Thực đơn Tuần Mẫu đều nằm trong khung Kcal chuẩn Bộ GD&ĐT
+        for (const tpl of libRes.body.data.templates) {
+            const avgKcal = tpl.days.reduce((sum, d) => sum + (d.totalCalories || 0), 0) / tpl.days.length;
+            if (tpl.targetAgeGroup === 'nursery') {
+                expect(avgKcal).toBeGreaterThanOrEqual(600);
+                expect(avgKcal).toBeLessThanOrEqual(720);
+            } else if (tpl.targetAgeGroup === 'preschool') {
+                expect(avgKcal).toBeGreaterThanOrEqual(730);
+                expect(avgKcal).toBeLessThanOrEqual(950);
+            } else {
+                expect(avgKcal).toBeGreaterThanOrEqual(680);
+                expect(avgKcal).toBeLessThanOrEqual(920);
+            }
+        }
+
+        const samplePlatformDish = libRes.body.data.dishes[0];
+        const samplePlatformIng = libRes.body.data.ingredients[0];
+        expect(samplePlatformDish.calories).toBeGreaterThan(0);
+        expect(samplePlatformDish.isSystemTemplate).toBe(true);
+        expect(samplePlatformIng.isSystemStandard).toBe(true);
+
+        // 2. Bếp trưởng trường Hoa Nắng thấy ngay các món chuẩn + các bộ Thực đơn Tuần Mẫu
+        const schoolDishesRes = await request(app)
+            .get('/api/nutrition/dishes')
+            .set('Authorization', `Bearer ${schoolChefToken}`);
+        expect(schoolDishesRes.status).toBe(200);
+        expect(schoolDishesRes.body.data.some((d) => String(d._id) === String(samplePlatformDish._id))).toBe(true);
+
+        const schoolTemplatesRes = await request(app)
+            .get('/api/nutrition/menu-templates')
+            .set('Authorization', `Bearer ${schoolChefToken}`);
+        expect(schoolTemplatesRes.status).toBe(200);
+        expect(schoolTemplatesRes.body.data.length).toBeGreaterThanOrEqual(4);
+
+        // 3. Trường KHÔNG được sửa hoặc xóa trực tiếp món hoặc nguyên liệu thuộc Kho Chuẩn Hoa Nắng (403)
+        await request(app)
+            .put(`/api/nutrition/dishes/${samplePlatformDish._id}`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({ name: 'Thử sửa trái phép' })
+            .expect(403);
+
+        await request(app)
+            .delete(`/api/nutrition/dishes/${samplePlatformDish._id}`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .expect(403);
+
+        await request(app)
+            .put(`/api/nutrition/ingredients/${samplePlatformIng._id}`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({ name: 'Thử sửa NL chuẩn' })
+            .expect(403);
+
+        await request(app)
+            .delete(`/api/nutrition/ingredients/${samplePlatformIng._id}`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .expect(403);
+
+        // 4. Bếp trưởng bấm "Nhân bản & Tùy chỉnh riêng cho trường" -> tạo bản riêng có tenantId của trường
+        const cloneRes = await request(app)
+            .post(`/api/nutrition/dishes/${samplePlatformDish._id}/clone-to-school`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                name: `${samplePlatformDish.name} (Ít muối riêng trường)`,
+                nutritionQualityNote: 'Điều chỉnh giảm gia vị theo khẩu vị học sinh trường'
+            });
+        expect(cloneRes.status).toBe(201);
+        expect(cloneRes.body.data.isSystemTemplate).toBe(false);
+        expect(String(cloneRes.body.data.tenantId)).toBe(String(tenantA._id));
+        expect(String(cloneRes.body.data.sourceTemplateId)).toBe(String(samplePlatformDish._id));
+
+        // 5. Khi Bếp trường nhập kho thực tế dựa trên ID nguyên liệu chuẩn -> tự động khởi tạo bản nguyên liệu riêng của trường để cách ly tồn kho
+        const futureExpiry = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+        const importRes = await request(app)
+            .post('/api/nutrition/inventory/import')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                ingredientId: samplePlatformIng._id,
+                quantity: 15,
+                costPerUnit: 25000,
+                expiryDate: futureExpiry,
+                supplierName: 'Công ty Thực phẩm An Việt',
+                storageLocation: 'Kho thực phẩm khô 01'
+            });
+        expect(importRes.status).toBe(201);
+        expect(String(importRes.body.data.tenantId)).toBe(String(tenantA._id));
+        expect(String(importRes.body.data.ingredientId)).not.toBe(String(samplePlatformIng._id));
+        const materializedIng = await IngredientMaster.findById(importRes.body.data.ingredientId).lean();
+        expect(String(materializedIng.tenantId)).toBe(String(tenantA._id));
+        expect(materializedIng.isSystemStandard).toBe(false);
+
+        // 6. Lập thực đơn tuần chung có học sinh dị ứng + khay ăn riêng -> phê duyệt và ghi nhận nấu trong ngày không bị chặn 409
+        const allergicStudent = await Student.create({
+            tenantId: tenantA._id,
+            studentCode: 'HS-ALLERGY-01',
+            fullName: 'Bé Minh Khôi',
+            birthDate: new Date('2022-05-10'),
+            gender: 'male',
+            classroomId: classroomA._id,
+            currentClassName: classroomA.name,
+            schoolYear: '2026-2027',
+            status: 'enrolled',
+            allergies: [{ allergen: 'crustacean', severity: 'severe', note: 'Dị ứng tôm cua' }]
+        });
+
+        const todayKey = getWorkDate();
+        await StudentAttendance.create({
+            tenantId: tenantA._id,
+            studentId: allergicStudent._id,
+            studentName: allergicStudent.fullName,
+            classroomId: classroomA._id,
+            className: classroomA.name,
+            attendDate: new Date(),
+            attendanceDateKey: todayKey,
+            status: 'present',
+            recordedBy: chefUser._id,
+            recordedByName: 'Bếp Trưởng Mai'
+        });
+
+        const safeDish = libRes.body.data.dishes.find((d) => !(d.allergens || []).length) || samplePlatformDish;
+        const shrimpDish = libRes.body.data.dishes.find((d) => (d.allergens || []).includes('crustacean')) || samplePlatformDish;
+        const weekdayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const todayWeekday = weekdayNames[new Date(`${todayKey}T00:00:00.000Z`).getUTCDay()];
+        const menuDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dow) => ({
+            dayOfWeek: dow,
+            breakfast: { items: [{ dishId: safeDish._id }] },
+            morningSnack: { items: [{ dishId: safeDish._id }] },
+            lunch: { mainDishes: [{ dishId: shrimpDish._id }], soupDishes: [{ dishId: safeDish._id }] },
+            afternoonSnack: { items: [{ dishId: safeDish._id }] }
+        }));
+        if (!menuDays.some((d) => d.dayOfWeek === todayWeekday)) {
+            menuDays.push({
+                dayOfWeek: todayWeekday,
+                breakfast: { items: [{ dishId: safeDish._id }] },
+                morningSnack: { items: [{ dishId: safeDish._id }] },
+                lunch: { mainDishes: [{ dishId: shrimpDish._id }], soupDishes: [{ dishId: safeDish._id }] },
+                afternoonSnack: { items: [{ dishId: safeDish._id }] }
+            });
+        }
+
+        const utcDay = new Date(`${todayKey}T00:00:00.000Z`).getUTCDay();
+        const mondayOffset = utcDay === 0 ? -6 : 1 - utcDay;
+        const mondayKey = addWorkDays(todayKey, mondayOffset);
+
+        const bulkMenuRes = await request(app)
+            .post('/api/nutrition/menus/bulk-create')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                startDate: mondayKey,
+                menuScope: 'school_wide',
+                sourceTemplateId: schoolTemplatesRes.body.data[0]._id,
+                sourceTemplateName: schoolTemplatesRes.body.data[0].name,
+                days: menuDays,
+                allergySubstitutions: [
+                    {
+                        allergenCode: 'crustacean',
+                        allergenLabel: 'Tôm, cua',
+                        replacementDishId: safeDish._id,
+                        note: 'Múc khay an toàn riêng cho bé'
+                    }
+                ],
+                autoSubmit: true
+            });
+
+        expect(bulkMenuRes.status).toBe(201);
+        const createdMenu = bulkMenuRes.body.data[0];
+        expect(createdMenu.days[0].totalCalories).toBeGreaterThan(300);
+        expect(createdMenu.days[0].totalProtein).toBeGreaterThan(5);
+
+        // Bảo đảm ngày hôm nay nằm trong khoảng startDate..endDate của menu và công bố
+        await Menu.updateOne(
+            { _id: createdMenu._id },
+            {
+                $set: {
+                    startDate: startOfWorkDate(mondayKey),
+                    endDate: startOfWorkDate(addWorkDays(mondayKey, 6))
+                }
+            }
+        );
+
+        const approveRes = await request(app)
+            .post(`/api/nutrition/menus/${createdMenu._id}/approve`)
+            .set('Authorization', `Bearer ${schoolPrincipalToken}`)
+            .send({ syncSharedGroup: true, note: 'Duyệt thực đơn tuần kèm khay riêng dị ứng' });
+        expect(approveRes.status).toBe(200);
+
+        const cookRes = await request(app)
+            .put(`/api/nutrition/servings/operations/${classroomA._id}/cooked`)
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({ date: todayKey, count: 1, note: 'Đã nấu kèm 1 khay riêng cho bé dị ứng tôm cua' });
+        expect(cookRes.status).toBe(200);
+        expect(cookRes.body.data.cookedCount).toBe(1);
+    });
+});

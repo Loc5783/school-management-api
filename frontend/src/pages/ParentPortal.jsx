@@ -7,6 +7,9 @@ import { createLeaveRequest, getLeaveRequests } from "../api/attendance";
 import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/HoaNangBrandAssets";
 import Icon from "../components/Icon";
+import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
+import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
+import { ALLERGEN_LABELS_VI, cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/hoaNangDesignTokens";
 import { getStoredTenant } from "../utils/storage";
 import { isTenantModuleEnabled } from "../utils/tenantModules";
@@ -41,7 +44,7 @@ const mealItems = (meal) => {
 };
 const dishes = (meal) =>
   mealItems(meal)
-    .map((item) => item?.dishName || item?.name)
+    .map((item) => cleanFoodLabel(item?.dishName || item?.name))
     .filter(Boolean)
     .join(", ");
 const lunchDishes = (lunch) => {
@@ -53,9 +56,34 @@ const lunchDishes = (lunch) => {
     ...(l.soupDishes || (l.soupDish?.dishName ? [l.soupDish] : [])),
     ...(l.desserts || (l.dessert?.dishName ? [l.dessert] : [])),
   ]
-    .map((item) => item?.dishName || item?.name)
+    .map((item) => cleanFoodLabel(item?.dishName || item?.name))
     .filter(Boolean)
     .join(", ");
+};
+const DAY_LABELS_VI = {
+  monday: "Thứ Hai",
+  tuesday: "Thứ Ba",
+  wednesday: "Thứ Tư",
+  thursday: "Thứ Năm",
+  friday: "Thứ Sáu",
+  saturday: "Thứ Bảy",
+  sunday: "Chủ Nhật",
+};
+const formatMenuDayTitle = (day) => {
+  const dayLabel = DAY_LABELS_VI[String(day?.dayOfWeek || "").toLowerCase()] || day?.dayOfWeek || "";
+  if (!day?.date) return dayLabel || "Ngày học";
+  const parsed = new Date(day.date);
+  if (Number.isNaN(parsed.getTime())) return dayLabel || "Ngày học";
+  const shortDate = parsed.toLocaleDateString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+  });
+  return dayLabel ? `${dayLabel} · ${shortDate}` : shortDate;
+};
+const formatAllergenLabel = (allergen) => {
+  const raw = String(allergen || "").trim();
+  return ALLERGEN_LABELS_VI[raw.toLowerCase()] || raw;
 };
 const vnDateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Ho_Chi_Minh",
@@ -147,6 +175,8 @@ export default function ParentPortal() {
   const [profileNotice, setProfileNotice] = useState("");
   const [profileForm, setProfileForm] = useState({});
   const [onlinePaymentInvoice, setOnlinePaymentInvoice] = useState(null);
+  const [selectedMenuIdx, setSelectedMenuIdx] = useState(0);
+  useModalIsolation(Boolean(onlinePaymentInvoice), () => setOnlinePaymentInvoice(null));
   const [leaveNotice, setLeaveNotice] = useState("");
   const [leaveForm, setLeaveForm] = useState({
     startDate: today(),
@@ -315,9 +345,26 @@ export default function ParentPortal() {
   const upcomingInvoices = data.invoices.filter(
     (item) => (item.totalAmount || 0) > (item.paidAmount || 0),
   );
-  const latestMenu = data.menus[0];
   const child = data.profile || selected;
   const todayKey = today();
+  const publishedMenus = useMemo(() => {
+    const raw = Array.isArray(data.menus) ? data.menus : [];
+    const pub = raw.filter((m) => !m.status || m.status === "published");
+    return pub.length > 0 ? pub : raw;
+  }, [data.menus]);
+  const currentWeekMenuIdx = useMemo(() => {
+    const idx = publishedMenus.findIndex((m) => {
+      const s = toSchoolDateKey(m.startDate);
+      const e = toSchoolDateKey(m.endDate);
+      return s && e && s <= todayKey && todayKey <= e;
+    });
+    return idx >= 0 ? idx : 0;
+  }, [publishedMenus, todayKey]);
+  useEffect(() => {
+    setSelectedMenuIdx(currentWeekMenuIdx);
+  }, [selectedId, currentWeekMenuIdx]);
+  const currentWeekMenu = publishedMenus[currentWeekMenuIdx] || publishedMenus[0] || null;
+  const latestMenu = publishedMenus[selectedMenuIdx] || currentWeekMenu;
   const todayAttendance = data.attendance.find(
     (item) => (item.attendanceDateKey || toSchoolDateKey(item.attendDate)) === todayKey,
   );
@@ -326,9 +373,16 @@ export default function ParentPortal() {
     (item) => item.dueDate && toSchoolDateKey(item.dueDate) < todayKey,
   );
   const unreadNotifications = data.notifications.filter((item) => !item.isRead);
-  const menuForToday = latestMenu?.days?.find(
-    (day) => toSchoolDateKey(day.date) === todayKey,
-  );
+  const menuForToday = useMemo(() => {
+    const days = currentWeekMenu?.days || [];
+    const byDate = days.find((day) => toSchoolDateKey(day.date) === todayKey);
+    if (byDate) return byDate;
+    const weekdayName = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      weekday: "long",
+    }).format(new Date()).toLowerCase();
+    return days.find((day) => String(day.dayOfWeek || "").toLowerCase() === weekdayName) || null;
+  }, [currentWeekMenu, todayKey]);
   const actionItems = [
     ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} hóa đơn quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
     ...(hasAttendance && pendingLeaves.length ? [{ type: "leave", icon: "calendar", title: `${pendingLeaves.length} đơn xin nghỉ đang chờ duyệt`, detail: "Nhà trường sẽ phản hồi sau khi xét duyệt.", tab: "leave" }] : []),
@@ -485,7 +539,21 @@ export default function ParentPortal() {
                       <div><span className={`parent-today-icon ${todayAttendance?.status === "present" ? "good" : ""}`}><Icon name="attendance" size={16} /></span><p><small>Điểm danh</small><strong>{todayAttendance ? (attendanceText[todayAttendance.status] || todayAttendance.status) : "Chưa có dữ liệu"}</strong></p></div>
                     )}
                     {hasNutrition && (
-                      <div><span className="parent-today-icon warm"><Icon name="utensils" size={16} /></span><p><small>Bữa trưa</small><strong>{menuForToday ? (lunchDishes(menuForToday.lunch) || "Đã có thực đơn") : "Chưa công bố"}</strong></p></div>
+                      <div>
+                        <span className="parent-today-icon warm"><Icon name="utensils" size={16} /></span>
+                        <p>
+                          <small>Bữa trưa &amp; Năng lượng ngày</small>
+                          <strong>{menuForToday ? (lunchDishes(menuForToday.lunch) || "Đã có thực đơn") : "Chưa công bố"}</strong>
+                          {menuForToday && (() => {
+                            const todayNut = summarizeDayNutrition(menuForToday);
+                            return todayNut.calories > 0 ? (
+                              <small style={{ display: "block", color: "#1E6A34", fontWeight: 700, marginTop: 2 }}>
+                                ⚡ {todayNut.calories} Kcal · Đạm {todayNut.protein}g · Béo {todayNut.fat}g · Bột {todayNut.carbs}g
+                              </small>
+                            ) : null;
+                          })()}
+                        </p>
+                      </div>
                     )}
                     <div><span className="parent-today-icon purple"><Icon name="classes" size={16} /></span><p><small>Lớp học</small><strong>{child.currentClassName || "Chưa xếp lớp"}</strong></p></div>
                   </div>
@@ -616,7 +684,7 @@ export default function ParentPortal() {
                     ? child.allergies
                         .map(
                           (item) =>
-                            `${item.allergen}${item.note ? ` (${item.note})` : ""}`,
+                            `${formatAllergenLabel(item.allergen)}${item.note ? ` (${item.note})` : ""}`,
                         )
                         .join(", ")
                     : "Không có dữ liệu dị ứng"}
@@ -925,7 +993,7 @@ export default function ParentPortal() {
           )}
           {activeTab === "menu" && (
           <section className="content-card parent-menu-card">
-            <div className="card-heading">
+            <div className="card-heading" style={{ flexWrap: "wrap", gap: 10 }}>
               <div>
                 <p className="card-kicker">THỰC ĐƠN BÁN TRÚ</p>
                 <h2>
@@ -934,32 +1002,77 @@ export default function ParentPortal() {
                     : "Chưa có thực đơn được công bố"}
                 </h2>
               </div>
-              {latestMenu && (
+              {publishedMenus.length > 1 ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {publishedMenus.slice(0, 4).map((m, idx) => {
+                    const isActive = (publishedMenus[selectedMenuIdx]?._id || currentWeekMenu?._id) === m._id;
+                    return (
+                      <button
+                        key={m._id || idx}
+                        type="button"
+                        className={isActive ? "button button-primary" : "button button-secondary"}
+                        style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
+                        onClick={() => setSelectedMenuIdx(idx)}
+                      >
+                        Tuần {m.weekNumber}{idx === currentWeekMenuIdx ? " (Tuần này)" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : latestMenu ? (
                 <span className="history-count">
                   Tuần {latestMenu.weekNumber}
                 </span>
-              )}
+              ) : null}
             </div>
             {latestMenu ? (
-              <div className="parent-menu-days">
-                {(latestMenu.days || []).slice(0, 5).map((day) => (
-                  <article key={day.dayOfWeek}>
-                    <strong>{dateText(day.date) || day.dayOfWeek}</strong>
-                    <p>
-                      <b>Sáng:</b> {dishes(day.breakfast) || "—"}
-                    </p>
-                    <p>
-                      <b>Phụ sáng:</b> {dishes(day.morningSnack) || "—"}
-                    </p>
-                    <p>
-                      <b>Trưa:</b> {lunchDishes(day.lunch) || "—"}
-                    </p>
-                    <p>
-                      <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
-                    </p>
-                  </article>
-                ))}
-              </div>
+              <>
+                <div style={{ marginBottom: 14, padding: "0 20px" }}>
+                  <NutritionBalanceWidget
+                    nutrition={summarizeWeekNutrition(latestMenu.days || [])}
+                    targetGroup={latestMenu.menuScope || "preschool"}
+                    title="HÀM LƯỢNG DINH DƯỠNG TRUNG BÌNH / NGÀY CỦA BÉ TẠI TRƯỜNG"
+                  />
+                </div>
+                {child.allergies?.length > 0 && (
+                  <div
+                    style={{
+                      margin: "0 20px 14px",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      background: "#EBF7DA",
+                      border: "1px solid #AEDD7A",
+                      color: "#1E6A34",
+                      fontSize: 13,
+                      fontWeight: 600
+                    }}
+                  >
+                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({child.allergies.map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng khi trùng món.
+                  </div>
+                )}
+                <div className="parent-menu-days">
+                  {(latestMenu.days || []).slice(0, 5).map((day) => (
+                    <article key={day.dayOfWeek} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <strong>{formatMenuDayTitle(day)}</strong>
+                      <p>
+                        <b>Sáng:</b> {dishes(day.breakfast) || "—"}
+                      </p>
+                      <p>
+                        <b>Phụ sáng:</b> {dishes(day.morningSnack) || "—"}
+                      </p>
+                      <p>
+                        <b>Trưa:</b> {lunchDishes(day.lunch) || "—"}
+                      </p>
+                      <p>
+                        <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
+                      </p>
+                      <div style={{ marginTop: "auto", paddingTop: 6 }}>
+                        <NutritionBalanceWidget variant="compact" nutrition={summarizeDayNutrition(day)} />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
             ) : (
               <div className="empty-state compact">
                 Nhà trường chưa công bố thực đơn cho lớp này.
@@ -975,11 +1088,11 @@ export default function ParentPortal() {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="online-payment-title"
-                onClick={(e) => {
+                onMouseDown={(e) => {
                   if (e.target === e.currentTarget) setOnlinePaymentInvoice(null);
                 }}
               >
-                <section className="content-card parent-payment-coming-soon" onClick={(e) => e.stopPropagation()}>
+                <section className="content-card parent-payment-coming-soon">
                   <button type="button" className="parent-payment-close" onClick={() => setOnlinePaymentInvoice(null)} aria-label="Đóng">×</button>
                   <span className="parent-payment-icon"><Icon name="money" size={27} /></span>
                   <p className="card-kicker">THANH TOÁN HỌC PHÍ ONLINE</p>

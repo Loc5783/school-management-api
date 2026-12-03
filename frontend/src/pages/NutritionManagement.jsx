@@ -16,6 +16,12 @@ import Icon from '../components/Icon';
 import MealServingOperations from '../components/MealServingOperations';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
 import WeeklyMenuBuilderModal from '../components/WeeklyMenuBuilderModal';
+import NutritionBalanceWidget from '../components/NutritionBalanceWidget';
+import {
+  computeDishNutritionClient,
+  summarizeDayNutrition,
+  summarizeWeekNutrition
+} from '../utils/nutritionAnalytics';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
 import {
@@ -28,6 +34,7 @@ import {
   approveKitchenRequest,
   approveMenu,
   archiveMenu,
+  cloneDishToSchool,
   cloneMenu,
   createBulkMenus,
   createDish,
@@ -49,6 +56,7 @@ import {
   getInventoryTransactions,
   getKitchenClassrooms,
   getKitchenRequests,
+  getMenuTemplates,
   getSchoolAllergiesOverview,
   getWeeklyMenus,
   importInventoryStock,
@@ -127,11 +135,14 @@ const PAGE_SIZE = 10;
 const createEmptyDishForm = () => ({
   name: '',
   category: 'main_course',
-  calories: 180,
-  protein: 15,
-  fat: 6,
-  carbs: 10,
-  servingSizeGram: 100,
+  nutritionSourceMode: 'auto_from_ingredients',
+  calories: 0,
+  protein: 0,
+  fat: 0,
+  carbs: 0,
+  servingSizeGram: 150,
+  nutritionQualityNote: '',
+  recipe: '',
   allergens: [],
   ingredients: []
 });
@@ -377,9 +388,14 @@ export default function NutritionManagement() {
   const [menuArchiveStatus, setMenuArchiveStatus] = useState('all');
   const [menuArchivePage, setMenuArchivePage] = useState(1);
 
-  // Dữ liệu Món ăn, Kho, Thiết bị & Báo cáo
+  // Dữ liệu Món ăn, Thực đơn Mẫu, Kho, Thiết bị & Báo cáo
   const [dishes, setDishes] = useState([]);
+  const [menuTemplates, setMenuTemplates] = useState([]);
   const [ingredients, setIngredients] = useState([]);
+  const [recipeIngredients, setRecipeIngredients] = useState([]);
+  const [dishScopeFilter, setDishScopeFilter] = useState('all'); // 'all' | 'platform' | 'school'
+  const [dishSearchText, setDishSearchText] = useState('');
+  const [cloningDishSourceId, setCloningDishSourceId] = useState(null);
   const [inventories, setInventories] = useState([]);
   const [inventoryAlerts, setInventoryAlerts] = useState({ expiredItems: [], expiringItems: [], lowStockAlerts: [] });
   const [reconciliations, setReconciliations] = useState([]);
@@ -401,6 +417,8 @@ export default function NutritionManagement() {
   const [dishPage, setDishPage] = useState(1);
   const [equipmentPage, setEquipmentPage] = useState(1);
   const [equipmentRequestPage, setEquipmentRequestPage] = useState(1);
+  const [ingManagerPage, setIngManagerPage] = useState(1);
+  const [ingManagerSearch, setIngManagerSearch] = useState('');
 
   // Điều khiển Hộp thoại (Modals)
   const [showNewMenuModal, setShowNewMenuModal] = useState(false);
@@ -501,34 +519,51 @@ export default function NutritionManagement() {
     setLoading(true);
     try {
       if (activeTab === 'menus') {
-        const [res, allergyOverviewRes] = await Promise.all([
+        const [res, allergyOverviewRes, dishRes, tplRes] = await Promise.all([
           getWeeklyMenus({ startDate: selectedWeekStart }),
           !isRegularTeacher && !isParent
             ? getSchoolAllergiesOverview().catch(() => ({ data: { data: null } }))
-            : Promise.resolve({ data: { data: null } })
+            : Promise.resolve({ data: { data: null } }),
+          !isParent ? getDishes().catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
+          canManageMenuContent
+            ? getMenuTemplates().catch(() => ({ data: { data: [] } }))
+            : Promise.resolve({ data: { data: [] } })
         ]);
         setWeekMenus(res.data?.data || []);
         setSelectedSharedGroupIdx(0);
         if (allergyOverviewRes.data?.data) {
           setSchoolAllergies(allergyOverviewRes.data.data);
         }
+        if (dishRes.data?.data?.length) {
+          setDishes(dishRes.data.data);
+        }
+        if (tplRes.data?.data) {
+          setMenuTemplates(tplRes.data.data);
+        }
       } else if (activeTab === 'inventory') {
-        const [invRes, alertRes, ingRes, recRes, txRes] = await Promise.all([
+        const [invRes, alertRes, ingRes, stdIngRes, recRes, txRes] = await Promise.all([
           getInventory(),
           getInventoryAlerts(),
           getIngredients(),
+          getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } })),
           canReconcileInventory ? getInventoryReconciliations() : Promise.resolve({ data: { data: [] } }),
           getInventoryTransactions()
         ]);
         setInventories(invRes.data?.data || []);
         setInventoryAlerts(alertRes.data?.data || { expiredItems: [], expiringItems: [], lowStockAlerts: [] });
         setIngredients(ingRes.data?.data || []);
+        setRecipeIngredients(stdIngRes.data?.data?.length ? stdIngRes.data.data : (ingRes.data?.data || []));
         setReconciliations(recRes.data?.data || []);
         setInventoryTransactions(txRes.data?.data || []);
       } else if (activeTab === 'dishes') {
-        const [dRes, iRes] = await Promise.all([getDishes(), getIngredients()]);
+        const [dRes, iRes, stdIngRes] = await Promise.all([
+          getDishes(),
+          getIngredients(),
+          getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } }))
+        ]);
         setDishes(dRes.data?.data || []);
         setIngredients(iRes.data?.data || []);
+        setRecipeIngredients(stdIngRes.data?.data?.length ? stdIngRes.data.data : (iRes.data?.data || []));
       } else if (activeTab === 'menuArchive') {
         const todayStr = dateToInput(new Date());
         const [menusRes, servingRes, finRes, eqRes, reqRes] = await Promise.all([
@@ -722,7 +757,45 @@ export default function NutritionManagement() {
   const transactionPagination = paginate(inventoryTransactions, transactionPage);
   const auditLotPagination = paginate(visibleInventoryLots, auditLotPage);
   const reconciliationPagination = paginate(reconciliations, reconciliationPage);
-  const dishPagination = paginate(dishes, dishPage);
+  const dishByIdMap = useMemo(
+    () => new Map(dishes.map((d) => [String(d._id), d])),
+    [dishes]
+  );
+
+  const platformDishesCount = useMemo(
+    () => dishes.filter((d) => Boolean(d.isSystemTemplate)).length,
+    [dishes]
+  );
+  const schoolCustomDishesCount = useMemo(
+    () => dishes.filter((d) => !d.isSystemTemplate).length,
+    [dishes]
+  );
+
+  const filteredDishes = useMemo(() => {
+    const q = dishSearchText.trim().toLocaleLowerCase('vi-VN');
+    return dishes.filter((d) => {
+      if (dishScopeFilter === 'platform' && !d.isSystemTemplate) return false;
+      if (dishScopeFilter === 'school' && d.isSystemTemplate) return false;
+      if (q && !String(d.name || '').toLocaleLowerCase('vi-VN').includes(q)) return false;
+      return true;
+    });
+  }, [dishes, dishScopeFilter, dishSearchText]);
+
+  const dishPagination = paginate(filteredDishes, dishPage);
+
+  const availableRecipeIngredients = recipeIngredients.length > 0 ? recipeIngredients : ingredients;
+  const liveDishModalComputed = useMemo(
+    () => computeDishNutritionClient(newDishForm.ingredients || [], availableRecipeIngredients),
+    [newDishForm.ingredients, availableRecipeIngredients]
+  );
+
+  const filteredManagedIngredients = useMemo(() => {
+    const q = ingManagerSearch.trim().toLocaleLowerCase('vi-VN');
+    return ingredients
+      .filter((ing) => !ing.isSystemStandard)
+      .filter((ing) => !q || cleanFoodLabel(ing.name).toLocaleLowerCase('vi-VN').includes(q));
+  }, [ingredients, ingManagerSearch]);
+  const managedIngredientsPagination = paginate(filteredManagedIngredients, ingManagerPage);
 
   const filteredArchivedMenus = useMemo(
     () =>
@@ -817,8 +890,9 @@ export default function NutritionManagement() {
   const openNewMenuModal = async (presetStartDate) => {
     const targetStart = presetStartDate || (currentMenu ? nextMonday : selectedWeekStart);
     try {
-      const [dishResponse, overviewRes, recentMenusRes] = await Promise.all([
+      const [dishResponse, tplResponse, overviewRes, recentMenusRes] = await Promise.all([
         getDishes(),
+        getMenuTemplates().catch(() => ({ data: { data: [] } })),
         getSchoolAllergiesOverview().catch(() => ({ data: { data: null } })),
         getWeeklyMenus(selectedClassId ? { classroomId: selectedClassId } : {})
       ]);
@@ -827,6 +901,7 @@ export default function NutritionManagement() {
         (a, b) => new Date(b.startDate) - new Date(a.startDate)
       );
       setDishes(dishList);
+      setMenuTemplates(tplResponse.data?.data || []);
       if (overviewRes.data?.data) {
         setSchoolAllergies(overviewRes.data.data);
       }
@@ -867,6 +942,8 @@ export default function NutritionManagement() {
     applyAllClasses = true,
     menuScope = 'school_wide',
     allergySubstitutions = [],
+    sourceTemplateId = null,
+    sourceTemplateName = '',
     autoSubmit = false
   }) => {
     if (submitting) return;
@@ -905,6 +982,8 @@ export default function NutritionManagement() {
         menuScope,
         classroomIds: applyAllClasses ? undefined : [newMenuForm.classroomId],
         allergySubstitutions,
+        sourceTemplateId,
+        sourceTemplateName,
         overwriteDrafts: true,
         autoSubmit
       });
@@ -943,9 +1022,23 @@ export default function NutritionManagement() {
       if (!day) return day;
       if (mealKey.startsWith('lunch.')) {
         const lunchKey = mealKey.split('.')[1];
-        return { ...day, lunch: { ...day.lunch, [lunchKey]: dishIds.map((dishId) => ({ dishId })) } };
+        return {
+          ...day,
+          totalCalories: 0,
+          totalProtein: 0,
+          totalFat: 0,
+          totalCarbs: 0,
+          lunch: { ...day.lunch, [lunchKey]: dishIds.map((dishId) => ({ dishId })) }
+        };
       }
-      return { ...day, [mealKey]: { items: dishIds.map((dishId) => ({ dishId })) } };
+      return {
+        ...day,
+        totalCalories: 0,
+        totalProtein: 0,
+        totalFat: 0,
+        totalCarbs: 0,
+        [mealKey]: { items: dishIds.map((dishId) => ({ dishId })) }
+      };
     });
   };
 
@@ -972,7 +1065,7 @@ export default function NutritionManagement() {
     }
   };
 
-  // Xử lý trình duyệt / phê duyệt / lưu trữ (hỗ trợ duyệt 1 chạm toàn bộ nhóm Thực đơn Chung)
+  // Xử lý trình duyệt / phê duyệt / lưu trữ (hỗ trợ duyệt 1 chạm toàn bộ nhóm Thực đơn Chung qua 1 request gộp)
   const handleMenuWorkflow = async (action) => {
     if (!currentMenu || workflowBusyAction) return;
     if (action === 'return') {
@@ -1001,13 +1094,21 @@ export default function NutritionManagement() {
               ? m.status === 'pending_approval'
               : m.status === 'published'
         );
-        let ok = 0;
-        for (const m of targetMenus) {
-          if (action === 'submit') await submitMenuForApproval(m._id, { syncSharedGroup: false });
-          if (action === 'approve') await approveMenu(m._id, { syncSharedGroup: false });
-          if (action === 'archive') await archiveMenu(m._id);
-          ok += 1;
+        const primary = targetMenus[0] || currentMenu;
+        if (primary.sharedGroupKey) {
+          if (action === 'submit') await submitMenuForApproval(primary._id, { syncSharedGroup: true });
+          if (action === 'approve') await approveMenu(primary._id, { syncSharedGroup: true });
+          if (action === 'archive') await archiveMenu(primary._id, { syncSharedGroup: true });
+        } else {
+          await Promise.all(
+            targetMenus.map((m) => {
+              if (action === 'submit') return submitMenuForApproval(m._id, { syncSharedGroup: false });
+              if (action === 'approve') return approveMenu(m._id, { syncSharedGroup: false });
+              return archiveMenu(m._id, { syncSharedGroup: false });
+            })
+          );
         }
+        const ok = targetMenus.length || 1;
         showFeedback(
           'success',
           action === 'approve'
@@ -1018,9 +1119,9 @@ export default function NutritionManagement() {
         );
       } else {
         let response;
-        if (action === 'submit') response = await submitMenuForApproval(currentMenu._id);
-        if (action === 'approve') response = await approveMenu(currentMenu._id);
-        if (action === 'archive') response = await archiveMenu(currentMenu._id);
+        if (action === 'submit') response = await submitMenuForApproval(currentMenu._id, { syncSharedGroup: false });
+        if (action === 'approve') response = await approveMenu(currentMenu._id, { syncSharedGroup: false });
+        if (action === 'archive') response = await archiveMenu(currentMenu._id, { syncSharedGroup: false });
         showFeedback('success', response?.data?.message || 'Đã cập nhật trạng thái thực đơn.');
       }
       await loadTabData();
@@ -1039,12 +1140,20 @@ export default function NutritionManagement() {
       const isSharedView = !isRegularTeacher && !isParent && menuDisplayMode === 'shared' && activeSharedGroup;
       if (isSharedView && activeSharedGroup.menus.length > 1) {
         const targets = activeSharedGroup.menus.filter((m) => m.status === 'pending_approval');
-        for (const m of targets) {
-          await returnMenuForRevision(m._id, { reason: returnReasonText.trim(), syncSharedGroup: false });
+        const primary = targets[0] || currentMenu;
+        if (primary.sharedGroupKey) {
+          await returnMenuForRevision(primary._id, { reason: returnReasonText.trim(), syncSharedGroup: true });
+        } else {
+          await Promise.all(
+            targets.map((m) => returnMenuForRevision(m._id, { reason: returnReasonText.trim(), syncSharedGroup: false }))
+          );
         }
-        showFeedback('success', `Đã trả Thực đơn Chung (${targets.length} lớp) về bộ phận Bếp để chỉnh sửa.`);
+        showFeedback('success', `Đã trả Thực đơn Chung (${targets.length || 1} lớp) về bộ phận Bếp để chỉnh sửa.`);
       } else {
-        const res = await returnMenuForRevision(currentMenu._id, { reason: returnReasonText.trim() });
+        const res = await returnMenuForRevision(currentMenu._id, {
+          reason: returnReasonText.trim(),
+          syncSharedGroup: false
+        });
         showFeedback('success', res.data?.message || 'Đã trả thực đơn về bộ phận Bếp để chỉnh sửa.');
       }
       setReturnMenuModalOpen(false);
@@ -1075,21 +1184,32 @@ export default function NutritionManagement() {
     }
   };
 
-  // Phê duyệt đồng loạt tất cả các lớp đang chờ duyệt trong tuần
+  // Phê duyệt đồng loạt tất cả các lớp đang chờ duyệt trong tuần (gom theo sharedGroupKey tránh N+1 HTTP)
   const handleApproveAllPendingInWeek = async () => {
     if (!pendingWeekMenus.length || workflowBusyAction) return;
     setWorkflowBusyAction('approve_all');
     let okCount = 0;
     let failCount = 0;
     try {
+      const seenSharedKeys = new Set();
+      const batchTargets = [];
       for (const menu of pendingWeekMenus) {
-        try {
-          await approveMenu(menu._id);
-          okCount += 1;
-        } catch {
-          failCount += 1;
+        if (menu.sharedGroupKey) {
+          if (seenSharedKeys.has(menu.sharedGroupKey)) continue;
+          seenSharedKeys.add(menu.sharedGroupKey);
+          const groupCount = pendingWeekMenus.filter((m) => m.sharedGroupKey === menu.sharedGroupKey).length;
+          batchTargets.push({ menu, syncSharedGroup: true, count: groupCount });
+        } else {
+          batchTargets.push({ menu, syncSharedGroup: false, count: 1 });
         }
       }
+      const results = await Promise.allSettled(
+        batchTargets.map(({ menu, syncSharedGroup }) => approveMenu(menu._id, { syncSharedGroup }))
+      );
+      results.forEach((r, idx) => {
+        if (r.status === 'fulfilled') okCount += batchTargets[idx].count;
+        else failCount += batchTargets[idx].count;
+      });
       if (okCount > 0) {
         showFeedback(
           'success',
@@ -1098,7 +1218,7 @@ export default function NutritionManagement() {
           }`
         );
       } else {
-        showFeedback('error', 'Không thể phê duyệt đồng loạt do vướng cảnh báo dị ứng học sinh.');
+        showFeedback('error', 'Không thể phê duyệt đồng loạt do vướng cảnh báo dị ứng học sinh hoặc quyền tự duyệt.');
       }
       await loadTabData();
     } finally {
@@ -1131,10 +1251,21 @@ export default function NutritionManagement() {
     }
   };
 
-  // CRUD Món ăn, Nguyên liệu, Kho & Đề xuất
+  // CRUD Món ăn (Tạo riêng của trường, Nhân bản từ Kho Chuẩn Hoa Nắng hoặc Sửa)
   const handleCreateDish = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    if (!String(newDishForm.name || '').trim()) {
+      showFeedback('error', 'Vui lòng nhập tên món ăn.');
+      return;
+    }
+    if (newDishForm.nutritionSourceMode === 'auto_from_ingredients' && newDishForm.ingredients.length === 0) {
+      showFeedback(
+        'error',
+        'Vui lòng thêm ít nhất 1 nguyên liệu định lượng hoặc chuyển sang chế độ "Nhập / chỉnh tay Kcal – P – L – G".'
+      );
+      return;
+    }
     if (
       newDishForm.ingredients.some(
         (item) => !item.ingredientId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || !item.unit
@@ -1143,17 +1274,31 @@ export default function NutritionManagement() {
       showFeedback('error', 'Vui lòng điền đủ nguyên liệu và định lượng trên 1 suất ăn.');
       return;
     }
+    const isAuto = newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0;
+    const payload = {
+      ...newDishForm,
+      name: String(newDishForm.name || '').trim(),
+      calories: isAuto ? liveDishModalComputed.calories : Number(newDishForm.calories) || 0,
+      protein: isAuto ? liveDishModalComputed.protein : Number(newDishForm.protein) || 0,
+      fat: isAuto ? liveDishModalComputed.fat : Number(newDishForm.fat) || 0,
+      carbs: isAuto ? liveDishModalComputed.carbs : Number(newDishForm.carbs) || 0,
+      servingSizeGram: isAuto ? liveDishModalComputed.servingSizeGram : Math.max(10, Number(newDishForm.servingSizeGram) || 150)
+    };
     setSubmitting(true);
     try {
-      if (editingDishId) {
-        await updateDish(editingDishId, newDishForm);
-        showFeedback('success', 'Đã cập nhật món ăn.');
+      if (cloningDishSourceId) {
+        const res = await cloneDishToSchool(cloningDishSourceId, payload);
+        showFeedback('success', res.data?.message || 'Đã nhân bản thành món riêng của trường.');
+      } else if (editingDishId) {
+        await updateDish(editingDishId, payload);
+        showFeedback('success', 'Đã cập nhật món ăn riêng của trường.');
       } else {
-        await createDish(newDishForm);
-        showFeedback('success', 'Đã thêm món ăn mới vào danh mục.');
+        await createDish(payload);
+        showFeedback('success', 'Đã thêm món ăn mới vào danh mục riêng của trường.');
       }
       setShowNewDishModal(false);
       setEditingDishId(null);
+      setCloningDishSourceId(null);
       setNewDishForm(createEmptyDishForm());
       await loadTabData();
     } catch (err) {
@@ -1164,21 +1309,50 @@ export default function NutritionManagement() {
   };
 
   const openEditDishModal = (dish) => {
+    setCloningDishSourceId(null);
     setEditingDishId(dish._id);
     setNewDishForm({
       name: dish.name || '',
       category: dish.category || 'main_course',
+      nutritionSourceMode: dish.nutritionSourceMode || (dish.ingredients?.length ? 'auto_from_ingredients' : 'manual'),
       calories: Number(dish.calories) || 0,
       protein: Number(dish.protein) || 0,
       fat: Number(dish.fat) || 0,
       carbs: Number(dish.carbs) || 0,
-      servingSizeGram: Number(dish.servingSizeGram) || 100,
+      servingSizeGram: Number(dish.servingSizeGram) || 150,
+      nutritionQualityNote: dish.nutritionQualityNote || '',
+      recipe: dish.recipe || '',
       allergens: dish.allergens || [],
       ingredients: (dish.ingredients || []).map((item) => ({
         ingredientId: String(item.ingredientId?._id || item.ingredientId || ''),
         ingredientName: item.ingredientName || '',
         quantity: item.quantity || '',
-        unit: item.unit || ''
+        unit: item.unit || 'g'
+      }))
+    });
+    setShowNewDishModal(true);
+  };
+
+  const openCloneDishModal = (dish) => {
+    setEditingDishId(null);
+    setCloningDishSourceId(dish._id);
+    setNewDishForm({
+      name: `${cleanFoodLabel(dish.name)} (Riêng của trường)`,
+      category: dish.category || 'main_course',
+      nutritionSourceMode: dish.nutritionSourceMode || (dish.ingredients?.length ? 'auto_from_ingredients' : 'manual'),
+      calories: Number(dish.calories) || 0,
+      protein: Number(dish.protein) || 0,
+      fat: Number(dish.fat) || 0,
+      carbs: Number(dish.carbs) || 0,
+      servingSizeGram: Number(dish.servingSizeGram) || 150,
+      nutritionQualityNote: dish.nutritionQualityNote || '',
+      recipe: dish.recipe || '',
+      allergens: dish.allergens || [],
+      ingredients: (dish.ingredients || []).map((item) => ({
+        ingredientId: String(item.ingredientId?._id || item.ingredientId || ''),
+        ingredientName: item.ingredientName || '',
+        quantity: item.quantity || '',
+        unit: item.unit || 'g'
       }))
     });
     setShowNewDishModal(true);
@@ -1528,12 +1702,13 @@ export default function NutritionManagement() {
               className="button button-primary"
               onClick={() => {
                 setEditingDishId(null);
+                setCloningDishSourceId(null);
                 setNewDishForm(createEmptyDishForm());
                 setShowNewDishModal(true);
               }}
             >
               <Icon name="plus" size={16} />
-              Thêm món ăn
+              Thêm món riêng của trường
             </button>
           )}
           {activeTab === 'inventory' && canManageInventory && (
@@ -1569,15 +1744,44 @@ export default function NutritionManagement() {
           </div>
         )}
 
-        {/* Thông báo phản hồi rõ nét */}
+        {/* Thông báo phản hồi rõ nét (hỗ trợ cả Portal nổi trên Modal khi có hộp thoại đang mở) */}
         {message.text && (
-          <div className={`nt-feedback-banner ${message.type === 'success' ? 'is-success' : 'is-error'}`} role="status">
+          <div
+            className={`nt-feedback-banner ${
+              message.type === 'success'
+                ? 'is-success'
+                : message.type === 'warning'
+                  ? 'is-warning'
+                  : 'is-error'
+            }`}
+            role={message.type === 'error' ? 'alert' : 'status'}
+          >
             <span>{message.text}</span>
             <button type="button" onClick={() => setMessage({ type: '', text: '' })} aria-label="Đóng thông báo">
               ✕
             </button>
           </div>
         )}
+        {message.text &&
+          (showNewMenuModal || showEditDayModal || anyInlineModalOpen) &&
+          createPortal(
+            <div
+              className={`nt-feedback-banner nt-feedback-floating ${
+                message.type === 'success'
+                  ? 'is-success'
+                  : message.type === 'warning'
+                    ? 'is-warning'
+                    : 'is-error'
+              }`}
+              role={message.type === 'error' ? 'alert' : 'status'}
+            >
+              <span>{message.text}</span>
+              <button type="button" onClick={() => setMessage({ type: '', text: '' })} aria-label="Đóng thông báo">
+                ✕
+              </button>
+            </div>,
+            document.body
+          )}
 
         {/* Thanh Tab đồng bộ chuẩn tương phản cao */}
         {roleTabs.length > 1 && (
@@ -1884,6 +2088,11 @@ export default function NutritionManagement() {
                       {MENU_STATUS_META[currentMenu.status]?.label || currentMenu.status}
                     </span>
                     {currentMenu.createdByName && <span>Người lập: {currentMenu.createdByName}</span>}
+                    {currentMenu.sourceTemplateName && (
+                      <span style={{ color: '#1E6A34', fontWeight: 700 }}>
+                        ★ Mẫu chuẩn: {currentMenu.sourceTemplateName}
+                      </span>
+                    )}
                     {currentMenu.approvedByName && <span>Người duyệt: {currentMenu.approvedByName}</span>}
                     {currentMenu.status === 'published' && (
                       <span style={{ color: '#065f46', fontWeight: 700 }}>
@@ -1943,10 +2152,18 @@ export default function NutritionManagement() {
                   </div>
                 </section>
 
+                {/* Biểu đồ Cân đối Năng lượng & Tỷ lệ P:L:G trung bình tuần chuẩn Bộ GD&ĐT */}
+                <NutritionBalanceWidget
+                  nutrition={summarizeWeekNutrition(currentMenu.days || [], dishByIdMap)}
+                  targetGroup={currentMenu.menuScope || 'preschool'}
+                  title="CÂN ĐỐI DINH DƯỠNG TRUNG BÌNH TUẦN (ĐỐI CHIẾU CHUẨN BỘ GD&ĐT)"
+                />
+
                 {/* Lưới 5 ngày Thứ Hai -> Thứ Sáu rõ nét, nhìn lướt 3 giây nắm trọn khẩu phần */}
                 <div className="nt-week-grid">
                   {(currentMenu.days || []).map((day, index) => {
                     const dayMeta = MENU_DAYS.find((d) => d.key === day.dayOfWeek);
+                    const dayNut = summarizeDayNutrition(day, dishByIdMap);
                     return (
                       <article key={day.dayOfWeek} className="nt-day-card">
                         <header className="nt-day-card-head">
@@ -1954,7 +2171,7 @@ export default function NutritionManagement() {
                             <strong>{dayMeta?.label || day.dayOfWeek}</strong>
                             <small>{formatShortDateVN(addCalendarDays(selectedWeekStart, index))}</small>
                           </div>
-                          <span className="nt-kcal-pill">{getDayCalories(day)} Kcal</span>
+                          <span className="nt-kcal-pill">{dayNut.calories || getDayCalories(day)} Kcal</span>
                         </header>
 
                         <div className="nt-day-card-body">
@@ -1989,6 +2206,14 @@ export default function NutritionManagement() {
                           <div className="nt-meal-block">
                             <span>Xế chiều (14:30)</span>
                             <strong>{getDishNames(day.afternoonSnack)}</strong>
+                          </div>
+
+                          <div style={{ marginTop: 4 }}>
+                            <NutritionBalanceWidget
+                              variant="compact"
+                              nutrition={dayNut}
+                              targetGroup={currentMenu.menuScope || 'preschool'}
+                            />
                           </div>
                         </div>
 
@@ -2611,19 +2836,58 @@ export default function NutritionManagement() {
         )}
 
         {/* =====================================================================
-         * TAB DANH MỤC MÓN ĂN (TRƯỞNG BẾP / PHÓ BẾP / ADMIN)
+         * TAB DANH MỤC MÓN ĂN (KHO CHUẨN HOA NẮNG DÙNG CHUNG + MÓN RIÊNG CỦA TRƯỜNG)
          * ===================================================================== */}
         {activeTab === 'dishes' && !loading && (
           <section className="finance-card">
-            <div className="finance-card-header">
+            <div className="finance-card-header" style={{ flexWrap: 'wrap', gap: 12 }}>
               <div className="finance-card-title">
-                <h3>Danh mục Món ăn Bán trú ({dishes.length} món)</h3>
+                <h3>Danh mục Món ăn Bán trú ({filteredDishes.length} / {dishes.length} món)</h3>
+                <span className="finance-subtext">
+                  Kết hợp <strong>★ Kho chuẩn Hoa Nắng</strong> (do SuperAdmin ban hành sẵn hàm lượng dinh dưỡng) và <strong>🏠 Món riêng của trường</strong>.
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {[
+                  ['all', `Tất cả (${dishes.length})`],
+                  ['platform', `★ Kho chuẩn Hoa Nắng (${platformDishesCount})`],
+                  ['school', `🏠 Món riêng trường (${schoolCustomDishesCount})`]
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`finance-filter-pill ${dishScopeFilter === key ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setDishScopeFilter(key);
+                      setDishPage(1);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <input
+                  type="search"
+                  placeholder="Tìm món ăn..."
+                  value={dishSearchText}
+                  onChange={(e) => {
+                    setDishSearchText(e.target.value);
+                    setDishPage(1);
+                  }}
+                  style={{
+                    minWidth: 200,
+                    padding: '7px 11px',
+                    borderRadius: 9,
+                    border: '1px solid #D8CA9E',
+                    background: '#FFFDF9',
+                    fontSize: 13
+                  }}
+                />
               </div>
             </div>
-            {dishes.length === 0 ? (
+            {filteredDishes.length === 0 ? (
               <div className="finance-empty-box">
-                <strong>Danh mục món ăn đang trống</strong>
-                <p>Bấm &ldquo;Thêm món ăn&rdquo; ở góc phải trên để khai báo món ăn cho thực đơn tuần.</p>
+                <strong>Không tìm thấy món ăn phù hợp bộ lọc đang chọn</strong>
+                <p>Hãy thử chọn &ldquo;Tất cả&rdquo; hoặc bấm &ldquo;Thêm món riêng của trường&rdquo; ở góc phải trên.</p>
               </div>
             ) : (
               <>
@@ -2631,11 +2895,10 @@ export default function NutritionManagement() {
                   <table className="finance-table">
                     <thead>
                       <tr>
-                        <th>Tên món ăn</th>
+                        <th>Tên món ăn &amp; Nguồn</th>
                         <th>Nhóm bữa</th>
                         <th>Khẩu phần</th>
-                        <th>Năng lượng</th>
-                        <th>Đạm / Béo / Tinh bột</th>
+                        <th>Hàm lượng Dinh dưỡng (Kcal · P · L · G)</th>
                         <th>Dị nguyên cần lưu ý</th>
                         <th>Thao tác</th>
                       </tr>
@@ -2643,40 +2906,84 @@ export default function NutritionManagement() {
                     <tbody>
                       {dishPagination.rows.map((dish) => (
                         <tr key={dish._id}>
-                          <td>
+                          <td style={{ maxWidth: 270 }}>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 3 }}>
+                              {dish.isSystemTemplate ? (
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 800,
+                                    padding: '2px 8px',
+                                    borderRadius: 999,
+                                    background: '#E6F5D0',
+                                    color: '#1E6A34'
+                                  }}
+                                >
+                                  ★ Kho chuẩn Hoa Nắng
+                                </span>
+                              ) : (
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 800,
+                                    padding: '2px 8px',
+                                    borderRadius: 999,
+                                    background: '#FFF2CC',
+                                    color: '#8A5300'
+                                  }}
+                                >
+                                  🏠 Món riêng trường
+                                </span>
+                              )}
+                            </div>
                             <strong>{cleanFoodLabel(dish.name)}</strong>
+                            {dish.nutritionQualityNote && (
+                              <div className="finance-subtext" style={{ marginTop: 2 }}>
+                                💡 {dish.nutritionQualityNote}
+                              </div>
+                            )}
                           </td>
-                          <td>{DISH_CATEGORY_LABELS[dish.category] || dish.category}</td>
-                          <td>{dish.servingSizeGram || 100} g / trẻ</td>
-                          <td>
-                            <strong>{dish.calories} Kcal</strong>
+                          <td style={{ whiteSpace: 'nowrap' }}>{DISH_CATEGORY_LABELS[dish.category] || dish.category}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{dish.servingSizeGram || 100} g / trẻ</td>
+                          <td style={{ minWidth: 195, maxWidth: 235 }}>
+                            <NutritionBalanceWidget variant="compact" mode="dish" nutrition={dish} />
                           </td>
-                          <td>
-                            {dish.protein}g / {dish.fat}g / {dish.carbs}g
-                          </td>
-                          <td>
+                          <td style={{ maxWidth: 145 }}>
                             {dish.allergens?.length > 0 ? (
                               dish.allergens.map((a) => ALLERGEN_LABELS[a] || a).join(', ')
                             ) : (
-                              <span className="finance-subtext">Không có</span>
+                              <span className="finance-subtext">An toàn</span>
                             )}
                           </td>
-                          <td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
                             <div className="classroom-actions">
-                              <button
-                                type="button"
-                                className="button button-secondary"
-                                onClick={() => openEditDishModal(dish)}
-                              >
-                                Sửa
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-danger"
-                                onClick={() => handleDeleteDish(dish)}
-                              >
-                                Xóa
-                              </button>
+                              {dish.isSystemTemplate ? (
+                                <button
+                                  type="button"
+                                  className="button button-secondary"
+                                  title="Tạo bản sao riêng cho trường để tự điều chỉnh gia vị / định lượng mà không ảnh hưởng kho chuẩn"
+                                  onClick={() => openCloneDishModal(dish)}
+                                >
+                                  <Icon name="copy" size={14} /> Nhân bản &amp; Tùy chỉnh
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="button button-secondary"
+                                    onClick={() => openEditDishModal(dish)}
+                                  >
+                                    Sửa
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-danger"
+                                    onClick={() => handleDeleteDish(dish)}
+                                  >
+                                    Xóa
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2684,7 +2991,7 @@ export default function NutritionManagement() {
                     </tbody>
                   </table>
                 </div>
-                <PaginationControls pagination={dishPagination} total={dishes.length} onPageChange={setDishPage} />
+                <PaginationControls pagination={dishPagination} total={filteredDishes.length} onPageChange={setDishPage} />
               </>
             )}
           </section>
@@ -3195,6 +3502,7 @@ export default function NutritionManagement() {
         setMenuForm={setNewMenuForm}
         classrooms={classrooms}
         dishes={dishes}
+        menuTemplates={menuTemplates}
         schoolAllergies={schoolAllergies}
         dietaryAlerts={classroomDietaryAlerts}
         blockedAllergens={classroomBlockedAllergens}
@@ -3234,16 +3542,21 @@ export default function NutritionManagement() {
       {returnMenuModalOpen &&
         currentMenu &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !workflowBusyAction) setReturnMenuModalOpen(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Trả thực đơn về Bếp chỉnh sửa"
               onSubmit={handleConfirmReturnMenu}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">YÊU CẦU ĐIỀU CHỈNH THỰC ĐƠN</p>
                   <h2>Trả thực đơn về Trưởng / Phó bếp chỉnh sửa</h2>
@@ -3252,27 +3565,31 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={Boolean(workflowBusyAction)}
                   onClick={() => setReturnMenuModalOpen(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <div className="form-grid">
-                <label className="full-width">
-                  Nội dung cần điều chỉnh (gửi thông báo trực tiếp cho Bộ phận Bếp) *
-                  <textarea
-                    rows={3}
-                    required
-                    value={returnReasonText}
-                    onChange={(e) => setReturnReasonText(e.target.value)}
-                    placeholder="Ví dụ: Đổi món cá Thứ Tư sang thịt băm do trùng món Thứ Ba..."
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    Nội dung cần điều chỉnh (gửi thông báo trực tiếp cho Bộ phận Bếp) *
+                    <textarea
+                      rows={3}
+                      required
+                      value={returnReasonText}
+                      onChange={(e) => setReturnReasonText(e.target.value)}
+                      placeholder="Ví dụ: Đổi món cá Thứ Tư sang thịt băm do trùng món Thứ Ba..."
+                    />
+                  </label>
+                </div>
               </div>
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={Boolean(workflowBusyAction)}
                   onClick={() => setReturnMenuModalOpen(false)}
                 >
                   Hủy
@@ -3286,219 +3603,383 @@ export default function NutritionManagement() {
           document.body
         )}
 
-      {/* 4. Modal Thêm / Sửa Món ăn */}
+      {/* 4. Modal Thêm / Sửa / Nhân bản Món ăn (Sticky Header + Scrollable Body + Sticky Footer) */}
       {showNewDishModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) {
+                setShowNewDishModal(false);
+                setCloningDishSourceId(null);
+              }
+            }}
+          >
             <form
-              className="content-card student-form nt-wide-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-wide-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Cập nhật món ăn của trường"
               onSubmit={handleCreateDish}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
-                  <p className="card-kicker">DANH MỤC MÓN ĂN BÁN TRÚ</p>
-                  <h2>{editingDishId ? 'Cập nhật món ăn' : 'Thêm món ăn mới'}</h2>
+                  <p className="card-kicker">
+                    {cloningDishSourceId
+                      ? 'NHÂN BẢN TỪ KHO CHUẨN HOA NẮNG SANG MÓN RIÊNG CỦA TRƯỜNG'
+                      : 'DANH MỤC MÓN ĂN RIÊNG CỦA TRƯỜNG'}
+                  </p>
+                  <h2>
+                    {cloningDishSourceId
+                      ? 'Nhân bản & Tùy chỉnh món riêng cho trường'
+                      : editingDishId
+                        ? 'Cập nhật món ăn của trường'
+                        : 'Thêm món ăn mới của trường'}
+                  </h2>
                 </div>
                 <button
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
-                  onClick={() => setShowNewDishModal(false)}
+                  disabled={submitting}
+                  onClick={() => {
+                    setShowNewDishModal(false);
+                    setCloningDishSourceId(null);
+                  }}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              <div className="form-grid">
-                <label>
-                  Tên món ăn *
-                  <input
-                    type="text"
-                    required
-                    value={newDishForm.name}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, name: e.target.value })}
-                    placeholder="Ví dụ: Cá hồi sốt cam"
-                  />
-                </label>
-                <label>
-                  Nhóm bữa phục vụ *
-                  <select
-                    value={newDishForm.category}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, category: e.target.value })}
-                  >
-                    {Object.entries(DISH_CATEGORY_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Định lượng 1 suất (g/ml) *
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={newDishForm.servingSizeGram}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, servingSizeGram: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  Năng lượng (Kcal / suất) *
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={newDishForm.calories}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, calories: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  Đạm — Protein (g)
-                  <input
-                    type="number"
-                    min="0"
-                    value={newDishForm.protein}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, protein: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  Chất béo — Lipid (g)
-                  <input
-                    type="number"
-                    min="0"
-                    value={newDishForm.fat}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, fat: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  Tinh bột — Carb (g)
-                  <input
-                    type="number"
-                    min="0"
-                    value={newDishForm.carbs}
-                    onChange={(e) => setNewDishForm({ ...newDishForm, carbs: Number(e.target.value) })}
-                  />
-                </label>
-              </div>
-
-              <div className="nt-slot-box" style={{ marginTop: '14px' }}>
-                <div className="nt-slot-head">
-                  <strong>Dị nguyên có trong món (bấm chọn nếu có)</strong>
-                </div>
-                <div className="nt-chip-list">
-                  {ALLERGEN_OPTIONS.map((al) => {
-                    const active = newDishForm.allergens.includes(al.value);
-                    return (
-                      <button
-                        key={al.value}
-                        type="button"
-                        className={`nt-chip ${active ? 'is-selected' : ''}`}
-                        onClick={() =>
-                          setNewDishForm((prev) => ({
-                            ...prev,
-                            allergens: active
-                              ? prev.allergens.filter((v) => v !== al.value)
-                              : [...prev.allergens, al.value]
-                          }))
-                        }
-                      >
-                        {active ? '✓ ' : ''}
-                        {al.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="nt-slot-box" style={{ marginTop: '12px' }}>
-                <div className="nt-slot-head">
-                  <strong>Định lượng nguyên liệu kho cho 1 trẻ (tùy chọn)</strong>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() =>
-                      setNewDishForm((old) => ({
-                        ...old,
-                        ingredients: [...old.ingredients, { ingredientId: '', ingredientName: '', quantity: '', unit: '' }]
-                      }))
-                    }
-                  >
-                    + Thêm nguyên liệu
-                  </button>
-                </div>
-                {newDishForm.ingredients.map((item, idx) => (
-                  <div key={idx} className="nutrition-recipe-row" style={{ marginTop: '8px' }}>
-                    <select
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label>
+                    Tên món ăn *
+                    <input
+                      type="text"
                       required
-                      value={item.ingredientId}
-                      onChange={(ev) => {
-                        const sel = ingredients.find((ing) => ing._id === ev.target.value);
-                        setNewDishForm((old) => ({
-                          ...old,
-                          ingredients: old.ingredients.map((cur, r) =>
-                            r === idx
-                              ? {
-                                  ingredientId: sel?._id || '',
-                                  ingredientName: sel?.name || '',
-                                  quantity: cur.quantity,
-                                  unit: sel?.unit || ''
-                                }
-                              : cur
-                          )
-                        }));
-                      }}
+                      value={newDishForm.name}
+                      onChange={(e) => setNewDishForm({ ...newDishForm, name: e.target.value })}
+                      placeholder="Ví dụ: Cá hồi sốt cam"
+                    />
+                  </label>
+                  <label>
+                    Nhóm bữa phục vụ *
+                    <select
+                      value={newDishForm.category}
+                      onChange={(e) => setNewDishForm({ ...newDishForm, category: e.target.value })}
                     >
-                      <option value="">-- Chọn nguyên liệu --</option>
-                      {ingredients.map((ing) => (
-                        <option key={ing._id} value={ing._id}>
-                          {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
+                      {Object.entries(DISH_CATEGORY_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label>
+                    Định lượng 1 suất (g/ml){' '}
+                    {newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
+                      ? '(tự cộng)'
+                      : '*'}
                     <input
                       type="number"
-                      min="0.001"
-                      step="any"
+                      min="10"
                       required
-                      placeholder="Lượng / trẻ"
-                      value={item.quantity}
-                      onChange={(ev) =>
-                        setNewDishForm((old) => ({
-                          ...old,
-                          ingredients: old.ingredients.map((cur, r) =>
-                            r === idx ? { ...cur, quantity: ev.target.value } : cur
-                          )
-                        }))
+                      readOnly={
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
                       }
+                      value={
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
+                          ? liveDishModalComputed.servingSizeGram
+                          : newDishForm.servingSizeGram
+                      }
+                      onChange={(e) => setNewDishForm({ ...newDishForm, servingSizeGram: Number(e.target.value) })}
                     />
-                    <span>{item.unit ? formatUnitVi(item.unit, item.ingredientName) : 'ĐVT'}</span>
+                  </label>
+                  <label className="full-width">
+                    Điểm nhấn dinh dưỡng (hiển thị trên bảng thực đơn)
+                    <input
+                      type="text"
+                      value={newDishForm.nutritionQualityNote || ''}
+                      onChange={(e) => setNewDishForm({ ...newDishForm, nutritionQualityNote: e.target.value })}
+                      placeholder="Ví dụ: Giàu DHA, Canxi và Vitamin A tự nhiên..."
+                    />
+                  </label>
+                </div>
+
+                {/* Chuyển đổi Tự động tính P-L-G từ nguyên liệu 100g hoặc Nhập tay */}
+                <div className="nt-slot-box" style={{ marginTop: 12 }}>
+                  <div className="nt-slot-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <strong>Phương thức tính Hàm lượng Dinh dưỡng (trên 1 suất trẻ)</strong>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`finance-filter-pill ${newDishForm.nutritionSourceMode === 'auto_from_ingredients' ? 'is-active' : ''}`}
+                        onClick={() => setNewDishForm((prev) => ({ ...prev, nutritionSourceMode: 'auto_from_ingredients' }))}
+                      >
+                        ⚡ Tự động tính từ nguyên liệu (chuẩn 100g)
+                      </button>
+                      <button
+                        type="button"
+                        className={`finance-filter-pill ${newDishForm.nutritionSourceMode === 'manual' ? 'is-active' : ''}`}
+                        onClick={() =>
+                          setNewDishForm((prev) => ({
+                            ...prev,
+                            nutritionSourceMode: 'manual',
+                            calories: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.calories : prev.calories,
+                            protein: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.protein : prev.protein,
+                            fat: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.fat : prev.fat,
+                            carbs: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.carbs : prev.carbs
+                          }))
+                        }
+                      >
+                        ✍️ Nhập / chỉnh tay Kcal – P – L – G
+                      </button>
+                    </div>
+                  </div>
+
+                  {newDishForm.nutritionSourceMode === 'manual' && (
+                    <div className="form-grid" style={{ marginTop: 10 }}>
+                      <label>
+                        Năng lượng (Kcal / suất) *
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={newDishForm.calories}
+                          onChange={(e) => setNewDishForm({ ...newDishForm, calories: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        Đạm — Protein (g)
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={newDishForm.protein}
+                          onChange={(e) => setNewDishForm({ ...newDishForm, protein: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        Chất béo — Lipid (g)
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={newDishForm.fat}
+                          onChange={(e) => setNewDishForm({ ...newDishForm, fat: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        Tinh bột — Carb (g)
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={newDishForm.carbs}
+                          onChange={(e) => setNewDishForm({ ...newDishForm, carbs: Number(e.target.value) })}
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 10 }}>
+                    <NutritionBalanceWidget
+                      mode="dish"
+                      nutrition={
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                          ? liveDishModalComputed
+                          : newDishForm
+                      }
+                      title="HÀM LƯỢNG DINH DƯỠNG 1 KHẨU PHẦN BÉ"
+                    />
+                  </div>
+                </div>
+
+                {/* Bảng định lượng nguyên liệu 1 trẻ (chống chọn trùng lặp + hiển thị Kcal từng dòng) */}
+                <div className="nt-slot-box" style={{ marginTop: '12px' }}>
+                  <div className="nt-slot-head">
+                    <strong>Định lượng nguyên liệu cho 1 trẻ ({newDishForm.ingredients.length} nguyên liệu)</strong>
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() =>
+                      disabled={newDishForm.ingredients.length >= availableRecipeIngredients.length}
+                      onClick={() => {
+                        const usedIds = new Set(newDishForm.ingredients.map((r) => String(r.ingredientId)));
+                        const nextIng = availableRecipeIngredients.find((ing) => !usedIds.has(String(ing._id)));
+                        if (!nextIng) {
+                          showFeedback('warning', 'Đã chọn hết danh sách nguyên liệu hiện có.');
+                          return;
+                        }
+                        const defaultQty =
+                          nextIng.unit === 'kg' || nextIng.unit === 'l'
+                            ? 0.04
+                            : nextIng.unit === 'piece' || nextIng.unit === 'box'
+                              ? 1
+                              : 30;
                         setNewDishForm((old) => ({
                           ...old,
-                          ingredients: old.ingredients.filter((_, r) => r !== idx)
-                        }))
-                      }
+                          ingredients: [
+                            ...old.ingredients,
+                            {
+                              ingredientId: String(nextIng._id),
+                              ingredientName: nextIng.name,
+                              quantity: defaultQty,
+                              unit: nextIng.unit || 'g'
+                            }
+                          ]
+                        }));
+                      }}
                     >
-                      Xóa
+                      + Thêm nguyên liệu
                     </button>
                   </div>
-                ))}
+
+                  {newDishForm.ingredients.length === 0 ? (
+                    <small style={{ color: '#58677E', display: 'block', padding: '4px 0' }}>
+                      Bấm <strong>&ldquo;+ Thêm nguyên liệu&rdquo;</strong> để hệ thống tự tính Kcal, Đạm, Béo, Tinh bột và đối chiếu tồn kho thực phẩm.
+                    </small>
+                  ) : (
+                    newDishForm.ingredients.map((item, idx) => {
+                      const matchedRow = liveDishModalComputed.rows.find((r) => r.rowIndex === idx);
+                      const usedByOthers = new Set(
+                        newDishForm.ingredients
+                          .filter((_, r) => r !== idx)
+                          .map((cur) => String(cur.ingredientId))
+                      );
+                      return (
+                        <div key={`${item.ingredientId}-${idx}`} className="nutrition-recipe-row" style={{ marginTop: '8px' }}>
+                          <select
+                            required
+                            value={item.ingredientId}
+                            onChange={(ev) => {
+                              const sel = availableRecipeIngredients.find((ing) => String(ing._id) === ev.target.value);
+                              setNewDishForm((old) => ({
+                                ...old,
+                                ingredients: old.ingredients.map((cur, r) =>
+                                  r === idx
+                                    ? {
+                                        ingredientId: sel?._id || '',
+                                        ingredientName: sel?.name || '',
+                                        quantity: cur.quantity || 30,
+                                        unit: sel?.unit || 'g'
+                                      }
+                                    : cur
+                                )
+                              }));
+                            }}
+                          >
+                            <option value="">-- Chọn nguyên liệu --</option>
+                            {availableRecipeIngredients.map((ing) => (
+                              <option
+                                key={ing._id}
+                                value={ing._id}
+                                disabled={usedByOthers.has(String(ing._id))}
+                              >
+                                {ing.isSystemStandard ? '★ ' : ''}
+                                {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)}
+                                {ing.caloriesPer100g ? ` · ${ing.caloriesPer100g} Kcal/100g` : ''})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="any"
+                            required
+                            placeholder="Lượng / trẻ"
+                            value={item.quantity}
+                            onChange={(ev) =>
+                              setNewDishForm((old) => ({
+                                ...old,
+                                ingredients: old.ingredients.map((cur, r) =>
+                                  r === idx ? { ...cur, quantity: ev.target.value } : cur
+                                )
+                              }))
+                            }
+                          />
+                          <span>
+                            {item.unit ? formatUnitVi(item.unit, item.ingredientName) : 'ĐVT'}
+                            {matchedRow ? (
+                              <small style={{ display: 'block', fontSize: 11, color: '#1E6A34', fontWeight: 700 }}>
+                                {matchedRow.calories} Kcal
+                              </small>
+                            ) : null}
+                          </span>
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            onClick={() =>
+                              setNewDishForm((old) => ({
+                                ...old,
+                                ingredients: old.ingredients.filter((_, r) => r !== idx)
+                              }))
+                            }
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="nt-slot-box" style={{ marginTop: '12px' }}>
+                  <div className="nt-slot-head">
+                    <strong>Dị nguyên có trong món (tự động nhận diện từ nguyên liệu &amp; bấm chọn thêm)</strong>
+                  </div>
+                  <div className="nt-chip-list">
+                    {ALLERGEN_OPTIONS.map((al) => {
+                      const autoHas =
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' &&
+                        liveDishModalComputed.allergens.includes(al.value);
+                      const active = autoHas || newDishForm.allergens.includes(al.value);
+                      return (
+                        <button
+                          key={al.value}
+                          type="button"
+                          className={`nt-chip ${active ? 'is-selected' : ''}`}
+                          onClick={() => {
+                            if (autoHas) return;
+                            setNewDishForm((prev) => ({
+                              ...prev,
+                              allergens: prev.allergens.includes(al.value)
+                                ? prev.allergens.filter((v) => v !== al.value)
+                                : [...prev.allergens, al.value]
+                            }));
+                          }}
+                        >
+                          {active ? '✓ ' : ''}
+                          {al.label}
+                          {autoHas ? ' (tự động)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              <div className="form-actions">
-                <button type="button" className="button button-secondary" onClick={() => setShowNewDishModal(false)}>
+              <div className="form-actions nt-modal-footer">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={submitting}
+                  onClick={() => {
+                    setShowNewDishModal(false);
+                    setCloningDishSourceId(null);
+                  }}
+                >
                   Hủy
                 </button>
                 <button type="submit" className="button button-primary" disabled={submitting}>
-                  {submitting ? 'Đang lưu...' : editingDishId ? 'Lưu cập nhật' : 'Thêm món ăn'}
+                  {submitting
+                    ? 'Đang lưu...'
+                    : cloningDishSourceId
+                      ? 'Lưu bản nhân bản riêng của trường'
+                      : editingDishId
+                        ? 'Lưu cập nhật'
+                        : 'Thêm món ăn'}
                 </button>
               </div>
             </form>
@@ -3509,16 +3990,21 @@ export default function NutritionManagement() {
       {/* 5. Modal Nhập kho thực phẩm */}
       {showImportStockModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowImportStockModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Nhập kho thực phẩm"
               onSubmit={handleImportStock}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">NHẬP LÔ THỰC PHẨM MỚI</p>
                   <h2>Nhập kho &amp; Ghi nhận Hạn sử dụng</h2>
@@ -3527,118 +4013,123 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowImportStockModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              <div className="form-grid">
-                <label className="full-width">
-                  <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>Nguyên liệu nhập *</span>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      style={{ minHeight: '30px', padding: '0 10px', fontSize: '12px' }}
-                      onClick={() => setShowNewIngredientModal(true)}
-                    >
-                      + Tạo nguyên liệu mới
-                    </button>
-                  </span>
-                  <select
-                    required
-                    value={importStockForm.ingredientId}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, ingredientId: e.target.value })}
-                  >
-                    <option value="">-- Chọn nguyên liệu --</option>
-                    {ingredients.map((ing) => (
-                      <option key={ing._id} value={ing._id}>
-                        {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Số lượng nhập *
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="any"
-                    required
-                    value={importStockForm.quantity}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, quantity: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Đơn giá nhập (VNĐ)
-                  <input
-                    type="number"
-                    min="0"
-                    value={importStockForm.costPerUnit}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, costPerUnit: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Hạn sử dụng *
-                  <input
-                    type="date"
-                    required
-                    value={importStockForm.expiryDate}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, expiryDate: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Nhà cung cấp *
-                  <input
-                    type="text"
-                    required
-                    value={importStockForm.supplierName}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
-                    placeholder="Tên đơn vị giao thực phẩm"
-                  />
-                </label>
-
-                <label className="full-width">
-                  Khu vực bảo quản *
-                  <select
-                    required
-                    value={importStockForm.storageLocation}
-                    onChange={(e) => setImportStockForm({ ...importStockForm, storageLocation: e.target.value })}
-                  >
-                    <option value="Kho mát">Kho mát</option>
-                    <option value="Kho lạnh 01">Kho lạnh 01</option>
-                    <option value="Kho lạnh 02">Kho lạnh 02</option>
-                    <option value="Kho khô">Kho khô</option>
-                    <option value="Khu sơ chế">Khu sơ chế</option>
-                    <option value="other">Vị trí khác...</option>
-                  </select>
-                </label>
-
-                {importStockForm.storageLocation === 'other' && (
+              <div className="nt-modal-body">
+                <div className="form-grid">
                   <label className="full-width">
-                    Tên vị trí bảo quản cụ thể *
+                    <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span>Nguyên liệu nhập *</span>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        style={{ minHeight: '30px', padding: '0 10px', fontSize: '12px' }}
+                        onClick={() => setShowNewIngredientModal(true)}
+                      >
+                        + Tạo nguyên liệu mới
+                      </button>
+                    </span>
+                    <select
+                      required
+                      value={importStockForm.ingredientId}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, ingredientId: e.target.value })}
+                    >
+                      <option value="">-- Chọn nguyên liệu --</option>
+                      {availableRecipeIngredients.map((ing) => (
+                        <option key={ing._id} value={ing._id}>
+                          {ing.isSystemStandard ? '★ ' : ''}
+                          {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    Số lượng nhập *
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="any"
+                      required
+                      value={importStockForm.quantity}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, quantity: e.target.value })}
+                    />
+                  </label>
+
+                  <label>
+                    Đơn giá nhập (VNĐ)
+                    <input
+                      type="number"
+                      min="0"
+                      value={importStockForm.costPerUnit}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, costPerUnit: e.target.value })}
+                    />
+                  </label>
+
+                  <label>
+                    Hạn sử dụng *
+                    <input
+                      type="date"
+                      required
+                      value={importStockForm.expiryDate}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, expiryDate: e.target.value })}
+                    />
+                  </label>
+
+                  <label>
+                    Nhà cung cấp *
                     <input
                       type="text"
                       required
-                      value={importStockForm.customStorageLocation}
-                      onChange={(e) =>
-                        setImportStockForm({ ...importStockForm, customStorageLocation: e.target.value })
-                      }
-                      placeholder="Ví dụ: Tủ đông số 3"
+                      value={importStockForm.supplierName}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
+                      placeholder="Tên đơn vị giao thực phẩm"
                     />
                   </label>
-                )}
+
+                  <label className="full-width">
+                    Khu vực bảo quản *
+                    <select
+                      required
+                      value={importStockForm.storageLocation}
+                      onChange={(e) => setImportStockForm({ ...importStockForm, storageLocation: e.target.value })}
+                    >
+                      <option value="Kho mát">Kho mát</option>
+                      <option value="Kho lạnh 01">Kho lạnh 01</option>
+                      <option value="Kho lạnh 02">Kho lạnh 02</option>
+                      <option value="Kho khô">Kho khô</option>
+                      <option value="Khu sơ chế">Khu sơ chế</option>
+                      <option value="other">Vị trí khác...</option>
+                    </select>
+                  </label>
+
+                  {importStockForm.storageLocation === 'other' && (
+                    <label className="full-width">
+                      Tên vị trí bảo quản cụ thể *
+                      <input
+                        type="text"
+                        required
+                        value={importStockForm.customStorageLocation}
+                        onChange={(e) =>
+                          setImportStockForm({ ...importStockForm, customStorageLocation: e.target.value })
+                        }
+                        placeholder="Ví dụ: Tủ đông số 3"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
 
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowImportStockModal(false)}
                 >
                   Hủy
@@ -3655,16 +4146,21 @@ export default function NutritionManagement() {
       {/* 6. Modal Xuất kho cho bếp */}
       {showExportStockModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowExportStockModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Xuất nguyên liệu cho Bếp nấu"
               onSubmit={handleExportStock}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">XUẤT KHO CHẾ BIẾN (FEFO)</p>
                   <h2>Xuất nguyên liệu cho Bếp nấu</h2>
@@ -3673,66 +4169,70 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowExportStockModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              <div className="form-grid">
-                <label className="full-width">
-                  Nguyên liệu cần xuất *
-                  <select
-                    required
-                    value={exportStockForm.ingredientId}
-                    onChange={(e) => setExportStockForm({ ...exportStockForm, ingredientId: e.target.value })}
-                  >
-                    <option value="">-- Chọn nguyên liệu --</option>
-                    {ingredients.map((ing) => (
-                      <option key={ing._id} value={ing._id}>
-                        {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Số lượng xuất *
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="any"
-                    required
-                    value={exportStockForm.quantity}
-                    onChange={(e) => setExportStockForm({ ...exportStockForm, quantity: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Dùng cho bữa ăn *
-                  <select
-                    value={exportStockForm.mealType}
-                    onChange={(e) => setExportStockForm({ ...exportStockForm, mealType: e.target.value })}
-                  >
-                    {Object.entries(MEAL_TYPE_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="full-width">
-                  Ghi chú xuất kho
-                  <input
-                    type="text"
-                    value={exportStockForm.reason}
-                    onChange={(e) => setExportStockForm({ ...exportStockForm, reason: e.target.value })}
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    Nguyên liệu cần xuất *
+                    <select
+                      required
+                      value={exportStockForm.ingredientId}
+                      onChange={(e) => setExportStockForm({ ...exportStockForm, ingredientId: e.target.value })}
+                    >
+                      <option value="">-- Chọn nguyên liệu --</option>
+                      {ingredients.map((ing) => (
+                        <option key={ing._id} value={ing._id}>
+                          {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Số lượng xuất *
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="any"
+                      required
+                      value={exportStockForm.quantity}
+                      onChange={(e) => setExportStockForm({ ...exportStockForm, quantity: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Dùng cho bữa ăn *
+                    <select
+                      value={exportStockForm.mealType}
+                      onChange={(e) => setExportStockForm({ ...exportStockForm, mealType: e.target.value })}
+                    >
+                      {Object.entries(MEAL_TYPE_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="full-width">
+                    Ghi chú xuất kho
+                    <input
+                      type="text"
+                      value={exportStockForm.reason}
+                      onChange={(e) => setExportStockForm({ ...exportStockForm, reason: e.target.value })}
+                    />
+                  </label>
+                </div>
               </div>
 
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowExportStockModal(false)}
                 >
                   Hủy
@@ -3749,16 +4249,21 @@ export default function NutritionManagement() {
       {/* 7. Modal Hoàn trả nguyên liệu chưa dùng */}
       {showReturnLotModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowReturnLotModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Hoàn trả nguyên liệu chưa qua chế biến"
               onSubmit={handleReturnUnusedFood}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">HOÀN TRẢ NGUYÊN LIỆU NGUYÊN TRẠNG</p>
                   <h2>Cộng lại nguyên liệu chưa qua chế biến</h2>
@@ -3767,95 +4272,99 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowReturnLotModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              <div className="form-grid">
-                <label className="full-width">
-                  Phiếu xuất nguồn *
-                  <select
-                    required
-                    value={returnFoodForm.sourceExportTransactionId}
-                    onChange={(e) =>
-                      setReturnFoodForm({
-                        ...returnFoodForm,
-                        sourceExportTransactionId: e.target.value,
-                        inventoryId: '',
-                        quantity: ''
-                      })
-                    }
-                  >
-                    <option value="">-- Chọn phiếu đã xuất --</option>
-                    {exportTransactions.map((tx) => (
-                      <option key={tx._id} value={tx._id}>
-                        {new Date(tx.createdAt).toLocaleString('vi-VN')} — {cleanFoodLabel(tx.ingredientName)} ({Math.abs(tx.quantity)}{' '}
-                        {formatUnitVi(tx.unit, tx.ingredientName)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {returnFoodForm.sourceExportTransactionId && (
+              <div className="nt-modal-body">
+                <div className="form-grid">
                   <label className="full-width">
-                    Lô hàng hoàn trả *
+                    Phiếu xuất nguồn *
                     <select
                       required
-                      value={returnFoodForm.inventoryId}
+                      value={returnFoodForm.sourceExportTransactionId}
                       onChange={(e) =>
-                        setReturnFoodForm({ ...returnFoodForm, inventoryId: e.target.value, quantity: '' })
+                        setReturnFoodForm({
+                          ...returnFoodForm,
+                          sourceExportTransactionId: e.target.value,
+                          inventoryId: '',
+                          quantity: ''
+                        })
                       }
                     >
-                      <option value="">-- Chọn lô --</option>
-                      {returnableLots.map((lot) => (
-                        <option key={lot.inventoryId} value={lot.inventoryId}>
-                          {lot.batchNumber} — tối đa {lot.remainingQuantity} {formatUnitVi(lot.unit)}
+                      <option value="">-- Chọn phiếu đã xuất --</option>
+                      {exportTransactions.map((tx) => (
+                        <option key={tx._id} value={tx._id}>
+                          {new Date(tx.createdAt).toLocaleString('vi-VN')} — {cleanFoodLabel(tx.ingredientName)} ({Math.abs(tx.quantity)}{' '}
+                          {formatUnitVi(tx.unit, tx.ingredientName)})
                         </option>
                       ))}
                     </select>
                   </label>
-                )}
 
-                <label>
-                  Số lượng hoàn lại *
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="any"
-                    max={returnableLots.find((l) => l.inventoryId === returnFoodForm.inventoryId)?.remainingQuantity}
-                    required
-                    value={returnFoodForm.quantity}
-                    onChange={(e) => setReturnFoodForm({ ...returnFoodForm, quantity: e.target.value })}
-                  />
-                </label>
+                  {returnFoodForm.sourceExportTransactionId && (
+                    <label className="full-width">
+                      Lô hàng hoàn trả *
+                      <select
+                        required
+                        value={returnFoodForm.inventoryId}
+                        onChange={(e) =>
+                          setReturnFoodForm({ ...returnFoodForm, inventoryId: e.target.value, quantity: '' })
+                        }
+                      >
+                        <option value="">-- Chọn lô --</option>
+                        {returnableLots.map((lot) => (
+                          <option key={lot.inventoryId} value={lot.inventoryId}>
+                            {lot.batchNumber} — tối đa {lot.remainingQuantity} {formatUnitVi(lot.unit)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
-                <label>
-                  Lý do hoàn trả
-                  <input
-                    type="text"
-                    value={returnFoodForm.reason}
-                    onChange={(e) => setReturnFoodForm({ ...returnFoodForm, reason: e.target.value })}
-                  />
-                </label>
+                  <label>
+                    Số lượng hoàn lại *
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="any"
+                      max={returnableLots.find((l) => l.inventoryId === returnFoodForm.inventoryId)?.remainingQuantity}
+                      required
+                      value={returnFoodForm.quantity}
+                      onChange={(e) => setReturnFoodForm({ ...returnFoodForm, quantity: e.target.value })}
+                    />
+                  </label>
 
-                <label className="full-width" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexDirection: 'row' }}>
-                  <input
-                    type="checkbox"
-                    required
-                    checked={returnFoodForm.rawAndSafe}
-                    onChange={(e) => setReturnFoodForm({ ...returnFoodForm, rawAndSafe: e.target.checked })}
-                    style={{ width: '20px', height: '20px' }}
-                  />
-                  <span>Xác nhận nguyên liệu chưa sơ chế/nấu, còn hạn sử dụng và bảo quản an toàn.</span>
-                </label>
+                  <label>
+                    Lý do hoàn trả
+                    <input
+                      type="text"
+                      value={returnFoodForm.reason}
+                      onChange={(e) => setReturnFoodForm({ ...returnFoodForm, reason: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="full-width" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexDirection: 'row' }}>
+                    <input
+                      type="checkbox"
+                      required
+                      checked={returnFoodForm.rawAndSafe}
+                      onChange={(e) => setReturnFoodForm({ ...returnFoodForm, rawAndSafe: e.target.checked })}
+                      style={{ width: '20px', height: '20px' }}
+                    />
+                    <span>Xác nhận nguyên liệu chưa sơ chế/nấu, còn hạn sử dụng và bảo quản an toàn.</span>
+                  </label>
+                </div>
               </div>
 
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowReturnLotModal(false)}
                 >
                   Hủy
@@ -3873,16 +4382,21 @@ export default function NutritionManagement() {
       {showDisposeLotModal &&
         selectedInventoryLot &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowDisposeLotModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Biên bản hủy lô thực phẩm"
               onSubmit={handleDisposeLot}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">BIÊN BẢN HỦY LÔ THỰC PHẨM</p>
                   <h2>
@@ -3894,26 +4408,30 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowDisposeLotModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <div className="form-grid">
-                <label className="full-width">
-                  Lý do hủy lô *
-                  <textarea
-                    rows={2}
-                    required
-                    value={disposeReason}
-                    onChange={(e) => setDisposeReason(e.target.value)}
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    Lý do hủy lô *
+                    <textarea
+                      rows={2}
+                      required
+                      value={disposeReason}
+                      onChange={(e) => setDisposeReason(e.target.value)}
+                    />
+                  </label>
+                </div>
               </div>
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowDisposeLotModal(false)}
                 >
                   Hủy
@@ -3931,16 +4449,21 @@ export default function NutritionManagement() {
       {showReconcileLotModal &&
         selectedInventoryLot &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowReconcileLotModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Kiểm kê lô thực phẩm"
               onSubmit={handleReconcileLot}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">KIỂM KÊ THỰC TẾ</p>
                   <h2>
@@ -3951,37 +4474,41 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowReconcileLotModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <div className="form-grid">
-                <label>
-                  Số lượng thực tế đếm được ({formatUnitVi(selectedInventoryLot.unit, selectedInventoryLot.ingredientName)}) *
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    required
-                    value={reconcileForm.actualQuantity}
-                    onChange={(e) => setReconcileForm({ ...reconcileForm, actualQuantity: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Ghi chú chênh lệch
-                  <input
-                    type="text"
-                    value={reconcileForm.notes}
-                    onChange={(e) => setReconcileForm({ ...reconcileForm, notes: e.target.value })}
-                    placeholder="Ví dụ: Hao hụt tự nhiên"
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label>
+                    Số lượng thực tế đếm được ({formatUnitVi(selectedInventoryLot.unit, selectedInventoryLot.ingredientName)}) *
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      value={reconcileForm.actualQuantity}
+                      onChange={(e) => setReconcileForm({ ...reconcileForm, actualQuantity: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Ghi chú chênh lệch
+                    <input
+                      type="text"
+                      value={reconcileForm.notes}
+                      onChange={(e) => setReconcileForm({ ...reconcileForm, notes: e.target.value })}
+                      placeholder="Ví dụ: Hao hụt tự nhiên"
+                    />
+                  </label>
+                </div>
               </div>
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowReconcileLotModal(false)}
                 >
                   Hủy
@@ -3998,83 +4525,92 @@ export default function NutritionManagement() {
       {/* 10. Modal Thêm nguyên liệu chuẩn */}
       {showNewIngredientModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowNewIngredientModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Thêm nguyên liệu kho"
               onSubmit={handleCreateIngredient}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
-                  <p className="card-kicker">DANH MỤC NGUYÊN LIỆU KHO</p>
-                  <h2>Thêm nguyên liệu chuẩn</h2>
+                  <p className="card-kicker">DANH MỤC NGUYÊN LIỆU KHO CỦA TRƯỜNG</p>
+                  <h2>Thêm nguyên liệu mới</h2>
                 </div>
                 <button
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowNewIngredientModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <div className="form-grid">
-                <label className="full-width">
-                  Tên nguyên liệu *
-                  <input
-                    type="text"
-                    required
-                    value={newIngredientForm.name}
-                    onChange={(e) => setNewIngredientForm({ ...newIngredientForm, name: e.target.value })}
-                    placeholder="Ví dụ: Thịt thăn heo sạch"
-                  />
-                </label>
-                <label>
-                  Nhóm thực phẩm *
-                  <select
-                    value={newIngredientForm.category}
-                    onChange={(e) => setNewIngredientForm({ ...newIngredientForm, category: e.target.value })}
-                  >
-                    {Object.entries(INGREDIENT_CATEGORY_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Đơn vị tính *
-                  <select
-                    value={newIngredientForm.unit}
-                    onChange={(e) => setNewIngredientForm({ ...newIngredientForm, unit: e.target.value })}
-                  >
-                    <option value="kg">kg</option>
-                    <option value="g">g</option>
-                    <option value="l">lít</option>
-                    <option value="ml">ml</option>
-                    <option value="piece">quả / cái</option>
-                    <option value="box">hộp</option>
-                    <option value="pack">gói</option>
-                  </select>
-                </label>
-                <label>
-                  Ngưỡng cảnh báo sắp hết *
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={newIngredientForm.minStockAlert}
-                    onChange={(e) => setNewIngredientForm({ ...newIngredientForm, minStockAlert: e.target.value })}
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    Tên nguyên liệu *
+                    <input
+                      type="text"
+                      required
+                      value={newIngredientForm.name}
+                      onChange={(e) => setNewIngredientForm({ ...newIngredientForm, name: e.target.value })}
+                      placeholder="Ví dụ: Thịt thăn heo sạch"
+                    />
+                  </label>
+                  <label>
+                    Nhóm thực phẩm *
+                    <select
+                      value={newIngredientForm.category}
+                      onChange={(e) => setNewIngredientForm({ ...newIngredientForm, category: e.target.value })}
+                    >
+                      {Object.entries(INGREDIENT_CATEGORY_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Đơn vị tính *
+                    <select
+                      value={newIngredientForm.unit}
+                      onChange={(e) => setNewIngredientForm({ ...newIngredientForm, unit: e.target.value })}
+                    >
+                      <option value="kg">kg</option>
+                      <option value="g">g</option>
+                      <option value="l">lít</option>
+                      <option value="ml">ml</option>
+                      <option value="piece">quả / cái</option>
+                      <option value="box">hộp</option>
+                      <option value="pack">gói</option>
+                    </select>
+                  </label>
+                  <label>
+                    Ngưỡng cảnh báo sắp hết *
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={newIngredientForm.minStockAlert}
+                      onChange={(e) => setNewIngredientForm({ ...newIngredientForm, minStockAlert: e.target.value })}
+                    />
+                  </label>
+                </div>
               </div>
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowNewIngredientModal(false)}
                 >
                   Hủy
@@ -4088,21 +4624,29 @@ export default function NutritionManagement() {
           document.body
         )}
 
-      {/* 11. Modal Quản lý danh mục nguyên liệu */}
+      {/* 11. Modal Quản lý danh mục nguyên liệu của trường (Có tìm kiếm & phân trang) */}
       {showIngredientManager &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) {
+                setEditingIngredient(null);
+                setShowIngredientManager(false);
+              }
+            }}
+          >
             <div
-              className="content-card student-form nt-wide-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-wide-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Danh sách nguyên liệu kho của trường"
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
-                  <p className="card-kicker">DANH MỤC KHO DÙNG CHUNG</p>
-                  <h2>Danh sách Nguyên liệu ({ingredients.length})</h2>
+                  <p className="card-kicker">DANH MỤC KHO CỦA TRƯỜNG</p>
+                  <h2>Danh sách Nguyên liệu ({filteredManagedIngredients.length})</h2>
                 </div>
                 <div className="classroom-actions">
                   {!editingIngredient && (
@@ -4121,6 +4665,7 @@ export default function NutritionManagement() {
                     type="button"
                     className="button button-secondary modal-close-btn"
                     aria-label="Đóng"
+                    disabled={submitting}
                     onClick={() => {
                       setEditingIngredient(null);
                       setShowIngredientManager(false);
@@ -4131,120 +4676,160 @@ export default function NutritionManagement() {
                 </div>
               </div>
 
-              {editingIngredient ? (
-                <form onSubmit={handleUpdateIngredient}>
-                  <div className="form-grid">
-                    <label>
-                      Tên nguyên liệu *
+              <div className="nt-modal-body">
+                {editingIngredient ? (
+                  <form id="nt-edit-ing-form" onSubmit={handleUpdateIngredient}>
+                    <div className="form-grid">
+                      <label>
+                        Tên nguyên liệu *
+                        <input
+                          type="text"
+                          required
+                          value={editingIngredient.name}
+                          onChange={(e) => setEditingIngredient({ ...editingIngredient, name: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Nhóm *
+                        <select
+                          value={editingIngredient.category}
+                          onChange={(e) => setEditingIngredient({ ...editingIngredient, category: e.target.value })}
+                        >
+                          {Object.entries(INGREDIENT_CATEGORY_LABELS).map(([k, label]) => (
+                            <option key={k} value={k}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Đơn vị *
+                        <select
+                          value={editingIngredient.unit}
+                          onChange={(e) => setEditingIngredient({ ...editingIngredient, unit: e.target.value })}
+                        >
+                          <option value="kg">kg</option>
+                          <option value="g">g</option>
+                          <option value="l">lít</option>
+                          <option value="ml">ml</option>
+                          <option value="piece">quả / cái</option>
+                          <option value="box">hộp</option>
+                          <option value="pack">gói</option>
+                        </select>
+                      </label>
+                      <label>
+                        Ngưỡng cảnh báo tồn *
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={editingIngredient.minStockAlert}
+                          onChange={(e) => setEditingIngredient({ ...editingIngredient, minStockAlert: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div style={{ marginBottom: 10 }}>
                       <input
-                        type="text"
-                        required
-                        value={editingIngredient.name}
-                        onChange={(e) => setEditingIngredient({ ...editingIngredient, name: e.target.value })}
+                        type="search"
+                        value={ingManagerSearch}
+                        onChange={(e) => {
+                          setIngManagerSearch(e.target.value);
+                          setIngManagerPage(1);
+                        }}
+                        placeholder="Tìm tên nguyên liệu trong kho..."
+                        style={{ maxWidth: 320 }}
                       />
-                    </label>
-                    <label>
-                      Nhóm *
-                      <select
-                        value={editingIngredient.category}
-                        onChange={(e) => setEditingIngredient({ ...editingIngredient, category: e.target.value })}
-                      >
-                        {Object.entries(INGREDIENT_CATEGORY_LABELS).map(([k, label]) => (
-                          <option key={k} value={k}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Đơn vị *
-                      <select
-                        value={editingIngredient.unit}
-                        onChange={(e) => setEditingIngredient({ ...editingIngredient, unit: e.target.value })}
-                      >
-                        <option value="kg">kg</option>
-                        <option value="g">g</option>
-                        <option value="l">lít</option>
-                        <option value="ml">ml</option>
-                        <option value="piece">quả / cái</option>
-                        <option value="box">hộp</option>
-                        <option value="pack">gói</option>
-                      </select>
-                    </label>
-                    <label>
-                      Ngưỡng cảnh báo tồn *
-                      <input
-                        type="number"
-                        min="0"
-                        required
-                        value={editingIngredient.minStockAlert}
-                        onChange={(e) => setEditingIngredient({ ...editingIngredient, minStockAlert: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                  <div className="form-actions">
-                    <button type="button" className="button button-secondary" onClick={() => setEditingIngredient(null)}>
+                    </div>
+                    <div className="finance-table-wrap">
+                      <table className="finance-table">
+                        <thead>
+                          <tr>
+                            <th>Tên nguyên liệu</th>
+                            <th>Nhóm</th>
+                            <th>Đơn vị</th>
+                            <th>Ngưỡng cảnh báo</th>
+                            <th>Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {managedIngredientsPagination.rows.map((ing) => (
+                            <tr key={ing._id}>
+                              <td>
+                                <strong>{cleanFoodLabel(ing.name)}</strong>
+                              </td>
+                              <td>{INGREDIENT_CATEGORY_LABELS[ing.category] || ing.category}</td>
+                              <td>{formatUnitVi(ing.unit, ing.name)}</td>
+                              <td>
+                                {ing.minStockAlert} {formatUnitVi(ing.unit, ing.name)}
+                              </td>
+                              <td>
+                                <div className="classroom-actions">
+                                  <button
+                                    type="button"
+                                    className="button button-secondary"
+                                    onClick={() => setEditingIngredient({ ...ing })}
+                                  >
+                                    Sửa
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-danger"
+                                    disabled={submitting}
+                                    onClick={() => handleDeleteIngredient(ing)}
+                                  >
+                                    Xóa
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {!filteredManagedIngredients.length && (
+                            <tr>
+                              <td colSpan={5} style={{ textAlign: 'center' }}>
+                                Không có nguyên liệu phù hợp.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    <PaginationControls
+                      pagination={managedIngredientsPagination}
+                      total={filteredManagedIngredients.length}
+                      onPageChange={setIngManagerPage}
+                    />
+                  </>
+                )}
+              </div>
+
+              <div className="form-actions nt-modal-footer">
+                {editingIngredient ? (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={submitting}
+                      onClick={() => setEditingIngredient(null)}
+                    >
                       Quay lại
                     </button>
-                    <button type="submit" className="button button-primary" disabled={submitting}>
-                      Lưu thay đổi
+                    <button type="submit" form="nt-edit-ing-form" className="button button-primary" disabled={submitting}>
+                      {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
                     </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="finance-table-wrap">
-                  <table className="finance-table">
-                    <thead>
-                      <tr>
-                        <th>Tên nguyên liệu</th>
-                        <th>Nhóm</th>
-                        <th>Đơn vị</th>
-                        <th>Ngưỡng cảnh báo</th>
-                        <th>Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ingredients.map((ing) => (
-                        <tr key={ing._id}>
-                          <td>
-                            <strong>{cleanFoodLabel(ing.name)}</strong>
-                          </td>
-                          <td>{INGREDIENT_CATEGORY_LABELS[ing.category] || ing.category}</td>
-                          <td>{formatUnitVi(ing.unit, ing.name)}</td>
-                          <td>
-                            {ing.minStockAlert} {formatUnitVi(ing.unit, ing.name)}
-                          </td>
-                          <td>
-                            <div className="classroom-actions">
-                              <button
-                                type="button"
-                                className="button button-secondary"
-                                onClick={() => setEditingIngredient({ ...ing })}
-                              >
-                                Sửa
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-danger"
-                                onClick={() => handleDeleteIngredient(ing)}
-                              >
-                                Xóa
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {!ingredients.length && (
-                        <tr>
-                          <td colSpan={5} style={{ textAlign: 'center' }}>
-                            Chưa có nguyên liệu nào.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setShowIngredientManager(false)}
+                  >
+                    Đóng
+                  </button>
+                )}
+              </div>
             </div>
           </div>,
           document.body
@@ -4253,16 +4838,21 @@ export default function NutritionManagement() {
       {/* 12. Modal Tạo đề xuất mua sắm / sửa chữa bếp */}
       {showNewRequestModal &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowNewRequestModal(false);
+            }}
+          >
             <form
-              className="content-card student-form nt-wide-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-wide-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Gửi đề xuất mua sắm / sửa chữa nhà bếp"
               onSubmit={handleCreateRequest}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">ĐỀ XUẤT BỘ PHẬN BẾP</p>
                   <h2>Gửi đề xuất mua sắm / sửa chữa</h2>
@@ -4271,124 +4861,128 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setShowNewRequestModal(false)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
-              <div className="form-grid">
-                <label>
-                  Loại đề xuất *
-                  <select
-                    value={newRequestForm.requestType}
-                    onChange={(e) => setNewRequestForm({ ...newRequestForm, requestType: e.target.value })}
-                  >
-                    <option value="equipment_new">Mua dụng cụ / tủ lưu mẫu / thiết bị mới</option>
-                    <option value="equipment_repair">Sửa chữa thiết bị bếp</option>
-                    <option value="ingredient_purchase">Mua bổ sung nguyên liệu</option>
-                    <option value="cleaning_supplies">Vật tư vệ sinh / hộp lưu mẫu tiệt trùng</option>
-                  </select>
-                </label>
-                <label>
-                  Tiêu đề đề xuất *
-                  <input
-                    type="text"
-                    required
-                    value={newRequestForm.title}
-                    onChange={(e) => setNewRequestForm({ ...newRequestForm, title: e.target.value })}
-                    placeholder="Ví dụ: Bổ sung 30 hộp inox tiệt trùng lưu mẫu 24h"
-                  />
-                </label>
-              </div>
-
-              <div className="nt-slot-box" style={{ marginTop: '14px' }}>
-                <div className="nt-slot-head">
-                  <strong>Danh sách hạng mục đề xuất</strong>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() =>
-                      setNewRequestForm((prev) => ({
-                        ...prev,
-                        items: [...prev.items, { name: '', quantity: 1, unit: 'cái', estimatedCost: 0 }]
-                      }))
-                    }
-                  >
-                    + Thêm dòng
-                  </button>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label>
+                    Loại đề xuất *
+                    <select
+                      value={newRequestForm.requestType}
+                      onChange={(e) => setNewRequestForm({ ...newRequestForm, requestType: e.target.value })}
+                    >
+                      <option value="equipment_new">Mua dụng cụ / tủ lưu mẫu / thiết bị mới</option>
+                      <option value="equipment_repair">Sửa chữa thiết bị bếp</option>
+                      <option value="ingredient_purchase">Mua bổ sung nguyên liệu</option>
+                      <option value="cleaning_supplies">Vật tư vệ sinh / hộp lưu mẫu tiệt trùng</option>
+                    </select>
+                  </label>
+                  <label>
+                    Tiêu đề đề xuất *
+                    <input
+                      type="text"
+                      required
+                      value={newRequestForm.title}
+                      onChange={(e) => setNewRequestForm({ ...newRequestForm, title: e.target.value })}
+                      placeholder="Ví dụ: Bổ sung 30 hộp inox tiệt trùng lưu mẫu 24h"
+                    />
+                  </label>
                 </div>
-                {newRequestForm.items.map((item, idx) => (
-                  <div key={idx} className="nutrition-request-item" style={{ marginTop: '8px' }}>
-                    <input
-                      type="text"
-                      required={idx === 0}
-                      placeholder="Tên hạng mục"
-                      value={item.name}
-                      onChange={(e) =>
-                        setNewRequestForm((prev) => ({
-                          ...prev,
-                          items: prev.items.map((cur, i) => (i === idx ? { ...cur, name: e.target.value } : cur))
-                        }))
-                      }
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="SL"
-                      value={item.quantity}
-                      onChange={(e) =>
-                        setNewRequestForm((prev) => ({
-                          ...prev,
-                          items: prev.items.map((cur, i) => (i === idx ? { ...cur, quantity: e.target.value } : cur))
-                        }))
-                      }
-                    />
-                    <input
-                      type="text"
-                      placeholder="ĐVT"
-                      value={item.unit}
-                      onChange={(e) =>
-                        setNewRequestForm((prev) => ({
-                          ...prev,
-                          items: prev.items.map((cur, i) => (i === idx ? { ...cur, unit: e.target.value } : cur))
-                        }))
-                      }
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Giá dự kiến (đ)"
-                      value={item.estimatedCost}
-                      onChange={(e) =>
-                        setNewRequestForm((prev) => ({
-                          ...prev,
-                          items: prev.items.map((cur, i) =>
-                            i === idx ? { ...cur, estimatedCost: e.target.value } : cur
-                          )
-                        }))
-                      }
-                    />
+
+                <div className="nt-slot-box" style={{ marginTop: '14px' }}>
+                  <div className="nt-slot-head">
+                    <strong>Danh sách hạng mục đề xuất</strong>
                     <button
                       type="button"
                       className="button button-secondary"
                       onClick={() =>
                         setNewRequestForm((prev) => ({
                           ...prev,
-                          items: prev.items.length > 1 ? prev.items.filter((_, i) => i !== idx) : prev.items
+                          items: [...prev.items, { name: '', quantity: 1, unit: 'cái', estimatedCost: 0 }]
                         }))
                       }
                     >
-                      Xóa
+                      + Thêm dòng
                     </button>
                   </div>
-                ))}
+                  {newRequestForm.items.map((item, idx) => (
+                    <div key={idx} className="nutrition-request-item" style={{ marginTop: '8px' }}>
+                      <input
+                        type="text"
+                        required={idx === 0}
+                        placeholder="Tên hạng mục"
+                        value={item.name}
+                        onChange={(e) =>
+                          setNewRequestForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((cur, i) => (i === idx ? { ...cur, name: e.target.value } : cur))
+                          }))
+                        }
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        placeholder="SL"
+                        value={item.quantity}
+                        onChange={(e) =>
+                          setNewRequestForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((cur, i) => (i === idx ? { ...cur, quantity: e.target.value } : cur))
+                          }))
+                        }
+                      />
+                      <input
+                        type="text"
+                        placeholder="ĐVT"
+                        value={item.unit}
+                        onChange={(e) =>
+                          setNewRequestForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((cur, i) => (i === idx ? { ...cur, unit: e.target.value } : cur))
+                          }))
+                        }
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Giá dự kiến (đ)"
+                        value={item.estimatedCost}
+                        onChange={(e) =>
+                          setNewRequestForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((cur, i) =>
+                              i === idx ? { ...cur, estimatedCost: e.target.value } : cur
+                            )
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          setNewRequestForm((prev) => ({
+                            ...prev,
+                            items: prev.items.length > 1 ? prev.items.filter((_, i) => i !== idx) : prev.items
+                          }))
+                        }
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <div className="form-actions">
+              <div className="form-actions nt-modal-footer">
                 <button
                   type="button"
                   className="button button-secondary"
+                  disabled={submitting}
                   onClick={() => setShowNewRequestModal(false)}
                 >
                   Hủy
@@ -4405,16 +4999,21 @@ export default function NutritionManagement() {
       {/* 13. Modal Phê duyệt / Từ chối đề xuất bếp */}
       {requestApproval &&
         createPortal(
-          <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !submitting) setRequestApproval(null);
+            }}
+          >
             <form
-              className="content-card student-form nt-compact-modal"
-              style={{ maxHeight: '90dvh', overflowY: 'auto' }}
+              className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
+              aria-label="Phê duyệt đề xuất nhà bếp"
               onSubmit={handleApproveRequest}
             >
-              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+              <div className="card-heading nt-modal-header">
                 <div>
                   <p className="card-kicker">PHÊ DUYỆT ĐỀ XUẤT BẾP</p>
                   <h2>{requestApproval.status === 'approved' ? 'Duyệt đề xuất' : 'Từ chối đề xuất'}</h2>
@@ -4423,24 +5022,32 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
+                  disabled={submitting}
                   onClick={() => setRequestApproval(null)}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
-              <div className="form-grid">
-                <label className="full-width">
-                  {requestApproval.status === 'approved' ? 'Ghi chú duyệt (tùy chọn)' : 'Lý do từ chối *'}
-                  <textarea
-                    rows={3}
-                    required={requestApproval.status === 'rejected'}
-                    value={requestApproval.approvalNotes}
-                    onChange={(e) => setRequestApproval({ ...requestApproval, approvalNotes: e.target.value })}
-                  />
-                </label>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    {requestApproval.status === 'approved' ? 'Ghi chú duyệt (tùy chọn)' : 'Lý do từ chối *'}
+                    <textarea
+                      rows={3}
+                      required={requestApproval.status === 'rejected'}
+                      value={requestApproval.approvalNotes}
+                      onChange={(e) => setRequestApproval({ ...requestApproval, approvalNotes: e.target.value })}
+                    />
+                  </label>
+                </div>
               </div>
-              <div className="form-actions">
-                <button type="button" className="button button-secondary" onClick={() => setRequestApproval(null)}>
+              <div className="form-actions nt-modal-footer">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={submitting}
+                  onClick={() => setRequestApproval(null)}
+                >
                   Hủy
                 </button>
                 <button

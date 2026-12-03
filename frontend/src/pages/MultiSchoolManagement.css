@@ -135,8 +135,8 @@
 
 .superadmin-health-box {
   padding: 13px 15px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: #FAF3DF;
+  border: 1px solid #E2D6BA;
   border-radius: 12px;
 }
 
@@ -144,7 +144,7 @@
   display: block;
   font-size: 11.5px;
   font-weight: 600;
-  color: #64748b;
+  color: #52616E;
 }
 
 .superadmin-health-box strong {
@@ -152,7 +152,7 @@
   margin-top: 4px;
   font-size: 15.5px;
   font-weight: 800;
-  color: #0f172a;
+  color: #21365A;
 }
 
 .superadmin-progress-track {
@@ -780,11 +780,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   margin-left: 26px;
-  padding: 6px 9px;
-  border-radius: 9px;
+  padding: 7px 10px;
+  border-radius: 10px;
   background: #FFFDF8;
   border: 1px solid #DCCFB2;
 }
@@ -796,19 +796,25 @@
 
 .sa-module-inline-price-bar select,
 .sa-module-inline-price-bar input {
-  height: 29px !important;
-  min-height: 29px !important;
-  padding: 0 8px !important;
-  border-radius: 7px !important;
+  width: auto !important;
+  height: 33px !important;
+  min-height: 33px !important;
+  padding: 0 10px !important;
+  border-radius: 8px !important;
   border: 1px solid #D5C8AB !important;
-  background: #FFFFFF !important;
+  background: #FFFDF8 !important;
   color: #21365A !important;
-  font-size: 11.5px !important;
+  font-size: 12px !important;
   font-weight: 700 !important;
 }
 
+.sa-module-inline-price-bar select {
+  padding-right: 28px !important;
+  min-width: 132px;
+}
+
 .sa-module-inline-price-bar input {
-  width: 96px !important;
+  width: 106px !important;
   text-align: right;
 }
 
@@ -1162,8 +1168,8 @@
  * ============================================================================ */
 .sa-clean-table th {
   padding: 13px 18px;
-  background: #f8fafc;
-  color: #475569;
+  background: #FAF2DD;
+  color: #21365A;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;

@@ -14,6 +14,7 @@ import SuperAdminSchoolAccountsModal from '../components/SuperAdminSchoolAccount
 import SuperAdminUsageAnalyticsPanel from '../components/SuperAdminUsageAnalyticsPanel';
 import SuperAdminSettingsPanel from '../components/SuperAdminSettingsPanel';
 import SuperAdminAuditPanel from '../components/SuperAdminAuditPanel';
+import SuperAdminNutritionLibraryPanel from '../components/SuperAdminNutritionLibraryPanel';
 import {
   getSuperAdminSchools,
   searchSuperAdminSchoolsLookup,
@@ -1011,6 +1012,14 @@ export default function MultiSchoolManagement() {
       alertBadge: false
     },
     {
+      id: 'nutrition_library',
+      label: 'Kho Món ăn & Thực đơn Mẫu',
+      icon: 'utensils',
+      theme: 'student',
+      badge: 'Chuẩn',
+      alertBadge: false
+    },
+    {
       id: 'audit',
       label: 'Nhật ký Từng Trường & Log',
       icon: 'fileText',
@@ -1037,6 +1046,9 @@ export default function MultiSchoolManagement() {
     },
     schools: {
       title: 'Quản lý Trường & Tài khoản'
+    },
+    nutrition_library: {
+      title: 'Kho Món ăn Chuẩn & Thực đơn Tuần Mẫu Mặc định'
     },
     audit: {
       title: 'Nhật ký Hệ thống & Webhook'
@@ -2025,6 +2037,11 @@ export default function MultiSchoolManagement() {
           )}
 
           {/* ================================================================
+              MỤC 3B: KHO MÓN ĂN CHUẨN & BỘ THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH
+             ================================================================ */}
+          {activeSection === 'nutrition_library' && <SuperAdminNutritionLibraryPanel />}
+
+          {/* ================================================================
               MỤC 4: NHẬT KÝ TỪNG TRƯỜNG, WEBHOOK & BẢO MẬT SUPERADMIN
              ================================================================ */}
           {activeSection === 'audit' && (
@@ -2066,7 +2083,9 @@ export default function MultiSchoolManagement() {
       {showDispatchModal && createPortal(
         <div
           className="account-modal-backdrop"
-          role="presentation"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Gửi thông báo tới trường sử dụng"
         >
           <form
             className="account-modal-card student-form"
@@ -2210,7 +2229,9 @@ export default function MultiSchoolManagement() {
       {webhookTestSchool && createPortal(
         <div
           className="account-modal-backdrop"
-          role="presentation"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Test Webhook ${webhookTestSchool.name}`}
         >
           <form
             className="account-modal-card student-form"
@@ -2299,7 +2320,7 @@ export default function MultiSchoolManagement() {
 
       {/* MODAL KHỞI TẠO TRƯỜNG MỚI KÈM ĐẦY ĐỦ QUYỀN QUẢN LÝ & TÀI KHOẢN ADMIN RIÊNG (Bấm ngoài KHÔNG tắt) */}
       {showCreateModal && createPortal(
-        <div className="account-modal-backdrop" role="presentation">
+        <div className="account-modal-backdrop" role="dialog" aria-modal="true" aria-label="Thêm trường học mới vào hệ thống">
           <form
             className="account-modal-card student-form sa-modal-wide"
             autoComplete="off"
@@ -2737,7 +2758,7 @@ export default function MultiSchoolManagement() {
 
       {/* MODAL CẤU HÌNH TRƯỜNG, GÓI BẢN QUYỀN, QUYỀN QUẢN LÝ LỚP & ĐẶT LẠI ACCOUNT ADMIN (Bấm ngoài KHÔNG tắt) */}
       {editingSchool && createPortal(
-        <div className="account-modal-backdrop" role="presentation">
+        <div className="account-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Cấu hình trường ${editingSchool.name}`}>
           <form
             className="account-modal-card student-form sa-modal-wide"
             autoComplete="off"

@@ -43,6 +43,23 @@ export const cleanFoodLabel = (text = '') =>
     .replace(/\s{2,}/g, ' ')
     .trim();
 
+export const ALLERGEN_LABELS_VI = {
+  gluten: 'Gluten / Lúa mì',
+  wheat: 'Lúa mì',
+  crustacean: 'Tôm, cua',
+  shrimp: 'Tôm',
+  seafood: 'Hải sản',
+  fish: 'Cá',
+  egg: 'Trứng',
+  milk: 'Sữa bò',
+  dairy: 'Sữa & chế phẩm sữa',
+  peanut: 'Đậu phộng (Lạc)',
+  soy: 'Đậu nành',
+  sesame: 'Mè (Vừng)',
+  tree_nut: 'Hạt cây (Óc chó, hạnh nhân)',
+  mollusc: 'Nhuyễn thể (Ngao, sò)'
+};
+
 export const STOCK_TIER_META = {
   abundant: {
     label: 'Còn nhiều (Dồi dào)',
@@ -70,11 +87,14 @@ export const STOCK_TIER_META = {
   }
 };
 
+let activeModalLockCount = 0;
+let savedBodyOverflow = '';
+
 /**
- * Hook cô lập tương tác tuyệt đối bên trong Modal:
- * - Khóa cuộn html & body
- * - Đặt `inert = true` trên `#root` để không thể bấm, cuộn hoặc Tab ra ngoài nền trang / Sidebar
- * - Hỗ trợ phím `Esc` và bẫy tiêu điểm bàn phím `Tab / Shift+Tab` trong hộp thoại đang mở
+ * Hook cô lập tương tác bên trong Modal:
+ * - Khóa cuộn `document.body` theo bộ đếm tham chiếu an toàn (hỗ trợ cả modal lồng nhau)
+ * - Hỗ trợ phím `Esc` để đóng nhanh (tự khóa khi `disabledClose = true` lúc đang gửi biểu mẫu)
+ * - Bẫy tiêu điểm bàn phím `Tab / Shift+Tab` trong hộp thoại đang mở trên cùng
  */
 export function useModalIsolation(isOpen, onClose, disabledClose = false) {
   const onCloseRef = useRef(onClose);
@@ -88,9 +108,16 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    if (activeModalLockCount === 0 && typeof document !== 'undefined') {
+      savedBodyOverflow = document.body.style.overflow || '';
+      document.body.style.overflow = 'hidden';
+    }
+    activeModalLockCount += 1;
+
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !disabledCloseRef.current) {
         event.preventDefault();
+        event.stopPropagation();
         onCloseRef.current?.();
         return;
       }
@@ -120,6 +147,10 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      activeModalLockCount = Math.max(0, activeModalLockCount - 1);
+      if (activeModalLockCount === 0 && typeof document !== 'undefined') {
+        document.body.style.overflow = savedBodyOverflow;
+      }
     };
   }, [isOpen]);
 }

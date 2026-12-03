@@ -29,6 +29,22 @@ const {
   createSchoolAccountHandler,
   updateSchoolAccountHandler
 } = require('../controllers/multiSchoolAdminController');
+const {
+  getPlatformNutritionOverviewHandler,
+  reseedPlatformNutritionDefaultsHandler,
+  listPlatformIngredientsHandler,
+  createPlatformIngredientHandler,
+  updatePlatformIngredientHandler,
+  deletePlatformIngredientHandler,
+  listPlatformDishesHandler,
+  createPlatformDishHandler,
+  updatePlatformDishHandler,
+  deletePlatformDishHandler,
+  listPlatformMenuTemplatesHandler,
+  createPlatformMenuTemplateHandler,
+  updatePlatformMenuTemplateHandler,
+  deletePlatformMenuTemplateHandler
+} = require('../controllers/platformNutritionController');
 
 router.get('/public-meta', getPublicSystemMeta);
 router.post('/login', authLimiter, loginSuperAdmin);
@@ -52,5 +68,24 @@ router.put('/settings', requirePlatformRole(['platform_lead']), updateSystemSett
 router.get('/audit-logs', listPlatformAuditLogsHandler);
 router.get('/school-logs', listSchoolOperationalLogsHandler);
 router.post('/notifications/dispatch', requirePlatformRole(['platform_lead']), dispatchSchoolNotificationHandler);
+
+// ===== KHO MÓN ĂN CHUẨN & BỘ THỰC ĐƠN TUẦN MẪU TOÀN HỆ THỐNG =====
+router.get('/nutrition/library', getPlatformNutritionOverviewHandler);
+router.post('/nutrition/reseed', requirePlatformRole(['platform_lead']), reseedPlatformNutritionDefaultsHandler);
+
+router.get('/nutrition/ingredients', listPlatformIngredientsHandler);
+router.post('/nutrition/ingredients', requirePlatformRole(['platform_lead']), createPlatformIngredientHandler);
+router.put('/nutrition/ingredients/:id', requirePlatformRole(['platform_lead']), updatePlatformIngredientHandler);
+router.delete('/nutrition/ingredients/:id', requirePlatformRole(['platform_lead']), deletePlatformIngredientHandler);
+
+router.get('/nutrition/dishes', listPlatformDishesHandler);
+router.post('/nutrition/dishes', requirePlatformRole(['platform_lead']), createPlatformDishHandler);
+router.put('/nutrition/dishes/:id', requirePlatformRole(['platform_lead']), updatePlatformDishHandler);
+router.delete('/nutrition/dishes/:id', requirePlatformRole(['platform_lead']), deletePlatformDishHandler);
+
+router.get('/nutrition/menu-templates', listPlatformMenuTemplatesHandler);
+router.post('/nutrition/menu-templates', requirePlatformRole(['platform_lead']), createPlatformMenuTemplateHandler);
+router.put('/nutrition/menu-templates/:id', requirePlatformRole(['platform_lead']), updatePlatformMenuTemplateHandler);
+router.delete('/nutrition/menu-templates/:id', requirePlatformRole(['platform_lead']), deletePlatformMenuTemplateHandler);
 
 module.exports = router;

@@ -41,6 +41,30 @@ export const getSuperAdminSchoolLogs = (params = {}) => api.get('/multi-school/s
 export const testSuperAdminSchoolWebhook = (id, data) => api.post(`/multi-school/schools/${id}/test-webhook`, data, { headers: superAdminHeaders() });
 export const dispatchSuperAdminNotification = (data) => api.post('/multi-school/notifications/dispatch', data, { headers: superAdminHeaders() });
 
+// API Kho Món ăn Chuẩn & Bộ Thực đơn Tuần Mẫu Mặc định (SuperAdmin)
+export const getPlatformNutritionLibrary = () =>
+  api.get('/multi-school/nutrition/library', { headers: superAdminHeaders() });
+export const reseedPlatformNutritionDefaults = () =>
+  api.post('/multi-school/nutrition/reseed', {}, { headers: superAdminHeaders() });
+export const createPlatformIngredient = (data) =>
+  api.post('/multi-school/nutrition/ingredients', data, { headers: superAdminHeaders() });
+export const updatePlatformIngredient = (id, data) =>
+  api.put(`/multi-school/nutrition/ingredients/${id}`, data, { headers: superAdminHeaders() });
+export const deletePlatformIngredient = (id) =>
+  api.delete(`/multi-school/nutrition/ingredients/${id}`, { headers: superAdminHeaders() });
+export const createPlatformDish = (data) =>
+  api.post('/multi-school/nutrition/dishes', data, { headers: superAdminHeaders() });
+export const updatePlatformDish = (id, data) =>
+  api.put(`/multi-school/nutrition/dishes/${id}`, data, { headers: superAdminHeaders() });
+export const deletePlatformDish = (id) =>
+  api.delete(`/multi-school/nutrition/dishes/${id}`, { headers: superAdminHeaders() });
+export const createPlatformMenuTemplate = (data) =>
+  api.post('/multi-school/nutrition/menu-templates', data, { headers: superAdminHeaders() });
+export const updatePlatformMenuTemplate = (id, data) =>
+  api.put(`/multi-school/nutrition/menu-templates/${id}`, data, { headers: superAdminHeaders() });
+export const deletePlatformMenuTemplate = (id) =>
+  api.delete(`/multi-school/nutrition/menu-templates/${id}`, { headers: superAdminHeaders() });
+
 // API quản lý Phân hiệu / Cơ sở & Cài đặt Hệ thống Vận hành trong phạm vi từng trường (Admin trường)
 export const getSchoolCampuses = () => api.get('/system/campuses');
 export const updateSchoolSystemSettings = (data) => api.put('/system/school-info', data);
