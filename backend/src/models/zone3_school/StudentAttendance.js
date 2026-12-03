@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEFAULT_SCHOOL_TIMEZONE, getWorkDate, startOfWorkDate } = require('../../utils/dateHelpers');
 
 const StudentAttendanceSchema = new mongoose.Schema({
     tenantId: {
@@ -26,7 +27,7 @@ const StudentAttendanceSchema = new mongoose.Schema({
     attendDate: {
         type: Date,
         required: true,
-        default: () => new Date().setHours(0, 0, 0, 0)
+        default: () => startOfWorkDate(getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE), DEFAULT_SCHOOL_TIMEZONE)
     },
     // Ngày học theo timezone của trường, dùng để chống tạo trùng một học sinh/ngày.
     // Không bắt buộc ở schema để dữ liệu lịch sử chưa migrate vẫn đọc được.
@@ -44,7 +45,7 @@ const StudentAttendanceSchema = new mongoose.Schema({
     checkOutTime: Date,
     attendanceMethod: {
         type: String,
-        enum: ['manual', 'card', 'face'],
+        enum: ['manual', 'card', 'face', 'qr'],
         default: 'manual'
     },
     pickerName: String,

@@ -165,6 +165,15 @@ async function issueConnectorGrantForTenant({
     .select('_id deviceCode host httpPort httpsPort transportScheme serialNumber campus')
     .lean();
 
+  // Chỉ gắn lockedSerial nguyên bản vào Grant Token khi đã có mã Seri đầy đủ của nhà sản xuất (DS-... hoặc > 14 ký tự).
+  // Nếu DB mới lưu mã rút gọn từ Webhook (9–12 ký tự), để trống ở tầng Connector cũ v2.0–v2.2 và đối chiếu hậu tố tại Backend.
+  const normalizeGrantLockedSerial = (rawSn) => {
+    const clean = String(rawSn || '').trim();
+    if (!clean) return '';
+    if (/^DS-/i.test(clean) || clean.length > 14) return clean;
+    return '';
+  };
+
   const now = Date.now();
   const payload = {
     v: 2,
@@ -178,7 +187,7 @@ async function issueConnectorGrantForTenant({
       deviceId: String(d._id),
       deviceCode: d.deviceCode,
       host: d.host,
-      lockedSerial: d.serialNumber || ''
+      lockedSerial: normalizeGrantLockedSerial(d.serialNumber)
     })),
     iat: now,
     exp: now + GRANT_TTL_MS
@@ -265,7 +274,7 @@ async function generateDownloadableConnectorZipBuffer() {
 
   const configJson = JSON.stringify(
     {
-      version: '2.2.0',
+      version: '2.3.0',
       keyId: cryptoBundle.keyId,
       publicKeyPem: cryptoBundle.publicKeyPem,
       envelopeSecretHex: cryptoBundle.envelopeSecretHex,
@@ -278,11 +287,11 @@ async function generateDownloadableConnectorZipBuffer() {
   const startAndAutoInstallBat = [
     '@echo off',
     'chcp 65001 >nul',
-    'title Bo Ket Noi May Cham Cong Noi Bo - Hoa Nang (v2.2.0)',
+    'title Bo Ket Noi May Cham Cong Noi Bo - Hoa Nang (v2.3.0)',
     'cd /d "%~dp0"',
     'echo ================================================================',
-    'echo   BO KET NOI MAY CHAM CONG NOI BO HOA NANG (127.0.0.1:18686)',
-    'echo   Phien ban: v2.2.0 - Quet Kep SADP + TCP Toan Mang Noi Bo',
+    'echo   BO KET NOI MAY CHAM CONG NOI BO HOA NẮNG (127.0.0.1:18686)',
+    'echo   Phien ban: v2.3.0 - Dong Bo Ho So 500 Slot + Luot Quet On Dinh',
     'echo ================================================================',
     'where node >nul 2>nul',
     'if %errorlevel% neq 0 (',
@@ -298,11 +307,11 @@ async function generateDownloadableConnectorZipBuffer() {
     'echo WshShell.CurrentDirectory = "%~dp0" >> "%STARTUP_VBS%"',
     'echo WshShell.Run "node ""%~dp0connector-server.js""", 0, False >> "%STARTUP_VBS%"',
     'echo [2/3] Da cai tu dong khoi dong cung Windows!',
-    'echo [3/3] Dang bat Bo ket noi v2.2.0 ngam tai cong 127.0.0.1:18686...',
+    'echo [3/3] Dang bat Bo ket noi v2.3.0 ngam tai cong 127.0.0.1:18686...',
     'wscript.exe "%STARTUP_VBS%"',
     'timeout /t 2 >nul',
     'echo.',
-    'echo HOAN TAT! Bay gio ban hay quay lai trinh duyet Web (trang May cham cong) va bam Quet tim may trong mang nhe!',
+    'echo HOAN TAT! Bay gio ban hay quay lai trinh duyet Web (trang May cham cong) va thao tac nhe!',
     'pause'
   ].join('\r\n');
 

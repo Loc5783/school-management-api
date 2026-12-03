@@ -533,23 +533,47 @@ const directHandover = async (req, res) => {
         sessionOpt
       );
 
-      await StudentAttendance.updateOne(
-        {
-          ...tenantFilter,
-          studentId: student._id,
-          $or: [
-            { attendanceDateKey: pickupDate },
-            { attendDate: { $gte: start, $lt: end } }
-          ]
-        },
-        {
-          $set: {
-            checkOutTime: now,
-            pickerName: `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''}`
-          }
-        },
-        sessionOpt
-      );
+      const resolvedPickerLabel = `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''}`;
+      if (todayAttendance) {
+        const attSet = {
+          checkOutTime: now,
+          pickerName: resolvedPickerLabel
+        };
+        if (['absent', 'absent_permission'].includes(todayAttendance.status) && forceAbsentHandover === true) {
+          attSet.status = 'present';
+          attSet.checkInTime = todayAttendance.checkInTime || createDateTime(pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE);
+        }
+        await StudentAttendance.updateOne({ _id: todayAttendance._id }, { $set: attSet }, sessionOpt);
+      } else if (student.classroomId) {
+        await StudentAttendance.findOneAndUpdate(
+          {
+            ...tenantFilter,
+            studentId: student._id,
+            $or: [{ attendanceDateKey: pickupDate }, { attendDate: { $gte: start, $lt: end } }]
+          },
+          {
+            $set: {
+              status: 'present',
+              checkOutTime: now,
+              pickerName: resolvedPickerLabel,
+              recordedBy: req.user._id,
+              recordedByName: staffDisplayName
+            },
+            $setOnInsert: {
+              ...(tenantId ? { tenantId } : {}),
+              studentId: student._id,
+              studentName: student.fullName,
+              classroomId: student.classroomId,
+              className: student.currentClassName || student.className || 'Chưa phân lớp',
+              attendDate: start,
+              attendanceDateKey: pickupDate,
+              checkInTime: createDateTime(pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE),
+              attendanceMethod: 'manual'
+            }
+          },
+          { upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
+        );
+      }
 
       // Bước 5: Gửi thông báo cho toàn bộ tài khoản Phụ huynh của bé (cả Bố & Mẹ)
       if (parentUsers.length > 0) {
@@ -778,15 +802,47 @@ const confirmPickupRecord = async (req, res) => {
       record.status = 'confirmed'; record.confirmedBy = req.user._id; record.confirmedByName = actorName(req.user); record.confirmedAt = new Date(); record.confirmationNote = String(confirmationNote).trim(); record.photoCompared = photoCompared === true; record.vehicleCompared = vehicleCompared === true;
       await record.save(sessionOpt);
       await StudentGateEvent.create([{ ...(tenantId ? { tenantId } : {}), studentId: record.studentId, studentName: record.studentName, studentCode: student.studentCode, classroomId: record.classroomId, className: record.className, gateDate: record.pickupDate, direction: 'departure', occurredAt: record.confirmedAt, method: 'pickup', note: record.confirmationNote, pickupRecordId: record._id, recordedBy: req.user._id, recordedByName: actorName(req.user) }], sessionOpt);
-      await StudentAttendance.updateOne(
-        {
-          ...tenantFilter,
-          studentId: record.studentId,
-          $or: [{ attendanceDateKey: record.pickupDate }, { attendDate: { $gte: start, $lt: end } }]
-        },
-        { $set: { checkOutTime: record.confirmedAt, pickerName: `${record.picker.fullName}${record.picker.relationship ? ` (${record.picker.relationship})` : ''}` } },
-        sessionOpt
-      );
+      const confirmPickerLabel = `${record.picker.fullName}${record.picker.relationship ? ` (${record.picker.relationship})` : ''}`;
+      if (todayAtt) {
+        const confirmAttSet = {
+          checkOutTime: record.confirmedAt,
+          pickerName: confirmPickerLabel
+        };
+        if (['absent', 'absent_permission'].includes(todayAtt.status) && req.body?.forceAbsentHandover === true) {
+          confirmAttSet.status = 'present';
+          confirmAttSet.checkInTime = createDateTime(record.pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE);
+        }
+        await StudentAttendance.updateOne({ _id: todayAtt._id }, { $set: confirmAttSet }, sessionOpt);
+      } else if (record.classroomId) {
+        await StudentAttendance.findOneAndUpdate(
+          {
+            ...tenantFilter,
+            studentId: record.studentId,
+            $or: [{ attendanceDateKey: record.pickupDate }, { attendDate: { $gte: start, $lt: end } }]
+          },
+          {
+            $set: {
+              status: 'present',
+              checkOutTime: record.confirmedAt,
+              pickerName: confirmPickerLabel,
+              recordedBy: req.user._id,
+              recordedByName: actorName(req.user)
+            },
+            $setOnInsert: {
+              ...(tenantId ? { tenantId } : {}),
+              studentId: record.studentId,
+              studentName: record.studentName,
+              classroomId: record.classroomId,
+              className: record.className || 'Chưa phân lớp',
+              attendDate: start,
+              attendanceDateKey: record.pickupDate,
+              checkInTime: createDateTime(record.pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE),
+              attendanceMethod: 'manual'
+            }
+          },
+          { upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
+        );
+      }
       await Notification.create([{ ...(tenantId ? { tenantId } : {}), recipientId: record.requesterId, title: `Đã xác nhận đón trẻ: ${record.studentName}`, message: `${record.picker.fullName} đã đón ${record.studentName} lúc ${record.confirmedAt.toLocaleTimeString('vi-VN', { timeZone: DEFAULT_SCHOOL_TIMEZONE, hour: '2-digit', minute: '2-digit' })}.`, type: 'info', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: record.studentId } }], sessionOpt);
       return { record, repeated: false };
     });

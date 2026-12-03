@@ -570,6 +570,11 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     }));
 
   // Bước 6: Hàng đợi Phê duyệt theo đúng thẩm quyền Hiệu trưởng vs Phó Hiệu trưởng + An ninh cổng
+  const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
+  const pendingStudentLeaveCount = await StudentLeaveRequest.countDocuments({
+    status: 'pending',
+    ...tenantFilter
+  });
   const pendingRefundAmount = pendingRefunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const pendingExpenseAmount = pendingOperatingExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const emergencyIncidentsCount = openIncidents.filter((inc) =>
@@ -613,6 +618,15 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           to: '/hr?tab=leave',
           tone: 'blue',
           desc: 'Đơn xin nghỉ của giáo viên và nhân viên các bộ phận'
+        },
+        {
+          key: 'studentLeave',
+          label: 'Đơn xin nghỉ Học sinh',
+          count: pendingStudentLeaveCount,
+          amount: null,
+          to: '/attendance/leave-requests',
+          tone: 'teal',
+          desc: 'Đơn xin nghỉ phép do phụ huynh gửi chờ nhà trường duyệt'
         }
       ]
     : [];
@@ -625,6 +639,14 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       to: '/hr?tab=leave',
       tone: 'blue',
       desc: 'Xem xét đơn nghỉ & bố trí giáo viên dạy thay lớp'
+    },
+    {
+      key: 'studentLeave',
+      label: 'Duyệt đơn xin nghỉ Học sinh',
+      count: pendingStudentLeaveCount,
+      to: '/attendance/leave-requests',
+      tone: 'teal',
+      desc: 'Xác nhận nghỉ có phép cho học sinh để chốt suất ăn bếp'
     },
     {
       key: 'profileChanges',

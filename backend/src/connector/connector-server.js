@@ -34,12 +34,25 @@ const { execFile } = require('child_process');
 
 const DEFAULT_CONNECTOR_PORT = Number(process.env.HOANANG_CONNECTOR_PORT || 18686);
 const DEFAULT_CONNECTOR_HOST = '127.0.0.1';
-const CONNECTOR_VERSION = '2.2.0';
+const CONNECTOR_VERSION = '2.3.0';
 const MAX_HIKVISION_FACE_BYTES = 200 * 1024;
-const MAX_ISAPI_RESPONSE_BYTES = 8 * 1024 * 1024;
-const MAX_LOCAL_REQUEST_BYTES = 25 * 1024 * 1024;
+const MAX_ISAPI_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_LOCAL_REQUEST_BYTES = 64 * 1024 * 1024;
 const PRIVATE_IPV4_REGEX = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
 const PRIVATE_SUBNET_PREFIX_REGEX = /^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3})$/;
+
+// Tập mã subEventType xác thực người THÀNH CÔNG của Hikvision (major = 5)
+const VALID_AUTH_PASS_SUB_EVENTS = new Set([1, 38, 39, 75, 77, 104]);
+
+function isSameHardwareSerial(snA, snB) {
+  const a = String(snA || '').trim().toUpperCase();
+  const b = String(snB || '').trim().toUpperCase();
+  if (!a || !b) return true;
+  if (a === b) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  return shorter.length >= 6 && longer.endsWith(shorter);
+}
 
 function getExcludedIps() {
   const raw = String(process.env.HIKVISION_EXCLUDED_IPS || '').trim();
@@ -51,6 +64,7 @@ function getExcludedIps() {
 }
 
 const digestChallengeCache = new Map();
+const digestRefreshLocks = new Map();
 const DIGEST_CACHE_TTL_MS = 90 * 1000;
 
 function loadConnectorConfig(explicitConfig = null) {
@@ -407,6 +421,14 @@ async function sendIsapiDigest(cfg, { method = 'GET', path: reqPath, body = null
   }
 
   const cacheKey = `${protocol}//${host}:${port}:${username}`;
+  const reqTimeout = cfg.timeoutMs || 12000;
+
+  // Chờ nếu một luồng song song khác đang làm mới Digest Nonce trên cùng máy Hikvision (tránh xung đột nc trên DS-K1T320MX)
+  const pendingRefresh = digestRefreshLocks.get(cacheKey);
+  if (pendingRefresh) {
+    await pendingRefresh.catch(() => null);
+  }
+
   const cached = digestChallengeCache.get(cacheKey);
   if (cached && Date.now() - cached.updatedAt < DIGEST_CACHE_TTL_MS) {
     cached.nc += 1;
@@ -429,7 +451,7 @@ async function sendIsapiDigest(cfg, { method = 'GET', path: reqPath, body = null
     path: reqPath,
     headers: reqHeaders,
     body,
-    timeout: cfg.timeoutMs || 6000,
+    timeout: reqTimeout,
     responseType
   });
 
@@ -446,42 +468,52 @@ async function sendIsapiDigest(cfg, { method = 'GET', path: reqPath, body = null
   }
 
   if (res.statusCode === 401) {
-    digestChallengeCache.delete(cacheKey);
-    const challenge = parseDigestChallenge(res.headers['www-authenticate'] || res.headers['WWW-Authenticate']);
-    if (!challenge) {
-      throw new ConnectorOperationError(
-        `Mật khẩu quản trị của máy chấm công (${host}) chưa đúng. Bạn hãy bấm sửa thông tin máy và nhập lại mật khẩu nhé.`,
-        'DEVICE_AUTH_FAILED',
-        401
-      );
-    }
-    reqHeaders.Authorization = buildDigestAuthHeader({
-      username,
-      password,
-      method,
-      uri: reqPath,
-      challenge,
-      nc: 1
+    let releaseLock;
+    const lockPromise = new Promise((resolve) => {
+      releaseLock = resolve;
     });
-    res = await rawDeviceRequest({
-      protocol,
-      host,
-      port,
-      method,
-      path: reqPath,
-      headers: reqHeaders,
-      body,
-      timeout: cfg.timeoutMs || 6000,
-      responseType
-    });
-    if (res.statusCode === 401 || res.statusCode === 403) {
-      throw new ConnectorOperationError(
-        `Mật khẩu quản trị của máy chấm công (${host}) chưa đúng. Bạn hãy kiểm tra và nhập lại mật khẩu thiết bị nhé.`,
-        'DEVICE_AUTH_FAILED',
-        401
-      );
+    digestRefreshLocks.set(cacheKey, lockPromise);
+    try {
+      digestChallengeCache.delete(cacheKey);
+      const challenge = parseDigestChallenge(res.headers['www-authenticate'] || res.headers['WWW-Authenticate']);
+      if (!challenge) {
+        throw new ConnectorOperationError(
+          `Mật khẩu quản trị của máy chấm công (${host}) chưa đúng. Bạn hãy bấm sửa thông tin máy và nhập lại mật khẩu nhé.`,
+          'DEVICE_AUTH_FAILED',
+          401
+        );
+      }
+      reqHeaders.Authorization = buildDigestAuthHeader({
+        username,
+        password,
+        method,
+        uri: reqPath,
+        challenge,
+        nc: 1
+      });
+      res = await rawDeviceRequest({
+        protocol,
+        host,
+        port,
+        method,
+        path: reqPath,
+        headers: reqHeaders,
+        body,
+        timeout: reqTimeout,
+        responseType
+      });
+      if (res.statusCode === 401 || res.statusCode === 403) {
+        throw new ConnectorOperationError(
+          `Mật khẩu quản trị của máy chấm công (${host}) chưa đúng. Bạn hãy kiểm tra và nhập lại mật khẩu thiết bị nhé.`,
+          'DEVICE_AUTH_FAILED',
+          401
+        );
+      }
+      digestChallengeCache.set(cacheKey, { challenge, nc: 1, updatedAt: Date.now() });
+    } finally {
+      digestRefreshLocks.delete(cacheKey);
+      releaseLock();
     }
-    digestChallengeCache.set(cacheKey, { challenge, nc: 1, updatedAt: Date.now() });
   }
 
   if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -524,7 +556,7 @@ async function inspectAndVerifyDeviceSerial(cfg, expectedSerial = '') {
   const actualSerial = String(info.serialNumber || '').trim();
   const cleanExpected = String(expectedSerial || '').trim();
 
-  if (cleanExpected && actualSerial && cleanExpected !== actualSerial) {
+  if (cleanExpected && actualSerial && !isSameHardwareSerial(cleanExpected, actualSerial)) {
     throw new ConnectorOperationError(
       `Địa chỉ mạng ${cfg.host} hiện đang là một chiếc máy chấm công khác (Mã máy: ${actualSerial}), không khớp với máy đã khóa cho phân hiệu của bạn (${cleanExpected}). Hệ thống đã tự động dừng lại để không kéo hoặc đẩy nhầm dữ liệu học sinh!`,
       'HARDWARE_SERIAL_MISMATCH',
@@ -567,57 +599,213 @@ async function inspectAndVerifyDeviceSerial(cfg, expectedSerial = '') {
 }
 
 /**
- * Kéo danh sách người dùng + ảnh khuôn mặt (<200KB) + lượt quẹt chấm công gần nhất từ máy Hikvision trong LAN.
+ * Đọc danh sách người dùng trên thiết bị Hikvision với `searchID` cố định xuyên suốt phiên phân trang
+ * (tránh lỗi HTTP 400 ở trang 2+ trên dòng DS-K1T320MX khi có > 30 hồ sơ).
  */
-async function pullDeviceUsersFacesAndEvents(cfg, { expectedSerial = '', sinceTimeIso = '' } = {}) {
-  const deviceInfo = await inspectAndVerifyDeviceSerial(cfg, expectedSerial);
-
-  // 1. Kéo toàn bộ UserInfo
+async function searchAllUsersOnDevice(cfg) {
   const allUsers = [];
+  const seenEmpNos = new Set();
+  const userSearchId = `hn_u_${Date.now()}`;
   let pos = 0;
-  for (let page = 0; page < 40; page += 1) {
-    const res = await sendIsapiDigest(cfg, {
-      method: 'POST',
-      path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
-      body: {
-        UserInfoSearchCond: {
-          searchID: `conn-u-${page}`,
-          searchResultPosition: pos,
-          maxResults: 30
+  let pageSize = 30;
+
+  for (let page = 0; page < 45; page += 1) {
+    let res;
+    try {
+      res = await sendIsapiDigest(cfg, {
+        method: 'POST',
+        path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
+        body: {
+          UserInfoSearchCond: {
+            searchID: userSearchId,
+            searchResultPosition: pos,
+            maxResults: pageSize
+          }
         }
+      });
+    } catch (err) {
+      if (err.code === 'DEVICE_HTTP_ERROR' && pageSize === 30 && page === 0) {
+        pageSize = 20;
+        res = await sendIsapiDigest(cfg, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
+          body: {
+            UserInfoSearchCond: {
+              searchID: userSearchId,
+              searchResultPosition: pos,
+              maxResults: pageSize
+            }
+          }
+        });
+      } else if (err.code === 'DEVICE_HTTP_ERROR') {
+        const xmlBody =
+          '<?xml version="1.0" encoding="utf-8"?>' +
+          `<UserInfoSearchCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">` +
+          `<searchID>${userSearchId}</searchID>` +
+          `<searchResultPosition>${pos}</searchResultPosition>` +
+          `<maxResults>${pageSize}</maxResults>` +
+          `</UserInfoSearchCond>`;
+        res = await sendIsapiDigest(cfg, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/UserInfo/Search',
+          body: xmlBody
+        });
+      } else {
+        throw err;
       }
-    });
+    }
+
     const root = res.data?.UserInfoSearch || res.data || {};
     let list = root.UserInfo || [];
     if (!Array.isArray(list)) list = list ? [list] : [];
+
+    let added = 0;
     for (const u of list) {
-      if (u && u.employeeNo) {
+      const empNo = u?.employeeNo != null ? String(u.employeeNo).trim() : '';
+      if (empNo && !seenEmpNos.has(empNo)) {
+        seenEmpNos.add(empNo);
         allUsers.push({
-          employeeNo: String(u.employeeNo).trim(),
+          employeeNo: empNo,
           name: String(u.name || '').trim(),
           numOfCard: Number(u.numOfCard || 0),
           numOfFP: Number(u.numOfFP || 0),
           numOfFace: Number(u.numOfFace || 0),
           faceURL: u.faceURL ? String(u.faceURL).trim() : ''
         });
+        added += 1;
       }
     }
+
     const st = String(root.responseStatusStrg || '').toUpperCase();
     const total = Number(root.totalMatches || 0);
     pos += list.length;
-    if (list.length === 0 || st === 'OK' || st === 'NO MATCH' || (total > 0 && pos >= total)) break;
+    if (list.length === 0 || added === 0 || st === 'OK' || st === 'NO MATCH' || (total > 0 && pos >= total)) {
+      break;
+    }
   }
+
+  return allUsers;
+}
+
+/**
+ * Đọc lịch sử lượt quẹt xác thực hợp lệ (`major = 5`, `minor` thuộc tập xác thực thành công) từ máy Hikvision.
+ */
+async function searchRecentValidEventsOnDevice(cfg, { sinceTimeIso = '', maxPages = 20 } = {}) {
+  const events = [];
+  const seenKeys = new Set();
+  try {
+    const now = new Date();
+    const fallbackStart = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    const startDate = sinceTimeIso ? new Date(sinceTimeIso) : fallbackStart;
+    const toHikTime = (d) => {
+      const local = new Date((Number.isNaN(d.getTime()) ? fallbackStart.getTime() : d.getTime()) + 7 * 3600 * 1000);
+      return `${local.toISOString().slice(0, 19)}+07:00`;
+    };
+
+    const eventSearchId = `hn_ev_${Date.now()}`;
+    const startStr = toHikTime(startDate);
+    const endStr = toHikTime(now);
+    let evPos = 0;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      let evRes;
+      try {
+        evRes = await sendIsapiDigest(cfg, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/AcsEvent?format=json',
+          body: {
+            AcsEventCond: {
+              searchID: eventSearchId,
+              searchResultPosition: evPos,
+              maxResults: 30,
+              major: 5,
+              minor: 0,
+              startTime: startStr,
+              endTime: endStr
+            }
+          }
+        });
+      } catch (err) {
+        if (err.code === 'DEVICE_HTTP_ERROR') {
+          const xmlCond =
+            '<?xml version="1.0" encoding="utf-8"?>' +
+            '<AcsEventCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">' +
+            `<searchID>${eventSearchId}</searchID>` +
+            `<searchResultPosition>${evPos}</searchResultPosition>` +
+            '<maxResults>30</maxResults>' +
+            '<major>5</major><minor>0</minor>' +
+            `<startTime>${startStr}</startTime><endTime>${endStr}</endTime>` +
+            '</AcsEventCond>';
+          evRes = await sendIsapiDigest(cfg, {
+            method: 'POST',
+            path: '/ISAPI/AccessControl/AcsEvent',
+            body: xmlCond
+          });
+        } else {
+          throw err;
+        }
+      }
+
+      const root = evRes.data?.AcsEvent || evRes.data || {};
+      let list = root.InfoList || [];
+      if (!Array.isArray(list)) list = list ? [list] : [];
+
+      let addedThisPage = 0;
+      for (const ev of list) {
+        const major = Number(ev?.major ?? 5);
+        const minor = Number(ev?.minor ?? 0);
+        const empNo = String(ev?.employeeNoString || ev?.cardNo || '').trim();
+        if (major === 5 && VALID_AUTH_PASS_SUB_EVENTS.has(minor) && empNo) {
+          const dedupKey = `${ev.serialNo ?? ''}-${ev.time || ''}-${empNo}`;
+          if (!seenKeys.has(dedupKey)) {
+            seenKeys.add(dedupKey);
+            events.push({
+              serialNo: ev.serialNo ?? null,
+              employeeNoString: empNo,
+              name: ev.name || '',
+              time: ev.time || '',
+              major,
+              minor,
+              currentVerifyMode: ev.currentVerifyMode || ''
+            });
+            addedThisPage += 1;
+          }
+        }
+      }
+
+      evPos += list.length;
+      const st = String(root.responseStatusStrg || '').toUpperCase();
+      const total = Number(root.totalMatches || 0);
+      if (list.length === 0 || (addedThisPage === 0 && list.length < 30) || st === 'OK' || st === 'NO MATCH' || (total > 0 && evPos >= total)) {
+        break;
+      }
+    }
+  } catch {
+    // Một số thiết bị mới kích hoạt chưa phát sinh sự kiện AcsEvent
+  }
+  return events;
+}
+
+/**
+ * Kéo danh sách người dùng + ảnh khuôn mặt (<200KB) + lượt quẹt chấm công gần nhất từ máy Hikvision trong LAN.
+ */
+async function pullDeviceUsersFacesAndEvents(cfg, { expectedSerial = '', sinceTimeIso = '' } = {}) {
+  const deviceInfo = await inspectAndVerifyDeviceSerial(cfg, expectedSerial);
+
+  // 1. Kéo toàn bộ UserInfo (giữ searchID cố định qua toàn bộ các trang)
+  const allUsers = await searchAllUsersOnDevice(cfg);
 
   // Bổ sung tra cứu FDLib nếu firmware ẩn faceURL trong UserInfo
   if (allUsers.some((u) => u.numOfFace > 0 && !u.faceURL)) {
     const faceMap = new Map();
+    const fdSearchId = `hn_fd_${Date.now()}`;
     let fdPos = 0;
     for (let page = 0; page < 25; page += 1) {
       try {
         const fdRes = await sendIsapiDigest(cfg, {
           method: 'POST',
           path: '/ISAPI/Intelligent/FDLib/FDSearch?format=json',
-          body: { searchResultPosition: fdPos, maxResults: 30, faceLibType: 'blackFD', FDID: '1' }
+          body: { searchID: fdSearchId, searchResultPosition: fdPos, maxResults: 30, faceLibType: 'blackFD', FDID: '1' }
         });
         const rawM = fdRes.data?.MatchList;
         const matches = Array.isArray(rawM) ? rawM : rawM ? [rawM] : [];
@@ -641,7 +829,7 @@ async function pullDeviceUsersFacesAndEvents(cfg, { expectedSerial = '', sinceTi
     }
   }
 
-  // 2. Tải ảnh khuôn mặt (<200KB) song song 3 luồng
+  // 2. Tải ảnh khuôn mặt (<200KB) song song 2 luồng ổn định trên DS-K1T320MX
   let cursor = 0;
   async function faceWorker() {
     while (true) {
@@ -672,66 +860,25 @@ async function pullDeviceUsersFacesAndEvents(cfg, { expectedSerial = '', sinceTi
       }
     }
   }
-  await Promise.all([faceWorker(), faceWorker(), faceWorker()]);
+  await Promise.all([faceWorker(), faceWorker()]);
 
-  // 3. Kéo sự kiện chấm công / điểm danh gần nhất (AcsEvent)
-  const events = [];
-  try {
-    const now = new Date();
-    const fallbackStart = new Date(now.getTime() - 3 * 24 * 3600 * 1000);
-    const startDate = sinceTimeIso ? new Date(sinceTimeIso) : fallbackStart;
-    const toHikTime = (d) => {
-      const local = new Date((Number.isNaN(d.getTime()) ? fallbackStart.getTime() : d.getTime()) + 7 * 3600 * 1000);
-      return `${local.toISOString().slice(0, 19)}+07:00`;
-    };
-    let evPos = 0;
-    for (let page = 0; page < 15; page += 1) {
-      const evRes = await sendIsapiDigest(cfg, {
-        method: 'POST',
-        path: '/ISAPI/AccessControl/AcsEvent?format=json',
-        body: {
-          AcsEventCond: {
-            searchID: `conn-ev-${page}`,
-            searchResultPosition: evPos,
-            maxResults: 30,
-            major: 5,
-            minor: 0,
-            startTime: toHikTime(startDate),
-            endTime: toHikTime(now)
-          }
-        }
-      });
-      const root = evRes.data?.AcsEvent || evRes.data || {};
-      let list = root.InfoList || [];
-      if (!Array.isArray(list)) list = list ? [list] : [];
-      for (const ev of list) {
-        const empNo = String(ev?.employeeNoString || ev?.cardNo || '').trim();
-        if (empNo) {
-          events.push({
-            serialNo: ev.serialNo ?? null,
-            employeeNoString: empNo,
-            name: ev.name || '',
-            time: ev.time || '',
-            major: Number(ev.major ?? 5),
-            minor: Number(ev.minor ?? 75),
-            currentVerifyMode: ev.currentVerifyMode || ''
-          });
-        }
-      }
-      evPos += list.length;
-      const st = String(root.responseStatusStrg || '').toUpperCase();
-      const total = Number(root.totalMatches || 0);
-      if (list.length === 0 || st === 'OK' || st === 'NO MATCH' || (total > 0 && evPos >= total)) break;
-    }
-  } catch {
-    // Một số thiết bị chưa phát sinh sự kiện AcsEvent
-  }
+  // 3. Kéo sự kiện chấm công / điểm danh hợp lệ gần nhất (AcsEvent)
+  const events = await searchRecentValidEventsOnDevice(cfg, { sinceTimeIso });
 
   return {
     deviceInfo,
     users: allUsers.map(({ faceURL: _omit, ...rest }) => rest),
     events
   };
+}
+
+/**
+ * Đọc riêng lịch sử lượt quẹt chấm công/điểm danh hợp lệ từ máy Hikvision (dùng cho nút "Đọc lượt điểm danh").
+ */
+async function pullDeviceEventsOnly(cfg, { expectedSerial = '', sinceTimeIso = '' } = {}) {
+  const deviceInfo = await inspectAndVerifyDeviceSerial(cfg, expectedSerial);
+  const events = await searchRecentValidEventsOnDevice(cfg, { sinceTimeIso, maxPages: 30 });
+  return { deviceInfo, events };
 }
 
 /**
@@ -743,23 +890,9 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
   // Đọc danh sách hiện có trên máy để hỗ trợ Delta Sync siêu tốc
   const existingMap = new Map();
   try {
-    let pos = 0;
-    for (let page = 0; page < 40; page += 1) {
-      const res = await sendIsapiDigest(cfg, {
-        method: 'POST',
-        path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
-        body: { UserInfoSearchCond: { searchID: `pre-${page}`, searchResultPosition: pos, maxResults: 30 } }
-      });
-      const root = res.data?.UserInfoSearch || res.data || {};
-      let list = root.UserInfo || [];
-      if (!Array.isArray(list)) list = list ? [list] : [];
-      for (const u of list) {
-        if (u?.employeeNo) existingMap.set(String(u.employeeNo).trim(), u);
-      }
-      pos += list.length;
-      const st = String(root.responseStatusStrg || '').toUpperCase();
-      const total = Number(root.totalMatches || 0);
-      if (list.length === 0 || st === 'OK' || st === 'NO MATCH' || (total > 0 && pos >= total)) break;
+    const preUsers = await searchAllUsersOnDevice(cfg);
+    for (const u of preUsers) {
+      if (u?.employeeNo) existingMap.set(String(u.employeeNo).trim(), u);
     }
   } catch { /* ignore */ }
 
@@ -833,6 +966,13 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
           }
         }
         syncedUsers += 1;
+        existingMap.set(cleanCode, {
+          employeeNo: cleanCode,
+          name: cleanName,
+          numOfCard: existing?.numOfCard || 0,
+          numOfFP: existing?.numOfFP || 0,
+          numOfFace: existing?.numOfFace || 0
+        });
 
         if (item.imageBase64) {
           const faceBuf = Buffer.from(item.imageBase64, 'base64');
@@ -850,6 +990,8 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
             const closing = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
             const multipart = Buffer.concat([part1, part2, faceBuf, closing]);
 
+            let faceUploaded = false;
+            let lastFaceErr = null;
             try {
               await sendIsapiDigest(cfg, {
                 method: 'PUT',
@@ -857,14 +999,33 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
                 body: multipart,
                 headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` }
               });
+              faceUploaded = true;
+            } catch (err1) {
+              lastFaceErr = err1;
+              try {
+                await sendIsapiDigest(cfg, {
+                  method: 'POST',
+                  path: '/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json',
+                  body: multipart,
+                  headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` }
+                });
+                faceUploaded = true;
+              } catch (err2) {
+                lastFaceErr = err2;
+              }
+            }
+
+            if (faceUploaded) {
               syncedFaces += 1;
               faceSyncedPersonCodes.push(cleanCode);
-            } catch (faceErr) {
+              const snapEntry = existingMap.get(cleanCode);
+              if (snapEntry) snapEntry.numOfFace = 1;
+            } else {
               failedItems.push({
                 personCode: cleanCode,
                 fullName: item.fullName,
                 reason:
-                  faceErr.code === 'FACE_QUALITY_LOW'
+                  lastFaceErr?.code === 'FACE_QUALITY_LOW'
                     ? `Ảnh chân dung của "${item.fullName}" chưa rõ khuôn mặt nên máy chưa nhận. Bạn hãy chụp lại ảnh nhìn thẳng, đủ sáng nhé.`
                     : `Đã lưu tên "${item.fullName}" nhưng máy chấm công chưa nhận được ảnh khuôn mặt.`
               });
@@ -883,9 +1044,16 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
     }
   }
 
-  await Promise.all([pushWorker(), pushWorker(), pushWorker()]);
+  await Promise.all([pushWorker(), pushWorker()]);
 
   const afterInfo = await inspectAndVerifyDeviceSerial(cfg, expectedSerial).catch(() => deviceInfo);
+  const deviceUsersSnapshot = Array.from(existingMap.values()).map((u) => ({
+    employeeNo: u.employeeNo,
+    name: u.name || '',
+    numOfFace: Number(u.numOfFace || 0),
+    numOfCard: Number(u.numOfCard || 0),
+    numOfFP: Number(u.numOfFP || 0)
+  }));
 
   return {
     deviceInfo: afterInfo,
@@ -894,6 +1062,7 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
     syncedFaces,
     skippedUnchangedCount,
     faceSyncedPersonCodes,
+    deviceUsersSnapshot,
     failedCount: failedItems.length,
     failedItems: failedItems.slice(0, 15)
   };
@@ -950,10 +1119,25 @@ async function configureHikvisionWebhookOnLan(cfg, { expectedSerial = '', webhoo
     }
   };
 
+  const xmlBodyPlain = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<HttpHostNotification version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">',
+    '<id>1</id>',
+    `<url>${urlPath.replace(/&/g, '&amp;')}</url>`,
+    `<protocolType>${protocolType}</protocolType>`,
+    `<addressingFormatType>${isIpHost ? 'ipaddress' : 'hostname'}</addressingFormatType>`,
+    isIpHost ? `<ipAddress>${hostname}</ipAddress>` : `<hostName>${hostname}</hostName>`,
+    `<portNo>${portNo}</portNo>`,
+    '<httpAuthenticationMethod>none</httpAuthenticationMethod>',
+    '</HttpHostNotification>'
+  ].join('');
+
   let configured = false;
   const attempts = [
     { method: 'PUT', path: '/ISAPI/Event/notification/httpHosts/1', body: xmlBody },
+    { method: 'PUT', path: '/ISAPI/Event/notification/httpHosts/1', body: xmlBodyPlain },
     { method: 'PUT', path: '/ISAPI/Event/triggers/notifications/httpHosts/1', body: xmlBody },
+    { method: 'PUT', path: '/ISAPI/Event/triggers/notifications/httpHosts/1', body: xmlBodyPlain },
     { method: 'PUT', path: '/ISAPI/Event/notification/httpHosts/1?format=json', body: jsonBody },
     { method: 'PUT', path: '/ISAPI/Event/triggers/notifications/httpHosts/1?format=json', body: jsonBody },
     { method: 'PUT', path: '/ISAPI/Event/triggers/notifications/httpHosts', body: `<HttpHostNotificationList version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">${xmlBody.replace(/^<\?xml[^>]*\?>/, '')}</HttpHostNotificationList>` }
@@ -1529,6 +1713,15 @@ function createConnectorHttpServer(customConfig = null) {
         return sendJson(200, { success: true, data: pulled });
       }
 
+      if (req.method === 'POST' && urlPath === '/device/pull-events') {
+        const { cfg, expectedSerial } = resolveTargetDeviceConfig();
+        const pulledEvents = await pullDeviceEventsOnly(cfg, {
+          expectedSerial,
+          sinceTimeIso: body.sinceTimeIso || ''
+        });
+        return sendJson(200, { success: true, data: pulledEvents });
+      }
+
       if (req.method === 'POST' && urlPath === '/device/push') {
         const { cfg, expectedSerial } = resolveTargetDeviceConfig();
         const pushed = await pushRosterAndFacesToDevice(cfg, {
@@ -1619,10 +1812,12 @@ module.exports = {
   CONNECTOR_VERSION,
   DEFAULT_CONNECTOR_PORT,
   ConnectorOperationError,
+  isSameHardwareSerial,
   verifyConnectorGrant,
   decryptConnectorAuthEnvelope,
   inspectAndVerifyDeviceSerial,
   pullDeviceUsersFacesAndEvents,
+  pullDeviceEventsOnly,
   pushRosterAndFacesToDevice,
   configureHikvisionWebhookOnLan,
   discoverLocalLanDevices,

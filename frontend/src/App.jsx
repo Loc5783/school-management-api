@@ -226,7 +226,9 @@ function PickupRoute({ children }) {
   const user = getStoredUser();
   const location = useLocation();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
-  if (user.role === 'guard') return <Navigate to={getRoleHomePath(user)} replace />;
+  if (user.role === 'guard' && isNonSecuritySupportStaff(user)) {
+    return <Navigate to={getRoleHomePath(user)} replace />;
+  }
   if (user.role === 'teacher') {
     if (!isTenantModuleEnabled('pickups')) {
       return <Navigate to={getRoleHomePath(user)} replace />;
@@ -242,7 +244,7 @@ function PickupRoute({ children }) {
     const search = searchParams.toString();
     return <Navigate to={`/attendance${search ? `?${search}` : ''}`} replace />;
   }
-  return ['admin', 'parent', 'principal'].includes(user.role)
+  return ['admin', 'parent', 'principal', 'guard'].includes(user.role)
     ? children
     : <Navigate to={getRoleHomePath(user)} replace />;
 }
@@ -343,6 +345,7 @@ function App() {
             <Route path="/attendance/class/:classroomId" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceDetail /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/reports" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceAbsenceReport /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/leave-requests" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceLeaveManagement /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/attendance/leaves" element={<Navigate to="/attendance/leave-requests" replace />} />
             <Route path="/daily-care" element={<TeacherRoute><ModuleGateRoute moduleKey="daily_care"><DailyCare /></ModuleGateRoute></TeacherRoute>} />
             <Route path="/students" element={<StudentManagementRoute><ModuleGateRoute moduleKey="students"><StudentList /></ModuleGateRoute></StudentManagementRoute>} />
             <Route path="/students/new" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></RoleRoute>} />

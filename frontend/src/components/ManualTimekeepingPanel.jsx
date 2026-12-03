@@ -4,10 +4,12 @@ import Icon from './Icon';
 import { createCorrectionRequest, getMyTimekeeping } from '../api/timekeeping';
 
 const formatDate = (value) => new Date(value).toLocaleDateString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
   day: '2-digit', month: '2-digit', year: 'numeric'
 });
 
 const formatTime = (value) => value ? new Date(value).toLocaleTimeString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
   hour: '2-digit', minute: '2-digit'
 }) : '—';
 
@@ -27,7 +29,7 @@ const sourceLabel = {
   correction: 'Điều chỉnh'
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 
 export default function ManualTimekeeping({ embedded = false }) {
   const [data, setData] = useState({ records: [], corrections: [] });
@@ -133,7 +135,10 @@ export default function ManualTimekeeping({ embedded = false }) {
         {loading ? <div className="inline-loader"><span className="loading-orb" />Đang tải lịch sử...</div> : <div className="adjustment-history-grid">
           <div className="history-panel">
             <h3><Icon name="attendance" size={16} />Bản ghi công gần đây</h3>
-            {data.records.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày công</th><th>Ca</th><th>Giờ vào</th><th>Giờ ra</th><th>Nguồn</th><th>Đối chiếu ca</th><th>Trạng thái</th></tr></thead><tbody>{data.records.slice(0, 8).map((record) => <tr key={record._id}><td>{formatDate(record.workDate)}</td><td>{record.shift ? `${record.shift.name} · ${record.shift.startTime}–${record.shift.endTime}` : 'Chưa có ca'}</td><td>{formatTime(record.checkInTime)}</td><td>{formatTime(record.checkOutTime)}</td><td>{sourceLabel[record.source] || 'Thiết bị'}</td><td>{record.shift ? <>{record.lateMinutes > 0 && <small>Muộn {record.lateMinutes} phút · </small>}{record.earlyLeaveMinutes > 0 && <small>Về sớm {record.earlyLeaveMinutes} phút · </small>}{record.overtimeMinutes > 0 && <small>Làm thêm {record.overtimeMinutes} phút (chưa duyệt) · </small>}{!record.checkInTime || !record.checkOutTime ? <small>Thiếu lượt chấm</small> : record.lateMinutes || record.earlyLeaveMinutes || record.overtimeMinutes ? 'Cần đối chiếu' : 'Đúng ca'}</> : 'Chưa đối chiếu'}</td><td><span className={`record-status ${record.status}`}>{record.status === 'present' ? 'Đủ dữ liệu' : 'Thiếu dữ liệu'}</span></td></tr>)}</tbody></table></div> : <p className="history-empty">Chưa có bản ghi công.</p>}
+            {data.records.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Ngày công</th><th>Ca</th><th>Giờ vào</th><th>Giờ ra</th><th>Nguồn</th><th>Đối chiếu ca</th><th>Trạng thái</th></tr></thead><tbody>{data.records.slice(0, 14).map((record) => {
+              const isComplete = Boolean(record.checkInTime && record.checkOutTime);
+              return <tr key={record._id}><td>{formatDate(record.workDate)}</td><td>{record.shift ? `${record.shift.name} · ${record.shift.startTime}–${record.shift.endTime}` : 'Giờ chuẩn 08:00'}</td><td>{formatTime(record.checkInTime)}</td><td>{formatTime(record.checkOutTime)}</td><td>{sourceLabel[record.source] || 'Thiết bị'}</td><td>{record.shift ? <>{record.lateMinutes > 0 && <small>Muộn {record.lateMinutes} phút · </small>}{record.earlyLeaveMinutes > 0 && <small>Về sớm {record.earlyLeaveMinutes} phút · </small>}{record.overtimeMinutes > 0 && <small>Làm thêm {record.overtimeMinutes} phút (chưa duyệt) · </small>}{!record.checkInTime || !record.checkOutTime ? <small>Thiếu lượt chấm</small> : record.lateMinutes || record.earlyLeaveMinutes || record.overtimeMinutes ? 'Cần đối chiếu' : 'Đúng ca'}</> : (record.lateMinutes > 0 ? `Muộn ${record.lateMinutes} phút` : (isComplete ? 'Đúng giờ' : 'Chờ giờ ra'))}</td><td><span className={`record-status ${isComplete ? 'present' : 'incomplete'}`}>{isComplete ? 'Đủ giờ vào/ra' : (record.checkInTime ? 'Chưa chấm ra ca' : 'Thiếu dữ liệu')}</span></td></tr>;
+            })}</tbody></table></div> : <p className="history-empty">Chưa có bản ghi công.</p>}
           </div>
           <div className="history-panel">
             <h3><Icon name="clock" size={16} />Phiếu chấm công bù</h3>

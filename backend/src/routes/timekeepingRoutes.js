@@ -12,6 +12,7 @@ const {
   kioskCheckIn,
   listMyAdjustments,
   manualCheckIn,
+  manualCheckOut,
   receiveDeviceEvent,
   recalculateAttendance,
   rejectCorrectionRequest,
@@ -36,6 +37,7 @@ router.use(auth);
 router.use(require('../middlewares/hrAccessAudit')('timekeeping'));
 
 router.post('/check-in', roleCheck(employeeRoles), manualCheckIn);
+router.post('/check-out', roleCheck(employeeRoles), manualCheckOut);
 router.post('/kiosk/check-in', roleCheck(employeeRoles), kioskCheckIn);
 
 // State-machine endpoints for adjustment drafts and submissions.
@@ -101,10 +103,10 @@ router.post('/devices/:id/connector-ingest-pull', roleCheck(['admin', 'principal
 router.post('/devices/:id/connector-complete-push', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.completeConnectorPush);
 router.post('/devices/:id/configure-webhook', roleCheck(['admin', 'principal']), deviceCtrl.configureDeviceWebhook);
 router.post('/devices/:id/unlock-serial', roleCheck(['admin']), deviceCtrl.unlockDeviceSerialByVendor);
-router.post('/devices/:id/sync', roleCheck(['admin', 'principal']), deviceCtrl.triggerDeviceSync);
+router.post('/devices/:id/sync', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.triggerDeviceSync);
 router.get('/devices/:id/person-mappings', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.listPersonMappings);
-router.post('/devices/:id/person-mappings', roleCheck(['admin']), deviceCtrl.upsertPersonMapping);
-router.delete('/devices/:id/person-mappings/:mappingId', roleCheck(['admin']), deviceCtrl.deletePersonMapping);
+router.post('/devices/:id/person-mappings', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.upsertPersonMapping);
+router.delete('/devices/:id/person-mappings/:mappingId', roleCheck(['admin', 'hr']), deviceCtrl.deletePersonMapping);
 router.get('/devices/:id/sync-logs', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getSyncLogs);
 
 module.exports = router;

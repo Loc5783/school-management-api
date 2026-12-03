@@ -15,6 +15,7 @@ const {
   createLeaveRequest,
   getLeaveRequests,
   reviewLeaveRequest,
+  cancelLeaveRequest,
   getAbsenceReport
 } = require('../../controllers/attendanceController');
 const {
@@ -72,14 +73,14 @@ router.param('classroomId', (req, res, next, id) => {
 });
 
 // Explicitly audited 1C attendance endpoints:
-// 1. POST / (create single attendance) -> teacher, admin
-router.post('/', schoolAuthMiddleware, roleCheck(['teacher', 'admin']), createAttendance);
+// 1. POST / (create single attendance) -> teacher, admin, principal
+router.post('/', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), createAttendance);
 
-// 2. POST /bulk (bulk classroom attendance) -> teacher, admin
-router.post('/bulk', schoolAuthMiddleware, roleCheck(['teacher', 'admin']), createBulkAttendance);
+// 2. POST /bulk (bulk classroom attendance) -> teacher, admin, principal
+router.post('/bulk', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), createBulkAttendance);
 
-// 3. POST /check-in (automatic check-in via card/face within tenant) -> teacher, admin
-router.post('/check-in', schoolAuthMiddleware, roleCheck(['teacher', 'admin']), automaticCheckIn);
+// 3. POST /check-in (automatic check-in via card/face within tenant) -> teacher, admin, principal
+router.post('/check-in', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal', 'guard', 'hr']), automaticCheckIn);
 
 // 4. POST /leave-requests (parent leave request) -> parent
 router.post('/leave-requests', schoolAuthMiddleware, roleCheck(['parent']), createLeaveRequest);
@@ -89,6 +90,7 @@ router.get('/leave-requests', schoolAuthMiddleware, roleCheck(['parent', 'teache
 
 // 6. PATCH /leave-requests/:id/review (review leave request) -> admin, principal
 router.patch('/leave-requests/:id/review', schoolAuthMiddleware, roleCheck(['admin', 'principal']), reviewLeaveRequest);
+router.patch('/leave-requests/:id/cancel', schoolAuthMiddleware, roleCheck(['parent']), cancelLeaveRequest);
 
 // 7. GET /reports/absence (absence report) -> teacher, admin, principal
 router.get('/reports/absence', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), getAbsenceReport);
@@ -99,8 +101,8 @@ router.get('/student/:studentId', schoolAuthMiddleware, roleCheck(['parent', 'te
 // 9. GET /class/:classroomId (class attendance for day) -> teacher, admin, principal
 router.get('/class/:classroomId', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), getAttendanceByClass);
 
-// 10. PUT /:id (update attendance record) -> admin, teacher
-router.put('/:id', schoolAuthMiddleware, roleCheck(['admin', 'teacher']), updateAttendance);
+// 10. PUT /:id (update attendance record) -> admin, principal, teacher
+router.put('/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), updateAttendance);
 
 // 11. DELETE /:id (delete attendance record) -> admin
 router.delete('/:id', schoolAuthMiddleware, roleCheck(['admin']), deleteAttendance);

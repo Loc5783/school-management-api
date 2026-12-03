@@ -45,6 +45,18 @@ function assertTenantContext(req) {
   return tenantId;
 }
 
+/**
+ * Tránh trả về HTTP 401 cho lỗi sai mật khẩu thiết bị phần cứng (DEVICE_AUTH_FAILED) trên các API của trình duyệt,
+ * để Axios không nhầm là hết hạn phiên đăng nhập Web và tự động đăng xuất Admin trường.
+ */
+function resolveSafeDeviceHttpStatus(err, fallbackStatus = 400) {
+  const raw = Number(err?.statusCode) || fallbackStatus;
+  if (raw === 401 && String(err?.code || '').toUpperCase() === 'DEVICE_AUTH_FAILED') {
+    return 422;
+  }
+  return raw;
+}
+
 function assertValidPort(portValue, label = 'Cổng mạng') {
   if (portValue === undefined || portValue === null || portValue === '') return;
   const num = Number(portValue);
@@ -697,10 +709,10 @@ async function triggerDeviceSync(req, res) {
 
     return res.json({ success: true, ...result });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 500)).json({
       success: false,
       code: err.code || 'SYNC_FAILED',
-      message: err.message || 'Lỗi đồng bộ thiết bị'
+      message: formatFriendlyVietnameseHardwareNotice(err)
     });
   }
 }
@@ -768,6 +780,7 @@ async function upsertPersonMapping(req, res) {
     }
 
     let verifiedUser = null;
+    let verifiedEmployee = null;
     let verifiedStudent = null;
 
     if (subjectType === 'EMPLOYEE') {
@@ -777,6 +790,21 @@ async function upsertPersonMapping(req, res) {
         status: 'active'
       });
       if (!verifiedUser) {
+        const Employee = require('../models/zone2_hr/Employee');
+        verifiedEmployee = await Employee.findOne({
+          _id: subjectId,
+          tenantId,
+          status: { $ne: 'resigned' }
+        });
+        if (verifiedEmployee?.userId) {
+          verifiedUser = await User.findOne({
+            _id: verifiedEmployee.userId,
+            tenantId,
+            status: 'active'
+          });
+        }
+      }
+      if (!verifiedUser && !verifiedEmployee) {
         return res.status(404).json({
           success: false,
           message: 'Không tìm thấy nhân viên đang hoạt động trong trường này'
@@ -795,11 +823,12 @@ async function upsertPersonMapping(req, res) {
       }
     }
 
+    const resolvedSubjectId = verifiedUser ? verifiedUser._id : (verifiedEmployee ? verifiedEmployee._id : verifiedStudent._id);
     const conflictSubject = await AttendanceDevicePersonMapping.findOne({
       tenantId: device.tenantId,
       deviceId: device._id,
       subjectType,
-      subjectId,
+      subjectId: resolvedSubjectId,
       externalPersonId: { $ne: String(externalPersonId).trim() }
     });
     if (conflictSubject) {
@@ -809,6 +838,7 @@ async function upsertPersonMapping(req, res) {
       });
     }
 
+    const displayNameFallback = verifiedUser?.profile?.fullName || verifiedEmployee?.fullName || verifiedStudent?.fullName || '';
     const mapping = await AttendanceDevicePersonMapping.findOneAndUpdate(
       {
         tenantId: device.tenantId,
@@ -818,12 +848,12 @@ async function upsertPersonMapping(req, res) {
       {
         $set: {
           subjectType,
-          subjectId,
+          subjectId: resolvedSubjectId,
           userId: verifiedUser ? verifiedUser._id : undefined,
           studentId: verifiedStudent ? verifiedStudent._id : undefined,
           active: true,
           metadata: {
-            displayName: metadata.displayName || (verifiedUser?.profile?.fullName || verifiedStudent?.fullName || ''),
+            displayName: metadata.displayName || displayNameFallback,
             note: metadata.note || ''
           },
           createdBy: req.user?._id
@@ -841,7 +871,9 @@ async function upsertPersonMapping(req, res) {
     }).sort({ occurredAt: 1 });
 
     if (unmappedEvents.length > 0) {
-      const targetName = verifiedUser ? (verifiedUser.profile?.fullName || verifiedUser.username) : verifiedStudent.fullName;
+      const targetName = verifiedUser
+        ? (verifiedUser.profile?.fullName || verifiedUser.username)
+        : (verifiedEmployee ? verifiedEmployee.fullName : verifiedStudent.fullName);
       await RawAttendanceEvent.updateMany(
         { _id: { $in: unmappedEvents.map((e) => e._id) } },
         {
@@ -1117,7 +1149,7 @@ async function pullUsersFromDevice(req, res) {
       message: `Đã kéo thành công từ máy "${result.deviceName}": khớp ${result.matchedCount}/${result.totalOnDevice} hồ sơ và lưu ${result.pulledFaceCount} ảnh khuôn mặt về phần mềm!`
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'PULL_DEVICE_USERS_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1141,7 +1173,7 @@ async function pushSmartSyncToDevice(req, res) {
       message: first.message || 'Đã đồng bộ danh sách học sinh & nhân sự xuống máy chấm công thành công!'
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'PUSH_SYNC_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1165,7 +1197,7 @@ async function syncAllDevicesSmart(req, res) {
       message: `Đã đồng bộ thành công danh sách khuôn mặt xuống ${report.syncedDevices}/${report.totalDevices} máy chấm công của phân hiệu!`
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'SYNC_ALL_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1189,7 +1221,7 @@ async function pullAllDevicesFast(req, res) {
       message: `Đã kéo xong dữ liệu từ ${report.pulledDevices}/${report.totalDevices} máy chấm công về phần mềm: khớp ${report.totalMatchedUsers} hồ sơ, ${report.totalPulledFaces} ảnh khuôn mặt và ${report.totalEventsIngested} lượt điểm danh mới!`
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'PULL_ALL_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1213,7 +1245,7 @@ async function quickBidirectionalSync(req, res) {
       message: `Đã đồng bộ hai chiều hoàn tất trong ${sec} giây! Vừa kéo về ${report.pullSummary.eventsIngested} lượt điểm danh & ${report.pullSummary.pulledFaces} ảnh khuôn mặt, đồng thời đẩy cập nhật xuống ${report.pushSummary.syncedDevices}/${report.pushSummary.totalDevices} máy chấm công.`
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'BIDIRECTIONAL_SYNC_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1279,7 +1311,7 @@ async function pruneDeviceInactiveSlots(req, res) {
       message: result.message
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'PRUNE_SLOTS_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1301,7 +1333,7 @@ async function unlockDeviceDoor(req, res) {
     const result = await biometricSyncService.unlockDoorOnDevice(tenantId, req.params.id, rawDoor);
     return res.json(result);
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code || 'UNLOCK_DOOR_FAILED',
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1506,7 +1538,7 @@ async function prepareConnectorAction(req, res) {
 
     return res.json({ success: true, data: taskPayload });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code,
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1530,7 +1562,7 @@ async function ingestConnectorPull(req, res) {
       message: result.message
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code,
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1554,7 +1586,7 @@ async function completeConnectorPush(req, res) {
       message: result.message
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code,
       message: formatFriendlyVietnameseHardwareNotice(err)
@@ -1579,7 +1611,7 @@ async function configureDeviceWebhook(req, res) {
       message: result.message
     });
   } catch (err) {
-    return res.status(err.statusCode || 400).json({
+    return res.status(resolveSafeDeviceHttpStatus(err, 400)).json({
       success: false,
       code: err.code,
       message: formatFriendlyVietnameseHardwareNotice(err)

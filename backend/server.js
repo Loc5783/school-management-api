@@ -31,7 +31,7 @@ const { startStaffHandoverScheduler } = require('./src/services/staffHandoverSer
 const PORT = Number(process.env.PORT || 5001);
 const HOST = process.env.HOST || '0.0.0.0';
 const useLegacyApp = process.env.USE_LEGACY_APP === 'true';
-const schedulerEnabled = process.env.TIMEKEEPING_SCHEDULER_ENABLED === 'true';
+const schedulerEnabled = process.env.NODE_ENV !== 'test' && process.env.TIMEKEEPING_SCHEDULER_ENABLED !== 'false';
 
 /**
  * Tìm địa chỉ IPv4 mạng LAN nội bộ để hiển thị thuận tiện khi khởi chạy server.

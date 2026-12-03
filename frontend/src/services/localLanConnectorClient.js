@@ -20,7 +20,12 @@ import {
 import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
 
 export const LOCAL_CONNECTOR_BASE_URL = 'http://127.0.0.1:18686';
-export const RECOMMENDED_CONNECTOR_VERSION = '2.2.0';
+export const RECOMMENDED_CONNECTOR_VERSION = '2.3.0';
+
+// Giới hạn mỗi gói tin tải lên máy chủ Web dưới 700 KB để vượt qua 100% giới hạn 1 MB mặc định của Nginx / Reverse Proxy
+const MAX_UPLOAD_CHUNK_USERS = 12;
+const MAX_UPLOAD_CHUNK_BYTES = 680 * 1024;
+const MAX_UPLOAD_CHUNK_EVENTS = 60;
 
 function isSemverOlderThan(currentVer, targetVer) {
   const cur = String(currentVer || '0.0.0').split('.').map((n) => Number(n) || 0);
@@ -30,6 +35,48 @@ function isSemverOlderThan(currentVer, targetVer) {
     if ((cur[i] || 0) > (tgt[i] || 0)) return false;
   }
   return false;
+}
+
+/**
+ * Chia danh sách hồ sơ kéo từ máy (kèm ảnh Base64) thành các lô nhỏ < 680 KB
+ * để không bao giờ chạm ngưỡng 413 Payload Too Large hoặc 504 Timeout trên tên miền Internet.
+ */
+function splitUsersIntoSafeUploadChunks(users = []) {
+  const safeList = Array.isArray(users) ? users : [];
+  if (safeList.length === 0) return [[]];
+
+  const chunks = [];
+  let current = [];
+  let currentBytes = 0;
+
+  for (const user of safeList) {
+    const itemBytes = JSON.stringify(user || {}).length + 64;
+    if (
+      current.length > 0 &&
+      (current.length >= MAX_UPLOAD_CHUNK_USERS || currentBytes + itemBytes > MAX_UPLOAD_CHUNK_BYTES)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(user);
+    currentBytes += itemBytes;
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+function splitEventsIntoChunks(events = []) {
+  const safeEvents = Array.isArray(events) ? events : [];
+  if (safeEvents.length === 0) return [];
+  const batches = [];
+  for (let i = 0; i < safeEvents.length; i += MAX_UPLOAD_CHUNK_EVENTS) {
+    batches.push(safeEvents.slice(i, i + MAX_UPLOAD_CHUNK_EVENTS));
+  }
+  return batches;
 }
 
 let cachedGrant = null;
@@ -48,8 +95,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
     });
     return res;
   } catch (err) {
-    const wrapped = new Error(err?.message || 'Connector unreachable');
-    wrapped.code = 'CONNECTOR_NOT_RUNNING';
+    const isTimeoutAbort =
+      err?.name === 'AbortError' || String(err?.message || '').toLowerCase().includes('aborted');
+    const wrapped = new Error(
+      isTimeoutAbort
+        ? 'Máy chấm công đang bận hoặc phản hồi chậm quá thời gian chờ. Bạn hãy kiểm tra dây mạng của máy chấm công rồi bấm thử lại nhé.'
+        : err?.message || 'Connector unreachable'
+    );
+    wrapped.code = isTimeoutAbort ? 'DEVICE_TIMEOUT' : 'CONNECTOR_NOT_RUNNING';
     wrapped.isLocalConnectorError = true;
     throw wrapped;
   } finally {
@@ -312,6 +365,7 @@ export async function checkCapacityViaLocalConnector(deviceId) {
 
 /**
  * Kéo danh sách người dùng + ảnh khuôn mặt (<200KB) + lượt điểm danh từ máy Hikvision trong LAN về Web.
+ * Tự động chia nhỏ gói dữ liệu (< 680 KB / lượt) khi tải lên máy chủ Cloud để hoạt động mượt mà với 100–500 hồ sơ qua Nginx/HTTPS.
  */
 export async function pullDeviceUsersViaLocalConnector(
   deviceId,
@@ -323,15 +377,164 @@ export async function pullDeviceUsersViaLocalConnector(
     clientOrigin: window.location.origin
   });
   const task = prepRes.data?.data;
-  const pulled = await callLocalConnectorPost('/device/pull', task, 90000);
-  const ingestRes = await ingestConnectorDevicePull(deviceId, {
-    deviceInfo: pulled.deviceInfo,
-    users: pulled.users || [],
-    events: pulled.events || [],
-    overwriteExistingFaces,
-    syncNamesFromDevice
+  const pulled = await callLocalConnectorPost('/device/pull', task, 120000);
+
+  const allUsers = Array.isArray(pulled?.users) ? pulled.users : [];
+  const allEvents = Array.isArray(pulled?.events) ? pulled.events : [];
+  const allActiveExternalIds = allUsers
+    .map((u) => String(u?.employeeNo || u?.externalPersonId || '').trim())
+    .filter(Boolean);
+  const totalFacesOnDevice = allUsers.filter(
+    (u) => Number(u?.numOfFace) > 0 || Boolean(u?.faceDataUrl)
+  ).length;
+
+  const userChunks = splitUsersIntoSafeUploadChunks(allUsers);
+  const eventChunks = splitEventsIntoChunks(allEvents);
+  const totalPackets = Math.max(userChunks.length, eventChunks.length, 1);
+
+  let aggMatched = 0;
+  let aggPulledFaces = 0;
+  let aggUpdatedNames = 0;
+  let aggEventsIngested = 0;
+  let aggEventsDuplicate = 0;
+  let aggEventsUnmapped = 0;
+  const aggSyncedPeople = [];
+  const aggUnmatched = [];
+  let lastEnvelope = null;
+
+  for (let idx = 0; idx < totalPackets; idx += 1) {
+    const isFinalChunk = idx === totalPackets - 1;
+    const chunkUsers = idx < userChunks.length ? userChunks[idx] : [];
+    const chunkEvents = idx < eventChunks.length ? eventChunks[idx] : [];
+
+    const ingestRes = await ingestConnectorDevicePull(deviceId, {
+      deviceInfo: idx === 0 || isFinalChunk ? pulled.deviceInfo : {},
+      users: chunkUsers,
+      events: chunkEvents,
+      overwriteExistingFaces,
+      syncNamesFromDevice,
+      chunkMode: totalPackets > 1,
+      isFinalChunk,
+      pruneMissing: isFinalChunk,
+      allActiveExternalIds: isFinalChunk ? allActiveExternalIds : undefined,
+      totalUsersOnDevice: allUsers.length,
+      totalFacesOnDevice
+    });
+
+    lastEnvelope = ingestRes.data;
+    const d = ingestRes.data?.data || {};
+    aggMatched += Number(d.matchedCount || 0);
+    aggPulledFaces += Number(d.pulledFaceCount || 0);
+    aggUpdatedNames += Number(d.updatedNamesCount || 0);
+    aggEventsIngested += Number(d.eventsIngested || 0);
+    aggEventsDuplicate += Number(d.eventsDuplicate || 0);
+    aggEventsUnmapped += Number(d.eventsUnmapped || 0);
+    if (Array.isArray(d.syncedPeople)) {
+      for (const sp of d.syncedPeople) {
+        if (aggSyncedPeople.length < 40) aggSyncedPeople.push(sp);
+      }
+    }
+    if (Array.isArray(d.unmatchedOnDevice)) {
+      for (const um of d.unmatchedOnDevice) {
+        if (aggUnmatched.length < 100) aggUnmatched.push(um);
+      }
+    }
+  }
+
+  const deviceName = lastEnvelope?.data?.deviceName || task?.device?.name || 'Máy chấm công';
+  let finalMessage = lastEnvelope?.message || '';
+  if (totalPackets > 1) {
+    if (allUsers.length === 0) {
+      finalMessage = `Đã kết nối máy "${deviceName}": bộ nhớ máy hiện đang trống (0 hồ sơ).`;
+    } else if (aggUnmatched.length > 0 && aggMatched === 0) {
+      finalMessage = `Đã đọc thành công ${allUsers.length} hồ sơ (${totalFacesOnDevice} ảnh khuôn mặt) đang lưu trong máy "${deviceName}"! Bạn có thể xem danh sách ngay bên dưới và bấm "Lấy Ảnh & Tên về Web".`;
+    } else if (aggUnmatched.length > 0) {
+      finalMessage = `Đã đọc ${allUsers.length} hồ sơ từ máy "${deviceName}": cập nhật ${aggMatched} hồ sơ đã khớp (${aggPulledFaces} ảnh mặt) và phát hiện ${aggUnmatched.length} hồ sơ mới trên máy chờ lấy về Web.`;
+    } else {
+      finalMessage = `Đã kéo thành công từ máy "${deviceName}": cập nhật ${aggMatched} hồ sơ, lưu ${aggPulledFaces} ảnh khuôn mặt${aggUpdatedNames > 0 ? `, đồng bộ ${aggUpdatedNames} tên` : ''}${aggEventsIngested > 0 ? ` và ${aggEventsIngested} lượt điểm danh mới` : ''}!`;
+    }
+  }
+
+  return {
+    ...(lastEnvelope || { success: true }),
+    message: finalMessage,
+    data: {
+      ...(lastEnvelope?.data || {}),
+      totalOnDevice: allUsers.length,
+      totalFacesOnDevice,
+      matchedCount: aggMatched,
+      pulledFaceCount: aggPulledFaces,
+      updatedNamesCount: aggUpdatedNames,
+      eventsIngested: aggEventsIngested,
+      eventsDuplicate: aggEventsDuplicate,
+      eventsUnmapped: aggEventsUnmapped,
+      syncedPeople: aggSyncedPeople,
+      unmatchedOnDevice: aggUnmatched,
+      message: finalMessage
+    }
+  };
+}
+
+/**
+ * Đọc riêng lịch sử lượt quẹt chấm công / điểm danh (`AcsEvent`) từ máy Hikvision qua `127.0.0.1:18686`.
+ * Tương thích ngược hoàn toàn: ưu tiên `/device/pull-events` trên bản Connector v2.3+, tự động chuyển sang `/device/pull` nếu máy đang chạy bản v2.0–v2.2.
+ */
+export async function pullDeviceEventsOnlyViaLocalConnector(deviceId) {
+  const prepRes = await prepareConnectorDeviceAction(deviceId, {
+    action: 'PULL_EVENTS',
+    clientOrigin: window.location.origin
   });
-  return ingestRes.data;
+  const task = prepRes.data?.data;
+
+  let pulled;
+  try {
+    pulled = await callLocalConnectorPost('/device/pull-events', task, 45000);
+  } catch (err) {
+    if (err?.statusCode === 404 || String(err?.code || '') === 'NOT_FOUND' || String(err?.code || '') === 'CONNECTOR_ERROR') {
+      pulled = await callLocalConnectorPost('/device/pull', task, 90000);
+    } else {
+      throw err;
+    }
+  }
+
+  const allEvents = Array.isArray(pulled?.events) ? pulled.events : [];
+  const eventChunks = splitEventsIntoChunks(allEvents);
+  const batches = eventChunks.length > 0 ? eventChunks : [[]];
+
+  let ingested = 0;
+  let duplicate = 0;
+  let unmapped = 0;
+  let lastEnvelope = null;
+
+  for (let i = 0; i < batches.length; i += 1) {
+    const ingestRes = await ingestConnectorDevicePull(deviceId, {
+      deviceInfo: i === 0 ? pulled?.deviceInfo || {} : {},
+      users: [],
+      events: batches[i],
+      overwriteExistingFaces: false,
+      syncNamesFromDevice: false,
+      eventsOnly: true,
+      pruneMissing: false
+    });
+    lastEnvelope = ingestRes.data;
+    const d = ingestRes.data?.data || {};
+    ingested += Number(d.eventsIngested || 0);
+    duplicate += Number(d.eventsDuplicate || 0);
+    unmapped += Number(d.eventsUnmapped || 0);
+  }
+
+  return {
+    success: true,
+    summary: {
+      totalFetched: allEvents.length,
+      ingested,
+      duplicate,
+      unmapped
+    },
+    message:
+      lastEnvelope?.message ||
+      `Đã đọc ${allEvents.length} lượt quét từ "${task?.device?.name || 'máy chấm công'}": ghi nhận ${ingested} lượt điểm danh mới, ${duplicate} lượt đã có sẵn, ${unmapped} lượt chưa gắn mã.`
+  };
 }
 
 /**
@@ -436,10 +639,9 @@ export async function unlockDoorViaLocalConnector(deviceId, doorNo = 1) {
       encryptedDeviceAuth: task.encryptedDeviceAuth,
       doorNo
     },
-    120000
+    12000
   );
   return {
     message: `Đã mở chốt cửa số ${doorNo} tại "${task.device?.name}" thành công!`
   };
 }
-

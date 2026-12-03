@@ -524,6 +524,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         throw Object.assign(new Error('Ngày tra cứu kế hoạch suất ăn không hợp lệ'), { statusCode: 400 });
     }
     const dateKey = getWorkDate(targetDate, DEFAULT_SCHOOL_TIMEZONE);
+    const { start: dayStart, end: dayEnd } = getWorkDateRange(dateKey, DEFAULT_SCHOOL_TIMEZONE);
     const tenantFilter = buildServiceTenantFilter(tenantId);
     const classroomQuery = { ...tenantFilter, status: 'active' };
     if (Array.isArray(classroomIds)) classroomQuery._id = { $in: classroomIds };
@@ -538,8 +539,11 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         }).select('_id fullName classroomId allergies disease').lean(),
         StudentAttendance.find({
             ...tenantFilter,
-            attendanceDateKey: dateKey,
-            classroomId: { $in: activeClassroomIds }
+            classroomId: { $in: activeClassroomIds },
+            $or: [
+                { attendanceDateKey: dateKey },
+                { attendDate: { $gte: dayStart, $lt: dayEnd } }
+            ]
         }).select('studentId classroomId status').lean()
     ]);
 
@@ -624,16 +628,13 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
     const servingPlan = await calculateDailyServingPlan(targetDate, null, tenantId);
     const { dateKey, totalStudentsPresent, totalRecommendedServings, classBreakdown } = servingPlan;
 
-    const startOfDay = new Date(targetDate);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(targetDate);
-    endOfDay.setHours(23, 59, 59, 999);
+    const { start: startOfDay, end: endOfDay } = getWorkDateRange(dateKey, DEFAULT_SCHOOL_TIMEZONE);
 
     const tenantFilter = buildServiceTenantFilter(tenantId);
     const exportTransactions = await InventoryTransaction.find({
         ...tenantFilter,
         type: 'export',
-        createdAt: { $gte: startOfDay, $lte: endOfDay }
+        createdAt: { $gte: startOfDay, $lt: endOfDay }
     }).sort({ createdAt: -1 }).lean();
 
     const totalIngredientCost = exportTransactions.reduce((sum, item) => sum + (item.totalAmount || 0), 0);

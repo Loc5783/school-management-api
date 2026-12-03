@@ -73,11 +73,19 @@ api.interceptors.response.use(
     }
 
     if (error.response.status === 413) {
-      const msg413 = error.response.data?.message || 'Tệp tin hoặc dữ liệu gửi lên vượt quá dung lượng cho phép (tối đa 5 MB).';
-      error.response.data = { ...(typeof error.response.data === 'object' ? error.response.data : {}), message: msg413 };
+      const existingData = error.response.data && typeof error.response.data === 'object' ? error.response.data : {};
+      const msg413 = existingData.message || 'Tệp tin hoặc dữ liệu gửi lên vượt quá dung lượng cho phép của cổng mạng.';
+      error.response.data = { ...existingData, code: existingData.code || 'PAYLOAD_TOO_LARGE', message: msg413 };
     } else if (error.response.status === 429) {
-      const msg429 = error.response.data?.message || 'Bạn thao tác quá nhanh, vui lòng đợi vài giây rồi thử lại.';
-      error.response.data = { ...(typeof error.response.data === 'object' ? error.response.data : {}), message: msg429 };
+      const existingData = error.response.data && typeof error.response.data === 'object' ? error.response.data : {};
+      const msg429 = existingData.message || 'Bạn thao tác quá nhanh, vui lòng đợi vài giây rồi thử lại.';
+      error.response.data = { ...existingData, message: msg429 };
+    } else if ([502, 503, 504, 524].includes(error.response.status) && typeof error.response.data !== 'object') {
+      error.response.data = {
+        success: false,
+        code: 'GATEWAY_TIMEOUT',
+        message: 'Máy chủ đang bận hoặc kết nối phản hồi chậm. Bạn vui lòng đợi vài giây rồi bấm thử lại nhé.'
+      };
     } else if (
       error.response.status === 403 &&
       error.response.data?.code === 'MODULE_DISABLED_BY_SUPERADMIN' &&
@@ -99,7 +107,10 @@ api.interceptors.response.use(
     }
 
     // 3. Xử lý hết hạn phiên 401 an toàn giữa Admin Tổng Đa Trường và Tài khoản từng Trường
+    // Không bao giờ đăng xuất tài khoản Web nếu lỗi 401 đến từ mật khẩu máy chấm công vật lý (DEVICE_AUTH_FAILED)
+    const errCode = String(error.response.data?.code || '').toUpperCase();
     const isAuthAttemptOrPasswordCheck =
+      errCode === 'DEVICE_AUTH_FAILED' ||
       reqUrl.includes('/auth/login') ||
       reqUrl.includes('/multi-school/login') ||
       reqUrl.includes('/auth/change-password') ||

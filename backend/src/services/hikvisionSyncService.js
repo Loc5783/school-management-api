@@ -377,11 +377,42 @@ async function syncDeviceEvents(device, options = {}) {
       }
 
       try {
+        const majorNum = ev.major !== undefined ? Number(ev.major) : 5;
+        const minorNum = ev.minor !== undefined ? Number(ev.minor) : 75;
         const externalPersonId = String(ev.employeeNoString || ev.cardNo || '').trim();
         const occurredAt = new Date(ev.time);
-        const externalEventId = ev.serialNo || `${device.deviceCode}-${externalPersonId}-${occurredAt.getTime()}`;
+
+        // Lọc bỏ sự kiện hệ thống / đóng mở rơ-le cửa / quét khuôn mặt thất bại (minor 76) hoặc sự kiện rỗng không có mã người
+        const isNoiseOrFailedScan =
+          !externalPersonId ||
+          Number.isNaN(occurredAt.getTime()) ||
+          (majorNum !== 0 && majorNum !== 5) ||
+          (majorNum === 5 && minorNum !== 0 && !hikvisionIsapiService.VALID_AUTH_PASS_SUB_EVENTS.has(minorNum));
+
+        if (isNoiseOrFailedScan) {
+          if (!encounteredError && !Number.isNaN(occurredAt.getTime())) {
+            if (!safeWatermark || occurredAt > safeWatermark) {
+              safeWatermark = occurredAt;
+            }
+          }
+          continue;
+        }
+
+        const externalEventId = ev.serialNo
+          ? `HIK-${device.deviceCode}-${ev.serialNo}`
+          : `${device.deviceCode}-${externalPersonId}-${occurredAt.getTime()}`;
 
         const mapping = mappingMap.get(externalPersonId);
+        const mappedSource =
+          ev.authMethod === 'FACE' ? 'FACE' : ev.authMethod === 'CARD' ? 'CARD' : 'DEVICE';
+        const mappedAuthMethod =
+          ev.authMethod === 'FACE'
+            ? 'FACE'
+            : ev.authMethod === 'CARD'
+              ? 'CARD'
+              : ev.authMethod === 'PIN'
+                ? 'PIN'
+                : 'UNKNOWN';
 
         if (mapping) {
           // Mapped Person (Employee or Student)
@@ -391,9 +422,10 @@ async function syncDeviceEvents(device, options = {}) {
             externalEventId,
             tenantId: device.tenantId,
             externalPersonId,
+            employeeName: ev.name || mapping.metadata?.displayName || `Mã ${externalPersonId}`,
             eventType: 'PUNCH',
-            source: ev.authMethod === 'FACE' ? 'FACE' : (ev.authMethod === 'CARD' ? 'CARD' : 'DEVICE'),
-            authenticationMethod: ev.authMethod,
+            source: mappedSource,
+            authenticationMethod: mappedAuthMethod,
             vendorEventCode: String(ev.minor || ''),
             syncBatchId,
             occurredAt,
@@ -410,10 +442,10 @@ async function syncDeviceEvents(device, options = {}) {
 
           if (mapping.subjectType === 'STUDENT') {
             ingestPayload.subjectType = 'STUDENT';
-            ingestPayload.studentId = mapping.subjectId;
-          } else {
+            ingestPayload.studentId = mapping.studentId || mapping.subjectId;
+          } else if (mapping.userId) {
             ingestPayload.subjectType = 'EMPLOYEE';
-            ingestPayload.userId = mapping.subjectId;
+            ingestPayload.userId = mapping.userId;
           }
 
           const ingestRes = await ingestDeviceEvent(ingestPayload);
@@ -425,7 +457,7 @@ async function syncDeviceEvents(device, options = {}) {
             await mapping.save();
           }
         } else {
-          // Unmapped Person: Store safely in RawAttendanceEvent with mappingStatus: UNMAPPED
+          // Unmapped Person (or auto-matched by code via resolvePersonIdentity inside ingestDeviceEvent)
           const ingestRes = await ingestDeviceEvent({
             deviceId: device.deviceCode,
             deviceObjectId: device._id,
@@ -433,8 +465,8 @@ async function syncDeviceEvents(device, options = {}) {
             tenantId: device.tenantId,
             externalPersonId,
             eventType: 'PUNCH',
-            source: ev.authMethod === 'FACE' ? 'FACE' : (ev.authMethod === 'CARD' ? 'CARD' : 'DEVICE'),
-            authenticationMethod: ev.authMethod,
+            source: mappedSource,
+            authenticationMethod: mappedAuthMethod,
             vendorEventCode: String(ev.minor || ''),
             syncBatchId,
             occurredAt,

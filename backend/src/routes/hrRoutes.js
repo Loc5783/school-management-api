@@ -102,7 +102,7 @@ router.delete('/employees/:id/media/:mediaId', roleCheck(['admin', 'hr']), contr
 router.post('/employees', roleCheck(['admin', 'hr']), controller.createEmployee);
 router.put('/employees/:id', roleCheck(['admin', 'hr']), controller.updateEmployee);
 router.delete('/employees/:id', roleCheck(['admin', 'hr']), controller.deleteEmployee);
-router.post('/leave-requests', roleCheck(['admin', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.createLeaveRequest);
+router.post('/leave-requests', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.createLeaveRequest);
 router.get('/my-leave-requests', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.getMyLeaveRequests);
 router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveOverview);
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveRequests);

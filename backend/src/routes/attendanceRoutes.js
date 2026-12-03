@@ -10,6 +10,7 @@ const {
     createLeaveRequest,
     getLeaveRequests,
     reviewLeaveRequest,
+    cancelLeaveRequest,
     getAbsenceReport
 } = require('../controllers/attendanceController');
 const {
@@ -21,35 +22,37 @@ const {
 const auth = require('../middlewares/auth');
 const roleCheck = require('../middlewares/roleCheck');
 const webhookTestAuth = require('../middlewares/webhookTestAuth');
+const { deviceIngestLimiter } = require('../saas/middlewares/rateLimiter');
 
 const router = express.Router();
 
 const rawWebhookBody = express.raw({ type: '*/*', limit: '10mb' });
 
 // NOTE: Đặt các route nhận tín hiệu từ phần cứng Hikvision TRƯỚC `router.use(auth)`, nhưng khóa đọc `/webhook/logs` sau `auth`
-router.get('/webhook', webhookTestAuth, pingWebhook);
-router.get('/webhook/:schoolCode', (req, res, next) => {
+router.get('/webhook', deviceIngestLimiter, webhookTestAuth, pingWebhook);
+router.get('/webhook/:schoolCode', deviceIngestLimiter, (req, res, next) => {
     if (String(req.params.schoolCode || '').toLowerCase() === 'logs') return next();
     return webhookTestAuth(req, res, () => pingWebhook(req, res, next));
 });
-router.post('/webhook', webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/webhook/:schoolCode', webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/webhook', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
 
 // Tất cả các route nghiệp vụ bên dưới đều yêu cầu xác thực người dùng
 router.use(auth);
 router.get('/webhook/logs', roleCheck(['admin', 'principal', 'hr']), getWebhookLogs);
 router.get('/webhook/logs/:id', roleCheck(['admin', 'principal', 'hr']), getWebhookLogById);
 
-// Điểm danh
-router.post('/', roleCheck(['teacher', 'admin']), createAttendance);
-router.post('/bulk', roleCheck(['teacher', 'admin']), createBulkAttendance);
-router.post('/check-in', roleCheck(['teacher', 'admin']), automaticCheckIn);
+// Điểm danh (Hiệu trưởng / Ban giám hiệu được phép ghi nhận/cập nhật điểm danh toàn trường)
+router.post('/', roleCheck(['teacher', 'admin', 'principal']), createAttendance);
+router.post('/bulk', roleCheck(['teacher', 'admin', 'principal']), createBulkAttendance);
+router.post('/check-in', roleCheck(['teacher', 'admin', 'principal', 'guard', 'hr']), automaticCheckIn);
 
 // Đơn xin nghỉ và báo cáo vắng mặt. Các kiểm tra liên kết phụ huynh/lớp giáo
 // viên tiếp tục nằm ở controller để không tin tưởng riêng vào giao diện.
 router.post('/leave-requests', roleCheck(['parent']), createLeaveRequest);
 router.get('/leave-requests', getLeaveRequests);
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal']), reviewLeaveRequest);
+router.patch('/leave-requests/:id/cancel', roleCheck(['parent']), cancelLeaveRequest);
 router.get('/reports/absence', roleCheck(['teacher', 'admin', 'principal']), getAbsenceReport);
 
 // Xem danh sách
@@ -58,7 +61,7 @@ router.get('/class/:classroomId', getAttendanceByClass);
 
 // Giáo viên chỉ được cập nhật bản ghi thuộc lớp được phân công (controller kiểm tra scope).
 // Xóa chỉ dành cho admin để tránh mất lịch sử điểm danh.
-router.put('/:id', roleCheck(['admin', 'teacher']), updateAttendance);
+router.put('/:id', roleCheck(['admin', 'principal', 'teacher']), updateAttendance);
 router.delete('/:id', roleCheck(['admin']), deleteAttendance);
 
 module.exports = router;

@@ -2,18 +2,26 @@ import { useState } from 'react';
 import AppShell from './AppShell';
 import Icon from './Icon';
 import { kioskCheckIn } from '../api/timekeeping';
+import { automaticCheckIn } from '../api/attendance';
+import { getStoredUser } from '../utils/storage';
 
 /**
- * Trạm ghi nhận chấm công nhân viên bằng mã định danh và điểm danh quẹt thẻ RFID/NFC.
- * NOTE: Đã gỡ bỏ tab "Quét khuôn mặt" giả lập webcam theo yêu cầu vận hành thực tế của PM;
- * đồng bộ thiết bị phần cứng thực tế được quản lý riêng tại phân hệ Máy chấm công ISAPI (Hikvision).
+ * Trạm ghi nhận chấm công nhân viên bằng mã định danh và điểm danh quẹt thẻ RFID/NFC / QR học sinh.
  */
-export default function SmartAttendance({ embedded = false }) {
+export default function SmartAttendance({ embedded = false, defaultEmployeeCode = '' }) {
+  const storedUser = getStoredUser();
+  const isOperator = ['admin', 'principal', 'guard', 'hr'].includes(storedUser?.role);
+  const initialStaffCode = !isOperator
+    ? String(defaultEmployeeCode || storedUser?.employeeInfo?.employeeId || '').toUpperCase()
+    : '';
+
   const [mode, setMode] = useState('employee-code');
   const [message, setMessage] = useState(null);
-  const [employeeCode, setEmployeeCode] = useState('');
+  const [employeeCode, setEmployeeCode] = useState(initialStaffCode);
+  const [studentCardCode, setStudentCardCode] = useState('');
   const [attendanceAction, setAttendanceAction] = useState('check-in');
   const [submittingCode, setSubmittingCode] = useState(false);
+  const [submittingCard, setSubmittingCard] = useState(false);
   const [activity, setActivity] = useState([]);
 
   const changeMode = (nextMode) => {
@@ -32,19 +40,24 @@ export default function SmartAttendance({ embedded = false }) {
     try {
       const response = await kioskCheckIn(employeeCode.trim(), attendanceAction);
       const result = response.data.data;
+      const isDuplicate = Boolean(response.data?.alreadyCheckedIn || result?.duplicate);
       setMessage({
-        type: result.alreadyCheckedIn ? 'info' : 'success',
+        type: isDuplicate ? 'info' : 'success',
         text: response.data.message
       });
-      setActivity((current) => [{
-        id: result.event._id,
-        name: result.employee.name,
-        employeeId: result.employee.employeeId,
-        duplicate: result.alreadyCheckedIn,
-        action: attendanceAction,
-        time: result.event.occurredAt
-      }, ...current.filter((item) => item.id !== result.event._id)].slice(0, 6));
-      if (!result.alreadyCheckedIn) setEmployeeCode('');
+      setActivity((current) => [
+        {
+          id: result.event._id,
+          name: result.employee.name,
+          employeeId: result.employee.employeeId,
+          duplicate: isDuplicate,
+          action: attendanceAction,
+          subjectLabel: 'Nhân sự',
+          time: result.event.occurredAt
+        },
+        ...current.filter((item) => item.id !== result.event._id)
+      ].slice(0, 8));
+      if (!isDuplicate && isOperator) setEmployeeCode('');
     } catch (error) {
       setMessage({
         type: 'error',
@@ -52,6 +65,48 @@ export default function SmartAttendance({ embedded = false }) {
       });
     } finally {
       setSubmittingCode(false);
+    }
+  };
+
+  const submitStudentCard = async (event) => {
+    event.preventDefault();
+    const cleanCard = studentCardCode.trim();
+    if (!cleanCard) {
+      setMessage({ type: 'error', text: 'Vui lòng quẹt thẻ RFID hoặc nhập mã thẻ / mã học sinh.' });
+      return;
+    }
+    setSubmittingCard(true);
+    setMessage(null);
+    try {
+      const response = await automaticCheckIn(cleanCard, 'card');
+      const att = response.data?.data;
+      const isDuplicate = Boolean(response.data?.alreadyCheckedIn);
+      setMessage({
+        type: isDuplicate ? 'info' : 'success',
+        text: response.data?.message || 'Đã ghi nhận điểm danh học sinh.'
+      });
+      if (att) {
+        setActivity((current) => [
+          {
+            id: att._id,
+            name: att.studentName || 'Học sinh',
+            employeeId: att.className || cleanCard,
+            duplicate: isDuplicate,
+            action: 'student-in',
+            subjectLabel: 'Học sinh',
+            time: att.checkInTime || new Date().toISOString()
+          },
+          ...current.filter((item) => item.id !== att._id)
+        ].slice(0, 8));
+      }
+      setStudentCardCode('');
+    } catch (error) {
+      setMessage({
+        type: 'error',
+        text: error.response?.data?.message || 'Không tìm thấy học sinh gắn với mã thẻ / mã định danh này.'
+      });
+    } finally {
+      setSubmittingCard(false);
     }
   };
 
@@ -81,7 +136,7 @@ export default function SmartAttendance({ embedded = false }) {
               <span className="kiosk-icon"><Icon name="clock" size={30} /></span>
               <p className="card-kicker">DÀNH CHO NHÂN VIÊN</p>
               <h3>Ghi nhận giờ vào / ra ca</h3>
-              <p>Nhập mã nhân viên được cấp để ghi nhận thời gian vào ca hoặc ra ca trực tiếp.</p>
+              <p>Nhập mã nhân viên được cấp (hoặc mã thẻ nhân viên) để ghi nhận thời gian vào ca hoặc ra ca trực tiếp.</p>
               <form onSubmit={submitEmployeeCode} className="kiosk-code-form">
                 <label htmlFor="attendance-action">Loại ghi nhận</label>
                 <select id="attendance-action" value={attendanceAction} onChange={(event) => setAttendanceAction(event.target.value)}>
@@ -94,7 +149,7 @@ export default function SmartAttendance({ embedded = false }) {
                     id="employee-code"
                     value={employeeCode}
                     onChange={(event) => setEmployeeCode(event.target.value.toUpperCase())}
-                    placeholder="Ví dụ: NV001"
+                    placeholder="Ví dụ: NV-2026-001 hoặc 1"
                     autoComplete="off"
                     autoFocus
                     maxLength="50"
@@ -105,22 +160,35 @@ export default function SmartAttendance({ embedded = false }) {
                   </button>
                 </div>
               </form>
-              <p className="scanner-hint"><Icon name="shield" size={15} />Mã được đối chiếu với hồ sơ nhân viên và lưu như một log chấm công bất biến.</p>
+              <p className="scanner-hint"><Icon name="shield" size={15} />Hỗ trợ liên thông: Sáng quẹt mặt Hikvision / chấm Web, chiều bấm Ra ca tại đây vẫn khớp giờ đầy đủ.</p>
             </div>
           )}
 
           {mode === 'card' && (
-            <div className="card-mode">
-              <div className="card-illustration"><Icon name="card" size={62} /><span className="scan-line" /></div>
-              <h3>Sẵn sàng nhận tín hiệu quẹt thẻ</h3>
-              <p>Đầu đọc RFID/NFC đã tích hợp sẽ gửi mã thẻ và ghi nhận điểm danh học sinh tự động.</p>
-              <div className="device-waiting centered">
-                <span><Icon name="card" size={19} /></span>
+            <div className="kiosk-mode">
+              <span className="kiosk-icon"><Icon name="card" size={30} /></span>
+              <p className="card-kicker">ĐẦU ĐỌC THẺ RFID / MÃ HỌC SINH</p>
+              <h3>Điểm danh học sinh qua thẻ từ hoặc mã số</h3>
+              <p>Đưa thẻ vào đầu đọc USB RFID/NFC (tự động gửi Enter) hoặc nhập trực tiếp Mã thẻ / Mã học sinh để điểm danh đến lớp.</p>
+              <form onSubmit={submitStudentCard} className="kiosk-code-form">
+                <label htmlFor="student-card-code">Mã thẻ RFID hoặc Mã học sinh</label>
                 <div>
-                  <strong>Đang chờ đầu đọc thẻ</strong>
-                  <p>Không cần nhập mã thẻ trực tiếp trên màn hình này.</p>
+                  <input
+                    id="student-card-code"
+                    value={studentCardCode}
+                    onChange={(event) => setStudentCardCode(event.target.value.toUpperCase())}
+                    placeholder="Quẹt thẻ hoặc nhập VD: 26270001"
+                    autoComplete="off"
+                    autoFocus
+                    maxLength="50"
+                  />
+                  <button className="button button-primary" type="submit" disabled={submittingCard}>
+                    <Icon name="check" size={17} />
+                    {submittingCard ? 'Đang điểm danh...' : 'Điểm danh đến trường'}
+                  </button>
                 </div>
-              </div>
+              </form>
+              <p className="scanner-hint"><Icon name="shield" size={15} />Tự động cập nhật vào sổ điểm danh lớp, báo suất ăn bếp và gửi thông báo cho Phụ huynh.</p>
             </div>
           )}
 
@@ -147,7 +215,20 @@ export default function SmartAttendance({ embedded = false }) {
                   <span className="student-avatar">{item.name.charAt(0)}</span>
                   <div>
                     <strong>{item.name}</strong>
-                    <small>{item.employeeId} · {item.action === 'check-out' ? 'Ra ca' : 'Vào ca'} · {new Date(item.time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small>
+                    <small>
+                      {item.employeeId} ·{' '}
+                      {item.action === 'student-in'
+                        ? 'Đến lớp'
+                        : item.action === 'check-out'
+                          ? 'Ra ca'
+                          : 'Vào ca'}{' '}
+                      ·{' '}
+                      {new Date(item.time).toLocaleTimeString('vi-VN', {
+                        timeZone: 'Asia/Ho_Chi_Minh',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })}
+                    </small>
                   </div>
                   <span className={`log-status ${item.duplicate ? 'duplicate' : ''}`}>{item.duplicate ? 'Đã có' : 'Đã ghi'}</span>
                 </article>
@@ -157,7 +238,7 @@ export default function SmartAttendance({ embedded = false }) {
             <div className="empty-state">
               <span className="empty-icon"><Icon name="attendance" /></span>
               <strong>Chưa có lượt chấm công</strong>
-              <p>Nhập mã nhân viên hoặc quẹt thẻ trên thiết bị tích hợp để ghi nhận.</p>
+              <p>Nhập mã nhân viên hoặc quẹt thẻ học sinh để ghi nhận trực tiếp.</p>
             </div>
           )}
         </aside>
@@ -166,7 +247,7 @@ export default function SmartAttendance({ embedded = false }) {
         <Icon name="shield" size={19} />
         <div>
           <strong>Đồng bộ thiết bị & Ghi nhận có kiểm soát</strong>
-          <p>Dữ liệu từ máy chấm công chuyên dụng (ISAPI) và đầu đọc thẻ được tự động đối soát; lượt nhập mã nhân viên được lưu tách biệt với nguồn <code>MANUAL_CODE</code>.</p>
+          <p>Dữ liệu từ máy chấm công chuyên dụng (ISAPI), đầu đọc thẻ RFID và Kiosk mã nhân viên được tự động đối soát minh bạch theo thời gian thực.</p>
         </div>
       </section>
     </>

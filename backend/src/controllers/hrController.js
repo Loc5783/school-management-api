@@ -1364,7 +1364,7 @@ const createLeaveRequest = async (req, res) => {
                 ...tenantFilter
             }).session(session);
             if (!currentActor) throw httpError('Tài khoản thực hiện không tồn tại hoặc đã bị khóa', 403);
-            if (!['admin', 'teacher', 'accountant', 'chef', 'guard', 'hr'].includes(currentActor.role)) {
+            if (!['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'].includes(currentActor.role)) {
                 throw httpError('Bạn không có quyền tạo đơn xin nghỉ phép', 403);
             }
 
@@ -1560,7 +1560,7 @@ const processLeaveRequest = async (req, res) => {
                     title: approved ? 'Đơn nghỉ phép đã được duyệt' : 'Đơn nghỉ phép bị từ chối',
                     message: approved ? `Đơn nghỉ ${updated.result.totalDays} ngày của bạn đã được duyệt.` : updated.result.rejectionReason,
                     type: 'leave_request',
-                    link: '/timekeeping?tab=leave',
+                    link: '/my-leave-requests',
                     createdBy: updated.actor._id
                 }).catch((notificationError) => console.error('Không gửi được thông báo đơn nghỉ:', notificationError));
             }
@@ -1623,6 +1623,21 @@ const generateMonthlyPayroll = async (req, res) => {
         const nextMonthLabel = new Date(Date.UTC(numericYear, numericMonth, 1)).toISOString().slice(0, 10);
         const monthEndExclusive = startOfWorkDate(nextMonthLabel);
 
+        // Xả toàn bộ hàng đợi tính lại công (đơn chấm công bù đã duyệt, sự kiện máy chấm công chờ xử lý) trước khi tổng hợp lương
+        const { processQueuedRecalculations } = require('../services/attendanceCalculationService');
+        const { createTrustedTenantContext } = require('../services/tenantFilterService');
+        const resolvedTenantId = req.tenantId || req.user?.tenantId || null;
+        const recalcCtx = resolvedTenantId
+            ? createTrustedTenantContext({ tenantId: resolvedTenantId })
+            : createTrustedTenantContext({ isLegacy: true });
+        await processQueuedRecalculations({
+            workerId: `payroll-${process.pid}`,
+            actorId: req.user?._id || null,
+            maxItems: 1000,
+            queueFilter: resolvedTenantId ? { tenantId: resolvedTenantId } : {},
+            context: recalcCtx
+        });
+
         // Bước 2: Tải lô (Batch Pre-fetch) toàn bộ bảng lương cũ, chấm công, nghỉ phép và tăng ca của kỳ này (khử triệt để lỗi N+1)
         const employeeIds = employees.map((emp) => emp._id);
         const userIds = employees.map((emp) => emp.userId?._id || emp.userId).filter(Boolean);
@@ -1647,7 +1662,7 @@ const generateMonthlyPayroll = async (req, res) => {
             LeaveRequest.find({
                 employeeId: { $in: employeeIds },
                 status: 'approved',
-                leaveType: { $in: ['annual', 'sick', 'maternity', 'personal', 'unpaid'] },
+                leaveType: { $in: ['annual', 'sick', 'maternity', 'compensatory', 'personal', 'unpaid'] },
                 startDate: { $lt: monthEndExclusive },
                 endDate: { $gte: monthStart },
                 ...tenantFilter
@@ -1709,7 +1724,7 @@ const generateMonthlyPayroll = async (req, res) => {
                 const actualWorkDays = attendanceRecords.reduce((sum, rec) => sum + (rec.workday ?? 1), 0);
 
                 const empLeaves = leavesByEmpId.get(empIdStr) || [];
-                const approvedPaidLeaves = empLeaves.filter((lr) => ['annual', 'sick', 'maternity'].includes(lr.leaveType));
+                const approvedPaidLeaves = empLeaves.filter((lr) => ['annual', 'sick', 'maternity', 'compensatory'].includes(lr.leaveType));
                 const paidLeaveDates = new Set(approvedPaidLeaves.flatMap((lr) => leaveDatesInYear(lr, numericYear).filter((date) => date.startsWith(periodPrefix))));
                 const paidLeaveDays = [...paidLeaveDates].filter((date) => !attendedDates.has(date)).length;
 

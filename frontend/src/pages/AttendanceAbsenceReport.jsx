@@ -28,11 +28,7 @@ export default function AttendanceAbsenceReport() {
   const loadReport = useCallback(async (activeFilters) => {
     setState({ loading: true, error: '' });
     try {
-      const [classesRes, reportRes] = await Promise.all([
-        api.get('/classrooms'),
-        api.get('/attendance/reports/absence', { params: activeFilters })
-      ]);
-      setClassrooms(classesRes.data?.data || []);
+      const reportRes = await api.get('/attendance/reports/absence', { params: activeFilters });
       setReport(reportRes.data?.data || null);
       setState({ loading: false, error: '' });
     } catch (err) {
@@ -44,10 +40,20 @@ export default function AttendanceAbsenceReport() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    api
+      .get('/classrooms')
+      .then((classesRes) => {
+        if (active) setClassrooms(classesRes.data?.data || []);
+      })
+      .catch(() => {});
     const timer = window.setTimeout(() => {
       void loadReport(filters);
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
     // Chỉ tự tải lần đầu khi mở trang; các lần đổi ngày bấm "Xem báo cáo" hoặc chọn mốc nhanh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

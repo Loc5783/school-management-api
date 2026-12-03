@@ -93,8 +93,16 @@ const handleWebhook = async (req, res) => {
  */
 const getWebhookLogs = async (req, res) => {
   try {
+    const resolvedTenantId = req.user?.tenantId || req.tenantId || req.schoolTenant?._id || null;
+    if (!resolvedTenantId && process.env.USE_LEGACY_APP !== 'true') {
+      return res.status(403).json({
+        success: false,
+        code: 'TENANT_CONTEXT_REQUIRED',
+        message: 'Yêu cầu ngữ cảnh trường học hợp lệ để xem nhật ký Webhook'
+      });
+    }
     const result = await listWebhookLogs({
-      tenantId: req.user?.tenantId || req.tenantId || null,
+      tenantId: resolvedTenantId,
       schoolCode: req.query.schoolCode || null,
       page: req.query.page,
       limit: req.query.limit
@@ -124,7 +132,6 @@ const getWebhookLogs = async (req, res) => {
  */
 const getWebhookLogById = async (req, res) => {
   try {
-    const mongoose = require('mongoose');
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -132,9 +139,17 @@ const getWebhookLogById = async (req, res) => {
         message: 'Mã bản ghi gói tin Webhook không hợp lệ'
       });
     }
+    const resolvedTenantId = req.user?.tenantId || req.tenantId || req.schoolTenant?._id || null;
+    if (!resolvedTenantId && process.env.USE_LEGACY_APP !== 'true') {
+      return res.status(403).json({
+        success: false,
+        code: 'TENANT_CONTEXT_REQUIRED',
+        message: 'Yêu cầu ngữ cảnh trường học hợp lệ'
+      });
+    }
     const detail = await getWebhookLogDetail(
       req.params.id,
-      req.user?.tenantId || req.tenantId || null
+      resolvedTenantId
     );
 
     if (!detail) {

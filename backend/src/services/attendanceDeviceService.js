@@ -37,6 +37,7 @@ const {
   addWorkDays,
   createDateTime,
   getWorkDate,
+  getWorkDateRange,
   isValidWorkDate,
   startOfWorkDate
 } = require('../utils/dateHelpers');
@@ -70,27 +71,69 @@ async function runSerializedPerPerson(lockKey, taskFn) {
 }
 
 /**
- * Chuẩn hóa mã học sinh viết liền trên máy chấm công (VD: `HS2026000001`) sang định dạng chuẩn DB (`HS-2026-000001`).
+ * Sinh toàn bộ biến thể mã định danh Học sinh / Nhân sự trên máy chấm công Hikvision:
+ * - Hỗ trợ mã viết liền `HS2026000001` <-> `HS-2026-000001` / `HS-2026-0001` / `HS_2026_000001`
+ * - Hỗ trợ mã nhân sự `NV001` <-> `NV-001`, `GV001` <-> `GV-001`, `MCC001` <-> `MCC-001`
+ * - Hỗ trợ mã số nguyên khử/đệm số 0 đầu (`"7"` <-> `"007"` / `"0007"`)
  *
  * @param {string} rawCode
- * @returns {string | null}
+ * @returns {string[]}
  */
-const buildNormalizedStudentCodeVariant = (rawCode) => {
-  const compact = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const match = /^HS(\d{4})(\d{1,6})$/.exec(compact);
-  if (!match) return null;
-  return `HS-${match[1]}-${match[2].padStart(6, '0')}`;
+const buildPersonCodeVariants = (rawCode) => {
+  const trimmed = String(rawCode || '').trim();
+  if (!trimmed) return [];
+  const upper = trimmed.toUpperCase();
+  const compact = upper.replace(/[^A-Z0-9]/g, '');
+  const variants = new Set([trimmed, upper, trimmed.toLowerCase(), compact].filter(Boolean));
+
+  const yearCodeMatch = /^([A-Z]{2,3})(20\d{2})(\d{1,6})$/.exec(compact);
+  if (yearCodeMatch) {
+    const pref = yearCodeMatch[1];
+    const yr = yearCodeMatch[2];
+    const seq = yearCodeMatch[3];
+    const seqRaw = String(Number(seq));
+    variants.add(`${pref}-${yr}-${seq}`);
+    variants.add(`${pref}-${yr}-${seq.padStart(6, '0')}`);
+    variants.add(`${pref}-${yr}-${seq.padStart(4, '0')}`);
+    variants.add(`${pref}-${yr}-${seq.padStart(3, '0')}`);
+    variants.add(`${pref}_${yr}_${seq}`);
+    variants.add(`${pref}_${yr}_${seq.padStart(6, '0')}`);
+    variants.add(`${pref}-${yr}-${seqRaw.padStart(3, '0')}`);
+    variants.add(`${pref}-${yr}-${seqRaw.padStart(4, '0')}`);
+    variants.add(`${pref}-${yr}-${seqRaw.padStart(6, '0')}`);
+  }
+
+  const prefMatch = /^([A-Z]{2,3})(\d{1,8})$/.exec(compact);
+  if (prefMatch) {
+    const pref = prefMatch[1];
+    const digits = prefMatch[2];
+    const numStr = String(Number(digits));
+    variants.add(`${pref}-${digits}`);
+    variants.add(`${pref}_${digits}`);
+    variants.add(`${pref}-${numStr.padStart(3, '0')}`);
+    variants.add(`${pref}-${numStr.padStart(4, '0')}`);
+    variants.add(`${pref}${numStr.padStart(3, '0')}`);
+  }
+
+  if (/^\d{1,6}$/.test(trimmed)) {
+    const numStr = String(Number(trimmed));
+    variants.add(numStr);
+    variants.add(numStr.padStart(3, '0'));
+    variants.add(numStr.padStart(4, '0'));
+  }
+
+  return [...variants];
 };
 
 /**
  * Tra cứu danh tính Học sinh hoặc Nhân viên từ `externalPersonId` trong phạm vi 1 trường (`tenantId`).
- * Kết hợp tuần tự: Bảng ánh xạ thiết bị -> Mã Nhân viên -> Mã Học sinh.
+ * Kết hợp tuần tự: Bảng ánh xạ thiết bị -> Mã Nhân viên -> Mã Học sinh -> Username nội bộ.
  *
  * @param {object} params
  * @param {import('mongoose').Types.ObjectId | string} params.tenantId
  * @param {string} params.externalPersonId
  * @param {import('mongoose').Types.ObjectId | null} [params.deviceObjectId]
- * @returns {Promise<{ mappingStatus: 'MAPPED'|'UNMAPPED', subjectType: 'EMPLOYEE'|'STUDENT'|'UNKNOWN', userId: any, studentId: any }>}
+ * @returns {Promise<{ mappingStatus: 'MAPPED'|'UNMAPPED', subjectType: 'EMPLOYEE'|'STUDENT'|'UNKNOWN', userId: any, studentId: any, employeeRecordName?: string }>}
  */
 const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectId = null }) => {
   const cleanExternalId = String(externalPersonId || '').trim();
@@ -125,27 +168,39 @@ const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectI
         studentId: mapping.studentId || mapping.subjectId
       };
     }
+
     let resolvedUserId = mapping.userId || null;
+    let employeeRecordName = mapping.metadata?.displayName || '';
     if (!resolvedUserId && mapping.subjectId) {
-      const Employee = require('../models/zone2_hr/Employee');
       const linkedEmp = await Employee.findOne({ _id: mapping.subjectId, tenantId })
-        .select('userId status')
+        .select('userId fullName status')
         .lean();
-      if (linkedEmp?.userId && linkedEmp.status !== 'resigned') {
-        resolvedUserId = linkedEmp.userId;
-        AttendanceDevicePersonMapping.updateOne(
-          { _id: mapping._id },
-          { $set: { userId: linkedEmp.userId } }
-        ).exec().catch(() => {});
+      if (linkedEmp) {
+        employeeRecordName = linkedEmp.fullName || employeeRecordName;
+        if (linkedEmp.userId && linkedEmp.status !== 'resigned') {
+          resolvedUserId = linkedEmp.userId;
+          AttendanceDevicePersonMapping.updateOne(
+            { _id: mapping._id },
+            { $set: { userId: linkedEmp.userId } }
+          ).exec().catch(() => {});
+        } else {
+          // Hồ sơ Nhân sự mới kéo từ máy về Web chưa cấp tài khoản User -> không gán nhầm Employee._id vào userId
+          resolvedUserId = null;
+        }
       } else {
-        resolvedUserId = mapping.subjectId;
+        const directUser = await User.findOne({ _id: mapping.subjectId, tenantId, status: 'active' })
+          .select('_id')
+          .lean();
+        resolvedUserId = directUser ? directUser._id : null;
       }
     }
+
     return {
       mappingStatus: 'MAPPED',
       subjectType: 'EMPLOYEE',
       userId: resolvedUserId,
-      studentId: null
+      studentId: null,
+      employeeRecordName
     };
   }
 
@@ -153,7 +208,7 @@ const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectI
   const normalizedCode = (() => {
     try { return normalizePersonCode(cleanExternalId); } catch { return cleanExternalId.toUpperCase(); }
   })();
-  const codeCandidates = [...new Set([normalizedCode, cleanExternalId.toUpperCase()].filter(Boolean))];
+  const codeCandidates = [...new Set([normalizedCode, ...buildPersonCodeVariants(cleanExternalId)].filter(Boolean))];
 
   const matchedUser = await User.findOne({
     tenantId,
@@ -168,28 +223,27 @@ const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectI
   const matchedEmployee = await Employee.findOne({
     tenantId,
     status: { $in: ['active', 'on_leave'] },
-    employeeCode: { $in: codeCandidates },
-    userId: { $ne: null }
-  }).select('userId').lean();
+    employeeCode: { $in: codeCandidates }
+  }).select('userId fullName').lean();
 
-  if (matchedEmployee?.userId) {
-    return { mappingStatus: 'MAPPED', subjectType: 'EMPLOYEE', userId: matchedEmployee.userId, studentId: null };
+  if (matchedEmployee) {
+    return {
+      mappingStatus: 'MAPPED',
+      subjectType: 'EMPLOYEE',
+      userId: matchedEmployee.userId || null,
+      studentId: null,
+      employeeRecordName: matchedEmployee.fullName || ''
+    };
   }
 
-  // Bước 3: Tự động dò theo Mã Học sinh (`Student.studentCode`, hỗ trợ số nguyên '1', '2'..., chữ hoa/thường và mã viết liền)
-  const studentCodeCandidates = [...new Set([...codeCandidates, cleanExternalId, cleanExternalId.toLowerCase()])];
-  const dashedVariant = buildNormalizedStudentCodeVariant(cleanExternalId);
-  if (dashedVariant && !studentCodeCandidates.includes(dashedVariant)) {
-    studentCodeCandidates.push(dashedVariant);
-  }
-
+  // Bước 3: Tự động dò theo Mã Học sinh (`Student.studentCode`, thẻ từ `attendanceCardId`, `faceProfileId`)
   const matchedStudent = await Student.findOne({
     tenantId,
     status: 'enrolled',
     $or: [
-      { studentCode: { $in: studentCodeCandidates } },
+      { studentCode: { $in: codeCandidates } },
       { attendanceCardId: { $in: codeCandidates } },
-      { faceProfileId: { $in: [...codeCandidates, cleanExternalId] } }
+      { faceProfileId: { $in: codeCandidates } }
     ]
   }).select('_id').lean();
 
@@ -238,6 +292,7 @@ const ingestDeviceEvent = async (input) => {
   let studentId = input.studentId || null;
   let subjectType = input.subjectType || (studentId ? 'STUDENT' : (userId ? 'EMPLOYEE' : null));
   let mappingStatus = input.mappingStatus || (userId || studentId ? 'MAPPED' : 'UNMAPPED');
+  let resolvedEmployeeName = '';
 
   if (!userId && !studentId && externalPersonId && tenantId) {
     const resolved = await resolvePersonIdentity({ tenantId, externalPersonId, deviceObjectId });
@@ -245,6 +300,7 @@ const ingestDeviceEvent = async (input) => {
     studentId = resolved.studentId;
     subjectType = resolved.subjectType;
     mappingStatus = resolved.mappingStatus;
+    resolvedEmployeeName = resolved.employeeRecordName || '';
   }
 
   if (!subjectType) {
@@ -274,11 +330,63 @@ const ingestDeviceEvent = async (input) => {
   }
 
   const timezone = input.timezone || DEFAULT_SCHOOL_TIMEZONE;
-  const workDateLabel = input.workDate || getWorkDate(occurredAtDate, timezone);
-  const workDate = startOfWorkDate(workDateLabel, timezone);
+  let workDateLabel = input.workDate || getWorkDate(occurredAtDate, timezone);
+  let workDate = startOfWorkDate(workDateLabel, timezone);
 
-  // Kiểm tra chống trùng lặp sự kiện (Idempotency) theo tenantId + deviceId + externalEventId
-  const query = { deviceId, externalEventId };
+  // Hỗ trợ ca trực qua đêm của Bảo vệ / Nhân viên khi quẹt khuôn mặt trên máy Hikvision buổi sáng hôm sau
+  if (!input.workDate && subjectType === 'EMPLOYEE' && userId && eventType === 'PUNCH') {
+    const tenantScopeFilter = tenantId ? { tenantId } : { tenantId: null };
+    const hasTodayPunch = await RawAttendanceEvent.exists({
+      userId,
+      workDate,
+      isValid: true,
+      ...tenantScopeFilter
+    });
+    if (!hasTodayPunch) {
+      const previousDate = addWorkDays(workDateLabel, -1);
+      const empProfile = await Employee.findOne({ userId, ...tenantScopeFilter }).select('_id').lean();
+      if (empProfile) {
+        const previousWeekday = new Date(`${previousDate}T00:00:00.000Z`).getUTCDay();
+        const overnightShift = await StaffShift.findOne({
+          employeeId: empProfile._id,
+          status: 'active',
+          validFrom: { $lte: previousDate },
+          validUntil: { $gte: previousDate },
+          weekdays: previousWeekday,
+          $expr: { $lt: ['$endTime', '$startTime'] },
+          ...tenantScopeFilter
+        }).lean();
+        if (overnightShift) {
+          const previousWorkDate = startOfWorkDate(previousDate, timezone);
+          const priorEvent = await RawAttendanceEvent.findOne({
+            userId,
+            workDate: previousWorkDate,
+            isValid: true,
+            ...tenantScopeFilter
+          }).sort({ occurredAt: 1 }).lean();
+          const shiftEnd = createDateTime(workDateLabel, overnightShift.endTime, timezone);
+          if (
+            priorEvent &&
+            occurredAtDate >= priorEvent.occurredAt &&
+            occurredAtDate.getTime() <= shiftEnd.getTime() + 12 * 60 * 60 * 1000
+          ) {
+            workDateLabel = previousDate;
+            workDate = previousWorkDate;
+          }
+        }
+      }
+    }
+  }
+
+  // Kiểm tra chống trùng lặp sự kiện (Idempotency) theo tenantId + deviceId + externalEventId (bao gồm cả biến thể HIK-serialNo cũ)
+  const hikSerialMatch = /^HIK-[^-]+-(\d+)$/.exec(String(externalEventId));
+  const idCandidates = hikSerialMatch
+    ? [...new Set([String(externalEventId), `HIK-${deviceId}-${hikSerialMatch[1]}`, hikSerialMatch[1]])]
+    : [String(externalEventId)];
+  const query = {
+    deviceId,
+    externalEventId: idCandidates.length > 1 ? { $in: idCandidates } : String(externalEventId)
+  };
   if (tenantId) {
     query.tenantId = tenantId;
   }
@@ -289,14 +397,61 @@ const ingestDeviceEvent = async (input) => {
 
   let txResult;
   const personLockKey =
-    studentId || userId
-      ? `${String(tenantId || 'legacy')}:${subjectType}:${String(studentId || userId)}`
+    studentId || userId || externalPersonId
+      ? `${String(tenantId || 'legacy')}:${subjectType}:${String(studentId || userId || externalPersonId)}`
       : null;
 
   try {
     txResult = await runSerializedPerPerson(personLockKey, () =>
       withTransaction(async (session) => {
-      // Nhánh 1: Sự kiện chưa ánh xạ được người dùng -> Lưu an toàn vào danh sách UNMAPPED để Admin gán trên Web
+      // Nhánh 1a: Hồ sơ Nhân sự mới nhập từ máy chấm công chưa gắn tài khoản đăng nhập User -> Lưu sự kiện MAPPED an toàn, không báo lỗi 404
+      if (mappingStatus === 'MAPPED' && subjectType === 'EMPLOYEE' && !userId) {
+        const displayEmpName = resolvedEmployeeName || input.employeeName || `Nhân sự #${externalPersonId || ''}`;
+        const [event] = await RawAttendanceEvent.create([{
+          tenantId: tenantId || null,
+          deviceId,
+          externalEventId,
+          externalPersonId: externalPersonId || null,
+          mappingStatus: 'MAPPED',
+          subjectType: 'EMPLOYEE',
+          userId: null,
+          studentId: null,
+          employeeName: displayEmpName,
+          workDate,
+          eventType,
+          source,
+          authenticationMethod,
+          vendorEventCode,
+          syncBatchId,
+          occurredAt: occurredAtDate,
+          timezone,
+          rawPayload
+        }], { session });
+
+        await AttendanceAuditLog.create([{
+          tenantId: tenantId || null,
+          actor: null,
+          action: 'RAW_ATTENDANCE_INGESTED',
+          entity: 'RawAttendanceEvent',
+          entityId: event._id,
+          oldValue: null,
+          newValue: event.toObject(),
+          reason: 'Employee without linked User account device event recorded',
+          timestamp: new Date()
+        }], { session });
+
+        return {
+          event,
+          duplicate: false,
+          subjectType: 'EMPLOYEE',
+          user: { _id: null, username: externalPersonId || '', profile: { fullName: displayEmpName } },
+          resolvedTenantId: tenantId || null,
+          attendanceAction: 'CHECK_IN',
+          attendanceRecord: null
+        };
+      }
+
+      // Nhánh 1b: Sự kiện chưa ánh xạ được người dùng -> Lưu an toàn vào danh sách UNMAPPED để Admin gán trên Web
       if (mappingStatus === 'UNMAPPED' || (!userId && !studentId)) {
         const [event] = await RawAttendanceEvent.create([{
           tenantId: tenantId || null,
@@ -501,7 +656,7 @@ const ingestDeviceEvent = async (input) => {
 
   // Nếu là sự kiện Webhook thời gian thực của Nhân viên (`calculateImmediately = true`),
   // tính toán cập nhật ngay lập tức bảng `AttendanceRecord` mà không cần chờ cron nền
-  if (calculateImmediately && txResult?.subjectType === 'EMPLOYEE' && txResult.user) {
+  if (calculateImmediately && txResult?.subjectType === 'EMPLOYEE' && txResult.user?._id) {
     const trustedContext = txResult.resolvedTenantId
       ? createTrustedTenantContext({ tenantId: txResult.resolvedTenantId })
       : createTrustedTenantContext({ isLegacy: true });
@@ -562,15 +717,29 @@ async function ingestStudentDeviceAttendance({
 }) {
   const timezone = DEFAULT_SCHOOL_TIMEZONE;
   const attendanceDateKey = getWorkDate(occurredAtDate, timezone);
-  const attendDate = startOfWorkDate(attendanceDateKey, timezone);
-  const lateCutoff = createDateTime(attendanceDateKey, STUDENT_MORNING_LATE_CUTOFF, timezone);
+  const { start: attendDate, end: attendDateEnd } = getWorkDateRange(attendanceDateKey, timezone);
+
+  let lateCutoff = createDateTime(attendanceDateKey, STUDENT_MORNING_LATE_CUTOFF, timezone);
+  if (enableMorningLateCheck && tenantId) {
+    const Tenant = require('../models/zone1_system/Tenant');
+    const tenantCfg = await Tenant.findById(tenantId).select('config').lean();
+    const schoolSettings = tenantCfg?.config?.schoolSettings;
+    if (schoolSettings?.standardCheckInTime && /^\d{2}:\d{2}$/.test(String(schoolSettings.standardCheckInTime))) {
+      const baseStart = createDateTime(attendanceDateKey, String(schoolSettings.standardCheckInTime), timezone);
+      const graceMin = Math.max(0, Math.min(180, Number(schoolSettings.lateGraceMinutes ?? 0) || 0));
+      lateCutoff = new Date(baseStart.getTime() + graceMin * 60000);
+    }
+  }
   const computedMorningStatus = (enableMorningLateCheck && occurredAtDate.getTime() > lateCutoff.getTime())
     ? 'late'
     : 'present';
 
   const query = {
     studentId: student._id,
-    attendDate
+    $or: [
+      { attendanceDateKey },
+      { attendDate: { $gte: attendDate, $lt: attendDateEnd } }
+    ]
   };
   if (tenantId) query.tenantId = tenantId;
 
@@ -578,7 +747,7 @@ async function ingestStudentDeviceAttendance({
   const attendanceMethod = source === 'FACE' ? 'face' : (source === 'CARD' ? 'card' : 'manual');
   const formattedTime = occurredAtDate.toLocaleTimeString('vi-VN', { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
 
-  // Trường hợp 1: Học sinh chưa có bản ghi điểm danh trong ngày -> Tạo mới Check-in
+  // Trường hợp 1: Học sinh chưa có bản ghi điểm danh trong ngày -> Upsert nguyên tử tránh lỗi hủy Transaction E11000 trên Replica Set
   if (!existing) {
     let recordAdmin = await User.findOne({
       ...(tenantId ? { tenantId } : {}),
@@ -595,42 +764,46 @@ async function ingestStudentDeviceAttendance({
 
     const recordedById = recordAdmin ? recordAdmin._id : null;
     const statusLabel = computedMorningStatus === 'late' ? 'Đi muộn (sau 08:00)' : 'Đúng giờ';
+    const effectiveTenantId = tenantId || student.tenantId || null;
 
-    try {
-      const [created] = await StudentAttendance.create([{
-        tenantId: tenantId || student.tenantId || null,
+    const created = await StudentAttendance.findOneAndUpdate(
+      {
+        ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
         studentId: student._id,
-        studentName: student.fullName,
-        classroomId: student.classroomId,
-        className: student.className || 'Chưa xếp lớp',
-        attendDate,
-        attendanceDateKey,
-        status: computedMorningStatus,
-        checkInTime: occurredAtDate,
-        attendanceMethod,
-        recordedBy: recordedById,
-        recordedByName: 'Máy chấm công Hikvision',
-        note: `Check-in lúc ${formattedTime} (${statusLabel}) qua ${deviceId}`
-      }], { session });
-
-      return { attendanceAction: 'CHECK_IN', record: created };
-    } catch (createErr) {
-      // Bảo vệ chống xung đột E11000 khi học sinh đi qua 2 camera cổng trường tại cùng 1 mili-giây
-      if (createErr?.code === 11000) {
-        const concurrentDoc = await StudentAttendance.findOne(query).session(session);
-        if (concurrentDoc) {
-          return { attendanceAction: 'COOLDOWN_IGNORED', record: concurrentDoc };
+        attendanceDateKey
+      },
+      {
+        $setOnInsert: {
+          tenantId: effectiveTenantId,
+          studentId: student._id,
+          studentName: student.fullName,
+          classroomId: student.classroomId,
+          className: student.className || 'Chưa xếp lớp',
+          attendDate,
+          attendanceDateKey,
+          status: computedMorningStatus,
+          checkInTime: occurredAtDate,
+          attendanceMethod,
+          recordedBy: recordedById,
+          recordedByName: 'Máy chấm công Hikvision',
+          note: `Check-in lúc ${formattedTime} (${statusLabel}) qua ${deviceId}`
         }
-      }
-      throw createErr;
-    }
+      },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session }
+    );
+
+    return { attendanceAction: 'CHECK_IN', record: created };
   }
 
-  // Trường hợp 2: Đã có bản ghi nhưng chưa có checkInTime (ví dụ giáo viên mới tạo khống trước đó)
+  // Trường hợp 2: Đã có bản ghi nhưng chưa có checkInTime (ví dụ giáo viên đánh dấu vắng / có phép trước đó rồi trẻ đi học lại)
   if (!existing.checkInTime) {
+    const statusLabel = computedMorningStatus === 'late' ? 'Đi muộn (sau 08:00)' : 'Đúng giờ';
     existing.checkInTime = occurredAtDate;
     existing.status = computedMorningStatus;
     existing.attendanceMethod = attendanceMethod;
+    existing.note = existing.note
+      ? `${existing.note} | Đến trường lúc ${formattedTime} (${statusLabel})`
+      : `Check-in lúc ${formattedTime} (${statusLabel}) qua ${deviceId}`;
     await existing.save({ session });
     return { attendanceAction: 'CHECK_IN', record: existing };
   }
@@ -670,31 +843,51 @@ async function ingestStudentDeviceAttendance({
 /**
  * Web Kiosk manual code / username check-in.
  */
-const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN') => {
+const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN', tenantContext = null) => {
   if (!['CHECK_IN', 'CHECK_OUT'].includes(eventType)) throw new TimekeepingError('Loại chấm công không hợp lệ');
-  const code = String(identifier || '').trim().toUpperCase();
+  const rawEntered = String(identifier || '').trim();
+  const code = rawEntered.toUpperCase();
   if (!code) throw new TimekeepingError('Vui lòng nhập mã nhân viên');
   if (code.length > 50) throw new TimekeepingError('Mã nhân viên không hợp lệ');
 
-  const tenantFilter = actor.tenantId
-    ? { tenantId: actor.tenantId }
+  const resolvedTenantId = tenantContext?.tenantId || actor?.tenantId || null;
+  const tenantFilter = resolvedTenantId
+    ? { tenantId: resolvedTenantId }
     : { tenantId: { $in: [null, undefined] } };
+
+  const codeCandidates = buildPersonCodeVariants(code);
 
   let employee = await User.findOne({
     status: 'active',
-    'employeeInfo.employeeId': code,
+    'employeeInfo.employeeId': { $in: codeCandidates },
     ...tenantFilter
   });
+  let linkedEmpDoc = null;
+  if (!employee) {
+    linkedEmpDoc = await Employee.findOne({
+      status: { $in: ['active', 'on_leave'] },
+      employeeCode: { $in: codeCandidates },
+      userId: { $ne: null },
+      ...tenantFilter
+    }).lean();
+    if (linkedEmpDoc?.userId) {
+      employee = await User.findOne({
+        _id: linkedEmpDoc.userId,
+        status: 'active',
+        ...tenantFilter
+      });
+    }
+  }
   if (!employee) {
     employee = await User.findOne({
       status: 'active',
-      username: String(identifier).trim(),
+      username: { $in: [rawEntered, rawEntered.toLowerCase()] },
       ...tenantFilter
     });
   }
   if (!employee) throw new TimekeepingError('Không tìm thấy nhân viên có mã này', 404, 'EMPLOYEE_NOT_FOUND');
 
-  const operatorRoles = ['admin', 'principal', 'guard'];
+  const operatorRoles = ['admin', 'principal', 'guard', 'hr'];
   if (!operatorRoles.includes(actor.role) && employee._id.toString() !== actor._id.toString()) {
     throw new TimekeepingError('Bạn chỉ có thể chấm công bằng mã của chính mình', 403, 'KIOSK_FORBIDDEN');
   }
@@ -702,15 +895,34 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
   const now = new Date();
   let workDateLabel = getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE);
   let workDate = startOfWorkDate(workDateLabel, DEFAULT_SCHOOL_TIMEZONE);
-  let checkIn = await RawAttendanceEvent.findOne({
-    userId: employee._id,
-    workDate,
-    eventType: 'CHECK_IN',
-    isValid: true,
-    ...tenantFilter
-  });
 
-  if (eventType === 'CHECK_OUT' && !checkIn) {
+  // Chấp nhận giờ vào ca từ cả Kiosk (`CHECK_IN`), máy chấm công Hikvision (`PUNCH`) lẫn chấm công Web (`AttendanceRecord.checkInTime`)
+  const AttendanceRecord = require('../models/zone2_hr/AttendanceRecord');
+  const findEarliestCheckInTimestamp = async (targetWorkDate) => {
+    const [rawEv, rec] = await Promise.all([
+      RawAttendanceEvent.findOne({
+        userId: employee._id,
+        workDate: targetWorkDate,
+        eventType: { $in: ['CHECK_IN', 'PUNCH'] },
+        isValid: true,
+        ...tenantFilter
+      }).sort({ occurredAt: 1 }),
+      AttendanceRecord.findOne({
+        userId: employee._id,
+        workDate: targetWorkDate,
+        checkInTime: { $ne: null },
+        ...tenantFilter
+      }).select('checkInTime')
+    ]);
+    const rawTime = rawEv?.occurredAt ? new Date(rawEv.occurredAt) : null;
+    const recTime = rec?.checkInTime ? new Date(rec.checkInTime) : null;
+    if (rawTime && recTime) return rawTime <= recTime ? rawTime : recTime;
+    return rawTime || recTime || null;
+  };
+
+  let checkInAt = await findEarliestCheckInTimestamp(workDate);
+
+  if (eventType === 'CHECK_OUT' && !checkInAt) {
     const previousDate = addWorkDays(workDateLabel, -1);
     const profile = await Employee.findOne({ userId: employee._id, ...tenantFilter }).select('_id');
     const previousWeekday = new Date(`${previousDate}T00:00:00.000Z`).getUTCDay();
@@ -725,13 +937,7 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
     });
     if (overnightShift) {
       const previousWorkDate = startOfWorkDate(previousDate, DEFAULT_SCHOOL_TIMEZONE);
-      const priorCheckIn = await RawAttendanceEvent.findOne({
-        userId: employee._id,
-        workDate: previousWorkDate,
-        eventType: 'CHECK_IN',
-        isValid: true,
-        ...tenantFilter
-      });
+      const priorCheckInAt = await findEarliestCheckInTimestamp(previousWorkDate);
       const priorCheckOut = await RawAttendanceEvent.exists({
         userId: employee._id,
         workDate: previousWorkDate,
@@ -740,15 +946,15 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
         ...tenantFilter
       });
       const shiftEnd = createDateTime(workDateLabel, overnightShift.endTime, DEFAULT_SCHOOL_TIMEZONE);
-      if (priorCheckIn && !priorCheckOut && now >= priorCheckIn.occurredAt && now.getTime() <= shiftEnd.getTime() + 12 * 60 * 60 * 1000) {
+      if (priorCheckInAt && !priorCheckOut && now >= priorCheckInAt && now.getTime() <= shiftEnd.getTime() + 12 * 60 * 60 * 1000) {
         workDateLabel = previousDate;
         workDate = previousWorkDate;
-        checkIn = priorCheckIn;
+        checkInAt = priorCheckInAt;
       }
     }
   }
 
-  if (eventType === 'CHECK_OUT' && !checkIn) {
+  if (eventType === 'CHECK_OUT' && !checkInAt) {
     throw new TimekeepingError('Chưa có giờ vào ca hôm nay. Hãy kiểm tra hoặc gửi phiếu bổ sung giờ vào.', 409, 'CHECK_IN_REQUIRED');
   }
 
@@ -758,25 +964,30 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
     eventType,
     isValid: true,
     ...tenantFilter
-  });
-  if (existing) {
+  }).sort({ occurredAt: -1 });
+  // Nếu là CHECK_IN đã có, hoặc CHECK_OUT vừa bấm lại trong vòng 2 phút (chống bấm đúp), trả về duplicate: true
+  if (existing && (eventType === 'CHECK_IN' || now.getTime() - new Date(existing.occurredAt).getTime() < 2 * 60 * 1000)) {
     return {
       event: existing,
       duplicate: true,
       employee: {
         id: employee._id,
         name: employee.profile?.fullName || employee.username,
-        employeeId: employee.employeeInfo?.employeeId || employee.username
+        employeeId: employee.employeeInfo?.employeeId || linkedEmpDoc?.employeeCode || employee.username
       }
     };
   }
-  if (eventType === 'CHECK_OUT' && new Date() <= checkIn.occurredAt) {
+  if (eventType === 'CHECK_OUT' && now <= checkInAt) {
     throw new TimekeepingError('Giờ ra phải sau giờ vào ca', 409, 'INVALID_CHECK_OUT');
   }
 
+  const externalEventId = existing && eventType === 'CHECK_OUT'
+    ? `WEB_KIOSK-${employee._id}-${workDateLabel}-${eventType}-${now.getTime()}`
+    : `WEB_KIOSK-${employee._id}-${workDateLabel}-${eventType}`;
+
   const result = await ingestDeviceEvent({
     deviceId: 'WEB_KIOSK',
-    externalEventId: `WEB_KIOSK-${employee._id}-${workDateLabel}-${eventType}`,
+    externalEventId,
     tenantId: employee.tenantId || null,
     userId: employee._id,
     eventType,
@@ -791,14 +1002,15 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
     ...result,
     employee: {
       id: employee._id,
-      name: employee.profile?.fullName || employee.username,
-      employeeId: employee.employeeInfo?.employeeId || employee.username
+      name: employee.profile?.fullName || linkedEmpDoc?.fullName || employee.username,
+      employeeId: employee.employeeInfo?.employeeId || linkedEmpDoc?.employeeCode || employee.username
     }
   };
 };
 
 module.exports = {
   DUPLICATE_PUNCH_COOLDOWN_MS,
+  buildPersonCodeVariants,
   resolvePersonIdentity,
   ingestDeviceEvent,
   kioskCheckInByIdentifier,

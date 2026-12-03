@@ -7,7 +7,15 @@ import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
 
-const formatDate = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
+const formatDate = (value) => {
+  if (!value) return '—';
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [yyyy, mm, dd] = str.split('-');
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+};
 
 const STATUS_LABELS = {
   pending: 'Chờ duyệt',
@@ -20,12 +28,14 @@ const STATUS_TABS = [
   { key: 'pending', label: 'Chờ duyệt', tone: 'active-amber', icon: 'clock' },
   { key: 'approved', label: 'Đã duyệt', tone: 'active-emerald', icon: 'check' },
   { key: 'rejected', label: 'Đã từ chối', tone: 'active-blue', icon: 'close' },
+  { key: 'cancelled', label: 'Đã hủy', tone: 'active-blue', icon: 'close' },
   { key: '', label: 'Tất cả đơn', tone: 'active-blue', icon: 'fileText' }
 ];
 
 export default function AttendanceLeaveManagement() {
   const [requests, setRequests] = useState([]);
   const [status, setStatus] = useState('pending');
+  const [searchQuery, setSearchQuery] = useState('');
   const [state, setState] = useState({ loading: true, error: '', notice: '' });
   const [reviewModal, setReviewModal] = useState(null); // { item, decision }
   const [reviewNote, setReviewNote] = useState('');
@@ -34,10 +44,13 @@ export default function AttendanceLeaveManagement() {
   const role = getStoredUser().role;
   const canReview = ['admin', 'principal'].includes(role);
 
-  const load = useCallback(async (targetStatus = status) => {
+  const load = useCallback(async (targetStatus = status, targetSearch = searchQuery) => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
     try {
-      const res = await getLeaveRequests(targetStatus ? { status: targetStatus } : {});
+      const params = {};
+      if (targetStatus) params.status = targetStatus;
+      if (targetSearch && targetSearch.trim()) params.search = targetSearch.trim();
+      const res = await getLeaveRequests(params);
       setRequests(res.data?.data || []);
       setState((prev) => ({ ...prev, loading: false, error: '' }));
     } catch (err) {
@@ -47,14 +60,14 @@ export default function AttendanceLeaveManagement() {
         error: err.response?.data?.message || 'Không thể tải danh sách đơn xin nghỉ.'
       }));
     }
-  }, [status]);
+  }, [status, searchQuery]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void load(status);
-    }, 0);
+      void load(status, searchQuery);
+    }, 180);
     return () => window.clearTimeout(timer);
-  }, [load, status]);
+  }, [load, status, searchQuery]);
 
   useEffect(() => {
     if (!reviewModal) return undefined;
@@ -165,15 +178,25 @@ export default function AttendanceLeaveManagement() {
               {canReview ? 'Danh sách đơn xin nghỉ từ phụ huynh' : 'Đơn xin nghỉ của học sinh trong lớp'} ({requests.length})
             </h2>
           </div>
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={state.loading}
-            onClick={() => load(status)}
-          >
-            <Icon name="refresh" size={16} />
-            Làm mới
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            <label className="search-box">
+              <Icon name="search" size={16} />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tên học sinh..."
+              />
+            </label>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={state.loading}
+              onClick={() => load(status, searchQuery)}
+            >
+              <Icon name="refresh" size={16} />
+              Làm mới
+            </button>
+          </div>
         </div>
 
         {state.loading ? (

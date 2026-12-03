@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axiosConfig";
-import { createLeaveRequest, getLeaveRequests } from "../api/attendance";
+import { cancelLeaveRequest, createLeaveRequest, getLeaveRequests } from "../api/attendance";
 import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/HoaNangBrandAssets";
 import Icon from "../components/Icon";
@@ -28,7 +28,7 @@ const leaveText = {
   cancelled: "Đã hủy",
 };
 const dateText = (value) =>
-  value ? new Date(value).toLocaleDateString("vi-VN") : "—";
+  value ? new Date(value).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "—";
 const money = (value) =>
   new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -230,7 +230,7 @@ export default function ParentPortal() {
         hasAttendance
           ? api.get(`/attendance/student/${selected._id}`, {
               params: {
-                startDate: startDate.toISOString().slice(0, 10),
+                startDate: vnDateFormatter.format(startDate),
                 endDate: end,
               },
             }).catch(() => ({ data: { data: [] } }))
@@ -299,6 +299,20 @@ export default function ParentPortal() {
       setLeaveNotice(
         err.response?.data?.message || "Không thể gửi đơn xin nghỉ.",
       );
+    } finally {
+      setLeaveSaving(false);
+    }
+  };
+  const handleCancelParentLeave = async (leaveId) => {
+    if (!window.confirm("Bạn có chắc chắn muốn hủy đơn xin nghỉ phép đang chờ duyệt này không?")) return;
+    setLeaveSaving(true);
+    setLeaveNotice("");
+    try {
+      const res = await cancelLeaveRequest(leaveId);
+      setLeaveNotice(res.data?.message || "Đã hủy đơn xin nghỉ phép thành công.");
+      await loadChildData();
+    } catch (err) {
+      setLeaveNotice(err.response?.data?.message || "Không thể hủy đơn xin nghỉ lúc này.");
     } finally {
       setLeaveSaving(false);
     }
@@ -837,15 +851,17 @@ export default function ParentPortal() {
                         <th>Ngày</th>
                         <th>Trạng thái</th>
                         <th>Giờ đến</th>
+                        <th>Giờ về &amp; Người đón</th>
+                        <th>Ghi chú</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.attendance.slice(0, 8).map((item) => (
+                      {data.attendance.slice(0, 30).map((item) => (
                         <tr key={item._id}>
                           <td>{dateText(item.attendDate)}</td>
                           <td>
                             <span
-                              className={`student-status ${item.status === "present" ? "enrolled" : "temporarily_absent"}`}
+                              className={`student-status ${["present", "late"].includes(item.status) ? "enrolled" : "temporarily_absent"}`}
                             >
                               {attendanceText[item.status] || item.status}
                             </span>
@@ -854,10 +870,20 @@ export default function ParentPortal() {
                             {item.checkInTime
                               ? new Date(item.checkInTime).toLocaleTimeString(
                                   "vi-VN",
-                                  { hour: "2-digit", minute: "2-digit" },
+                                  { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" },
                                 )
                               : "—"}
                           </td>
+                          <td>
+                            {item.checkOutTime
+                              ? `${new Date(item.checkOutTime).toLocaleTimeString("vi-VN", {
+                                  timeZone: "Asia/Ho_Chi_Minh",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}${item.pickerName ? ` · ${item.pickerName}` : ""}`
+                              : "—"}
+                          </td>
+                          <td>{item.note || "—"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -984,7 +1010,20 @@ export default function ParentPortal() {
                       <div><strong>{dateText(item.startDate)} – {dateText(item.endDate)}</strong><small>{item.reason}</small></div>
                       <span className={`student-status ${item.status === "approved" ? "enrolled" : item.status === "pending" ? "temporarily_absent" : "withdrawn"}`}>{leaveText[item.status]}</span>
                     </div>
-                    {item.status === "pending" ? <p>Đơn đang chờ nhà trường xét duyệt.</p> : <div className="leave-response-note"><b>{item.reviewerName || "Nhà trường"}</b><p>{item.reviewNote || (item.status === "approved" ? "Đơn xin nghỉ đã được duyệt và ghi nhận nghỉ có phép." : "Nhà trường chưa thể phê duyệt đơn xin nghỉ này.")}</p>{item.reviewedAt && <small>Phản hồi lúc {new Date(item.reviewedAt).toLocaleString("vi-VN")}</small>}</div>}
+                    {item.status === "pending" ? (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 6 }}>
+                        <p style={{ margin: 0 }}>Đơn đang chờ nhà trường xét duyệt.</p>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={leaveSaving}
+                          onClick={() => handleCancelParentLeave(item._id)}
+                          style={{ padding: "5px 12px", fontSize: 13 }}
+                        >
+                          Hủy đơn
+                        </button>
+                      </div>
+                    ) : <div className="leave-response-note"><b>{item.reviewerName || "Nhà trường"}</b><p>{item.reviewNote || (item.status === "approved" ? "Đơn xin nghỉ đã được duyệt và ghi nhận nghỉ có phép." : item.status === "cancelled" ? "Phụ huynh đã chủ động hủy đơn xin nghỉ." : "Nhà trường chưa thể phê duyệt đơn xin nghỉ này.")}</p>{item.reviewedAt && <small>Phản hồi lúc {new Date(item.reviewedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</small>}</div>}
                   </article>
                 )) : <div className="empty-state compact">Chưa có đơn xin nghỉ để nhà trường phản hồi.</div>}
               </div>

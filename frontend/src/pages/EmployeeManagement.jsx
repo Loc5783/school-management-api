@@ -439,7 +439,7 @@ export default function EmployeeManagement() {
     try {
       const [employeeRes, correctionRes, staffAccountRes, campusRes] = await Promise.all([
         getEmployees(),
-        canApproveTimekeeping && hasTimekeeping
+        canReviewHr && hasTimekeeping
           ? getPendingCorrections().catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
         canManageHr ? getStaffAccounts() : Promise.resolve({ data: { data: [] } }),
@@ -459,7 +459,7 @@ export default function EmployeeManagement() {
     } finally {
       setLoading(false);
     }
-  }, [canManageHr, canApproveTimekeeping, hasTimekeeping]);
+  }, [canManageHr, canReviewHr, hasTimekeeping]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -467,9 +467,9 @@ export default function EmployeeManagement() {
     const allowed = [
       'employees',
       ...(hasTimekeeping ? ['timekeeping'] : []),
-      ...(canManageHr && hasTimekeeping ? ['devices'] : []),
+      ...(canReviewHr && hasTimekeeping ? ['devices'] : []),
       ...(role === 'admin' ? ['audit'] : []),
-      ...(canManageHr ? ['staffing'] : []),
+      ...(canReviewHr ? ['staffing'] : []),
       ...(canManageHr && hasStudentTransfer ? ['transfers'] : []),
       ...(canManageHr && hasNotifications ? ['internal'] : []),
       ...(canReviewHr ? ['leave'] : [])
@@ -799,8 +799,17 @@ export default function EmployeeManagement() {
     try {
       const request = pendingCorrections.find((item) => item._id === id);
       await approveCorrection(id, request?.version);
+      if (request?.workDate) {
+        const ymd = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).format(new Date(request.workDate));
+        await recalculateAttendance(ymd).catch(() => {});
+      }
       await load();
-      setNotice({ type: 'success', text: 'Đã duyệt đơn chấm công bù thành công.' });
+      setNotice({ type: 'success', text: 'Đã duyệt đơn chấm công bù và cập nhật ngay vào bảng công.' });
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Lỗi khi duyệt đơn chấm công.' });
     }
@@ -983,10 +992,10 @@ export default function EmployeeManagement() {
           <div className="timekeeping-hub-tabs">
             {[
               ['employees', 'Hồ sơ nhân sự', 'users'],
-              ...(canManageHr ? [['staffing', 'Phân công công việc', 'classes']] : []),
+              ...(canReviewHr ? [['staffing', 'Phân công công việc', 'classes']] : []),
               ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : []),
               ...(hasTimekeeping ? [['timekeeping', canApproveTimekeeping ? 'Quản lý & duyệt chấm công' : 'Theo dõi chấm công', 'clock']] : []),
-              ...(canManageHr && hasTimekeeping ? [['devices', 'Máy chấm công (ISAPI)', 'shield']] : []),
+              ...(canReviewHr && hasTimekeeping ? [['devices', 'Máy chấm công (ISAPI)', 'shield']] : []),
               ...(canReviewHr ? [['leave', 'Nghỉ phép nhân viên', 'calendar']] : []),
               ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'calendar']] : []),
               ...(role === 'admin' ? [['audit', 'Nhật ký & Quyền dữ liệu', 'clock']] : [])
@@ -1314,7 +1323,7 @@ export default function EmployeeManagement() {
 
         {tab === 'timekeeping' && (
           <div className="timekeeping-management-container">
-            {canManageHr && <DailyTimekeeping />}
+            {canReviewHr && <DailyTimekeeping />}
             <section className="content-card student-list-card">
               <div className="card-heading">
                 <div>
@@ -1345,7 +1354,7 @@ export default function EmployeeManagement() {
                       {pendingCorrections.map((req) => (
                         <tr key={req._id}>
                           <td><strong>{req.employeeName}</strong></td>
-                          <td>{new Date(req.workDate).toLocaleDateString('vi-VN')}</td>
+                          <td>{new Date(req.workDate).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td>
                           <td><span className="badge-time">{req.requestedTime || req.requestedCheckInTime || '—'}</span></td>
                           <td>{req.reason}</td>
                           {canApproveTimekeeping && (

@@ -41,6 +41,7 @@ import {
   verifyDiscoveredDeviceCredentialsViaConnector,
   checkCapacityViaLocalConnector,
   pullDeviceUsersViaLocalConnector,
+  pullDeviceEventsOnlyViaLocalConnector,
   pushRosterViaLocalConnector,
   updateWebhookDomainViaLocalConnector,
   pruneInactiveViaLocalConnector,
@@ -629,15 +630,24 @@ export default function TimekeepingDeviceManagement() {
 
       const createdDev = createRes.data?.data;
       let pullMessage = '';
+      let pullWarning = '';
       if (createdDev?._id) {
         setConnectStepLabel('Bước 3/3: Đang đọc danh sách hồ sơ & ảnh khuôn mặt lưu trong máy...');
         if (bridgeUp) {
-          const pullRes = await pullDeviceUsersViaLocalConnector(createdDev._id, true, false).catch(() => null);
-          pullMessage = pullRes?.message || '';
+          try {
+            const pullRes = await pullDeviceUsersViaLocalConnector(createdDev._id, true, false);
+            pullMessage = pullRes?.message || '';
+          } catch (pullErr) {
+            pullWarning = toFriendlyVietnameseNotice(pullErr, '');
+          }
           await updateWebhookDomainViaLocalConnector(createdDev._id).catch(() => null);
         } else {
-          const pullRes = await pullTimekeepingDeviceUsers(createdDev._id, true).catch(() => null);
-          pullMessage = pullRes?.data?.message || '';
+          try {
+            const pullRes = await pullTimekeepingDeviceUsers(createdDev._id, true);
+            pullMessage = pullRes?.data?.message || '';
+          } catch (pullErr) {
+            pullWarning = toFriendlyVietnameseNotice(pullErr, '');
+          }
         }
         setMachineFilterId(createdDev._id);
       }
@@ -665,11 +675,18 @@ export default function TimekeepingDeviceManagement() {
       setConnectModalTarget(null);
       setConnectStepLabel('');
       await loadOverview();
-      showToast(
-        pullMessage ||
-          `Đã kết nối máy "${cleanDeviceName}" (${item.host}) và đọc xong toàn bộ danh sách hồ sơ đang lưu trong máy!`,
-        'success'
-      );
+      if (pullWarning && !pullMessage) {
+        showToast(
+          `Đã kết nối máy "${cleanDeviceName}" (${item.host}), nhưng chưa tải hết danh sách hồ sơ ngay lúc này (${pullWarning}). Bạn hãy bấm "Kéo Ảnh & Tên về Web" trên thẻ máy nhé.`,
+          'info'
+        );
+      } else {
+        showToast(
+          pullMessage ||
+            `Đã kết nối máy "${cleanDeviceName}" (${item.host}) và đọc xong toàn bộ danh sách hồ sơ đang lưu trong máy!`,
+          'success'
+        );
+      }
     } catch (err) {
       setConnectModalError(
         toFriendlyVietnameseNotice(
@@ -1270,19 +1287,35 @@ export default function TimekeepingDeviceManagement() {
   const handlePullEventLogsFromMachine = async (dev) => {
     setDeviceActionBusy((prev) => ({ ...prev, [dev._id]: 'events' }));
     try {
-      const res = await syncTimekeepingDevice(dev._id);
-      if (res.data?.success) {
-        const s = res.data.summary || {};
+      const isBridgeUp = await refreshConnectorHealth();
+      if (!isBridgeUp && isPublicCloudWebOrigin()) {
+        notifyNeedLocalConnectorOnCloud();
+        return;
+      }
+
+      if (isBridgeUp) {
+        const out = await pullDeviceEventsOnlyViaLocalConnector(dev._id);
+        const s = out?.summary || {};
         showToast(
-          `Đã kéo lịch sử quẹt từ "${dev.name}": ${s.ingested || 0} lượt mới, ${s.duplicate || 0} trùng, ${s.unmapped || 0} chưa map.`,
+          out?.message ||
+            `Đã đọc lượt điểm danh từ "${dev.name}": ${s.ingested || 0} lượt mới, ${s.duplicate || 0} đã có sẵn, ${s.unmapped || 0} chưa gắn mã.`,
           'success'
         );
       } else {
-        showToast(res.data?.message || 'Chưa kéo được sự kiện từ máy', 'info');
+        const res = await syncTimekeepingDevice(dev._id);
+        if (res.data?.success) {
+          const s = res.data.summary || {};
+          showToast(
+            `Đã đọc lượt điểm danh từ "${dev.name}": ${s.ingested || 0} lượt mới, ${s.duplicate || 0} đã có sẵn, ${s.unmapped || 0} chưa gắn mã.`,
+            'success'
+          );
+        } else {
+          showToast(res.data?.message || 'Chưa đọc được lượt điểm danh từ máy.', 'info');
+        }
       }
       await loadOverview();
     } catch (err) {
-      showToast(err.response?.data?.message || 'Lỗi kéo sự kiện chấm công từ máy', 'error');
+      showToast(toFriendlyVietnameseNotice(err, 'Chưa đọc được lượt điểm danh từ máy chấm công.'), 'error');
     } finally {
       setDeviceActionBusy((prev) => ({ ...prev, [dev._id]: null }));
     }
@@ -2506,6 +2539,9 @@ export default function TimekeepingDeviceManagement() {
                     onClick={() => {
                       setMachineFilterId(dev._id);
                       machineSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      if ((dev.storedSnapshotCount || 0) === 0 && usedSlots > 0 && canManageSync && !busyState) {
+                        void handleDirectPullFromDevice(dev);
+                      }
                     }}
                   >
                     <Icon name="users" size={13} />
@@ -2526,7 +2562,7 @@ export default function TimekeepingDeviceManagement() {
                     <span>{busyState === 'capacity' ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}</span>
                   </button>
 
-                  {canControlHardware && (
+                  {canManageSync && (
                     <button
                       type="button"
                       className="hik-utility-chip"
@@ -3472,7 +3508,7 @@ export default function TimekeepingDeviceManagement() {
         createPortal(
           <div
             className="account-modal-backdrop"
-            onClick={!isAdmin ? () => setActiveModal(null) : undefined}
+            onClick={!canManageSync ? () => setActiveModal(null) : undefined}
             role="presentation"
           >
             <div className="account-modal-card" style={{ width: 'min(820px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
@@ -3486,7 +3522,7 @@ export default function TimekeepingDeviceManagement() {
                 </button>
               </div>
 
-              {(isAdmin || currentUser?.role === 'hr') && (
+              {canManageSync && (
                 <form className="student-form" onSubmit={handleSaveMapping} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16, padding: 0, border: 0, boxShadow: 'none', background: 'transparent' }}>
                   <input
                     required
@@ -3500,7 +3536,7 @@ export default function TimekeepingDeviceManagement() {
                       const type = e.target.value;
                       const nextId =
                         type === 'EMPLOYEE'
-                          ? (employees[0]?.userId?._id || employees[0]?.userId || '')
+                          ? (employees[0]?.userId?._id || employees[0]?.userId || employees[0]?._id || '')
                           : (students[0]?._id || '');
                       setNewMapping({ ...newMapping, subjectType: type, subjectId: nextId });
                     }}
@@ -3515,16 +3551,14 @@ export default function TimekeepingDeviceManagement() {
                   >
                     <option value="">-- Chọn hồ sơ --</option>
                     {newMapping.subjectType === 'EMPLOYEE'
-                      ? employees
-                          .filter((emp) => emp.userId)
-                          .map((emp) => {
-                            const uid = emp.userId?._id || emp.userId;
-                            return (
-                              <option key={uid} value={uid}>
-                                {emp.employeeCode} — {emp.fullName}
-                              </option>
-                            );
-                          })
+                      ? employees.map((emp) => {
+                          const uid = emp.userId?._id || emp.userId || emp._id;
+                          return (
+                            <option key={uid} value={uid}>
+                              {emp.employeeCode} — {emp.fullName}
+                            </option>
+                          );
+                        })
                       : students.map((s) => (
                           <option key={s._id} value={s._id}>
                             {s.studentCode} — {s.fullName}
@@ -3632,10 +3666,10 @@ export default function TimekeepingDeviceManagement() {
         selectedDevice &&
         createPortal(
           <div className="account-modal-backdrop" onClick={() => setActiveModal(null)} role="presentation">
-            <div className="account-modal-card" style={{ width: 'min(760px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="account-modal-card" style={{ width: 'min(900px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
               <div className="account-modal-header">
                 <div>
-                  <p className="card-kicker">SỰ KIỆN CHƯA ÁNH XẠ</p>
+                  <p className="card-kicker">SỰ KIỆN CHƯA ÁNH XẠ — GHÉP HỒ SƠ 1 CHẠM</p>
                   <h2>{selectedDevice.name}</h2>
                 </div>
                 <button type="button" className="button button-secondary modal-close-btn" onClick={() => setActiveModal(null)}>
@@ -3654,16 +3688,60 @@ export default function TimekeepingDeviceManagement() {
                         <th>Thời gian</th>
                         <th>ID trên máy</th>
                         <th>Tên trên máy</th>
+                        {canManageSync && <th>Ghép vào Học sinh / Nhân sự</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {unmappedEvents.map((ev) => (
-                        <tr key={ev._id}>
-                          <td>{new Date(ev.occurredAt).toLocaleString('vi-VN')}</td>
-                          <td><strong>{ev.externalPersonId}</strong></td>
-                          <td>{ev.employeeName || '—'}</td>
-                        </tr>
-                      ))}
+                      {unmappedEvents.map((ev) => {
+                        const rowKey = `${selectedDevice._id}:${ev.externalPersonId}`;
+                        return (
+                          <tr key={ev._id}>
+                            <td>{new Date(ev.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td>
+                            <td><strong>{ev.externalPersonId}</strong></td>
+                            <td>{ev.employeeName || '—'}</td>
+                            {canManageSync && (
+                              <td>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                                  <select
+                                    value={unmatchedLinkChoice[rowKey] || ''}
+                                    onChange={(e) =>
+                                      setUnmatchedLinkChoice((prev) => ({ ...prev, [rowKey]: e.target.value }))
+                                    }
+                                    style={{ maxWidth: 250, fontSize: 13 }}
+                                  >
+                                    <option value="">-- Chọn Học sinh / Nhân sự --</option>
+                                    {quickLinkCandidates.map((cand) => (
+                                      <option
+                                        key={`${cand.subjectType}::${cand.subjectId}`}
+                                        value={`${cand.subjectType}::${cand.subjectId}`}
+                                      >
+                                        [{cand.subjectType === 'STUDENT' ? 'HS' : 'NS'}] {cand.personCode} — {cand.fullName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="hik-btn hik-btn-secondary hik-btn-sm"
+                                    disabled={!unmatchedLinkChoice[rowKey] || linkingExtKey === rowKey}
+                                    onClick={async () => {
+                                      await handleQuickLinkUnmatchedUser({
+                                        deviceId: selectedDevice._id,
+                                        externalPersonId: ev.externalPersonId,
+                                        faceDataUrl: ''
+                                      });
+                                      setUnmappedEvents((prev) =>
+                                        prev.filter((item) => item.externalPersonId !== ev.externalPersonId)
+                                      );
+                                    }}
+                                  >
+                                    {linkingExtKey === rowKey ? 'Đang ghép...' : 'Ghép & Tính công'}
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

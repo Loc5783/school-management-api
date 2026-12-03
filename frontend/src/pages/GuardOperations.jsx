@@ -10,11 +10,13 @@ import { queueGuardOperation, syncGuardQueue, safeReadGuardQueue } from '../util
 import { getStoredUser } from '../utils/storage';
 import { isRouteAllowedByTenant } from '../utils/tenantModules';
 
-const localDate = () => {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
-};
+const localDate = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
 const timeText = (value) => value ? new Date(value).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—';
 const dateTimeText = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—';
 const incidentCategory = { unauthorized_person: 'Người lạ', invalid_picker: 'Người đón không hợp lệ', child_safety: 'An toàn trẻ', accident: 'Tai nạn', lost_property: 'Mất tài sản', equipment: 'Thiết bị', fire: 'Cháy / khói', traffic: 'Giao thông', other: 'Khác' };
@@ -291,7 +293,7 @@ export default function GuardOperations() {
   }, [syncOffline]);
 
   const summary = dashboard?.summary || {};
-  const canOpenPickups = role !== 'guard' && isRouteAllowedByTenant('/pickups');
+  const canOpenPickups = (canOperateGate || isManager) && isRouteAllowedByTenant('/pickups');
   const canOpenTimekeeping = isRouteAllowedByTenant('/timekeeping');
   const tabs = useMemo(() => [
     ['overview', 'Tổng quan ca trực', 'grid'],

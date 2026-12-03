@@ -74,9 +74,9 @@ const createApp = () => {
         return callback(new Error('Origin không được phép truy cập API'));
     }));
 
-    // Tăng giới hạn JSON/urlencoded lên 15MB (giống JussStudio/BE); multipart/form-data từ máy chấm công sẽ đi thẳng vào express.raw() của route /webhook
-    app.use(express.json({ limit: '15mb' }));
-    app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+    // Tăng giới hạn JSON/urlencoded lên 35MB để dự phòng cho lô đồng bộ ảnh khuôn mặt lớn; multipart/form-data từ máy chấm công sẽ đi thẳng vào express.raw() của route /webhook
+    app.use(express.json({ limit: '35mb' }));
+    app.use(express.urlencoded({ extended: true, limit: '35mb' }));
     app.use(requestPayloadSanitizer);
     app.use('/api', apiGeneralLimiter);
 

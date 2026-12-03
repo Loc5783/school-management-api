@@ -2,6 +2,7 @@ import api from './axiosConfig';
 
 // Employee
 export const manualCheckIn = (note = '') => api.post('/timekeeping/check-in', { note });
+export const manualCheckOut = (note = '') => api.post('/timekeeping/check-out', { note });
 export const createCorrectionRequest = (data) => api.post('/timekeeping/corrections', data);
 export const getMyTimekeeping = () => api.get('/timekeeping/me');
 export const getDailyTimekeeping = (date) => api.get('/timekeeping/daily', { params: { date } });
@@ -34,28 +35,30 @@ export const discoverLanTimekeepingDevices = (payloadOrSubnet = {}) => {
   return api.post('/timekeeping/devices/discover-lan', body);
 };
 
+const HEAVY_SYNC_CONFIG = { timeout: 90000 };
+
 export const checkTimekeepingDeviceCapacity = (id) =>
-  api.post(`/timekeeping/devices/${id}/check-capacity`);
+  api.post(`/timekeeping/devices/${id}/check-capacity`, {}, HEAVY_SYNC_CONFIG);
 export const pullTimekeepingDeviceUsers = (id, overwriteExistingFaces = true) =>
-  api.post(`/timekeeping/devices/${id}/pull-users`, { overwriteExistingFaces });
+  api.post(`/timekeeping/devices/${id}/pull-users`, { overwriteExistingFaces }, HEAVY_SYNC_CONFIG);
 export const linkPulledTimekeepingUser = (deviceId, payload) =>
-  api.post(`/timekeeping/devices/${deviceId}/link-pulled-user`, payload);
+  api.post(`/timekeeping/devices/${deviceId}/link-pulled-user`, payload, HEAVY_SYNC_CONFIG);
 export const importPulledUsersFromDeviceToWeb = (deviceId, payload = {}) =>
-  api.post(`/timekeeping/devices/${deviceId}/import-to-web`, payload);
+  api.post(`/timekeeping/devices/${deviceId}/import-to-web`, payload, HEAVY_SYNC_CONFIG);
 
 export const pushSmartSyncToDevice = (id, payload = {}) =>
-  api.post(`/timekeeping/devices/${id}/push-sync`, payload);
+  api.post(`/timekeeping/devices/${id}/push-sync`, payload, HEAVY_SYNC_CONFIG);
 export const syncAllTimekeepingDevicesSmart = (payload = {}) =>
-  api.post('/timekeeping/devices/sync-all', payload);
+  api.post('/timekeeping/devices/sync-all', payload, HEAVY_SYNC_CONFIG);
 export const pullAllTimekeepingDevicesFast = (payload = {}) =>
-  api.post('/timekeeping/devices/pull-all', payload);
+  api.post('/timekeeping/devices/pull-all', payload, HEAVY_SYNC_CONFIG);
 export const quickBidirectionalSyncDevices = (payload = {}) =>
-  api.post('/timekeeping/devices/quick-bidirectional-sync', payload);
+  api.post('/timekeeping/devices/quick-bidirectional-sync', payload, HEAVY_SYNC_CONFIG);
 export const quickBidirectionalSyncSingleDevice = (id) =>
-  api.post(`/timekeeping/devices/${id}/quick-bidirectional-sync`);
+  api.post(`/timekeeping/devices/${id}/quick-bidirectional-sync`, {}, HEAVY_SYNC_CONFIG);
 
 export const pruneTimekeepingDeviceSlots = (id) =>
-  api.post(`/timekeeping/devices/${id}/prune-inactive`);
+  api.post(`/timekeeping/devices/${id}/prune-inactive`, {}, HEAVY_SYNC_CONFIG);
 export const unlockTimekeepingDeviceDoor = (id, doorNo = 1) =>
   api.post(`/timekeeping/devices/${id}/unlock-door`, { doorNo });
 
@@ -64,10 +67,11 @@ export const uploadBiometricFacePhoto = (subjectType, subjectId, payload) =>
 export const deleteBiometricFacePhoto = (subjectType, subjectId) =>
   api.delete(`/timekeeping/biometric-faces/${subjectType}/${subjectId}`);
 export const pushSingleBiometricPerson = (subjectType, subjectId, payload = {}) =>
-  api.post(`/timekeeping/biometric-faces/${subjectType}/${subjectId}/push`, payload);
+  api.post(`/timekeeping/biometric-faces/${subjectType}/${subjectId}/push`, payload, HEAVY_SYNC_CONFIG);
 
 export const testTimekeepingDeviceConnection = (id) => api.post(`/timekeeping/devices/${id}/test-connection`);
-export const syncTimekeepingDevice = (id, options = {}) => api.post(`/timekeeping/devices/${id}/sync`, options);
+export const syncTimekeepingDevice = (id, options = {}) =>
+  api.post(`/timekeeping/devices/${id}/sync`, options, HEAVY_SYNC_CONFIG);
 export const listPersonMappings = (deviceId) => api.get(`/timekeeping/devices/${deviceId}/person-mappings`);
 export const upsertPersonMapping = (deviceId, data) => api.post(`/timekeeping/devices/${deviceId}/person-mappings`, data);
 export const deletePersonMapping = (deviceId, mappingId) => api.delete(`/timekeeping/devices/${deviceId}/person-mappings/${mappingId}`);
@@ -78,17 +82,17 @@ export const getSchoolWebhookLogs = (params = {}) => api.get('/attendance/webhoo
 
 // Cầu nối Mạng Nội Bộ (Local LAN Connector 127.0.0.1:18686), Tên miền động & Thông báo SSE Trực tiếp
 export const downloadConnectorPackageZip = () =>
-  api.get('/timekeeping/connector-package', { responseType: 'blob' });
+  api.get('/timekeeping/connector-package', { responseType: 'blob', timeout: 60000 });
 export const issueConnectorGrant = (clientOrigin) =>
   api.post('/timekeeping/connector-grant', { clientOrigin });
 export const enrichConnectorScan = (payload) =>
   api.post('/timekeeping/devices/connector-enrich-scan', payload);
 export const prepareConnectorDeviceAction = (deviceId, payload = {}) =>
-  api.post(`/timekeeping/devices/${deviceId}/connector-prepare`, payload);
+  api.post(`/timekeeping/devices/${deviceId}/connector-prepare`, payload, HEAVY_SYNC_CONFIG);
 export const ingestConnectorDevicePull = (deviceId, payload = {}) =>
-  api.post(`/timekeeping/devices/${deviceId}/connector-ingest-pull`, payload);
+  api.post(`/timekeeping/devices/${deviceId}/connector-ingest-pull`, payload, HEAVY_SYNC_CONFIG);
 export const completeConnectorDevicePush = (deviceId, payload = {}) =>
-  api.post(`/timekeeping/devices/${deviceId}/connector-complete-push`, payload);
+  api.post(`/timekeeping/devices/${deviceId}/connector-complete-push`, payload, HEAVY_SYNC_CONFIG);
 export const configureTimekeepingDeviceWebhook = (deviceId, payload = {}) =>
   api.post(`/timekeeping/devices/${deviceId}/configure-webhook`, payload);
 export const unlockDeviceSerialByVendor = (deviceId, payload = {}) =>

@@ -90,9 +90,19 @@ const getCalculationInputs = async ({ userId, workDate, timezone, tenantFilter =
 };
 
 const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => {
+  const manualSavedCheckIn =
+    existingRecord?.source === 'manual' || existingRecord?.checkInSource === 'manual'
+      ? (existingRecord.checkInTime ? new Date(existingRecord.checkInTime) : null)
+      : null;
+  const manualSavedCheckOut =
+    existingRecord?.checkOutSource === 'manual' && existingRecord?.checkOutTime
+      ? new Date(existingRecord.checkOutTime)
+      : null;
+
   let rawCheckIn = events.filter((event) => event.eventType === 'CHECK_IN')[0]?.occurredAt
     || legacyRaw.map((item) => item.checkInTime).filter(Boolean).sort((a, b) => a - b)[0]
-    || (existingRecord?.source === 'manual' ? existingRecord.checkInTime : null);
+    || manualSavedCheckIn
+    || null;
   let rawCheckOut = events.filter((event) => event.eventType === 'CHECK_OUT').at(-1)?.occurredAt
     || legacyRaw.map((item) => item.checkOutTime).filter(Boolean).sort((a, b) => b - a)[0]
     || null;
@@ -108,13 +118,18 @@ const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => 
       // Lần quẹt đầu tiên trong ngày được ghi nhận là Giờ Vào (Check-in)
       rawCheckIn = punchEvents[0];
     }
-    if (!rawCheckOut && punchEvents.length > 1) {
-      // Lần quẹt cuối cùng chỉ được ghi nhận là Giờ Ra (Check-out) khi cách lần Check-in tối thiểu 5 phút (chống quẹt đúp)
+    if (!rawCheckOut && rawCheckIn) {
+      // Lần quẹt cuối cùng (kể cả khi nhân viên vào ca bằng Web/Kiosk rồi quẹt máy Hikvision 1 lần lúc ra về)
+      // được ghi nhận là Giờ Ra (Check-out) khi cách Giờ Vào tối thiểu 5 phút (chống quẹt đúp)
       const lastPunch = punchEvents[punchEvents.length - 1];
       if (lastPunch.getTime() - rawCheckIn.getTime() >= DEFAULT_PUNCH_COOLDOWN_MS) {
         rawCheckOut = lastPunch;
       }
     }
+  }
+
+  if (!rawCheckOut && manualSavedCheckOut && (!rawCheckIn || manualSavedCheckOut.getTime() > rawCheckIn.getTime())) {
+    rawCheckOut = manualSavedCheckOut;
   }
 
   const adjustmentCheckIn = adjustments
@@ -127,10 +142,16 @@ const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => 
   // Device logs always take precedence. Approved adjustments fill only gaps.
   const checkInTime = rawCheckIn || adjustmentCheckIn;
   const checkOutTime = rawCheckOut || adjustmentCheckOut;
+  const isPreservedManualCheckIn =
+    Boolean(manualSavedCheckIn && rawCheckIn && rawCheckIn.getTime() === manualSavedCheckIn.getTime());
+  const isPreservedManualCheckOut =
+    Boolean(manualSavedCheckOut && rawCheckOut && rawCheckOut.getTime() === manualSavedCheckOut.getTime());
   const checkInSource = rawCheckIn
-    ? (existingRecord?.source === 'manual' && rawCheckIn === existingRecord.checkInTime ? 'manual' : 'biometric')
+    ? (isPreservedManualCheckIn ? 'manual' : 'biometric')
     : (adjustmentCheckIn ? 'correction' : 'unknown');
-  const checkOutSource = rawCheckOut ? 'biometric' : (adjustmentCheckOut ? 'correction' : 'unknown');
+  const checkOutSource = rawCheckOut
+    ? (isPreservedManualCheckOut ? 'manual' : 'biometric')
+    : (adjustmentCheckOut ? 'correction' : 'unknown');
 
   return { checkInSource, checkInTime, checkOutSource, checkOutTime };
 };
@@ -270,13 +291,15 @@ const enqueueUsersForWorkDate = async (workDate, reason, context = null, session
   const scope = resolveTenantScope(null, context);
 
   const [eventUsers, adjustmentUsers, legacyUsers, manualUsers] = await Promise.all([
-    RawAttendanceEvent.distinct('userId', { workDate: start, isValid: true, ...scope.filter }).session(session || null),
-    TimekeepingCorrectionRequest.distinct('userId', { workDate: { $gte: start, $lt: end }, status: 'APPROVED', ...scope.filter }).session(session || null),
-    RawAttendance.distinct('userId', { workDate: { $gte: start, $lt: end }, ...scope.filter }).session(session || null),
-    AttendanceRecord.distinct('userId', { workDate: start, ...scope.filter }).session(session || null)
+    RawAttendanceEvent.distinct('userId', { workDate: start, isValid: true, userId: { $ne: null }, ...scope.filter }).session(session || null),
+    TimekeepingCorrectionRequest.distinct('userId', { workDate: { $gte: start, $lt: end }, status: 'APPROVED', userId: { $ne: null }, ...scope.filter }).session(session || null),
+    RawAttendance.distinct('userId', { workDate: { $gte: start, $lt: end }, userId: { $ne: null }, ...scope.filter }).session(session || null),
+    AttendanceRecord.distinct('userId', { workDate: start, userId: { $ne: null }, ...scope.filter }).session(session || null)
   ]);
   const userIds = new Map();
-  [...eventUsers, ...adjustmentUsers, ...legacyUsers, ...manualUsers].forEach((id) => userIds.set(id.toString(), id));
+  [...eventUsers, ...adjustmentUsers, ...legacyUsers, ...manualUsers].forEach((id) => {
+    if (id) userIds.set(id.toString(), id);
+  });
   await Promise.all([...userIds.values()].map((userId) => queueRecalculation({
     userId,
     workDate: start,

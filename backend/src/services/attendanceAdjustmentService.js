@@ -129,10 +129,10 @@ const writeAudit = (document, { actorId, action, entity, entityId, oldValue, new
 
 const findDuplicateDeviceEvent = async ({ userId, adjustmentType, requestedAt, tenantFilter = {}, session }) => {
   const toleranceMs = Number(process.env.ATTENDANCE_DUPLICATE_TOLERANCE_MS || 2 * 60 * 1000);
-  const eventType = adjustmentType === 'MISSING_CHECK_IN' ? 'CHECK_IN' : 'CHECK_OUT';
+  const expectedType = adjustmentType === 'MISSING_CHECK_IN' ? 'CHECK_IN' : 'CHECK_OUT';
   return RawAttendanceEvent.findOne({
     userId,
-    eventType,
+    eventType: { $in: [expectedType, 'PUNCH'] },
     isValid: true,
     occurredAt: {
       $gte: new Date(requestedAt.getTime() - toleranceMs),
@@ -471,18 +471,10 @@ const approveAdjustment = async (admin, adjustmentId, expectedVersion, reviewNot
       throw new TimekeepingError('Người gửi yêu cầu điều chỉnh không tồn tại, đã bị vô hiệu hóa hoặc không thuộc trường', 403, 'INVALID_OWNER');
     }
 
-    // 4. Verify associated Employee (if exists) is also active and belongs to the same tenant
-    const employee = await Employee.findOne({ userId: pending.userId }, null, { session });
-    if (employee) {
-      if (scope.tenantId && (!employee.tenantId || String(employee.tenantId) !== String(scope.tenantId))) {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi không thuộc trường này', 403, 'INVALID_OWNER');
-      }
-      if (!scope.tenantId && employee.tenantId !== null && employee.tenantId !== undefined) {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi không hợp lệ', 403, 'INVALID_OWNER');
-      }
-      if (employee.status !== 'active') {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi đã bị vô hiệu hóa', 403, 'INVALID_OWNER');
-      }
+    // 4. Verify associated Employee (if exists in tenant) is active/on_leave and belongs to the same tenant
+    const employee = await Employee.findOne({ userId: pending.userId, ...scope.filter }, null, { session });
+    if (employee && employee.status === 'resigned') {
+      throw new TimekeepingError('Hồ sơ nhân viên của người gửi đã bị vô hiệu hóa', 403, 'INVALID_OWNER');
     }
 
     await ensureNoDuplicateDeviceEvent({
@@ -581,18 +573,10 @@ const rejectAdjustment = async (admin, adjustmentId, expectedVersion, reviewNote
       throw new TimekeepingError('Người gửi yêu cầu điều chỉnh không tồn tại, đã bị vô hiệu hóa hoặc không thuộc trường', 403, 'INVALID_OWNER');
     }
 
-    // 4. Verify associated Employee (if exists) is also active and belongs to the same tenant
-    const employee = await Employee.findOne({ userId: pending.userId }, null, { session });
-    if (employee) {
-      if (scope.tenantId && (!employee.tenantId || String(employee.tenantId) !== String(scope.tenantId))) {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi không thuộc trường này', 403, 'INVALID_OWNER');
-      }
-      if (!scope.tenantId && employee.tenantId !== null && employee.tenantId !== undefined) {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi không hợp lệ', 403, 'INVALID_OWNER');
-      }
-      if (employee.status !== 'active') {
-        throw new TimekeepingError('Hồ sơ nhân viên của người gửi đã bị vô hiệu hóa', 403, 'INVALID_OWNER');
-      }
+    // 4. Verify associated Employee (if exists in tenant) is active/on_leave and belongs to the same tenant
+    const employee = await Employee.findOne({ userId: pending.userId, ...scope.filter }, null, { session });
+    if (employee && employee.status === 'resigned') {
+      throw new TimekeepingError('Hồ sơ nhân viên của người gửi đã bị vô hiệu hóa', 403, 'INVALID_OWNER');
     }
 
     const rejected = await TimekeepingCorrectionRequest.findOneAndUpdate(

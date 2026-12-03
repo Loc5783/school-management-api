@@ -378,10 +378,21 @@ const PERFORMANCE_READ_INDEXES = [
 const ensureMultiTenantIndexes = async (db) => {
   if (!db) return;
 
+  const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
+  const DeviceStoredPerson = require('../models/zone2_hr/DeviceStoredPerson');
+  const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
+  const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
+  const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
+
   await Promise.all([
     Tenant.createIndexes().catch(() => {}),
     Permission.createIndexes().catch(() => {}),
-    User.createIndexes().catch(() => {})
+    User.createIndexes().catch(() => {}),
+    TimekeepingDevice.createIndexes().catch(() => {}),
+    DeviceStoredPerson.createIndexes().catch(() => {}),
+    RawAttendanceEvent.createIndexes().catch(() => {}),
+    BiometricFaceProfile.createIndexes().catch(() => {}),
+    AttendanceDevicePersonMapping.createIndexes().catch(() => {})
   ]);
 
   for (const group of MULTI_TENANT_INDEX_GROUPS) {

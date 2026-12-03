@@ -39,7 +39,7 @@ const RAW_TECH_TOKENS = [
 export function scrubRawTechTerms(input = '') {
   let clean = String(input || '').trim();
   if (!clean) {
-    return 'Hệ thống chưa thực hiện được thao tác này. Bạn vui lòng kiểm tra lại kết nối máy chấm công rồi thử lại nhé.';
+    return '';
   }
 
   let matchedJargon = false;
@@ -67,44 +67,56 @@ export function scrubRawTechTerms(input = '') {
  * Chuyển đổi mọi đối tượng lỗi Axios / Fetch / Connector sang lời nhắn tiếng Việt tự nhiên, thân thiện.
  */
 export function toFriendlyVietnameseNotice(err, fallbackText = '') {
+  const safeFallback =
+    fallbackText ||
+    'Hệ thống chưa thực hiện được thao tác này. Bạn vui lòng kiểm tra lại kết nối máy chấm công rồi bấm thử lại nhé.';
+
   if (!err) {
-    return fallbackText || 'Thao tác chưa hoàn tất, bạn vui lòng bấm thử lại nhé.';
+    return safeFallback;
   }
 
   if (typeof err === 'string') {
-    return scrubRawTechTerms(err);
+    return scrubRawTechTerms(err) || safeFallback;
   }
 
+  const status = Number(err.response?.status || err.statusCode || 0);
   const apiCode = String(err.response?.data?.code || err.code || '').toUpperCase();
-  const apiMessage = err.response?.data?.message || '';
-  const rawMessage = String(apiMessage || err.message || '');
+  const apiMessage =
+    typeof err.response?.data?.message === 'string' ? err.response.data.message.trim() : '';
+  const rawMessage = String(apiMessage || err.message || '').trim();
   const lower = rawMessage.toLowerCase();
 
   if (
     apiCode === 'CONNECTOR_NOT_RUNNING' ||
     apiCode === 'LOCAL_CONNECTOR_UNREACHABLE' ||
-    (err.isLocalConnectorError && (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('load failed')))
+    (err.isLocalConnectorError &&
+      apiCode !== 'DEVICE_TIMEOUT' &&
+      (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('load failed')))
   ) {
     return 'Máy tính này chưa bật "Bộ kết nối máy chấm công nội bộ". Bạn hãy mở phần mềm Kết nối Hoa Nắng trên máy tính (hoặc bấm nút "Tải bộ kết nối 1 chạm" ngay bên trên nếu cài lần đầu), sau đó bấm thử lại nhé.';
   }
 
+  if (status === 413 || apiCode === 'PAYLOAD_TOO_LARGE' || lower.includes('entity too large') || lower.includes('payload too large')) {
+    return 'Dữ liệu ảnh khuôn mặt gửi lên hơi lớn so với giới hạn đường truyền. Hệ thống đã chia nhỏ tự động — bạn vui lòng bấm thử lại nhé.';
+  }
+
   if (apiCode === 'SERIAL_LOCKED_OTHER_CAMPUS') {
     return (
-      apiMessage ||
+      rawMessage ||
       'Chiếc máy chấm công này đang được gắn bảo mật cho một phân hiệu trường khác. Để không kéo/đẩy nhầm dữ liệu học sinh, bạn vui lòng liên hệ Kỹ thuật viên Nhà cung cấp phần mềm nếu cần chuyển máy sang phân hiệu của mình nhé.'
     );
   }
 
   if (apiCode === 'HARDWARE_SERIAL_MISMATCH') {
     return (
-      apiMessage ||
-      'Chiếc máy đang cắm tại địa chỉ mạng này khác mã phần cứng với máy đã đăng ký cho phân hiệu của bạn. Hệ thống đã tự động khóa an toàn — bạn hãy bấm "Quét tìm máy trong mạng trường" để cập nhật lại địa chỉ đúng nhé.'
+      rawMessage ||
+      'Chiếc máy đang cắm tại địa chỉ mạng này khác mã phần cứng với máy đã đăng ký cho phân hiệu của bạn. Hệ thống đã tự động khóa an toàn — bạn hãy bấm "Quét tìm máy trong mạng" để kiểm tra lại địa chỉ đúng nhé.'
     );
   }
 
-  if (apiCode === 'DEVICE_AUTH_FAILED' || lower.includes('sai mật khẩu') || lower.includes('sai username')) {
+  if (apiCode === 'DEVICE_AUTH_FAILED' || lower.includes('sai mật khẩu') || lower.includes('sai username') || lower.includes('mật khẩu quản trị')) {
     return (
-      scrubRawTechTerms(apiMessage) ||
+      scrubRawTechTerms(rawMessage) ||
       'Mật khẩu đăng nhập vào máy chấm công chưa đúng. Bạn hãy bấm biểu tượng Sửa trên thẻ máy và nhập lại mật khẩu quản trị của thiết bị Hikvision nhé.'
     );
   }
@@ -112,12 +124,17 @@ export function toFriendlyVietnameseNotice(err, fallbackText = '') {
   if (
     apiCode === 'DEVICE_OFFLINE' ||
     apiCode === 'DEVICE_TIMEOUT' ||
+    apiCode === 'ECONNABORTED' ||
+    status === 502 ||
+    status === 504 ||
+    status === 524 ||
     lower.includes('offline') ||
-    lower.includes('timeout')
+    lower.includes('timeout') ||
+    lower.includes('quá thời gian chờ')
   ) {
     return (
-      scrubRawTechTerms(apiMessage) ||
-      'Chưa liên lạc được với máy chấm công. Bạn hãy kiểm tra xem máy chấm công ở cổng có đang bật điện và cắm cùng mạng Wi-Fi/dây mạng với máy tính này không nhé.'
+      scrubRawTechTerms(rawMessage) ||
+      'Chưa liên lạc kịp với máy chấm công hoặc đường truyền phản hồi chậm. Bạn hãy kiểm tra xem máy chấm công ở cổng có đang bật điện và cắm cùng mạng Wi-Fi/dây mạng với máy tính này không nhé.'
     );
   }
 
@@ -125,11 +142,11 @@ export function toFriendlyVietnameseNotice(err, fallbackText = '') {
     return 'Đường truyền mạng trên máy tính vừa bị gián đoạn tạm thời. Bạn hãy kiểm tra kết nối Internet rồi bấm thử lại nhé.';
   }
 
-  if (apiMessage) {
-    return scrubRawTechTerms(apiMessage);
+  if (rawMessage) {
+    return scrubRawTechTerms(rawMessage) || safeFallback;
   }
 
-  return scrubRawTechTerms(rawMessage || fallbackText);
+  return scrubRawTechTerms(fallbackText) || safeFallback;
 }
 
 /**

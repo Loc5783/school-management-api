@@ -83,12 +83,39 @@ const notifyManagers = async (title, message, actorId, metadata = {}, session = 
 };
 
 const getGateState = async (gateDate, tenantFilter = {}) => {
-  const [events, grouped] = await Promise.all([
+  const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+  const { start, end } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
+  const [events, grouped, presentAttendances] = await Promise.all([
     StudentGateEvent.find({ gateDate, ...tenantFilter }).sort({ occurredAt: -1 }).lean(),
-    StudentGateEvent.aggregate([{ $match: { gateDate: { $lte: gateDate }, ...tenantFilter } }, { $sort: { gateDate: -1, occurredAt: -1, _id: -1 } }, { $group: { _id: '$studentId', event: { $first: '$$ROOT' } } }])
+    StudentGateEvent.aggregate([
+      { $match: { gateDate: { $lte: gateDate }, ...tenantFilter } },
+      { $sort: { gateDate: -1, occurredAt: -1, _id: -1 } },
+      { $group: { _id: '$studentId', event: { $first: '$$ROOT' } } }
+    ]),
+    StudentAttendance.find({
+      ...tenantFilter,
+      status: { $in: ['present', 'late'] },
+      $or: [{ attendanceDateKey: gateDate }, { attendDate: { $gte: start, $lt: end } }]
+    }).select('studentId studentName classroomId className checkInTime checkOutTime').lean()
   ]);
-  const latest = grouped.map((entry) => entry.event);
-  return { events, latest, inside: latest.filter((event) => event.direction === 'arrival') };
+  const latestByStudent = new Map(grouped.map((entry) => [String(entry._id), entry.event]));
+  for (const att of presentAttendances) {
+    const sid = String(att.studentId);
+    if (!latestByStudent.has(sid) && !att.checkOutTime) {
+      latestByStudent.set(sid, {
+        studentId: att.studentId,
+        studentName: att.studentName,
+        classroomId: att.classroomId,
+        className: att.className || '',
+        gateDate,
+        direction: 'arrival',
+        occurredAt: att.checkInTime || start,
+        method: 'attendance'
+      });
+    }
+  }
+  const latest = [...latestByStudent.values()];
+  return { events, latest, inside: latest.filter((event) => event.direction === 'arrival'), presentAttendances };
 };
 
 const getDashboard = async (req, res) => {
@@ -118,7 +145,7 @@ const getDashboard = async (req, res) => {
         }
       });
     }
-    const [{ events, inside }, enrolled, pickups, visitors, incidents, handovers] = await Promise.all([
+    const [{ events, inside, presentAttendances }, enrolled, pickups, visitors, incidents, handovers] = await Promise.all([
       getGateState(gateDate, tenantFilter),
       Student.countDocuments({ status: 'enrolled', ...tenantFilter }),
       PickupRecord.find({ pickupDate: gateDate, ...tenantFilter }).sort({ expectedPickupTime: 1, createdAt: -1 }).lean(),
@@ -126,8 +153,14 @@ const getDashboard = async (req, res) => {
       SecurityIncident.find({ status: { $ne: 'closed' }, ...tenantFilter }).sort({ createdAt: -1 }).lean(),
       GuardShiftHandover.find(gateDate === today() ? { $or: [{ handoverDate: gateDate }, { receiverId: req.user._id, status: 'pending' }], ...tenantFilter } : { handoverDate: gateDate, ...tenantFilter }).sort({ handedOverAt: -1 }).limit(5).lean()
     ]);
-    const arrivalIds = new Set(events.filter((event) => event.direction === 'arrival').map((event) => String(event.studentId)));
-    const departureIds = new Set(events.filter((event) => event.direction === 'departure').map((event) => String(event.studentId)));
+    const arrivalIds = new Set([
+      ...events.filter((event) => event.direction === 'arrival').map((event) => String(event.studentId)),
+      ...(presentAttendances || []).map((att) => String(att.studentId))
+    ]);
+    const departureIds = new Set([
+      ...events.filter((event) => event.direction === 'departure').map((event) => String(event.studentId)),
+      ...(presentAttendances || []).filter((att) => Boolean(att.checkOutTime)).map((att) => String(att.studentId))
+    ]);
     return res.json({
       success: true,
       data: {
@@ -230,13 +263,61 @@ const recordGateEvent = async (req, res) => {
       throw fail('Dữ liệu ngoại tuyến chỉ được đồng bộ trong đúng ngày phát sinh', 422);
     }
 
+    const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+    const { start: dayStart, end: dayEnd } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName studentCode classroomId className');
     if (!student) throw fail('Không tìm thấy học sinh đang theo học', 404);
     const opposite = direction === 'arrival' ? 'departure' : 'arrival';
     const oppositeEvent = await StudentGateEvent.exists({ studentId, gateDate, direction: opposite, ...tenantFilter });
+    const todayAtt = await StudentAttendance.findOne({
+      ...tenantFilter,
+      studentId: student._id,
+      $or: [{ attendanceDateKey: gateDate }, { attendDate: { $gte: dayStart, $lt: dayEnd } }]
+    }).select('_id status checkInTime checkOutTime').lean();
+
     if (direction === 'arrival' && oppositeEvent) throw fail('Học sinh đã rời trường hôm nay, cần quản lý xác minh nếu quay lại', 409);
-    if (direction === 'departure' && !oppositeEvent) throw fail('Chưa có ghi nhận học sinh vào trường hôm nay', 409);
+    if (direction === 'departure' && !oppositeEvent && !(todayAtt && ['present', 'late'].includes(todayAtt.status))) {
+      throw fail('Chưa có ghi nhận học sinh vào trường hôm nay', 409);
+    }
     const event = await StudentGateEvent.create({ ...(tenantId ? { tenantId } : {}), studentId: student._id, studentName: student.fullName, studentCode: student.studentCode, classroomId: student.classroomId, className: student.className || '', gateDate, direction, occurredAt: dateObj, method, note: clean(note), ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
+
+    // Liên thông hai chiều giữa Quét cổng (GateEvent) và Điểm danh lớp / Bếp ăn (StudentAttendance)
+    if (direction === 'arrival' && student.classroomId && (!todayAtt || !todayAtt.checkInTime)) {
+      const attMethod = method === 'qr' ? 'qr' : (method === 'card' ? 'card' : 'manual');
+      const lateCutoff = createDateTime(gateDate, '08:00', DEFAULT_SCHOOL_TIMEZONE);
+      const arrivalStatus = dateObj.getTime() > lateCutoff.getTime() ? 'late' : 'present';
+      await StudentAttendance.findOneAndUpdate(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          studentId: student._id,
+          $or: [{ attendanceDateKey: gateDate }, { attendDate: { $gte: dayStart, $lt: dayEnd } }]
+        },
+        {
+          $set: {
+            status: arrivalStatus,
+            checkInTime: dateObj,
+            attendanceMethod: attMethod,
+            recordedBy: req.user._id,
+            recordedByName: actorName(req.user)
+          },
+          $setOnInsert: {
+            ...(tenantId ? { tenantId } : {}),
+            studentId: student._id,
+            studentName: student.fullName,
+            classroomId: student.classroomId,
+            className: student.className || 'Chưa phân lớp',
+            attendDate: dayStart,
+            attendanceDateKey: gateDate
+          }
+        },
+        { upsert: true, setDefaultsOnInsert: true }
+      ).catch(() => {});
+    } else if (direction === 'departure' && todayAtt) {
+      await StudentAttendance.updateOne(
+        { _id: todayAtt._id },
+        { $set: { checkOutTime: dateObj } }
+      ).catch(() => {});
+    }
     await notifyParents(student._id, direction === 'arrival' ? `Đã vào trường: ${student.fullName}` : `Đã rời trường: ${student.fullName}`, direction === 'arrival' ? `${student.fullName} đã được ghi nhận qua cổng trường.` : `${student.fullName} đã được ghi nhận rời trường.`, req.user._id, { gateEventId: event._id, direction }, tenantFilter, tenantId);
     return res.status(201).json({ success: true, message: direction === 'arrival' ? 'Đã ghi nhận học sinh vào trường' : 'Đã ghi nhận học sinh rời trường', data: event });
   } catch (error) {

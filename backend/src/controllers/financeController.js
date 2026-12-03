@@ -95,8 +95,10 @@ const computePriorMonthMealCredits = async (studentIds, period, baseMealFee, ten
     const nextOfTargetMonth = targetMonth === 12 ? 1 : targetMonth + 1;
     const nextOfTargetYear = targetMonth === 12 ? targetYear + 1 : targetYear;
 
-    const prevStart = startOfWorkDate(`${targetYear}-${String(targetMonth).padStart(2, '0')}-01`);
-    const prevEnd = startOfWorkDate(`${nextOfTargetYear}-${String(nextOfTargetMonth).padStart(2, '0')}-01`);
+    const prevStartKey = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01`;
+    const prevEndKey = `${nextOfTargetYear}-${String(nextOfTargetMonth).padStart(2, '0')}-01`;
+    const prevStart = startOfWorkDate(prevStartKey);
+    const prevEnd = startOfWorkDate(prevEndKey);
 
     const customRate = Number(dailyMealCreditRate);
     const dailyMealRate = Number.isFinite(customRate) && customRate > 0
@@ -109,13 +111,23 @@ const computePriorMonthMealCredits = async (studentIds, period, baseMealFee, ten
                 ...tenantFilter,
                 studentId: { $in: studentIds },
                 status: 'absent_permission',
-                attendDate: { $gte: prevStart, $lt: prevEnd }
+                $or: [
+                    { attendanceDateKey: { $gte: prevStartKey, $lt: prevEndKey } },
+                    { attendDate: { $gte: prevStart, $lt: prevEnd } }
+                ]
             }
         },
         {
             $group: {
                 _id: '$studentId',
-                dates: { $addToSet: { $ifNull: ['$attendanceDateKey', { $dateToString: { format: '%Y-%m-%d', date: '$attendDate' } }] } }
+                dates: {
+                    $addToSet: {
+                        $ifNull: [
+                            '$attendanceDateKey',
+                            { $dateToString: { format: '%Y-%m-%d', date: '$attendDate', timezone: 'Asia/Ho_Chi_Minh' } }
+                        ]
+                    }
+                }
             }
         }
     ]);

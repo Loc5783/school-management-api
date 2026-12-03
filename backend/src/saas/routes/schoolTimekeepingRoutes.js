@@ -17,6 +17,7 @@ const {
   kioskCheckIn,
   listMyAdjustments,
   manualCheckIn,
+  manualCheckOut,
   recalculateAttendance,
   receiveDeviceEvent,
   rejectCorrectionRequest,
@@ -77,6 +78,7 @@ const adjustmentRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 
 
 // 1. Web Check-in, Kiosk Code Check-in & Inquiries
 router.post('/check-in', roleCheck(employeeRoles), manualCheckIn);
+router.post('/check-out', roleCheck(employeeRoles), manualCheckOut);
 router.post('/kiosk/check-in', roleCheck(employeeRoles), kioskCheckIn);
 router.get('/me', roleCheck(employeeRoles), getMyTimekeeping);
 router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeeping);
@@ -135,9 +137,9 @@ router.post('/devices/:id/connector-ingest-pull', roleCheck(['admin', 'principal
 router.post('/devices/:id/connector-complete-push', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.completeConnectorPush);
 router.post('/devices/:id/configure-webhook', roleCheck(['admin', 'principal']), deviceCtrl.configureDeviceWebhook);
 router.post('/devices/:id/unlock-serial', roleCheck(['admin']), deviceCtrl.unlockDeviceSerialByVendor);
-router.post('/devices/:id/sync', roleCheck(['admin', 'principal']), deviceCtrl.triggerDeviceSync);
+router.post('/devices/:id/sync', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.triggerDeviceSync);
 router.get('/devices/:id/person-mappings', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.listPersonMappings);
-router.post('/devices/:id/person-mappings', roleCheck(['admin', 'hr']), deviceCtrl.upsertPersonMapping);
+router.post('/devices/:id/person-mappings', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.upsertPersonMapping);
 router.delete('/devices/:id/person-mappings/:mappingId', roleCheck(['admin', 'hr']), deviceCtrl.deletePersonMapping);
 router.get('/devices/:id/sync-logs', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getSyncLogs);
 

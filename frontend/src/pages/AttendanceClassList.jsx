@@ -8,6 +8,8 @@ import { getStoredUser } from '../utils/storage';
 export default function AttendanceClassList() {
   const [classrooms, setClassrooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
   const [query, setQuery] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
@@ -27,16 +29,27 @@ export default function AttendanceClassList() {
           navigate(`/attendance/class/${list[0]._id}${location.search}`, { replace: true });
           return;
         }
+        setError('');
         setClassrooms(list);
       })
-      .catch(console.error)
+      .catch((err) => {
+        if (active) {
+          setError(err.response?.data?.message || 'Không thể tải danh sách lớp học. Vui lòng thử lại.');
+        }
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [role, navigate, location.search]);
+  }, [role, navigate, location.search, reloadTick]);
+
+  const handleRetryLoad = () => {
+    setLoading(true);
+    setError('');
+    setReloadTick((n) => n + 1);
+  };
 
   const cleanClassSearch = (() => {
     const sp = new URLSearchParams(location.search);
@@ -76,6 +89,13 @@ export default function AttendanceClassList() {
         </div>
         {loading ? (
           <div className="inline-loader"><span className="loading-orb" />Đang lấy danh sách lớp...</div>
+        ) : error ? (
+          <div className="empty-state">
+            <p className="form-error" style={{ marginBottom: 10 }}>{error}</p>
+            <button type="button" className="button button-secondary" onClick={handleRetryLoad}>
+              <Icon name="refresh" size={16} /> Thử tải lại
+            </button>
+          </div>
         ) : visibleClasses.length ? (
           <div className="class-grid">
             {visibleClasses.map((cls, index) => (

@@ -12,6 +12,7 @@ const STATUS_LABELS = {
 const LEAVE_TYPES = {
   annual: 'Nghỉ phép năm',
   sick: 'Nghỉ ốm / Khám bệnh',
+  compensatory: 'Nghỉ bù (hưởng lương)',
   personal: 'Nghỉ việc riêng gia đình',
   maternity: 'Nghỉ thai sản',
   unpaid: 'Nghỉ không hưởng lương'

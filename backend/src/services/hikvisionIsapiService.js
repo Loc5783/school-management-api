@@ -36,9 +36,27 @@ const MAX_HIKVISION_FACE_BYTES = 200 * 1024; // 200KB hardware limit
 
 // Bộ nhớ đệm Digest Nonce ngắn hạn (90s) theo endpoint giúp giảm 50% số gói tin khứ hồi khi đồng bộ hàng loạt
 const digestChallengeCache = new Map();
+const digestRefreshLocks = new Map();
 const DIGEST_CACHE_TTL_MS = 90 * 1000;
 const MAX_DIGEST_CACHE_ENTRIES = 200;
-const MAX_ISAPI_RESPONSE_BYTES = 8 * 1024 * 1024; // Chặn cứng 8MB chống tràn RAM khi thiết bị lỗi stream vô hạn
+const MAX_ISAPI_RESPONSE_BYTES = 16 * 1024 * 1024; // Chặn cứng 16MB chống tràn RAM khi thiết bị lỗi stream vô hạn
+
+// Tập mã subEventType xác thực người THÀNH CÔNG của Hikvision (major = 5)
+const VALID_AUTH_PASS_SUB_EVENTS = new Set([1, 38, 39, 75, 77, 104]);
+
+/**
+ * Đối chiếu hai mã Serial phần cứng Hikvision, hỗ trợ khớp hậu tố khi Webhook trả về shortSerialNumber (9–12 ký tự)
+ * còn ISAPI / SADP trả về mã nhà máy đầy đủ (25–27 ký tự, ví dụ DS-K1T320MX...ENLA5403347).
+ */
+function isSameHardwareSerial(snA, snB) {
+  const a = String(snA || '').trim().toUpperCase();
+  const b = String(snB || '').trim().toUpperCase();
+  if (!a || !b) return true;
+  if (a === b) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  return shorter.length >= 6 && longer.endsWith(shorter);
+}
 
 function setDigestCacheBounded(key, value) {
   if (digestChallengeCache.size >= MAX_DIGEST_CACHE_ENTRIES && !digestChallengeCache.has(key)) {
@@ -399,7 +417,7 @@ async function executeSingleIsapiAttempt(deviceConfig, { method = 'GET', path: r
   const isHttps = deviceConfig.httpsPort !== 80 && (deviceConfig.useHttps !== false);
   const protocol = isHttps ? 'https:' : 'http:';
   const port = isHttps ? (deviceConfig.httpsPort || 443) : (deviceConfig.httpPort || 80);
-  const timeout = deviceConfig.timeoutMs || 5000;
+  const timeout = deviceConfig.timeoutMs || 10000;
   const allowSelfSigned = deviceConfig.allowSelfSigned !== false;
 
   const username = deviceConfig.username;
@@ -425,6 +443,10 @@ async function executeSingleIsapiAttempt(deviceConfig, { method = 'GET', path: r
   }
 
   const cacheKey = `${protocol}//${host}:${port}:${username}`;
+  const pendingLock = digestRefreshLocks.get(cacheKey);
+  if (pendingLock) {
+    await pendingLock.catch(() => null);
+  }
   const cachedDigest = digestChallengeCache.get(cacheKey);
   const nowTs = Date.now();
   let usedCachedDigest = false;
@@ -459,50 +481,60 @@ async function executeSingleIsapiAttempt(deviceConfig, { method = 'GET', path: r
 
   // Step 2: Handle 401 Digest Challenge (initial handshake or rotated stale nonce)
   if (response.statusCode === 401) {
-    if (usedCachedDigest) {
-      digestChallengeCache.delete(cacheKey);
-    }
-    const authHeader = response.headers['www-authenticate'] || response.headers['WWW-Authenticate'];
-    const challenge = parseDigestChallenge(authHeader);
-
-    if (!challenge) {
-      throw new HikvisionError('Thiết bị yêu cầu xác thực nhưng không cung cấp Digest challenge hợp lệ', 'DEVICE_AUTH_FAILED', 401);
-    }
-
-    const digestAuth = buildDigestAuthHeader({
-      username,
-      password,
-      method,
-      uri: reqPath,
-      challenge,
-      nc: 1
+    let releaseLock;
+    const lockPromise = new Promise((resolve) => {
+      releaseLock = resolve;
     });
+    digestRefreshLocks.set(cacheKey, lockPromise);
+    try {
+      if (usedCachedDigest) {
+        digestChallengeCache.delete(cacheKey);
+      }
+      const authHeader = response.headers['www-authenticate'] || response.headers['WWW-Authenticate'];
+      const challenge = parseDigestChallenge(authHeader);
 
-    reqHeaders['Authorization'] = digestAuth;
+      if (!challenge) {
+        throw new HikvisionError('Thiết bị yêu cầu xác thực nhưng không cung cấp Digest challenge hợp lệ', 'DEVICE_AUTH_FAILED', 401);
+      }
 
-    response = await rawHttpRequest({
-      protocol,
-      host,
-      port,
-      method,
-      path: reqPath,
-      headers: reqHeaders,
-      body,
-      timeout,
-      allowSelfSigned,
-      responseType
-    });
+      const digestAuth = buildDigestAuthHeader({
+        username,
+        password,
+        method,
+        uri: reqPath,
+        challenge,
+        nc: 1
+      });
 
-    if (response.statusCode === 401 || response.statusCode === 403) {
-      digestChallengeCache.delete(cacheKey);
-      throw new HikvisionError('Xác thực thiết bị thất bại (Sai username hoặc password)', 'DEVICE_AUTH_FAILED', response.statusCode);
+      reqHeaders['Authorization'] = digestAuth;
+
+      response = await rawHttpRequest({
+        protocol,
+        host,
+        port,
+        method,
+        path: reqPath,
+        headers: reqHeaders,
+        body,
+        timeout,
+        allowSelfSigned,
+        responseType
+      });
+
+      if (response.statusCode === 401 || response.statusCode === 403) {
+        digestChallengeCache.delete(cacheKey);
+        throw new HikvisionError('Xác thực thiết bị thất bại (Sai username hoặc password)', 'DEVICE_AUTH_FAILED', response.statusCode);
+      }
+
+      setDigestCacheBounded(cacheKey, {
+        challenge,
+        nc: 1,
+        updatedAt: Date.now()
+      });
+    } finally {
+      digestRefreshLocks.delete(cacheKey);
+      releaseLock();
     }
-
-    setDigestCacheBounded(cacheKey, {
-      challenge,
-      nc: 1,
-      updatedAt: Date.now()
-    });
   }
 
   if (response.statusCode === 400) {
@@ -791,17 +823,29 @@ async function getAcsEvents(deviceConfig, options = {}) {
       }
       seenEventKeys.add(eventKey);
 
+      const minorNum = Number(item.minor || 0);
+      const resolvedAuthMethod =
+        minorNum === 75 || minorNum === 77
+          ? 'FACE'
+          : minorNum === 38 || minorNum === 39
+            ? 'FINGERPRINT'
+            : minorNum === 1 || item.cardNo
+              ? 'CARD'
+              : minorNum === 104
+                ? 'PIN'
+                : 'UNKNOWN';
+
       allEvents.push({
         serialNo,
         major: Number(item.major || 0),
-        minor: Number(item.minor || 0),
+        minor: minorNum,
         time: item.time || '',
         employeeNoString: String(item.employeeNoString || item.cardNo || '').trim(),
         cardNo: String(item.cardNo || '').trim(),
         cardType: item.cardType,
         name: item.name ? String(item.name).trim() : '',
         eventDescription: item.eventDescription || '',
-        authMethod: (Number(item.minor) === 75 || Number(item.minor) === 76) ? 'FACE' : (item.cardNo ? 'CARD' : 'UNKNOWN')
+        authMethod: resolvedAuthMethod
       });
       newItemsAddedThisPage++;
     }
@@ -893,30 +937,68 @@ async function searchPersonInfo(deviceConfig, options = {}) {
  */
 async function fetchAllDeviceUsersWithFaces(deviceConfig) {
   const allUsers = [];
+  const seenEmpNos = new Set();
+  const userSearchId = `school_pull_${Date.now()}`;
   let searchResultPosition = 0;
-  const maxResults = 30;
+  let maxResults = 30;
 
-  for (let page = 0; page < 30; page += 1) {
-    const res = await sendIsapiRequest(deviceConfig, {
-      method: 'POST',
-      path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
-      body: {
-        UserInfoSearchCond: {
-          searchID: `school_pull_${Date.now()}_${page}`,
-          searchResultPosition,
-          maxResults
+  for (let page = 0; page < 45; page += 1) {
+    let res;
+    try {
+      res = await sendIsapiRequest(deviceConfig, {
+        method: 'POST',
+        path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
+        body: {
+          UserInfoSearchCond: {
+            searchID: userSearchId,
+            searchResultPosition,
+            maxResults
+          }
         }
+      });
+    } catch (err) {
+      if (err.statusCode === 400 && maxResults === 30 && page === 0) {
+        maxResults = 20;
+        res = await sendIsapiRequest(deviceConfig, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/UserInfo/Search?format=json',
+          body: {
+            UserInfoSearchCond: {
+              searchID: userSearchId,
+              searchResultPosition,
+              maxResults
+            }
+          }
+        });
+      } else if (err.statusCode === 400 || err.statusCode === 404) {
+        const xmlBody =
+          '<?xml version="1.0" encoding="utf-8"?>' +
+          '<UserInfoSearchCond version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">' +
+          `<searchID>${userSearchId}</searchID>` +
+          `<searchResultPosition>${searchResultPosition}</searchResultPosition>` +
+          `<maxResults>${maxResults}</maxResults>` +
+          '</UserInfoSearchCond>';
+        res = await sendIsapiRequest(deviceConfig, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/UserInfo/Search',
+          body: xmlBody
+        });
+      } else {
+        throw err;
       }
-    });
+    }
 
     const root = res.data?.UserInfoSearch || res.data || {};
     let list = root.UserInfo || [];
     if (!Array.isArray(list)) list = list ? [list] : [];
 
+    let added = 0;
     for (const u of list) {
-      if (u && u.employeeNo) {
+      const empNo = u?.employeeNo != null ? String(u.employeeNo).trim() : '';
+      if (empNo && !seenEmpNos.has(empNo)) {
+        seenEmpNos.add(empNo);
         allUsers.push({
-          employeeNo: String(u.employeeNo).trim(),
+          employeeNo: empNo,
           name: String(u.name || '').trim(),
           userType: u.userType || 'normal',
           numOfCard: Number(u.numOfCard || 0),
@@ -924,6 +1006,7 @@ async function fetchAllDeviceUsersWithFaces(deviceConfig) {
           numOfFace: Number(u.numOfFace || 0),
           faceURL: u.faceURL ? String(u.faceURL).trim() : ''
         });
+        added += 1;
       }
     }
 
@@ -933,6 +1016,7 @@ async function fetchAllDeviceUsersWithFaces(deviceConfig) {
 
     if (
       list.length === 0 ||
+      added === 0 ||
       statusStr === 'OK' ||
       statusStr === 'NO MATCH' ||
       (totalMatches > 0 && searchResultPosition >= totalMatches)
@@ -948,6 +1032,7 @@ async function fetchAllDeviceUsersWithFaces(deviceConfig) {
 
   if (missingFaceEmpNos.length > 0) {
     const faceUrlMap = new Map();
+    const fdSearchId = `school_fd_${Date.now()}`;
     let fdPos = 0;
     for (let page = 0; page < 25; page += 1) {
       try {
@@ -955,6 +1040,7 @@ async function fetchAllDeviceUsersWithFaces(deviceConfig) {
           method: 'POST',
           path: '/ISAPI/Intelligent/FDLib/FDSearch?format=json',
           body: {
+            searchID: fdSearchId,
             searchResultPosition: fdPos,
             maxResults: 30,
             faceLibType: 'blackFD',
@@ -1262,6 +1348,19 @@ async function configureDeviceHttpWebhook(deviceConfig, webhookUrl) {
     }
   };
 
+  const xmlBodyPlain = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<HttpHostNotification version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">',
+    '<id>1</id>',
+    `<url>${urlPath.replace(/&/g, '&amp;')}</url>`,
+    `<protocolType>${protocolType}</protocolType>`,
+    `<addressingFormatType>${isIpHost ? 'ipaddress' : 'hostname'}</addressingFormatType>`,
+    isIpHost ? `<ipAddress>${hostname}</ipAddress>` : `<hostName>${hostname}</hostName>`,
+    `<portNo>${portNo}</portNo>`,
+    '<httpAuthenticationMethod>none</httpAuthenticationMethod>',
+    '</HttpHostNotification>'
+  ].join('');
+
   const candidateCalls = [
     {
       method: 'PUT',
@@ -1271,8 +1370,20 @@ async function configureDeviceHttpWebhook(deviceConfig, webhookUrl) {
     },
     {
       method: 'PUT',
+      path: '/ISAPI/Event/triggers/notifications/httpHosts/1',
+      body: xmlBodyPlain,
+      headers: { 'Content-Type': 'application/xml; charset=UTF-8' }
+    },
+    {
+      method: 'PUT',
       path: '/ISAPI/Event/notification/httpHosts/1',
       body: xmlBody,
+      headers: { 'Content-Type': 'application/xml; charset=UTF-8' }
+    },
+    {
+      method: 'PUT',
+      path: '/ISAPI/Event/notification/httpHosts/1',
+      body: xmlBodyPlain,
       headers: { 'Content-Type': 'application/xml; charset=UTF-8' }
     },
     {
@@ -1796,6 +1907,8 @@ async function discoverHikvisionDevicesOnLan({
 module.exports = {
   MAX_HIKVISION_FACE_BYTES,
   FORBIDDEN_IPS,
+  VALID_AUTH_PASS_SUB_EVENTS,
+  isSameHardwareSerial,
   HikvisionError,
   validateDeviceHost,
   formatHikvisionTime,

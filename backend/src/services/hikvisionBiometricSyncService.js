@@ -124,20 +124,37 @@ function createServiceError(message, code, statusCode = 400) {
 
 /**
  * KHÓA CỨNG MÃ PHẦN CỨNG `deviceSerial` GẮN CHẶT VỚI PHÂN HIỆU (`tenantId` / `campus_id`):
- * - Nếu `actualSerial` đọc từ máy Hikvision đang thuộc về một `tenantId` khác -> CHẶN CỨNG (`SERIAL_LOCKED_OTHER_CAMPUS`).
+ * - Hỗ trợ đối chiếu hậu tố thông minh (`isSameHardwareSerial`) giữa mã rút gọn Webhook (9–12 ký tự, VD `ENLA5403347`)
+ *   và mã nhà máy đầy đủ đọc từ ISAPI/SADP (`DS-K1T320MX...ENLA5403347`).
+ * - Nếu `actualSerial` đang thuộc về một `tenantId` khác -> CHẶN CỨNG (`SERIAL_LOCKED_OTHER_CAMPUS`).
  * - Nếu bản ghi máy hiện tại đã khóa `deviceDoc.serialNumber` mà phần cứng thực tế tại IP đó trả về Serial khác -> CHẶN CỨNG (`HARDWARE_SERIAL_MISMATCH`).
- * - Nếu bản ghi máy chưa lưu Serial và `actualSerial` chưa thuộc trường nào -> Tự động gắn khóa `serialNumber` + `serialLockedAt` cho phân hiệu này!
+ * - Nếu bản ghi máy chưa lưu Serial (hoặc mới lưu mã rút gọn từ Webhook) -> Tự động gắn/nâng cấp lên mã `actualSerial` đầy đủ!
  */
 async function assertDeviceSerialCampusLock(tenantId, deviceDoc, actualSerial = '') {
   const cleanActual = String(actualSerial || '').trim();
   if (!cleanActual) return;
 
-  const foreignConflict = await TimekeepingDevice.findOne({
-    serialNumber: cleanActual,
-    tenantId: { $ne: tenantId }
+  const escapedSuffix = cleanActual.slice(-9).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const serialCandidatesFilter =
+    cleanActual.length >= 6
+      ? {
+          $or: [
+            { serialNumber: cleanActual },
+            ...(escapedSuffix.length >= 6 ? [{ serialNumber: { $regex: `${escapedSuffix}$`, $options: 'i' } }] : [])
+          ]
+        }
+      : { serialNumber: cleanActual };
+
+  const foreignCandidates = await TimekeepingDevice.find({
+    tenantId: { $ne: tenantId },
+    ...serialCandidatesFilter
   })
     .select('_id tenantId name campus serialNumber')
     .lean();
+
+  const foreignConflict = foreignCandidates.find((c) =>
+    hikvisionIsapiService.isSameHardwareSerial(c.serialNumber, cleanActual)
+  );
 
   if (foreignConflict) {
     throw createServiceError(
@@ -147,15 +164,16 @@ async function assertDeviceSerialCampusLock(tenantId, deviceDoc, actualSerial = 
     );
   }
 
-  if (deviceDoc.serialNumber && String(deviceDoc.serialNumber).trim() !== cleanActual) {
+  const storedSn = String(deviceDoc.serialNumber || '').trim();
+  if (storedSn && !hikvisionIsapiService.isSameHardwareSerial(storedSn, cleanActual)) {
     throw createServiceError(
-      `Chiếc máy chấm công tại địa chỉ ${deviceDoc.host} có mã phần cứng (${cleanActual}) không khớp với máy "${deviceDoc.name}" đã khóa cho phân hiệu của bạn (${deviceDoc.serialNumber}). Hệ thống đã tự động khóa an toàn để bảo vệ dữ liệu học sinh.`,
+      `Chiếc máy chấm công tại địa chỉ ${deviceDoc.host} có mã phần cứng (${cleanActual}) không khớp với máy "${deviceDoc.name}" đã khóa cho phân hiệu của bạn (${storedSn}). Hệ thống đã tự động khóa an toàn để bảo vệ dữ liệu học sinh.`,
       'HARDWARE_SERIAL_MISMATCH',
       409
     );
   }
 
-  if (!deviceDoc.serialNumber) {
+  if (!storedSn || cleanActual.length > storedSn.length) {
     const sameTenantDup = await TimekeepingDevice.findOne({
       tenantId,
       serialNumber: cleanActual,
@@ -171,7 +189,9 @@ async function assertDeviceSerialCampusLock(tenantId, deviceDoc, actualSerial = 
       );
     }
     deviceDoc.serialNumber = cleanActual;
-    deviceDoc.serialLockedAt = new Date();
+    if (!deviceDoc.serialLockedAt) {
+      deviceDoc.serialLockedAt = new Date();
+    }
   }
 }
 
@@ -243,7 +263,7 @@ async function loadTenantBiometricContext(tenantId) {
       .lean(),
     User.find({
       tenantId,
-      role: { $in: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] }
+      role: { $in: ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] }
     })
       .select('_id username role status profile employeeInfo')
       .lean(),
@@ -335,7 +355,10 @@ async function loadTenantBiometricContext(tenantId) {
       userId: linkedUser ? String(linkedUser._id) : (emp.userId ? String(emp.userId) : null),
       mappingSubjectId: linkedUser ? String(linkedUser._id) : String(emp.userId || emp._id),
       personCode,
-      altCodes: [],
+      altCodes: [
+        personCode ? personCode.replace(/[^A-Z0-9]/g, '') : '',
+        /^\d+$/.test(personCode) ? String(Number(personCode)) : ''
+      ].filter(Boolean),
       username: linkedUser?.username || '',
       fullName: emp.fullName || linkedUser?.profile?.fullName || linkedUser?.username || '',
       webAvatar: '',
@@ -371,7 +394,10 @@ async function loadTenantBiometricContext(tenantId) {
       userId: String(u._id),
       mappingSubjectId: String(u._id),
       personCode,
-      altCodes: [],
+      altCodes: [
+        personCode ? personCode.replace(/[^A-Z0-9]/g, '') : '',
+        /^\d+$/.test(personCode) ? String(Number(personCode)) : ''
+      ].filter(Boolean),
       username: u.username || '',
       fullName: u.profile?.fullName || u.username || personCode,
       webAvatar: '',
@@ -561,7 +587,12 @@ async function selectTargetRosterForDeviceCapacity(tenantId, device, unifiedRost
  * Đồng bộ bảng lưu trữ hồ sơ thực tế trên từng máy chấm công (`DeviceStoredPerson`) bằng `bulkWrite` hiệu năng cao.
  * Giúp giao diện Web luôn hiển thị đầy đủ Tên + Mã trên máy + Ảnh khuôn mặt thật đang lưu trong từng máy.
  */
-async function syncDeviceStoredPersonsSnapshot(tenantId, deviceId, rawUsers = [], { pruneMissing = true } = {}) {
+async function syncDeviceStoredPersonsSnapshot(
+  tenantId,
+  deviceId,
+  rawUsers = [],
+  { pruneMissing = true, explicitActiveExternalIds = null } = {}
+) {
   const safeUsers = Array.isArray(rawUsers) ? rawUsers : [];
   const ops = [];
   const activeExtIds = [];
@@ -613,17 +644,22 @@ async function syncDeviceStoredPersonsSnapshot(tenantId, deviceId, rawUsers = []
     await DeviceStoredPerson.bulkWrite(ops, { ordered: false });
   }
   if (pruneMissing) {
-    if (activeExtIds.length === 0) {
+    const authoritativeActiveIds = Array.isArray(explicitActiveExternalIds)
+      ? explicitActiveExternalIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : activeExtIds;
+    if (authoritativeActiveIds.length === 0) {
       await DeviceStoredPerson.deleteMany({ tenantId, deviceId });
     } else {
       await DeviceStoredPerson.deleteMany({
         tenantId,
         deviceId,
-        externalPersonId: { $nin: activeExtIds }
+        externalPersonId: { $nin: authoritativeActiveIds }
       });
     }
   }
 }
+
+const AMBIGUOUS_NAME_SENTINEL = Symbol('AMBIGUOUS_NAME');
 
 function buildRosterLookupMaps(unifiedRoster = [], deviceMappings = []) {
   const byMappingSubjKey = new Map();
@@ -653,8 +689,16 @@ function buildRosterLookupMaps(unifiedRoster = [], deviceMappings = []) {
     }
     const cleanName = removeVietnameseTones(item.fullName);
     if (cleanName) {
-      byCampusAndToneFreeName.set(`${item.campus}::${cleanName}`, item);
-      if (!byToneFreeName.has(cleanName)) {
+      const campusKey = `${item.campus}::${cleanName}`;
+      if (byCampusAndToneFreeName.has(campusKey) && byCampusAndToneFreeName.get(campusKey) !== item) {
+        byCampusAndToneFreeName.set(campusKey, AMBIGUOUS_NAME_SENTINEL);
+      } else {
+        byCampusAndToneFreeName.set(campusKey, item);
+      }
+
+      if (byToneFreeName.has(cleanName) && byToneFreeName.get(cleanName) !== item) {
+        byToneFreeName.set(cleanName, AMBIGUOUS_NAME_SENTINEL);
+      } else {
         byToneFreeName.set(cleanName, item);
       }
     }
@@ -674,6 +718,8 @@ function buildRosterLookupMaps(unifiedRoster = [], deviceMappings = []) {
     }
   }
 
+  const unwrapUnique = (val) => (val && val !== AMBIGUOUS_NAME_SENTINEL ? val : null);
+
   const matchDeviceUser = (deviceDoc, extIdRaw, nameRaw) => {
     const codeUpper = String(extIdRaw || '').trim().toUpperCase();
     const devNameNoTone = removeVietnameseTones(nameRaw || '');
@@ -684,9 +730,9 @@ function buildRosterLookupMaps(unifiedRoster = [], deviceMappings = []) {
       byCode.get(codeUpper) ||
       byUsername.get(String(nameRaw || '').trim().toLowerCase()) ||
       (devNameNoTone && deviceDoc?.campus && deviceDoc.campus !== 'ALL'
-        ? byCampusAndToneFreeName.get(`${deviceDoc.campus}::${devNameNoTone}`)
+        ? unwrapUnique(byCampusAndToneFreeName.get(`${deviceDoc.campus}::${devNameNoTone}`))
         : null) ||
-      (devNameNoTone ? byToneFreeName.get(devNameNoTone) : null) ||
+      (devNameNoTone ? unwrapUnique(byToneFreeName.get(devNameNoTone)) : null) ||
       null
     );
   };
@@ -1172,79 +1218,24 @@ async function pullUsersAndFacesFromDevice(
     AttendanceDevicePersonMapping.find({ tenantId, deviceId: device._id, active: true }).lean()
   ]);
 
-  const byMappingSubjKey = new Map();
-  const byCode = new Map();
-  const byUsername = new Map();
-  const byCampusAndToneFreeName = new Map();
-  const byToneFreeName = new Map();
-
-  for (const item of bioCtx.unifiedRoster) {
-    // Chỉ đối chiếu & kéo ảnh mặt cho Nhân sự đang làm việc và Học sinh đang theo học
-    if (!item.isActive) continue;
-
-    byMappingSubjKey.set(`${item.subjectType}:${item.subjectId}`, item);
-    if (item.mappingSubjectId) {
-      byMappingSubjKey.set(`${item.subjectType}:${item.mappingSubjectId}`, item);
-    }
-
-    if (item.personCode) {
-      byCode.set(item.personCode.toUpperCase(), item);
-    }
-    if (Array.isArray(item.altCodes)) {
-      for (const alt of item.altCodes) {
-        if (alt && !byCode.has(alt.toUpperCase())) {
-          byCode.set(alt.toUpperCase(), item);
-        }
-      }
-    }
-    if (item.username) {
-      byUsername.set(item.username.toLowerCase(), item);
-    }
-    const cleanName = removeVietnameseTones(item.fullName);
-    if (cleanName) {
-      byCampusAndToneFreeName.set(`${item.campus}::${cleanName}`, item);
-      if (!byToneFreeName.has(cleanName)) {
-        byToneFreeName.set(cleanName, item);
-      }
-    }
-  }
-
-  // Tra cứu theo bảng ánh xạ thiết bị đã lưu (ví dụ ID "7" trên máy đã gắn với NV-0007)
-  const byMappedExtId = new Map();
-  for (const m of deviceMappings) {
-    const extKey = String(m.externalPersonId || '').trim().toUpperCase();
-    const targetId = String(m.studentId || m.userId || m.subjectId || '');
-    const rosterMatch = byMappingSubjKey.get(`${m.subjectType}:${targetId}`);
-    if (extKey && rosterMatch) {
-      byMappedExtId.set(extKey, rosterMatch);
-    }
-  }
+  const { matchDeviceUser } = buildRosterLookupMaps(bioCtx.unifiedRoster, deviceMappings);
 
   let matchedCount = 0;
   let pulledFaceCount = 0;
   let totalFacesOnDevice = 0;
   const syncedPeople = [];
   const rawUnmatched = [];
+  const faceByEmpNoMap = new Map();
 
-  // Chạy song song tải ảnh khuôn mặt và lưu ánh xạ (tối đa 4 luồng/máy)
-  await runWithConcurrency(deviceUsers, 4, async (du) => {
+  // Chạy song song tải ảnh khuôn mặt và lưu ánh xạ (2 luồng ổn định trên DS-K1T320MX)
+  await runWithConcurrency(deviceUsers, 2, async (du) => {
     if (du.numOfFace > 0 || du.faceURL) {
       totalFacesOnDevice += 1;
     }
 
     const rawEmpNo = String(du.employeeNo || '').trim();
     const codeUpper = rawEmpNo.toUpperCase();
-    const devNameNoTone = removeVietnameseTones(du.name || '');
-
-    const matched =
-      byMappedExtId.get(codeUpper) ||
-      byCode.get(codeUpper) ||
-      byUsername.get(String(du.name || '').trim().toLowerCase()) ||
-      (devNameNoTone && device.campus && device.campus !== 'ALL'
-        ? byCampusAndToneFreeName.get(`${device.campus}::${devNameNoTone}`)
-        : null) ||
-      (devNameNoTone ? byToneFreeName.get(devNameNoTone) : null) ||
-      null;
+    const matched = matchDeviceUser(device, rawEmpNo, du.name || '');
 
     if (!matched) {
       rawUnmatched.push(du);
@@ -1282,6 +1273,8 @@ async function pullUsersAndFacesFromDevice(
             { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
           );
 
+          const dataUrl = `data:${saved.mimeType};base64,${saved.imageBase64}`;
+          faceByEmpNoMap.set(rawEmpNo, dataUrl);
           pulledFaceCount += 1;
           syncedPeople.push({
             subjectType: matched.subjectType,
@@ -1290,18 +1283,19 @@ async function pullUsersAndFacesFromDevice(
             fullName: matched.fullName,
             campus: matched.campus,
             sizeKB: Math.max(1, Math.round((downloaded.sizeBytes / 1024) * 10) / 10),
-            faceDataUrl: `data:${saved.mimeType};base64,${saved.imageBase64}`
+            faceDataUrl: dataUrl
           });
         }
       } catch {
         // Bỏ qua lỗi tải ảnh lẻ để không gián đoạn tiến trình kéo nhanh
       }
+    } else if (matched.faceDataUrl) {
+      faceByEmpNoMap.set(rawEmpNo, matched.faceDataUrl);
     }
   });
 
-  // Tải ảnh khuôn mặt của các hồ sơ chưa khớp trên máy để lưu đầy đủ vào bảng DeviceStoredPerson
-  const unmatchedSlice = rawUnmatched.slice(0, 60);
-  const unmatchedOnDevice = await runWithConcurrency(unmatchedSlice, 3, async (du) => {
+  // Tải ảnh khuôn mặt của toàn bộ hồ sơ chưa khớp trên máy (tối đa 500 slot) để hiển thị đầy đủ trong bảng DeviceStoredPerson
+  const unmatchedOnDevice = await runWithConcurrency(rawUnmatched, 2, async (du) => {
     let previewFaceDataUrl = '';
     if (du.faceURL) {
       try {
@@ -1312,6 +1306,10 @@ async function pullUsersAndFacesFromDevice(
       } catch {
         previewFaceDataUrl = '';
       }
+    }
+    const extNo = String(du.employeeNo || '').trim();
+    if (previewFaceDataUrl && extNo) {
+      faceByEmpNoMap.set(extNo, previewFaceDataUrl);
     }
     return {
       deviceId: String(device._id),
@@ -1325,11 +1323,6 @@ async function pullUsersAndFacesFromDevice(
   });
 
   // Đồng bộ vào bảng DeviceStoredPerson để giao diện luôn hiển thị rõ toàn bộ hồ sơ trên máy
-  const faceByCodeMap = new Map();
-  for (const sp of syncedPeople) {
-    if (sp.personCode && sp.faceDataUrl) faceByCodeMap.set(String(sp.personCode).toUpperCase(), sp.faceDataUrl);
-  }
-  const unmatchedFaceMap = new Map(unmatchedOnDevice.map((u) => [String(u.employeeNo), u.faceDataUrl || '']));
   const snapshotPayload = deviceUsers.map((du) => {
     const extNo = String(du.employeeNo || '').trim();
     return {
@@ -1338,7 +1331,7 @@ async function pullUsersAndFacesFromDevice(
       numOfFace: du.numOfFace || 0,
       numOfCard: du.numOfCard || 0,
       numOfFP: du.numOfFP || 0,
-      faceDataUrl: unmatchedFaceMap.get(extNo) || faceByCodeMap.get(extNo.toUpperCase()) || ''
+      faceDataUrl: faceByEmpNoMap.get(extNo) || ''
     };
   });
   await syncDeviceStoredPersonsSnapshot(tenantId, device._id, snapshotPayload, { pruneMissing: true });
@@ -1426,32 +1419,36 @@ async function linkPulledDeviceUserToSubject(tenantId, deviceId, {
   }).sort({ occurredAt: 1 });
 
   if (unmappedEvents.length > 0) {
+    const targetEmployeeUserId = cleanType === 'EMPLOYEE' && matchedItem.userId
+      ? new mongoose.Types.ObjectId(matchedItem.userId)
+      : null;
+
     await RawAttendanceEvent.updateMany(
       { _id: { $in: unmappedEvents.map((e) => e._id) } },
       {
         $set: {
           mappingStatus: 'MAPPED',
           subjectType: cleanType,
-          userId: cleanType === 'EMPLOYEE' ? new mongoose.Types.ObjectId(matchedItem.mappingSubjectId) : null,
+          userId: targetEmployeeUserId,
           studentId: cleanType === 'STUDENT' ? new mongoose.Types.ObjectId(matchedItem.mappingSubjectId) : null,
           employeeName: matchedItem.fullName
         }
       }
     );
 
-    if (cleanType === 'EMPLOYEE') {
+    if (cleanType === 'EMPLOYEE' && targetEmployeeUserId) {
       const trustedCtx = createTrustedTenantContext({ tenantId });
       const distinctDates = [...new Set(unmappedEvents.map((e) => getWorkDate(e.occurredAt, DEFAULT_SCHOOL_TIMEZONE)))];
       for (const workDateStr of distinctDates) {
         await calculateAttendanceForUserDate({
-          userId: new mongoose.Types.ObjectId(matchedItem.mappingSubjectId),
+          userId: targetEmployeeUserId,
           workDate: workDateStr,
           actorId,
           calculatedBy: 'admin',
           context: trustedCtx
         });
       }
-    } else {
+    } else if (cleanType === 'STUDENT') {
       const stuDoc = await Student.findOne({ _id: matchedItem.subjectId, tenantId });
       if (stuDoc) {
         for (const ev of unmappedEvents) {
@@ -2234,6 +2231,11 @@ async function prepareConnectorDeviceTask(
 
   const scheme = device.transportScheme || (device.httpsPort === 80 ? 'http' : 'https');
   const port = scheme === 'http' ? (device.httpPort || 80) : (device.httpsPort || 443);
+  const storedSerial = String(device.serialNumber || '').trim();
+  // Tương thích ngược với Connector v2.0–v2.2: nếu DB mới lưu mã rút gọn từ Webhook (9–12 ký tự),
+  // để trống expectedSerial khi gửi xuống Connector rồi đối chiếu hậu tố tại Backend.
+  const connectorExpectedSerial =
+    storedSerial && (/^DS-/i.test(storedSerial) || storedSerial.length > 14) ? storedSerial : '';
 
   const taskPayload = {
     device: {
@@ -2246,7 +2248,10 @@ async function prepareConnectorDeviceTask(
       transportScheme: scheme,
       username: device.authUsernameHint || 'admin'
     },
-    expectedSerial: device.serialNumber || '',
+    expectedSerial: connectorExpectedSerial,
+    sinceTimeIso: device.lastSuccessfulEventAt
+      ? new Date(device.lastSuccessfulEventAt.getTime() - 10 * 60 * 1000).toISOString()
+      : '',
     encryptedDeviceAuth
   };
 
@@ -2311,6 +2316,13 @@ async function ingestConnectorPulledPayload(
     overwriteExistingFaces = true,
     syncNamesFromDevice = false,
     inspectOnly = false,
+    eventsOnly = false,
+    chunkMode = false,
+    isFinalChunk = true,
+    pruneMissing = undefined,
+    allActiveExternalIds = null,
+    totalUsersOnDevice = undefined,
+    totalFacesOnDevice: reportedTotalFaces = undefined,
     actorId = null
   } = {}
 ) {
@@ -2354,125 +2366,166 @@ async function ingestConnectorPulledPayload(
   }
 
   return withDeviceBiometricLock(device._id, 'Lưu dữ liệu kéo từ cầu nối nội bộ', async () => {
-    const [bioCtx, deviceMappings] = await Promise.all([
-      loadTenantBiometricContext(tenantId),
-      AttendanceDevicePersonMapping.find({ tenantId, deviceId: device._id, active: true }).lean()
-    ]);
-
-    const { matchDeviceUser } = buildRosterLookupMaps(bioCtx.unifiedRoster, deviceMappings);
-
     const deviceUsers = Array.isArray(users) ? users : [];
-    // Lưu toàn bộ hồ sơ thực tế đang có trên máy vào DeviceStoredPerson để hiển thị rõ trên UI
-    await syncDeviceStoredPersonsSnapshot(tenantId, device._id, deviceUsers, { pruneMissing: true });
+    const shouldPruneSnapshot =
+      eventsOnly ? false : pruneMissing !== undefined ? Boolean(pruneMissing) : (!chunkMode || Boolean(isFinalChunk));
 
     let matchedCount = 0;
     let pulledFaceCount = 0;
     let updatedNamesCount = 0;
-    let totalFacesOnDevice = 0;
+    let chunkFacesCount = 0;
     const syncedPeople = [];
     const unmatchedOnDevice = [];
 
-    for (const du of deviceUsers) {
-      if (Number(du.numOfFace) > 0 || du.faceDataUrl) {
-        totalFacesOnDevice += 1;
-      }
-      const rawEmpNo = String(du.employeeNo || '').trim();
-      if (!rawEmpNo) continue;
-      const codeUpper = rawEmpNo.toUpperCase();
-      const cleanDevName = String(du.name || '').trim();
+    if (!eventsOnly) {
+      const [bioCtx, deviceMappings] = await Promise.all([
+        loadTenantBiometricContext(tenantId),
+        AttendanceDevicePersonMapping.find({ tenantId, deviceId: device._id, active: true }).lean()
+      ]);
 
-      const matched = matchDeviceUser(device, rawEmpNo, cleanDevName);
+      const { matchDeviceUser } = buildRosterLookupMaps(bioCtx.unifiedRoster, deviceMappings);
 
-      if (!matched) {
-        if (unmatchedOnDevice.length < 100) {
-          unmatchedOnDevice.push({
-            deviceId: String(device._id),
-            deviceName: device.name,
-            employeeNo: rawEmpNo,
-            name: cleanDevName || `Mã ${rawEmpNo}`,
-            numOfFace: Number(du.numOfFace || 0),
-            hasFace: Boolean(Number(du.numOfFace) > 0 || du.faceDataUrl),
-            faceDataUrl: du.faceDataUrl || ''
-          });
+      // Lưu hồ sơ thực tế đang có trên máy vào DeviceStoredPerson (hỗ trợ cả chia nhỏ từng lô chunkMode)
+      await syncDeviceStoredPersonsSnapshot(tenantId, device._id, deviceUsers, {
+        pruneMissing: shouldPruneSnapshot,
+        explicitActiveExternalIds: Array.isArray(allActiveExternalIds) ? allActiveExternalIds : null
+      });
+
+      await runWithConcurrency(deviceUsers, 8, async (du) => {
+        if (Number(du.numOfFace) > 0 || du.faceDataUrl) {
+          chunkFacesCount += 1;
         }
+        const rawEmpNo = String(du.employeeNo || '').trim();
+        if (!rawEmpNo) return;
+        const codeUpper = rawEmpNo.toUpperCase();
+        const cleanDevName = String(du.name || '').trim();
+
+        const matched = matchDeviceUser(device, rawEmpNo, cleanDevName);
+
+        if (!matched) {
+          if (unmatchedOnDevice.length < 100) {
+            unmatchedOnDevice.push({
+              deviceId: String(device._id),
+              deviceName: device.name,
+              employeeNo: rawEmpNo,
+              name: cleanDevName || `Mã ${rawEmpNo}`,
+              numOfFace: Number(du.numOfFace || 0),
+              hasFace: Boolean(Number(du.numOfFace) > 0 || du.faceDataUrl),
+              faceDataUrl: du.faceDataUrl || ''
+            });
+          }
+          return;
+        }
+
+        matchedCount += 1;
+        await ensureDevicePersonMapping(tenantId, device._id, matched, actorId, rawEmpNo);
+
+        // Cập nhật Tên từ máy về Web nếu người dùng bật lấy cả Ảnh & Tên và tên trên máy hợp lệ
+        if (syncNamesFromDevice && cleanDevName && cleanDevName !== rawEmpNo && cleanDevName !== matched.fullName) {
+          if (matched.subjectType === 'EMPLOYEE' && matched.employeeRecordId) {
+            await Employee.updateOne(
+              { _id: matched.employeeRecordId, tenantId },
+              { $set: { fullName: cleanDevName } }
+            );
+            matched.fullName = cleanDevName;
+            updatedNamesCount += 1;
+          } else if (matched.subjectType === 'STUDENT' && matched.subjectId) {
+            await Student.updateOne(
+              { _id: matched.subjectId, tenantId },
+              { $set: { fullName: cleanDevName } }
+            );
+            matched.fullName = cleanDevName;
+            updatedNamesCount += 1;
+          }
+        }
+
+        if (du.faceDataUrl && (overwriteExistingFaces || !matched.hasBiometricFace)) {
+          try {
+            const parsedImg = parseAndValidateFaceImagePayload(du.faceDataUrl);
+            const saved = await BiometricFaceProfile.findOneAndUpdate(
+              {
+                tenantId,
+                subjectType: matched.subjectType,
+                subjectId: new mongoose.Types.ObjectId(matched.subjectId)
+              },
+              {
+                $set: {
+                  linkedUserId: matched.userId ? new mongoose.Types.ObjectId(matched.userId) : null,
+                  personCode: matched.personCode || codeUpper,
+                  fullName: matched.fullName,
+                  campus: matched.campus || device.campus || DEFAULT_CAMPUS_NAME,
+                  mimeType: parsedImg.mimeType,
+                  imageBase64: parsedImg.imageBase64,
+                  sizeBytes: parsedImg.sizeBytes,
+                  source: 'PULLED_FROM_DEVICE',
+                  lastSyncedAt: new Date(),
+                  updatedBy: actorId || null
+                },
+                $addToSet: { syncedDeviceIds: device._id }
+              },
+              { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+            );
+            pulledFaceCount += 1;
+            if (syncedPeople.length < 40) {
+              syncedPeople.push({
+                subjectType: matched.subjectType,
+                subjectId: matched.subjectId,
+                personCode: matched.personCode || codeUpper,
+                fullName: matched.fullName,
+                campus: matched.campus,
+                sizeKB: Math.max(1, Math.round((parsedImg.sizeBytes / 1024) * 10) / 10),
+                faceDataUrl: `data:${saved.mimeType};base64,${saved.imageBase64}`
+              });
+            }
+          } catch {
+            // Bỏ qua ảnh lẻ không hợp lệ
+          }
+        }
+      });
+    }
+
+    // Ghi nhận các lượt quẹt chấm công/điểm danh hợp lệ kéo từ máy về bảng Điểm danh
+    let eventsIngested = 0;
+    let eventsDuplicate = 0;
+    let eventsUnmapped = 0;
+    let newestEventAt = null;
+    const safeEvents = Array.isArray(events) ? events : [];
+
+    for (const ev of safeEvents) {
+      const majorNum = ev.major !== undefined ? Number(ev.major) : 5;
+      const minorNum = ev.minor !== undefined ? Number(ev.minor) : 75;
+      if (
+        (majorNum !== 0 && majorNum !== 5) ||
+        (majorNum === 5 && minorNum !== 0 && !hikvisionIsapiService.VALID_AUTH_PASS_SUB_EVENTS.has(minorNum))
+      ) {
         continue;
       }
 
-      matchedCount += 1;
-      await ensureDevicePersonMapping(tenantId, device._id, matched, actorId, rawEmpNo);
-
-      // Cập nhật Tên từ máy về Web nếu người dùng bật lấy cả Ảnh & Tên và tên trên máy hợp lệ
-      if (syncNamesFromDevice && cleanDevName && cleanDevName !== rawEmpNo && cleanDevName !== matched.fullName) {
-        if (matched.subjectType === 'EMPLOYEE' && matched.employeeRecordId) {
-          await Employee.updateOne(
-            { _id: matched.employeeRecordId, tenantId },
-            { $set: { fullName: cleanDevName } }
-          );
-          matched.fullName = cleanDevName;
-          updatedNamesCount += 1;
-        } else if (matched.subjectType === 'STUDENT' && matched.subjectId) {
-          await Student.updateOne(
-            { _id: matched.subjectId, tenantId },
-            { $set: { fullName: cleanDevName } }
-          );
-          matched.fullName = cleanDevName;
-          updatedNamesCount += 1;
-        }
-      }
-
-      if (du.faceDataUrl && (overwriteExistingFaces || !matched.hasBiometricFace)) {
-        try {
-          const parsedImg = parseAndValidateFaceImagePayload(du.faceDataUrl);
-          const saved = await BiometricFaceProfile.findOneAndUpdate(
-            {
-              tenantId,
-              subjectType: matched.subjectType,
-              subjectId: new mongoose.Types.ObjectId(matched.subjectId)
-            },
-            {
-              $set: {
-                linkedUserId: matched.userId ? new mongoose.Types.ObjectId(matched.userId) : null,
-                personCode: matched.personCode || codeUpper,
-                fullName: matched.fullName,
-                campus: matched.campus || device.campus || DEFAULT_CAMPUS_NAME,
-                mimeType: parsedImg.mimeType,
-                imageBase64: parsedImg.imageBase64,
-                sizeBytes: parsedImg.sizeBytes,
-                source: 'PULLED_FROM_DEVICE',
-                lastSyncedAt: new Date(),
-                updatedBy: actorId || null
-              },
-              $addToSet: { syncedDeviceIds: device._id }
-            },
-            { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
-          );
-          pulledFaceCount += 1;
-          syncedPeople.push({
-            subjectType: matched.subjectType,
-            subjectId: matched.subjectId,
-            personCode: matched.personCode || codeUpper,
-            fullName: matched.fullName,
-            campus: matched.campus,
-            sizeKB: Math.max(1, Math.round((parsedImg.sizeBytes / 1024) * 10) / 10),
-            faceDataUrl: `data:${saved.mimeType};base64,${saved.imageBase64}`
-          });
-        } catch {
-          // Bỏ qua ảnh lẻ không hợp lệ
-        }
-      }
-    }
-
-    // Ghi nhận các lượt quẹt chấm công/điểm danh kéo từ máy về bảng Điểm danh
-    let eventsIngested = 0;
-    const safeEvents = Array.isArray(events) ? events : [];
-    for (const ev of safeEvents) {
-      const empNo = String(ev.employeeNoString || '').trim();
+      const empNo = String(ev.employeeNoString || ev.cardNo || '').trim();
       if (!empNo) continue;
       const occurredAt = ev.time ? new Date(ev.time) : new Date();
       if (Number.isNaN(occurredAt.getTime())) continue;
+
       const extEvId = ev.serialNo != null
-        ? `HIK-${device.serialNumber || device.deviceCode}-${ev.serialNo}`
-        : `HIK-${device.serialNumber || device.deviceCode}-${empNo}-${occurredAt.getTime()}`;
+        ? `HIK-${device.deviceCode}-${ev.serialNo}`
+        : `HIK-${device.deviceCode}-${empNo}-${occurredAt.getTime()}`;
+
+      const modeLower = String(ev.currentVerifyMode || '').toLowerCase();
+      const evSource =
+        minorNum === 75 || minorNum === 77 || modeLower.includes('face')
+          ? 'FACE'
+          : minorNum === 1 || modeLower.includes('card')
+            ? 'CARD'
+            : 'DEVICE';
+      const evAuthMethod =
+        evSource === 'FACE'
+          ? 'FACE'
+          : evSource === 'CARD'
+            ? 'CARD'
+            : minorNum === 104 || modeLower.includes('pin')
+              ? 'PIN'
+              : 'UNKNOWN';
+
       try {
         const out = await ingestDeviceEvent({
           deviceId: device.deviceCode,
@@ -2482,15 +2535,23 @@ async function ingestConnectorPulledPayload(
           externalPersonId: empNo,
           employeeName: ev.name || `Mã số ${empNo}`,
           eventType: 'PUNCH',
-          source: 'FACE',
-          authenticationMethod: 'FACE',
+          source: evSource,
+          authenticationMethod: evAuthMethod,
+          vendorEventCode: `${majorNum}:${minorNum}`,
           occurredAt,
           calculateImmediately: true,
           enableMorningLateCheck: true,
           rawPayload: ev
         });
-        if (!out.duplicate && !out.unmapped) {
+        if (out.duplicate) {
+          eventsDuplicate += 1;
+        } else if (out.unmapped) {
+          eventsUnmapped += 1;
+        } else {
           eventsIngested += 1;
+        }
+        if (!newestEventAt || occurredAt > newestEventAt) {
+          newestEventAt = occurredAt;
         }
       } catch {
         // Bỏ qua sự kiện lẻ lỗi
@@ -2502,42 +2563,73 @@ async function ingestConnectorPulledPayload(
     if (deviceInfo?.maxUserCapacity) device.maxUserCapacity = deviceInfo.maxUserCapacity;
     device.status = 'ONLINE';
     device.lastSeenAt = new Date();
-    device.currentStoredUsers = deviceUsers.length;
-    device.currentStoredFaces = totalFacesOnDevice;
-
-    let friendlySummary = '';
-    if (deviceUsers.length === 0) {
-      friendlySummary = `Đã kết nối máy "${device.name}": bộ nhớ máy hiện đang trống (0 hồ sơ). Bạn có thể bấm "Đồng bộ Web xuống máy" để nạp danh sách học sinh & nhân sự xuống máy.`;
-    } else if (unmatchedOnDevice.length > 0 && matchedCount === 0) {
-      friendlySummary = `Đã đọc thành công ${deviceUsers.length} hồ sơ (${totalFacesOnDevice} ảnh khuôn mặt) đang lưu trong máy "${device.name}"! Bạn có thể xem danh sách ngay bên dưới và bấm "Lấy Ảnh & Tên về Web".`;
-    } else if (unmatchedOnDevice.length > 0) {
-      friendlySummary = `Đã đọc ${deviceUsers.length} hồ sơ từ máy "${device.name}": cập nhật ${matchedCount} hồ sơ đã khớp (${pulledFaceCount} ảnh mặt) và phát hiện ${unmatchedOnDevice.length} hồ sơ mới trên máy chờ lấy về Web.`;
-    } else {
-      friendlySummary = `Đã kéo thành công từ máy "${device.name}": cập nhật ${matchedCount} hồ sơ, lưu ${pulledFaceCount} ảnh khuôn mặt${updatedNamesCount > 0 ? `, đồng bộ ${updatedNamesCount} tên` : ''}${eventsIngested > 0 ? ` và ${eventsIngested} lượt điểm danh mới` : ''}!`;
+    if (newestEventAt && (!device.lastSuccessfulEventAt || newestEventAt > device.lastSuccessfulEventAt)) {
+      device.lastSuccessfulEventAt = newestEventAt;
     }
 
-    device.statusMessage = `Đang lưu ${deviceUsers.length} hồ sơ (${totalFacesOnDevice} ảnh mặt) trên máy`;
+    const effectiveTotalUsers =
+      totalUsersOnDevice !== undefined
+        ? Number(totalUsersOnDevice) || 0
+        : eventsOnly
+          ? Number(deviceInfo?.currentStoredUsers ?? device.currentStoredUsers ?? 0)
+          : deviceUsers.length;
+    const effectiveTotalFaces =
+      reportedTotalFaces !== undefined
+        ? Number(reportedTotalFaces) || 0
+        : eventsOnly
+          ? Number(deviceInfo?.currentStoredFaces ?? device.currentStoredFaces ?? 0)
+          : chunkFacesCount;
+
+    if (!eventsOnly || deviceInfo?.currentStoredUsers !== undefined) {
+      device.currentStoredUsers = effectiveTotalUsers;
+    }
+    if (!eventsOnly || deviceInfo?.currentStoredFaces !== undefined) {
+      device.currentStoredFaces = effectiveTotalFaces;
+    }
+
+    let friendlySummary = '';
+    if (eventsOnly) {
+      friendlySummary = `Đã đọc lịch sử quẹt từ máy "${device.name}": ghi nhận ${eventsIngested} lượt điểm danh mới, ${eventsDuplicate} lượt đã có sẵn, ${eventsUnmapped} lượt chưa gắn mã.`;
+      device.statusMessage = `Đã đọc lượt điểm danh • ${eventsIngested} mới, ${eventsDuplicate} trùng`;
+    } else if (effectiveTotalUsers === 0) {
+      friendlySummary = `Đã kết nối máy "${device.name}": bộ nhớ máy hiện đang trống (0 hồ sơ). Bạn có thể bấm "Đồng bộ Web xuống máy" để nạp danh sách học sinh & nhân sự xuống máy.`;
+      device.statusMessage = `Đang lưu 0 hồ sơ (0 ảnh mặt) trên máy`;
+    } else if (unmatchedOnDevice.length > 0 && matchedCount === 0) {
+      friendlySummary = `Đã đọc thành công ${effectiveTotalUsers} hồ sơ (${effectiveTotalFaces} ảnh khuôn mặt) đang lưu trong máy "${device.name}"! Bạn có thể xem danh sách ngay bên dưới và bấm "Lấy Ảnh & Tên về Web".`;
+      device.statusMessage = `Đang lưu ${effectiveTotalUsers} hồ sơ (${effectiveTotalFaces} ảnh mặt) trên máy`;
+    } else if (unmatchedOnDevice.length > 0) {
+      friendlySummary = `Đã đọc ${effectiveTotalUsers} hồ sơ từ máy "${device.name}": cập nhật ${matchedCount} hồ sơ đã khớp (${pulledFaceCount} ảnh mặt) và phát hiện ${unmatchedOnDevice.length} hồ sơ mới trên máy chờ lấy về Web.`;
+      device.statusMessage = `Đang lưu ${effectiveTotalUsers} hồ sơ (${effectiveTotalFaces} ảnh mặt) trên máy`;
+    } else {
+      friendlySummary = `Đã kéo thành công từ máy "${device.name}": cập nhật ${matchedCount} hồ sơ, lưu ${pulledFaceCount} ảnh khuôn mặt${updatedNamesCount > 0 ? `, đồng bộ ${updatedNamesCount} tên` : ''}${eventsIngested > 0 ? ` và ${eventsIngested} lượt điểm danh mới` : ''}!`;
+      device.statusMessage = `Đang lưu ${effectiveTotalUsers} hồ sơ (${effectiveTotalFaces} ảnh mặt) trên máy`;
+    }
+
     await device.save();
 
-    publishCampusRealtimeEvent(tenantId, {
-      type: 'DEVICE_PULL_COMPLETED',
-      tone: 'success',
-      title: `Đọc dữ liệu từ ${device.name}`,
-      message: friendlySummary,
-      deviceName: device.name
-    });
+    if (!chunkMode || isFinalChunk) {
+      publishCampusRealtimeEvent(tenantId, {
+        type: 'DEVICE_PULL_COMPLETED',
+        tone: 'success',
+        title: eventsOnly ? `Đọc lượt điểm danh từ ${device.name}` : `Đọc dữ liệu từ ${device.name}`,
+        message: friendlySummary,
+        deviceName: device.name
+      });
+    }
 
     return {
       deviceId: String(device._id),
       deviceName: device.name,
       campus: device.campus,
       host: device.host,
-      totalOnDevice: deviceUsers.length,
-      totalFacesOnDevice,
+      totalOnDevice: effectiveTotalUsers,
+      totalFacesOnDevice: effectiveTotalFaces,
       matchedCount,
       pulledFaceCount,
       updatedNamesCount,
       eventsIngested,
+      eventsDuplicate,
+      eventsUnmapped,
       syncedPeople: syncedPeople.slice(0, 40),
       unmatchedOnDevice,
       message: friendlySummary
@@ -2558,6 +2650,7 @@ async function completeConnectorPushedPayload(
     syncedFaces = 0,
     skippedUnchangedCount = 0,
     faceSyncedPersonCodes = [],
+    deviceUsersSnapshot = [],
     failedCount = 0,
     failedItems = [],
     actorId = null
@@ -2596,7 +2689,21 @@ async function completeConnectorPushedPayload(
     await ensureDevicePersonMapping(tenantId, device._id, t, actorId);
   });
 
-  if (syncedUsers > 0 && selectedTargets.length > 0) {
+  if (Array.isArray(deviceUsersSnapshot) && deviceUsersSnapshot.length > 0) {
+    const webFaceByCode = new Map(
+      selectedTargets
+        .filter((t) => t.personCode && t.faceProfileDoc?.imageBase64)
+        .map((t) => [t.personCode.toUpperCase(), t.faceProfileDoc.imageBase64])
+    );
+    const enrichedSnapshot = deviceUsersSnapshot.map((u) => {
+      const codeUpper = String(u.employeeNo || '').trim().toUpperCase();
+      return {
+        ...u,
+        imageBase64: webFaceByCode.get(codeUpper) || ''
+      };
+    });
+    await syncDeviceStoredPersonsSnapshot(tenantId, device._id, enrichedSnapshot, { pruneMissing: true });
+  } else if (syncedUsers > 0 && selectedTargets.length > 0) {
     const pushedSnapshot = selectedTargets.slice(0, syncedUsers).map((t) => ({
       employeeNo: t.personCode,
       name: t.fullName,

@@ -115,6 +115,8 @@ const adminNavSections = [
     theme: 'ops',
     items: [
       { to: '/devices', label: 'Máy chấm công & Cầu nối nội bộ', icon: 'clock' },
+      { to: '/attendance', label: 'Điểm danh & Đơn nghỉ Học sinh', icon: 'attendance' },
+      { to: '/hr?tab=timekeeping', label: 'Chấm công & Duyệt công Nhân sự', icon: 'users' },
       { to: '/audit-logs', label: 'Nhật ký Hoạt động Nhà trường', icon: 'fileText' },
     ],
   },
@@ -166,8 +168,10 @@ const principalNavSections = [
     theme: 'student',
     items: [
       { to: '/students', label: 'Hồ sơ Học sinh & Lớp học', icon: 'students' },
-      { to: '/hr', label: 'Nhân sự & Đơn nghỉ phép', icon: 'users' },
+      { to: '/attendance', label: 'Điểm danh & Đơn xin nghỉ HS', icon: 'attendance' },
+      { to: '/hr', label: 'Nhân sự, Chấm công & Nghỉ phép', icon: 'users' },
       { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
+      { to: '/timekeeping', label: 'Chấm công & Nghỉ phép cá nhân', icon: 'clock' },
     ],
   },
 ];
@@ -208,6 +212,7 @@ const vicePrincipalNavSections = [
     items: [
       { to: '/nutrition', label: 'Thực đơn, Suất ăn & Lưu mẫu', icon: 'utensils' },
       { to: '/hr?tab=leave', label: 'Duyệt Nghỉ phép Giáo viên', icon: 'calendar' },
+      { to: '/timekeeping', label: 'Chấm công & Nghỉ phép cá nhân', icon: 'clock' },
     ],
   },
 ];
@@ -254,7 +259,7 @@ const teacherNavSections = [
     icon: 'clock',
     theme: 'personal',
     items: [
-      { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
+      { to: '/timekeeping', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
     ],
   },
@@ -422,7 +427,7 @@ const generalSupervisorNavSections = [
     theme: 'personal',
     items: [
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
-      { to: '/timekeeping?tab=corrections', label: 'Chấm công & Bù công', icon: 'clock' },
+      { to: '/timekeeping', label: 'Chấm công & Bù công', icon: 'clock' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
     ],
   },
@@ -478,7 +483,9 @@ const guardNavSections = [
     icon: 'grid',
     theme: 'hr',
     items: [
-      { to: '/guard?tab=overview', label: 'Tổng quan ca trực & Quét QR', icon: 'grid' },
+      { to: '/guard?tab=overview', label: 'Tổng quan ca trực', icon: 'grid' },
+      { to: '/guard?tab=gate', label: 'Quét QR Học sinh & Cổng', icon: 'attendance' },
+      { to: '/pickups', label: 'Đối chiếu Đón trả trẻ & OTP', icon: 'card' },
       { to: '/timekeeping', label: 'Chấm công vào/ra ca', icon: 'clock' },
       { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
       { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
@@ -561,8 +568,8 @@ const isNavItemActive = (itemTo, pathname, search) => {
     return true;
   }
 
-  if (targetPath === '/payroll') {
-    // Mỗi vai trò chỉ có duy nhất 1 mục Lương trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
+  if (targetPath === '/payroll' || targetPath === '/timekeeping') {
+    // Mỗi vai trò chỉ có duy nhất 1 mục trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
     return true;
   }
 
@@ -1019,6 +1026,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         const parsed = JSON.parse(evt.data || '{}');
         if (!parsed?.message) return;
         window.dispatchEvent(new CustomEvent('hoanang:campus-live-event', { detail: parsed }));
+
+        // Với Giáo viên đứng lớp: chỉ bật chuông & thông báo nổi cho sự kiện quét mặt của Học sinh (bỏ qua quét lỗi / nhân sự)
+        if (user?.role === 'teacher' && parsed.type && parsed.type !== 'STUDENT_GATE_SCAN') {
+          return;
+        }
 
         setLiveToasts((prev) => [parsed, ...prev.filter((x) => x.id !== parsed.id)].slice(0, 3));
         if (liveSoundRef.current) {

@@ -23,6 +23,7 @@ const {
 const { isValidObjectId } = require('../utils/idValidation');
 const {
     DEFAULT_SCHOOL_TIMEZONE,
+    createDateTime,
     getWorkDate,
     getWorkDateRange,
     addWorkDays,
@@ -75,13 +76,16 @@ const notifyParentsOfAttendance = async (attendance, actorId, context) => {
     if (!parents.length) return;
     const statusText = attendanceStatusText[attendance.status] || attendance.status;
     const eventKey = `${attendance._id}:${attendance.status}`;
+    const formattedDate = new Date(attendance.attendDate).toLocaleDateString('vi-VN', {
+        timeZone: DEFAULT_SCHOOL_TIMEZONE
+    });
     await Promise.all(parents.map((parent) => Notification.updateOne(
         { recipientId: parent._id, 'metadata.attendanceEventKey': eventKey, ...(tenantId ? { tenantId } : {}) },
         { $setOnInsert: {
             ...(tenantId ? { tenantId } : {}),
             recipientId: parent._id,
             title: `Điểm danh: ${attendance.studentName}`,
-            message: `${attendance.studentName} được ghi nhận ${statusText} ngày ${new Date(attendance.attendDate).toLocaleDateString('vi-VN')}.`,
+            message: `${attendance.studentName} được ghi nhận ${statusText} ngày ${formattedDate}.`,
             type: 'attendance', link: '/parent-portal', createdBy: actorId,
             metadata: { attendanceId: attendance._id, studentId: attendance.studentId, status: attendance.status, attendanceEventKey: eventKey }
         } },
@@ -95,30 +99,45 @@ const automaticCheckIn = async (req, res) => {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req);
 
-        const { identifier, method } = req.body;
-        if (!identifier || !['card', 'face'].includes(method)) {
-            return res.status(400).json({ message: 'Cần gửi identifier và method là card hoặc face' });
+        const { identifier, method = 'card' } = req.body;
+        if (!identifier || !['card', 'face', 'qr'].includes(method)) {
+            return res.status(400).json({ message: 'Cần gửi identifier và method hợp lệ (card, face hoặc qr)' });
         }
 
-        const field = method === 'card' ? 'attendanceCardId' : 'faceProfileId';
-        const value = method === 'card' ? String(identifier).trim().toUpperCase() : String(identifier).trim();
-        const student = await Student.findOne({ [field]: value, status: 'enrolled', ...tenantFilter });
+        const rawVal = String(identifier).trim();
+        const upperVal = rawVal.toUpperCase();
+        const orQueries = method === 'face'
+            ? [{ faceProfileId: rawVal }, { studentCode: { $in: [rawVal, upperVal] } }]
+            : [{ attendanceCardId: upperVal }, { studentCode: { $in: [rawVal, upperVal] } }];
+
+        const student = await Student.findOne({ $or: orQueries, status: 'enrolled', ...tenantFilter });
         if (!student) {
-            return res.status(404).json({ message: 'Không tìm thấy học sinh đã đăng ký thông tin điểm danh này' });
+            return res.status(404).json({ message: 'Không tìm thấy học sinh đã đăng ký mã thẻ / mã học sinh này' });
         }
 
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền điểm danh học sinh ngoài lớp được phân công' });
         }
 
-        const workDate = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+        const now = new Date();
+        const workDate = getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE);
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const closedPeriod = await AccountingPeriod.exists({
+            month: String(workDate).slice(0, 7),
+            status: 'closed',
+            ...tenantFilter
+        });
+        if (closedPeriod) {
+            return res.status(409).json({ message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể ghi nhận điểm danh.' });
+        }
+
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
         const existing = await StudentAttendance.findOne({
             studentId: student._id,
-            attendDate: { $gte: start, $lt: end },
+            $or: [{ attendanceDateKey: workDate }, { attendDate: { $gte: start, $lt: end } }],
             ...tenantFilter
         });
-        if (existing) {
+        if (existing && ['present', 'late'].includes(existing.status)) {
             return res.status(200).json({
                 message: `${student.fullName} đã được điểm danh hôm nay`,
                 alreadyCheckedIn: true,
@@ -131,20 +150,47 @@ const automaticCheckIn = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy lớp học của học sinh' });
         }
 
-        const attendance = await StudentAttendance.create({
-            tenantId: tenantContext.tenantId || null,
-            studentId: student._id,
-            studentName: student.fullName,
-            classroomId: student.classroomId,
-            className: classroom.name,
-            attendDate: start,
-            attendanceDateKey: workDate,
-            status: 'present',
-            checkInTime: new Date(),
-            attendanceMethod: method,
-            recordedBy: req.user._id,
-            recordedByName: req.user.profile?.fullName || req.user.username
-        });
+        let lateCutoff = createDateTime(workDate, '08:00', DEFAULT_SCHOOL_TIMEZONE);
+        if (tenantContext.tenantId) {
+            const Tenant = require('../models/zone1_system/Tenant');
+            const tDoc = await Tenant.findById(tenantContext.tenantId).select('config').lean();
+            const schoolSettings = tDoc?.config?.schoolSettings;
+            if (schoolSettings?.standardCheckInTime && /^\d{2}:\d{2}$/.test(String(schoolSettings.standardCheckInTime))) {
+                const baseStart = createDateTime(workDate, String(schoolSettings.standardCheckInTime), DEFAULT_SCHOOL_TIMEZONE);
+                const grace = Math.max(0, Math.min(180, Number(schoolSettings.lateGraceMinutes ?? 0) || 0));
+                lateCutoff = new Date(baseStart.getTime() + grace * 60000);
+            }
+        }
+        const computedStatus = now.getTime() > lateCutoff.getTime() ? 'late' : 'present';
+
+        const attendance = existing
+            ? await StudentAttendance.findOneAndUpdate(
+                { _id: existing._id, ...tenantFilter },
+                {
+                    $set: {
+                        status: computedStatus,
+                        checkInTime: now,
+                        attendanceMethod: method,
+                        recordedBy: req.user._id,
+                        recordedByName: req.user.profile?.fullName || req.user.username
+                    }
+                },
+                { returnDocument: 'after' }
+            )
+            : await StudentAttendance.create({
+                tenantId: tenantContext.tenantId || null,
+                studentId: student._id,
+                studentName: student.fullName,
+                classroomId: student.classroomId,
+                className: classroom.name,
+                attendDate: start,
+                attendanceDateKey: workDate,
+                status: computedStatus,
+                checkInTime: now,
+                attendanceMethod: method,
+                recordedBy: req.user._id,
+                recordedByName: req.user.profile?.fullName || req.user.username
+            });
         await notifyParentsOfAttendance(attendance, req.user._id, req);
 
         return res.status(201).json({
@@ -196,10 +242,19 @@ const createAttendance = async (req, res) => {
         }
 
         const workDate = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const closedPeriod = await AccountingPeriod.exists({
+            month: String(workDate).slice(0, 7),
+            status: 'closed',
+            ...tenantFilter
+        });
+        if (closedPeriod) {
+            return res.status(409).json({ message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể tạo điểm danh.' });
+        }
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
         const existing = await StudentAttendance.findOne({
             studentId: student._id,
-            attendDate: { $gte: start, $lt: end },
+            $or: [{ attendanceDateKey: workDate }, { attendDate: { $gte: start, $lt: end } }],
             ...tenantFilter
         });
         if (existing) {
@@ -306,6 +361,18 @@ const createBulkAttendance = async (req, res) => {
             return res.status(400).json({ message: 'Mỗi học sinh phải đang theo học và thuộc đúng lớp được điểm danh' });
         }
 
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const closedBulkPeriod = await AccountingPeriod.exists({
+            month: String(workDate).slice(0, 7),
+            status: 'closed',
+            ...tenantFilter
+        });
+        if (closedBulkPeriod) {
+            return res.status(409).json({
+                message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể tạo mới hoặc ghi đè điểm danh.'
+            });
+        }
+
         const { start: workDateStart, end: workDateEnd } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
         const existingRecords = await StudentAttendance.find({
             studentId: { $in: uniqueStudentIds },
@@ -314,7 +381,9 @@ const createBulkAttendance = async (req, res) => {
         }).select('studentId');
         const existingStudentIds = new Set(existingRecords.map((record) => record.studentId.toString()));
         const studentsById = new Map(students.map((student) => [student._id.toString(), student]));
-        const savedAt = new Date();
+        const savedAt = workDate < todayKey
+            ? createDateTime(workDate, '07:30', DEFAULT_SCHOOL_TIMEZONE)
+            : new Date();
         const attendanceRecords = records
             .filter((record) => !existingStudentIds.has(record.studentId.toString()))
             .map((record) => {
@@ -510,12 +579,53 @@ const updateAttendance = async (req, res) => {
             return res.status(400).json({ message: 'Không có trường điểm danh hợp lệ để cập nhật' });
         }
 
+        const dateKey = record.attendanceDateKey || getWorkDate(record.attendDate, DEFAULT_SCHOOL_TIMEZONE);
+        const todayKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+        if (dateKey > todayKey && updates.status && ['present', 'late', 'absent'].includes(updates.status)) {
+            return res.status(400).json({
+                message: 'Không thể điểm danh có mặt, đi muộn hoặc vắng không phép trước cho ngày trong tương lai.'
+            });
+        }
+        if (updates.note != null && String(updates.note).length > 500) {
+            return res.status(400).json({ message: 'Ghi chú điểm danh tối đa 500 ký tự' });
+        }
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const PickupRecord = require('../models/zone3_school/PickupRecord');
+        const closedPeriod = await AccountingPeriod.exists({
+            month: String(dateKey).slice(0, 7),
+            status: 'closed',
+            ...tenantFilter
+        });
+        if (closedPeriod) {
+            return res.status(409).json({
+                message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể chỉnh sửa điểm danh.'
+            });
+        }
+        if (updates.status && ['absent', 'absent_permission'].includes(updates.status)) {
+            const confirmedPickup = await PickupRecord.exists({
+                studentId: record.studentId,
+                pickupDate: dateKey,
+                status: 'confirmed',
+                ...tenantFilter
+            });
+            if (confirmedPickup) {
+                return res.status(409).json({
+                    message: 'Học sinh đã được bàn giao trả trẻ trong ngày nên không thể chuyển sang trạng thái vắng mặt.'
+                });
+            }
+        }
+
         // Ghi giờ đến tự động khi cô chuyển trạng thái sang có mặt / đi muộn mà chưa có checkInTime
         if (updates.status && !Object.hasOwn(req.body, 'checkInTime')) {
             if (['present', 'late'].includes(updates.status) && !record.checkInTime) {
-                updates.checkInTime = new Date();
+                updates.checkInTime = dateKey < todayKey
+                    ? createDateTime(dateKey, '07:30', DEFAULT_SCHOOL_TIMEZONE)
+                    : new Date();
             } else if (['absent', 'absent_permission'].includes(updates.status)) {
                 updates.checkInTime = null;
+                if (!Object.hasOwn(req.body, 'checkOutTime')) {
+                    updates.checkOutTime = null;
+                }
             }
         }
 
@@ -593,6 +703,16 @@ const createLeaveRequest = async (req, res) => {
         const { studentId, startDate, endDate, reason } = req.body;
         if (!isParent(req.user)) {
             return res.status(403).json({ success: false, message: 'Chỉ phụ huynh có thể gửi đơn xin nghỉ trên cổng này' });
+        }
+        if (tenantContext.tenantId) {
+            const Tenant = require('../models/zone1_system/Tenant');
+            const tDoc = await Tenant.findById(tenantContext.tenantId).select('config').lean();
+            if (tDoc?.config?.schoolSettings?.allowParentOnlineLeave === false) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Nhà trường hiện tạm khóa gửi đơn xin nghỉ trực tuyến. Phụ huynh vui lòng liên hệ trực tiếp giáo viên lớp.'
+                });
+            }
         }
         if (!isValidStudentId(studentId)) {
             return res.status(400).json({ success: false, message: 'ID học sinh không hợp lệ' });
@@ -685,7 +805,7 @@ const createLeaveRequest = async (req, res) => {
                         title: `Đơn xin nghỉ mới: ${student.fullName}`,
                         message: `Phụ huynh xin nghỉ cho bé ${student.fullName} (${start} → ${end}): ${reason.trim().slice(0, 120)}`,
                         type: 'leave_request',
-                        link: '/attendance/leaves',
+                        link: '/attendance/leave-requests',
                         createdBy: req.user._id,
                         metadata: { leaveRequestId: request._id, studentId: student._id }
                     }))
@@ -710,23 +830,43 @@ const getLeaveRequests = async (req, res) => {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req);
 
-        const status = req.query.status;
+        const { status, classroomId, startDate, endDate, search } = req.query;
         if (status && !['pending', 'approved', 'rejected', 'cancelled'].includes(status)) {
             return res.status(400).json({ success: false, message: 'Trạng thái đơn không hợp lệ' });
+        }
+        if (classroomId && !isValidObjectId(classroomId)) {
+            return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
         }
         let filter = { ...tenantFilter };
         if (isParent(req.user)) {
             filter.requesterId = req.user._id;
+            if (classroomId) filter.classroomId = classroomId;
         } else if (SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role)) {
-            // school-wide within tenant
+            if (classroomId) filter.classroomId = classroomId;
         } else if (req.user.role === 'teacher') {
             const classroomIds = await getTeacherClassroomIds(req.user, req);
-            filter.classroomId = { $in: classroomIds };
+            if (classroomId) {
+                const allowedSet = new Set(classroomIds.map(String));
+                filter.classroomId = allowedSet.has(String(classroomId)) ? classroomId : { $in: [] };
+            } else {
+                filter.classroomId = { $in: classroomIds };
+            }
         } else {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xem đơn xin nghỉ' });
         }
         if (status) filter.status = status;
-        const data = await StudentLeaveRequest.find(filter).sort({ createdAt: -1 }).limit(100);
+        if (startDate && parseWorkDate(String(startDate))) {
+            filter.endDate = { ...(filter.endDate || {}), $gte: parseWorkDate(String(startDate)) };
+        }
+        if (endDate && parseWorkDate(String(endDate))) {
+            filter.startDate = { ...(filter.startDate || {}), $lte: parseWorkDate(String(endDate)) };
+        }
+        if (search && String(search).trim()) {
+            const safeSearch = String(search).trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            filter.studentName = { $regex: safeSearch, $options: 'i' };
+        }
+        const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
+        const data = await StudentLeaveRequest.find(filter).sort({ createdAt: -1 }).limit(limit);
         return res.json({ success: true, data });
     } catch (err) {
         if (err.statusCode) {
@@ -769,18 +909,69 @@ const reviewLeaveRequest = async (req, res) => {
                     throw error;
                 }
                 const dates = getWeekdayDateKeys(request.startDate, request.endDate);
+                const distinctMonths = [...new Set(dates.map((d) => String(d).slice(0, 7)))];
+                if (distinctMonths.length > 0) {
+                    const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+                    const lockedMonth = await AccountingPeriod.findOne({
+                        month: { $in: distinctMonths },
+                        status: 'closed',
+                        ...tenantFilter
+                    }).session(session).select('month');
+                    if (lockedMonth) {
+                        const error = new Error(`Kỳ kế toán tháng ${lockedMonth.month} đã khóa sổ nên không thể ghi nhận nghỉ phép`);
+                        error.statusCode = 409;
+                        throw error;
+                    }
+                }
+                const rangeBounds = dates.length > 0
+                    ? {
+                        firstStart: getWorkDateRange(dates[0], DEFAULT_SCHOOL_TIMEZONE).start,
+                        lastEnd: getWorkDateRange(dates[dates.length - 1], DEFAULT_SCHOOL_TIMEZONE).end
+                    }
+                    : null;
                 const existing = dates.length ? await StudentAttendance.find({
                     studentId: student._id,
-                    attendanceDateKey: { $in: dates },
+                    $or: [
+                        { attendanceDateKey: { $in: dates } },
+                        ...(rangeBounds ? [{ attendDate: { $gte: rangeBounds.firstStart, $lt: rangeBounds.lastEnd } }] : [])
+                    ],
                     ...tenantFilter
-                }).session(session).select('attendanceDateKey') : [];
-                if (existing.length) {
-                    const error = new Error(`Không thể duyệt vì đã có điểm danh vào ngày ${existing[0].attendanceDateKey}`);
+                }).session(session).select('_id attendDate attendanceDateKey status') : [];
+                const dateSetForFilter = new Set(dates);
+                const matchedExisting = existing.filter((item) => {
+                    const key = item.attendanceDateKey || getWorkDate(item.attendDate, DEFAULT_SCHOOL_TIMEZONE);
+                    return dateSetForFilter.has(key);
+                });
+                const attendedConflict = matchedExisting.find((item) => ['present', 'late'].includes(item.status));
+                if (attendedConflict) {
+                    const conflictKey = attendedConflict.attendanceDateKey || getWorkDate(attendedConflict.attendDate, DEFAULT_SCHOOL_TIMEZONE);
+                    const error = new Error(`Không thể duyệt vì đã có điểm danh vào ngày ${conflictKey}`);
                     error.statusCode = 409;
                     throw error;
                 }
-                if (dates.length) {
-                    await StudentAttendance.insertMany(dates.map((dateKey) => ({
+                const existingAbsentIds = matchedExisting.map((item) => item._id);
+                if (existingAbsentIds.length) {
+                    await StudentAttendance.updateMany(
+                        { _id: { $in: existingAbsentIds }, ...tenantFilter },
+                        {
+                            $set: {
+                                status: 'absent_permission',
+                                checkInTime: null,
+                                checkOutTime: null,
+                                note: `Nghỉ có phép: ${request.reason}`,
+                                recordedBy: req.user._id,
+                                recordedByName: req.user.profile?.fullName || req.user.username
+                            }
+                        },
+                        { session }
+                    );
+                }
+                const existingDateSet = new Set(
+                    matchedExisting.map((item) => item.attendanceDateKey || getWorkDate(item.attendDate, DEFAULT_SCHOOL_TIMEZONE))
+                );
+                const missingDates = dates.filter((d) => !existingDateSet.has(d));
+                if (missingDates.length) {
+                    await StudentAttendance.insertMany(missingDates.map((dateKey) => ({
                         tenantId: tenantContext.tenantId || student.tenantId || null,
                         studentId: student._id,
                         studentName: student.fullName || request.studentName,
@@ -833,6 +1024,10 @@ const getAbsenceReport = async (req, res) => {
         if (!startDate || !endDate || startDate > endDate) {
             return res.status(400).json({ success: false, message: 'Khoảng thời gian báo cáo không hợp lệ' });
         }
+        const spanDays = Math.round((new Date(`${endDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`)) / 86400000);
+        if (spanDays > 366) {
+            return res.status(400).json({ success: false, message: 'Khoảng thời gian báo cáo tối đa 366 ngày mỗi lần tra cứu' });
+        }
         const filter = {
             attendDate: { $gte: getWorkDateRange(startDate, DEFAULT_SCHOOL_TIMEZONE).start, $lt: getWorkDateRange(endDate, DEFAULT_SCHOOL_TIMEZONE).end },
             status: { $in: ['absent', 'absent_permission', 'late'] },
@@ -872,6 +1067,56 @@ const getAbsenceReport = async (req, res) => {
     }
 };
 
+/**
+ * Phụ huynh hủy đơn xin nghỉ phép đang chờ nhà trường phê duyệt (`status === 'pending'`).
+ */
+const cancelLeaveRequest = async (req, res) => {
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req);
+
+        if (!isParent(req.user)) {
+            return res.status(403).json({ success: false, message: 'Chỉ phụ huynh đã gửi đơn mới có thể hủy đơn xin nghỉ' });
+        }
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: 'Mã đơn xin nghỉ không hợp lệ' });
+        }
+
+        const request = await StudentLeaveRequest.findOne({
+            _id: id,
+            requesterId: req.user._id,
+            ...tenantFilter
+        });
+        if (!request) {
+            return res.status(404).json({ success: false, message: 'Không tìm thấy đơn xin nghỉ của bạn' });
+        }
+        if (request.status !== 'pending') {
+            return res.status(409).json({
+                success: false,
+                message: 'Chỉ có thể hủy đơn khi đang ở trạng thái chờ nhà trường phê duyệt'
+            });
+        }
+
+        request.status = 'cancelled';
+        request.reviewedAt = new Date();
+        request.reviewNote = 'Phụ huynh chủ động hủy đơn xin nghỉ';
+        await request.save();
+
+        return res.json({
+            success: true,
+            message: `Đã hủy đơn xin nghỉ của bé ${request.studentName}`,
+            data: request
+        });
+    } catch (err) {
+        if (err.statusCode) {
+            return res.status(err.statusCode).json({ success: false, message: err.message });
+        }
+        console.error(err);
+        return res.status(500).json({ success: false, message: 'Không thể hủy đơn xin nghỉ lúc này' });
+    }
+};
+
 module.exports = {
     createAttendance,
     automaticCheckIn,
@@ -883,5 +1128,6 @@ module.exports = {
     createLeaveRequest,
     getLeaveRequests,
     reviewLeaveRequest,
+    cancelLeaveRequest,
     getAbsenceReport
 };

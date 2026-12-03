@@ -19,10 +19,13 @@ const mongoose = require('mongoose');
 const TimekeepingWebhookLog = require('../models/zone2_hr/TimekeepingWebhookLog');
 const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
 const Tenant = require('../models/zone1_system/Tenant');
+const User = require('../models/zone1_system/User');
+const Notification = require('../models/zone1_system/Notification');
 const { ingestDeviceEvent } = require('./attendanceDeviceService');
-const { parseXml } = require('./hikvisionIsapiService');
+const { parseXml, isSameHardwareSerial } = require('./hikvisionIsapiService');
 const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHub');
 const { buildNaturalRealtimeAttendanceMessage } = require('../utils/vietnameseHardwareTranslator');
+const { DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 
 const MULTIPART_JSON_SCAN_LIMIT_BYTES = 65536;
 const MAX_RAW_PREVIEW_LENGTH = 32768;
@@ -173,13 +176,32 @@ const normalizeIncomingWebhook = (req) => {
       return { payloadFormat: 'EMPTY', parsedPayload: null, rawBodyPreview: '', filesMeta: [] };
     }
 
+    // Dò vị trí khối JSON/XML trên toàn bộ Buffer (hỗ trợ cả các dòng firmware Hikvision gửi phần ảnh JPEG 150KB trước phần event_log)
+    let eventSliceOffset = 0;
+    if (totalBytes > MULTIPART_JSON_SCAN_LIMIT_BYTES) {
+      const markerCandidates = [
+        req.body.indexOf('event_log'),
+        req.body.indexOf('application/json'),
+        req.body.indexOf('<EventNotificationAlert'),
+        req.body.indexOf('<AccessControllerEvent')
+      ].filter((idx) => idx >= 0);
+      if (markerCandidates.length > 0) {
+        eventSliceOffset = Math.max(0, Math.min(...markerCandidates) - 256);
+      }
+    }
+
     const headSliceLength = Math.min(totalBytes, MULTIPART_JSON_SCAN_LIMIT_BYTES);
     const rawHead = req.body.toString('utf8', 0, headSliceLength);
-    let parsedPayload = extractJsonFromMultipart(rawHead);
+    const eventWindowText =
+      eventSliceOffset === 0
+        ? rawHead
+        : req.body.toString('utf8', eventSliceOffset, Math.min(totalBytes, eventSliceOffset + MULTIPART_JSON_SCAN_LIMIT_BYTES));
+
+    let parsedPayload = extractJsonFromMultipart(eventWindowText);
 
     // Fallback hỗ trợ các dòng firmware Hikvision gửi cảnh báo dạng XML (<EventNotificationAlert>) thay vì JSON
-    if (!parsedPayload && (rawHead.includes('<EventNotificationAlert') || rawHead.includes('<AccessControllerEvent'))) {
-      const xmlObj = parseXml(rawHead);
+    if (!parsedPayload && (eventWindowText.includes('<EventNotificationAlert') || eventWindowText.includes('<AccessControllerEvent'))) {
+      const xmlObj = parseXml(eventWindowText);
       if (xmlObj && typeof xmlObj === 'object' && Object.keys(xmlObj).length > 0) {
         parsedPayload = xmlObj;
       }
@@ -352,16 +374,38 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
     tenantDoc = await Tenant.findOne({ code: cleanSchoolCode, status: 'active' }).select('_id code').lean();
   }
 
+  const buildSerialQueryFilter = (rawSn) => {
+    const cleanSn = String(rawSn || '').trim();
+    if (!cleanSn) return null;
+    const escapedSuffix = cleanSn.slice(-9).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (cleanSn.length >= 6 && escapedSuffix.length >= 6) {
+      return {
+        $or: [
+          { serialNumber: cleanSn },
+          { serialNumber: { $regex: `${escapedSuffix}$`, $options: 'i' } }
+        ]
+      };
+    }
+    return { serialNumber: cleanSn };
+  };
+
   let deviceDoc = null;
   if (tenantDoc) {
-    // Khóa an toàn theo deviceSerial: nếu gói tin gửi kèm Serial của máy đã khóa cho PHÂN HIỆU KHÁC -> chặn cứng!
+    // Khóa an toàn theo deviceSerial (hỗ trợ đối chiếu hậu tố shortSerialNumber 9 ký tự với Serial nhà máy 25 ký tự):
+    // Nếu gói tin gửi kèm Serial của máy đã khóa cho PHÂN HIỆU KHÁC -> chặn cứng!
     if (summary.shortSerialNumber) {
-      const foreignLockedDevice = await TimekeepingDevice.findOne({
-        serialNumber: summary.shortSerialNumber,
-        tenantId: { $ne: tenantDoc._id }
-      })
-        .select('_id tenantId serialNumber name')
-        .lean();
+      const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
+      const foreignCandidates = snFilter
+        ? await TimekeepingDevice.find({
+            tenantId: { $ne: tenantDoc._id },
+            ...snFilter
+          })
+            .select('_id tenantId serialNumber name')
+            .lean()
+        : [];
+      const foreignLockedDevice = foreignCandidates.find((d) =>
+        isSameHardwareSerial(d.serialNumber, summary.shortSerialNumber)
+      );
       if (foreignLockedDevice) {
         return {
           tenantId: tenantDoc._id,
@@ -373,10 +417,13 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
       }
     }
 
-    // Tìm máy chấm công thuộc trường này (khớp deviceCode, serialNumber hoặc IP, hoặc lấy máy HIKVISION đầu tiên của trường)
+    // Tìm máy chấm công thuộc trường này (khớp deviceCode, serialNumber/shortSerialNumber hoặc IP nội bộ trong cùng trường)
     const deviceConditions = [];
     if (rawDeviceCode) deviceConditions.push({ deviceCode: String(rawDeviceCode).trim().toUpperCase() });
-    if (summary.shortSerialNumber) deviceConditions.push({ serialNumber: summary.shortSerialNumber });
+    if (summary.shortSerialNumber) {
+      const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
+      if (snFilter) deviceConditions.push(snFilter);
+    }
     if (summary.deviceIp) deviceConditions.push({ host: summary.deviceIp });
 
     if (deviceConditions.length > 0) {
@@ -386,14 +433,24 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
       deviceDoc = await TimekeepingDevice.findOne({ tenantId: tenantDoc._id, enabled: true }).sort({ createdAt: 1 }).lean();
     }
   } else {
-    // URL không có schoolCode -> Tự nhận diện trường thông qua Serial hoặc IP của máy chấm công (nếu duy nhất)
+    // URL không có schoolCode -> CHỈ tự nhận diện trường thông qua mã định danh phần cứng duy nhất toàn cầu (Serial hoặc MAC),
+    // TUYỆT ĐỐI KHÔNG dò chéo trường theo địa chỉ IP LAN nội bộ (192.168.x.x) để chống rò rỉ điểm danh chéo trường!
     if (summary.shortSerialNumber) {
-      const bySerial = await TimekeepingDevice.find({ serialNumber: summary.shortSerialNumber, enabled: true }).limit(2).lean();
-      if (bySerial.length === 1) deviceDoc = bySerial[0];
+      const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
+      if (snFilter) {
+        const bySerial = await TimekeepingDevice.find({ enabled: true, ...snFilter }).limit(3).lean();
+        const matchedBySerial = bySerial.filter((d) =>
+          isSameHardwareSerial(d.serialNumber, summary.shortSerialNumber)
+        );
+        if (matchedBySerial.length === 1) deviceDoc = matchedBySerial[0];
+      }
     }
-    if (!deviceDoc && summary.deviceIp) {
-      const byIp = await TimekeepingDevice.find({ host: summary.deviceIp, enabled: true }).limit(2).lean();
-      if (byIp.length === 1) deviceDoc = byIp[0];
+    if (!deviceDoc && summary.macAddress) {
+      const cleanMac = String(summary.macAddress).trim();
+      if (cleanMac.length >= 12) {
+        const byMac = await TimekeepingDevice.find({ macAddress: cleanMac, enabled: true }).limit(2).lean();
+        if (byMac.length === 1) deviceDoc = byMac[0];
+      }
     }
     if (deviceDoc?.tenantId) {
       tenantDoc = await Tenant.findById(deviceDoc.tenantId).select('_id code').lean();
@@ -401,10 +458,13 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
   }
 
   // Cập nhật trạng thái ONLINE và thời điểm kết nối mới nhất cho thiết bị
+  // NOTE: Không bao giờ ghi đè TimekeepingDevice.serialNumber bằng mã rút gọn shortSerialNumber (9 ký tự) của Webhook;
+  // chỉ lưu nếu gói tin gửi mã nhà máy đầy đủ (> 14 ký tự / bắt đầu bằng DS-) để tránh lệch Serial với ISAPI/Connector.
   if (deviceDoc?._id) {
     const deviceUpdate = { lastSeenAt: new Date(), status: 'ONLINE' };
-    if (summary.shortSerialNumber && !deviceDoc.serialNumber) {
-      deviceUpdate.serialNumber = summary.shortSerialNumber;
+    const incomingSn = String(summary.shortSerialNumber || '').trim();
+    if (incomingSn && !deviceDoc.serialNumber && (/^DS-/i.test(incomingSn) || incomingSn.length > 14)) {
+      deviceUpdate.serialNumber = incomingSn;
     }
     TimekeepingDevice.updateOne({ _id: deviceDoc._id }, { $set: deviceUpdate }).exec().catch(() => {});
   }
@@ -495,7 +555,7 @@ const captureIncomingWebhook = async (req) => {
   if (rawSummary.isValidPersonPass) {
     const occurredAtDate = rawSummary.dateTime ? new Date(rawSummary.dateTime) : new Date();
     const validOccurredAt = Number.isNaN(occurredAtDate.getTime()) ? new Date() : occurredAtDate;
-    const serialTag = rawSummary.shortSerialNumber || (rawSummary.macAddress ? rawSummary.macAddress.replace(/:/g, '') : deviceCode);
+    const serialTag = deviceDoc?.deviceCode || rawSummary.shortSerialNumber || (rawSummary.macAddress ? rawSummary.macAddress.replace(/:/g, '') : deviceCode);
     const externalEventId = rawSummary.serialNo !== null
       ? `HIK-${serialTag}-${rawSummary.serialNo}`
       : `HIK-${serialTag}-${rawSummary.employeeNoString}-${validOccurredAt.getTime()}`;
@@ -584,6 +644,66 @@ const captureIncomingWebhook = async (req) => {
             deviceName: deviceDoc?.name || '',
             occurredAt: validOccurredAt
           });
+
+          // Gửi thông báo tự động tới Phụ huynh khi trẻ quét khuôn mặt/thẻ đến lớp hoặc ra về tại cổng trường
+          if (
+            ingestOut.attendanceRecord?._id &&
+            (ingestOut.attendanceAction === 'CHECK_IN' || ingestOut.attendanceAction === 'CHECK_OUT')
+          ) {
+            User.find({
+              tenantId,
+              role: 'parent',
+              status: 'active',
+              'parentInfo.studentIds': ingestOut.student._id
+            })
+              .select('_id')
+              .lean()
+              .then((parents) => {
+                if (!parents.length) return;
+                const timeStr = validOccurredAt.toLocaleTimeString('vi-VN', {
+                  timeZone: DEFAULT_SCHOOL_TIMEZONE,
+                  hour: '2-digit',
+                  minute: '2-digit'
+                });
+                const dateStr = validOccurredAt.toLocaleDateString('vi-VN', {
+                  timeZone: DEFAULT_SCHOOL_TIMEZONE
+                });
+                const isArrival = ingestOut.attendanceAction === 'CHECK_IN';
+                const eventKey = `${ingestOut.attendanceRecord._id}:GATE_${ingestOut.attendanceAction}`;
+                const title = isArrival
+                  ? `Điểm danh đến trường: ${ingestOut.student.fullName}`
+                  : `Điểm danh ra về: ${ingestOut.student.fullName}`;
+                const msg = isArrival
+                  ? `Bé ${ingestOut.student.fullName} đã quét nhận diện đến trường lúc ${timeStr} ngày ${dateStr}${isLate ? ' (đi muộn)' : ''}.`
+                  : `Bé ${ingestOut.student.fullName} đã quét nhận diện ra về lúc ${timeStr} ngày ${dateStr}.`;
+
+                return Promise.all(
+                  parents.map((p) =>
+                    Notification.updateOne(
+                      { recipientId: p._id, 'metadata.attendanceEventKey': eventKey, tenantId },
+                      {
+                        $setOnInsert: {
+                          tenantId,
+                          recipientId: p._id,
+                          title,
+                          message: msg,
+                          type: 'attendance',
+                          link: '/parent-portal',
+                          metadata: {
+                            attendanceId: ingestOut.attendanceRecord._id,
+                            studentId: ingestOut.student._id,
+                            status: ingestOut.attendanceRecord.status,
+                            attendanceEventKey: eventKey
+                          }
+                        }
+                      },
+                      { upsert: true }
+                    )
+                  )
+                );
+              })
+              .catch(() => {});
+          }
         } else {
           processingStatus = 'PROCESSED';
           const empFullName = ingestOut.user.profile?.fullName || ingestOut.user.username;

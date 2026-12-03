@@ -5,6 +5,8 @@ import {
 } from '../api/hr';
 
 
+import { getStoredUser } from '../utils/storage';
+
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const shortWeekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const fullWeekdays = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
@@ -22,6 +24,7 @@ const getMondayOfWeek = (d) => {
 };
 
 function StaffingManagementInner({ employees, initialDate }) {
+  const canEditStaffing = ['admin', 'hr'].includes(getStoredUser()?.role);
   const [date, setDate] = useState(initialDate || today);
   const [startDate, setStartDate] = useState(() => getMondayOfWeek(initialDate || today()));
   const [viewMode, setViewMode] = useState('timetable'); // 'timetable' | 'day'
@@ -140,13 +143,15 @@ function StaffingManagementInner({ employees, initialDate }) {
           >
             Thời khóa biểu tuần
           </button>
-          <button
-            type="button"
-            className={`button ${viewMode === 'day' ? 'button-primary' : 'button-secondary'}`}
-            onClick={() => setViewMode('day')}
-          >
-            Chi tiết ngày & Thay thế
-          </button>
+          {canEditStaffing && (
+            <button
+              type="button"
+              className={`button ${viewMode === 'day' ? 'button-primary' : 'button-secondary'}`}
+              onClick={() => setViewMode('day')}
+            >
+              Chi tiết ngày & Thay thế
+            </button>
+          )}
         </div>
       </div>
 

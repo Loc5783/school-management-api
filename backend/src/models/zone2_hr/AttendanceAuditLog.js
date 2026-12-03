@@ -34,7 +34,8 @@ const AttendanceAuditLogSchema = new mongoose.Schema({
       'OVERTIME_APPROVED',
       'OVERTIME_REJECTED',
       'OVERTIME_RATE_SET',
-      'MANUAL_CHECK_IN'
+      'MANUAL_CHECK_IN',
+      'MANUAL_CHECK_OUT'
     ],
     required: true
   },
