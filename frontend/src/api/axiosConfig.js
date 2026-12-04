@@ -4,6 +4,7 @@ import { syncStoredTenantModules } from '../utils/tenantModules';
 import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
 
 let lastTenantSyncAt = 0;
+let isRedirectingAuth = false;
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? '/api' : 'http://127.0.0.1:5001/api'),
@@ -40,6 +41,10 @@ api.interceptors.response.use(
   },
   async (error) => {
     error.config?._hnFinishActionProgress?.();
+    // 0. Nếu request chủ động bị hủy bởi AbortController khi đổi trang/bộ lọc -> trả về nguyên trạng, không biến thành lỗi mất mạng giả
+    if (axios.isCancel(error) || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') {
+      return Promise.reject(error);
+    }
     const reqUrl = String(error.config?.url || '');
 
     // 1. Nếu gọi API tải tệp (responseType: 'blob') mà bị lỗi 4xx/5xx, giải mã Blob sang JSON để hiển thị đúng thông báo tiếng Việt
@@ -128,14 +133,16 @@ api.interceptors.response.use(
         const superUser = localStorage.getItem('superadmin_user');
         if (superUser) localStorage.setItem('user', superUser);
         localStorage.removeItem('tenant');
-        if (window.location.pathname !== '/multi-school') {
+        if (!isRedirectingAuth && window.location.pathname !== '/multi-school') {
+          isRedirectingAuth = true;
           window.location.assign('/multi-school');
         }
         return Promise.reject(error);
       }
 
       clearAuthSession();
-      if (window.location.pathname !== '/login') {
+      if (!isRedirectingAuth && window.location.pathname !== '/login') {
+        isRedirectingAuth = true;
         window.location.assign('/login');
       }
     }

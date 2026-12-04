@@ -542,7 +542,7 @@ export default function ParentAccountManagement({
         style={{
           padding: '18px 20px',
           marginBottom: 16,
-          background: 'linear-gradient(135deg, #F2FCE2 0%, #f8fafc 100%)',
+          background: 'linear-gradient(135deg, #F2FCE2 0%, #FFFDF6 100%)',
           border: '1.5px solid #BCE784'
         }}
       >
@@ -724,7 +724,7 @@ export default function ParentAccountManagement({
               </button>
             </div>
 
-            <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+            <div style={{ display: 'grid', gap: 10, padding: '14px 20px 12px', borderBottom: '1px solid #EAE0C8' }}>
               <input
                 type="search"
                 value={parentSearch}

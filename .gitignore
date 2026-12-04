@@ -40,5 +40,6 @@ Thumbs.db
 *.sqlite3
 *.db
 
-# Local generated demo videos
+# Local generated demo videos & runtime uploads
 demo_*.mp4
+backend/uploads/

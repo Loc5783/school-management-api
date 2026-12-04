@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import BiometricFaceCameraModal from './BiometricFaceCameraModal';
@@ -36,6 +36,7 @@ import {
   getCampusLiveEvents
 } from '../api/timekeeping';
 import {
+  RECOMMENDED_CONNECTOR_VERSION,
   probeLocalConnectorHealth,
   discoverLanViaLocalConnector,
   verifyDiscoveredDeviceCredentialsViaConnector,
@@ -147,6 +148,7 @@ export default function TimekeepingDeviceManagement() {
   const [machineFilterId, setMachineFilterId] = useState('ALL');
   const [machineMatchFilter, setMachineMatchFilter] = useState('ALL');
   const [machineSearch, setMachineSearch] = useState('');
+  const [machinePage, setMachinePage] = useState(1);
   const [importingKey, setImportingKey] = useState('');
   const machineSectionRef = useRef(null);
 
@@ -350,8 +352,9 @@ export default function TimekeepingDeviceManagement() {
         .catch(() => {});
     }, 0);
     const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       void refreshConnectorHealth();
-    }, 12000);
+    }, 15000);
     return () => {
       window.clearTimeout(firstTimer);
       window.clearInterval(interval);
@@ -432,13 +435,25 @@ export default function TimekeepingDeviceManagement() {
   }, [confirmState, activeModal, connectModalTarget]);
 
   const ensureAuxiliaryListsLoaded = async () => {
-    if (employees.length > 0 || students.length > 0) return { employees, students };
-    const [empRes, stuRes] = await Promise.all([
+    if (employees.length > 0 && students.length > 0) return { employees, students };
+    const [empRes, stuPage1] = await Promise.all([
       getEmployees().catch(() => ({ data: { data: [] } })),
-      api.get('/students', { params: { limit: 300, status: 'enrolled' } }).catch(() => ({ data: { data: [] } }))
+      api.get('/students', { params: { page: 1, limit: 100, status: 'enrolled' } }).catch(() => ({ data: { data: [] } }))
     ]);
     const empList = empRes.data?.data || [];
-    const stuList = stuRes.data?.data || [];
+    let stuList = stuPage1.data?.data || [];
+    const totalPages = Math.min(Number(stuPage1.data?.pagination?.totalPages) || 1, 10);
+    if (totalPages > 1) {
+      const morePages = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, i) =>
+          api
+            .get('/students', { params: { page: i + 2, limit: 100, status: 'enrolled' } })
+            .then((r) => r.data?.data || [])
+            .catch(() => [])
+        )
+      );
+      stuList = [...stuList, ...morePages.flat()];
+    }
     setEmployees(empList);
     setStudents(stuList);
     return { employees: empList, students: stuList };
@@ -854,8 +869,9 @@ export default function TimekeepingDeviceManagement() {
     if (devices.length === 0) return;
     setUpdatingWebhookAll(true);
     try {
+      const activeDevices = devices.filter((d) => d.enabled !== false);
       let okCount = 0;
-      for (const dev of devices) {
+      for (const dev of activeDevices) {
         try {
           if (isBridgeUp) {
             await updateWebhookDomainViaLocalConnector(dev._id);
@@ -935,10 +951,11 @@ export default function TimekeepingDeviceManagement() {
     setBiSyncingAll(true);
     try {
       if (isBridgeUp) {
+        const activeDevices = devices.filter((d) => d.enabled !== false);
         let syncedMachines = 0;
         let totalPulled = 0;
         let totalPushed = 0;
-        for (const dev of devices) {
+        for (const dev of activeDevices) {
           const pOut = await pullDeviceUsersViaLocalConnector(dev._id, true, true);
           const pushOut = await pushRosterViaLocalConnector(dev._id, { fastDelta: true });
           totalPulled += pOut?.data?.totalOnDevice || 0;
@@ -972,9 +989,10 @@ export default function TimekeepingDeviceManagement() {
         return;
       }
       if (isBridgeUp) {
+        const activeDevices = devices.filter((d) => d.enabled !== false);
         let totalOnMachines = 0;
         let totalFaces = 0;
-        for (const dev of devices) {
+        for (const dev of activeDevices) {
           const out = await pullDeviceUsersViaLocalConnector(dev._id, true, true);
           totalOnMachines += out?.data?.totalOnDevice || 0;
           totalFaces += out?.data?.totalFacesOnDevice || out?.data?.pulledFaceCount || 0;
@@ -1196,8 +1214,9 @@ export default function TimekeepingDeviceManagement() {
       setSyncingAll(true);
       try {
         if (isBridgeUp) {
+          const activeDevices = devices.filter((d) => d.enabled !== false);
           let totalSynced = 0;
-          for (const dev of devices) {
+          for (const dev of activeDevices) {
             await pushRosterViaLocalConnector(dev._id, {
               fastDelta: !forceFull,
               forceFullSync: Boolean(forceFull)
@@ -1327,6 +1346,13 @@ export default function TimekeepingDeviceManagement() {
     if (!rawFile) return;
     e.target.value = '';
 
+    const consentConfirmed = window.confirm(
+      person.subjectType === 'STUDENT'
+        ? `[Xác nhận Pháp lý — Điều 20 Nghị định 13/2023/NĐ-CP]\nNhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ của bé "${person.fullName}" để lưu ảnh sinh trắc học khuôn mặt phục vụ điểm danh tại cổng trường?`
+        : `[Xác nhận Pháp lý — Nghị định 13/2023/NĐ-CP]\nXác nhận nhân sự "${person.fullName}" đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ tại nhà trường?`
+    );
+    if (!consentConfirmed) return;
+
     const busyKey = `${person.subjectType}:${person.subjectId}`;
     setPersonActionBusy((prev) => ({ ...prev, [busyKey]: 'upload' }));
     try {
@@ -1362,10 +1388,17 @@ export default function TimekeepingDeviceManagement() {
     setPersonActionBusy((prev) => ({ ...prev, [busyKey]: 'push' }));
     try {
       const isBridgeUp = await refreshConnectorHealth();
-      if (isBridgeUp && devices.length > 0) {
+      const targetDevices = devices.filter((dev) => {
+        if (dev.enabled === false) return false;
+        if (dev.campus && person.campus && dev.campus !== person.campus) return false;
+        if (dev.syncTargetScope === 'EMPLOYEE_ONLY' && person.subjectType !== 'EMPLOYEE') return false;
+        if (dev.syncTargetScope === 'STUDENT_ONLY' && person.subjectType !== 'STUDENT') return false;
+        return true;
+      });
+      if (isBridgeUp && targetDevices.length > 0) {
         let pushedCount = 0;
         let lastMsg = '';
-        for (const dev of devices) {
+        for (const dev of targetDevices) {
           const out = await pushRosterViaLocalConnector(dev._id, {
             fastDelta: false,
             forceFullSync: true,
@@ -1533,22 +1566,44 @@ export default function TimekeepingDeviceManagement() {
     }
   };
 
-  const filteredDevicePeople = deviceStoredPeople.filter((sp) => {
-    if (machineFilterId !== 'ALL' && sp.deviceId !== machineFilterId) return false;
-    if (machineMatchFilter === 'UNMATCHED' && sp.isMatchedOnWeb) return false;
-    if (machineMatchFilter === 'MATCHED' && !sp.isMatchedOnWeb) return false;
-    if (machineSearch.trim()) {
-      const q = machineSearch.trim().toLowerCase();
-      const hay = `${sp.externalPersonId} ${sp.nameOnDevice} ${sp.deviceName} ${sp.matchedPersonCode} ${sp.matchedFullName}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+  const deviceStoredCountMap = useMemo(() => {
+    const map = new Map();
+    for (const sp of deviceStoredPeople) {
+      map.set(sp.deviceId, (map.get(sp.deviceId) || 0) + 1);
     }
-    return true;
-  });
+    return map;
+  }, [deviceStoredPeople]);
 
-  const unmatchedDevicePeopleCount = deviceStoredPeople.filter((sp) => {
-    if (machineFilterId !== 'ALL' && sp.deviceId !== machineFilterId) return false;
-    return !sp.isMatchedOnWeb;
-  }).length;
+  const filteredDevicePeople = useMemo(() => {
+    const q = machineSearch.trim().toLowerCase();
+    return deviceStoredPeople.filter((sp) => {
+      if (machineFilterId !== 'ALL' && sp.deviceId !== machineFilterId) return false;
+      if (machineMatchFilter === 'UNMATCHED' && sp.isMatchedOnWeb) return false;
+      if (machineMatchFilter === 'MATCHED' && !sp.isMatchedOnWeb) return false;
+      if (q) {
+        const hay = `${sp.externalPersonId} ${sp.nameOnDevice} ${sp.deviceName} ${sp.matchedPersonCode} ${sp.matchedFullName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [deviceStoredPeople, machineFilterId, machineMatchFilter, machineSearch]);
+
+  const unmatchedDevicePeopleCount = useMemo(
+    () =>
+      deviceStoredPeople.reduce((acc, sp) => {
+        if (machineFilterId !== 'ALL' && sp.deviceId !== machineFilterId) return acc;
+        return sp.isMatchedOnWeb ? acc : acc + 1;
+      }, 0),
+    [deviceStoredPeople, machineFilterId]
+  );
+
+  const MACHINE_PAGE_SIZE = 30;
+  const machineTotalPages = Math.max(1, Math.ceil(filteredDevicePeople.length / MACHINE_PAGE_SIZE));
+  const safeMachinePage = Math.min(machinePage, machineTotalPages);
+  const pagedDevicePeople = useMemo(() => {
+    const start = (safeMachinePage - 1) * MACHINE_PAGE_SIZE;
+    return filteredDevicePeople.slice(start, start + MACHINE_PAGE_SIZE);
+  }, [filteredDevicePeople, safeMachinePage]);
 
   return (
     <div className="hik-sync-workspace">
@@ -1603,7 +1658,7 @@ export default function TimekeepingDeviceManagement() {
                 </span>
               </div>
               <div style={{ fontSize: 12.5 }}>
-                Bấm <strong>&ldquo;Cập Nhật Bộ Kết Nối 1 Chạm (.zip)&rdquo;</strong> bên phải, giải nén và mở tệp <code>1-Bat-Ket-Noi-1-Cham.bat</code> (tệp này sẽ tự đóng bản cũ và bật bản mới <code>v2.2.0</code> nhận diện 100% máy chấm công).
+                Bấm <strong>&ldquo;Cập Nhật Bộ Kết Nối 1 Chạm (.zip)&rdquo;</strong> bên phải, giải nén và mở tệp <code>1-Bat-Ket-Noi-1-Cham.bat</code> (tệp này sẽ tự đóng bản cũ và bật bản mới <code>v{RECOMMENDED_CONNECTOR_VERSION}</code> nhận diện 100% máy chấm công).
               </div>
             </>
           ) : (
@@ -1892,7 +1947,7 @@ export default function TimekeepingDeviceManagement() {
                 }}
               >
                 <span>
-                  <strong>Lưu ý:</strong> Máy tính này đang chạy Bộ kết nối phiên bản cũ (<code>v{connectorHealth.version || '2.0.0'}</code>) nên có thể chưa hiện đủ tất cả máy chấm công trong mạng. Bạn hãy bấm cập nhật lên <code>v2.2.0</code> rồi bấm <strong>Quét lại</strong> nhé!
+                  <strong>Lưu ý:</strong> Máy tính này đang chạy Bộ kết nối phiên bản cũ (<code>v{connectorHealth.version || '2.0.0'}</code>) nên có thể chưa hiện đủ tất cả máy chấm công trong mạng. Bạn hãy bấm cập nhật lên <code>v{RECOMMENDED_CONNECTOR_VERSION}</code> rồi bấm <strong>Quét lại</strong> nhé!
                 </span>
                 <button
                   type="button"
@@ -2724,18 +2779,24 @@ export default function TimekeepingDeviceManagement() {
                 <button
                   type="button"
                   className={`hik-filter-pill ${machineFilterId === 'ALL' ? 'active' : ''}`}
-                  onClick={() => setMachineFilterId('ALL')}
+                  onClick={() => {
+                    setMachineFilterId('ALL');
+                    setMachinePage(1);
+                  }}
                 >
                   Tất cả máy ({deviceStoredPeople.length})
                 </button>
                 {devices.map((d) => {
-                  const countOnDev = deviceStoredPeople.filter((x) => x.deviceId === d._id).length;
+                  const countOnDev = deviceStoredCountMap.get(d._id) || 0;
                   return (
                     <button
                       key={d._id}
                       type="button"
                       className={`hik-filter-pill ${machineFilterId === d._id ? 'active' : ''}`}
-                      onClick={() => setMachineFilterId(d._id)}
+                      onClick={() => {
+                        setMachineFilterId(d._id);
+                        setMachinePage(1);
+                      }}
                     >
                       {d.name} ({countOnDev})
                     </button>
@@ -2746,7 +2807,10 @@ export default function TimekeepingDeviceManagement() {
               <div className="hik-roster-filters">
                 <select
                   value={machineMatchFilter}
-                  onChange={(e) => setMachineMatchFilter(e.target.value)}
+                  onChange={(e) => {
+                    setMachineMatchFilter(e.target.value);
+                    setMachinePage(1);
+                  }}
                 >
                   <option value="ALL">Tất cả trạng thái ({deviceStoredPeople.length})</option>
                   <option value="UNMATCHED">Chưa có trên Web ({kpi.unmatchedOnDevicesCount || 0})</option>
@@ -2755,7 +2819,10 @@ export default function TimekeepingDeviceManagement() {
                 <input
                   type="search"
                   value={machineSearch}
-                  onChange={(e) => setMachineSearch(e.target.value)}
+                  onChange={(e) => {
+                    setMachineSearch(e.target.value);
+                    setMachinePage(1);
+                  }}
                   placeholder="Tìm mã trên máy, họ tên..."
                 />
               </div>
@@ -2788,7 +2855,7 @@ export default function TimekeepingDeviceManagement() {
                     </td>
                   </tr>
                 ) : (
-                  filteredDevicePeople.map((sp) => {
+                  pagedDevicePeople.map((sp) => {
                     const rowKey = `${sp.deviceId}:${sp.externalPersonId}`;
                     const isImportingThis = importingKey === rowKey;
                     const initial = String(sp.nameOnDevice || sp.externalPersonId || 'M').charAt(0).toUpperCase();
@@ -2926,6 +2993,32 @@ export default function TimekeepingDeviceManagement() {
               </tbody>
             </table>
           </div>
+
+          {machineTotalPages > 1 && (
+            <div className="hik-pagination-bar">
+              <span>
+                Trang <strong>{safeMachinePage}</strong> / {machineTotalPages} ({filteredDevicePeople.length} hồ sơ trên máy)
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="hik-btn hik-btn-secondary hik-btn-sm"
+                  disabled={safeMachinePage <= 1}
+                  onClick={() => setMachinePage((p) => Math.max(1, p - 1))}
+                >
+                  Trang trước
+                </button>
+                <button
+                  type="button"
+                  className="hik-btn hik-btn-secondary hik-btn-sm"
+                  disabled={safeMachinePage >= machineTotalPages}
+                  onClick={() => setMachinePage((p) => Math.min(machineTotalPages, p + 1))}
+                >
+                  Trang tiếp
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -2939,6 +3032,26 @@ export default function TimekeepingDeviceManagement() {
             <p>
               Danh sách Học sinh &amp; Nhân sự của phân hiệu trên phần mềm Web. Bấm <strong>&ldquo;Chụp Camera&rdquo;</strong> hoặc <strong>&ldquo;Chọn ảnh&rdquo;</strong> để gắn ảnh khuôn mặt chuẩn <code>&lt; 200KB</code>, sau đó bấm <strong>&ldquo;Đồng bộ xuống máy&rdquo;</strong>.
             </p>
+            <div
+              style={{
+                marginTop: 8,
+                padding: '7px 11px',
+                borderRadius: 9,
+                background: '#EFFBD9',
+                border: '1px solid #C5E4B3',
+                color: '#1B6B32',
+                fontSize: 12,
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6
+              }}
+            >
+              <Icon name="shield" size={14} />
+              <span>
+                Lưu ý pháp lý (Nghị định 13/2023/NĐ-CP): Chỉ tải lên &amp; đồng bộ ảnh khuôn mặt khi Nhà trường đã có xác nhận đồng ý của Phụ huynh (đối với trẻ em) hoặc Nhân sự phục vụ điểm danh tại trường.
+              </span>
+            </div>
           </div>
 
           <form
@@ -3697,7 +3810,14 @@ export default function TimekeepingDeviceManagement() {
                         return (
                           <tr key={ev._id}>
                             <td>{new Date(ev.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td>
-                            <td><strong>{ev.externalPersonId}</strong></td>
+                            <td>
+                              <strong>{ev.externalPersonId}</strong>
+                              {ev.scanCount > 1 && (
+                                <span style={{ marginLeft: 6, fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
+                                  ({ev.scanCount} lượt quét)
+                                </span>
+                              )}
+                            </td>
                             <td>{ev.employeeName || '—'}</td>
                             {canManageSync && (
                               <td>

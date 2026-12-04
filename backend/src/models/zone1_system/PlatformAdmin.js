@@ -47,6 +47,16 @@ const PlatformAdminSchema = new mongoose.Schema({
   autoCreate: false
 });
 
+PlatformAdminSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.passwordHash;
+    delete ret.totpSecret;
+    delete ret.totpSecretIv;
+    delete ret.totpSecretTag;
+    return ret;
+  }
+});
+
 PlatformAdminSchema.methods.toSafeObject = function() {
   return {
     _id: this._id,

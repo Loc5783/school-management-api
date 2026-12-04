@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
+import { getPublicSystemMeta } from '../api/multiSchool';
 import Icon from '../components/Icon';
+import LegalComplianceModal from '../components/LegalComplianceModal';
 import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
 import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
 
@@ -14,8 +16,31 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showLegalModal, setShowLegalModal] = useState(false);
+  const [publicMeta, setPublicMeta] = useState({
+    systemName: 'Hoa Nắng School',
+    supportEmail: 'support@hoanang.edu.vn'
+  });
   const schoolCodeInputRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublicSystemMeta()
+      .then((res) => {
+        const branding = res.data?.data?.branding || {};
+        if (!cancelled) {
+          setPublicMeta((prev) => ({
+            systemName: branding.systemName || prev.systemName,
+            supportEmail: branding.supportEmail || prev.supportEmail
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const trimmedSchoolCode = schoolCode.trim().toUpperCase();
 
@@ -142,15 +167,15 @@ export default function Login() {
             <div className="preview-metric-card">
               <span className="metric-icon green"><Icon name="attendance" size={17} /></span>
               <div>
-                <strong>98.5%</strong>
+                <strong>Tức thời</strong>
                 <small>Điểm danh &amp; Đón trẻ</small>
               </div>
             </div>
             <div className="preview-metric-card">
               <span className="metric-icon blue"><Icon name="classes" size={17} /></span>
               <div>
-                <strong>1.000+</strong>
-                <small>Trường độc lập</small>
+                <strong>Đa cơ sở</strong>
+                <small>Cách ly dữ liệu riêng</small>
               </div>
             </div>
             <div className="preview-metric-card">
@@ -309,7 +334,7 @@ export default function Login() {
               >
                 {showSchoolCodeField ? 'Ẩn ô Mã trường học' : 'Nhập Mã trường học (nếu trùng tài khoản)'}
               </button>
-              <a href="mailto:admin@hoanang.edu.vn" style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
+              <a href={`mailto:${publicMeta.supportEmail}`} style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
             </div>
 
             {error && <p className="form-error" role="alert"><Icon name="alertCircle" size={16} />{error}</p>}
@@ -320,12 +345,37 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="login-support">
-            <Icon name="shield" size={17} />
-            <span>Dữ liệu từng trường được cách ly &amp; bảo mật an toàn.</span>
+          <div className="login-support" style={{ flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Icon name="shield" size={17} />
+              <span>Cách ly dữ liệu đa trường &amp; tuân thủ NĐ 13/2023/NĐ-CP.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowLegalModal(true)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                color: '#1B6B32',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                textDecoration: 'underline',
+                cursor: 'pointer'
+              }}
+            >
+              Điều khoản SaaS &amp; Bảo vệ dữ liệu
+            </button>
           </div>
         </div>
       </section>
+
+      <LegalComplianceModal
+        isOpen={showLegalModal}
+        onClose={() => setShowLegalModal(false)}
+        systemName={publicMeta.systemName}
+        supportEmail={publicMeta.supportEmail}
+      />
     </main>
   );
 }

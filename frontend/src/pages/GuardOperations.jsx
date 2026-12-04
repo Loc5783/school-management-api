@@ -408,8 +408,10 @@ export default function GuardOperations() {
             </div>
             <div className="guard-live-toolbar">
               <span>{studentPagination.total} học sinh · Trang {searchPage}/{studentPagination.totalPages}</span>
-              <button className="button button-secondary" disabled={searchPage <= 1} onClick={() => setSearchPage(searchPage - 1)}>Trang trước</button>
-              <button className="button button-secondary" disabled={searchPage >= studentPagination.totalPages} onClick={() => setSearchPage(searchPage + 1)}>Trang sau</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="button button-secondary" disabled={searchPage <= 1} onClick={() => setSearchPage(searchPage - 1)}>Trang trước</button>
+                <button className="button button-secondary" disabled={searchPage >= studentPagination.totalPages} onClick={() => setSearchPage(searchPage + 1)}>Trang sau</button>
+              </div>
             </div>
           </article>
           <article className="content-card">

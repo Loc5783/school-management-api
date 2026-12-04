@@ -10,11 +10,14 @@ const deviceAuth = (req, res, next) => {
   if (!configuredKey) {
     return res.status(503).json({ message: 'Thiếu cấu hình DEVICE_INGEST_API_KEY' });
   }
-  if (!providedKey || providedKey.length !== configuredKey.length) {
+  if (!providedKey || typeof providedKey !== 'string') {
     return res.status(401).json({ message: 'Thiết bị chưa được xác thực' });
   }
-  const valid = crypto.timingSafeEqual(Buffer.from(providedKey), Buffer.from(configuredKey));
-  if (!valid) return res.status(401).json({ message: 'Thiết bị chưa được xác thực' });
+  const providedBuf = Buffer.from(providedKey, 'utf8');
+  const configuredBuf = Buffer.from(configuredKey, 'utf8');
+  if (providedBuf.length !== configuredBuf.length || !crypto.timingSafeEqual(providedBuf, configuredBuf)) {
+    return res.status(401).json({ message: 'Thiết bị chưa được xác thực' });
+  }
   return next();
 };
 

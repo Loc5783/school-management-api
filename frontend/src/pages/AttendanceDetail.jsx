@@ -96,10 +96,27 @@ export default function AttendanceDetail() {
         map[sid] = record;
         snap[sid] = { status: record.status, note: record.note || '' };
       });
+      // Bảo toàn tuyệt đối các dòng giáo viên đang sửa dở tay chưa bấm Lưu (không bị SSE cổng trường ghi đè mất ghi chú/trạng thái)
       setAttendanceMap((prev) => {
         const merged = { ...prev };
         Object.entries(map).forEach(([sid, serverRec]) => {
-          merged[sid] = serverRec;
+          const prevRec = prev[sid];
+          const prevSaved = savedSnapshotMap[sid];
+          const hasUnsavedLocalEdit = prevRec
+            ? prevSaved
+              ? prevRec.status !== prevSaved.status || (prevRec.note || '') !== (prevSaved.note || '')
+              : Boolean(prevRec.status || prevRec.note)
+            : false;
+
+          if (hasUnsavedLocalEdit) {
+            merged[sid] = {
+              ...serverRec,
+              status: prevRec.status || serverRec.status,
+              note: prevRec.note !== undefined ? prevRec.note : serverRec.note
+            };
+          } else {
+            merged[sid] = serverRec;
+          }
         });
         return merged;
       });
@@ -107,7 +124,7 @@ export default function AttendanceDetail() {
     } catch {
       // Giữ nguyên state hiện tại nếu mất mạng tạm thời
     }
-  }, [classroomId, attendDate]);
+  }, [classroomId, attendDate, savedSnapshotMap]);
 
   useEffect(() => {
     let active = true;
@@ -121,14 +138,27 @@ export default function AttendanceDetail() {
         ]);
         if (!active) return;
         const list = studentRes.data.data || [];
+        const existingIdSet = new Set(list.map((s) => String(s._id)));
+        const historicalExtraStudents = [];
         const map = {};
         const snap = {};
         (attendanceRes.data.data || []).forEach((record) => {
           const sid = String(record.studentId);
           map[sid] = record;
           snap[sid] = { status: record.status, note: record.note || '' };
+          // Khi xem ngày quá khứ, vẫn hiển thị học sinh đã chuyển lớp / thôi học có bản ghi điểm danh ngày đó
+          if (!existingIdSet.has(sid)) {
+            existingIdSet.add(sid);
+            historicalExtraStudents.push({
+              _id: sid,
+              fullName: record.studentName || 'Học sinh (đã chuyển lớp)',
+              studentCode: 'Lịch sử lớp',
+              gender: 'male',
+              isHistoricalMember: true
+            });
+          }
         });
-        setStudents(list);
+        setStudents([...list, ...historicalExtraStudents]);
         setAttendanceMap(map);
         setSavedSnapshotMap(snap);
       } catch (err) {
@@ -145,17 +175,18 @@ export default function AttendanceDetail() {
     };
   }, [classroomId, attendDate]);
 
-  // Tự động cập nhật ngay khi có học sinh quét mặt Hikvision ở cổng trường (SSE live event)
+  // Tự động cập nhật ngay khi có học sinh thuộc đúng lớp này quét mặt Hikvision ở cổng trường (SSE live event)
   useEffect(() => {
     if (attendDate !== todayStr) return undefined;
     const onLiveGateEvent = (evt) => {
-      if (evt?.detail?.type === 'STUDENT_GATE_SCAN') {
-        void refreshClassAttendanceOnly();
-      }
+      const detail = evt?.detail;
+      if (detail?.type !== 'STUDENT_GATE_SCAN') return;
+      if (detail.classroomId && String(detail.classroomId) !== String(classroomId)) return;
+      void refreshClassAttendanceOnly();
     };
     window.addEventListener('hoanang:campus-live-event', onLiveGateEvent);
     return () => window.removeEventListener('hoanang:campus-live-event', onLiveGateEvent);
-  }, [attendDate, todayStr, refreshClassAttendanceOnly]);
+  }, [attendDate, todayStr, classroomId, refreshClassAttendanceOnly]);
 
   const openStudentHistory = async (student) => {
     setHistoryStudent(student);
@@ -213,33 +244,22 @@ export default function AttendanceDetail() {
   };
 
   const markAllPresent = () => {
-    const unmarkedExists = students.some((student) => !attendanceMap[student._id]?.status);
-    if (unmarkedExists) {
-      // Điền thông minh "Có mặt" cho các bé chưa chọn, giữ nguyên bé đã quẹt mặt Đi muộn hoặc đã có Đơn xin nghỉ phép
-      setAttendanceMap((old) =>
-        Object.fromEntries(
-          students.map((student) => {
-            const cur = old[student._id];
-            if (cur?.status) return [student._id, cur];
-            return [student._id, { ...cur, studentId: student._id, status: 'present' }];
-          })
-        )
-      );
-      setNotice({
-        type: 'success',
-        text: 'Đã điền nhanh "Có mặt" cho các học sinh chưa điểm danh (giữ nguyên các bé Đi muộn / Có phép).'
-      });
-      return;
-    }
-
+    // Luôn bảo toàn các bé đã quẹt mặt Đi muộn ('late') tại cổng và các bé đã có Đơn xin nghỉ phép ('absent_permission')
     setAttendanceMap((old) =>
       Object.fromEntries(
-        students.map((student) => [
-          student._id,
-          { ...old[student._id], studentId: student._id, status: 'present' }
-        ])
+        students.map((student) => {
+          const cur = old[student._id];
+          if (cur?.status === 'late' || cur?.status === 'absent_permission') {
+            return [student._id, cur];
+          }
+          return [student._id, { ...cur, studentId: student._id, status: 'present' }];
+        })
       )
     );
+    setNotice({
+      type: 'success',
+      text: 'Đã điền nhanh "Có mặt" cho các học sinh trong lớp (bảo toàn các bé Đi muộn tại cổng & Nghỉ có phép).'
+    });
   };
 
   const handleSubmit = async () => {
@@ -259,8 +279,8 @@ export default function AttendanceDetail() {
       if (!ok) return;
     }
 
-    const records = [];
-    const updates = [];
+    const batchRecords = [];
+    const historicalUpdates = [];
     let markedCount = 0;
 
     students.forEach((student) => {
@@ -272,10 +292,14 @@ export default function AttendanceDetail() {
       if (record._id) {
         const orig = savedSnapshotMap[sid];
         if (!orig || orig.status !== record.status || (orig.note || '') !== cleanNote) {
-          updates.push({ id: record._id, status: record.status, note: cleanNote });
+          if (student.isHistoricalMember) {
+            historicalUpdates.push({ id: record._id, status: record.status, note: cleanNote });
+          } else {
+            batchRecords.push({ studentId: student._id, status: record.status, note: cleanNote });
+          }
         }
-      } else {
-        records.push({ studentId: student._id, status: record.status, note: cleanNote });
+      } else if (!student.isHistoricalMember) {
+        batchRecords.push({ studentId: student._id, status: record.status, note: cleanNote });
       }
     });
 
@@ -284,7 +308,7 @@ export default function AttendanceDetail() {
       return;
     }
 
-    if (!records.length && !updates.length) {
+    if (!batchRecords.length && !historicalUpdates.length) {
       setNotice({
         type: 'success',
         text: `Bảng điểm danh đã được đồng bộ đầy đủ (${presentStudents.length} có mặt, ${lateStudents.length} muộn, ${absentStudents.length} vắng).`
@@ -295,14 +319,30 @@ export default function AttendanceDetail() {
     setSaving(true);
     setNotice(null);
     try {
-      if (records.length) {
-        await createBulkAttendance({ classroomId, attendDate, records });
+      // Gửi gộp chỉ 1 HTTP request duy nhất cho cả tạo mới và cập nhật trong lớp (chống nghẽn mạng khi 15 lớp cùng lưu lúc 08:00 sáng)
+      if (batchRecords.length) {
+        await createBulkAttendance({
+          classroomId,
+          attendDate,
+          records: batchRecords,
+          upsertExisting: true
+        });
       }
-      if (updates.length) {
+      if (historicalUpdates.length) {
         await Promise.all(
-          updates.map((item) => updateAttendance(item.id, { status: item.status, note: item.note }))
+          historicalUpdates.map((item) => updateAttendance(item.id, { status: item.status, note: item.note }))
         );
       }
+      const freshRes = await getAttendanceByClass(classroomId, attendDate);
+      const nextMap = {};
+      const nextSnap = {};
+      (freshRes.data?.data || []).forEach((rec) => {
+        const sid = String(rec.studentId);
+        nextMap[sid] = rec;
+        nextSnap[sid] = { status: rec.status, note: rec.note || '' };
+      });
+      setAttendanceMap(nextMap);
+      setSavedSnapshotMap(nextSnap);
       setNotice({
         type: 'success',
         text: `Đã lưu điểm danh thành công (${presentStudents.length} có mặt, ${absentStudents.length} vắng, ${lateStudents.length} muộn).`
@@ -310,7 +350,6 @@ export default function AttendanceDetail() {
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Lưu điểm danh chưa thành công.' });
     } finally {
-      await refreshClassAttendanceOnly();
       setSaving(false);
     }
   };

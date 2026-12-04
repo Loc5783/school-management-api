@@ -1066,17 +1066,27 @@ const enterSchoolWorkspace = async (req, res) => {
       }
     }
 
+    const rawSupportReason = String(req.body?.supportReason || '').trim();
+    const supportReason = rawSupportReason
+      ? rawSupportReason.slice(0, 300)
+      : 'Hỗ trợ kỹ thuật và cấu hình theo yêu cầu của Nhà trường';
+
     const schoolToken = generateSchoolUserToken(schoolAdmin, tenant, '4h', {
       isVendorSupport: true,
       vendorUsername: req.platformAdmin.username
     });
+    // NOTE: Ghi nhận lý do hỗ trợ (supportReason) phục vụ đối soát pháp lý vai trò Bên Xử lý Dữ liệu theo Nghị định 13/2023/NĐ-CP
     await PlatformAuditLog.create({
       actorId: req.platformAdmin._id,
       actorUsername: req.platformAdmin.username,
       action: 'ENTER_SCHOOL_WORKSPACE',
       targetType: 'tenant',
       targetId: String(tenant._id),
-      details: { code: tenant.code, asSchoolAdmin: schoolAdmin.username }
+      details: {
+        code: tenant.code,
+        asSchoolAdmin: schoolAdmin.username,
+        supportReason
+      }
     });
 
     const resolvedModules = tenant.config?.moduleGateConfigured

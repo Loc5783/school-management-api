@@ -14,7 +14,16 @@ const {
 
 const SCHOOL_WIDE_READ_ROLES = new Set(['admin', 'principal']);
 
-const hasSchoolWideReadAccess = (user) => SCHOOL_WIDE_READ_ROLES.has(user?.role);
+const SUPERVISOR_TEACHER_POSITIONS = new Set(['youth_leader', 'head_teacher']);
+
+const hasSchoolWideReadAccess = (user) => {
+    if (SCHOOL_WIDE_READ_ROLES.has(user?.role)) return true;
+    if (user?.role === 'teacher') {
+        const pos = user?.position || user?.employeeInfo?.position || '';
+        return SUPERVISOR_TEACHER_POSITIONS.has(pos);
+    }
+    return false;
+};
 
 /**
  * Returns classroom IDs accessible to a teacher within their tenant.

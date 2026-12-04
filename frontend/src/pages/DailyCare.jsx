@@ -15,6 +15,7 @@ import StudentPagination from '../components/StudentPagination';
 import { listStudents } from '../api/students';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
+import { toVietnamDateInput } from '../utils/dateHelpers';
 import { formatAgeGroupLabel } from '../utils/preschoolOptions';
 
 const getTodayYmd = () =>
@@ -29,10 +30,7 @@ const toReportDateKey = (report) => {
   if (report?.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(report.dateKey)) {
     return report.dateKey;
   }
-  if (!report?.reportDate) return '';
-  const d = new Date(report.reportDate);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  return toVietnamDateInput(report?.reportDate);
 };
 
 const formatDateVN = (ymdOrIso) => {

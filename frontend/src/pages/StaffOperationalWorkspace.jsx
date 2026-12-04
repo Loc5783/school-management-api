@@ -164,8 +164,8 @@ export default function StaffOperationalWorkspace() {
         {
           to: '/students',
           icon: 'students',
-          tone: '#0284c7',
-          bg: '#f0f9ff',
+          tone: '#1B6B32',
+          bg: '#EFFBD9',
           title: 'Tra cứu Hồ sơ Học sinh',
           desc: 'Xem thông tin lớp học, liên hệ phụ huynh và ghi chú sức khỏe'
         },
@@ -188,8 +188,8 @@ export default function StaffOperationalWorkspace() {
         {
           to: '/profile?tab=payroll',
           icon: 'money',
-          tone: '#7c3aed',
-          bg: '#f5f3ff',
+          tone: '#8A5200',
+          bg: '#FFF3C4',
           title: 'Lương của tôi & Hợp đồng',
           desc: 'Xem phiếu lương tháng của tôi, hợp đồng lao động và tài khoản nhận lương'
         },
@@ -230,16 +230,16 @@ export default function StaffOperationalWorkspace() {
         {
           to: '/profile?tab=payroll',
           icon: 'money',
-          tone: '#7c3aed',
-          bg: '#f5f3ff',
+          tone: '#8A5200',
+          bg: '#FFF3C4',
           title: 'Hồ sơ & Lương của tôi',
           desc: 'Tra cứu chi tiết số ngày công, phụ cấp, thực lĩnh từng tháng trong Hồ sơ cá nhân'
         },
         {
           to: '/internal-notices',
           icon: 'bell',
-          tone: '#0284c7',
-          bg: '#f0f9ff',
+          tone: '#1B6B32',
+          bg: '#EFFBD9',
           title: 'Bảng tin Nội bộ Nhà trường',
           desc: 'Theo dõi thông báo chung và hướng dẫn công việc từ Ban Giám hiệu'
         },
@@ -268,7 +268,7 @@ export default function StaffOperationalWorkspace() {
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: 16,
-            background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
+            background: 'linear-gradient(135deg, #FFFDF6 0%, #F4FCE3 100%)',
             borderLeft: '4px solid #4EB33A'
           }}
         >
@@ -423,11 +423,11 @@ export default function StaffOperationalWorkspace() {
                     style={{
                       padding: '12px 14px',
                       borderRadius: 10,
-                      background: '#f0f9ff',
-                      border: '1px solid #bae6fd'
+                      background: '#F2FCE2',
+                      border: '1px solid #BCE784'
                     }}
                   >
-                    <strong style={{ color: '#0369a1', fontSize: 14 }}>Phụ trách: {cls.name}</strong>
+                    <strong style={{ color: '#165B2B', fontSize: 14 }}>Phụ trách: {cls.name}</strong>
                     <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>
                       Giáo viên có mặt: {cls.presentTeachers}/{cls.requiredTeachers}
                     </div>

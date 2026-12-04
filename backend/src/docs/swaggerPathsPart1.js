@@ -198,6 +198,37 @@ const swaggerPathsPart1 = {
       }
     }
   },
+  '/api/auth/me/profile': {
+    get: {
+      tags: ['01. Xác thực & Phiên đăng nhập (Auth)'],
+      summary: 'Xem chi tiết hồ sơ cá nhân, liên hệ khẩn cấp và thông tin công tác của người đang đăng nhập',
+      responses: {
+        200: { description: 'Hồ sơ cá nhân chi tiết', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) },
+        401: standardErrorResponses[401]
+      }
+    },
+    put: {
+      tags: ['01. Xác thực & Phiên đăng nhập (Auth)'],
+      summary: 'Cập nhật thông tin cá nhân, số điện thoại, địa chỉ & người liên hệ khẩn cấp',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          properties: {
+            fullName: { type: 'string', example: 'Nguyễn Lan Anh' },
+            phone: { type: 'string', example: '0901234567' },
+            email: { type: 'string', example: 'lananh@hoanang.edu.vn' },
+            address: { type: 'string', example: 'Cầu Giấy, Hà Nội' },
+            emergencyContactName: { type: 'string', example: 'Trần Văn Nam' },
+            emergencyContactPhone: { type: 'string', example: '0912345678' }
+          }
+        })
+      },
+      responses: {
+        200: { description: 'Đã cập nhật hồ sơ cá nhân', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) }
+      }
+    }
+  },
   '/api/auth/me/password': {
     post: {
       tags: ['01. Xác thực & Phiên đăng nhập (Auth)'],
@@ -237,8 +268,18 @@ const swaggerPathsPart1 = {
   },
 
   // ============================================================================
-  // 02. QUẢN TRỊ TỔNG ĐA TRƯỜNG (SUPERADMIN)
+  // 02. QUẢN TRỊ TỔNG ĐA TRƯỜNG & THƯ VIỆN DINH DƯỠNG CHUẨN (SUPERADMIN)
   // ============================================================================
+  '/api/multi-school/public-meta': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: 'Lấy cấu hình nhận diện công khai của nền tảng phục vụ màn hình Đăng nhập',
+      security: [],
+      responses: {
+        200: { description: 'Thông tin nền tảng công khai', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) }
+      }
+    }
+  },
   '/api/multi-school/login': {
     post: {
       tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
@@ -269,6 +310,15 @@ const swaggerPathsPart1 = {
           })
         },
         401: standardErrorResponses[401]
+      }
+    }
+  },
+  '/api/multi-school/me': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Lấy thông tin phiên đăng nhập hiện tại của Quản trị Tổng Đa Trường',
+      responses: {
+        200: { description: 'Thông tin PlatformAdmin', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { $ref: '#/components/schemas/DB_PlatformAdmin' } } }) }
       }
     }
   },
@@ -458,6 +508,209 @@ const swaggerPathsPart1 = {
       }
     }
   },
+  '/api/multi-school/schools/lookup': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Tìm kiếm nhanh danh sách trường theo mã hoặc tên',
+      parameters: [{ name: 'q', in: 'query', schema: { type: 'string', example: 'HOANANG' } }],
+      responses: { 200: { description: 'Danh sách trường khớp từ khóa', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/growth-report': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Báo cáo tăng trưởng nền tảng SaaS theo chuỗi thời gian (Số trường, Tài khoản, Học sinh, ARR Gói Nền & Add-on)',
+      parameters: [{ name: 'months', in: 'query', schema: { type: 'integer', default: 6, example: 12 } }],
+      responses: { 200: { description: 'Chuỗi dữ liệu tăng trưởng và cơ cấu ARR', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/schools/{id}/report': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Xem báo cáo vận hành & doanh thu bản quyền chi tiết của một trường',
+      parameters: [idParam('id', 'ID của Trường (Tenant)')],
+      responses: { 200: { description: 'Báo cáo chi tiết trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/schools/{id}/accounts': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Danh sách tài khoản người dùng của một trường cụ thể',
+      parameters: [idParam('id', 'ID của Trường (Tenant)')],
+      responses: { 200: { description: 'Danh sách tài khoản của trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cấp mới tài khoản quản trị / nhân sự cho một trường',
+      parameters: [idParam('id', 'ID của Trường (Tenant)')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['username', 'password', 'role', 'fullName'], properties: { username: { type: 'string' }, password: { type: 'string' }, role: { type: 'string', example: 'admin' }, fullName: { type: 'string' } } }) },
+      responses: { 201: { description: 'Đã tạo tài khoản cho trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/schools/{id}/accounts/{accountId}': {
+    patch: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cập nhật trạng thái hoặc đặt lại mật khẩu tài khoản thuộc trường',
+      parameters: [idParam('id', 'ID của Trường (Tenant)'), idParam('accountId', 'ID tài khoản User')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', properties: { status: { type: 'string', enum: ['active', 'suspended'] }, newPassword: { type: 'string' } } }) },
+      responses: { 200: { description: 'Đã cập nhật tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/schools/{id}/test-webhook': {
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Gửi gói tin kiểm tra luồng nhận Webhook máy chấm công của trường',
+      parameters: [idParam('id', 'ID của Trường (Tenant)')],
+      responses: { 200: { description: 'Kết quả kiểm tra kết nối Webhook', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/settings': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Xem cấu hình hệ thống, bảng giá Gói Nền / Add-on chuẩn và chính sách bảo mật',
+      responses: { 200: { description: 'Cấu hình toàn hệ thống', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { $ref: '#/components/schemas/DB_SystemSetting' } } }) } }
+    },
+    put: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cập nhật cấu hình hệ thống & đơn giá Gói Nền / các Gói Add-on chuẩn',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_SystemSetting' }) },
+      responses: { 200: { description: 'Đã lưu cấu hình hệ thống', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/audit-logs': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Nhật ký kiểm toán các thao tác cấp Quản trị Tổng Đa Trường',
+      parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 25 } }],
+      responses: { 200: { description: 'Danh sách PlatformAuditLog', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_PlatformAuditLog' } }, pagination: { $ref: '#/components/schemas/PaginationMeta' } } }) } }
+    }
+  },
+  '/api/multi-school/school-logs': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Tra cứu nhật ký hoạt động vận hành liên trường',
+      parameters: [{ name: 'tenantId', in: 'query', schema: { type: 'string' } }, { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } }],
+      responses: { 200: { description: 'Nhật ký hoạt động các trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/notifications/dispatch': {
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Phát thông báo điều hành từ Hệ thống Tổng xuống các trường / nhóm vai trò',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['title', 'message'],
+          properties: {
+            title: { type: 'string', example: 'Thông báo bảo trì định kỳ hệ thống' },
+            message: { type: 'string', example: 'Hệ thống cập nhật kho thực đơn dinh dưỡng mới lúc 22:00.' },
+            tenantIds: { type: 'array', items: { type: 'string' }, description: 'Mảng ID trường nhận (bỏ trống = gửi toàn bộ trường đang hoạt động)' },
+            roles: { type: 'array', items: { type: 'string' }, example: ['admin', 'principal', 'chef'] }
+          }
+        })
+      },
+      responses: { 201: { description: 'Đã phát thông báo liên trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/nutrition/library': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Tổng quan Thư viện Dinh dưỡng Chuẩn Hệ thống (Nguyên liệu gốc, Món ăn mẫu & Thực đơn mẫu tuần)',
+      responses: { 200: { description: 'Thống kê & dữ liệu thư viện dinh dưỡng dùng chung cho các trường chọn nhanh', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/nutrition/reseed': {
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Khởi tạo / Đồng bộ lại bộ Nguyên liệu, Món ăn & Thực đơn mẫu chuẩn dinh dưỡng mầm non Việt Nam',
+      responses: { 200: { description: 'Đã đồng bộ dữ liệu mẫu chuẩn', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/multi-school/nutrition/ingredients': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Danh sách Nguyên liệu chuẩn hệ thống kèm hàm lượng Kcal, Protein, Lipid, Glucid / 100g',
+      responses: { 200: { description: 'Danh sách IngredientMaster chuẩn hệ thống', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_IngredientMaster' } } } }) } }
+    },
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Thêm mới Nguyên liệu chuẩn vào thư viện toàn hệ thống',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_IngredientMaster' }) },
+      responses: { 201: { description: 'Nguyên liệu mẫu vừa tạo', content: jsonContent({ type: 'object', properties: { data: { $ref: '#/components/schemas/DB_IngredientMaster' } } }) } }
+    }
+  },
+  '/api/multi-school/nutrition/ingredients/{id}': {
+    put: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cập nhật hàm lượng dinh dưỡng / dị ứng của Nguyên liệu chuẩn hệ thống',
+      parameters: [idParam('id', 'ID nguyên liệu mẫu')],
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_IngredientMaster' }) },
+      responses: { 200: { description: 'Đã cập nhật nguyên liệu mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    delete: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Xóa Nguyên liệu mẫu khỏi thư viện hệ thống',
+      parameters: [idParam('id', 'ID nguyên liệu mẫu')],
+      responses: { 200: { description: 'Đã xóa nguyên liệu mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
+  '/api/multi-school/nutrition/dishes': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Danh sách Món ăn mẫu chuẩn hệ thống (Tự tính Kcal, P-L-G theo định lượng từng nhóm tuổi)',
+      responses: { 200: { description: 'Danh sách Dish mẫu toàn hệ thống', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_Dish' } } } }) } }
+    },
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Tạo Món ăn mẫu chuẩn hệ thống để các trường chọn sẵn vào thực đơn',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_Dish' }) },
+      responses: { 201: { description: 'Món ăn mẫu vừa tạo', content: jsonContent({ type: 'object', properties: { data: { $ref: '#/components/schemas/DB_Dish' } } }) } }
+    }
+  },
+  '/api/multi-school/nutrition/dishes/{id}': {
+    put: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cập nhật công thức nguyên liệu & dinh dưỡng của Món ăn mẫu hệ thống',
+      parameters: [idParam('id', 'ID món ăn mẫu')],
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_Dish' }) },
+      responses: { 200: { description: 'Đã cập nhật món ăn mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    delete: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Xóa Món ăn mẫu khỏi thư viện hệ thống',
+      parameters: [idParam('id', 'ID món ăn mẫu')],
+      responses: { 200: { description: 'Đã xóa món ăn mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
+  '/api/multi-school/nutrition/menu-templates': {
+    get: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Danh sách Thực đơn Mẫu Tuần chuẩn dinh dưỡng để các trường áp dụng 1 chạm',
+      responses: { 200: { description: 'Danh sách MenuTemplate chuẩn hệ thống', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_MenuTemplate' } } } }) } }
+    },
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Ban hành Thực đơn Mẫu Tuần mới kèm chỉ số Kcal & cân đối P–L–G',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_MenuTemplate' }) },
+      responses: { 201: { description: 'Thực đơn mẫu vừa ban hành', content: jsonContent({ type: 'object', properties: { data: { $ref: '#/components/schemas/DB_MenuTemplate' } } }) } }
+    }
+  },
+  '/api/multi-school/nutrition/menu-templates/{id}': {
+    put: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Cập nhật Thực đơn Mẫu Tuần chuẩn hệ thống',
+      parameters: [idParam('id', 'ID thực đơn mẫu')],
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_MenuTemplate' }) },
+      responses: { 200: { description: 'Đã cập nhật thực đơn mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    delete: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Xóa Thực đơn Mẫu Tuần khỏi thư viện hệ thống',
+      parameters: [idParam('id', 'ID thực đơn mẫu')],
+      responses: { 200: { description: 'Đã xóa thực đơn mẫu', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
 
   // ============================================================================
   // 03. TRƯỜNG, PHÂN HIỆU / CƠ SỞ & TÀI KHOẢN (SYSTEM)
@@ -601,6 +854,73 @@ const swaggerPathsPart1 = {
       responses: { 201: { description: 'Đã tạo tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
+  '/api/system/school-info': {
+    put: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin] Cập nhật thông tin hồ sơ nhà trường, liên hệ & cấu hình vận hành chung của trường',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          properties: {
+            name: { type: 'string', example: 'Trường Mầm non Hoa Nắng - Cơ sở A' },
+            contactEmail: { type: 'string', example: 'lienhe@hoanang.edu.vn' },
+            contactPhone: { type: 'string', example: '02438889999' },
+            address: { type: 'string', example: 'Cầu Giấy, Hà Nội' }
+          }
+        })
+      },
+      responses: { 200: { description: 'Đã cập nhật thông tin trường', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/accounts/{id}': {
+    patch: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Cập nhật thông tin, trạng thái khóa/mở hoặc đặt lại mật khẩu tài khoản nhân sự nội bộ',
+      parameters: [idParam('id', 'ID tài khoản User')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', properties: { fullName: { type: 'string' }, phone: { type: 'string' }, status: { type: 'string', enum: ['active', 'suspended'] }, newPassword: { type: 'string' } } }) },
+      responses: { 200: { description: 'Đã cập nhật tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    delete: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Ngừng kích hoạt an toàn tài khoản nhân sự nội bộ',
+      parameters: [idParam('id', 'ID tài khoản User')],
+      responses: { 200: { description: 'Đã ngừng kích hoạt tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
+  '/api/system/accounts/{id}/role': {
+    patch: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Chuyển đổi vai trò phân quyền của tài khoản nhân sự nội bộ',
+      parameters: [idParam('id', 'ID tài khoản User')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['role'], properties: { role: { type: 'string', enum: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] } } }) },
+      responses: { 200: { description: 'Đã đổi vai trò tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/accounts/handover-slips': {
+    get: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Danh sách Phiếu bàn giao tài khoản đăng nhập cho Nhân sự & Phụ huynh',
+      parameters: [{ name: 'role', in: 'query', schema: { type: 'string' } }, { name: 'delivered', in: 'query', schema: { type: 'boolean' } }],
+      responses: { 200: { description: 'Danh sách phiếu bàn giao tài khoản', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/accounts/handover-slips/delivered': {
+    patch: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Đánh dấu hàng loạt phiếu bàn giao tài khoản đã trao tận tay người nhận',
+      requestBody: { required: true, content: jsonContent({ type: 'object', properties: { userIds: { type: 'array', items: { type: 'string' } } } }) },
+      responses: { 200: { description: 'Đã xác nhận bàn giao', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/accounts/handover-slips/{id}/reissue-password': {
+    post: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, hr] Cấp lại mật khẩu khởi tạo mới để in lại Phiếu bàn giao tài khoản',
+      parameters: [idParam('id', 'ID tài khoản User')],
+      responses: { 200: { description: 'Đã cấp lại mật khẩu bàn giao', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
   '/api/system/parents': {
     get: {
       tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
@@ -617,6 +937,57 @@ const swaggerPathsPart1 = {
           })
         }
       }
+    },
+    post: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin] Tạo thủ công tài khoản Phụ huynh và gắn danh sách con theo học',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['username', 'fullName'],
+          properties: {
+            username: { type: 'string', example: '0912345678' },
+            password: { type: 'string', example: '123456' },
+            fullName: { type: 'string', example: 'Nguyễn Văn Hùng' },
+            phone: { type: 'string', example: '0912345678' },
+            studentIds: { type: 'array', items: { type: 'string' } }
+          }
+        })
+      },
+      responses: { 201: { description: 'Tài khoản phụ huynh vừa tạo', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/parents/auto-sync-preview': {
+    get: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, principal] Xem trước danh sách tự động tạo & gộp tài khoản Phụ huynh (anh/chị/em trùng SĐT)',
+      responses: { 200: { description: 'Kết quả đối soát SĐT phụ huynh trên toàn bộ học sinh đang học', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/parents/auto-sync': {
+    post: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin, principal] Thực thi tự động khởi tạo & gộp chung con cho các tài khoản Phụ huynh theo SĐT',
+      responses: { 200: { description: 'Thống kê số tài khoản phụ huynh mới tạo và số con đã gộp', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/parents/{id}/students': {
+    patch: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin] Cập nhật danh sách học sinh (con) liên kết với một tài khoản Phụ huynh',
+      parameters: [idParam('id', 'ID tài khoản Phụ huynh')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['studentIds'], properties: { studentIds: { type: 'array', items: { type: 'string' } } } }) },
+      responses: { 200: { description: 'Đã cập nhật liên kết con', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/system/parents/{id}/status': {
+    patch: {
+      tags: ['03. Trường, Phân hiệu & Tài khoản (System)'],
+      summary: '[admin] Kích hoạt hoặc tạm khóa tài khoản Phụ huynh',
+      parameters: [idParam('id', 'ID tài khoản Phụ huynh')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['active', 'suspended'] } } }) },
+      responses: { 200: { description: 'Đã cập nhật trạng thái', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
 
@@ -680,6 +1051,13 @@ const swaggerPathsPart1 = {
         409: { description: 'Trùng tên lớp trong cùng phân hiệu & năm học', content: jsonContent({ $ref: '#/components/schemas/ApiErrorResponse' }) },
         422: standardErrorResponses[422]
       }
+    }
+  },
+  '/api/classrooms/teacher-candidates': {
+    get: {
+      tags: ['04. Lớp học (Classrooms)'],
+      summary: '[admin, principal, hr] Danh sách giáo viên đủ điều kiện phân công làm Giáo viên chủ nhiệm',
+      responses: { 200: { description: 'Danh sách ứng viên GVCN', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
   '/api/classrooms/{id}': {
@@ -865,6 +1243,60 @@ const swaggerPathsPart1 = {
         })
       },
       responses: { 200: { description: 'Hồ sơ sau khi cập nhật', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { $ref: '#/components/schemas/DB_Student' } } }) } }
+    },
+    delete: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal] Đánh dấu thôi học / Xóa mềm an toàn (giữ lịch sử điểm danh & học phí, tự ngắt đồng bộ máy chấm công)',
+      parameters: [idParam('id', 'ID học sinh')],
+      responses: { 200: { description: 'Đã chuyển trạng thái thôi học an toàn', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
+  '/api/students/{id}/status': {
+    patch: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal] Chuyển trạng thái theo học của học sinh (enrolled | temporarily_absent | withdrawn | graduated)',
+      parameters: [idParam('id', 'ID học sinh')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['enrolled', 'temporarily_absent', 'withdrawn', 'graduated'], example: 'temporarily_absent' }, note: { type: 'string' } } }) },
+      responses: { 200: { description: 'Đã cập nhật trạng thái học sinh', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/students/{id}/daily-reports': {
+    get: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal, teacher, parent] Xem lịch sử nhận xét Sổ chăm sóc hàng ngày (Ăn, Ngủ, Sức khỏe) của học sinh',
+      parameters: [idParam('id', 'ID học sinh')],
+      responses: { 200: { description: 'Danh sách nhận xét chăm sóc theo ngày', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    put: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal, teacher] Ghi nhận nhận xét ăn, ngủ, vệ sinh & sức khỏe cá nhân trong ngày cho học sinh',
+      parameters: [idParam('id', 'ID học sinh')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', properties: { date: { type: 'string', format: 'date' }, mealNote: { type: 'string' }, sleepNote: { type: 'string' }, healthNote: { type: 'string' } } }) },
+      responses: { 200: { description: 'Đã lưu sổ chăm sóc cá nhân', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/students/{id}/growth-records/{recordId}': {
+    delete: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal, teacher] Xóa một bản ghi Cân nặng & Chiều cao bị nhập nhầm',
+      parameters: [idParam('id', 'ID học sinh'), idParam('recordId', 'ID bản ghi tăng trưởng')],
+      responses: { 200: { description: 'Đã xóa bản ghi tăng trưởng', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/students/{id}/vaccinations/{vaxId}': {
+    delete: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, principal, teacher] Xóa một mũi tiêm chủng trong sổ tiêm của học sinh',
+      parameters: [idParam('id', 'ID học sinh'), idParam('vaxId', 'ID mũi tiêm')],
+      responses: { 200: { description: 'Đã xóa mũi tiêm', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/students/{id}/transfer-history': {
+    get: {
+      tags: ['05. Học sinh, Y tế & Nhập Excel (Students)'],
+      summary: '[admin, hr, principal, teacher, parent] Xem toàn bộ lịch sử chuyển lớp của học sinh',
+      parameters: [idParam('id', 'ID học sinh')],
+      responses: { 200: { description: 'Danh sách StudentTransferHistory', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_StudentTransferHistory' } } } }) } }
     }
   },
   '/api/students/{id}/growth-records': {
@@ -1041,6 +1473,46 @@ const swaggerPathsPart1 = {
   // ============================================================================
   // 06. ĐIỂM DANH HỌC SINH & ĐƠN XIN NGHỈ HỌC (ATTENDANCE)
   // ============================================================================
+  '/api/attendance': {
+    post: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[teacher, admin, principal] Ghi nhận điểm danh lẻ cho một học sinh trong ngày',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['studentId', 'classroomId', 'status'],
+          properties: {
+            studentId: { type: 'string', example: '674580a1b2c3d4e5f6000301' },
+            classroomId: { type: 'string', example: '674580a1b2c3d4e5f6000101' },
+            attendDate: { type: 'string', format: 'date', example: '2026-12-04' },
+            status: { type: 'string', enum: ['present', 'late', 'absent', 'absent_permission'], example: 'present' },
+            note: { type: 'string', example: '' }
+          }
+        })
+      },
+      responses: { 201: { description: 'Bản ghi điểm danh vừa lưu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/attendance/check-in': {
+    post: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[teacher, admin, principal, guard, hr] Điểm danh học sinh tự động bằng Thẻ từ RFID / Mã QR / Mã số học sinh tại Kiosk',
+      description: 'Tự động khớp mã thẻ hoặc mã học sinh theo trường, ghi nhận giờ đến lớp, cập nhật suất ăn Bếp bán trú và gửi thông báo cho Phụ huynh.',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['identifier'],
+          properties: {
+            identifier: { type: 'string', description: 'Mã thẻ RFID/NFC hoặc Mã học sinh (studentCode)', example: '26270001' },
+            method: { type: 'string', enum: ['card', 'qr', 'face'], default: 'card', example: 'card' }
+          }
+        })
+      },
+      responses: { 200: { description: 'Đã điểm danh học sinh đến lớp', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
   '/api/attendance/class/{classroomId}': {
     get: {
       tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
@@ -1112,6 +1584,35 @@ const swaggerPathsPart1 = {
         })
       },
       responses: { 200: { description: 'Bản ghi sau cập nhật', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { $ref: '#/components/schemas/DB_StudentAttendance' } } }) } }
+    },
+    delete: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[admin] Xóa bản ghi điểm danh tạo nhầm',
+      parameters: [idParam('id', 'ID bản ghi StudentAttendance')],
+      responses: { 200: { description: 'Đã xóa bản ghi điểm danh', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
+    }
+  },
+  '/api/attendance/student/{studentId}': {
+    get: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[parent, teacher, admin, principal] Xem lịch sử điểm danh theo tháng của một học sinh',
+      parameters: [
+        idParam('studentId', 'ID học sinh'),
+        { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
+        { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } }
+      ],
+      responses: { 200: { description: 'Danh sách StudentAttendance của học sinh', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_StudentAttendance' } } } }) } }
+    }
+  },
+  '/api/attendance/reports/absence': {
+    get: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[teacher, admin, principal] Báo cáo thống kê học sinh vắng mặt, đi muộn & nghỉ có phép theo ngày / khoảng ngày',
+      parameters: [
+        { name: 'date', in: 'query', schema: { type: 'string', format: 'date' } },
+        { name: 'classroomId', in: 'query', schema: { type: 'string' } }
+      ],
+      responses: { 200: { description: 'Báo cáo vắng mặt & chuyên cần', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
   '/api/attendance/leave-requests': {
@@ -1139,6 +1640,41 @@ const swaggerPathsPart1 = {
         })
       },
       responses: { 201: { description: 'Đã tạo đơn xin nghỉ phép', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/attendance/leave-requests/{id}/review': {
+    patch: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[admin, principal] Phê duyệt hoặc từ chối Đơn xin nghỉ học của học sinh (Tự động đồng bộ trạng thái `absent_permission` sang bảng điểm danh các ngày nghỉ)',
+      parameters: [idParam('id', 'ID đơn xin nghỉ StudentLeaveRequest')],
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['status'],
+          properties: {
+            status: { type: 'string', enum: ['approved', 'rejected'], example: 'approved' },
+            reviewNote: { type: 'string', example: 'Nhà trường đã ghi nhận và báo bếp cắt suất ăn ngày bé nghỉ.' }
+          }
+        })
+      },
+      responses: { 200: { description: 'Đã duyệt đơn và đồng bộ sổ điểm danh', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/attendance/leave-requests/{id}/cancel': {
+    patch: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[parent] Phụ huynh chủ động hủy Đơn xin nghỉ học đang ở trạng thái chờ duyệt',
+      parameters: [idParam('id', 'ID đơn xin nghỉ StudentLeaveRequest')],
+      responses: { 200: { description: 'Đã hủy đơn xin nghỉ học', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/attendance/webhook/logs': {
+    get: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[admin, principal, hr] Nhật ký các gói tin sự kiện khuôn mặt/thẻ nhận từ máy chấm công Hikvision',
+      parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 30 } }],
+      responses: { 200: { description: 'Danh sách TimekeepingWebhookLog', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
 
@@ -1330,6 +1866,132 @@ const swaggerPathsPart1 = {
         })
       },
       responses: { 201: { description: 'Đã phát hành OTP 10 phút tới thông báo của Phụ huynh', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/pickup-otp/{id}/verify': {
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, teacher, admin, principal] Xác thực mã OTP 6 số từ Phụ huynh để hoàn tất bàn giao người đón thay 1 lần',
+      parameters: [idParam('id', 'ID phiên PickupOtpChallenge')],
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['otpCode'], properties: { otpCode: { type: 'string', example: '482915' } } }) },
+      responses: { 200: { description: 'Xác thực OTP hợp lệ và xác nhận đón trẻ thành công', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/pickups/{id}/confirm': {
+    patch: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[teacher, guard, admin, principal] Xác nhận bàn giao theo lịch hẹn đón / vé QR Phụ huynh đã đăng ký trước',
+      parameters: [idParam('id', 'ID bản ghi PickupRecord')],
+      responses: { 200: { description: 'Đã xác nhận bàn giao trẻ', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/pickups/{id}/cancel': {
+    patch: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[parent, admin] Hủy lịch hẹn đón trẻ chưa thực hiện',
+      parameters: [idParam('id', 'ID bản ghi PickupRecord')],
+      responses: { 200: { description: 'Đã hủy lịch hẹn đón', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/qr/resolve': {
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Quét & giải mã vé QR đón trẻ của Phụ huynh tại cổng bảo vệ',
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['qrPayload'], properties: { qrPayload: { type: 'string', description: 'Chuỗi mã hóa từ thẻ QR đón trẻ trên ứng dụng Phụ huynh' } } }) },
+      responses: { 200: { description: 'Thông tin học sinh, lớp học, người đón hợp lệ và trạng thái điểm danh hôm nay', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/dashboard': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Tổng quan Bàn trực Bảo vệ cổng trường (Lượt ra vào, Khách thăm, Giao hàng, Sự cố & Trạng thái khẩn cấp)',
+      responses: { 200: { description: 'Số liệu trực cổng thời gian thực', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/gate-events': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Nhật ký sự kiện học sinh vào / rời cổng trường trong ngày',
+      responses: { 200: { description: 'Danh sách StudentGateEvent', content: jsonContent({ type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/DB_StudentGateEvent' } } } }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Ghi nhận sự kiện học sinh qua cổng trường',
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['studentId', 'direction'], properties: { studentId: { type: 'string' }, direction: { type: 'string', enum: ['arrival', 'departure'] }, note: { type: 'string' } } }) },
+      responses: { 201: { description: 'Đã ghi nhận sự kiện cổng', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/visitors': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Sổ theo dõi khách đến liên hệ công tác tại trường',
+      responses: { 200: { description: 'Danh sách SchoolVisitor', content: jsonContent({ type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/DB_SchoolVisitor' } } } }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Đăng ký khách vào trường làm việc',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_SchoolVisitor' }) },
+      responses: { 201: { description: 'Đã ghi sổ khách đến', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/visitors/{id}/check-out': {
+    patch: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Xác nhận khách rời khỏi cổng trường',
+      parameters: [idParam('id', 'ID lượt khách SchoolVisitor')],
+      responses: { 200: { description: 'Đã chốt giờ khách ra cổng', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/incidents': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Danh sách Biên bản sự cố an ninh / an toàn cổng trường',
+      responses: { 200: { description: 'Danh sách SecurityIncident', content: jsonContent({ type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/DB_SecurityIncident' } } } }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Lập biên bản sự cố an ninh mới & báo ngay cho Ban Giám hiệu',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_SecurityIncident' }) },
+      responses: { 201: { description: 'Đã lập biên bản sự cố', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/handovers': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Sổ bàn giao ca trực Bảo vệ',
+      responses: { 200: { description: 'Danh sách GuardShiftHandover', content: jsonContent({ type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/DB_GuardShiftHandover' } } } }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Tạo biên bản bàn giao ca trực cho ca kế tiếp',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_GuardShiftHandover' }) },
+      responses: { 201: { description: 'Đã tạo biên bản bàn giao ca', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/deliveries': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Nhật ký xe giao thực phẩm bếp & vật tư nhà cung cấp qua cổng',
+      responses: { 200: { description: 'Danh sách SupplierDelivery', content: jsonContent({ type: 'object', properties: { data: { type: 'array', items: { $ref: '#/components/schemas/DB_SupplierDelivery' } } } }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Ghi nhận lượt giao nhận hàng hóa nhà cung cấp tại cổng',
+      requestBody: { required: true, content: jsonContent({ $ref: '#/components/schemas/DB_SupplierDelivery' }) },
+      responses: { 201: { description: 'Đã ghi nhận giao hàng', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/guard/emergency-mode': {
+    get: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal, teacher] Kiểm tra trạng thái Cảnh báo Khẩn cấp hiện hành của trường',
+      responses: { 200: { description: 'Trạng thái khẩn cấp hiện tại', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    },
+    post: {
+      tags: ['07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)'],
+      summary: '[guard, admin, principal] Kích hoạt chế độ Cảnh báo Khẩn cấp toàn trường (khóa cổng / sơ tán)',
+      requestBody: { required: true, content: jsonContent({ type: 'object', required: ['type', 'reason'], properties: { type: { type: 'string', example: 'lockdown' }, reason: { type: 'string', example: 'Kiểm soát an ninh khẩn cấp cổng chính' } } }) },
+      responses: { 201: { description: 'Đã kích hoạt chế độ khẩn cấp', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   }
 };

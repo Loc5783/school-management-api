@@ -393,8 +393,8 @@ export default function StudentTransferManagement() {
                     textAlign: 'left',
                     padding: '8px 12px',
                     borderRadius: '8px',
-                    border: selectedStudent?._id === s._id ? '2px solid #4EB33A' : '1px solid #e2e8f0',
-                    background: selectedStudent?._id === s._id ? '#F2FCE2' : '#fff',
+                    border: selectedStudent?._id === s._id ? '2px solid #4EB33A' : '1px solid #DFD3B6',
+                    background: selectedStudent?._id === s._id ? '#F2FCE2' : '#FFFDF8',
                     cursor: (saving || refreshing || !!indeterminateOp) ? 'not-allowed' : 'pointer',
                     opacity: (saving || refreshing || !!indeterminateOp) ? 0.6 : 1
                   }}
@@ -472,7 +472,7 @@ export default function StudentTransferManagement() {
                       disabled={saving || refreshing || !!indeterminateOp}
                       value={toClassroomId}
                       onChange={(e) => handleFieldChange('toClassroomId', e.target.value)}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#F4ECD6' : '#FFFDF8' }}
                     >
                       <option value="">-- Chọn lớp tiếp nhận --</option>
                       {destinationOptions.map((c) => {
@@ -497,7 +497,7 @@ export default function StudentTransferManagement() {
                       disabled={saving || refreshing || !!indeterminateOp}
                       value={effectiveDate}
                       onChange={(e) => handleFieldChange('effectiveDate', e.target.value)}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#F4ECD6' : '#FFFDF8' }}
                     />
                   </label>
 
@@ -512,7 +512,7 @@ export default function StudentTransferManagement() {
                       value={reason}
                       onChange={(e) => handleFieldChange('reason', e.target.value)}
                       placeholder="Nhập lý do chuyển lớp (ví dụ: Thay đổi độ tuổi, theo nguyện vọng phụ huynh, điều chỉnh sĩ số)..."
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#f1f5f9' : '#fff' }}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #DFD3B6', background: (saving || refreshing || !!indeterminateOp) ? '#F4ECD6' : '#FFFDF8' }}
                     />
                   </label>
 

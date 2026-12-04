@@ -101,7 +101,7 @@ const schoolAuthMiddleware = async (req, res, next) => {
         try {
           const legacyDecoded = verifyToken(token);
           if (!legacyDecoded.purpose && !legacyDecoded.tenantId) {
-            const user = await User.findById(legacyDecoded.sub || legacyDecoded.subject);
+            const user = await User.findById(legacyDecoded.sub || legacyDecoded.subject).select('-passwordHash');
             if (!user || user.status !== 'active' || user.tenantId || (user.accessEndsAt && user.accessEndsAt <= new Date())) {
               return res.status(401).json({
                 success: false,

@@ -133,62 +133,78 @@ export default function SmartAttendance({ embedded = false, defaultEmployeeCode 
 
           {mode === 'employee-code' && (
             <div className="kiosk-mode">
-              <span className="kiosk-icon"><Icon name="clock" size={30} /></span>
+              <span className="kiosk-icon"><Icon name="clock" size={28} /></span>
               <p className="card-kicker">DÀNH CHO NHÂN VIÊN</p>
               <h3>Ghi nhận giờ vào / ra ca</h3>
               <p>Nhập mã nhân viên được cấp (hoặc mã thẻ nhân viên) để ghi nhận thời gian vào ca hoặc ra ca trực tiếp.</p>
               <form onSubmit={submitEmployeeCode} className="kiosk-code-form">
-                <label htmlFor="attendance-action">Loại ghi nhận</label>
-                <select id="attendance-action" value={attendanceAction} onChange={(event) => setAttendanceAction(event.target.value)}>
-                  <option value="check-in">Vào ca</option>
-                  <option value="check-out">Ra ca</option>
-                </select>
-                <label htmlFor="employee-code">Mã nhân viên</label>
-                <div>
-                  <input
-                    id="employee-code"
-                    value={employeeCode}
-                    onChange={(event) => setEmployeeCode(event.target.value.toUpperCase())}
-                    placeholder="Ví dụ: NV-2026-001 hoặc 1"
-                    autoComplete="off"
-                    autoFocus
-                    maxLength="50"
-                  />
-                  <button className="button button-primary" type="submit" disabled={submittingCode}>
-                    <Icon name="check" size={17} />
-                    {submittingCode ? 'Đang ghi nhận...' : `Xác nhận ${attendanceAction === 'check-out' ? 'ra ca' : 'vào ca'}`}
-                  </button>
+                <div className="kiosk-code-grid">
+                  <div className="kiosk-field-group">
+                    <label htmlFor="attendance-action">Loại ghi nhận</label>
+                    <select
+                      id="attendance-action"
+                      value={attendanceAction}
+                      onChange={(event) => setAttendanceAction(event.target.value)}
+                    >
+                      <option value="check-in">Vào ca làm việc</option>
+                      <option value="check-out">Ra ca &amp; Chốt giờ</option>
+                    </select>
+                  </div>
+                  <div className="kiosk-field-group">
+                    <label htmlFor="employee-code">Mã nhân viên</label>
+                    <input
+                      id="employee-code"
+                      value={employeeCode}
+                      onChange={(event) => setEmployeeCode(event.target.value.toUpperCase())}
+                      placeholder="VD: NV-2026-001 hoặc 1234"
+                      autoComplete="off"
+                      autoFocus
+                      maxLength="50"
+                    />
+                  </div>
                 </div>
+                <button className="button button-primary kiosk-submit-btn" type="submit" disabled={submittingCode}>
+                  <Icon name="check" size={17} />
+                  {submittingCode ? 'Đang ghi nhận...' : `Xác nhận ${attendanceAction === 'check-out' ? 'ra ca' : 'vào ca'}`}
+                </button>
               </form>
-              <p className="scanner-hint"><Icon name="shield" size={15} />Hỗ trợ liên thông: Sáng quẹt mặt Hikvision / chấm Web, chiều bấm Ra ca tại đây vẫn khớp giờ đầy đủ.</p>
+              <p className="scanner-hint">
+                <Icon name="shield" size={16} />
+                <span>Hỗ trợ liên thông: Sáng quẹt mặt Hikvision / chấm Web, chiều bấm Ra ca tại đây vẫn khớp giờ đầy đủ.</span>
+              </p>
             </div>
           )}
 
           {mode === 'card' && (
             <div className="kiosk-mode">
-              <span className="kiosk-icon"><Icon name="card" size={30} /></span>
+              <span className="kiosk-icon"><Icon name="card" size={28} /></span>
               <p className="card-kicker">ĐẦU ĐỌC THẺ RFID / MÃ HỌC SINH</p>
               <h3>Điểm danh học sinh qua thẻ từ hoặc mã số</h3>
               <p>Đưa thẻ vào đầu đọc USB RFID/NFC (tự động gửi Enter) hoặc nhập trực tiếp Mã thẻ / Mã học sinh để điểm danh đến lớp.</p>
               <form onSubmit={submitStudentCard} className="kiosk-code-form">
-                <label htmlFor="student-card-code">Mã thẻ RFID hoặc Mã học sinh</label>
-                <div>
-                  <input
-                    id="student-card-code"
-                    value={studentCardCode}
-                    onChange={(event) => setStudentCardCode(event.target.value.toUpperCase())}
-                    placeholder="Quẹt thẻ hoặc nhập VD: 26270001"
-                    autoComplete="off"
-                    autoFocus
-                    maxLength="50"
-                  />
-                  <button className="button button-primary" type="submit" disabled={submittingCard}>
-                    <Icon name="check" size={17} />
-                    {submittingCard ? 'Đang điểm danh...' : 'Điểm danh đến trường'}
-                  </button>
+                <div className="kiosk-field-group">
+                  <label htmlFor="student-card-code">Mã thẻ RFID hoặc Mã học sinh</label>
+                  <div className="kiosk-inline-row">
+                    <input
+                      id="student-card-code"
+                      value={studentCardCode}
+                      onChange={(event) => setStudentCardCode(event.target.value.toUpperCase())}
+                      placeholder="Quẹt thẻ hoặc nhập VD: 26270001"
+                      autoComplete="off"
+                      autoFocus
+                      maxLength="50"
+                    />
+                    <button className="button button-primary" type="submit" disabled={submittingCard}>
+                      <Icon name="check" size={17} />
+                      {submittingCard ? 'Đang điểm danh...' : 'Điểm danh đến trường'}
+                    </button>
+                  </div>
                 </div>
               </form>
-              <p className="scanner-hint"><Icon name="shield" size={15} />Tự động cập nhật vào sổ điểm danh lớp, báo suất ăn bếp và gửi thông báo cho Phụ huynh.</p>
+              <p className="scanner-hint">
+                <Icon name="shield" size={16} />
+                <span>Tự động cập nhật vào sổ điểm danh lớp, báo suất ăn bếp và gửi thông báo cho Phụ huynh.</span>
+              </p>
             </div>
           )}
 

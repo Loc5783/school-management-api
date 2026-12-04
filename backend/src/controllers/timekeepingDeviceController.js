@@ -1000,9 +1000,25 @@ async function getUnmappedEvents(req, res) {
       filter.deviceId = String(deviceCode).trim();
     }
 
-    const unmapped = await RawAttendanceEvent.find(filter)
-      .sort({ occurredAt: -1 })
-      .limit(50);
+    // Gom nhóm theo từng cặp (deviceId, externalPersonId) để 1 người quét thử nhiều lần không đẩy mất người khác hoặc nhân bản dòng UI
+    const grouped = await RawAttendanceEvent.aggregate([
+      { $match: filter },
+      { $sort: { occurredAt: -1 } },
+      {
+        $group: {
+          _id: { deviceId: '$deviceId', externalPersonId: '$externalPersonId' },
+          latestDoc: { $first: '$$ROOT' },
+          scanCount: { $sum: 1 }
+        }
+      },
+      { $sort: { 'latestDoc.occurredAt': -1 } },
+      { $limit: 100 }
+    ]);
+
+    const unmapped = grouped.map((g) => ({
+      ...g.latestDoc,
+      scanCount: g.scanCount
+    }));
 
     return res.json({ success: true, data: unmapped });
   } catch (err) {
@@ -1117,6 +1133,9 @@ async function discoverLanDevices(req, res) {
 async function checkDeviceCapacity(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
+    }
     const health = await biometricSyncService.checkDeviceCapacityAndHealth(tenantId, req.params.id);
     return res.json({
       success: Boolean(health.online),
@@ -1256,6 +1275,9 @@ async function quickBidirectionalSync(req, res) {
 async function linkPulledDeviceUser(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
+    }
     const result = await biometricSyncService.linkPulledDeviceUserToSubject(tenantId, req.params.id, {
       externalPersonId: req.body?.externalPersonId,
       subjectType: req.body?.subjectType,
@@ -1280,6 +1302,9 @@ async function linkPulledDeviceUser(req, res) {
 async function importPulledUsersToWeb(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
+    }
     const result = await biometricSyncService.importPulledUsersToWebRoster(tenantId, req.params.id, {
       externalPersonIds: req.body?.externalPersonIds || [],
       importAll: Boolean(req.body?.importAll),

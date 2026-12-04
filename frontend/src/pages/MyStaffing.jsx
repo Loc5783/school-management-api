@@ -74,10 +74,10 @@ export default function MyStaffing() {
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className={`button ${date === todayStr ? 'button-emerald' : 'button-soft-blue'}`}
+            className={`button ${date === todayStr ? 'button-primary' : 'button-secondary'}`}
             onClick={() => {
               if (date !== todayStr) {
                 setDate(todayStr);
@@ -87,8 +87,8 @@ export default function MyStaffing() {
           >
             Hôm nay
           </button>
-          <label style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
-            Chọn ngày xem
+          <label style={{ display: 'grid', gap: 5, fontSize: '13.5px', fontWeight: 700, color: '#1B2A38' }}>
+            <span>Chọn ngày xem</span>
             <input
               type="date"
               value={date}
@@ -96,7 +96,7 @@ export default function MyStaffing() {
                 setDate(event.target.value);
                 setState((old) => ({ ...old, loading: true }));
               }}
-              style={{ fontSize: '15px', minHeight: 42 }}
+              style={{ fontSize: '14.5px', minHeight: 42, padding: '0 12px' }}
             />
           </label>
         </div>

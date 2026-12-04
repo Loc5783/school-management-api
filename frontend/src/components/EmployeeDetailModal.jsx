@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Icon from './Icon';
+import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
 import {
   deleteEmployeeMedia,
   fetchEmployeeMediaBlob,
@@ -25,9 +25,44 @@ import {
   formatMaskedPhone
 } from '../utils/privacyMask';
 
-// Bộ nhớ đệm Blob URL theo phiên để không tải lại cùng một tệp đa phương tiện nhiều lần
+import Icon from './Icon';
+// Bộ nhớ đệm Blob URL có giới hạn kích thước (LRU = 40) để tránh rò rỉ bộ nhớ trình duyệt khi mở nhiều hồ sơ
+const MAX_MEDIA_BLOB_CACHE = 40;
 const mediaBlobUrlCache = new Map();
-const TODAY_ISO_KEY = new Date().toISOString().slice(0, 10);
+
+function putMediaBlobCache(key, blobUrl) {
+  if (mediaBlobUrlCache.has(key)) {
+    const prevUrl = mediaBlobUrlCache.get(key);
+    if (prevUrl && prevUrl !== blobUrl) {
+      URL.revokeObjectURL(prevUrl);
+    }
+    mediaBlobUrlCache.delete(key);
+  } else if (mediaBlobUrlCache.size >= MAX_MEDIA_BLOB_CACHE) {
+    const oldestKey = mediaBlobUrlCache.keys().next().value;
+    const oldestUrl = mediaBlobUrlCache.get(oldestKey);
+    if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+    mediaBlobUrlCache.delete(oldestKey);
+  }
+  mediaBlobUrlCache.set(key, blobUrl);
+}
+
+function revokeAndDeleteMediaBlobCache(key) {
+  const prevUrl = mediaBlobUrlCache.get(key);
+  if (prevUrl) {
+    URL.revokeObjectURL(prevUrl);
+  }
+  mediaBlobUrlCache.delete(key);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (evt) => {
+    if (evt.key === 'token' && !evt.newValue) {
+      mediaBlobUrlCache.forEach((url) => URL.revokeObjectURL(url));
+      mediaBlobUrlCache.clear();
+    }
+  });
+}
+// Lấy ngày hiện tại theo múi giờ Việt Nam tại thời điểm render (không đóng băng theo UTC lúc tải trang)
 
 /**
  * Hook nội bộ tải an toàn tệp đa phương tiện của nhân sự qua JWT (`axiosConfig`) và trả về `blob:` URL.
@@ -67,7 +102,7 @@ function useAuthenticatedEmployeeMediaUrl(employeeId, mediaItem = null, directUr
     fetchEmployeeMediaBlob(employeeId, resolvedMediaId)
       .then((res) => {
         const blobUrl = URL.createObjectURL(res.data);
-        mediaBlobUrlCache.set(cacheKey, blobUrl);
+        putMediaBlobCache(cacheKey, blobUrl);
         if (!cancelled) {
           setAsyncBlobEntry({ key: cacheKey, url: blobUrl });
         }
@@ -256,11 +291,11 @@ const formatViDate = (val) => {
 };
 
 const calcAge = (birthDate) => {
-  if (!birthDate) return null;
-  const d = new Date(birthDate);
-  if (Number.isNaN(d.getTime())) return null;
-  const currentYear = Number(TODAY_ISO_KEY.slice(0, 4));
-  const diffYears = currentYear - d.getFullYear();
+  const birthYmd = toVietnamDateInput(birthDate);
+  if (!birthYmd) return null;
+  const currentYear = Number(getVietnamToday().slice(0, 4));
+  const birthYear = Number(birthYmd.slice(0, 4));
+  const diffYears = currentYear - birthYear;
   return diffYears > 0 && diffYears < 100 ? diffYears : null;
 };
 
@@ -419,7 +454,7 @@ function EmployeeDetailModalBody({
       setMediaNotice(null);
       try {
         const res = await deleteEmployeeMedia(employeeId, mediaItem._id);
-        mediaBlobUrlCache.delete(`${employeeId}:${mediaItem._id}`);
+        revokeAndDeleteMediaBlobCache(`${employeeId}:${mediaItem._id}`);
         onEmployeeMediaUpdated?.(employeeId, res.data?.data || {});
         setMediaNotice({ type: 'success', text: 'Đã xóa tệp đính kèm khỏi hồ sơ.' });
       } catch (err) {
@@ -446,9 +481,10 @@ function EmployeeDetailModalBody({
     Number(sal.positionAllowance || 0) +
     Number(sal.lunchAllowance || 0);
 
-  const expiryIso = health.expiryDate ? new Date(health.expiryDate).toISOString().slice(0, 10) : '';
+  const expiryIso = toVietnamDateInput(health.expiryDate);
+  const todayVnKey = getVietnamToday();
   const isHealthExpired =
-    health.status === 'expired' || Boolean(expiryIso && expiryIso < TODAY_ISO_KEY);
+    health.status === 'expired' || Boolean(expiryIso && expiryIso < todayVnKey);
 
   return createPortal(
     <>

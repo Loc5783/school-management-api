@@ -210,7 +210,13 @@ const ingestEvent = async (req, res) => {
     }
     return res.status(201).json({ success: true, data: { id: event._id, status: event.status, reason: event.reason } });
   } catch (error) {
-    if (error.code === 11000) { const existing = await GuardDeviceEvent.findOne({ deviceId: req.params.id, externalEventId: trim(req.body?.externalEventId, 120) }); return res.json({ success: true, repeated: true, data: existing }); }
+    if (error.code === 11000) {
+      const scopeFilter = req.device?.tenantId ? { tenantId: req.device.tenantId } : {};
+      const existing = await GuardDeviceEvent.findOne({ deviceId: req.params.id, externalEventId: trim(req.body?.externalEventId, 120), ...scopeFilter })
+        .select('_id status reason')
+        .lean();
+      return res.json({ success: true, repeated: true, data: existing ? { id: existing._id, status: existing.status, reason: existing.reason } : null });
+    }
     return errorResponse(res, error);
   }
 };

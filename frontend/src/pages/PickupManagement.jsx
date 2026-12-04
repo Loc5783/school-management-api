@@ -150,10 +150,22 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     if (!isParent) return;
     const response = await api.get('/students', { params: { status: 'all', limit: 100, sortBy: 'fullName' } });
     const items = response.data.data || [];
-    const details = await Promise.all(items.map((student) => api.get(`/students/${student._id}`)));
-    const enriched = details.map((res, index) => res.data.data || items[index]);
-    setStudents(enriched);
-    setSelectedId((value) => value || enriched[0]?._id || '');
+    const firstId = items[0]?._id || '';
+    if (firstId) {
+      try {
+        const detailRes = await api.get(`/students/${firstId}`);
+        const detailItem = detailRes.data?.data;
+        if (detailItem) {
+          setStudents(items.map((st) => (st._id === firstId ? detailItem : st)));
+          setSelectedId((value) => value || firstId);
+          return;
+        }
+      } catch {
+        // Fallback giữ danh sách tóm tắt nếu chi tiết tạm lỗi
+      }
+    }
+    setStudents(items);
+    setSelectedId((value) => value || firstId);
   }, [isParent]);
 
   const loadRecords = useCallback(async () => {
@@ -184,6 +196,43 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  // Tự động làm mới danh sách đón trả trẻ trong ngày khi bé quét mặt/thẻ ra về ở cổng Hikvision
+  useEffect(() => {
+    if (!isTodaySelected) return undefined;
+    const onLiveGate = (evt) => {
+      const detail = evt?.detail;
+      if (detail?.type !== 'STUDENT_GATE_SCAN') return;
+      if (!isParent && activeClassId && detail.classroomId && String(detail.classroomId) !== String(activeClassId)) {
+        return;
+      }
+      void loadRecords();
+      if (!isParent && activeClassId) {
+        void loadRoster(activeClassId);
+      }
+    };
+    window.addEventListener('hoanang:campus-live-event', onLiveGate);
+    return () => window.removeEventListener('hoanang:campus-live-event', onLiveGate);
+  }, [isTodaySelected, isParent, activeClassId, loadRecords, loadRoster]);
+
+  useEffect(() => {
+    if (!isParent || !selectedId) return undefined;
+    const currentItem = students.find((st) => st._id === selectedId);
+    if (!currentItem || Array.isArray(currentItem.authorizedPickers)) return undefined;
+    let cancelled = false;
+    api
+      .get(`/students/${selectedId}`)
+      .then((res) => {
+        const detail = res.data?.data;
+        if (!cancelled && detail) {
+          setStudents((prev) => prev.map((st) => (st._id === selectedId ? detail : st)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isParent, selectedId, students]);
 
   useEffect(() => {
     if (selected) setPickers(selected.authorizedPickers || []);

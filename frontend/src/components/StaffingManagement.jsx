@@ -6,6 +6,7 @@ import {
 
 
 import { getStoredUser } from '../utils/storage';
+import { addDaysYmd, getVietnamMondayYmd } from '../utils/dateHelpers';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const shortWeekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -16,12 +17,7 @@ const leaveCovers = (leave, date) => leave.status === 'approved' && (leave.workD
 const emptyShift = { employeeId: '', name: '', startTime: '07:00', endTime: '17:00', weekdays: [1, 2, 3, 4, 5], validFrom: today(), validUntil: `${new Date().getFullYear()}-12-31` };
 const emptyReplacement = { kind: 'classroom', targetId: '', absentEmployeeId: '', replacementEmployeeId: '', note: '' };
 
-const getMondayOfWeek = (d) => {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
-  return new Date(date.setDate(diff)).toISOString().slice(0, 10);
-};
+const getMondayOfWeek = (d) => getVietnamMondayYmd(d);
 
 function StaffingManagementInner({ employees, initialDate }) {
   const canEditStaffing = ['admin', 'hr'].includes(getStoredUser()?.role);
@@ -116,9 +112,7 @@ function StaffingManagementInner({ employees, initialDate }) {
   const setTarget = (kind, targetId) => setReplacementForm({ ...emptyReplacement, kind, targetId });
 
   const shiftWeek = (deltaDays) => {
-    const cur = new Date(startDate);
-    cur.setDate(cur.getDate() + deltaDays);
-    setStartDate(cur.toISOString().slice(0, 10));
+    setStartDate((prev) => addDaysYmd(prev, deltaDays));
   };
 
   const targetLabel = (item) => item.kind === 'classroom'
@@ -286,14 +280,14 @@ function StaffingManagementInner({ employees, initialDate }) {
                         if (!classDay) return <td key={dayCol.date} style={{ textAlign: 'center', color: '#a0aec0' }}>—</td>;
                         if (!classDay.schoolDay) {
                           return (
-                            <td key={dayCol.date} style={{ textAlign: 'center', background: '#fdfdfd', color: '#94a3b8', fontSize: '11px' }}>
+                            <td key={dayCol.date} style={{ textAlign: 'center', background: '#FAF5E6', color: '#78716C', fontSize: '11px' }}>
                               Nghỉ học
                             </td>
                           );
                         }
                         const isShortage = classDay.quotaStatus === 'shortage';
                         return (
-                          <td key={dayCol.date} style={{ verticalAlign: 'top', background: isShortage ? '#fff5f5' : '#fafffc', padding: '8px' }}>
+                          <td key={dayCol.date} style={{ verticalAlign: 'top', background: isShortage ? '#fff5f5' : '#FFFDF8', padding: '8px' }}>
                             <div style={{ fontSize: '11px' }}>
                               <span style={{
                                 display: 'inline-block',
@@ -332,8 +326,8 @@ function StaffingManagementInner({ employees, initialDate }) {
                 {/* Duty/Shift Rows */}
                 {filterRole !== 'teacher' && (
                   <>
-                    <tr style={{ background: '#f1f5f9' }}>
-                      <td colSpan={8} style={{ fontWeight: 800, color: '#334155', fontSize: '11px', letterSpacing: '0.05em' }}>
+                    <tr style={{ background: '#F4ECD6' }}>
+                      <td colSpan={8} style={{ fontWeight: 800, color: '#21365A', fontSize: '11px', letterSpacing: '0.05em' }}>
                         CA LÀM VIỆC BẾP & BẢO VỆ
                       </td>
                     </tr>
@@ -350,7 +344,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                           if (!duty) return <td key={dayCol.date} style={{ textAlign: 'center', color: '#cbd5e1' }}>—</td>;
                           const isUncovered = duty.uncovered;
                           return (
-                            <td key={dayCol.date} style={{ verticalAlign: 'top', background: isUncovered ? '#fff5f5' : '#fff', padding: '8px' }}>
+                            <td key={dayCol.date} style={{ verticalAlign: 'top', background: isUncovered ? '#fff5f5' : '#FFFDF8', padding: '8px' }}>
                               <div style={{ fontSize: '11px' }}>
                                 <span style={{
                                   display: 'inline-block',

@@ -1473,11 +1473,13 @@ const getLeaveRequests = async (req, res) => {
             ]);
             return res.json({ message: 'Lấy danh sách đơn nghỉ phép thành công', data: requests, pagination: { page, limit: requestedLimit, total, totalPages: Math.ceil(total / requestedLimit) } });
         }
-        const requests = await LeaveRequest.find(filter).sort({ createdAt: -1 }).lean();
+        const requests = await LeaveRequest.find(filter).sort({ createdAt: -1 }).limit(500).lean();
         res.json({ message: 'Lấy danh sách đơn nghỉ phép thành công', data: requests });
     } catch (error) {
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
-        res.status(status).json({ message: 'Lỗi máy chủ', error: error.message });
+        res.status(status).json({
+            message: status < 500 ? (error.message || 'Yêu cầu không hợp lệ') : 'Lỗi máy chủ khi tải danh sách đơn nghỉ phép'
+        });
     }
 };
 

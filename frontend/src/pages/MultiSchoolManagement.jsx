@@ -786,9 +786,16 @@ export default function MultiSchoolManagement() {
 
   const handleEnterSchool = async (school) => {
     if (enteringId) return;
+    const rawReason = window.prompt(
+      `[Kiểm toán Pháp lý SaaS — Nghị định 13/2023/NĐ-CP]\nNhập lý do hỗ trợ kỹ thuật để ghi nhận Nhật ký Kiểm toán trước khi vào không gian của trường "${school.name}":`,
+      'Hỗ trợ cấu hình ban đầu & kiểm tra kỹ thuật theo yêu cầu của Nhà trường'
+    );
+    if (rawReason === null) return;
+    const supportReason = rawReason.trim() || 'Hỗ trợ kỹ thuật theo yêu cầu của Nhà trường';
+
     setEnteringId(school._id);
     try {
-      const res = await enterSchoolWorkspace(school._id);
+      const res = await enterSchoolWorkspace(school._id, { supportReason });
       const { token, tenant, user } = res.data || {};
       if (token && user) {
         const currentSuperToken = localStorage.getItem('superadmin_token') || localStorage.getItem('token');

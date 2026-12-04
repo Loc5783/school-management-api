@@ -23,11 +23,11 @@ const clock = (value) =>
 const STATUS_META = {
   present: { label: 'Đủ công', bg: '#DCFCE7', color: '#166534' },
   late: { label: 'Đi muộn (đủ lượt)', bg: '#FEF3C7', color: '#92400E' },
-  incomplete: { label: 'Đang trong ca / Thiếu giờ ra', bg: '#DBEAFE', color: '#1E40AF' },
+  incomplete: { label: 'Đang trong ca / Thiếu giờ ra', bg: '#E6F7F2', color: '#0F766E' },
   late_incomplete: { label: 'Đi muộn · Chưa ra ca', bg: '#FFEDD5', color: '#9A3412' },
-  paid_leave: { label: 'Nghỉ phép hưởng lương', bg: '#E0E7FF', color: '#3730A3' },
-  unpaid_leave: { label: 'Nghỉ không lương', bg: '#F3E8FF', color: '#6B21A8' },
-  unmarked: { label: 'Chưa chấm công', bg: '#F1F5F9', color: '#475569' }
+  paid_leave: { label: 'Nghỉ phép hưởng lương', bg: '#EFFBD9', color: '#1B6B32' },
+  unpaid_leave: { label: 'Nghỉ không lương', bg: '#FFF3C4', color: '#8A5200' },
+  unmarked: { label: 'Chưa chấm công', bg: '#F5EDD8', color: '#52616E' }
 };
 
 export default function DailyTimekeeping() {
@@ -152,10 +152,10 @@ export default function DailyTimekeeping() {
         {[
           { key: 'all', label: 'Tổng nhân sự', value: kpi.total, color: '#1F3325', bg: '#FAF2DD' },
           { key: 'checked_in', label: 'Đã vào ca', value: kpi.checkedIn, color: '#166534', bg: '#DCFCE7' },
-          { key: 'completed', label: 'Đủ giờ vào/ra', value: kpi.completed, color: '#1E40AF', bg: '#DBEAFE' },
+          { key: 'completed', label: 'Đủ giờ vào/ra', value: kpi.completed, color: '#0F766E', bg: '#E6F7F2' },
           { key: 'late', label: 'Đi muộn', value: kpi.late, color: '#92400E', bg: '#FEF3C7' },
-          { key: 'leave', label: 'Nghỉ có phép', value: kpi.onLeave, color: '#3730A3', bg: '#E0E7FF' },
-          { key: 'unmarked', label: 'Chưa chấm công', value: kpi.unmarked, color: '#475569', bg: '#F1F5F9' }
+          { key: 'leave', label: 'Nghỉ có phép', value: kpi.onLeave, color: '#1B6B32', bg: '#EFFBD9' },
+          { key: 'unmarked', label: 'Chưa chấm công', value: kpi.unmarked, color: '#52616E', bg: '#F5EDD8' }
         ].map((box) => (
           <button
             type="button"

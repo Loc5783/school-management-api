@@ -33,7 +33,8 @@ export const updateSuperAdminSchoolAccount = (schoolId, accountId, data) =>
   api.patch(`/multi-school/schools/${schoolId}/accounts/${accountId}`, data, { headers: superAdminHeaders() });
 export const createSchoolWithAdmin = (data) => api.post('/multi-school/schools', data, { headers: superAdminHeaders() });
 export const updateSchoolAndAdmin = (id, data) => api.put(`/multi-school/schools/${id}`, data, { headers: superAdminHeaders() });
-export const enterSchoolWorkspace = (id) => api.post(`/multi-school/schools/${id}/enter`, {}, { headers: superAdminHeaders() });
+export const enterSchoolWorkspace = (id, data = {}) =>
+  api.post(`/multi-school/schools/${id}/enter`, data, { headers: superAdminHeaders() });
 export const getSuperAdminSystemSettings = () => api.get('/multi-school/settings', { headers: superAdminHeaders() });
 export const updateSuperAdminSystemSettings = (data) => api.put('/multi-school/settings', data, { headers: superAdminHeaders() });
 export const getSuperAdminAuditLogs = (params = {}) => api.get('/multi-school/audit-logs', { params, headers: superAdminHeaders() });

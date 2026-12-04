@@ -232,7 +232,7 @@ const assignClassroomStaff = async (req, res) => {
       if (profiles.length !== teacherIds.length || profiles.some((employee) => employee.userId?.role !== 'teacher' || employee.userId?.status !== 'active')) {
         throw fail('Chỉ phân công giáo viên đang làm việc và có tài khoản hợp lệ');
       }
-      if (await StaffHandover.exists({ employeeId: { $in: profiles.map((employee) => employee._id) }, kind: 'resignation', status: 'scheduled' }).session(session)) {
+      if (await StaffHandover.exists({ employeeId: { $in: profiles.map((employee) => employee._id) }, kind: 'resignation', status: 'scheduled', ...tenantFilter }).session(session)) {
         throw fail('Giáo viên đã hẹn nghỉ việc. Không thể phân công lớp mới.', 409);
       }
 
@@ -349,7 +349,7 @@ const createShift = async (req, res) => {
       }
 
       // 3. Re-verify handover in transaction
-      if (await StaffHandover.exists({ employeeId, kind: 'resignation', status: 'scheduled' }).session(session)) {
+      if (await StaffHandover.exists({ employeeId, kind: 'resignation', status: 'scheduled', ...tenantFilter }).session(session)) {
         throw fail('Nhân viên đã hẹn nghỉ việc. Không thể phân ca mới.', 409);
       }
 

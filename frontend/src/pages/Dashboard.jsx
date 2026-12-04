@@ -144,7 +144,7 @@ export default function Dashboard() {
     { key: 'present', label: 'Có mặt', color: '#35b783', count: attendanceOverview.present || 0 },
     { key: 'late', label: 'Đi muộn', color: '#f0a44b', count: attendanceOverview.late || 0 },
     { key: 'absent', label: 'Vắng mặt', color: '#ed7180', count: attendanceOverview.absent || 0 },
-    { key: 'absent_permission', label: 'Có phép', color: '#8a7ae1', count: attendanceOverview.absent_permission || 0 },
+    { key: 'absent_permission', label: 'Có phép', color: '#0D9488', count: attendanceOverview.absent_permission || 0 },
   ];
   const attendanceTotal = attendanceOverview.total ?? attendancePagination.total ?? attendance.length;
   const totalAttendancePages = Math.max(1, attendancePagination.totalPages || Math.ceil(attendanceTotal / 10));
@@ -155,7 +155,7 @@ export default function Dashboard() {
       chartOffset += (entry.count / attendanceTotal) * 100;
       return `${entry.color} ${start}% ${chartOffset}%`;
     }).join(', ')
-    : '#e7edf8 0 100%';
+    : '#EAE0C8 0 100%';
   // Thống nhất với định mức suất ăn của Bếp: đi muộn vẫn là trẻ có mặt tại trường
   const attendedCount = (attendanceBreakdown[0].count || 0) + (attendanceBreakdown[1].count || 0);
   const presentRate = attendanceTotal ? Math.round((attendedCount / attendanceTotal) * 100 * 10) / 10 : 0;
@@ -172,7 +172,7 @@ export default function Dashboard() {
             padding: '16px 20px',
             marginBottom: '18px',
             border: '1px solid #fde68a',
-            background: 'linear-gradient(135deg, #fffbeb, #ffffff)'
+            background: 'linear-gradient(135deg, #fffbeb, #FFFDF6)'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
@@ -197,7 +197,7 @@ export default function Dashboard() {
                   flexWrap: 'wrap',
                   padding: '11px 14px',
                   borderRadius: 12,
-                  background: al.severity === 'critical' ? '#fff1f2' : '#ffffff',
+                  background: al.severity === 'critical' ? '#fff1f2' : '#FFFDF6',
                   border: `1px solid ${al.severity === 'critical' ? '#fecdd3' : '#fde68a'}`
                 }}
               >
@@ -289,9 +289,9 @@ export default function Dashboard() {
                 title: '4. Tin nhắn Phụ huynh',
                 desc: 'Nhắn tin riêng 1-1 với bố mẹ từng học sinh trong lớp',
                 cta: 'Mở Tin nhắn lớp →',
-                btnCls: 'button-violet',
-                bg: '#f5f3ff',
-                border: '#a78bfa',
+                btnCls: 'button-primary',
+                bg: '#EFFBD9',
+                border: '#76C945',
                 to: '/messages',
                 icon: 'chat'
               }

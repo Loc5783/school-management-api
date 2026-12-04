@@ -6,9 +6,10 @@ import Icon from "../components/Icon";
 import StudentExcelImportModal from "../components/StudentExcelImportModal";
 import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
-import { getStoredUser } from "../utils/storage";
+import { toVietnamDateInput } from "../utils/dateHelpers";
 import { ETHNICITY_OPTIONS, SCHOOL_YEAR_OPTIONS } from "../utils/preschoolOptions";
 
+import { getStoredUser } from "../utils/storage";
 const ALLERGEN_OPTIONS = [
   { value: "gluten", label: "Gluten / lúa mì" },
   { value: "crustacean", label: "Giáp xác (tôm, cua)" },
@@ -70,7 +71,7 @@ const empty = {
   emergencyPhone: "",
 };
 
-const toDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : "");
+const toDate = (value) => toVietnamDateInput(value);
 
 const normalizeAllergen = (value) => {
   const normalized = String(value || "").trim().toLowerCase();
@@ -98,6 +99,7 @@ export default function StudentForm() {
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [excelImported, setExcelImported] = useState(false);
   const editing = Boolean(id);
+  const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(Boolean(id));
 
   const role = (() => {
     try {
@@ -297,6 +299,13 @@ export default function StudentForm() {
           phone: form.emergencyPhone.trim() || fallbackParent?.phone || "",
         };
       }
+      if (!editing && !guardianConsentConfirmed) {
+        setError(
+          "Vui lòng tích xác nhận Nhà trường đã nhận được sự đồng ý của Cha/Mẹ/Người giám hộ về xử lý dữ liệu trẻ em theo Điều 20 Nghị định 13/2023/NĐ-CP."
+        );
+        setSaving(false);
+        return;
+      }
       if (editing) {
         await updateStudent(id, data);
         setIsDirty(false);
@@ -348,14 +357,14 @@ export default function StudentForm() {
         breadcrumbs={
           editing
             ? [
-                { label: "Danh sách học sinh", to: listFallbackPath },
-                { label: form.fullName || "Hồ sơ học sinh", to: `/students/${id}` },
-                { label: "Chỉnh sửa thông tin" },
-              ]
+              { label: "Danh sách học sinh", to: listFallbackPath },
+              { label: form.fullName || "Hồ sơ học sinh", to: `/students/${id}` },
+              { label: "Chỉnh sửa thông tin" },
+            ]
             : [
-                { label: "Danh sách học sinh", to: listFallbackPath },
-                { label: "Thêm hồ sơ học sinh mới" },
-              ]
+              { label: "Danh sách học sinh", to: listFallbackPath },
+              { label: "Thêm hồ sơ học sinh mới" },
+            ]
         }
       />
 
@@ -710,6 +719,39 @@ export default function StudentForm() {
                 onChange={(e) => set("notes", e.target.value)}
               />
             </label>
+            {!editing && (
+              <label
+                className="form-wide"
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  gap: "10px",
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "#EFFBD9",
+                  border: "1px solid #C5E4B3",
+                  fontSize: "13px",
+                  lineHeight: 1.55,
+                  color: "#1E293B",
+                  cursor: "pointer"
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={guardianConsentConfirmed}
+                  onChange={(e) => {
+                    setGuardianConsentConfirmed(e.target.checked);
+                    if (e.target.checked && error) setError("");
+                  }}
+                  style={{ width: "auto", marginTop: "3px", accentColor: "#237B3D" }}
+                />
+                <span>
+                  <strong>Xác nhận đồng thuận dữ liệu trẻ em &amp; phụ huynh (Điều 20 Nghị định 13/2023/NĐ-CP &amp; Luật Trẻ em 2016):</strong>{" "}
+                  Nhà trường xác nhận đã thông báo mục đích xử lý dữ liệu (điểm danh, chăm sóc bán trú, cảnh báo dị ứng, đón trả trẻ) và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ; đồng thời sẽ bàn giao Phiếu tài khoản Phụ huynh để gia đình đổi mật khẩu ngay lần đầu đăng nhập.
+                </span>
+              </label>
+            )}
           </div>
           <div className="form-actions">
             <button
@@ -720,7 +762,10 @@ export default function StudentForm() {
               <Icon name="arrowLeft" size={16} />
               {editing ? "Hủy & Quay lại hồ sơ" : "Hủy & Quay lại danh sách"}
             </button>
-            <button className="button button-primary" disabled={saving || loadingInitial}>
+            <button
+              className="button button-primary"
+              disabled={saving || loadingInitial || (!editing && !guardianConsentConfirmed)}
+            >
               {loadingInitial ? "Đang tải hồ sơ..." : saving ? "Đang lưu..." : "Lưu hồ sơ học sinh"}
             </button>
           </div>

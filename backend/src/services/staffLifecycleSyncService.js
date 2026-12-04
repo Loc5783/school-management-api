@@ -164,6 +164,17 @@ const backfillEmployeeBiometricUserLink = async ({
     return;
   }
   const sessionOpt = session ? { session } : undefined;
+  const Employee = require('../models/zone2_hr/Employee');
+  const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
+
+  const [empDoc, existingMappings] = await Promise.all([
+    Employee.findOne({ _id: employeeId, ...tenantFilter }).select('employeeCode fullName tenantId').session(session || null).lean(),
+    AttendanceDevicePersonMapping.find({ subjectType: 'EMPLOYEE', subjectId: employeeId, ...tenantFilter })
+      .select('externalPersonId')
+      .session(session || null)
+      .lean()
+  ]);
+
   await Promise.all([
     AttendanceDevicePersonMapping.updateMany(
       { subjectType: 'EMPLOYEE', subjectId: employeeId, ...tenantFilter },
@@ -176,6 +187,64 @@ const backfillEmployeeBiometricUserLink = async ({
       sessionOpt
     )
   ]);
+
+  // Đồng bộ ngược các lượt quét mặt Hikvision trước thời điểm nhân viên được cấp tài khoản Web (userId: null)
+  const extIds = new Set(existingMappings.map((m) => String(m.externalPersonId || '').trim()).filter(Boolean));
+  if (empDoc?.employeeCode) {
+    const rawCode = String(empDoc.employeeCode).trim();
+    extIds.add(rawCode);
+    extIds.add(rawCode.replace(/[^A-Za-z0-9]/g, ''));
+  }
+
+  if (extIds.size > 0) {
+    const orphanEvents = await RawAttendanceEvent.find({
+      userId: null,
+      externalPersonId: { $in: [...extIds] },
+      ...tenantFilter
+    })
+      .select('_id occurredAt tenantId')
+      .session(session || null)
+      .lean();
+
+    if (orphanEvents.length > 0) {
+      await RawAttendanceEvent.updateMany(
+        { _id: { $in: orphanEvents.map((e) => e._id) } },
+        {
+          $set: {
+            userId,
+            subjectType: 'EMPLOYEE',
+            mappingStatus: 'MAPPED',
+            ...(empDoc?.fullName ? { employeeName: empDoc.fullName } : {})
+          }
+        },
+        sessionOpt
+      );
+
+      // Khi giao dịch hiện tại hoàn tất, kích hoạt tính lại AttendanceRecord cho các ngày đã quét trước đó
+      if (!session) {
+        try {
+          const { calculateAttendanceForUserDate } = require('./attendanceCalculationService');
+          const { createTrustedTenantContext } = require('./tenantFilterService');
+          const resolvedTenantId = empDoc?.tenantId || tenantFilter.tenantId || null;
+          const trustedCtx = createTrustedTenantContext({
+            tenantId: resolvedTenantId ? String(resolvedTenantId) : null,
+            isLegacy: !resolvedTenantId
+          });
+          const distinctDates = [...new Set(orphanEvents.map((ev) => getWorkDate(ev.occurredAt)))];
+          for (const d of distinctDates) {
+            await calculateAttendanceForUserDate({
+              userId,
+              workDate: d,
+              calculatedBy: 'admin',
+              context: trustedCtx
+            }).catch(() => {});
+          }
+        } catch {
+          // Bỏ qua nếu module tính toán chưa sẵn sàng
+        }
+      }
+    }
+  }
 };
 
 /**

@@ -11,8 +11,16 @@ import { isTenantModuleEnabled } from '../utils/tenantModules';
 
 const formatMoney = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const formatDate = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
-const today = new Date().toISOString().slice(0, 10);
-const currentMonth = new Date().toISOString().slice(0, 7);
+// Đồng bộ ngày/tháng mặc định theo múi giờ Việt Nam (tránh lệch ngày trước 07:00 sáng)
+const getVietnamYmd = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+const today = getVietnamYmd();
+const currentMonth = today.slice(0, 7);
 const reportTypeLabel = { attendance: 'Chuyên cần', finance: 'Tài chính', student: 'Học sinh', class: 'Lớp học' };
 
 const attendanceStatus = (status) => ({

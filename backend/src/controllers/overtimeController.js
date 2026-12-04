@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Employee = require('../models/zone2_hr/Employee');
 const StaffShift = require('../models/zone2_hr/StaffShift');
 const AttendanceRecord = require('../models/zone2_hr/AttendanceRecord');
@@ -79,6 +80,7 @@ const reviewOvertime = async (req, res) => {
     const reviewNote = String(req.body.reviewNote || '').trim();
     if (!['approved', 'rejected'].includes(decision)) throw problem('Quyết định không hợp lệ');
     if (decision === 'rejected' && reviewNote.length < 5) throw problem('Cần ghi lý do từ chối ít nhất 5 ký tự');
+    if (!mongoose.isValidObjectId(req.params.id)) throw problem('Mã yêu cầu không hợp lệ', 400);
     const request = await OvertimeRequest.findOne({ _id: req.params.id, ...tenantFilter });
     if (!request) throw problem('Không tìm thấy yêu cầu', 404);
     if (request.status !== 'pending') throw problem('Yêu cầu đã được xử lý', 409);
@@ -119,6 +121,7 @@ const setRate = async (req, res) => {
   try {
     const tenantId = req.tenantId || req.user?.tenantId || null;
     const tenantFilter = buildTenantFilter(req, { failClosed: true });
+    if (!mongoose.isValidObjectId(req.params.employeeId)) throw problem('Mã nhân viên không hợp lệ', 400);
     const employee = await Employee.findOne({ _id: req.params.employeeId, ...tenantFilter });
     if (!employee || employee.status === 'resigned') throw problem('Không tìm thấy nhân viên đang làm việc', 404);
     if (String(employee.userId) === String(req.user._id)) throw problem('HR không được tự đặt mức làm thêm cho mình', 403);

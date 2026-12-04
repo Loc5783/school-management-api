@@ -19,8 +19,8 @@ const METRIC_META = {
     title: 'Tài khoản sử dụng',
     cumulativeLabel: 'Tổng TK hoạt động lũy kế',
     newLabel: 'Tài khoản cấp mới trong kỳ',
-    lineColor: '#7c3aed',
-    barColor: '#c4b5fd',
+    lineColor: '#D97706',
+    barColor: '#FCD34D',
     formatAxis: (v) => `${formatInt(v)}`,
     formatValue: (v) => `${formatInt(v)} tài khoản`,
     getCumulative: (d) => Number(d.cumulativeAccounts) || 0,
@@ -139,7 +139,7 @@ export function PlatformGrowthTimelineChart({ timeline = [], metric = 'schools' 
                 y1={y}
                 x2={svgWidth - padRight}
                 y2={y}
-                stroke="#e2e8f0"
+                stroke="#E6DCC4"
                 strokeDasharray={ratio === 0 ? undefined : '4 4'}
               />
               <text x={padLeft - 8} y={y + 4} textAnchor="end" fontSize="10.5" fill="#64748b" fontWeight="600">
@@ -166,7 +166,7 @@ export function PlatformGrowthTimelineChart({ timeline = [], metric = 'schools' 
                 width={Math.max(0, stepX - 4)}
                 height={plotH}
                 rx="8"
-                fill={isHovered ? 'rgba(37, 99, 235, 0.06)' : 'transparent'}
+                fill={isHovered ? 'rgba(35, 123, 61, 0.07)' : 'transparent'}
               />
 
               <rect
@@ -217,7 +217,7 @@ export function PlatformGrowthTimelineChart({ timeline = [], metric = 'schools' 
                 cx={p.cx}
                 cy={p.cy}
                 r={isHovered ? 6 : 4.2}
-                fill="#ffffff"
+                fill="#FFFDF6"
                 stroke={meta.lineColor}
                 strokeWidth={isHovered ? 3 : 2.4}
               />
@@ -276,7 +276,7 @@ export function SaasRevenueBreakdownDonut({
     <div className="sa-donut-layout">
       <div className="sa-donut-figure">
         <svg viewBox="0 0 160 160" width="158" height="158" aria-label="Cơ cấu doanh thu bản quyền SaaS">
-          <circle cx="80" cy="80" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="20" />
+          <circle cx="80" cy="80" r={radius} fill="none" stroke="#EAE0C8" strokeWidth="20" />
           {totalArr > 0 &&
             segments.map((seg) => {
               const ratio = seg.value / totalArr;

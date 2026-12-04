@@ -30,6 +30,7 @@ import {
   recalculateAttendance
 } from '../api/timekeeping';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { toVietnamDateInput } from '../utils/dateHelpers';
 import { isTenantModuleEnabled, syncStoredTenantModules } from '../utils/tenantModules';
 import { getSchoolCampuses } from '../api/multiSchool';
 import {
@@ -201,7 +202,7 @@ const emptyEmployeeForm = {
   promotionNote: ''
 };
 
-const profileDate = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
+const profileDate = (value) => toVietnamDateInput(value);
 const contractTypeText = {
   probation: 'Thử việc',
   fixed_1_year: 'Xác định 1 năm',
@@ -1402,11 +1403,7 @@ export default function EmployeeManagement() {
           </div>
         )}
 
-        {tab === 'devices' && (
-          <section className="content-card">
-            <TimekeepingDeviceManagement />
-          </section>
-        )}
+        {tab === 'devices' && <TimekeepingDeviceManagement />}
       </section>
 
       {/* MODAL THÊM / CẬP NHẬT HỒ SƠ NHÂN SỰ (KHÔNG TỰ ĐÓNG KHI BẤM RA NGOÀI BACKDROP) */}
@@ -1836,7 +1833,7 @@ export default function EmployeeManagement() {
                         padding: '14px 16px',
                         borderRadius: 12,
                         border: '1px solid #9AE058',
-                        background: 'linear-gradient(135deg, #F2FCE2 0%, #f5f3ff 100%)',
+                        background: 'linear-gradient(135deg, #F2FCE2 0%, #FFF9E6 100%)',
                         display: 'grid',
                         gap: 10
                       }}

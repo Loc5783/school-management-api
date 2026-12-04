@@ -22,7 +22,10 @@ const completeDueHandovers = async () => {
           const plan = await Handover.findById(duePlan._id).session(session);
           if (!plan || plan.status !== 'scheduled' || plan.effectiveAt > new Date()) return;
           if (plan.kind === 'resignation') {
-            const employee = await Employee.findById(plan.employeeId).session(session);
+            const planScope = plan.tenantId
+              ? { tenantId: plan.tenantId }
+              : { tenantId: { $in: [null, undefined] } };
+            const employee = await Employee.findOne({ _id: plan.employeeId, ...planScope }).session(session);
             if (!employee?.userId) throw new Error('Không tìm thấy tài khoản liên kết của nhân viên cần kết thúc làm việc');
             const effectiveDay = new Intl.DateTimeFormat('en-CA', { timeZone: DEFAULT_SCHOOL_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(plan.effectiveAt);
             const scopeFilter = employee.tenantId
@@ -37,7 +40,7 @@ const completeDueHandovers = async () => {
             employee.status = 'resigned'; employee.endDate = plan.effectiveAt;
             await employee.save({ session });
             if (employee.userId) {
-              const account = await User.findById(employee.userId).session(session);
+              const account = await User.findOne({ _id: employee.userId, ...scopeFilter }).session(session);
               if (account) {
                 account.status = 'inactive';
                 account.accessEndsAt = plan.effectiveAt;

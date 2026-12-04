@@ -108,3 +108,64 @@ test('revoking child link or teacher assignment revokes access to history', asyn
   await request(app).get(path).set(header(parent)).expect(403);
   await request(app).get(path).set(header(teacher)).expect(404);
 });
+
+test('assistant teacher (giaovienphu / support) can view class parent contacts and exchange messages', async () => {
+  const assistantTeacher = await user('teacher', 'Cô Phụ Lớp Lan');
+  await Classroom.updateOne(
+    { _id: classroom._id },
+    {
+      $push: {
+        teachers: { teacherId: assistantTeacher._id, teacherName: 'Cô Phụ Lớp Lan', role: 'support' }
+      }
+    }
+  );
+  await Student.updateOne(
+    { _id: student._id },
+    {
+      $set: {
+        allergies: [{ allergen: 'milk', severity: 'moderate' }],
+        parents: [{ userId: parent._id, fullName: 'Mẹ bé An', phone: '0909123456', relationship: 'mother', isPrimary: true }]
+      }
+    }
+  );
+
+  // Bảo mẫu / GV phụ lớp nhìn thấy ngay Phụ huynh lớp mình (không còn Danh bạ 0)
+  const assistantContacts = await request(app).get('/api/chat/contacts').set(header(assistantTeacher)).expect(200);
+  expect(assistantContacts.body.data).toHaveLength(1);
+  expect(assistantContacts.body.data[0]).toMatchObject({
+    fullName: 'Mẹ bé An',
+    roleBadge: 'Mẹ',
+    phone: '0909123456',
+    studentName: 'Bé An',
+    className: 'Mầm A',
+    allergies: ['Sữa']
+  });
+
+  // Phụ huynh cũng nhìn thấy cả GV Chủ nhiệm lẫn GV Phụ lớp / Bảo mẫu
+  const parentContacts = await request(app).get('/api/chat/contacts').set(header(parent)).expect(200);
+  expect(parentContacts.body.data).toHaveLength(2);
+  expect(parentContacts.body.data.map((c) => `${c.fullName}:${c.roleBadge}`).sort()).toEqual([
+    'Cô Hoa:GV Chủ nhiệm',
+    'Cô Phụ Lớp Lan:GV Phụ lớp / Bảo mẫu'
+  ]);
+
+  // GV Phụ lớp mở hội thoại và nhắn tin với Phụ huynh thành công
+  const opened = await request(app)
+    .post('/api/chat/conversations')
+    .set(header(assistantTeacher))
+    .send({ userId: parent._id, studentId: student._id })
+    .expect(200);
+
+  await request(app)
+    .post(`/api/chat/conversations/${opened.body.data._id}/messages`)
+    .set(header(assistantTeacher))
+    .send({ body: 'Trưa nay bé An ăn hết suất và ngủ ngoan ạ.' })
+    .expect(201);
+
+  const detail = await request(app)
+    .get(`/api/chat/conversations/${opened.body.data._id}`)
+    .set(header(assistantTeacher))
+    .expect(200);
+  expect(detail.body.data.otherUser.relationLabel).toBe('Mẹ');
+  expect(detail.body.data.student.allergies).toEqual(['Sữa']);
+});

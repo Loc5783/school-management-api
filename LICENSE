@@ -1,0 +1,50 @@
+BẢN QUYỀN PHẦN MỀM THƯƠNG MẠI ĐỘC QUYỀN (PROPRIETARY COMMERCIAL SOFTWARE LICENSE)
+Copyright (c) 2026 Chủ sở hữu Hệ thống Quản lý Trường Mầm non Đa cơ sở (Multi-Tenant Preschool SaaS).
+Mọi quyền được bảo lưu (All Rights Reserved).
+
+================================================================================
+1. QUYỀN SỞ HỮU TRÍ TUỆ (INTELLECTUAL PROPERTY RIGHTS)
+================================================================================
+Toàn bộ mã nguồn Backend, Frontend, Cầu nối nội bộ (Local LAN Connector), kiến trúc
+cơ sở dữ liệu đa trường (Multi-Tenant Schema), tài liệu kỹ thuật và giao diện người dùng
+trong kho lưu trữ này là tài sản trí tuệ độc quyền của Chủ sở hữu phần mềm, được bảo hộ
+theo Luật Sở hữu trí tuệ Việt Nam và các điều ước quốc tế về quyền tác giả.
+
+Nghiêm cấm mọi hành vi sao chép, phân phối lại, cho thuê lại, dịch ngược (reverse-engineer),
+trích xuất mã nguồn hoặc sử dụng thương mại dưới bất kỳ hình thức nào khi chưa có Hợp đồng
+Cấp quyền Sử dụng Dịch vụ Phần mềm (SaaS Subscription Agreement) bằng văn bản hợp pháp
+từ Chủ sở hữu.
+
+================================================================================
+2. QUYỀN SỞ HỮU DỮ LIỆU CỦA ĐƠN VỊ THUÊ BAO & TUÂN THỦ NGHỊ ĐỊNH 13/2023/NĐ-CP
+================================================================================
+- Cơ sở giáo dục mầm non đăng ký thuê bao dịch vụ ("Nhà trường") giữ toàn quyền sở hữu
+  đối với dữ liệu nghiệp vụ phát sinh trong không gian định danh độc lập (`tenantId`)
+  của đơn vị mình (hồ sơ trẻ em, phụ huynh, nhân sự, học phí, thực đơn, điểm danh).
+- Theo Nghị định số 13/2023/NĐ-CP của Chính phủ về Bảo vệ dữ liệu cá nhân và Luật Trẻ em
+  số 102/2016/QH13:
+  + Nhà trường đóng vai trò "Bên Kiểm soát Dữ liệu cá nhân" (Data Controller), chịu trách
+    nhiệm thông báo mục đích và thu thập sự đồng ý hợp pháp của Cha/Mẹ/Người giám hộ
+    (đặc biệt đối với trẻ em dưới 07 tuổi theo Điều 20 Nghị định 13/2023/NĐ-CP) cũng như
+    của cán bộ, giáo viên, nhân viên trước khi đưa dữ liệu cá nhân, dữ liệu y tế/dị ứng
+    và ảnh sinh trắc học khuôn mặt vào hệ thống.
+  + Đơn vị vận hành nền tảng SaaS đóng vai trò "Bên Xử lý Dữ liệu cá nhân" (Data Processor),
+    chỉ xử lý dữ liệu theo đúng phạm vi hợp đồng dịch vụ với Nhà trường, áp dụng biện pháp
+    cách ly đa cơ sở (`tenantId`), mã hóa mật khẩu một chiều và ghi nhật ký kiểm toán.
+
+================================================================================
+3. THƯ VIỆN MÃ NGUỒN MỞ BÊN THỨ BA (THIRD-PARTY OPEN-SOURCE NOTICES)
+================================================================================
+Phần mềm có sử dụng các thư viện thời gian chạy (runtime libraries) phát hành theo giấy phép
+mã nguồn mở cấp phép thương mại tự do (MIT, ISC, BSD-2-Clause, BSD-3-Clause) như Express,
+Mongoose, React, Vite, Axios, ExcelJS, TailwindCSS, QRCode. Các thư viện này thuộc bản quyền
+của các tác giả tương ứng theo nội dung giấy phép đính kèm trong thư mục `node_modules`.
+
+================================================================================
+ENGLISH SUMMARY — PROPRIETARY LICENSE
+================================================================================
+This software and associated documentation files are proprietary and confidential.
+Unauthorized copying, redistribution, sublicensing, modification, or commercial use of
+this software, via any medium, is strictly prohibited without a valid written commercial
+SaaS subscription or license agreement from the copyright holder.
+

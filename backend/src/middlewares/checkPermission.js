@@ -1,7 +1,7 @@
 const User = require('../models/zone1_system/User');
 
 /**
- * Middleware kiểm tra quyền của user
+ * Middleware kiểm tra quyền của user (đảm bảo cách ly tenantId và chống lỗi khi tài khoản vừa bị khóa/xóa)
  * @param {string} requiredPermission - Tên quyền cần kiểm tra (VD: 'student.create')
  * @returns {Function} Middleware function
  */
@@ -12,16 +12,26 @@ const checkPermission = (requiredPermission) => {
         return res.status(401).json({ message: 'Vui lòng đăng nhập' });
       }
 
-      // Admin có toàn quyền
       if (req.user.role === 'admin') {
         return next();
       }
 
-      // Lấy user với permissions đã populate
-      const user = await User.findById(req.user._id).populate('permissions', 'name');
-      const userPerms = user.permissions.map(p => p.name);
+      const scopedFilter = { _id: req.user._id };
+      if (req.tenantId || req.user.tenantId) {
+        scopedFilter.tenantId = req.tenantId || req.user.tenantId;
+      }
 
-      // Kiểm tra quyền cụ thể hoặc system.manage
+      const user = await User.findOne(scopedFilter)
+        .select('permissions status')
+        .populate('permissions', 'name')
+        .lean();
+
+      if (!user || user.status !== 'active') {
+        return res.status(401).json({ message: 'Tài khoản không tồn tại hoặc đã ngừng hoạt động' });
+      }
+
+      const userPerms = (user.permissions || []).map((p) => p?.name).filter(Boolean);
+
       if (userPerms.includes(requiredPermission) || userPerms.includes('system.manage')) {
         return next();
       }

@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * @fileoverview Khởi tạo & gắn giao diện Tài liệu Kỹ thuật OpenAPI 3.0.3 (Swagger UI) + Từ điển Cơ sở dữ liệu 7 Phân vùng.
+ * @fileoverview Khởi tạo & gắn giao diện Tài liệu Kỹ thuật OpenAPI 3.0.3 (Swagger UI v3.0) + Từ điển Cơ sở dữ liệu 7 Phân vùng.
  *
  * Thiết kế giao diện:
- * - Tối ưu hóa độ tương phản cao trên nền Sáng hiện đại (khóa triệt để xung đột `html.dark-mode` của Swagger UI v5 trên Windows Dark Mode).
- * - Bố cục thẻ gọn gàng (`max-width: 1240px`), thanh công cụ dính phía trên (Sticky Header), ngăn hướng dẫn thu gọn `<details>`
+ * - Đồng bộ 100% bảng màu Thương hiệu Hoa Nắng School (Nền Kem nắng ấm `#FAF2DD` / `#FFFDF6`, Xanh lá rừng `#165B2B -> #237B3D`, Vàng nắng `#F59E0B`, chữ Navy `#21365A` tương phản cao).
+ * - Khóa triệt để xung đột `html.dark-mode` của Swagger UI v5 trên Windows/macOS Dark Mode.
+ * - Bố cục thẻ gọn gàng (`max-width: 1260px`), thanh công cụ dính phía trên (Sticky Header), ngăn hướng dẫn thu gọn `<details>`
  *   giúp danh sách 15 phân hệ API hiển thị ngay trong tầm mắt mà không phải cuộn trang dài.
  *
  * Đường dẫn truy cập (mặc định cổng 5001):
@@ -18,18 +19,34 @@ const swaggerUi = require('swagger-ui-express');
 const { introspectAllDatabaseModels } = require('./mongooseSchemaConverter');
 const { swaggerPathsPart1 } = require('./swaggerPathsPart1');
 const { swaggerPathsPart2 } = require('./swaggerPathsPart2');
+const { swaggerPathsPart3 } = require('./swaggerPathsPart3');
 
 let cachedSpec = null;
 let cachedDbDictionary = null;
 let cachedSwaggerUiMiddleware = null;
 
+const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
+
+/**
+ * Đếm tổng số thao tác HTTP (GET/POST/PUT/PATCH/DELETE) đã khai báo trong `paths`.
+ *
+ * @param {Record<string, Object>} pathsObj
+ * @returns {number}
+ */
+const countDocumentedOperations = (pathsObj) =>
+  Object.values(pathsObj || {}).reduce(
+    (sum, pathItem) => sum + Object.keys(pathItem || {}).filter((k) => HTTP_METHODS.has(k)).length,
+    0
+  );
+
 /**
  * Sinh khối giới thiệu gọn gàng, trực quan (kết hợp HTML badges & ngăn thu gọn `<details>`) ngay đầu trang Swagger UI.
  *
  * @param {Array<Object>} databaseDictionary
+ * @param {number} totalOperations
  * @returns {string}
  */
-const buildDeveloperOverviewMarkdown = (databaseDictionary) => {
+const buildDeveloperOverviewMarkdown = (databaseDictionary, totalOperations) => {
   const totalCollections = databaseDictionary.reduce((sum, z) => sum + z.collectionCount, 0);
   const zoneRows = databaseDictionary
     .map((z) => {
@@ -43,13 +60,13 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary) => {
     .join('');
 
   return [
-    '<div class="hn-overview-subtitle">Tài liệu kỹ thuật chính thức dành cho lập trình viên <strong>Backend, Frontend &amp; Mobile</strong> tích hợp hệ thống <strong>Quản lý Trường Mầm non Đa Trường &amp; Đa Phân hiệu (Hoa Nắng SaaS)</strong>.</div>',
+    '<div class="hn-overview-subtitle">Tài liệu kỹ thuật chính thức dành cho lập trình viên <strong>Backend, Frontend &amp; Mobile</strong> tích hợp hệ thống <strong>Quản lý Trường Mầm non Đa Trường &amp; Đa Phân hiệu (Hoa Nắng SaaS v3.0)</strong>.</div>',
     '',
     '<div class="hn-stat-strip">',
     '  <div class="hn-stat-chip"><span class="hn-stat-num">15</span><span class="hn-stat-lbl">Phân hệ API Nghiệp vụ</span></div>',
-    '  <div class="hn-stat-chip"><span class="hn-stat-num">7</span><span class="hn-stat-lbl">Phân vùng Kiến trúc (Zones)</span></div>',
+    `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalOperations}</span><span class="hn-stat-lbl">API Endpoints Đặc tả</span></div>`,
     `  <div class="hn-stat-chip"><span class="hn-stat-num">${totalCollections}</span><span class="hn-stat-lbl">Bảng MongoDB (Schemas)</span></div>`,
-    '  <div class="hn-stat-chip"><span class="hn-stat-num">5001</span><span class="hn-stat-lbl">Cổng API Hợp nhất Mặc định</span></div>',
+    '  <div class="hn-stat-chip"><span class="hn-stat-num">7</span><span class="hn-stat-lbl">Phân vùng Kiến trúc (Zones)</span></div>',
     '</div>',
     '',
     '<div class="hn-quick-links">',
@@ -68,7 +85,7 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary) => {
     '      <li>Sao chép giá trị <code>token</code> trong kết quả JSON → bấm nút <strong>Authorize</strong> màu xanh lá bên dưới → dán Token vào ô <code>BearerAuth</code> → bấm <strong>Authorize</strong>.</li>',
     '    </ol>',
     '    <div class="hn-response-hint">',
-    '      <strong>Chuẩn JSON trả về:</strong> Thành công (<code>200/201</code>): <code>{ "success": true, "message": "...", "data": { ... }, "pagination": { ... } }</code> · Lỗi nghiệp vụ (<code>400/401/403/404/409/422</code>): <code>{ "success": false, "message": "Thông báo tiếng Việt rõ ràng" }</code>.',
+    '      <strong>Chuẩn JSON trả về &amp; Múi giờ:</strong> Toàn bộ nghiệp vụ điểm danh, suất ăn, chấm công và học phí thống nhất theo múi giờ <code>Asia/Ho_Chi_Minh</code> (UTC+7). Thành công (<code>200/201</code>): <code>{ "success": true, "message": "...", "data": { ... }, "pagination": { ... } }</code> · Lỗi nghiệp vụ (<code>400/401/403/404/409/422</code>): <code>{ "success": false, "message": "Thông báo tiếng Việt rõ ràng" }</code>.',
     '    </div>',
     '  </div>',
     '</details>',
@@ -81,7 +98,7 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary) => {
     '      <thead><tr><th>Phân vùng kiến trúc (Zone)</th><th style="width:110px;text-align:center">Số bảng</th><th>Các bảng tiêu biểu</th></tr></thead>',
     `      <tbody>${zoneRows}</tbody>`,
     '    </table>',
-    '    <div class="hn-tenant-alert"><strong>Quy tắc Cách ly Multi-Tenant bắt buộc:</strong> Mọi bản ghi nghiệp vụ của trường đều gắn khóa <code>tenantId</code> (<code>ObjectId</code> trỏ tới <code>Tenant</code>). Hệ thống tự động trích xuất <code>tenantId</code> từ JWT Token đã xác thực, tuyệt đối không tin tưởng <code>tenantId</code> thô gửi từ Client.</div>',
+    '    <div class="hn-tenant-alert"><strong>Quy tắc Cách ly Multi-Tenant bắt buộc:</strong> Mọi bản ghi nghiệp vụ của trường đều gắn khóa <code>tenantId</code> (<code>ObjectId</code> trỏ tới <code>Tenant</code>); dữ liệu mẫu chuẩn toàn hệ thống (Món ăn mẫu, Thực đơn mẫu của Admin Tổng) mang cờ <code>isSystemDefault: true, tenantId: null</code>. Hệ thống luôn trích xuất <code>tenantId</code> từ JWT Token đã xác thực, tuyệt đối không tin tưởng <code>tenantId</code> thô gửi từ Client.</div>',
     '  </div>',
     '</details>'
   ].join('\n');
@@ -98,12 +115,19 @@ const getOpenApiSpecAndDictionary = () => {
   const { dbSchemas, databaseDictionary } = introspectAllDatabaseModels();
   cachedDbDictionary = databaseDictionary;
 
+  const mergedPaths = {
+    ...swaggerPathsPart1,
+    ...swaggerPathsPart2,
+    ...swaggerPathsPart3
+  };
+  const totalOperations = countDocumentedOperations(mergedPaths);
+
   cachedSpec = {
     openapi: '3.0.3',
     info: {
       title: 'Tài liệu API & Cơ sở dữ liệu — Hệ thống Quản lý Trường Mầm non Hoa Nắng',
-      version: '2.0.0',
-      description: buildDeveloperOverviewMarkdown(databaseDictionary),
+      version: '3.0.0',
+      description: buildDeveloperOverviewMarkdown(databaseDictionary, totalOperations),
       contact: {
         name: 'Đội ngũ Phát triển Hệ thống Quản lý Mầm non Hoa Nắng'
       }
@@ -111,7 +135,7 @@ const getOpenApiSpecAndDictionary = () => {
     servers: [
       {
         url: '/',
-        description: 'Máy chủ hiện tại (Tự động theo IP LAN / Localhost / Domain đang mở)'
+        description: 'Máy chủ hiện tại (Tự động theo IP LAN / Localhost / Domain HTTPS đang mở)'
       },
       {
         url: 'http://localhost:5001',
@@ -120,20 +144,20 @@ const getOpenApiSpecAndDictionary = () => {
     ],
     tags: [
       { name: '00. Hệ thống & Từ điển Database', description: 'Kiểm tra trạng thái máy chủ & tra cứu cấu trúc 7 phân vùng Database' },
-      { name: '01. Xác thực & Phiên đăng nhập (Auth)', description: 'Đăng nhập theo Mã trường, thông tin phiên hiện tại, đổi mật khẩu & đăng xuất' },
-      { name: '02. Quản trị Tổng Đa Trường (SuperAdmin)', description: 'Điều hành chuỗi nhiều trường, tạo trường kèm Account Admin riêng & chuyển vào quản lý từng trường' },
-      { name: '03. Trường, Phân hiệu & Tài khoản (System)', description: 'Quản lý Cơ sở chính / Phân hiệu trực thuộc trường & danh sách tài khoản nội bộ / phụ huynh' },
+      { name: '01. Xác thực & Phiên đăng nhập (Auth)', description: 'Đăng nhập hợp nhất 1 luồng, hồ sơ cá nhân, đổi mật khẩu & đăng xuất an toàn' },
+      { name: '02. Quản trị Tổng Đa Trường (SuperAdmin)', description: 'Điều hành chuỗi trường, Gói Nền/Add-on, Báo cáo ARR & Thư viện Dinh dưỡng Chuẩn Hệ thống' },
+      { name: '03. Trường, Phân hiệu & Tài khoản (System)', description: 'Quản lý Phân hiệu, Tài khoản nội bộ, Phiếu bàn giao & Tự động gộp TK Phụ huynh' },
       { name: '04. Lớp học (Classrooms)', description: 'Quản lý lớp Nhà trẻ (từ 6 tháng tuổi) & Mẫu giáo, phân hiệu và giáo viên chủ nhiệm' },
-      { name: '05. Học sinh, Y tế & Nhập Excel (Students)', description: 'Hồ sơ học sinh, BHYT, nhóm máu, sổ tiêm chủng, cân nặng chiều cao tháng, nhập Excel 2 chế độ & tự cấp TK Phụ huynh' },
-      { name: '06. Điểm danh & Đơn xin nghỉ học (Attendance)', description: 'Điểm danh sáng theo lớp, báo cáo chuyên cần & duyệt đơn xin nghỉ phép' },
-      { name: '07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)', description: 'Trả trẻ 1 chạm tại lớp, hoàn tác bấm nhầm, hẹn đón bằng QR & xác thực OTP người đón lạ' },
-      { name: '08. Nhân sự, Phân công & Bảng lương (HR & Payroll)', description: 'Tạo nhân sự gộp 1 bước cấp TK, hợp đồng, ca trực, nghỉ phép & duyệt bảng lương 3 bước' },
-      { name: '09. Chấm công Nhân sự & Máy Hikvision (Timekeeping)', description: 'Chấm công web/kiosk, đơn chấm công bù, quản lý máy ISAPI & nhận Webhook khuôn mặt' },
-      { name: '10. Tài chính, Học phí, Sổ quỹ & Khóa kỳ (Finance)', description: 'Lập học phí tự trừ tiền ăn nghỉ có phép, thu tiền/biên lai, hoàn phí, sổ quỹ & khóa kỳ kế toán' },
-      { name: '11. Bếp ăn, Thực đơn & An toàn Thực phẩm (Nutrition)', description: 'Thực đơn tuần kiểm tra dị ứng, suất ăn hàng ngày, lưu mẫu 24h, kiểm thực 3 bước & kho thực phẩm' },
-      { name: '12. Mua sắm & Cơ sở vật chất (Procurement & Assets)', description: 'Danh mục tài sản, nhật ký bảo trì, thanh lý, đề xuất mua sắm & đơn đặt hàng' },
-      { name: '13. Thông báo, Tin nhắn & Phản hồi (Communication)', description: 'Thông báo realtime, chat Phụ huynh ↔ Giáo viên, góp ý & yêu cầu cập nhật hồ sơ' },
-      { name: '14. Báo cáo Điều hành & Thống kê (Reports)', description: 'Dashboard tổng quan, đầu việc Hiệu trưởng & báo cáo kế toán tổng hợp' }
+      { name: '05. Học sinh, Y tế & Nhập Excel (Students)', description: 'Hồ sơ học sinh, BHYT, nhóm máu, sổ tiêm chủng, tăng trưởng tháng, chuyển lớp & nhập Excel' },
+      { name: '06. Điểm danh & Đơn xin nghỉ học (Attendance)', description: 'Điểm danh lớp, Kiosk thẻ RFID/QR, báo cáo vắng mặt & duyệt/hủy đơn xin nghỉ học' },
+      { name: '07. Đón trả trẻ 1 chạm & Trực cổng (Pickups & Guard)', description: 'Trả trẻ 1 chạm tại lớp, hoàn tác, quét QR đón trẻ, xác thực OTP & nghiệp vụ Bảo vệ cổng trường' },
+      { name: '08. Nhân sự, Phân công & Bảng lương (HR & Payroll)', description: 'Hồ sơ nhân sự, lịch phân công/dạy thay, đơn nghỉ phép, bảng lương 3 bước & nhật ký kiểm toán' },
+      { name: '09. Chấm công Nhân sự & Máy Hikvision (Timekeeping)', description: 'Chấm công Vào/Ra ca trên Web & Kiosk, đơn công bù, đồng bộ 2 chiều máy Hikvision ISAPI & Connector' },
+      { name: '10. Tài chính, Học phí, Sổ quỹ & Khóa kỳ (Finance)', description: 'Biểu phí, hóa đơn trừ tiền ăn nghỉ phép, thu tiền, hoàn phí, chi vận hành, sổ quỹ & khóa kỳ kế toán' },
+      { name: '11. Bếp ăn, Thực đơn & An toàn Thực phẩm (Nutrition)', description: 'Thực đơn mẫu dinh dưỡng (Kcal/P-L-G), món ăn, dị ứng, chia suất ăn, lưu mẫu 24h, kiểm thực 3 bước & kho bếp' },
+      { name: '12. Mua sắm & Cơ sở vật chất (Procurement & Assets)', description: 'Danh mục tài sản, nhật ký bảo trì, đề xuất mua sắm & đơn đặt hàng nhà cung cấp' },
+      { name: '13. Thông báo, Tin nhắn & Phản hồi (Communication)', description: 'Thông báo realtime, Sổ chăm sóc lớp hàng ngày, bản tin lớp, chat 1–1 & duyệt sửa hồ sơ' },
+      { name: '14. Báo cáo Điều hành & Thống kê (Reports)', description: 'Dashboard tổng quan, Sổ điều hành Hiệu trưởng, phiếu giao việc & kho báo cáo định kỳ' }
     ],
     security: [{ BearerAuth: [] }],
     components: {
@@ -185,10 +209,7 @@ const getOpenApiSpecAndDictionary = () => {
         ...dbSchemas
       }
     },
-    paths: {
-      ...swaggerPathsPart1,
-      ...swaggerPathsPart2
-    }
+    paths: mergedPaths
   };
 
   return { spec: cachedSpec, databaseDictionary: cachedDbDictionary };
@@ -197,7 +218,7 @@ const getOpenApiSpecAndDictionary = () => {
 /**
  * Script khởi chạy nhẹ phía trình duyệt:
  * 1. Tắt tự động lớp `dark-mode` của Swagger UI v5 để giao diện luôn sáng rõ, tương phản cao trên mọi máy Windows/macOS.
- * 2. Gắn thanh điều hướng nhanh (Sticky Topbar) và Việt hóa ô tìm kiếm phân hệ.
+ * 2. Gắn thanh điều hướng nhanh (Sticky Topbar) chuẩn thương hiệu Hoa Nắng và Việt hóa ô tìm kiếm phân hệ.
  */
 const CUSTOM_SWAGGER_JS = `
 (function () {
@@ -221,8 +242,8 @@ const CUSTOM_SWAGGER_JS = `
       bar.innerHTML =
         '<div class="hn-nav-inner">' +
           '<div class="hn-nav-brand">' +
-            '<span class="hn-brand-dot">☀</span>' +
-            '<span><strong>Hoa Nắng SaaS</strong> · Cổng Tài liệu API &amp; Database</span>' +
+            '<span class="hn-brand-dot">🌱</span>' +
+            '<span><strong>Hoa Nắng School SaaS v3.0</strong> · Cổng Tài liệu API &amp; Từ điển Database</span>' +
           '</div>' +
           '<div class="hn-nav-actions">' +
             '<a href="#/" onclick="window.scrollTo({top:0,behavior:\\'smooth\\'});return false;">Danh sách API</a>' +
@@ -237,7 +258,7 @@ const CUSTOM_SWAGGER_JS = `
     var filterInput = document.querySelector('.swagger-ui .filter .operation-filter-input');
     if (filterInput && !filterInput.dataset.viReady) {
       filterInput.dataset.viReady = '1';
-      filterInput.placeholder = '🔍 Nhập tên phân hệ để lọc nhanh (VD: Học sinh, Lớp học, Đón trả, Học phí, Lương...)';
+      filterInput.placeholder = '🔍 Nhập tên phân hệ để lọc nhanh (VD: Học sinh, Chấm công, Hikvision, Bếp ăn, Học phí, Báo cáo...)';
     }
   }
 
@@ -256,33 +277,33 @@ const CUSTOM_SWAGGER_JS = `
 `;
 
 const CUSTOM_SWAGGER_CSS = `
-  /* 1. Nền sáng chuẩn mực, chống hoàn toàn xung đột màu tối của trình duyệt */
+  /* 1. Nền Kem Nắng Ấm Hoa Nắng, chống hoàn toàn xung đột màu tối của trình duyệt */
   html, body, html.dark-mode, html.dark-mode body {
-    background: #f1f5f9 !important;
-    color: #0f172a !important;
+    background: #FAF2DD !important;
+    color: #21365A !important;
     color-scheme: light !important;
-    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
     margin: 0;
   }
   .swagger-ui, html.dark-mode .swagger-ui {
     background: transparent !important;
-    color: #0f172a !important;
-    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
+    color: #21365A !important;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
   }
   .swagger-ui .topbar { display: none !important; }
 
-  /* 2. Thanh điều hướng dính trên cùng (Sticky Topbar) */
+  /* 2. Thanh điều hướng dính trên cùng (Sticky Topbar Xanh Rừng Hoa Nắng) */
   #hn-swagger-navbar {
     position: sticky;
     top: 0;
     z-index: 1000;
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    background: linear-gradient(135deg, #165B2B 0%, #237B3D 60%, #2D8E47 100%);
     color: #ffffff;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 18px rgba(22, 91, 43, 0.20);
+    border-bottom: 1px solid rgba(200, 242, 138, 0.28);
   }
   #hn-swagger-navbar .hn-nav-inner {
-    max-width: 1240px;
+    max-width: 1260px;
     margin: 0 auto;
     padding: 12px 24px;
     display: flex;
@@ -296,18 +317,19 @@ const CUSTOM_SWAGGER_CSS = `
     align-items: center;
     gap: 10px;
     font-size: 15px;
-    color: #f8fafc;
+    color: #FFFDF6;
   }
   #hn-swagger-navbar .hn-brand-dot {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    background: #f59e0b;
-    color: #fff;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: #EFFBD9;
+    border: 1px solid #B5E67A;
+    color: #165B2B;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
   }
   #hn-swagger-navbar .hn-nav-actions {
@@ -317,44 +339,46 @@ const CUSTOM_SWAGGER_CSS = `
     flex-wrap: wrap;
   }
   #hn-swagger-navbar .hn-nav-actions a {
-    color: #e2e8f0;
+    color: #FFFDF6;
     text-decoration: none;
     font-size: 13px;
-    font-weight: 600;
-    padding: 6px 12px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.1);
-    transition: background 0.15s ease, color 0.15s ease;
+    font-weight: 700;
+    padding: 6px 13px;
+    border-radius: 10px;
+    background: rgba(255, 253, 246, 0.14);
+    border: 1px solid rgba(255, 253, 246, 0.22);
+    transition: background 0.15s ease, transform 0.15s ease;
   }
   #hn-swagger-navbar .hn-nav-actions a:hover {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
+    background: #C8F28A;
+    border-color: #96DF52;
+    color: #155728;
   }
 
-  /* 3. Khung căn giữa gọn gàng (không kéo tràn 1920px gây mỏi mắt) */
+  /* 3. Khung căn giữa gọn gàng */
   .swagger-ui .wrapper {
-    max-width: 1240px !important;
+    max-width: 1260px !important;
     margin: 0 auto !important;
     padding: 0 24px !important;
   }
 
-  /* 4. Khối Header Giới thiệu (Hero Card) */
+  /* 4. Khối Header Giới thiệu (Hero Card Đồi Cỏ Nắng Sớm) */
   .swagger-ui .information-container.wrapper {
     padding-top: 22px !important;
   }
   .swagger-ui .info {
     margin: 0 0 16px 0 !important;
-    background: #ffffff !important;
-    border: 1px solid #e2e8f0 !important;
-    border-top: 4px solid #2563eb !important;
-    border-radius: 14px !important;
-    padding: 22px 26px !important;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+    background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+    border: 1.5px solid #DFD3B6 !important;
+    border-top: 4px solid #237B3D !important;
+    border-radius: 18px !important;
+    padding: 24px 28px !important;
+    box-shadow: 0 6px 20px rgba(92, 70, 28, 0.06) !important;
   }
   .swagger-ui .info .title {
     font-size: 23px !important;
     font-weight: 800 !important;
-    color: #0f172a !important;
+    color: #183629 !important;
     letter-spacing: -0.01em !important;
     display: flex !important;
     align-items: center !important;
@@ -363,44 +387,44 @@ const CUSTOM_SWAGGER_CSS = `
     margin-bottom: 8px !important;
   }
   .swagger-ui .info .title small {
-    background: #2563eb !important;
-    border-radius: 6px !important;
-    padding: 3px 8px !important;
+    background: #237B3D !important;
+    border-radius: 8px !important;
+    padding: 3px 9px !important;
     top: 0 !important;
   }
   .swagger-ui .info .title small.version-stamp {
-    background: #059669 !important;
+    background: #D97706 !important;
   }
   .hn-overview-subtitle {
     font-size: 14px;
-    color: #475569;
+    color: #3E5263;
     line-height: 1.6;
     margin-bottom: 14px;
   }
   .hn-stat-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
     gap: 10px;
     margin: 12px 0 14px;
   }
   .hn-stat-chip {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 10px 14px;
+    background: #FFFDF8;
+    border: 1px solid #DFD3B6;
+    border-radius: 12px;
+    padding: 11px 15px;
     display: flex;
     align-items: baseline;
     gap: 10px;
   }
   .hn-stat-num {
-    font-size: 20px;
+    font-size: 21px;
     font-weight: 800;
-    color: #1d4ed8;
+    color: #1B6B32;
   }
   .hn-stat-lbl {
     font-size: 13px;
-    font-weight: 600;
-    color: #334155;
+    font-weight: 700;
+    color: #21365A;
   }
   .hn-quick-links {
     display: flex;
@@ -411,43 +435,45 @@ const CUSTOM_SWAGGER_CSS = `
   .hn-quick-btn {
     display: inline-flex;
     align-items: center;
-    padding: 7px 13px;
-    border-radius: 8px;
+    padding: 8px 14px;
+    border-radius: 10px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
     text-decoration: none !important;
-    background: #f1f5f9;
-    color: #1e293b !important;
-    border: 1px solid #cbd5e1;
+    background: #FFFDF6;
+    color: #21365A !important;
+    border: 1.5px solid #DFD3B6;
     transition: all 0.15s ease;
   }
   .hn-quick-btn:hover {
-    background: #e2e8f0;
-    border-color: #94a3b8;
+    background: #EFFBD9;
+    border-color: #82D62E;
+    color: #165B2B !important;
   }
   .hn-quick-btn-primary {
-    background: #eff6ff;
-    color: #1d4ed8 !important;
-    border-color: #bfdbfe;
+    background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+    color: #FFFFFF !important;
+    border-color: #1F7337;
   }
   .hn-quick-btn-primary:hover {
-    background: #dbeafe;
+    background: linear-gradient(135deg, #237B3D 0%, #165B2B 100%);
+    color: #FFFFFF !important;
   }
 
   /* Ngăn hướng dẫn thu gọn <details> */
   details.hn-guide-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    background: #FAF3DF;
+    border: 1px solid #DFD3B6;
+    border-radius: 12px;
     margin-top: 10px;
     overflow: hidden;
   }
   details.hn-guide-card > summary {
-    padding: 11px 16px;
+    padding: 12px 16px;
     cursor: pointer;
     font-size: 13.5px;
-    font-weight: 700;
-    color: #1e3a8a;
+    font-weight: 800;
+    color: #183629;
     user-select: none;
     list-style: none;
     display: flex;
@@ -458,25 +484,27 @@ const CUSTOM_SWAGGER_CSS = `
   details.hn-guide-card > summary::after {
     content: '▾ Mở xem';
     font-size: 12px;
-    font-weight: 600;
-    color: #2563eb;
-    background: #eff6ff;
-    padding: 3px 9px;
-    border-radius: 6px;
+    font-weight: 700;
+    color: #18622D;
+    background: #EFFBD9;
+    border: 1px solid #BCE784;
+    padding: 3px 10px;
+    border-radius: 8px;
   }
   details.hn-guide-card[open] > summary {
-    border-bottom: 1px solid #e2e8f0;
-    background: #eff6ff;
+    border-bottom: 1px solid #DFD3B6;
+    background: #EFFBD9;
   }
   details.hn-guide-card[open] > summary::after {
     content: '▴ Thu gọn';
+    background: #FFFDF6;
   }
   .hn-guide-body {
     padding: 14px 18px;
-    background: #ffffff;
+    background: #FFFDF8;
     font-size: 13.5px;
     line-height: 1.65;
-    color: #334155;
+    color: #21365A;
   }
   .hn-guide-body ol {
     margin: 0 0 10px 18px;
@@ -484,53 +512,54 @@ const CUSTOM_SWAGGER_CSS = `
   }
   .hn-guide-body li {
     margin-bottom: 6px;
-    color: #334155 !important;
+    color: #21365A !important;
   }
   .hn-response-hint, .hn-tenant-alert {
     margin-top: 10px;
     padding: 10px 14px;
-    border-radius: 8px;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    color: #166534;
+    border-radius: 10px;
+    background: #EFFBD9;
+    border: 1px solid #BCE784;
+    color: #165B2B;
     font-size: 13px;
   }
   .hn-tenant-alert {
-    background: #fffbeb;
-    border-color: #fde68a;
-    color: #92400e;
+    background: #FFF5CC;
+    border-color: #F2CE68;
+    color: #784B00;
   }
   .hn-zone-table {
     width: 100%;
     border-collapse: collapse;
     margin: 8px 0;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
+    border: 1px solid #DFD3B6;
+    border-radius: 10px;
     overflow: hidden;
   }
   .hn-zone-table th {
-    background: #f1f5f9 !important;
-    color: #0f172a !important;
-    font-weight: 700 !important;
-    padding: 9px 12px !important;
+    background: #F5EDD8 !important;
+    color: #183629 !important;
+    font-weight: 800 !important;
+    padding: 10px 12px !important;
     text-align: left;
-    border-bottom: 1px solid #cbd5e1 !important;
+    border-bottom: 1px solid #DFD3B6 !important;
     font-size: 13px !important;
   }
   .hn-zone-table td {
-    padding: 8px 12px !important;
-    border-bottom: 1px solid #f1f5f9 !important;
-    color: #334155 !important;
+    padding: 9px 12px !important;
+    border-bottom: 1px solid #ECE3CC !important;
+    color: #21365A !important;
     font-size: 13px !important;
-    background: #ffffff !important;
+    background: #FFFDF8 !important;
   }
   .hn-zone-count {
     display: inline-block;
-    background: #eff6ff;
-    color: #1d4ed8;
-    font-weight: 700;
+    background: #EFFBD9;
+    border: 1px solid #BCE784;
+    color: #18622D;
+    font-weight: 800;
     font-size: 12px;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
   }
 
@@ -538,48 +567,48 @@ const CUSTOM_SWAGGER_CSS = `
   .swagger-ui .markdown code,
   .swagger-ui .renderedMarkdown code,
   .hn-guide-body code {
-    background: #eff6ff !important;
-    color: #1e40af !important;
+    background: #EFFBD9 !important;
+    color: #165B2B !important;
     padding: 2px 6px !important;
-    border-radius: 5px !important;
+    border-radius: 6px !important;
     font-size: 12.5px !important;
-    font-weight: 600 !important;
-    border: 1px solid #dbeafe !important;
+    font-weight: 700 !important;
+    border: 1px solid #C5E99B !important;
   }
 
   /* 5. Thanh chọn Server & Nút Authorize + Ô Tìm kiếm Lọc nhanh */
   .swagger-ui .scheme-container {
-    background: #ffffff !important;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
-    border: 1px solid #e2e8f0 !important;
-    border-radius: 12px !important;
-    max-width: 1192px !important;
+    background: #FFFDF6 !important;
+    box-shadow: 0 3px 12px rgba(92, 70, 28, 0.05) !important;
+    border: 1px solid #DFD3B6 !important;
+    border-radius: 14px !important;
+    max-width: 1212px !important;
     margin: 0 auto 14px !important;
     padding: 14px 20px !important;
   }
   .swagger-ui .scheme-container .schemes > label {
-    color: #334155 !important;
-    font-weight: 700 !important;
+    color: #21365A !important;
+    font-weight: 800 !important;
     font-size: 12.5px !important;
   }
   .swagger-ui select,
   .swagger-ui input[type=text],
   .swagger-ui input[type=search],
   .swagger-ui textarea {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 8px !important;
+    background: #FFFDF8 !important;
+    color: #21365A !important;
+    border: 1.5px solid #D9CEB4 !important;
+    border-radius: 10px !important;
     font-size: 13.5px !important;
   }
   .swagger-ui .btn.authorize {
-    background: #059669 !important;
+    background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
     color: #ffffff !important;
-    border-color: #059669 !important;
-    border-radius: 8px !important;
-    font-weight: 700 !important;
-    padding: 7px 16px !important;
-    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25) !important;
+    border-color: #1F7337 !important;
+    border-radius: 10px !important;
+    font-weight: 800 !important;
+    padding: 8px 18px !important;
+    box-shadow: 0 4px 12px rgba(35, 123, 61, 0.24) !important;
   }
   .swagger-ui .btn.authorize svg {
     fill: #ffffff !important;
@@ -590,55 +619,55 @@ const CUSTOM_SWAGGER_CSS = `
   .swagger-ui .filter .operation-filter-input {
     width: 100% !important;
     max-width: 100% !important;
-    padding: 11px 16px !important;
-    border: 2px solid #cbd5e1 !important;
-    border-radius: 10px !important;
-    background: #ffffff !important;
+    padding: 12px 16px !important;
+    border: 1.5px solid #D9CEB4 !important;
+    border-radius: 12px !important;
+    background: #FFFDF8 !important;
     font-size: 14px !important;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03) !important;
+    box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04) !important;
   }
   .swagger-ui .filter .operation-filter-input:focus {
-    border-color: #2563eb !important;
+    border-color: #3EA63B !important;
     outline: none !important;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+    box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22) !important;
   }
 
   /* 6. Danh sách 15 Nhóm Phân hệ API (Tag Cards) */
   .swagger-ui .opblock-tag-section {
-    background: #ffffff !important;
-    border: 1px solid #e2e8f0 !important;
-    border-radius: 12px !important;
+    background: #FFFDF6 !important;
+    border: 1px solid #DFD3B6 !important;
+    border-radius: 14px !important;
     margin-bottom: 12px !important;
-    padding: 2px 14px !important;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+    padding: 2px 16px !important;
+    box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04) !important;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
   .swagger-ui .opblock-tag-section:hover {
-    border-color: #93c5fd !important;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.07) !important;
+    border-color: #82D62E !important;
+    box-shadow: 0 6px 16px rgba(35, 123, 61, 0.08) !important;
   }
   .swagger-ui .opblock-tag {
     border-bottom: none !important;
-    padding: 13px 6px !important;
+    padding: 14px 6px !important;
     margin: 0 !important;
     font-size: 15.5px !important;
-    font-weight: 700 !important;
-    color: #0f172a !important;
+    font-weight: 800 !important;
+    color: #183629 !important;
   }
   .swagger-ui .opblock-tag small {
     font-size: 13px !important;
-    font-weight: 500 !important;
-    color: #64748b !important;
+    font-weight: 600 !important;
+    color: #52616E !important;
     padding-left: 10px !important;
   }
   .swagger-ui .opblock-tag-section.is-open .opblock-tag {
-    border-bottom: 1px solid #f1f5f9 !important;
+    border-bottom: 1px solid #ECE3CC !important;
     margin-bottom: 12px !important;
   }
 
   /* 7. Thẻ từng API Endpoint (.opblock) phân màu rõ ràng */
   .swagger-ui .opblock {
-    border-radius: 10px !important;
+    border-radius: 12px !important;
     margin: 0 0 10px 0 !important;
     box-shadow: none !important;
     border-width: 1px !important;
@@ -647,38 +676,38 @@ const CUSTOM_SWAGGER_CSS = `
     padding: 8px 12px !important;
   }
   .swagger-ui .opblock .opblock-summary-method {
-    border-radius: 7px !important;
+    border-radius: 8px !important;
     font-weight: 800 !important;
     font-size: 12px !important;
     min-width: 74px !important;
     padding: 6px 10px !important;
   }
   .swagger-ui .opblock .opblock-summary-path {
-    color: #0f172a !important;
+    color: #183629 !important;
     font-weight: 700 !important;
     font-size: 13.5px !important;
   }
   .swagger-ui .opblock .opblock-summary-description {
-    color: #334155 !important;
+    color: #3E5263 !important;
     font-size: 13px !important;
-    font-weight: 500 !important;
+    font-weight: 600 !important;
   }
-  .swagger-ui .opblock.opblock-get { background: #f8fbff !important; border-color: #bfdbfe !important; }
-  .swagger-ui .opblock.opblock-get .opblock-summary-method { background: #2563eb !important; }
-  .swagger-ui .opblock.opblock-post { background: #f4fdf8 !important; border-color: #a7f3d0 !important; }
-  .swagger-ui .opblock.opblock-post .opblock-summary-method { background: #059669 !important; }
-  .swagger-ui .opblock.opblock-put { background: #fffcf4 !important; border-color: #fde68a !important; }
-  .swagger-ui .opblock.opblock-put .opblock-summary-method { background: #d97706 !important; }
-  .swagger-ui .opblock.opblock-patch { background: #f3fdfa !important; border-color: #99f6e4 !important; }
-  .swagger-ui .opblock.opblock-patch .opblock-summary-method { background: #0d9488 !important; }
-  .swagger-ui .opblock.opblock-delete { background: #fef6f6 !important; border-color: #fecaca !important; }
-  .swagger-ui .opblock.opblock-delete .opblock-summary-method { background: #dc2626 !important; }
+  .swagger-ui .opblock.opblock-get { background: #F4FBF9 !important; border-color: #99E6D8 !important; }
+  .swagger-ui .opblock.opblock-get .opblock-summary-method { background: #0F766E !important; }
+  .swagger-ui .opblock.opblock-post { background: #F3FCE6 !important; border-color: #B5E67A !important; }
+  .swagger-ui .opblock.opblock-post .opblock-summary-method { background: #237B3D !important; }
+  .swagger-ui .opblock.opblock-put { background: #FFFBEB !important; border-color: #FCD34D !important; }
+  .swagger-ui .opblock.opblock-put .opblock-summary-method { background: #D97706 !important; }
+  .swagger-ui .opblock.opblock-patch { background: #EFFDF5 !important; border-color: #86EFAC !important; }
+  .swagger-ui .opblock.opblock-patch .opblock-summary-method { background: #15803D !important; }
+  .swagger-ui .opblock.opblock-delete { background: #FEF6F6 !important; border-color: #FECACA !important; }
+  .swagger-ui .opblock.opblock-delete .opblock-summary-method { background: #DC2626 !important; }
 
   .swagger-ui .opblock-section-header {
-    background: #f8fafc !important;
+    background: #F5EDD8 !important;
     box-shadow: none !important;
-    border-top: 1px solid #e2e8f0 !important;
-    border-bottom: 1px solid #e2e8f0 !important;
+    border-top: 1px solid #DFD3B6 !important;
+    border-bottom: 1px solid #DFD3B6 !important;
   }
   .swagger-ui .opblock-section-header h4,
   .swagger-ui table thead tr th,
@@ -687,61 +716,64 @@ const CUSTOM_SWAGGER_CSS = `
   .swagger-ui .parameter__type,
   .swagger-ui .response-col_status,
   .swagger-ui .response-col_description {
-    color: #0f172a !important;
+    color: #21365A !important;
   }
 
   /* 8. Khu vực Mô hình Cơ sở Dữ liệu (Schemas DB_*) ở cuối trang */
   .swagger-ui section.models {
     margin: 24px 0 48px !important;
-    padding: 16px 20px !important;
-    border-radius: 14px !important;
-    border: 1px solid #cbd5e1 !important;
-    background: #ffffff !important;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+    padding: 18px 22px !important;
+    border-radius: 16px !important;
+    border: 1.5px solid #DFD3B6 !important;
+    background: #FFFDF6 !important;
+    box-shadow: 0 4px 14px rgba(92, 70, 28, 0.05) !important;
   }
   .swagger-ui section.models h4 {
     font-size: 18px !important;
     font-weight: 800 !important;
-    color: #0f172a !important;
+    color: #183629 !important;
   }
   .swagger-ui section.models .model-container {
-    background: #f8fafc !important;
-    border: 1px solid #e2e8f0 !important;
-    border-radius: 10px !important;
+    background: #FAF3DF !important;
+    border: 1px solid #DFD3B6 !important;
+    border-radius: 12px !important;
     margin: 8px 0 !important;
     padding: 8px 12px !important;
   }
   .swagger-ui .model-title {
-    color: #0f172a !important;
-    font-weight: 700 !important;
+    color: #183629 !important;
+    font-weight: 800 !important;
     font-size: 14px !important;
   }
   .swagger-ui .model {
-    color: #1e293b !important;
+    color: #21365A !important;
     font-size: 13px !important;
   }
   .swagger-ui .prop-type {
-    color: #2563eb !important;
-    font-weight: 700 !important;
+    color: #1B6B32 !important;
+    font-weight: 800 !important;
   }
 
-  /* 9. Hộp thoại Authorize Modal sáng rõ */
+  /* 9. Hộp thoại Authorize Modal đồng bộ Kem Ấm Hoa Nắng */
   .swagger-ui .dialog-ux .modal-ux {
-    background: #ffffff !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 14px !important;
-    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25) !important;
+    background: #FFFDF6 !important;
+    border: 1.5px solid #DFD3B6 !important;
+    border-radius: 18px !important;
+    box-shadow: 0 22px 54px rgba(20, 35, 25, 0.28) !important;
+  }
+  .swagger-ui .dialog-ux .modal-ux-header {
+    border-bottom: 1px solid #E5D9BE !important;
   }
   .swagger-ui .dialog-ux .modal-ux-header h3,
   .swagger-ui .dialog-ux .modal-ux-content h4,
   .swagger-ui .dialog-ux .modal-ux-content p,
   .swagger-ui .dialog-ux .modal-ux-content label {
-    color: #0f172a !important;
+    color: #21365A !important;
   }
 `;
 
 const SWAGGER_UI_OPTIONS = {
-  customSiteTitle: 'Tài liệu API & Database — Hoa Nắng School Management',
+  customSiteTitle: 'Tài liệu API & Database v3.0 — Hoa Nắng School Management',
   customCss: CUSTOM_SWAGGER_CSS,
   customJsStr: CUSTOM_SWAGGER_JS,
   swaggerOptions: {

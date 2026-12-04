@@ -1,7 +1,8 @@
 {
   "name": "school-management-api",
   "version": "1.0.0",
-  "description": "",
+  "private": true,
+  "description": "Backend API Nền tảng Quản lý Mầm non Đa cơ sở (Proprietary SaaS)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -30,7 +31,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",

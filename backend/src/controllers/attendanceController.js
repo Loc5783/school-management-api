@@ -374,48 +374,156 @@ const createBulkAttendance = async (req, res) => {
         }
 
         const { start: workDateStart, end: workDateEnd } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
+        const upsertExisting = req.body?.upsertExisting === true;
         const existingRecords = await StudentAttendance.find({
             studentId: { $in: uniqueStudentIds },
-            attendDate: { $gte: workDateStart, $lt: workDateEnd },
+            $or: [
+                { attendanceDateKey: workDate },
+                { attendDate: { $gte: workDateStart, $lt: workDateEnd } }
+            ],
             ...tenantFilter
-        }).select('studentId');
-        const existingStudentIds = new Set(existingRecords.map((record) => record.studentId.toString()));
+        });
+        const existingByStudentId = new Map(existingRecords.map((rec) => [rec.studentId.toString(), rec]));
         const studentsById = new Map(students.map((student) => [student._id.toString(), student]));
         const savedAt = workDate < todayKey
             ? createDateTime(workDate, '07:30', DEFAULT_SCHOOL_TIMEZONE)
             : new Date();
-        const attendanceRecords = records
-            .filter((record) => !existingStudentIds.has(record.studentId.toString()))
-            .map((record) => {
-                const student = studentsById.get(record.studentId.toString());
-                const rowStatus = record.status || 'present';
-                const rowCheckInTime = record.checkInTime || (['present', 'late'].includes(rowStatus) ? savedAt : null);
-                return {
-                    tenantId: tenantContext.tenantId || null,
-                    studentId: student._id,
-                    studentName: student.fullName,
-                    classroomId: student.classroomId,
-                    className: classroom.name,
-                    attendDate: workDateStart,
-                    attendanceDateKey: workDate,
-                    status: rowStatus,
-                    checkInTime: rowCheckInTime,
-                    note: record.note,
-                    recordedBy: req.user._id,
-                    recordedByName: req.user.profile?.fullName || req.user.username
-                };
-            });
+        const actorDisplayName = req.user.profile?.fullName || req.user.username;
 
-        if (attendanceRecords.length === 0) {
+        // Kiểm tra các học sinh đã bàn giao đón trả trẻ nếu cô giáo chuyển sang vắng mặt trong chế độ lưu gộp
+        let confirmedPickupStudentIds = new Set();
+        if (upsertExisting && existingByStudentId.size > 0) {
+            const PickupRecord = require('../models/zone3_school/PickupRecord');
+            const confirmedPickups = await PickupRecord.find({
+                studentId: { $in: uniqueStudentIds },
+                pickupDate: workDate,
+                status: 'confirmed',
+                ...tenantFilter
+            }).select('studentId').lean();
+            confirmedPickupStudentIds = new Set(confirmedPickups.map((p) => String(p.studentId)));
+        }
+
+        const bulkOps = [];
+        const notifyTargets = [];
+
+        for (const record of records) {
+            const sid = record.studentId.toString();
+            const student = studentsById.get(sid);
+            if (!student) continue;
+            const existing = existingByStudentId.get(sid);
+            const rowStatus = record.status || 'present';
+            const cleanNote = record.note !== undefined ? String(record.note || '') : undefined;
+
+            if (!existing) {
+                const rowCheckInTime = record.checkInTime || (['present', 'late'].includes(rowStatus) ? savedAt : null);
+                bulkOps.push({
+                    updateOne: {
+                        filter: {
+                            ...(tenantContext.tenantId ? { tenantId: tenantContext.tenantId } : {}),
+                            studentId: student._id,
+                            attendanceDateKey: workDate
+                        },
+                        update: {
+                            $setOnInsert: {
+                                tenantId: tenantContext.tenantId || null,
+                                studentId: student._id,
+                                studentName: student.fullName,
+                                classroomId: student.classroomId,
+                                className: classroom.name,
+                                attendDate: workDateStart,
+                                attendanceDateKey: workDate,
+                                status: rowStatus,
+                                checkInTime: rowCheckInTime,
+                                attendanceMethod: 'manual',
+                                ...(cleanNote !== undefined ? { note: cleanNote } : {}),
+                                recordedBy: req.user._id,
+                                recordedByName: actorDisplayName
+                            }
+                        },
+                        upsert: true
+                    }
+                });
+                notifyTargets.push({ studentId: student._id, statusChanged: true });
+            } else if (upsertExisting) {
+                if (['absent', 'absent_permission'].includes(rowStatus) && confirmedPickupStudentIds.has(sid)) {
+                    return res.status(409).json({
+                        message: `Bé ${student.fullName} đã được bàn giao trả trẻ trong ngày nên không thể chuyển sang trạng thái vắng mặt.`
+                    });
+                }
+                const setPayload = {
+                    status: rowStatus,
+                    recordedBy: req.user._id,
+                    recordedByName: actorDisplayName
+                };
+                if (cleanNote !== undefined) {
+                    setPayload.note = cleanNote;
+                }
+                if (['present', 'late'].includes(rowStatus)) {
+                    if (!existing.checkInTime) {
+                        setPayload.checkInTime = record.checkInTime || savedAt;
+                    }
+                    // Bảo toàn tuyệt đối checkInTime, checkOutTime và attendanceMethod ('face'/'card') nếu bé đã quét ở cổng
+                } else if (['absent', 'absent_permission'].includes(rowStatus)) {
+                    setPayload.checkInTime = null;
+                    setPayload.checkOutTime = null;
+                    setPayload.attendanceMethod = 'manual';
+                }
+
+                const statusChanged = existing.status !== rowStatus;
+                const noteChanged = cleanNote !== undefined && (existing.note || '') !== cleanNote;
+                if (statusChanged || noteChanged) {
+                    bulkOps.push({
+                        updateOne: {
+                            filter: { _id: existing._id, ...tenantFilter },
+                            update: { $set: setPayload }
+                        }
+                    });
+                    if (statusChanged) {
+                        notifyTargets.push({ studentId: student._id, statusChanged: true });
+                    }
+                }
+            } else if (cleanNote && !existing.note) {
+                // Nếu bé vừa quét mặt tại cổng sát nút trước khi cô bấm Lưu (chưa kịp qua SSE), vẫn giữ lại ghi chú sức khỏe cô vừa nhập
+                bulkOps.push({
+                    updateOne: {
+                        filter: { _id: existing._id, ...tenantFilter },
+                        update: { $set: { note: cleanNote } }
+                    }
+                });
+            }
+        }
+
+        if (bulkOps.length === 0) {
             return res.status(200).json({ message: 'Các học sinh này đã có bản ghi điểm danh trong ngày', data: [] });
         }
 
-        const result = await StudentAttendance.insertMany(attendanceRecords);
-        await Promise.all(result.map((attendance) => notifyParentsOfAttendance(attendance, req.user._id, req)));
+        await StudentAttendance.bulkWrite(bulkOps, { ordered: false });
+
+        const touchedStudentIds = notifyTargets.length > 0
+            ? notifyTargets.map((t) => t.studentId)
+            : uniqueStudentIds;
+        const savedDocs = await StudentAttendance.find({
+            studentId: { $in: uniqueStudentIds },
+            $or: [
+                { attendanceDateKey: workDate },
+                { attendDate: { $gte: workDateStart, $lt: workDateEnd } }
+            ],
+            ...tenantFilter
+        });
+
+        const notifySet = new Set(notifyTargets.map((t) => String(t.studentId)));
+        const docsToNotify = savedDocs.filter((doc) => notifySet.has(String(doc.studentId)));
+        if (docsToNotify.length > 0) {
+            await Promise.all(docsToNotify.map((attendance) => notifyParentsOfAttendance(attendance, req.user._id, req)));
+        }
+
+        const newlyCreatedOrUpdated = upsertExisting
+            ? savedDocs
+            : savedDocs.filter((doc) => !existingByStudentId.has(String(doc.studentId)) || touchedStudentIds.some((id) => String(id) === String(doc.studentId)));
 
         res.status(201).json({
-            message: `Điểm danh thành công ${result.length} học sinh`,
-            data: result
+            message: `Điểm danh thành công ${newlyCreatedOrUpdated.length} học sinh`,
+            data: newlyCreatedOrUpdated
         });
     } catch (err) {
         if (isDuplicateKeyError(err)) {
@@ -475,7 +583,8 @@ const getAttendanceByStudent = async (req, res) => {
 
         const records = await StudentAttendance.find(filter)
             .sort({ attendDate: -1 })
-            .limit(100); // Giới hạn 100 bản ghi gần nhất
+            .limit(100)
+            .lean(); // Giới hạn 100 bản ghi gần nhất và đọc nhẹ bộ nhớ
 
         res.json({
             message: 'Lấy lịch sử điểm danh thành công',
@@ -521,20 +630,25 @@ const getAttendanceByClass = async (req, res) => {
         }
 
         const filter = { classroomId: classroom._id, ...tenantFilter };
+        let targetDateKey = '';
         if (date) {
             const workDate = parseWorkDate(date);
             if (!workDate) {
                 return res.status(400).json({ message: 'Ngày điểm danh không hợp lệ' });
             }
+            targetDateKey = workDate;
             const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
-            filter.attendDate = { $gte: start, $lt: end };
+            filter.$or = [{ attendanceDateKey: workDate }, { attendDate: { $gte: start, $lt: end } }];
         } else {
+            targetDateKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
             const { start, end } = getTodayRange();
-            filter.attendDate = { $gte: start, $lt: end };
+            filter.$or = [{ attendanceDateKey: targetDateKey }, { attendDate: { $gte: start, $lt: end } }];
         }
 
         const records = await StudentAttendance.find(filter)
-            .sort({ studentName: 1 });
+            .sort({ studentName: 1 })
+            .limit(200)
+            .lean();
 
         res.json({
             message: 'Lấy danh sách điểm danh theo lớp thành công',
@@ -623,6 +737,7 @@ const updateAttendance = async (req, res) => {
                     : new Date();
             } else if (['absent', 'absent_permission'].includes(updates.status)) {
                 updates.checkInTime = null;
+                updates.attendanceMethod = 'manual';
                 if (!Object.hasOwn(req.body, 'checkOutTime')) {
                     updates.checkOutTime = null;
                 }
@@ -866,7 +981,7 @@ const getLeaveRequests = async (req, res) => {
             filter.studentName = { $regex: safeSearch, $options: 'i' };
         }
         const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
-        const data = await StudentLeaveRequest.find(filter).sort({ createdAt: -1 }).limit(limit);
+        const data = await StudentLeaveRequest.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
         return res.json({ success: true, data });
     } catch (err) {
         if (err.statusCode) {
@@ -1047,7 +1162,7 @@ const getAbsenceReport = async (req, res) => {
             const teacherClassroomIds = await getTeacherClassroomIds(req.user, req);
             filter.classroomId = { $in: teacherClassroomIds };
         }
-        const records = await StudentAttendance.find(filter).sort({ attendDate: -1, studentName: 1 }).lean();
+        const records = await StudentAttendance.find(filter).sort({ attendDate: -1, studentName: 1 }).limit(5000).lean();
         const summary = new Map();
         records.forEach((item) => {
             const key = item.studentId.toString();

@@ -25,11 +25,11 @@ const STATUS_LABELS = {
 };
 
 const STATUS_TABS = [
-  { key: 'pending', label: 'Chờ duyệt', tone: 'active-amber', icon: 'clock' },
-  { key: 'approved', label: 'Đã duyệt', tone: 'active-emerald', icon: 'check' },
-  { key: 'rejected', label: 'Đã từ chối', tone: 'active-blue', icon: 'close' },
-  { key: 'cancelled', label: 'Đã hủy', tone: 'active-blue', icon: 'close' },
-  { key: '', label: 'Tất cả đơn', tone: 'active-blue', icon: 'fileText' }
+  { key: 'pending', label: 'Chờ duyệt', icon: 'clock' },
+  { key: 'approved', label: 'Đã duyệt', icon: 'check' },
+  { key: 'rejected', label: 'Đã từ chối', icon: 'close' },
+  { key: 'cancelled', label: 'Đã hủy', icon: 'close' },
+  { key: '', label: 'Tất cả đơn', icon: 'fileText' }
 ];
 
 export default function AttendanceLeaveManagement() {
@@ -39,6 +39,7 @@ export default function AttendanceLeaveManagement() {
   const [state, setState] = useState({ loading: true, error: '', notice: '' });
   const [reviewModal, setReviewModal] = useState(null); // { item, decision }
   const [reviewNote, setReviewNote] = useState('');
+  const [modalError, setModalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const role = getStoredUser().role;
@@ -87,6 +88,7 @@ export default function AttendanceLeaveManagement() {
 
   const openReviewModal = (item, decision) => {
     setReviewNote('');
+    setModalError('');
     setReviewModal({ item, decision });
   };
 
@@ -94,6 +96,7 @@ export default function AttendanceLeaveManagement() {
     e.preventDefault();
     if (!reviewModal || submitting) return;
     setSubmitting(true);
+    setModalError('');
     try {
       await reviewLeaveRequest(reviewModal.item._id, {
         decision: reviewModal.decision,
@@ -110,10 +113,7 @@ export default function AttendanceLeaveManagement() {
       setReviewModal(null);
       await load(status);
     } catch (err) {
-      setState((prev) => ({
-        ...prev,
-        error: err.response?.data?.message || 'Không thể xử lý đơn xin nghỉ.'
-      }));
+      setModalError(err.response?.data?.message || 'Không thể xử lý đơn xin nghỉ.');
     } finally {
       setSubmitting(false);
     }
@@ -160,7 +160,7 @@ export default function AttendanceLeaveManagement() {
               type="button"
               role="tab"
               aria-selected={active}
-              className={`teacher-mode-tab ${active ? `active ${tab.tone}` : ''}`}
+              className={`teacher-mode-tab ${active ? 'active' : ''}`}
               onClick={() => setStatus(tab.key)}
             >
               <Icon name={tab.icon} size={18} />
@@ -350,6 +350,13 @@ export default function AttendanceLeaveManagement() {
                   <strong>Lý do phụ huynh báo:</strong> {reviewModal.item.reason || '—'}
                 </div>
               </div>
+
+              {modalError && (
+                <div className="form-error" role="alert" style={{ marginBottom: 14 }}>
+                  <Icon name="alertCircle" size={16} />
+                  <span>{modalError}</span>
+                </div>
+              )}
 
               <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: '#0f172a' }}>
                 {reviewModal.decision === 'approved'

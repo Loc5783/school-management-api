@@ -719,6 +719,17 @@ async function ingestStudentDeviceAttendance({
   const attendanceDateKey = getWorkDate(occurredAtDate, timezone);
   const { start: attendDate, end: attendDateEnd } = getWorkDateRange(attendanceDateKey, timezone);
 
+  // Chặn ghi đè dữ liệu điểm danh/suất ăn nếu thiết bị đẩy bù sự kiện offline thuộc kỳ kế toán đã khóa sổ
+  const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+  const closedPeriod = await AccountingPeriod.exists({
+    month: String(attendanceDateKey).slice(0, 7),
+    status: 'closed',
+    ...(tenantId ? { tenantId } : {})
+  }).session(session || null);
+  if (closedPeriod) {
+    return { attendanceAction: 'PERIOD_LOCKED_IGNORED', record: null };
+  }
+
   let lateCutoff = createDateTime(attendanceDateKey, STUDENT_MORNING_LATE_CUTOFF, timezone);
   if (enableMorningLateCheck && tenantId) {
     const Tenant = require('../models/zone1_system/Tenant');

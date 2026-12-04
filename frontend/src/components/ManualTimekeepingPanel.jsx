@@ -31,7 +31,7 @@ const sourceLabel = {
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 
-export default function ManualTimekeeping({ embedded = false }) {
+export default function ManualTimekeeping({ embedded = false, onSwitchTab }) {
   const [data, setData] = useState({ records: [], corrections: [] });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -91,42 +91,85 @@ export default function ManualTimekeeping({ embedded = false }) {
 
       <section className="adjustment-workspace">
         <form className="adjustment-form-card content-card" onSubmit={submit}>
-          <div className="card-heading compact-heading"><div><p className="card-kicker">TẠO PHIẾU</p><h2>Bổ sung công bị thiếu</h2></div><span className="form-security"><Icon name="shield" size={15} />Có lưu lịch sử</span></div>
+          <div className="card-heading compact-heading">
+            <div>
+              <p className="card-kicker">TẠO PHIẾU</p>
+              <h2>Bổ sung công bị thiếu</h2>
+            </div>
+            <span className="form-security"><Icon name="shield" size={15} />Có lưu lịch sử</span>
+          </div>
           <div className="adjustment-form-body">
-            <label>
-              Ngày làm việc
-              <input type="date" max={today()} value={form.workDate} onChange={(event) => setForm({ ...form, workDate: event.target.value })} required />
-            </label>
-            <label>
-              Loại điều chỉnh
-              <select value={form.adjustmentType} onChange={(event) => setForm({ ...form, adjustmentType: event.target.value })}>
-                <option value="MISSING_CHECK_IN">Thiếu giờ vào</option>
-                <option value="MISSING_CHECK_OUT">Thiếu giờ ra</option>
-              </select>
-            </label>
-            <label>
-              {form.adjustmentType === 'MISSING_CHECK_IN' ? 'Giờ vào đề nghị' : 'Giờ ra đề nghị'}
-              <input type="time" value={form.requestedTime} onChange={(event) => setForm({ ...form, requestedTime: event.target.value })} required />
-            </label>
+            <div className="tk-form-row-3">
+              <label>
+                Ngày làm việc *
+                <input
+                  type="date"
+                  max={today()}
+                  value={form.workDate}
+                  onChange={(event) => setForm({ ...form, workDate: event.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Loại điều chỉnh *
+                <select
+                  value={form.adjustmentType}
+                  onChange={(event) => setForm({ ...form, adjustmentType: event.target.value })}
+                >
+                  <option value="MISSING_CHECK_IN">Thiếu giờ vào ca</option>
+                  <option value="MISSING_CHECK_OUT">Thiếu giờ ra ca</option>
+                </select>
+              </label>
+              <label>
+                {form.adjustmentType === 'MISSING_CHECK_IN' ? 'Giờ vào đề nghị *' : 'Giờ ra đề nghị *'}
+                <input
+                  type="time"
+                  value={form.requestedTime}
+                  onChange={(event) => setForm({ ...form, requestedTime: event.target.value })}
+                  required
+                />
+              </label>
+            </div>
             <label className="adjustment-full-width">
-              Lý do bổ sung
-              <textarea value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} placeholder="Ví dụ: Quên chấm công khi đến trường lúc 08:00." maxLength="500" required />
+              Lý do bổ sung *
+              <textarea
+                value={form.reason}
+                onChange={(event) => setForm({ ...form, reason: event.target.value })}
+                placeholder="Ví dụ: Quên chấm công khi đến trường đón trẻ lúc 07:45 sáng."
+                maxLength="500"
+                required
+              />
               <small>{form.reason.length}/500 ký tự</small>
             </label>
-            <button className="button button-primary adjustment-submit" type="submit" disabled={submitting}><Icon name="plus" size={17} />{submitting ? 'Đang gửi phiếu...' : 'Gửi phiếu chờ duyệt'}</button>
+            <div className="adjustment-full-width">
+              <button className="button button-primary adjustment-submit" type="submit" disabled={submitting}>
+                <Icon name="plus" size={17} />
+                {submitting ? 'Đang gửi phiếu...' : 'Gửi phiếu chờ duyệt'}
+              </button>
+            </div>
           </div>
         </form>
 
         <aside className="adjustment-policy-card">
           <span className="policy-icon"><Icon name="shield" size={23} /></span>
-          <p className="card-kicker">LƯU Ý</p>
-          <h3>Điều kiện xử lý</h3>
+          <p className="card-kicker">LƯU Ý QUY ĐỊNH</p>
+          <h3>Điều kiện xử lý phiếu</h3>
           <ul>
-            <li>Chỉ khai báo thời gian thực tế đã làm việc.</li>
-            <li>Phiếu chờ duyệt chưa ảnh hưởng bảng công.</li>
-            <li>Admin phải ghi lý do khi từ chối phiếu.</li>
+            <li>Chỉ khai báo đúng thời gian thực tế đã làm việc tại trường.</li>
+            <li>Phiếu đang chờ duyệt chưa làm thay đổi bảng công chính thức.</li>
+            <li>Quản trị viên / Ban Giám hiệu sẽ ghi rõ lý do nếu từ chối phiếu.</li>
           </ul>
-          <p>Chấm công hằng ngày bằng mã nhân viên được thực hiện tại mục <strong>Điểm danh tự động</strong>.</p>
+          <p>
+            Chấm công hằng ngày bằng mã nhân viên được thực hiện tại tab{' '}
+            {onSwitchTab ? (
+              <button type="button" className="tk-inline-tab-link" onClick={() => onSwitchTab('kiosk')}>
+                Chấm công bằng mã / Thẻ
+              </button>
+            ) : (
+              <strong>Chấm công bằng mã / Thẻ</strong>
+            )}
+            .
+          </p>
         </aside>
       </section>
 

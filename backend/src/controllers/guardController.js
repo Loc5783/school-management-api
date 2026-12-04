@@ -16,7 +16,13 @@ const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
-const { DEFAULT_SCHOOL_TIMEZONE, getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
+const {
+  DEFAULT_SCHOOL_TIMEZONE,
+  createDateTime,
+  getWorkDate,
+  getWorkDateRange,
+  isValidWorkDate
+} = require('../utils/dateHelpers');
 const {
   resolveEventDateAndTime,
   computeFingerprint,
@@ -86,10 +92,10 @@ const getGateState = async (gateDate, tenantFilter = {}) => {
   const StudentAttendance = require('../models/zone3_school/StudentAttendance');
   const { start, end } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
   const [events, grouped, presentAttendances] = await Promise.all([
-    StudentGateEvent.find({ gateDate, ...tenantFilter }).sort({ occurredAt: -1 }).lean(),
+    StudentGateEvent.find({ gateDate, ...tenantFilter }).sort({ occurredAt: -1 }).limit(500).lean(),
     StudentGateEvent.aggregate([
-      { $match: { gateDate: { $lte: gateDate }, ...tenantFilter } },
-      { $sort: { gateDate: -1, occurredAt: -1, _id: -1 } },
+      { $match: { gateDate, ...tenantFilter } },
+      { $sort: { occurredAt: -1, _id: -1 } },
       { $group: { _id: '$studentId', event: { $first: '$$ROOT' } } }
     ]),
     StudentAttendance.find({
@@ -838,7 +844,7 @@ const verifyPickupOtp = async (req, res) => {
     if (candidate.pickupDate !== today()) throw fail('Yêu cầu OTP đã qua ngày hiệu lực', 409);
     const incomingHash = hashOtp(req.body.otp);
     if (candidate.status === 'verified' && candidate.pickupRecordId && candidate.codeHash === incomingHash) {
-      const existingRecord = await PickupRecord.findOne({ _id: candidate.pickupRecordId, ...tenantFilter });
+      const existingRecord = await PickupRecord.findOne({ _id: candidate.pickupRecordId, ...tenantFilter }).select('-pickupCode').lean();
       return res.json({ success: true, message: 'OTP đã được xác nhận trước đó', data: existingRecord });
     }
     if (candidate.status !== 'pending') throw fail('Yêu cầu OTP không còn hiệu lực', 409);
@@ -870,7 +876,9 @@ const verifyPickupOtp = async (req, res) => {
       await Notification.create([{ ...(tenantId ? { tenantId } : {}), recipientId: parent._id, title: `Đã xác nhận OTP đón ${challenge.studentName}`, message: `${challenge.picker.fullName} đã được xác nhận là người đón thay trong hôm nay.`, type: 'info', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: challenge.studentId } }], sessionOpt);
       return record;
     });
-    return res.json({ success: true, message: 'OTP hợp lệ, đã tạo lịch bàn giao trong ngày', data: item });
+    const safeItem = item?.toObject ? item.toObject() : { ...(item || {}) };
+    delete safeItem.pickupCode;
+    return res.json({ success: true, message: 'OTP hợp lệ, đã tạo lịch bàn giao trong ngày', data: safeItem });
   } catch (error) { return sendError(res, error, 'Không thể xác nhận OTP'); }
 };
 

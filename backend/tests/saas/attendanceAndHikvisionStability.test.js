@@ -918,5 +918,114 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
       .send({ identifier: student2.studentCode, method: 'card' });
     expect([200, 201]).toContain(cardScanRes.status);
   });
+
+  test('7. Cross-Channel Edge-Case Hardening: Approved MISSING_CHECK_IN + Evening Hikvision Punch, Duplicate CheckOut Guard, Bulk Student Upsert Preserving Face Metadata & Guard Dashboard', async () => {
+    const todayStr = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+    let pastWeekday = todayStr;
+    for (let back = 2; back <= 7; back += 1) {
+      const candidate = new Date(Date.parse(`${todayStr}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10);
+      const wd = new Date(`${candidate}T00:00:00Z`).getUTCDay();
+      if (wd >= 1 && wd <= 5) {
+        pastWeekday = candidate;
+        break;
+      }
+    }
+
+    // 7.1) Giáo viên quên chấm vào ca sáng 07:30 -> Gửi đơn MISSING_CHECK_IN -> Hiệu trưởng duyệt (tính công đồng bộ ngay)
+    const createCorrRes = await request(app)
+      .post('/api/v1/timekeeping/corrections')
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({
+        workDate: pastWeekday,
+        adjustmentType: 'MISSING_CHECK_IN',
+        requestedTime: '07:30',
+        reason: 'Quên chấm công vào ca sáng do đón trẻ sớm tại sảnh'
+      });
+    expect(createCorrRes.status).toBe(201);
+    const corrId = createCorrRes.body.data._id;
+
+    const approveCorrRes = await request(app)
+      .patch(`/api/v1/timekeeping/corrections/${corrId}/approve`)
+      .set('Authorization', `Bearer ${tokenPrincipalA}`)
+      .send({ version: createCorrRes.body.data.version, reviewNote: 'Đồng ý bổ sung giờ vào 07:30' });
+    expect(approveCorrRes.status).toBe(200);
+
+    // Chiều 17:05 cùng ngày cô quét mặt trên máy Hikvision (eventType: PUNCH) -> Giữ nguyên 07:30 IN + ghi nhận 17:05 OUT!
+    const hikOutPayload = JSON.stringify({
+      ipAddress: '192.168.1.8',
+      dateTime: `${pastWeekday}T17:05:00+07:00`,
+      eventType: 'AccessControllerEvent',
+      AccessControllerEvent: {
+        deviceName: 'Máy chấm công Cổng chính',
+        serialNo: 9901,
+        currentVerifyMode: 'face',
+        subEventType: 75,
+        employeeNoString: teacherA.username,
+        name: 'Cô Chủ Nhiệm'
+      }
+    });
+    const webhookEvRes = await request(app)
+      .post('/api/attendance/webhook/STAB-A')
+      .set('Content-Type', 'application/json')
+      .send(hikOutPayload);
+    expect(webhookEvRes.status).toBe(200);
+
+    const { startOfWorkDate } = require('../../src/utils/dateHelpers');
+    const pastWorkDateObj = startOfWorkDate(pastWeekday, DEFAULT_SCHOOL_TIMEZONE);
+    const mergedStaffRec = await AttendanceRecord.findOne({
+      tenantId: tenantA._id,
+      userId: teacherA._id,
+      workDate: pastWorkDateObj
+    });
+    expect(mergedStaffRec).toBeTruthy();
+    expect(mergedStaffRec.status).toBe('present');
+    expect(mergedStaffRec.workday).toBe(1);
+    expect(mergedStaffRec.checkInSource).toBe('correction');
+    expect(mergedStaffRec.checkOutSource).toBe('biometric');
+    expect(mergedStaffRec.workingMinutes).toBeGreaterThanOrEqual(570);
+    // Đảm bảo bản ghi hợp lệ 100% khi gọi .save() của Mongoose (không vi phạm enum calculatedBy)
+    await expect(mergedStaffRec.save()).resolves.toBeTruthy();
+
+    // 7.2) Chặn bấm trùng Chấm Ra ca trên Web (409 ALREADY_CHECKED_OUT, không ghi đè giờ ra đã chốt ở Test 6)
+    const dupCheckOutRes = await request(app)
+      .post('/api/v1/timekeeping/check-out')
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({ note: 'Bấm nhầm tab cũ buổi tối' });
+    expect(dupCheckOutRes.status).toBe(409);
+
+    // 7.3) Điểm danh gộp cả lớp (POST /attendance/bulk với upsertExisting: true) bảo toàn checkInTime & attendanceMethod='card' của bé nhưng lưu được ghi chú của cô
+    const bulkUpsertRes = await request(app)
+      .post('/api/v1/attendance/bulk')
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({
+        classroomId: classroomA._id.toString(),
+        attendDate: todayStr,
+        upsertExisting: true,
+        records: [
+          {
+            studentId: student2._id.toString(),
+            status: 'present',
+            note: 'Mẹ gửi kèm thuốc ho thảo dược nhờ cô cho uống sau ăn trưa'
+          }
+        ]
+      });
+    expect(bulkUpsertRes.status).toBe(201);
+    const updatedStudent2Att = await StudentAttendance.findOne({
+      tenantId: tenantA._id,
+      studentId: student2._id,
+      attendanceDateKey: todayStr
+    }).lean();
+    expect(updatedStudent2Att).toBeTruthy();
+    expect(updatedStudent2Att.attendanceMethod).toBe('card');
+    expect(updatedStudent2Att.checkInTime).toBeTruthy();
+    expect(updatedStudent2Att.note).toContain('thuốc ho thảo dược');
+
+    // 7.4) Dashboard Trực cổng (/guard/dashboard) hoạt động mượt không lỗi thiếu hàm ngày giờ
+    const guardDashRes = await request(app)
+      .get('/api/v1/guard/dashboard')
+      .set('Authorization', `Bearer ${tokenAdminA}`);
+    expect(guardDashRes.status).toBe(200);
+    expect(guardDashRes.body.success).toBe(true);
+  });
 });
 

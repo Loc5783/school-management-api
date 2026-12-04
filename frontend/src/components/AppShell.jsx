@@ -4,6 +4,7 @@ import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-route
 import Icon from './Icon';
 import { HoaNangBrandMark } from './HoaNangBrandAssets';
 import RoleFeatureGuideModal from './RoleFeatureGuideModal';
+import LegalComplianceModal from './LegalComplianceModal';
 import AppErrorBoundary from './ErrorBoundary';
 import api from '../api/axiosConfig';
 import { getUnreadChat } from '../api/chat';
@@ -823,6 +824,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   }
 
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showLegalModal, setShowLegalModal] = useState(false);
 
   // Luôn đưa khung nhìn về đầu trang mượt mà khi chuyển sang đường dẫn mới (VD: từ cuối bảng Học sinh sang Thêm mới / Chi tiết)
   useEffect(() => {
@@ -835,19 +837,29 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         const res = await api.get('/auth/me');
         const userData = res.data?.data || res.data;
         if (userData && typeof userData === 'object') {
-          setUser(userData);
-          setPermissions(userData.permissions || []);
-          localStorage.setItem('user', JSON.stringify(userData));
-          window.dispatchEvent(new Event('user-updated'));
+          const serializedUser = JSON.stringify(userData);
+          if (localStorage.getItem('user') !== serializedUser) {
+            setUser(userData);
+            setPermissions(userData.permissions || []);
+            localStorage.setItem('user', serializedUser);
+            window.dispatchEvent(new Event('user-updated'));
+          } else {
+            setPermissions(userData.permissions || []);
+          }
         }
         if (res.data?.tenant) {
-          setTenant(res.data.tenant);
-          localStorage.setItem('tenant', JSON.stringify(res.data.tenant));
-          window.dispatchEvent(new Event('tenant-updated'));
+          const serializedTenant = JSON.stringify(res.data.tenant);
+          if (localStorage.getItem('tenant') !== serializedTenant) {
+            setTenant(res.data.tenant);
+            localStorage.setItem('tenant', serializedTenant);
+            window.dispatchEvent(new Event('tenant-updated'));
+          }
         } else if (res.data && Object.prototype.hasOwnProperty.call(res.data, 'tenant')) {
-          setTenant(null);
-          localStorage.removeItem('tenant');
-          window.dispatchEvent(new Event('tenant-updated'));
+          if (localStorage.getItem('tenant') !== null) {
+            setTenant(null);
+            localStorage.removeItem('tenant');
+            window.dispatchEvent(new Event('tenant-updated'));
+          }
         }
       } catch (err) {
         // Không xóa tenant khi chỉ bị rớt mạng tạm thời hoặc lỗi 5xx thoáng qua
@@ -943,10 +955,13 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       if (notificationsEnabled) void loadNotifications();
-      if (chatEnabled) void loadUnreadChat();
+      // Khi người dùng đang mở trực tiếp màn hình Tin nhắn (/messages), trang đó đã tự đồng bộ hội thoại riêng
+      if (chatEnabled && !window.location.pathname.startsWith('/messages')) {
+        void loadUnreadChat();
+      }
     };
     refresh();
-    const timer = window.setInterval(refresh, 5000);
+    const timer = window.setInterval(refresh, 15000);
     window.addEventListener('chat:updated', refresh);
     window.addEventListener('focus', refresh);
     return () => {
@@ -1020,8 +1035,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
     const streamUrl = `/api/v1/timekeeping/live-stream?streamToken=${encodeURIComponent(token)}`;
     const es = new window.EventSource(streamUrl);
+    const toastTimers = new Set();
+    let consecutiveErrors = 0;
 
     const handleCampusEvent = (evt) => {
+      consecutiveErrors = 0;
       try {
         const parsed = JSON.parse(evt.data || '{}');
         if (!parsed?.message) return;
@@ -1036,17 +1054,31 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         if (liveSoundRef.current) {
           playGentleAttendanceChime();
         }
-        window.setTimeout(() => {
+        const timerId = window.setTimeout(() => {
+          toastTimers.delete(timerId);
           setLiveToasts((prev) => prev.filter((x) => x.id !== parsed.id));
         }, 8500);
+        toastTimers.add(timerId);
       } catch {
         // ignore malformed event
       }
     };
 
+    const handleStreamError = () => {
+      consecutiveErrors += 1;
+      // Ngắt kết nối lại vô tận nếu token hết hạn hoặc module vừa bị thu hồi (HTTP 401/403)
+      if (consecutiveErrors >= 4 || !localStorage.getItem('token')) {
+        es.close();
+      }
+    };
+
     es.addEventListener('campus_event', handleCampusEvent);
+    es.addEventListener('error', handleStreamError);
     return () => {
+      toastTimers.forEach((id) => window.clearTimeout(id));
+      toastTimers.clear();
       es.removeEventListener('campus_event', handleCampusEvent);
+      es.removeEventListener('error', handleStreamError);
       es.close();
     };
   }, [tenant, user?.role]);
@@ -1625,6 +1657,31 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           {renderNavigation()}
         </nav>
         <div className="sidebar-bottom">
+          <button
+            type="button"
+            data-no-progress="true"
+            onClick={() => setShowLegalModal(true)}
+            title="Xem Điều khoản dịch vụ SaaS & Chính sách bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)"
+            style={{
+              width: '100%',
+              marginBottom: '8px',
+              padding: '7px 10px',
+              borderRadius: '10px',
+              border: '1px solid #D9CEB2',
+              background: '#FAF3DF',
+              color: '#1B6B32',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              cursor: 'pointer'
+            }}
+          >
+            <Icon name="shield" size={14} />
+            <span>Điều khoản &amp; Bảo mật dữ liệu</span>
+          </button>
           <button type="button" className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
             <Icon name="logout" size={17} />
             <span>Đăng xuất</span>
@@ -1808,7 +1865,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         <div className="page-content">
           {isPersistentLayout ? (
             <AppShellSlotContext.Provider value={slotContextValue}>
-              <AppErrorBoundary inline resetKey={location.pathname}>
+              <AppErrorBoundary inline resetKey={`${location.pathname}${location.search}`}>
                 <Suspense
                   fallback={
                     <div className="inline-loader" style={{ borderRadius: '16px' }}>
@@ -1824,7 +1881,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               </AppErrorBoundary>
             </AppShellSlotContext.Provider>
           ) : (
-            <AppErrorBoundary inline resetKey={location.pathname}>
+            <AppErrorBoundary inline resetKey={`${location.pathname}${location.search}`}>
               {children}
             </AppErrorBoundary>
           )}
@@ -1868,6 +1925,10 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           onClose={() => setShowGuideModal(false)}
           currentPathname={location.pathname}
           currentRole={user?.role || 'admin'}
+        />
+        <LegalComplianceModal
+          isOpen={showLegalModal}
+          onClose={() => setShowLegalModal(false)}
         />
       </main>
     </div>

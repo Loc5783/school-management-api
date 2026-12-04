@@ -238,4 +238,12 @@ UserSchema.index({ tenantId: 1, role: 1, 'parentInfo.studentIds': 1 });
 UserSchema.index({ tenantId: 1, role: 1, 'profile.phone': 1 });
 UserSchema.index({ tenantId: 1, role: 1, 'profile.email': 1 });
 
+// Bảo vệ tuyệt đối: Không bao giờ cho phép passwordHash rò rỉ khi serialize sang JSON trả về Client
+UserSchema.set('toJSON', {
+  transform(_doc, ret) {
+    delete ret.passwordHash;
+    return ret;
+  }
+});
+
 module.exports = mongoose.model('User', UserSchema);

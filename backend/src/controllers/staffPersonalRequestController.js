@@ -22,9 +22,9 @@ const handle = (fn) => async (req, res) => {
   }
 };
 const versionOf = (item, version) => { if (!Number.isInteger(version) || version !== item.__v) throw fail('Yêu cầu đã thay đổi. Hãy tải lại trước khi xử lý.', 409); };
-const activeActor = async (user, session) => {
+const activeActor = async (user, session, tenantFilter = {}) => {
   const versionFilter = user.authVersion ? { authVersion: user.authVersion } : { $or: [{ authVersion: 0 }, { authVersion: { $exists: false } }] };
-  const account = await User.findOne({ _id: user._id, status: 'active', role: user.role, ...versionFilter }).session(session);
+  const account = await User.findOne({ _id: user._id, status: 'active', role: user.role, ...versionFilter, ...tenantFilter }).session(session);
   if (!account || (account.accessEndsAt && account.accessEndsAt <= new Date())) throw fail('Phiên đăng nhập không còn hiệu lực.', 403);
   return account;
 };
@@ -87,12 +87,13 @@ const create = handle(async (req, res) => {
   const message = text(req.body.message, req.body.type === 'timesheet_feedback' ? 1000 : 2000, 'Nội dung', true);
   if (message.length < 5) throw fail('Nội dung yêu cầu phải có ít nhất 5 ký tự.');
   const requestId = text(req.body.requestId, 100, 'Mã lần gửi', true);
+  const tenantFilter = buildTenantFilter(req);
   const data = await inTransaction(async (session) => {
-    const account = await activeActor(req.user, session);
+    const account = await activeActor(req.user, session, tenantFilter);
     const employee = await getSelfEmployee(account, session);
     const base = { employeeId: employee._id, employeeName: employee.fullName, employeeCode: employee.employeeCode, type: req.body.type, subject, message, requestId, openKey: req.body.type };
     if (req.body.type === 'profile_change') {
-      if (await Handover.exists({ employeeId: employee._id, status: 'scheduled' }).session(session)) throw fail('Hồ sơ đang chờ bàn giao có hiệu lực. Liên hệ HR trước khi yêu cầu thay đổi.', 409);
+      if (await Handover.exists({ employeeId: employee._id, status: 'scheduled', ...tenantFilter }).session(session)) throw fail('Hồ sơ đang chờ bàn giao có hiệu lực. Liên hệ HR trước khi yêu cầu thay đổi.', 409);
       base.changes = normalizeChanges(req.body.changes, employee);
       base.sensitive = base.changes.some((change) => SENSITIVE_FIELDS.includes(change.field));
       base.accountBefore = Object.fromEntries(base.changes.filter((change) => ACCOUNT_FIELDS.includes(change.field)).map((change) => [change.field, account.profile?.[change.field] || '']));
@@ -100,13 +101,13 @@ const create = handle(async (req, res) => {
       if (employee.startDate && getWorkDate(employee.startDate) > getWorkDate()) throw fail('Chưa đến ngày bắt đầu làm việc. HR cần kiểm tra hồ sơ trước khi xác nhận công tác.', 409);
     } else if (req.body.type === 'payroll_feedback') {
       checkId(req.body.referenceId);
-      const payroll = await Payroll.findOne({ _id: req.body.referenceId, employeeId: employee._id, status: { $in: ['confirmed', 'paid'] } }).session(session);
+      const payroll = await Payroll.findOne({ _id: req.body.referenceId, employeeId: employee._id, status: { $in: ['confirmed', 'paid'] }, ...tenantFilter }).session(session);
       if (!payroll) throw fail('Không tìm thấy phiếu lương đã công bố của bạn.', 404);
       base.referenceId = payroll._id; base.openKey = `payroll:${payroll._id}`;
       base.referenceSnapshot = { period: `${payroll.year}-${String(payroll.month).padStart(2, '0')}`, status: payroll.status, grossSalary: payroll.grossSalary, netSalary: payroll.netSalary, actualWorkDays: payroll.actualWorkDays };
     } else {
       checkId(req.body.referenceId);
-      const sheet = await Timesheet.findOne({ _id: req.body.referenceId, userId: account._id }).session(session);
+      const sheet = await Timesheet.findOne({ _id: req.body.referenceId, userId: account._id, ...tenantFilter }).session(session);
       if (!sheet) throw fail('Không tìm thấy bảng công của bạn.', 404);
       versionOf(sheet, req.body.referenceVersion);
       const previousStatus = sheet.status;
@@ -121,15 +122,16 @@ const create = handle(async (req, res) => {
 });
 const cancel = handle(async (req, res) => {
   checkId(req.params.id);
+  const tenantFilter = buildTenantFilter(req);
   const data = await inTransaction(async (session) => {
-    await activeActor(req.user, session);
-    const item = await Request.findOne({ _id: req.params.id, userId: req.user._id }).session(session);
+    await activeActor(req.user, session, tenantFilter);
+    const item = await Request.findOne({ _id: req.params.id, userId: req.user._id, ...tenantFilter }).session(session);
     if (!item) throw fail('Không tìm thấy yêu cầu của bạn.', 404);
     versionOf(item, req.body.version);
     if (!OPEN_STATUSES.includes(item.status)) throw fail('Chỉ rút yêu cầu chưa có kết quả.', 409);
     const before = item.status;
     if (item.type === 'timesheet_feedback' && item.referenceSnapshot?.previous) {
-      const sheet = await Timesheet.findOne({ _id: item.referenceId, userId: req.user._id }).session(session);
+      const sheet = await Timesheet.findOne({ _id: item.referenceId, userId: req.user._id, ...tenantFilter }).session(session);
       if (sheet?.status === 'disputed' && sheet.revision === item.referenceSnapshot.revision && sheet.__v === item.referenceSnapshot.timesheetVersion) {
         const previous = item.referenceSnapshot.previous;
         sheet.set({ status: previous.status, employeeNote: previous.note || '', respondedAt: previous.respondedAt || null }); await sheet.save({ session });
@@ -169,7 +171,7 @@ const processRequest = handle(async (req, res) => {
   const tenantFilter = buildTenantFilter(req);
   const tenantId = req.tenantId || req.user?.tenantId || null;
   const data = await inTransaction(async (session) => {
-    const actor = await activeActor(req.user, session);
+    const actor = await activeActor(req.user, session, tenantFilter);
     const item = await Request.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!item) throw fail('Không tìm thấy yêu cầu.', 404);
     versionOf(item, req.body.version);
@@ -178,10 +180,10 @@ const processRequest = handle(async (req, res) => {
     const previousStatus = item.status;
     if (action === 'start') item.status = 'in_review';
     if (action === 'prepare' || action === 'approve') {
-      const employee = await Employee.findOne({ _id: item.employeeId, userId: item.userId, status: { $in: ['active', 'on_leave'] } }).session(session);
+      const employee = await Employee.findOne({ _id: item.employeeId, userId: item.userId, status: { $in: ['active', 'on_leave'] }, ...tenantFilter }).session(session);
       if (!employee || account?.status !== 'active' || (account.accessEndsAt && account.accessEndsAt <= new Date())) throw fail('Nhân viên không còn hồ sơ và tài khoản hoạt động để áp dụng thay đổi.', 409);
       if (item.type === 'profile_change') {
-        if (await Handover.exists({ employeeId: employee._id, status: 'scheduled' }).session(session)) throw fail('Hồ sơ đang chờ bàn giao có hiệu lực. Cần xử lý lịch bàn giao trước.', 409);
+        if (await Handover.exists({ employeeId: employee._id, status: 'scheduled', ...tenantFilter }).session(session)) throw fail('Hồ sơ đang chờ bàn giao có hiệu lực. Cần xử lý lịch bàn giao trước.', 409);
         await applyProfile(item, employee, account, actor, session);
       } else if (item.type === 'employment_certificate') {
         if (!employee.startDate || getWorkDate(employee.startDate) > getWorkDate()) throw fail('Cần HR bổ sung ngày vào làm hợp lệ trước khi lập xác nhận công tác.', 409);

@@ -186,7 +186,11 @@ const updateUserPermissions = async (req, res) => {
       return res.status(400).json({ message: 'Danh sách quyền phải là một mảng' });
     }
 
-    const user = await User.findById(userId);
+    const scopedFilter = { _id: userId };
+    if (req.tenantId || req.user?.tenantId) {
+      scopedFilter.tenantId = req.tenantId || req.user.tenantId;
+    }
+    const user = await User.findOne(scopedFilter).select('-passwordHash');
     if (!user) {
       return res.status(404).json({ message: 'Không tìm thấy user' });
     }

@@ -691,7 +691,7 @@ const getTuitionByStudent = async (req, res) => {
             return res.status(403).json({ message: 'Bạn không có quyền xem học phí của học sinh này' });
         }
 
-        const fees = await TuitionFee.find({ studentId, ...tenantFilter }).sort({ period: -1 });
+        const fees = await TuitionFee.find({ studentId, ...tenantFilter }).sort({ period: -1 }).limit(120).lean();
         return res.json({
             message: 'Lấy danh sách hóa đơn thành công',
             data: fees
@@ -723,7 +723,7 @@ const getTuitionByClass = async (req, res) => {
             filter.period = period;
         }
 
-        const fees = await TuitionFee.find(filter).sort({ studentName: 1 });
+        const fees = await TuitionFee.find(filter).sort({ studentName: 1 }).limit(300).lean();
         return res.json({
             message: 'Lấy danh sách hóa đơn theo lớp thành công',
             data: fees
@@ -754,7 +754,7 @@ const getInvoices = async (req, res) => {
             const safeRegex = new RegExp(escapeRegex(search.trim().slice(0, 120)), 'i');
             filter.$or = [{ studentName: safeRegex }, { className: safeRegex }];
         }
-        const [data, total] = await Promise.all([TuitionFee.find(filter).sort({ dueDate: 1, studentName: 1 }).skip((safePage - 1) * safeLimit).limit(safeLimit), TuitionFee.countDocuments(filter)]);
+        const [data, total] = await Promise.all([TuitionFee.find(filter).sort({ dueDate: 1, studentName: 1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), TuitionFee.countDocuments(filter)]);
         return res.json({ success: true, data, pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) } });
     } catch (err) { return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể lấy danh sách hóa đơn' }); }
 };
@@ -804,7 +804,7 @@ const getPaymentsByInvoice = async (req, res) => {
         const invoice = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter }).select('studentId tenantId');
         if (!invoice) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
         if (!await invoiceScope(req, invoice)) return res.status(403).json({ message: 'Bạn không có quyền xem biên lai của học sinh này' });
-        const payments = await Payment.find({ invoiceId, ...tenantFilter }).sort({ paidAt: -1 });
+        const payments = await Payment.find({ invoiceId, ...tenantFilter }).sort({ paidAt: -1 }).limit(100).lean();
         return res.json({
             message: 'Lấy lịch sử thanh toán thành công',
             data: payments
@@ -820,9 +820,9 @@ const getReceipt = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const { paymentId } = req.params;
         if (!isValidObjectId(paymentId)) return res.status(400).json({ message: 'ID biên lai không hợp lệ' });
-        const payment = await Payment.findOne({ _id: paymentId, ...tenantFilter });
+        const payment = await Payment.findOne({ _id: paymentId, ...tenantFilter }).lean();
         if (!payment) return res.status(404).json({ message: 'Không tìm thấy biên lai' });
-        const invoice = await TuitionFee.findOne({ _id: payment.invoiceId, ...tenantFilter });
+        const invoice = await TuitionFee.findOne({ _id: payment.invoiceId, ...tenantFilter }).lean();
         if (!invoice) return res.status(404).json({ message: 'Không tìm thấy hóa đơn tương ứng' });
         if (!await invoiceScope(req, invoice)) return res.status(403).json({ message: 'Bạn không có quyền xem biên lai này' });
         return res.json({ success: true, data: { receiptNumber: payment.receiptNumber || `PT-LEGACY-${payment._id.toString().slice(-6).toUpperCase()}`, paidAt: payment.paidAt, amount: payment.amount, method: payment.method, txnRef: payment.txnRef || '', note: payment.note || '', studentName: invoice.studentName, className: invoice.className, period: invoice.period, invoiceId: invoice._id, totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount, tuitionBase: invoice.tuitionBase, mealFee: invoice.mealFee, busFee: invoice.busFee, extraFee: invoice.extraFee, additionalItems: invoice.additionalItems || [], discount: invoice.discount } });
@@ -1031,22 +1031,31 @@ const addBulkInvoiceItem = async (req, res) => {
                 throw err;
             }
             await lockOpenPeriod(fromPeriod(period), session, req);
-            const invoices = await TuitionFee.find(filter).session(session);
+            const invoices = await TuitionFee.find(filter).session(session).lean();
             if (!invoices.length) throw Object.assign(new Error('Không có hóa đơn đang hiệu lực phù hợp để bổ sung khoản thu'), { statusCode: 404 });
             const adjustments = [];
+            const bulkOps = [];
             for (const invoice of invoices) {
                 const before = { totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount, status: invoice.status };
-                invoice.additionalItems.push(item);
-                invoice.totalAmount += item.amount;
-                invoice.status = invoice.paidAmount >= invoice.totalAmount ? 'paid' : (invoice.paidAmount > 0 ? 'partial' : 'unpaid');
-                await invoice.save({ session });
+                const nextTotal = invoice.totalAmount + item.amount;
+                const nextStatus = invoice.paidAmount >= nextTotal ? 'paid' : (invoice.paidAmount > 0 ? 'partial' : 'unpaid');
+                bulkOps.push({
+                    updateOne: {
+                        filter: { _id: invoice._id, ...tenantFilter },
+                        update: {
+                            $push: { additionalItems: item },
+                            $set: { totalAmount: nextTotal, status: nextStatus }
+                        }
+                    }
+                });
                 adjustments.push({
                     ...(tenantId ? { tenantId } : { tenantId: null }),
                     invoiceId: invoice._id, type: 'surcharge', amount: item.amount, reason: normalizedReason,
                     recordedBy: actor._id, recordedByName: actor.profile?.fullName || actor.username,
-                    before, after: { totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount, status: invoice.status }
+                    before, after: { totalAmount: nextTotal, paidAmount: invoice.paidAmount, status: nextStatus }
                 });
             }
+            await TuitionFee.bulkWrite(bulkOps, { session });
             await InvoiceAdjustment.insertMany(adjustments, { session });
             return { invoiceCount: invoices.length, totalAdded: invoices.length * item.amount };
         });

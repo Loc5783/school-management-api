@@ -19,6 +19,16 @@ if (typeof window !== 'undefined') {
       window.location.reload();
     }
   });
+
+  // Ghi nhận an toàn các Promise bị từ chối ngầm (bỏ qua AbortController CanceledError hợp lệ)
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event?.reason;
+    if (reason?.code === 'ERR_CANCELED' || reason?.name === 'CanceledError' || reason?.name === 'AbortError') {
+      event.preventDefault();
+      return;
+    }
+    console.warn('[UnhandledRejection]', reason?.message || reason);
+  });
 }
 
 createRoot(document.getElementById('root')).render(

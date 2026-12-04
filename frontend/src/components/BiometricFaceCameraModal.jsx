@@ -23,6 +23,7 @@ export default function BiometricFaceCameraModal({
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState('');
+  const [biometricConsent, setBiometricConsent] = useState(false);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -179,6 +180,14 @@ export default function BiometricFaceCameraModal({
 
   const handleSave = async () => {
     if (!capturedInfo?.dataUrl || saving) return;
+    if (!biometricConsent) {
+      setLocalError(
+        target?.subjectType === 'STUDENT'
+          ? 'Vui lòng tích xác nhận Nhà trường đã có sự đồng ý của Cha/Mẹ/Người giám hộ trước khi lưu dữ liệu sinh trắc học khuôn mặt (Điều 20 Nghị định 13/2023/NĐ-CP).'
+          : 'Vui lòng tích xác nhận Nhân sự đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ (Nghị định 13/2023/NĐ-CP).'
+      );
+      return;
+    }
     setSaving(true);
     setLocalError('');
     try {
@@ -316,15 +325,53 @@ export default function BiometricFaceCameraModal({
               )}
             </div>
           ) : (
-            <div className="hik-camera-footer">
-              <button type="button" className="hik-btn hik-btn-neutral" disabled={saving} onClick={handleRetake}>
-                <Icon name="refresh" size={14} /> Chụp lại / Chọn ảnh khác
-              </button>
-              <button type="button" className="hik-btn hik-btn-emerald" disabled={saving} onClick={handleSave}>
-                <Icon name="check" size={15} />
-                {saving ? 'Đang lưu ảnh chuẩn Hikvision...' : `Lưu Ảnh Mặt (${capturedInfo.compressedSizeKB} KB)`}
-              </button>
-            </div>
+            <>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '10px 12px',
+                  marginBottom: '12px',
+                  borderRadius: '10px',
+                  background: '#EFFBD9',
+                  border: '1px solid #C5E4B3',
+                  fontSize: '12.5px',
+                  lineHeight: 1.5,
+                  color: '#1E293B',
+                  cursor: 'pointer'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={biometricConsent}
+                  onChange={(e) => {
+                    setBiometricConsent(e.target.checked);
+                    if (e.target.checked && localError) setLocalError('');
+                  }}
+                  style={{ marginTop: '3px', accentColor: '#237B3D' }}
+                />
+                <span>
+                  <strong>Xác nhận tuân thủ Nghị định 13/2023/NĐ-CP:</strong> Nhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của{' '}
+                  {target.subjectType === 'STUDENT' ? 'Cha/Mẹ/Người giám hộ trẻ (Điều 20)' : 'cán bộ/nhân viên'} để lưu ảnh khuôn mặt duy nhất cho mục đích điểm danh &amp; an ninh cổng trường.
+                </span>
+              </label>
+
+              <div className="hik-camera-footer">
+                <button type="button" className="hik-btn hik-btn-neutral" disabled={saving} onClick={handleRetake}>
+                  <Icon name="refresh" size={14} /> Chụp lại / Chọn ảnh khác
+                </button>
+                <button
+                  type="button"
+                  className="hik-btn hik-btn-emerald"
+                  disabled={saving || !biometricConsent}
+                  onClick={handleSave}
+                >
+                  <Icon name="check" size={15} />
+                  {saving ? 'Đang lưu ảnh chuẩn Hikvision...' : `Lưu Ảnh Mặt (${capturedInfo.compressedSizeKB} KB)`}
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>

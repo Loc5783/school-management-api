@@ -99,6 +99,13 @@ const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => 
       ? new Date(existingRecord.checkOutTime)
       : null;
 
+  const adjustmentCheckIn = adjustments
+    .filter((item) => item.adjustmentType === 'MISSING_CHECK_IN')
+    .at(-1)?.requestedAt || null;
+  const adjustmentCheckOut = adjustments
+    .filter((item) => item.adjustmentType === 'MISSING_CHECK_OUT')
+    .at(-1)?.requestedAt || null;
+
   let rawCheckIn = events.filter((event) => event.eventType === 'CHECK_IN')[0]?.occurredAt
     || legacyRaw.map((item) => item.checkInTime).filter(Boolean).sort((a, b) => a - b)[0]
     || manualSavedCheckIn
@@ -107,22 +114,32 @@ const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => 
     || legacyRaw.map((item) => item.checkOutTime).filter(Boolean).sort((a, b) => b - a)[0]
     || null;
 
-  // Process biometric PUNCH events from physical devices
+  // Xử lý sự kiện PUNCH sinh trắc học từ máy chấm công vật lý (Hikvision/ZKTeco):
+  // NOTE: Nếu buổi sáng nhân viên quên chấm và đã được duyệt đơn bổ sung MISSING_CHECK_IN (VD: 07:30),
+  // sau đó buổi chiều quẹt mặt Ra ca trên máy Hikvision (VD: 17:05), thì mốc 07:30 phải được giữ làm Giờ Vào
+  // và lượt PUNCH 17:05 được ghi nhận là Giờ Ra (tránh ghi đè mất giờ vào 07:30 đã duyệt).
   const punchEvents = events
     .filter((event) => event.eventType === 'PUNCH')
     .map((e) => e.occurredAt)
     .sort((a, b) => a - b);
 
   if (punchEvents.length > 0) {
+    const firstPunch = punchEvents[0];
+    const lastPunch = punchEvents[punchEvents.length - 1];
+
     if (!rawCheckIn) {
-      // Lần quẹt đầu tiên trong ngày được ghi nhận là Giờ Vào (Check-in)
-      rawCheckIn = punchEvents[0];
+      const hasEarlierApprovedMorningAdjustment =
+        Boolean(adjustmentCheckIn) &&
+        firstPunch.getTime() - adjustmentCheckIn.getTime() >= DEFAULT_PUNCH_COOLDOWN_MS;
+
+      if (!hasEarlierApprovedMorningAdjustment) {
+        rawCheckIn = firstPunch;
+      }
     }
-    if (!rawCheckOut && rawCheckIn) {
-      // Lần quẹt cuối cùng (kể cả khi nhân viên vào ca bằng Web/Kiosk rồi quẹt máy Hikvision 1 lần lúc ra về)
-      // được ghi nhận là Giờ Ra (Check-out) khi cách Giờ Vào tối thiểu 5 phút (chống quẹt đúp)
-      const lastPunch = punchEvents[punchEvents.length - 1];
-      if (lastPunch.getTime() - rawCheckIn.getTime() >= DEFAULT_PUNCH_COOLDOWN_MS) {
+
+    const effectiveAnchorIn = rawCheckIn || adjustmentCheckIn;
+    if (!rawCheckOut && effectiveAnchorIn) {
+      if (lastPunch.getTime() - effectiveAnchorIn.getTime() >= DEFAULT_PUNCH_COOLDOWN_MS) {
         rawCheckOut = lastPunch;
       }
     }
@@ -132,14 +149,7 @@ const resolveTimeline = ({ events, adjustments, legacyRaw, existingRecord }) => 
     rawCheckOut = manualSavedCheckOut;
   }
 
-  const adjustmentCheckIn = adjustments
-    .filter((item) => item.adjustmentType === 'MISSING_CHECK_IN')
-    .at(-1)?.requestedAt || null;
-  const adjustmentCheckOut = adjustments
-    .filter((item) => item.adjustmentType === 'MISSING_CHECK_OUT')
-    .at(-1)?.requestedAt || null;
-
-  // Device logs always take precedence. Approved adjustments fill only gaps.
+  // Device logs always take precedence; approved adjustments fill missing gaps.
   const checkInTime = rawCheckIn || adjustmentCheckIn;
   const checkOutTime = rawCheckOut || adjustmentCheckOut;
   const isPreservedManualCheckIn =
@@ -239,6 +249,7 @@ const calculateAttendanceForUserDate = async ({ userId, workDate, actorId = null
       note: oldRecord?.note ? oldRecord.note : autoLateNote,
       checkInSource: timeline.checkInSource,
       checkOutSource: timeline.checkOutSource,
+      workday: timeline.checkInTime && timeline.checkOutTime ? 1 : 0,
       status: timeline.checkInTime && timeline.checkOutTime ? 'present' : 'incomplete',
       source: 'merged',
       correctionRequestId: inputs.adjustments.at(-1)?._id || null,

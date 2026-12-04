@@ -138,80 +138,81 @@ export default function TimekeepingHub() {
 
   return (
     <AppShell title="Chấm công nhân sự" subtitle={subtitleText}>
-      <section
-        className="content-card"
-        style={{
-          marginBottom: 16,
-          background: 'linear-gradient(135deg, #FFFDF6 0%, #FAF2DD 100%)',
-          border: '1px solid #E5D9BE'
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16
-          }}
-        >
-          <div>
-            <p className="card-kicker" style={{ marginBottom: 4 }}>
-              CA LÀM VIỆC CÁ NHÂN HÔM NAY {myCode ? `· MÃ NS: ${myCode}` : ''}
-            </p>
-            <h2 style={{ fontSize: 19, margin: '0 0 6px', color: '#1F3325' }}>
+      {/* Banner trạng thái ca làm việc cá nhân hôm nay — chống cắt chữ & hiển thị rõ giờ vào/ra */}
+      <section className="tk-self-banner" aria-label="Ca làm việc cá nhân hôm nay">
+        <div className="tk-self-banner-main">
+          <span className="tk-self-banner-icon" aria-hidden="true">
+            <Icon name={hasCheckedIn && hasCheckedOut ? 'check' : 'clock'} size={24} />
+          </span>
+          <div className="tk-self-banner-copy">
+            <div className="tk-self-kicker-row">
+              <p className="card-kicker">CA LÀM VIỆC CÁ NHÂN HÔM NAY</p>
+              {myCode && <span className="tk-self-code-pill">Mã NS: {myCode}</span>}
+            </div>
+            <h2>
               {hasCheckedIn && hasCheckedOut
                 ? 'Đã hoàn tất vào ca & ra ca hôm nay'
                 : hasCheckedIn
                   ? `Đang trong ca làm việc (Vào lúc ${formatClockVN(todayRecord.checkInTime)})`
                   : 'Bạn chưa chấm công vào ca hôm nay'}
             </h2>
-            <p style={{ margin: 0, fontSize: 13.5, color: '#4B5E51' }}>
-              Giờ vào: <strong>{formatClockVN(todayRecord?.checkInTime)}</strong> · Giờ ra:{' '}
-              <strong>{formatClockVN(todayRecord?.checkOutTime)}</strong>
-              {todayRecord?.shift ? ` · Ca: ${todayRecord.shift.name} (${todayRecord.shift.startTime}–${todayRecord.shift.endTime})` : ''}
-            </p>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={punching || hasCheckedIn}
-              onClick={handleSelfCheckIn}
-            >
-              <Icon name="check" size={16} />
-              {hasCheckedIn ? `Đã vào ca (${formatClockVN(todayRecord?.checkInTime)})` : punching ? 'Đang xử lý...' : 'Chấm Vào ca'}
-            </button>
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={punching || !hasCheckedIn || hasCheckedOut}
-              onClick={handleSelfCheckOut}
-              style={
-                hasCheckedIn && !hasCheckedOut
-                  ? { background: '#237B3D', color: '#fff', borderColor: '#237B3D' }
-                  : undefined
-              }
-            >
-              <Icon name="clock" size={16} />
-              {hasCheckedOut
-                ? `Đã ra ca (${formatClockVN(todayRecord?.checkOutTime)})`
-                : punching
-                  ? 'Đang xử lý...'
-                  : 'Chấm Ra ca & Chốt công'}
-            </button>
+            <div className="tk-self-meta-row">
+              <span className="tk-self-meta-chip">
+                Giờ vào: <strong>{formatClockVN(todayRecord?.checkInTime)}</strong>
+              </span>
+              <span className="tk-self-meta-chip">
+                Giờ ra: <strong>{formatClockVN(todayRecord?.checkOutTime)}</strong>
+              </span>
+              {todayRecord?.shift && (
+                <span className="tk-self-meta-chip">
+                  Ca: <strong>{todayRecord.shift.name} ({todayRecord.shift.startTime}–{todayRecord.shift.endTime})</strong>
+                </span>
+              )}
+            </div>
           </div>
         </div>
+
+        <div className="tk-self-banner-actions">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={punching || hasCheckedIn}
+            onClick={handleSelfCheckIn}
+          >
+            <Icon name="check" size={16} />
+            {hasCheckedIn ? `Đã vào ca (${formatClockVN(todayRecord?.checkInTime)})` : punching ? 'Đang xử lý...' : 'Chấm Vào ca'}
+          </button>
+          <button
+            type="button"
+            className={`button ${hasCheckedIn && !hasCheckedOut ? 'button-primary' : 'button-secondary'}`}
+            disabled={punching || !hasCheckedIn || hasCheckedOut}
+            onClick={handleSelfCheckOut}
+          >
+            <Icon name="clock" size={16} />
+            {hasCheckedOut
+              ? `Đã ra ca (${formatClockVN(todayRecord?.checkOutTime)})`
+              : punching
+                ? 'Đang xử lý...'
+                : 'Chấm Ra ca & Chốt công'}
+          </button>
+        </div>
+
         {selfNotice && (
-          <div className={`timekeeping-notice ${selfNotice.type}`} style={{ marginTop: 12 }}>
-            <Icon name={selfNotice.type === 'success' ? 'check' : 'shield'} size={16} />
-            {selfNotice.text}
+          <div className={`timekeeping-notice ${selfNotice.type} tk-self-banner-notice`}>
+            <Icon name={selfNotice.type === 'success' ? 'check' : 'shield'} size={17} />
+            <span>{selfNotice.text}</span>
           </div>
         )}
       </section>
 
-      <section className="timekeeping-hub content-card">
-        <div className="timekeeping-hub-tabs" role="tablist" aria-label="Chức năng chấm công">
+      {/* Thanh chuyển Tab đồng bộ chuẩn Hoa Nắng, không lồng viền hộp thừa */}
+      <div className="timekeeping-hub">
+        <div
+          className="timekeeping-hub-tabs"
+          role="tablist"
+          aria-label="Chức năng chấm công"
+          style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(200px, 1fr))` }}
+        >
           {visibleTabs.map((tab) => (
             <button
               type="button"
@@ -227,9 +228,9 @@ export default function TimekeepingHub() {
           ))}
         </div>
         <div className="timekeeping-hub-body">
-          {Content && <Content key={`${active}-${refreshTick}`} embedded defaultEmployeeCode={myCode} />}
+          {Content && <Content key={`${active}-${refreshTick}`} embedded defaultEmployeeCode={myCode} onSwitchTab={(nextTab) => setSearchParams({ tab: nextTab })} />}
         </div>
-      </section>
+      </div>
     </AppShell>
   );
 }

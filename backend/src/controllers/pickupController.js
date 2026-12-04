@@ -26,6 +26,7 @@ const { buildTenantFilter, resolveTenantContext } = require('../services/tenantF
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const {
   DEFAULT_SCHOOL_TIMEZONE,
+  createDateTime,
   getWorkDate,
   getWorkDateRange,
   isValidWorkDate
@@ -382,14 +383,16 @@ const directHandover = async (req, res) => {
           { attendDate: { $gte: start, $lt: end } }
         ]
       })
-        .select('status')
+        .select('status checkInTime')
         .session(session)
         .lean();
+
+      const forceAbsentHandover = req.body?.forceAbsentHandover === true;
 
       if (
         todayAttendance &&
         ['absent', 'absent_permission', 'absent_no_permission'].includes(todayAttendance.status) &&
-        req.body?.forceAbsentHandover !== true
+        !forceAbsentHandover
       ) {
         throw fail(
           'Học sinh đang được điểm danh Vắng mặt / Nghỉ có phép hôm nay. Nếu bé có đến lớp thực tế, vui lòng xác nhận bàn giao.',
@@ -539,7 +542,7 @@ const directHandover = async (req, res) => {
           checkOutTime: now,
           pickerName: resolvedPickerLabel
         };
-        if (['absent', 'absent_permission'].includes(todayAttendance.status) && forceAbsentHandover === true) {
+        if (['absent', 'absent_permission', 'absent_no_permission'].includes(todayAttendance.status) && forceAbsentHandover) {
           attSet.status = 'present';
           attSet.checkInTime = todayAttendance.checkInTime || createDateTime(pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE);
         }

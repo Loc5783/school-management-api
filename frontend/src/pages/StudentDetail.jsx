@@ -662,7 +662,7 @@ export default function StudentDetail() {
 
             {/* Khu vực theo dõi Thể chất theo tháng & Sổ tiêm chủng */}
             <div style={{ marginTop: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">PHÁT TRIỂN THỂ CHẤT</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Cân nặng & Chiều cao theo tháng</h3>
@@ -794,7 +794,7 @@ export default function StudentDetail() {
                 )}
               </section>
 
-              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#fbfdff' }}>
+              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">Y TẾ HỌC ĐƯỜNG</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Sổ theo dõi tiêm chủng</h3>

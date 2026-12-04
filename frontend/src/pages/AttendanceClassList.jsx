@@ -102,9 +102,19 @@ export default function AttendanceClassList() {
               <Link key={cls._id} to={`/attendance/class/${cls._id}${cleanClassSearch}`} className="class-card">
                 <span className={`class-symbol symbol-${index % 4}`}>{cls.name?.charAt(0) || 'L'}</span>
                 <div className="class-info">
-                  <h3 style={{ fontSize: '18px', color: '#0f172a' }}>{cls.name}</h3>
-                  <p style={{ fontSize: '14px', color: '#334155' }}>{cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}</p>
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#047857' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '18px', color: '#0f172a', margin: 0 }}>{cls.name}</h3>
+                    {cls.campus && (
+                      <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#EFFBD9', border: '1px solid #C5E4B3', color: '#1B6B32' }}>
+                        {cls.campus}
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ fontSize: '14px', color: '#334155' }}>
+                    {cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}
+                    {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''}
+                  </p>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#1B6B32' }}>
                     <Icon name="students" size={16} />{cls.statistics?.currentStudents || 0} / {cls.maxSize || 25} học sinh
                   </span>
                 </div>

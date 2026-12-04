@@ -1,4 +1,6 @@
 import { Component } from 'react';
+import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
+import { getStoredTenant, getStoredUser } from '../utils/storage';
 
 /**
  * Khung bắt ngoại lệ giao diện (ErrorBoundary) toàn cục & cấp từng trang.
@@ -41,7 +43,8 @@ export default class AppErrorBoundary extends Component {
 
   handleGoHome = () => {
     this.setState({ hasError: false, errorMessage: '' });
-    window.location.assign('/dashboard');
+    const safeHome = getHomePathForUser(getStoredUser(), getStoredTenant()) || '/login';
+    window.location.assign(safeHome);
   };
 
   render() {
@@ -59,7 +62,7 @@ export default class AppErrorBoundary extends Component {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '24px',
-          background: isInline ? 'transparent' : '#f4f7fe'
+          background: isInline ? 'transparent' : '#FAF2DD'
         }}
       >
         <div

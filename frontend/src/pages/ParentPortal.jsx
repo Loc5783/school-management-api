@@ -105,7 +105,7 @@ const parentAllergens = [
   ["peanut", "Đậu phộng / lạc"], ["soy", "Đậu nành"],
   ["sesame", "Mè / vừng"], ["tree_nut", "Các loại hạt"], ["mollusc", "Nhuyễn thể"],
 ];
-const dateInput = (value) => value ? new Date(value).toISOString().slice(0, 10) : "";
+const dateInput = (value) => toSchoolDateKey(value);
 
 export default function ParentPortal() {
   const location = useLocation();
@@ -283,6 +283,7 @@ export default function ParentPortal() {
   useEffect(() => {
     loadChildData();
   }, [loadChildData]);
+  const [leaveNoticeTone, setLeaveNoticeTone] = useState("success");
   const submitLeave = async (event) => {
     event.preventDefault();
     if (!selected) return;
@@ -290,12 +291,14 @@ export default function ParentPortal() {
     setLeaveNotice("");
     try {
       await createLeaveRequest({ studentId: selected._id, ...leaveForm });
+      setLeaveNoticeTone("success");
       setLeaveNotice(
         "Đã gửi đơn xin nghỉ. Nhà trường sẽ phản hồi sau khi duyệt.",
       );
       setLeaveForm({ startDate: today(), endDate: today(), reason: "" });
       await loadChildData();
     } catch (err) {
+      setLeaveNoticeTone("error");
       setLeaveNotice(
         err.response?.data?.message || "Không thể gửi đơn xin nghỉ.",
       );
@@ -309,9 +312,11 @@ export default function ParentPortal() {
     setLeaveNotice("");
     try {
       const res = await cancelLeaveRequest(leaveId);
+      setLeaveNoticeTone("success");
       setLeaveNotice(res.data?.message || "Đã hủy đơn xin nghỉ phép thành công.");
       await loadChildData();
     } catch (err) {
+      setLeaveNoticeTone("error");
       setLeaveNotice(err.response?.data?.message || "Không thể hủy đơn xin nghỉ lúc này.");
     } finally {
       setLeaveSaving(false);
@@ -480,7 +485,7 @@ export default function ParentPortal() {
                   <small>Điểm danh 30 ngày</small>
                   <strong>
                     {
-                      data.attendance.filter((item) => item.status === "present")
+                      data.attendance.filter((item) => ["present", "late"].includes(item.status))
                         .length
                     }{" "}
                     ngày có mặt
@@ -550,7 +555,7 @@ export default function ParentPortal() {
                   <div className="card-heading"><div><p className="card-kicker">TÌNH HÌNH HÔM NAY</p><h2>{child.fullName}</h2></div></div>
                   <div className="parent-today-list">
                     {hasAttendance && (
-                      <div><span className={`parent-today-icon ${todayAttendance?.status === "present" ? "good" : ""}`}><Icon name="attendance" size={16} /></span><p><small>Điểm danh</small><strong>{todayAttendance ? (attendanceText[todayAttendance.status] || todayAttendance.status) : "Chưa có dữ liệu"}</strong></p></div>
+                      <div><span className={`parent-today-icon ${["present", "late"].includes(todayAttendance?.status) ? "good" : ""}`}><Icon name="attendance" size={16} /></span><p><small>Điểm danh</small><strong>{todayAttendance ? (attendanceText[todayAttendance.status] || todayAttendance.status) : "Chưa có dữ liệu"}</strong></p></div>
                     )}
                     {hasNutrition && (
                       <div>
@@ -727,7 +732,7 @@ export default function ParentPortal() {
               </div>
             </div>
             )}
-            <div style={{ marginTop: "20px", display: "grid", gap: "16px" }}>
+            <div style={{ marginTop: "8px", padding: "18px 22px 22px", borderTop: "1px solid #ECE2C6", display: "grid", gap: "18px" }}>
               <div>
                 <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#165B2B" }}>Theo dõi Cân nặng & Chiều cao theo tháng</h3>
                 {child.growthRecords?.length ? (
@@ -941,9 +946,7 @@ export default function ParentPortal() {
                 </div>
               </div>
               {leaveNotice && (
-                <div
-                  className={`timekeeping-notice ${leaveNotice.startsWith("Đã ") ? "success" : "error"}`}
-                >
+                <div className={`timekeeping-notice ${leaveNoticeTone}`}>
                   {leaveNotice}
                 </div>
               )}
@@ -954,9 +957,14 @@ export default function ParentPortal() {
                     type="date"
                     min={today()}
                     value={leaveForm.startDate}
-                    onChange={(e) =>
-                      setLeaveForm({ ...leaveForm, startDate: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setLeaveForm((prev) => ({
+                        ...prev,
+                        startDate: nextStart,
+                        endDate: !prev.endDate || prev.endDate < nextStart ? nextStart : prev.endDate
+                      }));
+                    }}
                     required
                   />
                 </label>
@@ -1066,7 +1074,7 @@ export default function ParentPortal() {
             </div>
             {latestMenu ? (
               <>
-                <div style={{ marginBottom: 14, padding: "0 20px" }}>
+                <div style={{ marginBottom: 14, padding: "12px 22px 0" }}>
                   <NutritionBalanceWidget
                     nutrition={summarizeWeekNutrition(latestMenu.days || [])}
                     targetGroup={latestMenu.menuScope || "preschool"}
@@ -1076,7 +1084,7 @@ export default function ParentPortal() {
                 {child.allergies?.length > 0 && (
                   <div
                     style={{
-                      margin: "0 20px 14px",
+                      margin: "0 22px 14px",
                       padding: "10px 14px",
                       borderRadius: 10,
                       background: "#EBF7DA",

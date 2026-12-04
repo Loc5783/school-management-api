@@ -132,7 +132,7 @@ export default function ParentSettings() {
       {state.error && <div className="form-error">{state.error}</div>}
       {state.notice && <div className="timekeeping-notice success">{state.notice}</div>}
 
-      <section className="content-card" style={{ marginBottom: '20px', padding: '22px' }}>
+      <section className="content-card student-form" style={{ marginBottom: '20px' }}>
         <div className="card-heading">
           <div>
             <p className="card-kicker">BẢO MẬT TÀI KHOẢN GIA ĐÌNH</p>
@@ -142,7 +142,7 @@ export default function ParentSettings() {
         </div>
         {pwdState.error && <div className="form-error" style={{ marginBottom: '12px' }}>{pwdState.error}</div>}
         {pwdState.notice && <div className="timekeeping-notice success" style={{ marginBottom: '12px' }}>{pwdState.notice}</div>}
-        <form className="student-form student-form-grid" onSubmit={submitPasswordChange} style={{ padding: 0 }}>
+        <form className="student-form-grid" onSubmit={submitPasswordChange}>
           <label>
             Mật khẩu hiện tại *
             <input

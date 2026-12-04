@@ -45,6 +45,7 @@ const ZONE_DESCRIPTIONS = {
 };
 
 const MODEL_VIETNAMESE_TITLES = {
+  // Zone 1 — Hệ thống & Đa trường
   Tenant: 'Trường học & Danh mục Phân hiệu (Tenant)',
   PlatformAdmin: 'Tài khoản Quản trị Tổng Đa Trường (SuperAdmin)',
   User: 'Tài khoản Người dùng (Nhân sự nội bộ & Phụ huynh)',
@@ -55,29 +56,64 @@ const MODEL_VIETNAMESE_TITLES = {
   Conversation: 'Hội thoại Tin nhắn (Giáo viên ↔ Phụ huynh)',
   ChatMessage: 'Tin nhắn Chi tiết trong Hội thoại',
   PrincipalTask: 'Công việc Điều hành của Hiệu trưởng',
+  ImportIdempotency: 'Khóa Chống Gửi Trùng Giao dịch / Nhập Excel (Idempotency)',
+  MfaChallenge: 'Phiên Xác thực Đa yếu tố (MFA/TOTP) Quản trị Tổng',
+  OutboxEvent: 'Hàng đợi Sự kiện Bất đồng bộ (Transactional Outbox)',
+  RevokedSession: 'Danh sách Phiên Đăng nhập JWT Đã Thu hồi',
+  Subscription: 'Hợp đồng Thuê bao & Gói Bản quyền Trường học',
+  SystemSetting: 'Cấu hình Chung & Bảng giá Gói Nền / Add-on Toàn Nền tảng',
+
+  // Zone 2 — Nhân sự, Chấm công & Tiền lương
   Employee: 'Hồ sơ Nhân sự & Cấu hình Lương',
   Department: 'Tổ chuyên môn / Bộ phận',
   AttendanceRecord: 'Bản ghi Chấm công Ngày của Nhân sự',
+  AttendanceAuditLog: 'Nhật ký Kiểm toán Chấm công & Điều chỉnh Công',
+  AttendanceCalculationRun: 'Lịch sử Chạy Tổng hợp Công Tự động',
+  AttendanceJobLock: 'Khóa Phân tán Tiến trình Đồng bộ Chấm công',
+  AttendanceRecalculationQueue: 'Hàng đợi Tính lại Ngày công Nhân sự',
+  RawAttendance: 'Dữ liệu Chấm công Thô Gốc',
+  RawAttendanceEvent: 'Sự kiện Chấm công Thô từ Máy / Web / Kiosk',
+  BiometricFaceProfile: 'Hồ sơ Ảnh Khuôn mặt Sinh trắc học (Nhân sự & Học sinh)',
+  DeviceStoredPerson: 'Danh sách Người dùng Đang lưu trong Bộ nhớ Máy chấm công',
+  DeviceSyncLog: 'Nhật ký Đồng bộ 2 chiều Web ↔ Máy chấm công Hikvision',
   TimekeepingDevice: 'Thiết bị Máy chấm công Khuôn mặt/Vân tay (ISAPI)',
   TimekeepingCorrectionRequest: 'Đơn Giải trình / Chấm công bù Nhân sự',
-  LeaveRequest: 'Đơn Xin nghỉ phép của Nhân sự',
-  Payroll: 'Phiếu Lương Tháng của Nhân sự',
-  MonthlyTimesheet: 'Bảng Công Tháng Chốt Gửi Nhân sự Xác nhận',
-  StaffReplacement: 'Phân công Dạy thay / Trực thay Khi Nhân sự Nghỉ',
-  StaffShift: 'Ca trực Bếp / Bảo vệ',
-  StaffHandover: 'Bàn giao Công việc Khi Nghỉ phép / Thôi việc',
-  InternalAnnouncement: 'Thông báo Nội bộ Nhà trường',
   AttendanceDevicePersonMapping: 'Ánh xạ Mã máy chấm công ↔ Hồ sơ Nhân sự / Học sinh',
   TimekeepingWebhookLog: 'Nhật ký Gói tin Sự kiện từ Máy chấm công ISAPI',
+  LeaveRequest: 'Đơn Xin nghỉ phép của Nhân sự',
+  OvertimeRate: 'Định mức Hệ số Làm thêm giờ (OT)',
+  OvertimeRequest: 'Đơn Đăng ký Làm thêm giờ (OT)',
+  Payroll: 'Phiếu Lương Tháng của Nhân sự',
+  PayrollEvent: 'Lịch sử Duyệt & Thay đổi Trạng thái Phiếu lương',
+  MonthlyTimesheet: 'Bảng Công Tháng Chốt Gửi Nhân sự Xác nhận',
+  StaffReplacement: 'Phân công Dạy thay / Trực thay Khi Nhân sự Nghỉ',
+  StaffShift: 'Ca trực Bếp / Bảo vệ / Hành chính',
+  StaffHandover: 'Bàn giao Công việc Khi Nghỉ phép / Thôi việc',
+  StaffPersonalRequest: 'Đề xuất Cá nhân của Nhân sự',
+  StaffReview: 'Đánh giá Định kỳ Nhân sự / Giáo viên',
+  TrainingEvent: 'Khóa Đào tạo & Bồi dưỡng Nghiệp vụ',
+  CredentialPolicy: 'Chính sách Chứng chỉ Hành nghề Bắt buộc',
+  CredentialRequirement: 'Yêu cầu Hồ sơ Bằng cấp theo Vị trí',
+  EmployeeCredential: 'Bằng cấp, Chứng chỉ & Khám sức khỏe Nhân sự',
+  HiringNeed: 'Nhu cầu Tuyển dụng Nhân sự',
+  JobApplicant: 'Hồ sơ Ứng viên Dự tuyển',
+  HrAccessLog: 'Nhật ký Truy cập Dữ liệu Nhạy cảm Nhân sự & Lương',
+  InternalAnnouncement: 'Thông báo Nội bộ Nhà trường',
+
+  // Zone 3 — Học sinh, Lớp học, Điểm danh & Đón trả
   Classroom: 'Lớp học (Nhà trẻ 6 tháng+ & Mẫu giáo, gắn Phân hiệu)',
+  ClassroomAnnouncement: 'Bảng tin & Thông báo Cấp Lớp gửi Phụ huynh',
   ClassroomDailyCareReport: 'Sổ Chăm sóc Hàng ngày tại Lớp (Ăn, Ngủ, Vệ sinh, Tâm trạng)',
   Student: 'Hồ sơ Học sinh (Phụ huynh 1+2, Y tế, Tiêm chủng, Tăng trưởng)',
+  StudentCodeCounter: 'Bộ đếm Tự sinh Mã Học sinh Theo Trường',
   StudentAttendance: 'Điểm danh Học sinh Hàng ngày (Sáng đến & Chiều về)',
   StudentLeaveRequest: 'Đơn Xin nghỉ học Có phép từ Phụ huynh',
   StudentTransferHistory: 'Lịch sử Chuyển lớp của Học sinh',
   PickupRecord: 'Bản ghi Đón trả trẻ (Trực tiếp tại lớp / Đặt trước / OTP)',
   PickupOtpChallenge: 'Phiên Xác thực OTP Người đón thay 1 lần',
   StudentGateEvent: 'Sự kiện Học sinh Vào/Rời Cổng trường',
+  GuardDevice: 'Thiết bị Kiểm soát Cổng Bảo vệ',
+  GuardDeviceEvent: 'Sự kiện Quét Thẻ / QR tại Cổng Bảo vệ',
   SchoolVisitor: 'Sổ Khách đến Liên hệ Công tác tại Cổng trường',
   SecurityIncident: 'Biên bản Sự cố An ninh Trường học',
   GuardShiftHandover: 'Biên bản Bàn giao Ca trực Bảo vệ',
@@ -85,6 +121,10 @@ const MODEL_VIETNAMESE_TITLES = {
   SupplierDelivery: 'Nhật ký Giao nhận Hàng hóa Nhà cung cấp tại Cổng',
   StudentProfileChangeRequest: 'Yêu cầu Phụ huynh Cập nhật Hồ sơ Con',
   ParentFeedback: 'Ý kiến / Phản hồi của Phụ huynh gửi Nhà trường',
+  EvaluationPeriod: 'Đợt Khảo sát & Đánh giá Giáo viên từ Phụ huynh',
+  ParentTeacherEvaluation: 'Phiếu Phụ huynh Đánh giá Giáo viên Lớp',
+
+  // Zone 4 — Tài chính, Học phí & Kế toán
   FeeSchedule: 'Biểu mức thu Học phí Mẫu theo Kỳ/Lớp',
   TuitionFee: 'Hóa đơn Học phí Tháng của Học sinh',
   Payment: 'Giao dịch Thu tiền & Biên lai Học phí',
@@ -95,10 +135,14 @@ const MODEL_VIETNAMESE_TITLES = {
   OperatingExpenseRequest: 'Đề nghị Duyệt Chi Vận hành',
   AccountingPeriod: 'Kỳ Kế toán Tháng (Mở / Khóa sổ)',
   DailyCashReconciliation: 'Biên bản Đối soát Quỹ Tiền mặt Cuối ngày',
-  Dish: 'Món ăn Thực đơn Bán trú',
-  IngredientMaster: 'Danh mục Nguyên liệu Thực phẩm & Dinh dưỡng',
-  Menu: 'Thực đơn Tuần theo Nhóm tuổi / Lớp',
-  MealServing: 'Vận hành Chia suất ăn Hàng ngày theo Lớp',
+
+  // Zone 5 — Bếp ăn, Thực đơn Chuẩn Dinh dưỡng & An toàn Thực phẩm
+  Dish: 'Món ăn Thực đơn Bán trú (Hỗ trợ Món mẫu Hệ thống & Món riêng Trường)',
+  IngredientMaster: 'Danh mục Nguyên liệu Thực phẩm & Hàm lượng Dinh dưỡng / 100g',
+  MenuIngredient: 'Định lượng Nguyên liệu Chi tiết trong Thực đơn',
+  MenuTemplate: 'Thực đơn Mẫu Chuẩn Dinh dưỡng (Thư viện Admin Tổng & Trường)',
+  Menu: 'Thực đơn Tuần theo Nhóm tuổi / Lớp (Tự tính Kcal, P-L-G & Dị ứng)',
+  MealServing: 'Vận hành Chia suất ăn Hàng ngày theo Lớp (Nấu → Giao → Lớp nhận)',
   KitchenDayClosing: 'Chốt Sổ Suất ăn & Kho Bếp Cuối ngày',
   KitchenRequest: 'Đề xuất Thực phẩm / Vật tư từ Bếp ăn',
   KitchenEquipment: 'Thiết bị Nhà bếp & Bảo trì',
@@ -109,11 +153,15 @@ const MODEL_VIETNAMESE_TITLES = {
   InventoryTransaction: 'Giao dịch Nhập / Xuất / Hủy Kho Thực phẩm',
   InventoryReconciliation: 'Biên bản Kiểm kê Kho Thực phẩm',
   Supplier: 'Nhà cung cấp Thực phẩm / Vật tư',
+
+  // Zone 6 — Mua sắm & Cơ sở vật chất
   Asset: 'Tài sản & Thiết bị Cơ sở vật chất',
   ItemMaster: 'Danh mục Vật tư / Hàng hóa Mua sắm',
   ProcurementRequest: 'Đề xuất Mua sắm Vật tư / Thiết bị',
   PurchaseOrder: 'Đơn Đặt hàng Nhà cung cấp',
-  Report: 'Báo cáo Tổng hợp Đã lưu'
+
+  // Zone 7 — Báo cáo Điều hành
+  Report: 'Báo cáo Tổng hợp Định kỳ Đã lưu'
 };
 
 const COMMON_FIELD_NOTES = {
@@ -128,6 +176,12 @@ const COMMON_FIELD_NOTES = {
   campus: 'Tên Phân hiệu / Cơ sở trực thuộc trường (mặc định: "Cơ sở chính")',
   ageGroup: 'Nhóm độ tuổi lớp mầm non (6-12m, 1-2, 2-3, 3-4, 4-5, 5-6)',
   period: 'Kỳ học phí theo định dạng MM-YYYY (ví dụ: "11-2026")',
+  employeeCode: 'Mã định danh nhân sự duy nhất trong trường (đồng bộ máy chấm công & Kiosk)',
+  isSystemDefault: 'Cờ đánh dấu dữ liệu mẫu chuẩn toàn hệ thống do Admin Tổng ban hành (`tenantId = null`)',
+  caloriesPer100g: 'Năng lượng (Kcal) tính trên 100g nguyên liệu ăn được',
+  proteinPer100g: 'Hàm lượng Chất đạm — Protein (g) trên 100g nguyên liệu',
+  fatPer100g: 'Hàm lượng Chất béo — Lipid (g) trên 100g nguyên liệu',
+  carbsPer100g: 'Hàm lượng Chất bột đường — Glucid (g) trên 100g nguyên liệu',
   passwordHash: 'Chuỗi băm mật khẩu bcrypt (Chỉ lưu nội bộ DB — TUYỆT ĐỐI KHÔNG trả về qua API)'
 };
 

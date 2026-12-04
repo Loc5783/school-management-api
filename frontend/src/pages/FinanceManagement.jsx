@@ -209,7 +209,7 @@ export default function FinanceManagement() {
       extraFee: '0',
       additionalItems: [],
       discount: '0',
-      dueDate: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5).toISOString().slice(0, 10),
+      dueDate: `${initPeriod}-10`,
       note: '',
       deductPriorMeal: true,
       creditPeriod: priorPeriodOf(initPeriod),

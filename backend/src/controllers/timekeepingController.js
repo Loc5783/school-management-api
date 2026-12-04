@@ -8,7 +8,7 @@ const AttendanceAuditLog = require('../models/zone2_hr/AttendanceAuditLog');
 const User = require('../models/zone1_system/User');
 const { inTransaction, fail } = require('../services/credentialService');
 const { ingestDeviceEvent, kioskCheckInByIdentifier, buildPersonCodeVariants } = require('../services/attendanceDeviceService');
-const { recalculateAttendanceForDate } = require('../services/attendanceCalculationService');
+const { calculateAttendanceForUserDate, recalculateAttendanceForDate } = require('../services/attendanceCalculationService');
 const {
   approveAdjustment,
   cancelAdjustment: cancelAdjustmentService,
@@ -217,6 +217,14 @@ const manualCheckOut = async (req, res) => {
         }
       }
 
+      if (before?.checkOutTime) {
+        throw new TimekeepingError(
+          'Bạn đã ghi nhận giờ ra ca hôm nay rồi. Vui lòng tải lại trang để xem giờ chốt mới nhất.',
+          409,
+          'ALREADY_CHECKED_OUT'
+        );
+      }
+
       const effectiveCheckIn = before?.checkInTime ? new Date(before.checkInTime) : earliestRawCheckIn;
       if (!effectiveCheckIn) {
         throw new TimekeepingError('Chưa có giờ vào ca hôm nay. Vui lòng bấm Chấm Vào ca trước.', 409, 'CHECK_IN_REQUIRED');
@@ -264,8 +272,8 @@ const manualCheckOut = async (req, res) => {
             timezone: DEFAULT_SCHOOL_TIMEZONE,
             finalized: true,
             needsRecalculation: false,
-            lastCalculatedAt: now,
-            calculatedBy: 'manual_check_out'
+            calculatedAt: now,
+            calculatedBy: 'manual'
           },
           $setOnInsert: { userId: currentActor._id, workDate }
         },
@@ -364,12 +372,15 @@ const getMyTimekeeping = async (req, res) => {
       const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
       const shift = shifts.find((item) => item.validFrom <= date && item.validUntil >= date && item.weekdays.includes(weekday));
       if (!shift) {
+        const stdStart = createDateTime(date, record.scheduledStartTime || '08:00', DEFAULT_SCHOOL_TIMEZONE);
+        const stdEnd = createDateTime(date, '17:00', DEFAULT_SCHOOL_TIMEZONE);
+        const diffStd = (left, right) => Math.max(0, Math.floor((new Date(left).getTime() - new Date(right).getTime()) / 60000));
         return {
           ...record.toObject(),
           shift: null,
-          lateMinutes: record.lateMinutes ?? null,
-          earlyLeaveMinutes: null,
-          overtimeMinutes: null
+          lateMinutes: record.lateMinutes ?? (record.checkInTime ? diffStd(record.checkInTime, stdStart) : null),
+          earlyLeaveMinutes: record.checkOutTime ? diffStd(stdEnd, record.checkOutTime) : null,
+          overtimeMinutes: record.checkOutTime ? diffStd(record.checkOutTime, stdEnd) : null
         };
       }
       const start = createDateTime(date, shift.startTime);
@@ -581,7 +592,19 @@ const approveCorrectionRequest = async (req, res) => {
     const tenantContext = assertTenantContext(req);
     const version = req.body.version !== undefined ? req.body.version : req.body.expectedVersion;
     const document = await approveAdjustment(req.user, req.params.id, version, req.body.reviewNote || '', tenantContext);
-    return res.json({ message: 'Đã phê duyệt đơn và đưa vào hàng đợi tính lại', data: document });
+    // Tính lại ngay lập tức cho đúng nhân sự & ngày công vừa phê duyệt (không phụ thuộc cron hay request phụ từ trình duyệt)
+    if (document?.userId && document?.workDate) {
+      await calculateAttendanceForUserDate({
+        userId: document.userId,
+        workDate: getWorkDate(document.workDate, DEFAULT_SCHOOL_TIMEZONE),
+        actorId: req.user._id,
+        calculatedBy: 'admin',
+        context: tenantContext
+      }).catch((recalcErr) => {
+        console.warn('[approveCorrectionRequest] Đã lưu hàng đợi tính lại công:', recalcErr?.message);
+      });
+    }
+    return res.json({ message: 'Đã phê duyệt đơn và cập nhật bảng chấm công', data: document });
   } catch (error) {
     return sendError(res, error);
   }
@@ -614,7 +637,10 @@ const recalculateAttendance = async (req, res) => {
 
 const receiveDeviceEvent = async (req, res) => {
   try {
-    const result = await ingestDeviceEvent(req.body);
+    const payload = req.body && typeof req.body === 'object'
+      ? { calculateImmediately: true, ...req.body }
+      : req.body;
+    const result = await ingestDeviceEvent(payload);
     return res.status(result.duplicate ? 200 : 201).json({
       message: result.duplicate ? 'Log máy đã được nhận trước đó' : 'Đã lưu log máy bất biến',
       duplicate: result.duplicate,

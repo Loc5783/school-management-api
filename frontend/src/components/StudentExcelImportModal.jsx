@@ -62,6 +62,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
   const [confirming, setConfirming] = useState(false);
   const [previewData, setPreviewData] = useState(null);
   const [previewPage, setPreviewPage] = useState(1);
+  const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [successResult, setSuccessResult] = useState(null);
   const [importKey, setImportKey] = useState('');
@@ -306,6 +307,13 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
     if (confirmingRef.current) return;
     if (!file || !previewData || !previewData.canImport || previewData.capacityExceeded) {
       setError(previewData?.capacityWarning || 'Dữ liệu chưa sẵn sàng hoặc còn lỗi. Vui lòng kiểm tra lại.');
+      return;
+    }
+
+    if (!guardianConsentConfirmed) {
+      setError(
+        'Vui lòng tích xác nhận Nhà trường đã thu thập đồng thuận của Cha/Mẹ/Người giám hộ theo Điều 20 Nghị định 13/2023/NĐ-CP trước khi nhập danh sách học sinh.'
+      );
       return;
     }
 
@@ -755,11 +763,41 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                   />
 
                   <div className="preview-confirm-footer">
-                    <div className="policy-notice">
-                      <Icon name="shield" size={16} />
-                      <span>
-                        Mã ID tự động cấp trong giao dịch nguyên khối, đảm bảo không bao giờ trùng học sinh cũ và nạp thẳng được lên máy chấm công Hikvision / ZKTeco.
-                      </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 420px' }}>
+                      <div className="policy-notice">
+                        <Icon name="shield" size={16} />
+                        <span>
+                          Mã ID tự động cấp trong giao dịch nguyên khối, đảm bảo không bao giờ trùng học sinh cũ và nạp thẳng được lên máy chấm công Hikvision / ZKTeco.
+                        </span>
+                      </div>
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          padding: '9px 12px',
+                          borderRadius: '10px',
+                          background: '#EFFBD9',
+                          border: '1px solid #C5E4B3',
+                          fontSize: '12.5px',
+                          lineHeight: 1.5,
+                          color: '#1E293B',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={guardianConsentConfirmed}
+                          onChange={(e) => {
+                            setGuardianConsentConfirmed(e.target.checked);
+                            if (e.target.checked && error) setError('');
+                          }}
+                          style={{ marginTop: '3px', accentColor: '#237B3D' }}
+                        />
+                        <span>
+                          <strong>Xác nhận Nghị định 13/2023/NĐ-CP (Điều 20):</strong> Nhà trường cam kết toàn bộ hồ sơ trẻ em &amp; phụ huynh trong tệp Excel đã có sự đồng ý hợp pháp của Cha/Mẹ/Người giám hộ để quản lý điểm danh, y tế bán trú và cấp tài khoản Cổng Phụ huynh.
+                        </span>
+                      </label>
                     </div>
                     <div className="footer-actions">
                       <button
@@ -782,7 +820,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                         type="button"
                         className="button button-primary"
                         onClick={handleConfirmImport}
-                        disabled={!previewData.canImport || previewData.capacityExceeded || confirming}
+                        disabled={!previewData.canImport || previewData.capacityExceeded || confirming || !guardianConsentConfirmed}
                       >
                         {confirming ? 'Đang lưu vào hệ thống...' : `Xác nhận nhập ${previewData.totalValid} học sinh`}
                       </button>

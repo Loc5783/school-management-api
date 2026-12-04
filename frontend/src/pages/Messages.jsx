@@ -1,10 +1,16 @@
 /**
- * Hộp thư Tin nhắn trực tiếp Giáo viên – Phụ huynh:
- * - Tối ưu độ tương phản chữ lớn (15px+) và nút bấm phân màu rõ ràng cho giáo viên lớn tuổi / mắt cận.
- * - Khi chưa có hội thoại, hiển thị ngay nút màu lớn "+ Chọn Phụ huynh để Nhắn tin" để nhìn vào biết cách dùng ngay.
+ * @fileoverview Trung tâm Tin nhắn Thông minh Giáo viên – Phụ huynh (`Messages.jsx`).
+ *
+ * Thiết kế đặt trải nghiệm người dùng lên hàng đầu:
+ * - Hỗ trợ đầy đủ Giáo viên Chủ nhiệm, Giáo viên Phụ lớp / Bảo mẫu và Giáo viên Dạy thay.
+ * - Tích hợp Tìm kiếm tức thời (Live Search), Bộ lọc Lớp học thông minh, Thẻ ngữ cảnh nhanh của bé
+ *   (Dị ứng, Lớp, SĐT, Lối tắt Sổ chăm sóc / Điểm danh) và Bộ câu mẫu phân nhóm theo chủ đề mầm non
+ *   cho cả Giáo viên lẫn Phụ huynh.
+ * - Khi chưa chọn cuộc trò chuyện, hiển thị ngay Danh bạ gợi ý 1 chạm ngay giữa màn hình để nhắn tin tức thì.
+ * - Khoảng đệm thoáng đãng (18px–24px), không có phần tử nào bị dính sát viền thẻ, đồng bộ 100% tông Hoa Nắng.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import {
@@ -23,21 +29,125 @@ import { getStoredUser } from '../utils/storage';
 
 const timeLabel = (value) =>
   value
-    ? new Date(value).toLocaleString('vi-VN', {
+    ? new Date(value).toLocaleTimeString('vi-VN', {
         hour: '2-digit',
-        minute: '2-digit',
-        day: '2-digit',
-        month: '2-digit'
+        minute: '2-digit'
       })
     : '';
 
-const errorText = (error, fallback) => error.response?.data?.message || fallback;
+const dateGroupLabel = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
+  if (sameDay) return 'Hôm nay';
 
-const QUICK_TEACHER_REPLIES = [
-  'Dạ cô đã nhận được thông tin của gia đình ạ. Cô sẽ chú ý theo dõi bé hôm nay ạ!',
-  'Hôm nay ở lớp con ăn ngoan, ngủ tốt và vui chơi hòa đồng cùng các bạn ạ.',
-  'Nhờ bố/mẹ kiểm tra thêm Sổ chăm sóc hôm nay cô vừa cập nhật cho lớp nhé ạ.'
-];
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    d.getDate() === yesterday.getDate() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getFullYear() === yesterday.getFullYear();
+  if (isYesterday) return 'Hôm qua';
+
+  return d.toLocaleDateString('vi-VN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+};
+
+const shortRelativeTime = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
+  if (sameDay) {
+    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+};
+
+const errorText = (error, fallback) => error?.response?.data?.message || fallback;
+
+const TEACHER_SMART_TEMPLATES = {
+  care: {
+    label: 'Ăn ngủ',
+    items: [
+      'Hôm nay ở lớp con ăn hết suất, ngủ trưa sâu giấc và chơi rất ngoan cùng các bạn ạ.',
+      'Trưa nay con ăn hơi chậm hơn mọi ngày một chút, cô đã động viên con uống thêm sữa chiều rồi ạ.',
+      'Cô vừa cập nhật Sổ chăm sóc hôm nay của con, nhờ bố/mẹ mở xem thêm chi tiết nhé ạ.'
+    ]
+  },
+  health: {
+    label: 'Sức khỏe & Thuốc',
+    items: [
+      'Dạ cô đã nhận được thuốc và lời dặn của gia đình, cô sẽ cho con uống đúng giờ và theo dõi sát ạ.',
+      'Hôm nay thời tiết chuyển lạnh, ngày mai nhờ bố/mẹ chuẩn bị thêm áo ấm trong ba lô cho con nhé ạ.',
+      'Ở lớp con hơi húng hắng ho nhẹ nhưng vẫn chơi ngoan, tối về bố/mẹ theo dõi thêm giúp cô nhé ạ.'
+    ]
+  },
+  pickup: {
+    label: 'Đón trả trẻ',
+    items: [
+      'Dạ cô đã ghi nhận thông tin người đón hộ hôm nay. Nhờ gia đình nhắc người đón mang theo mã QR/CCCD ạ.',
+      'Dạ không sao ạ, chiều nay cô sẽ trông con ở lớp chờ bố/mẹ tới đón ạ.',
+      'Cô vừa bàn giao bé cho gia đình đón về an toàn lúc chiều nay rồi ạ.'
+    ]
+  },
+  general: {
+    label: 'Phối hợp lớp',
+    items: [
+      'Dạ cô đã nhận được thông tin của gia đình ạ. Cô sẽ chú ý theo dõi bé hôm nay ạ!',
+      'Hôm nay con tham gia hoạt động tạo hình và vận động rất hào hứng, cô khen con nhiều lắm ạ.',
+      'Nhờ bố/mẹ kiểm tra thông báo hoạt động tuần này của lớp để chuẩn bị đồ dùng cho con nhé ạ.'
+    ]
+  }
+};
+
+const PARENT_SMART_TEMPLATES = {
+  care: {
+    label: 'Ăn ngủ',
+    items: [
+      'Nhờ các cô hôm nay động viên con ăn thêm rau và uống đủ nước ấm giúp gia đình với ạ.',
+      'Tối qua ở nhà con ngủ hơi muộn, trưa nay nhờ các cô để ý giấc ngủ của con giúp mẹ nhé ạ.',
+      'Cho gia đình hỏi hôm nay ở lớp con ăn trưa và ngủ có ngoan không ạ?'
+    ]
+  },
+  health: {
+    label: 'Sức khỏe & Dặn thuốc',
+    items: [
+      'Sáng nay con hơi sổ mũi nhẹ, gia đình có gửi kèm nước muối sinh lý trong ba lô nhờ các cô nhỏ giúp con ạ.',
+      'Nhờ các cô lưu ý thực đơn hôm nay giúp con tránh các món con bị dị ứng nhé ạ. Gia đình cảm ơn cô!',
+      'Hôm nay con mới đi học lại sau đợt ốm, nhờ các cô theo dõi thêm sức khỏe của con giúp gia đình ạ.'
+    ]
+  },
+  pickup: {
+    label: 'Đón trả trẻ',
+    items: [
+      'Chiều nay bố/mẹ kẹt xe nên xin phép đón con muộn khoảng 15–20 phút, nhờ các cô trông giúp con nhé ạ.',
+      'Hôm nay ông/bà sẽ tới trường đón con thay bố mẹ, gia đình đã đăng ký người đón trên ứng dụng rồi ạ.',
+      'Gia đình đã đón bé về tới nhà an toàn rồi ạ, cảm ơn các cô rất nhiều!'
+    ]
+  },
+  general: {
+    label: 'Trao đổi chung',
+    items: [
+      'Dạ gia đình đã nhận được tin nhắn của cô rồi ạ. Cảm ơn các cô đã chăm sóc con chu đáo!',
+      'Gia đình vừa hoàn tất thanh toán học phí tháng này cho bé, nhờ nhà trường kiểm tra giúp ạ.',
+      'Nhờ cô hướng dẫn thêm giúp gia đình hoạt động tuần này để bố mẹ ôn bài cùng con ở nhà nhé ạ.'
+    ]
+  }
+};
 
 export default function Messages() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -49,9 +159,17 @@ export default function Messages() {
   const [threadPage, setThreadPage] = useState(1);
   const [threadTotalPages, setThreadTotalPages] = useState(0);
   const [contacts, setContacts] = useState([]);
+  const [contactMeta, setContactMeta] = useState({
+    classrooms: [],
+    totalStudentsInScope: 0,
+    unlinkedStudentsCount: 0
+  });
   const [contactPage, setContactPage] = useState(1);
   const [contactTotalPages, setContactTotalPages] = useState(0);
-  const [contactSearch, setContactSearch] = useState('');
+  const [contactTotalCount, setContactTotalCount] = useState(0);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedClassroomFilter, setSelectedClassroomFilter] = useState('ALL');
   const [activeTab, setActiveTab] = useState('conversations');
   const [selectedId, setSelectedId] = useState('');
   const [selectedContact, setSelectedContact] = useState(null);
@@ -63,24 +181,24 @@ export default function Messages() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [editingMessage, setEditingMessage] = useState(null);
+  const [templateCategory, setTemplateCategory] = useState('care');
+  const [showTemplates, setShowTemplates] = useState(true);
+  const [mobileListHidden, setMobileListHidden] = useState(Boolean(conversationParam));
 
   const messagePaneRef = useRef(null);
-  const contactSearchInputRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const composerInputRef = useRef(null);
   const selectionRef = useRef('');
 
+  const templateGroups = isTeacher ? TEACHER_SMART_TEMPLATES : PARENT_SMART_TEMPLATES;
   const selected = threads.find((item) => item._id === selectedId) || selectedContact;
 
   const switchTab = (tab) => {
     setActiveTab(tab);
-    setSelectedId('');
-    setSelectedContact(null);
-    setMessages([]);
-    setEditingMessage(null);
-    setDraft('');
-    setSearchParams({});
     setNotice('');
+    setMobileListHidden(false);
     if (tab === 'contacts') {
-      window.setTimeout(() => contactSearchInputRef.current?.focus(), 60);
+      window.setTimeout(() => searchInputRef.current?.focus(), 60);
     }
   };
 
@@ -88,22 +206,37 @@ export default function Messages() {
     async (page = 1) => {
       const response = await getConversations({
         page,
-        limit: 20,
+        limit: 30,
         archived: activeTab === 'archived'
       });
       setThreads(response.data.data || []);
       setThreadPage(page);
       setThreadTotalPages(response.data.pagination?.totalPages || 0);
+      return response.data.data || [];
     },
     [activeTab]
   );
 
-  const loadContacts = useCallback(async (page = 1, search = '') => {
-    const response = await getChatContacts({ page, limit: 20, search });
-    setContacts(response.data.data || []);
-    setContactPage(page);
-    setContactTotalPages(response.data.pagination?.totalPages || 0);
-  }, []);
+  const loadContacts = useCallback(
+    async (page = 1, search = '', classroomId = 'ALL') => {
+      const response = await getChatContacts({
+        page,
+        limit: 30,
+        search: search.trim() || undefined,
+        classroomId: classroomId !== 'ALL' ? classroomId : undefined
+      });
+      const list = response.data.data || [];
+      setContacts(list);
+      setContactPage(page);
+      setContactTotalPages(response.data.pagination?.totalPages || 0);
+      setContactTotalCount(response.data.pagination?.total ?? list.length);
+      if (response.data.meta) {
+        setContactMeta(response.data.meta);
+      }
+      return list;
+    },
+    []
+  );
 
   const loadLatest = useCallback(async (id, initial = false) => {
     const pane = messagePaneRef.current;
@@ -149,18 +282,69 @@ export default function Messages() {
     }
   }, []);
 
+  // Tải lần đầu: nếu chưa có hội thoại nào mà có Danh bạ lớp -> tự mở sẵn tab Danh bạ để nhắn ngay không cần bấm thêm
   useEffect(() => {
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        await Promise.all([loadThreads(), loadContacts()]);
+        const [loadedThreads, loadedContacts] = await Promise.all([
+          loadThreads(1),
+          loadContacts(1, '', 'ALL')
+        ]);
+        if (
+          !cancelled &&
+          !conversationParam &&
+          activeTab === 'conversations' &&
+          loadedThreads.length === 0 &&
+          loadedContacts.length > 0
+        ) {
+          setActiveTab('contacts');
+        }
       } catch (error) {
-        setNotice(errorText(error, 'Không thể tải hộp thư.'));
+        if (!cancelled) {
+          setNotice(errorText(error, 'Không thể tải hộp thư.'));
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadThreads, loadContacts]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Tự tải lại khi đổi giữa Hộp thư <-> Lưu trữ
+  useEffect(() => {
+    if (activeTab === 'contacts') return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      loadThreads(1).catch((error) => {
+        if (!cancelled) setNotice(errorText(error, 'Không thể tải danh sách hội thoại.'));
+      });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, loadThreads]);
+
+  // Tìm kiếm tức thời (Live Search) có debounce 220ms cho Danh bạ & Bộ lọc Lớp
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      loadContacts(1, searchQuery, selectedClassroomFilter).catch((error) => {
+        if (!cancelled) setNotice(errorText(error, 'Không thể lọc danh bạ liên hệ.'));
+      });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, selectedClassroomFilter, loadContacts]);
 
   useEffect(() => {
     if (!conversationParam) return undefined;
@@ -170,6 +354,7 @@ export default function Messages() {
         if (cancelled) return;
         setSelectedContact(response.data.data);
         setSelectedId(conversationParam);
+        setMobileListHidden(true);
         setNotice('');
       })
       .catch((error) => {
@@ -197,14 +382,62 @@ export default function Messages() {
     const timer = window.setInterval(async () => {
       if (document.visibilityState !== 'visible') return;
       try {
-        await loadThreads(threadPage);
+        if (activeTab !== 'contacts') {
+          await loadThreads(threadPage);
+        }
         if (selectionRef.current) await loadLatest(selectionRef.current);
       } catch {
-        // Lỗi mạng tạm thời sẽ hiện ở lần thao tác tiếp theo
+        // Lỗi mạng tạm thời sẽ tự đồng bộ ở nhịp tiếp theo
       }
-    }, 5000);
+    }, 7000);
     return () => window.clearInterval(timer);
-  }, [loadThreads, loadLatest, threadPage]);
+  }, [activeTab, loadThreads, loadLatest, threadPage]);
+
+  // Lọc tức thời danh sách Hộp thư / Lưu trữ trên giao diện theo từ khóa & lớp học
+  const visibleThreads = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('vi');
+    return threads.filter((item) => {
+      if (
+        selectedClassroomFilter !== 'ALL' &&
+        String(item.student?.classroomId || '') !== selectedClassroomFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        item.otherUser?.profile?.fullName,
+        item.otherUser?.relationLabel,
+        item.student?.fullName,
+        item.student?.studentCode,
+        item.student?.className,
+        item.lastMessageText
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('vi');
+      return hay.includes(q);
+    });
+  }, [threads, searchQuery, selectedClassroomFilter]);
+
+  const totalUnreadThreads = useMemo(
+    () => threads.reduce((acc, item) => acc + (item.unreadCount > 0 ? 1 : 0), 0),
+    [threads]
+  );
+
+  // Gom tin nhắn kèm dải phân cách ngày ("Hôm nay", "Hôm qua", ...)
+  const groupedMessages = useMemo(() => {
+    const rows = [];
+    let lastDateKey = '';
+    for (const msg of messages) {
+      const label = dateGroupLabel(msg.createdAt);
+      if (label && label !== lastDateKey) {
+        lastDateKey = label;
+        rows.push({ type: 'divider', id: `div-${label}-${msg._id}`, label });
+      }
+      rows.push({ type: 'message', id: msg._id, item: msg });
+    }
+    return rows;
+  }, [messages]);
 
   const chooseThread = (item) => {
     setSelectedContact(item);
@@ -213,6 +446,7 @@ export default function Messages() {
     setEditingMessage(null);
     setDraft('');
     setSelectedId(item._id);
+    setMobileListHidden(true);
     setSearchParams({ conversation: item._id });
   };
 
@@ -223,16 +457,29 @@ export default function Messages() {
       const id = response.data.data._id;
       setSelectedContact({
         _id: id,
-        otherUser: { _id: item.userId, profile: { fullName: item.fullName } },
-        student: { _id: item.studentId, fullName: item.studentName, className: item.className }
+        otherUser: {
+          _id: item.userId,
+          profile: { fullName: item.fullName, phone: item.phone || '' },
+          relationLabel: item.roleBadge || (isTeacher ? 'Phụ huynh' : 'Giáo viên lớp')
+        },
+        student: {
+          _id: item.studentId,
+          fullName: item.studentName,
+          studentCode: item.studentCode || '',
+          classroomId: item.classroomId || '',
+          className: item.className || '',
+          allergies: item.allergies || []
+        }
       });
       setMessages([]);
       setEditingMessage(null);
       setDraft('');
       setSelectedId(id);
       setActiveTab('conversations');
+      setMobileListHidden(true);
       setSearchParams({ conversation: id });
-      await loadThreads();
+      await loadThreads(1);
+      window.setTimeout(() => composerInputRef.current?.focus(), 80);
     } catch (error) {
       setNotice(errorText(error, 'Không thể mở cuộc trò chuyện.'));
     }
@@ -265,7 +512,7 @@ export default function Messages() {
       );
       setDraft('');
       setEditingMessage(null);
-      await loadThreads();
+      await loadThreads(1);
       window.requestAnimationFrame(() => {
         if (messagePaneRef.current) {
           messagePaneRef.current.scrollTop = messagePaneRef.current.scrollHeight;
@@ -278,25 +525,37 @@ export default function Messages() {
     }
   };
 
+  const handleInsertTemplate = (text) => {
+    setDraft((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return text;
+      if (trimmed.includes(text)) return prev;
+      return `${trimmed} ${text}`;
+    });
+    window.setTimeout(() => composerInputRef.current?.focus(), 30);
+  };
+
   const beginEdit = (message) => {
     setEditingMessage(message);
     setDraft(message.body);
     setNotice('');
+    window.setTimeout(() => composerInputRef.current?.focus(), 30);
   };
+
   const cancelEdit = () => {
     setEditingMessage(null);
     setDraft('');
   };
 
   const removeMessage = async (message) => {
-    if (!window.confirm('Xóa tin nhắn này? Nội dung sẽ không còn hiển thị với cả hai bên.')) return;
+    if (!window.confirm('Thu hồi tin nhắn này? Nội dung sẽ không còn hiển thị với cả hai bên.')) return;
     try {
       const response = await deleteChatMessage(selectedId, message._id);
       setMessages((old) => old.map((item) => (item._id === message._id ? response.data.data : item)));
       if (editingMessage?._id === message._id) cancelEdit();
       await loadThreads(threadPage);
     } catch (error) {
-      setNotice(errorText(error, 'Không thể xóa tin nhắn.'));
+      setNotice(errorText(error, 'Không thể thu hồi tin nhắn.'));
     }
   };
 
@@ -308,9 +567,10 @@ export default function Messages() {
       setSelectedId('');
       setSelectedContact(null);
       setMessages([]);
+      setMobileListHidden(false);
       setSearchParams({});
       await loadThreads(1);
-      setNotice(archived ? 'Đã lưu trữ cuộc trò chuyện.' : 'Đã khôi phục cuộc trò chuyện.');
+      setNotice(archived ? 'Đã chuyển cuộc trò chuyện vào mục Lưu trữ.' : 'Đã khôi phục cuộc trò chuyện về Hộp thư.');
       window.dispatchEvent(new Event('chat:updated'));
     } catch (error) {
       setNotice(errorText(error, 'Không thể thay đổi trạng thái lưu trữ.'));
@@ -319,197 +579,223 @@ export default function Messages() {
 
   const showThreadPagination = activeTab !== 'contacts' && threadTotalPages > 1;
   const showContactPagination = activeTab === 'contacts' && contactTotalPages > 1;
+  const assignedClassNames = contactMeta.classrooms.map((c) => c.name).join(', ');
+  const activeAllergies = selected?.student?.allergies || [];
+  const otherPhone = selected?.otherUser?.profile?.phone || '';
 
   return (
     <AppShell
       title={isTeacher ? 'Tin nhắn Phụ huynh Lớp' : 'Tin nhắn với Giáo viên'}
       subtitle={
         isTeacher
-          ? 'Trao đổi riêng 1-1 với Phụ huynh theo từng bé trong lớp phụ trách.'
-          : 'Trao đổi trực tiếp giữa Phụ huynh và Giáo viên phụ trách lớp của con.'
+          ? 'Trao đổi riêng 1-1 với Phụ huynh từng bé (hỗ trợ cả GV Chủ nhiệm, Bảo mẫu phụ lớp & GV dạy thay).'
+          : 'Kết nối trực tiếp cùng các cô giáo phụ trách lớp của bé mọi lúc trong ngày.'
       }
       actions={
         <button
           type="button"
-          className="button button-emerald"
+          className="button button-primary"
           onClick={() => switchTab('contacts')}
         >
-          <Icon name="plus" size={17} />
-          {isTeacher
-            ? `Chọn Phụ huynh để Nhắn tin (${contacts.length})`
-            : `Chọn Giáo viên để Nhắn tin (${contacts.length})`}
+          <Icon name="plus" size={16} />
+          <span>
+            {isTeacher
+              ? `Chọn Phụ huynh để Nhắn tin (${contactTotalCount})`
+              : `Chọn Giáo viên để Nhắn tin (${contactTotalCount})`}
+          </span>
         </button>
       }
     >
-      <section className="chat-layout">
-        <aside className="content-card chat-sidebar">
-          <div className="chat-sidebar-heading">
-            <span className="chat-icon">
-              <Icon name="chat" size={21} />
-            </span>
-            <div>
-              <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
-                LIÊN LẠC LỚP HỌC
-              </p>
-              <h2 style={{ fontSize: '18px', color: '#0f172a' }}>
-                {activeTab === 'contacts'
-                  ? `Danh bạ (${contacts.length})`
-                  : activeTab === 'archived'
-                    ? 'Hội thoại lưu trữ'
-                    : `Hộp thư (${threads.length})`}
-              </h2>
+      <section className={`chat-layout hn-smart-chat-layout ${mobileListHidden && selected ? 'is-mobile-room-open' : ''}`}>
+        {/* ================= CỘT TRÁI: HỘP THƯ & DANH BẠ THÔNG MINH ================= */}
+        <aside className="content-card chat-sidebar hn-smart-chat-sidebar">
+          <div className="hn-chat-sidebar-top">
+            <div className="hn-chat-sidebar-title-row">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+                <span className="chat-icon">
+                  <Icon name="chat" size={20} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <p className="card-kicker" style={{ margin: 0, color: '#1B6B32', fontWeight: 800 }}>
+                    {isTeacher ? 'LIÊN LẠC LỚP HỌC' : 'KẾT NỐI NHÀ TRƯỜNG'}
+                  </p>
+                  <h2 style={{ margin: '2px 0 0', fontSize: '18px', fontWeight: 800, color: '#1B2A38' }}>
+                    {activeTab === 'contacts'
+                      ? `Danh bạ (${contactTotalCount})`
+                      : activeTab === 'archived'
+                        ? `Lưu trữ (${visibleThreads.length})`
+                        : `Hộp thư (${visibleThreads.length})`}
+                  </h2>
+                </div>
+              </div>
+              {assignedClassNames && (
+                <span className="hn-chat-class-pill" title={`Lớp phụ trách: ${assignedClassNames}`}>
+                  {contactMeta.classrooms.length === 1
+                    ? `Lớp ${assignedClassNames}`
+                    : `${contactMeta.classrooms.length} lớp`}
+                </span>
+              )}
             </div>
-          </div>
 
-          {/* 3 Tab phân màu trực quan */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1.15fr 0.85fr',
-              gap: 6,
-              marginBottom: 12
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => switchTab('conversations')}
-              style={{
-                minHeight: 40,
-                borderRadius: 9,
-                border: activeTab === 'conversations' ? '1.5px solid #1B6B32' : '1px solid #cbd5e1',
-                background: activeTab === 'conversations' ? '#237B3D' : '#FAF3DF',
-                color: activeTab === 'conversations' ? '#ffffff' : '#0f172a',
-                fontWeight: 800,
-                fontSize: '13.5px',
-                cursor: 'pointer'
-              }}
-            >
-              Hộp thư
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab('contacts')}
-              style={{
-                minHeight: 40,
-                borderRadius: 9,
-                border: activeTab === 'contacts' ? '1.5px solid #047857' : '1px solid #cbd5e1',
-                background: activeTab === 'contacts' ? '#059669' : '#ecfdf5',
-                color: activeTab === 'contacts' ? '#ffffff' : '#065f46',
-                fontWeight: 800,
-                fontSize: '13.5px',
-                cursor: 'pointer'
-              }}
-            >
-              Danh bạ ({contacts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab('archived')}
-              style={{
-                minHeight: 40,
-                borderRadius: 9,
-                border: activeTab === 'archived' ? '1.5px solid #b45309' : '1px solid #cbd5e1',
-                background: activeTab === 'archived' ? '#d97706' : '#FAF3DF',
-                color: activeTab === 'archived' ? '#ffffff' : '#334155',
-                fontWeight: 700,
-                fontSize: '13.5px',
-                cursor: 'pointer'
-              }}
-            >
-              Lưu trữ
-            </button>
-          </div>
-
-          {activeTab === 'contacts' && (
-            <form
-              className="chat-search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                loadContacts(1, contactSearch).catch((error) =>
-                  setNotice(errorText(error, 'Không thể tìm danh bạ.'))
-                );
-              }}
-              style={{ marginBottom: 10 }}
-            >
-              <Icon name="search" size={17} />
-              <input
-                ref={contactSearchInputRef}
-                value={contactSearch}
-                onChange={(event) => setContactSearch(event.target.value)}
-                placeholder="Gõ tên phụ huynh hoặc tên bé..."
-                aria-label="Tìm danh bạ"
-                style={{ fontSize: '14.5px', color: '#0f172a' }}
-              />
-              <button type="submit" style={{ fontWeight: 800 }}>
-                Tìm
+            {/* Thanh 3 Tab đồng bộ 100% tông xanh lá Hoa Nắng, có khoảng đệm chuẩn không sát lề */}
+            <div className="hn-chat-segmented-tabs" role="tablist" aria-label="Chế độ xem tin nhắn">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'conversations'}
+                className={activeTab === 'conversations' ? 'active' : ''}
+                onClick={() => switchTab('conversations')}
+              >
+                <span>Hộp thư</span>
+                {totalUnreadThreads > 0 && <b className="hn-chat-tab-badge">{totalUnreadThreads}</b>}
               </button>
-            </form>
-          )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'contacts'}
+                className={activeTab === 'contacts' ? 'active' : ''}
+                onClick={() => switchTab('contacts')}
+              >
+                <span>Danh bạ ({contactTotalCount})</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'archived'}
+                className={activeTab === 'archived' ? 'active' : ''}
+                onClick={() => switchTab('archived')}
+              >
+                <span>Lưu trữ</span>
+              </button>
+            </div>
 
-          <div className="chat-list">
+            {/* Ô Tìm kiếm tức thời (Live Search) dùng chung cho mọi Tab */}
+            <div className="hn-chat-live-search">
+              <Icon name="search" size={16} />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={
+                  isTeacher
+                    ? 'Tìm tức thời theo tên bé, phụ huynh, SĐT...'
+                    : 'Tìm theo tên cô giáo hoặc tên bé...'
+                }
+                aria-label="Tìm kiếm tin nhắn và danh bạ"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="hn-chat-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Bộ lọc nhanh theo Lớp học (khi phụ trách nhiều lớp hoặc có nhiều bé) */}
+            {contactMeta.classrooms.length > 1 && (
+              <div className="hn-chat-class-filter-row" role="group" aria-label="Lọc theo lớp học">
+                <button
+                  type="button"
+                  className={selectedClassroomFilter === 'ALL' ? 'active' : ''}
+                  onClick={() => setSelectedClassroomFilter('ALL')}
+                >
+                  Tất cả lớp
+                </button>
+                {contactMeta.classrooms.map((cls) => (
+                  <button
+                    key={cls._id}
+                    type="button"
+                    className={selectedClassroomFilter === cls._id ? 'active' : ''}
+                    onClick={() => setSelectedClassroomFilter(cls._id)}
+                  >
+                    {cls.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Danh sách Hội thoại / Danh bạ có khoảng thở hai bên (không bao giờ chạm viền) */}
+          <div className="chat-list hn-chat-card-list">
             {loading ? (
-              <div className="inline-loader" style={{ fontSize: '14.5px', color: '#334155' }}>
-                Đang tải hộp thư...
+              <div className="hn-chat-empty-card">
+                <span className="loading-orb" style={{ margin: '0 auto 8px' }} />
+                <strong>Đang đồng bộ hộp thư lớp học...</strong>
               </div>
             ) : activeTab !== 'contacts' ? (
-              threads.length ? (
-                threads.map((item) => (
-                  <button
-                    key={item._id}
-                    type="button"
-                    className={`chat-list-item ${selectedId === item._id ? 'active' : ''} ${
-                      item.unreadCount > 0 ? 'unread' : ''
-                    }`}
-                    onClick={() => chooseThread(item)}
-                  >
-                    <span className="chat-avatar">
-                      {item.otherUser?.profile?.fullName?.charAt(0) || 'N'}
-                    </span>
-                    <span>
-                      <strong style={{ fontSize: '15px', color: '#0f172a' }}>
-                        {item.otherUser?.profile?.fullName || 'Người dùng'}
-                      </strong>
-                      <small style={{ fontSize: '13px', color: '#1B6B32', fontWeight: 700 }}>
-                        Bé: {item.student?.fullName || 'Học sinh'}
-                        {item.student?.className ? ` (${item.student.className})` : ''}
-                      </small>
-                      <em style={{ fontSize: '13.5px', color: '#334155', fontStyle: 'normal' }}>
-                        {item.lastMessageText || 'Bấm để bắt đầu nhắn tin'}
-                      </em>
-                    </span>
-                    {item.unreadCount > 0 && (
-                      <span
-                        className="chat-unread-dot"
-                        aria-label={`${item.unreadCount} tin nhắn chưa đọc`}
-                      />
-                    )}
-                  </button>
-                ))
+              visibleThreads.length ? (
+                visibleThreads.map((item) => {
+                  const isActive = selectedId === item._id;
+                  const relation = item.otherUser?.relationLabel;
+                  return (
+                    <button
+                      key={item._id}
+                      type="button"
+                      className={`hn-chat-thread-card ${isActive ? 'active' : ''} ${
+                        item.unreadCount > 0 ? 'unread' : ''
+                      }`}
+                      onClick={() => chooseThread(item)}
+                    >
+                      <span className="chat-avatar">
+                        {(item.otherUser?.profile?.fullName || 'N').charAt(0).toUpperCase()}
+                      </span>
+                      <span className="hn-chat-thread-body">
+                        <span className="hn-chat-thread-top">
+                          <strong>{item.otherUser?.profile?.fullName || 'Người dùng'}</strong>
+                          <time>{shortRelativeTime(item.lastMessageAt)}</time>
+                        </span>
+                        <span className="hn-chat-thread-sub">
+                          {relation ? `${relation} · ` : ''}Bé {item.student?.fullName || 'Học sinh'}
+                          {item.student?.className ? ` (${item.student.className})` : ''}
+                        </span>
+                        <span className="hn-chat-thread-preview">
+                          {item.lastMessageText || 'Bấm để bắt đầu gửi tin nhắn'}
+                        </span>
+                      </span>
+                      {item.unreadCount > 0 && (
+                        <span
+                          className="hn-chat-unread-pill"
+                          aria-label={`${item.unreadCount} tin nhắn chưa đọc`}
+                        >
+                          {item.unreadCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
               ) : (
-                <div
-                  style={{
-                    padding: '18px 14px',
-                    borderRadius: 12,
-                    background: '#FAF3DF',
-                    border: '1px dashed #94a3b8',
-                    textAlign: 'center',
-                    color: '#1e293b'
-                  }}
-                >
-                  <p style={{ margin: '0 0 10px', fontSize: '14.5px', fontWeight: 700 }}>
-                    {activeTab === 'archived'
-                      ? 'Chưa có cuộc trò chuyện nào trong mục Lưu trữ.'
-                      : 'Chưa có cuộc trò chuyện nào.'}
+                <div className="hn-chat-empty-card">
+                  <span className="hn-chat-empty-icon">
+                    <Icon name="chat" size={22} />
+                  </span>
+                  <strong>
+                    {searchQuery.trim()
+                      ? 'Không tìm thấy hội thoại khớp từ khóa'
+                      : activeTab === 'archived'
+                        ? 'Chưa có cuộc trò chuyện nào trong mục Lưu trữ'
+                        : 'Hộp thư đang trống'}
+                  </strong>
+                  <p>
+                    {searchQuery.trim()
+                      ? 'Hãy thử xóa bộ lọc hoặc chuyển sang tab Danh bạ để tìm toàn bộ phụ huynh trong lớp.'
+                      : isTeacher
+                        ? 'Chọn ngay một Phụ huynh trong Danh bạ lớp để gửi thông tin đầu tiên.'
+                        : 'Chọn Giáo viên phụ trách lớp của bé trong Danh bạ để bắt đầu trao đổi.'}
                   </p>
                   {activeTab !== 'archived' && (
                     <button
                       type="button"
-                      className="button button-soft-emerald"
-                      style={{ width: '100%', justifyContent: 'center' }}
+                      className="button button-primary"
+                      style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}
                       onClick={() => switchTab('contacts')}
                     >
                       <Icon name="users" size={16} />
-                      Mở Danh bạ ({contacts.length}) để gửi tin
+                      <span>Mở Danh bạ ({contactTotalCount} liên hệ)</span>
                     </button>
                   )}
                 </div>
@@ -519,38 +805,67 @@ export default function Messages() {
                 <button
                   key={`${item.userId}-${item.studentId}`}
                   type="button"
-                  className="chat-list-item"
+                  className="hn-chat-thread-card"
                   onClick={() => chooseContact(item)}
                 >
-                  <span className="chat-avatar">{item.fullName.charAt(0)}</span>
-                  <span>
-                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>{item.fullName}</strong>
-                    <small style={{ fontSize: '13.5px', color: '#047857', fontWeight: 700 }}>
+                  <span className="chat-avatar">{(item.fullName || 'P').charAt(0).toUpperCase()}</span>
+                  <span className="hn-chat-thread-body">
+                    <span className="hn-chat-thread-top">
+                      <strong>{item.fullName}</strong>
+                      {item.roleBadge && <i className="hn-chat-role-tag">{item.roleBadge}</i>}
+                    </span>
+                    <span className="hn-chat-thread-sub">
                       Bé: {item.studentName}
-                    </small>
-                    <em style={{ fontSize: '13px', color: '#334155', fontStyle: 'normal', fontWeight: 600 }}>
-                      Lớp {item.className}
-                    </em>
+                      {item.className ? ` · Lớp ${item.className}` : ''}
+                    </span>
+                    <span className="hn-chat-thread-preview">
+                      {item.allergies?.length > 0
+                        ? `Lưu ý dị ứng: ${item.allergies.join(', ')}`
+                        : item.phone
+                          ? `SĐT: ${item.phone} · Bấm để nhắn tin`
+                          : 'Bấm để mở khung trò chuyện 1-1'}
+                    </span>
                   </span>
-                  <Icon name="chevronRight" size={17} />
+                  <Icon name="chevronRight" size={16} />
                 </button>
               ))
             ) : (
-              <div
-                style={{
-                  padding: '18px 14px',
-                  borderRadius: 12,
-                  background: '#fffbeb',
-                  border: '1px solid #fcd34d',
-                  color: '#0f172a',
-                  fontSize: '14px',
-                  lineHeight: 1.5
-                }}
-              >
-                <strong style={{ display: 'block', color: '#92400e', marginBottom: 4 }}>
-                  Chưa có Phụ huynh nào trong Danh bạ lớp
+              <div className="hn-chat-empty-card warning">
+                <span className="hn-chat-empty-icon">
+                  <Icon name="users" size={22} />
+                </span>
+                <strong>
+                  {searchQuery.trim()
+                    ? 'Không tìm thấy liên hệ khớp từ khóa'
+                    : isTeacher
+                      ? 'Chưa có Phụ huynh nào trong Danh bạ lớp'
+                      : 'Chưa có Giáo viên được phân công lớp của bé'}
                 </strong>
-                Danh bạ tự động hiển thị khi giáo viên đã được phân công lớp và học sinh trong lớp đã có tài khoản Phụ huynh liên kết.
+                <p>
+                  {searchQuery.trim() ? (
+                    'Bạn hãy kiểm tra lại chính tả họ tên hoặc bấm Xóa tìm kiếm để xem toàn bộ danh sách.'
+                  ) : isTeacher && contactMeta.classrooms.length === 0 ? (
+                    'Tài khoản của bạn hiện chưa được gắn vào lớp học đang hoạt động. Nhờ Quản trị viên hoặc Nhân sự phân công lớp (Chủ nhiệm hoặc Phụ lớp / Bảo mẫu) để danh bạ tự động hiển thị.'
+                  ) : isTeacher && contactMeta.totalStudentsInScope > 0 ? (
+                    <>
+                      Lớp <strong>{assignedClassNames}</strong> đang có{' '}
+                      <strong>{contactMeta.totalStudentsInScope} học sinh</strong> nhưng chưa có tài khoản Phụ huynh kích hoạt.
+                      Hãy bổ sung SĐT Phụ huynh trong hồ sơ bé để hệ thống tự tạo tài khoản liên lạc.
+                    </>
+                  ) : (
+                    'Danh bạ sẽ tự động đồng bộ ngay khi lớp có học sinh đang theo học và gắn tài khoản Phụ huynh.'
+                  )}
+                </p>
+                {isTeacher && !searchQuery.trim() && (
+                  <Link
+                    to="/students"
+                    className="button button-secondary"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}
+                  >
+                    <Icon name="students" size={15} />
+                    <span>Kiểm tra Hồ sơ Học sinh lớp tôi</span>
+                  </Link>
+                )}
               </div>
             )}
           </div>
@@ -568,7 +883,7 @@ export default function Messages() {
               >
                 ‹ Trước
               </button>
-              <span style={{ fontWeight: 700, color: '#0f172a' }}>
+              <span style={{ fontWeight: 700, color: '#1B2A38' }}>
                 Trang {threadPage}/{threadTotalPages}
               </span>
               <button
@@ -591,21 +906,21 @@ export default function Messages() {
                 type="button"
                 disabled={contactPage <= 1}
                 onClick={() =>
-                  loadContacts(contactPage - 1, contactSearch).catch((error) =>
+                  loadContacts(contactPage - 1, searchQuery, selectedClassroomFilter).catch((error) =>
                     setNotice(errorText(error, 'Không thể tải trang.'))
                   )
                 }
               >
                 ‹ Trước
               </button>
-              <span style={{ fontWeight: 700, color: '#0f172a' }}>
+              <span style={{ fontWeight: 700, color: '#1B2A38' }}>
                 Trang {contactPage}/{contactTotalPages}
               </span>
               <button
                 type="button"
                 disabled={contactPage >= contactTotalPages}
                 onClick={() =>
-                  loadContacts(contactPage + 1, contactSearch).catch((error) =>
+                  loadContacts(contactPage + 1, searchQuery, selectedClassroomFilter).catch((error) =>
                     setNotice(errorText(error, 'Không thể tải trang.'))
                   )
                 }
@@ -616,51 +931,145 @@ export default function Messages() {
           )}
         </aside>
 
-        <section className="content-card chat-room">
+        {/* ================= CỘT PHẢI: KHUNG TRÒ CHUYỆN & GỢI Ý 1 CHẠM ================= */}
+        <section className="content-card chat-room hn-smart-chat-room">
           {selected ? (
             <>
-              <div className="chat-room-heading">
+              <div className="chat-room-heading hn-chat-room-header">
+                <button
+                  type="button"
+                  className="button button-secondary hn-chat-mobile-back"
+                  onClick={() => setMobileListHidden(false)}
+                >
+                  <Icon name="arrowLeft" size={16} />
+                  <span>Danh sách</span>
+                </button>
                 <span className="chat-avatar large">
-                  {selected.otherUser?.profile?.fullName?.charAt(0) || 'N'}
+                  {(selected.otherUser?.profile?.fullName || 'N').charAt(0).toUpperCase()}
                 </span>
-                <div>
-                  <h2 style={{ fontSize: '19px', color: '#0f172a' }}>
-                    {selected.otherUser?.profile?.fullName || 'Người dùng'}
-                  </h2>
-                  <p style={{ fontSize: '14px', color: '#334155', fontWeight: 600 }}>
-                    {currentUser.role === 'parent' ? 'Giáo viên lớp' : 'Phụ huynh'} · Trao đổi về bé{' '}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h2 style={{ fontSize: '18.5px', color: '#1B2A38', margin: 0 }}>
+                      {selected.otherUser?.profile?.fullName || 'Người dùng'}
+                    </h2>
+                    {selected.otherUser?.relationLabel && (
+                      <span className="hn-chat-role-tag">{selected.otherUser.relationLabel}</span>
+                    )}
+                  </div>
+                  <p style={{ fontSize: '13.5px', color: '#475569', fontWeight: 600, margin: '3px 0 0' }}>
+                    Trao đổi riêng về bé{' '}
                     <strong style={{ color: '#1B6B32' }}>{selected.student?.fullName}</strong>
                     {selected.student?.className ? ` · Lớp ${selected.student.className}` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="button button-soft-amber"
-                  onClick={toggleArchive}
-                >
-                  {activeTab === 'archived' ? 'Khôi phục hộp thư' : 'Đưa vào Lưu trữ'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {otherPhone && (
+                    <a
+                      href={`tel:${otherPhone}`}
+                      className="button button-secondary"
+                      style={{ padding: '7px 12px', fontSize: '12.5px' }}
+                      title={`Gọi điện trực tiếp: ${otherPhone}`}
+                    >
+                      <Icon name="phone" size={14} />
+                      <span>{otherPhone}</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ padding: '7px 12px', fontSize: '12.5px' }}
+                    onClick={toggleArchive}
+                  >
+                    <Icon name="archive" size={14} />
+                    <span>{activeTab === 'archived' ? 'Khôi phục hộp thư' : 'Lưu trữ'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Thẻ ngữ cảnh thông minh của Bé (Lớp, Cảnh báo Dị ứng thực phẩm & Lối tắt nghiệp vụ) */}
+              <div className="hn-chat-student-context-bar">
+                <div className="hn-chat-context-badges">
+                  <span className="hn-context-chip">
+                    <Icon name="students" size={14} />
+                    <span>
+                      <strong>{selected.student?.fullName}</strong>
+                      {selected.student?.studentCode ? ` (${selected.student.studentCode})` : ''}
+                    </span>
+                  </span>
+                  {activeAllergies.length > 0 ? (
+                    <span className="hn-context-chip allergy-alert">
+                      <Icon name="alertTriangle" size={14} />
+                      <span>Lưu ý dị ứng: {activeAllergies.join(', ')}</span>
+                    </span>
+                  ) : (
+                    <span className="hn-context-chip safe">
+                      <Icon name="check" size={13} />
+                      <span>Không ghi nhận dị ứng thực phẩm</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="hn-chat-context-links">
+                  {isTeacher ? (
+                    <>
+                      <Link to="/daily-care" className="hn-context-link">
+                        Sổ chăm sóc lớp
+                      </Link>
+                      <Link to="/attendance" className="hn-context-link">
+                        Điểm danh &amp; Trả trẻ
+                      </Link>
+                      {selected.student?._id && (
+                        <Link to={`/students/${selected.student._id}`} className="hn-context-link">
+                          Hồ sơ bé →
+                        </Link>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Link to="/parent-care" className="hn-context-link">
+                        Sổ chăm sóc bé
+                      </Link>
+                      <Link to="/parent-portal" className="hn-context-link">
+                        Đón trẻ &amp; Xin nghỉ →
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
 
               {notice && (
-                <div className="chat-notice" role="alert" style={{ fontSize: '14px', fontWeight: 700 }}>
+                <div className="chat-notice" role="alert">
                   {notice}
                 </div>
               )}
 
-              <div className="chat-messages" ref={messagePaneRef} aria-live="polite">
+              <div className="chat-messages hn-smart-chat-messages" ref={messagePaneRef} aria-live="polite">
                 {hasMore && (
-                  <button type="button" className="button button-soft-blue" style={{ margin: '0 auto 10px' }} onClick={loadOlder}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ margin: '0 auto 12px', fontSize: '12.5px', padding: '6px 14px' }}
+                    onClick={loadOlder}
+                  >
                     Xem tin nhắn cũ hơn
                   </button>
                 )}
 
                 {messagesLoading ? (
-                  <div className="chat-placeholder" style={{ fontSize: '15px', color: '#334155' }}>
-                    Đang tải nội dung trò chuyện...
+                  <div className="chat-placeholder">
+                    <span className="loading-orb" />
+                    <strong>Đang tải nội dung trò chuyện...</strong>
                   </div>
-                ) : messages.length ? (
-                  messages.map((item) => {
+                ) : groupedMessages.length ? (
+                  groupedMessages.map((row) => {
+                    if (row.type === 'divider') {
+                      return (
+                        <div key={row.id} className="hn-chat-date-divider">
+                          <span>{row.label}</span>
+                        </div>
+                      );
+                    }
+                    const item = row.item;
                     const mine = String(item.senderId) === String(currentUser._id);
                     return (
                       <article
@@ -670,24 +1079,20 @@ export default function Messages() {
                         {item.deleted ? (
                           <p className="chat-deleted-text">Tin nhắn đã được thu hồi</p>
                         ) : (
-                          <p style={{ fontSize: '15px', lineHeight: 1.5 }}>{item.body}</p>
+                          <p style={{ fontSize: '14.5px', lineHeight: 1.55 }}>{item.body}</p>
                         )}
                         <div className="chat-message-meta">
-                          <time dateTime={item.createdAt} style={{ fontSize: '12.5px' }}>
+                          <time dateTime={item.createdAt} style={{ fontSize: '12px' }}>
                             {timeLabel(item.createdAt)}
-                            {item.edited ? ' · Đã sửa' : ''}
+                            {item.edited ? ' · Đã chỉnh sửa' : ''}
                           </time>
                           {mine && !item.deleted && (
                             <span className="chat-message-actions">
-                              <button type="button" style={{ fontWeight: 700 }} onClick={() => beginEdit(item)}>
+                              <button type="button" onClick={() => beginEdit(item)}>
                                 Sửa
                               </button>
-                              <button
-                                type="button"
-                                style={{ fontWeight: 700, color: '#fecdd3' }}
-                                onClick={() => removeMessage(item)}
-                              >
-                                Xóa
+                              <button type="button" className="danger" onClick={() => removeMessage(item)}>
+                                Thu hồi
                               </button>
                             </span>
                           )}
@@ -697,38 +1102,73 @@ export default function Messages() {
                   })
                 ) : (
                   <div className="chat-placeholder">
-                    <Icon name="chat" size={38} />
-                    <strong style={{ fontSize: '17px', color: '#0f172a' }}>
+                    <span className="hn-chat-welcome-badge">
+                      <Icon name="chat" size={30} />
+                    </span>
+                    <strong style={{ fontSize: '17px', color: '#1B2A38' }}>
                       Bắt đầu trao đổi về bé {selected.student?.fullName}
                     </strong>
-                    <span style={{ fontSize: '14.5px', color: '#334155' }}>
-                      Nhập nội dung bên dưới hoặc chọn câu mẫu nhanh để gửi tin đầu tiên.
+                    <span style={{ fontSize: '14px', color: '#475569', maxWidth: 420 }}>
+                      Chọn nhanh một câu mẫu theo chủ đề bên dưới hoặc nhập trực tiếp lời nhắn gửi{' '}
+                      {isTeacher ? 'gia đình bé' : 'cô giáo'}.
                     </span>
                   </div>
                 )}
               </div>
 
-              {isTeacher && !editingMessage && (
-                <div style={{ padding: '6px 16px 0', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {QUICK_TEACHER_REPLIES.map((sample) => (
+              {/* Bộ câu mẫu thông minh phân theo Chủ đề Mầm non cho cả Giáo viên & Phụ huynh */}
+              {!editingMessage && (
+                <div className="hn-smart-templates-panel">
+                  <div className="hn-smart-templates-head">
+                    <div className="hn-smart-template-tabs">
+                      <span className="hn-smart-template-title">Mẫu câu nhanh:</span>
+                      {Object.entries(templateGroups).map(([key, group]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={templateCategory === key && showTemplates ? 'active' : ''}
+                          onClick={() => {
+                            setTemplateCategory(key);
+                            setShowTemplates(true);
+                          }}
+                        >
+                          {group.label}
+                        </button>
+                      ))}
+                    </div>
                     <button
-                      key={sample}
                       type="button"
-                      className="teacher-quick-chip"
-                      onClick={() => setDraft(sample)}
+                      className="hn-smart-template-toggle"
+                      onClick={() => setShowTemplates((prev) => !prev)}
                     >
-                      + {sample.slice(0, 46)}...
+                      {showTemplates ? 'Thu gọn' : 'Mở gợi ý'}
                     </button>
-                  ))}
+                  </div>
+
+                  {showTemplates && (
+                    <div className="hn-smart-template-chips">
+                      {(templateGroups[templateCategory]?.items || []).map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          className="teacher-quick-chip"
+                          onClick={() => handleInsertTemplate(sample)}
+                          title={sample}
+                        >
+                          + {sample}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
-              <form className={`chat-composer ${editingMessage ? 'is-editing' : ''}`} onSubmit={submit}>
+              <form className={`chat-composer hn-smart-composer ${editingMessage ? 'is-editing' : ''}`} onSubmit={submit}>
                 {editingMessage && (
                   <div className="chat-editing-banner">
                     <span>
                       <b>Đang chỉnh sửa tin nhắn</b>
-                      <small>Nội dung lưu lại sẽ hiển thị nhãn “Đã sửa”</small>
+                      <small>Nội dung lưu lại sẽ gắn nhãn &ldquo;Đã chỉnh sửa&rdquo;</small>
                     </span>
                     <button type="button" className="button button-secondary" onClick={cancelEdit}>
                       Hủy sửa
@@ -736,13 +1176,17 @@ export default function Messages() {
                   </div>
                 )}
                 <textarea
+                  ref={composerInputRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder="Nhập tin nhắn rõ ràng gửi Phụ huynh / Giáo viên (nhấn Enter để gửi)..."
+                  placeholder={
+                    isTeacher
+                      ? `Nhập lời nhắn gửi ${selected.otherUser?.profile?.fullName || 'Phụ huynh'} về bé ${selected.student?.fullName || ''} (Enter để gửi)...`
+                      : `Nhập lời nhắn gửi ${selected.otherUser?.profile?.fullName || 'Cô giáo'} (Enter để gửi, Shift+Enter xuống dòng)...`
+                  }
                   aria-label="Nội dung tin nhắn"
                   maxLength={2000}
                   rows={2}
-                  style={{ fontSize: '15px', color: '#0f172a' }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();
@@ -751,37 +1195,119 @@ export default function Messages() {
                   }}
                 />
                 <button
-                  className="button button-emerald"
+                  className="button button-primary"
                   type="submit"
                   disabled={sending || !draft.trim()}
                 >
-                  <Icon name={editingMessage ? 'check' : 'send'} size={18} />
-                  {sending ? 'Đang gửi...' : editingMessage ? 'Lưu chỉnh sửa' : 'Gửi tin nhắn'}
+                  <Icon name={editingMessage ? 'check' : 'send'} size={17} />
+                  <span>{sending ? 'Đang gửi...' : editingMessage ? 'Lưu chỉnh sửa' : 'Gửi tin nhắn'}</span>
                 </button>
               </form>
             </>
           ) : (
-            <div className="chat-placeholder chat-welcome" style={{ padding: '32px 24px' }}>
-              <Icon name="chat" size={48} />
-              <h2 style={{ fontSize: '21px', color: '#0f172a', margin: '8px 0 6px' }}>
-                {isTeacher ? 'Trao đổi trực tiếp với Phụ huynh học sinh' : 'Liên lạc cùng Giáo viên phụ trách lớp'}
-              </h2>
-              <p style={{ fontSize: '15px', color: '#334155', maxWidth: 480, lineHeight: 1.55, marginBottom: 16 }}>
-                Chọn một cuộc trò chuyện ở cột bên trái, hoặc bấm nút màu xanh bên dưới để mở{' '}
-                <strong>Danh bạ lớp</strong> và gửi tin nhắn ngay.
-              </p>
-              <button
-                type="button"
-                className="button button-emerald"
-                onClick={() => switchTab('contacts')}
-              >
-                <Icon name="users" size={18} />
-                {isTeacher
-                  ? `Mở Danh bạ Phụ huynh Lớp (${contacts.length} liên hệ)`
-                  : `Mở Danh bạ Giáo viên (${contacts.length} liên hệ)`}
-              </button>
+            <div className="hn-chat-smart-launchpad">
+              <div className="hn-launchpad-hero">
+                <span className="hn-chat-welcome-badge">
+                  <Icon name="chat" size={32} />
+                </span>
+                <h2>
+                  {isTeacher
+                    ? 'Trao đổi trực tiếp & chu đáo cùng Phụ huynh học sinh'
+                    : 'Kết nối trực tiếp cùng Giáo viên phụ trách lớp của bé'}
+                </h2>
+                <p>
+                  {contacts.length > 0
+                    ? isTeacher
+                      ? 'Chọn ngay một Phụ huynh bên dưới để mở cuộc trò chuyện 1-1 kèm thông tin sức khỏe & dị ứng của bé, không cần tìm kiếm qua nhiều bước.'
+                      : 'Chọn ngay Giáo viên chủ nhiệm hoặc Giáo viên phụ lớp bên dưới để gửi lời dặn ăn ngủ, sức khỏe hoặc lịch đón bé hôm nay.'
+                    : isTeacher
+                      ? 'Khi học sinh trong lớp của bạn đã có tài khoản Phụ huynh (gắn SĐT hoặc Email), danh sách liên hệ 1 chạm sẽ hiển thị ngay tại đây.'
+                      : 'Danh sách Giáo viên phụ trách lớp của bé sẽ tự động hiển thị tại đây ngay khi nhà trường hoàn tất phân công lớp.'}
+                </p>
+              </div>
+
+              {contacts.length > 0 ? (
+                <div className="hn-launchpad-contacts-wrap">
+                  <div className="hn-launchpad-section-head">
+                    <strong>
+                      {isTeacher
+                        ? `Danh sách Phụ huynh sẵn sàng liên lạc (${contacts.length})`
+                        : `Giáo viên phụ trách lớp của bé (${contacts.length})`}
+                    </strong>
+                    {contactTotalCount > 6 && (
+                      <button
+                        type="button"
+                        className="hn-launchpad-view-all"
+                        onClick={() => switchTab('contacts')}
+                      >
+                        Xem tất cả {contactTotalCount} liên hệ →
+                      </button>
+                    )}
+                  </div>
+                  <div className="hn-launchpad-grid">
+                    {contacts.slice(0, 6).map((item) => (
+                      <button
+                        key={`launch-${item.userId}-${item.studentId}`}
+                        type="button"
+                        className="hn-launchpad-contact-card"
+                        onClick={() => chooseContact(item)}
+                      >
+                        <span className="chat-avatar">
+                          {(item.fullName || 'P').charAt(0).toUpperCase()}
+                        </span>
+                        <div className="hn-launchpad-card-info">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong>{item.fullName}</strong>
+                            {item.roleBadge && <span className="hn-chat-role-tag">{item.roleBadge}</span>}
+                          </div>
+                          <small>
+                            Bé: <b>{item.studentName}</b>
+                            {item.className ? ` · Lớp ${item.className}` : ''}
+                          </small>
+                          {item.allergies?.length > 0 && (
+                            <span className="hn-launchpad-allergy">
+                              Dị ứng: {item.allergies.join(', ')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="hn-launchpad-cta">Nhắn tin →</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="hn-launchpad-empty-guide">
+                  <div className="hn-launchpad-guide-step">
+                    <b>1</b>
+                    <div>
+                      <strong>Phân công Giáo viên chính &amp; Giáo viên phụ lớp</strong>
+                      <span>Cả GV Chủ nhiệm, Bảo mẫu phụ lớp và GV Dạy thay trong ngày đều được quyền nhắn tin với Phụ huynh lớp mình.</span>
+                    </div>
+                  </div>
+                  <div className="hn-launchpad-guide-step">
+                    <b>2</b>
+                    <div>
+                      <strong>Khai báo SĐT Phụ huynh trên Hồ sơ Học sinh</strong>
+                      <span>Hệ thống tự động tạo và gắn tài khoản Phụ huynh ngay khi lưu hồ sơ bé hoặc nhập từ tệp Excel.</span>
+                    </div>
+                  </div>
+                  {isTeacher && (
+                    <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+                      <Link to="/students" className="button button-primary">
+                        <Icon name="students" size={16} />
+                        <span>Mở Danh sách Học sinh lớp tôi</span>
+                      </Link>
+                      <Link to="/my-staffing" className="button button-secondary">
+                        <Icon name="classes" size={16} />
+                        <span>Xem Lịch phân công lớp</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {notice && (
-                <span className="chat-notice" role="alert" style={{ marginTop: 12, fontSize: '14px' }}>
+                <span className="chat-notice" role="alert" style={{ marginTop: 14 }}>
                   {notice}
                 </span>
               )}

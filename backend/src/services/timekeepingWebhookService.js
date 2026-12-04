@@ -638,6 +638,9 @@ const captureIncomingWebhook = async (req) => {
             title: naturalStudent.title,
             message: naturalStudent.message,
             subjectType: 'STUDENT',
+            studentId: String(ingestOut.student._id),
+            classroomId: ingestOut.student.classroomId ? String(ingestOut.student.classroomId) : '',
+            attendanceAction: ingestOut.attendanceAction,
             personCode: ingestOut.student.studentCode || rawSummary.employeeNoString,
             fullName: ingestOut.student.fullName,
             className: ingestOut.student.className || '',
@@ -753,17 +756,27 @@ const captureIncomingWebhook = async (req) => {
   }
 
   const { isNoiseEvent, isValidPersonPass, shortSerialNumber, ...hikvisionSummary } = rawSummary;
+  const rawUrl = String(req.originalUrl || req.url || '');
+  const sanitizedUrl = rawUrl
+    .replace(/(\/token\/)[^/?#]+/gi, '$1[REDACTED]')
+    .replace(/([?&](?:token|webhookToken|apiKey)=)[^&#]+/gi, '$1[REDACTED]');
+  const sanitizedQuery = { ...(req.query || {}) };
+  for (const secretKey of ['token', 'webhookToken', 'apiKey', 'secret']) {
+    if (Object.prototype.hasOwnProperty.call(sanitizedQuery, secretKey)) {
+      sanitizedQuery[secretKey] = '[REDACTED]';
+    }
+  }
   const logData = {
     tenantId,
     schoolCode,
     deviceCode,
     sourceIp: cleanSourceIp,
     method: req.method,
-    url: req.originalUrl || req.url,
+    url: sanitizedUrl,
     contentType: String(req.headers['content-type'] || ''),
     payloadFormat,
     headers: sanitizeHeaders(req.headers),
-    query: req.query || {},
+    query: sanitizedQuery,
     parsedPayload,
     rawBodyPreview,
     filesMeta,
@@ -850,7 +863,22 @@ const getWebhookLogDetail = async (id, tenantId = null) => {
     filter.tenantId = null;
   }
 
-  return TimekeepingWebhookLog.findOne(filter).lean();
+  const doc = await TimekeepingWebhookLog.findOne(filter).lean();
+  if (!doc) return null;
+  if (typeof doc.url === 'string') {
+    doc.url = doc.url
+      .replace(/(\/token\/)[^/?#]+/gi, '$1[REDACTED]')
+      .replace(/([?&](?:token|webhookToken|apiKey)=)[^&#]+/gi, '$1[REDACTED]');
+  }
+  if (doc.query && typeof doc.query === 'object') {
+    doc.query = { ...doc.query };
+    for (const secretKey of ['token', 'webhookToken', 'apiKey', 'secret']) {
+      if (Object.prototype.hasOwnProperty.call(doc.query, secretKey)) {
+        doc.query[secretKey] = '[REDACTED]';
+      }
+    }
+  }
+  return doc;
 };
 
 /**

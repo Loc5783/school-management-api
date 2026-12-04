@@ -30,7 +30,7 @@ const emptySettings = {
   branding: {
     systemName: 'Nền tảng Quản lý Mầm non Hoa Nắng SaaS',
     supportEmail: 'support@hoanang.edu.vn',
-    supportHotline: '1900 6868'
+    supportHotline: ''
   },
   systemBanner: {
     enabled: false,

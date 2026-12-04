@@ -1277,7 +1277,7 @@ const parseAndValidateFeeSchedules = async (buffer, { defaultPeriod = '', contex
     validRows,
     conflictRows,
     invalidRows,
-    canImport: validRows === parsedRows.length && !periodClosedFound,
+    canImport: validRows === parsedRows.length && closedPeriodsSet.size === 0,
     totalEstimatedAmount,
     rows: parsedRows
   };
@@ -1659,7 +1659,7 @@ const parseAndValidateInvoices = async (buffer, { defaultPeriod = '', context = 
     validRows,
     conflictRows,
     invalidRows,
-    canImport: validRows === parsedRows.length && !periodClosedFound,
+    canImport: validRows === parsedRows.length && closedPeriodsSet.size === 0,
     totalEstimatedAmount,
     rows: parsedRows
   };

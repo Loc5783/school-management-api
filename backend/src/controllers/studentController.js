@@ -1552,16 +1552,19 @@ const transferStudentClassroom = async (req, res) => {
             for (const p of parentUsers) recipients.add(String(p._id));
 
             const notifTenantId = req.tenantId || req.user?.tenantId || studentDoc.tenantId || null;
-            for (const recipientId of recipients) {
-                await Notification.create([{
-                    ...(notifTenantId ? { tenantId: notifTenantId } : {}),
-                    recipientId,
-                    title: `Học sinh ${studentDoc.fullName} chuyển lớp`,
-                    message: `Học sinh ${studentDoc.fullName} (${studentDoc.studentCode}) đã được chuyển từ lớp ${fromClassroom.name} sang lớp ${toClassroom.name}. Lý do: ${cleanReason}`,
-                    type: 'info',
-                    link: '/students',
-                    createdBy: req.user._id
-                }], session ? { session } : undefined);
+            if (recipients.size > 0) {
+                await Notification.insertMany(
+                    [...recipients].map((recipientId) => ({
+                        ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                        recipientId,
+                        title: `Học sinh ${studentDoc.fullName} chuyển lớp`,
+                        message: `Học sinh ${studentDoc.fullName} (${studentDoc.studentCode}) đã được chuyển từ lớp ${fromClassroom.name} sang lớp ${toClassroom.name}. Lý do: ${cleanReason}`,
+                        type: 'info',
+                        link: '/students',
+                        createdBy: req.user._id
+                    })),
+                    session ? { session } : undefined
+                );
             }
 
             const responsePayload = {

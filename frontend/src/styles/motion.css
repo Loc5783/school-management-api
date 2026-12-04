@@ -30,11 +30,11 @@
   --hn-shadow-md: 0 4px 16px -2px rgba(27, 48, 87, 0.06), 0 2px 4px rgba(27, 48, 87, 0.03);
   --hn-shadow-lg: 0 12px 30px -4px rgba(27, 48, 87, 0.09), 0 4px 8px rgba(27, 48, 87, 0.04);
 
-  --hn-shadow-card: 0 4px 20px -2px rgba(27, 48, 87, 0.05), 0 1px 3px rgba(27, 48, 87, 0.03);
-  --hn-shadow-card-hover: 0 16px 36px -4px rgba(65, 105, 225, 0.16), 0 4px 10px rgba(65, 105, 225, 0.05);
+  --hn-shadow-card: 0 4px 20px -2px rgba(92, 70, 28, 0.05), 0 1px 3px rgba(92, 70, 28, 0.03);
+  --hn-shadow-card-hover: 0 16px 36px -4px rgba(35, 123, 61, 0.14), 0 4px 10px rgba(92, 70, 28, 0.06);
 
-  --hn-shadow-primary-btn: 0 6px 16px rgba(63, 84, 194, 0.22);
-  --hn-shadow-primary-hover: 0 10px 24px rgba(63, 84, 194, 0.32);
+  --hn-shadow-primary-btn: 0 6px 16px rgba(35, 123, 61, 0.22);
+  --hn-shadow-primary-hover: 0 10px 24px rgba(35, 123, 61, 0.30);
 
   --hn-shadow-modal: 0 25px 60px -15px rgba(20, 35, 70, 0.28), 0 10px 24px -5px rgba(20, 35, 70, 0.10);
   --hn-shadow-popover: 0 14px 38px -6px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.06);
@@ -56,11 +56,11 @@
  * ============================================================================
  */
 .app-shell {
-  background-color: #f8fafc;
+  background-color: #FAF2DD;
   background-image:
-    radial-gradient(at 0% 0%, rgba(245, 158, 11, 0.04) 0px, transparent 45%),
-    radial-gradient(at 100% 0%, rgba(65, 105, 225, 0.05) 0px, transparent 50%),
-    radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.025) 0px, transparent 50%) !important;
+    radial-gradient(at 0% 0%, rgba(245, 158, 11, 0.06) 0px, transparent 45%),
+    radial-gradient(at 100% 0%, rgba(128, 214, 41, 0.10) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, rgba(35, 123, 61, 0.04) 0px, transparent 50%) !important;
 }
 
 /* ============================================================================
@@ -131,8 +131,8 @@
   height: 50%;
   width: 4px;
   border-radius: 4px;
-  background: #ffffff;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+  background: #237B3D;
+  box-shadow: 0 0 8px rgba(35, 123, 61, 0.45);
 }
 
 /* Accordion Headers */
@@ -292,7 +292,7 @@
 
 .stat-card:hover {
   transform: translateY(-4px);
-  border-color: rgba(65, 105, 225, 0.32) !important;
+  border-color: rgba(78, 179, 58, 0.45) !important;
   box-shadow: var(--hn-shadow-card-hover), var(--hn-rim-light) !important;
 }
 
@@ -384,7 +384,7 @@
 .button-primary:active:not(:disabled),
 .btn-primary:active:not(:disabled) {
   transform: translateY(1px) scale(0.97) !important;
-  box-shadow: 0 2px 6px rgba(63, 84, 194, 0.18) !important;
+  box-shadow: 0 2px 6px rgba(35, 123, 61, 0.2) !important;
 }
 
 .button-secondary,
@@ -400,8 +400,8 @@
 .button-secondary:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled) {
   transform: translateY(-2px) !important;
-  background: #f9faff !important;
-  border-color: #cbd5e1 !important;
+  background: #EFF9DA !important;
+  border-color: #8FD44E !important;
   box-shadow: var(--hn-shadow-sm), var(--hn-rim-light) !important;
 }
 
@@ -436,7 +436,7 @@ a:focus-visible {
 
 .data-table tbody tr:hover,
 .table-modern tbody tr:hover {
-  background-color: rgba(65, 105, 225, 0.04) !important;
+  background-color: #FAF3DF !important;
 }
 
 /* Badges mầm non thân thiện */
@@ -457,7 +457,7 @@ a:focus-visible {
 .filter-tabs {
   padding: 4px !important;
   border-radius: 14px !important;
-  background: #f1f5f9 !important;
+  background: #F4ECD6 !important;
 }
 
 .chat-tabs button,
@@ -481,7 +481,7 @@ a:focus-visible {
 .method-tabs button.active,
 .filter-tabs button.active {
   box-shadow:
-    0 3px 10px rgba(40, 65, 132, 0.12),
+    0 3px 10px rgba(35, 123, 61, 0.18),
     var(--hn-rim-light) !important;
   transform: translateY(-1px);
   font-weight: 700;
@@ -515,7 +515,7 @@ a:focus-visible {
 .modal-content,
 .dialog-content {
   border-radius: 22px !important;
-  border: 1px solid rgba(255, 255, 255, 0.6) !important;
+  border: 1px solid #DFD3B6 !important;
   box-shadow: var(--hn-shadow-modal), var(--hn-rim-light) !important;
   animation: hnModalEnter 0.28s var(--hn-ease-spring) both;
 }
@@ -553,9 +553,9 @@ a:focus-visible {
 .skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    rgba(226, 232, 240, 0.6) 25%,
-    rgba(241, 245, 249, 0.9) 50%,
-    rgba(226, 232, 240, 0.6) 75%
+    rgba(232, 222, 198, 0.55) 25%,
+    rgba(252, 246, 229, 0.92) 50%,
+    rgba(232, 222, 198, 0.55) 75%
   ) !important;
   background-size: 200% 100% !important;
   animation: hnShimmerWave 1.8s ease-in-out infinite !important;
@@ -607,8 +607,8 @@ a:focus-visible {
 }
 .login-field input:focus ~ .login-input-wrap,
 .login-field .login-input-wrap:focus-within {
-  border-color: #4762dc !important;
-  box-shadow: 0 0 0 3.5px rgba(71, 98, 220, 0.16) !important;
+  border-color: #3EA63B !important;
+  box-shadow: 0 0 0 3.5px rgba(128, 214, 41, 0.22) !important;
   transform: translateY(-1px);
 }
 
@@ -733,7 +733,7 @@ button.is-busy::after {
   background: linear-gradient(
     110deg,
     transparent 20%,
-    rgba(37, 99, 235, 0.13) 48%,
+    rgba(35, 123, 61, 0.14) 48%,
     transparent 76%
   );
   background-size: 220% 100%;

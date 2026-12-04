@@ -145,7 +145,7 @@ export default function MyPayroll() {
         </div>
 
         {history.length > 0 && (
-          <div style={{ padding: '0 23px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ padding: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: '#475569' }}>Kỳ lương đã phát hành:</span>
             {history.slice(0, 6).map((item) => {
               const isActive = item.month === period.month && item.year === period.year;
@@ -195,7 +195,7 @@ export default function MyPayroll() {
             <p>Phiếu lương kỳ đang chạy sẽ xuất hiện ngay sau khi Hiệu trưởng phê duyệt xác nhận.</p>
           </div>
         ) : (
-          <div className="payroll-self-view" style={{ padding: '0 23px 20px' }}>
+          <div className="payroll-self-view" style={{ padding: '0 0 8px' }}>
             <div className="parent-summary-grid">
               <article>
                 <div>

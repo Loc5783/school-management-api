@@ -323,7 +323,7 @@ h3,
   border-left: 3px solid #237B3D !important;
 }
 .sidebar .nav-theme-ops .nav-accordion-header {
-  border-left: 3px solid #8B5CF6 !important;
+  border-left: 3px solid #2E8B49 !important;
 }
 .sidebar .nav-theme-system .nav-accordion-header {
   border-left: 3px solid #80D629 !important;
@@ -843,7 +843,7 @@ h3,
   gap: 12px;
   padding: 8px 16px 8px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 253, 247, 0.92);
   border: 1px solid #D7EBC0;
   box-shadow: 0 8px 22px rgba(35, 123, 61, 0.08);
   width: max-content;
@@ -944,7 +944,7 @@ h3,
 }
 
 .login-page-refresh.hn-login-meadow .login-platform-preview {
-  background: rgba(255, 255, 255, 0.9) !important;
+  background: rgba(255, 253, 247, 0.94) !important;
   border: 1px solid #D5E8C3 !important;
   color: var(--hn-navy) !important;
   box-shadow: 0 14px 32px rgba(33, 54, 90, 0.08) !important;
@@ -990,7 +990,7 @@ h3,
 }
 
 .login-page-refresh.hn-login-meadow .login-highlights b {
-  background: #FFFFFF !important;
+  background: #FFFDF7 !important;
   border-color: #CDE5B3 !important;
   color: #237B3D !important;
   box-shadow: 0 4px 10px rgba(35, 123, 61, 0.08);
@@ -1009,7 +1009,7 @@ h3,
 }
 
 .login-page-refresh.hn-login-meadow .login-form-wrap {
-  background: #FFFFFF !important;
+  background: #FFFDF7 !important;
   border: 1.5px solid #DFEAD8 !important;
   border-radius: 26px !important;
   box-shadow: 0 22px 50px rgba(33, 54, 90, 0.08) !important;
@@ -1044,7 +1044,7 @@ h3,
 
 .login-page-refresh.hn-login-meadow .login-input-wrap:focus-within {
   border-color: #3EA63B !important;
-  background: #FFFFFF !important;
+  background: #FFFDF9 !important;
   box-shadow: 0 0 0 4px rgba(128, 214, 41, 0.2) !important;
 }
 
@@ -1104,7 +1104,7 @@ h3,
 }
 
 .parent-child-hero.hn-parent-meadow-hero .student-status.enrolled {
-  background: #FFFFFF !important;
+  background: #FFFDF7 !important;
   color: #18622D !important;
   border: 1px solid #9BE05A !important;
   font-weight: 800 !important;
@@ -1851,6 +1851,7 @@ html body .staff-account-panel,
 html body .staff-account-list article,
 html body .hik-device-card,
 html body .hik-kpi-card,
+html body .audit-list-card,
 html body .audit-table-card,
 html body .nt-day-card,
 html body .chef-menu-list article:not(.chef-menu-missing),
@@ -1960,7 +1961,6 @@ html body .parent-registration-summary {
   border-color: #DFD3B6 !important;
 }
 
-html body .timekeeping-hub-tabs,
 html body .teacher-mode-tabs {
   background: #F4ECD6 !important;
   border-color: #DFD3B6 !important;
@@ -1968,7 +1968,6 @@ html body .teacher-mode-tabs {
   padding: 6px !important;
 }
 
-html body .timekeeping-hub-tabs button,
 html body .teacher-mode-tab,
 html body .parent-child-switcher button {
   background: #FFFDF8 !important;
@@ -1977,7 +1976,6 @@ html body .parent-child-switcher button {
   border-radius: 12px !important;
 }
 
-html body .timekeeping-hub-tabs button:hover,
 html body .teacher-mode-tab:hover,
 html body .parent-child-switcher button:hover {
   background: #EFFAD9 !important;
@@ -1985,7 +1983,6 @@ html body .parent-child-switcher button:hover {
   color: #18622D !important;
 }
 
-html body .timekeeping-hub-tabs button.active,
 html body .teacher-mode-tab.active-blue,
 html body .teacher-mode-tab.active-emerald,
 html body .parent-child-switcher button.active {
@@ -2042,7 +2039,7 @@ html body .dc-history-class-badge,
 html body .parent-summary-grid article > span,
 html body .parent-action-item.notification > span,
 html body .parent-dashboard-notifications button > span,
-html body .parent-today-icon:not(.good):not(.warm):not(.purple),
+html body .parent-today-icon:not(.good):not(.warm),
 html body .parent-form-section-title > span:not(.warm):not(.green),
 html body .parent-payment-icon {
   background: #E8F8D1 !important;
@@ -2100,6 +2097,2226 @@ html body .notification-popover > button.unread {
   background: #EFFBD9 !important;
 }
 
+/* ============================================================================
+ * 10. ĐỒNG BỘ TRIỆT ĐỂ 100% HERO BANNER, BÁO CÁO, CHẤM CÔNG & THẺ CON CÒN SÓT
+ * NOTE: Dùng tiền tố `html body` + `!important` để thắng tuyệt đối các file CSS
+ *       chunk tải lười (lazy-loaded route styles) và style kế thừa từ index.css.
+ * ============================================================================ */
+
+/* 10.1 Checkbox & Radio gốc trình duyệt đồng bộ Xanh Rừng Hoa Nắng */
+html body input[type='checkbox'],
+html body input[type='radio'] {
+  accent-color: #237B3D !important;
+}
+
+/* 10.2 Toàn bộ Hero Banner (Báo cáo, Bù công, Cơ sở vật chất, Sổ chăm sóc, Nhân sự...)
+ *      Chuyển dứt điểm từ Indigo/Xanh tím tối sang Đồi Cỏ Nắng Sớm Hoa Nắng tương phản cao */
+html body .report-hero,
+html body .adjustment-hero,
+html body .asset-overview,
+html body .parent-care-hero,
+html body .parent-child-hero,
+html body .attendance-report-hero,
+html body .finance-progress-card,
+html body .recruitment-hero,
+html body .development-hero,
+html body .handover-hero {
+  background-color: #F6FCE7 !important;
+  background-image:
+    radial-gradient(circle at 88% 15%, rgba(169, 230, 104, 0.42), transparent 34%),
+    linear-gradient(115deg, #FFFDF6 0%, #EFFBD9 62%, #DCF5B2 100%) !important;
+  border: 1.5px solid #BBE57E !important;
+  border-radius: 20px !important;
+  color: var(--hn-navy) !important;
+  box-shadow: 0 10px 26px rgba(35, 123, 61, 0.08) !important;
+}
+
+html body .report-hero::after,
+html body .parent-care-hero::after,
+html body .asset-overview::after {
+  border-color: rgba(35, 123, 61, 0.10) !important;
+}
+
+html body .report-hero .card-kicker,
+html body .adjustment-hero .card-kicker,
+html body .asset-overview .card-kicker,
+html body .parent-care-hero .card-kicker,
+html body .parent-child-hero .card-kicker {
+  color: #1B6B32 !important;
+  font-weight: 800 !important;
+}
+
+html body .report-hero h2,
+html body .adjustment-hero h2,
+html body .asset-overview h2,
+html body .parent-care-hero h2,
+html body .parent-child-hero h2 {
+  color: #183629 !important;
+}
+
+html body .report-hero p:not(.card-kicker),
+html body .adjustment-hero > div > p:last-child,
+html body .asset-overview p:not(.card-kicker),
+html body .parent-care-hero p:not(.card-kicker),
+html body .parent-child-hero p:not(.card-kicker) {
+  color: #3E5263 !important;
+  font-weight: 600 !important;
+}
+
+html body .report-hero-rate,
+html body .asset-overview-status > span {
+  background: rgba(255, 253, 246, 0.90) !important;
+  border: 1.5px solid #A8DF65 !important;
+  color: #165B2B !important;
+  box-shadow: 0 6px 16px rgba(35, 123, 61, 0.08) !important;
+}
+
+html body .report-hero-rate span,
+html body .report-hero-rate small,
+html body .asset-overview-status small {
+  color: #2E593F !important;
+  font-weight: 700 !important;
+}
+
+html body .report-hero-rate b,
+html body .asset-overview-status strong {
+  color: #155728 !important;
+}
+
+html body .adjustment-steps span {
+  color: #1B3B2B !important;
+}
+
+html body .adjustment-steps b {
+  background: #FFFDF7 !important;
+  border: 1.5px solid #76C945 !important;
+  color: #165B2B !important;
+  box-shadow: 0 3px 8px rgba(35, 123, 61, 0.12) !important;
+}
+
+html body .adjustment-steps i {
+  background: #8FD44E !important;
+}
+
+/* 10.3 Trang Báo cáo & Phân tích (/reports) và Thẻ Gợi ý / Chính sách bên phải */
+html body .report-insight,
+html body .adjustment-policy-card {
+  background: linear-gradient(160deg, #FFFDF6 0%, #FAF2DD 65%, #EFFBD9 100%) !important;
+  border: 1px solid #DFD3B6 !important;
+  border-radius: 20px !important;
+  box-shadow: 0 4px 14px rgba(92, 70, 28, 0.05) !important;
+}
+
+html body .report-insight::after {
+  background: radial-gradient(circle, rgba(200, 242, 138, 0.36), transparent 70%) !important;
+}
+
+html body .insight-note,
+html body .adjustment-policy-card ul {
+  border-color: #E2D6BA !important;
+  color: #52616E !important;
+}
+
+html body .adjustment-policy-card h3,
+html body .report-insight h3 {
+  color: var(--hn-navy) !important;
+}
+
+html body .adjustment-policy-card strong,
+html body .text-link,
+html body .back-link:hover {
+  color: #1B6B32 !important;
+}
+
+html body .report-insight li i.violet {
+  background: #D97706 !important;
+}
+
+html body .report-tabs b {
+  background: #E6DFC8 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .report-tabs button.active b {
+  background: #FFE58F !important;
+  color: #5C3D00 !important;
+}
+
+html body .report-loading,
+html body .inline-loader,
+html body .page-loader {
+  background: #FFFDF6 !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .loading-orb {
+  border-color: #DFD3B6 !important;
+  border-top-color: #237B3D !important;
+}
+
+html body .attendance-rate > div {
+  background: conic-gradient(#2D8E47 var(--rate), #E9E0C9 0) !important;
+}
+
+html body .attendance-rate > div::before {
+  background: #FFFDF6 !important;
+}
+
+html body .attendance-rate b {
+  color: #1B6B32 !important;
+}
+
+html body .finance-progress,
+html body .table-progress,
+html body .classroom-capacity > div,
+html body .attendance-summary > div {
+  background: #ECE3CC !important;
+}
+
+html body .finance-progress > i,
+html body .table-progress i,
+html body .classroom-capacity em,
+html body .attendance-summary i {
+  background: linear-gradient(90deg, #65C434, #237B3D) !important;
+}
+
+html body .table-progress span {
+  background: #FFFDF6 !important;
+  border: 1px solid #CBE5AE !important;
+  color: #1B6B32 !important;
+}
+
+/* 10.4 Đồng bộ toàn bộ Icon tròn / vuông / Badge đếm (Xóa sạch màu Tím & Xanh lam nhạt) */
+html body .insight-icon,
+html body .saved-report-icon,
+html body .report-empty > span,
+html body .empty-icon,
+html body .asset-empty > span,
+html body .classroom-empty > span,
+html body .multi-school-empty-icon,
+html body .kiosk-icon,
+html body .policy-icon,
+html body .order-icon,
+html body .guard-pickup-summary-icon,
+html body .chat-icon,
+html body .card-illustration,
+html body .device-waiting > span,
+html body .class-symbol,
+html body .stat-icon.blue,
+html body .quick-icon.blue,
+html body .report-metric-grid article.blue > span,
+html body .metric-icon.indigo,
+html body .guard-metrics .blue,
+html body .hn-section-icon.blue,
+html body .bgh-kpi-icon.blue {
+  background: #E8F8D1 !important;
+  color: #1B6B32 !important;
+  border-color: #C7EA99 !important;
+  box-shadow: none !important;
+}
+
+html body .scan-line {
+  background: #2D8E47 !important;
+  box-shadow: 0 0 10px rgba(45, 142, 71, 0.55) !important;
+}
+
+html body .scanner-hint svg,
+html body .history-panel h3 svg,
+html body .setup-note > svg {
+  color: #237B3D !important;
+}
+
+/* Đổi toàn bộ nhóm icon & thẻ `.violet` / `.purple` sang Vàng Nắng Ấm Hoa Nắng (#FFF3C4 / #8A5200) */
+html body .stat-icon.violet,
+html body .stat-icon.purple,
+html body .quick-icon.violet,
+html body .report-metric-grid article.violet > span,
+html body .metric-icon.purple,
+html body .classroom-summary-icon.purple,
+html body .guard-metrics .purple,
+html body .parent-today-icon.purple,
+html body .parent-action-item.leave > span,
+html body .superadmin-kpi-icon.purple,
+html body .hn-section-icon.purple,
+html body .bgh-kpi-icon.violet,
+html body .symbol-1 {
+  background: #FFF3C4 !important;
+  color: #8A5200 !important;
+  border-color: #F2CE68 !important;
+}
+
+html body .report-panel-heading > span,
+html body .activity-heading > span,
+html body .principal-work-count,
+html body .form-security {
+  background: #EFFBD9 !important;
+  border: 1px solid #BCE784 !important;
+  color: #18622D !important;
+}
+
+html body .report-avatar,
+html body .student-avatar,
+html body .student-avatar.large,
+html body .avatar,
+html body .chat-avatar {
+  background: linear-gradient(145deg, #E8F8D1, #D4F2AE) !important;
+  color: #165B2B !important;
+}
+
+/* Nút, Pill vai trò & Trạng thái trước đây dùng màu Tím chuyển sang Xanh Rừng / Vàng Mật Ong / Xanh Ngọc */
+html body .button.button-violet,
+html body .hik-btn-indigo,
+html body .hik-btn-sky {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+}
+
+html body .button.button-soft-violet {
+  background: #FFF5CC !important;
+  border: 1.5px solid #F2BF36 !important;
+  color: #6B4600 !important;
+}
+
+html body .button.button-soft-violet:hover:not(:disabled) {
+  background: #FFEDAB !important;
+  border-color: #E2A91B !important;
+}
+
+html body .status-controls .status-option.absent_permission.selected {
+  background: #0D9488 !important;
+  border-color: #0F766E !important;
+  color: #FFFFFF !important;
+}
+
+html body .sa-plan-badge,
+html body .acc-avatar-fallback.tone-violet,
+html body .acc-position-pill.tone-violet,
+html body .audit-role-badge.tone-violet,
+html body .audit-op-badge.op-export,
+html body .role-pill-hr,
+html body .role-pill-principal,
+html body .account-role-badge.role-admin,
+html body .adjustment-status.PENDING,
+html body .parent-status.inactive,
+html body .student-status.pending_admission,
+html body .student-status.temporarily_absent {
+  background: #FFF3C4 !important;
+  border: 1px solid #F2CE68 !important;
+  color: #784B00 !important;
+}
+
+html body .acc-avatar-fallback.tone-indigo,
+html body .acc-avatar-fallback.tone-sky,
+html body .acc-position-pill.tone-indigo,
+html body .acc-position-pill.tone-sky,
+html body .audit-role-badge.tone-indigo,
+html body .audit-role-badge.tone-sky,
+html body .role-pill-admin {
+  background: #EFFBD9 !important;
+  border: 1px solid #BCE784 !important;
+  color: #18622D !important;
+}
+
+html body .audit-op-pill.active-export,
+html body .sa-hbar-fill.purple,
+html body .bgh-bar-fill.tone-violet,
+html body .bgh-mini-progress.violet > i {
+  background: linear-gradient(90deg, #F59E0B, #D97706) !important;
+  border-color: #D97706 !important;
+}
+
+/* 10.5 Phủ màu Kem Nắng Ấm (#FFFDF6 -> #FCF5E3) cho toàn bộ các Card trắng lạnh còn sót */
+html body .attendance-chart-section,
+html body .smart-scanner-card,
+html body .manual-check-card,
+html body .asset-metrics article,
+html body .asset-panel,
+html body .request-column,
+html body .order-card,
+html body .guard-metrics article,
+html body .guard-incident-list article,
+html body .guard-handover-list article,
+html body .guard-qr-result > article,
+html body .guard-report-metrics article,
+html body .student-qr-card,
+html body .pickup-qr-ticket,
+html body .internal-list article,
+html body .profile-request-list > article,
+html body .leave-response,
+html body .leave-response.pending,
+html body .bgh-approval-strip-card,
+html body .dc-feedback-box,
+html body .chat-sidebar,
+html body .chat-room,
+html body .staffing-metrics article,
+html body .staffing-class,
+html body .hn-summary-row,
+html body .hn-live-toast,
+html body .audit-policy-box,
+html body .audit-context-card,
+html body .audit-kpi-card.kpi-blocked,
+html body .hik-lan-panel,
+html body .hik-device-form-card,
+html body .hik-roster-card,
+html body .hik-live-feed-card,
+html body .hik-machine-roster-card,
+html body .hr-media-card,
+html body .sa-form-section-card,
+html body .sa-module-card,
+html body .sa-addon-card {
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+  border-color: #DFD3B6 !important;
+}
+
+/* Các hộp thông tin con, khung thiết bị, khung chat, hộp hướng dẫn bên trong Card */
+html body .setup-note,
+html body .device-waiting,
+html body .request-board,
+html body .request-column > header,
+html body .request-column-pagination,
+html body .order-total-preview,
+html body .guard-quick-actions button,
+html body .guard-quick-actions a,
+html body .guard-acceptance,
+html body .guard-camera-frame,
+html body .chat-messages,
+html body .chat-composer,
+html body .chat-list-item,
+html body .parent-account,
+html body .hn-switch-card,
+html body .excel-import-step-card,
+html body .excel-import-preview-section,
+html body .success-stats,
+html body .success-students-list,
+html body .multi-school-empty-state,
+html body .audit-list-head,
+html body .audit-policy-item,
+html body .hik-lan-item,
+html body .hik-capacity-box,
+html body .hik-webhook-strip,
+html body .hik-webhook-url-box,
+html body .hik-live-event-item,
+html body .hik-machine-roster-head,
+html body .hik-radar-scanning-box,
+html body .hr-timeline-diff,
+html body .handover-guide-steps,
+html body .finance-refund-reason,
+html body .kitchen-safety-checks,
+html body .nutrition-module .bg-white,
+html body .nutrition-module .bg-gray-50,
+html body .nutrition-module .bg-gray-100,
+html body .nutrition-menu-day header {
+  background: #FAF3DF !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .setup-note strong,
+html body .device-waiting strong {
+  color: #183629 !important;
+}
+
+html body .setup-note p,
+html body .device-waiting p {
+  color: #4E606E !important;
+}
+
+html body .setup-note code {
+  background: #EFFBD9 !important;
+  color: #18622D !important;
+  border: 1px solid #BCE784 !important;
+}
+
+html body .hik-connector-banner.online {
+  background: linear-gradient(135deg, #F2FCE2 0%, #FFFDF6 100%) !important;
+  border-color: #A8DF65 !important;
+}
+
+/* Bong bóng tin nhắn & danh sách hội thoại Giáo viên - Phụ huynh */
+html body .chat-list-item:hover,
+html body .chat-list-item.active,
+html body .parent-account:hover,
+html body .parent-account.active {
+  background: #EFFBD9 !important;
+  border-color: #9ED964 !important;
+}
+
+html body .chat-bubble.mine {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+}
+
+html body .chat-bubble.mine time {
+  color: #DCF8B4 !important;
+}
+
+/* Công tắc bật/tắt, Thanh Tab bổ sung, Tiêu đề bảng & Nút phân trang đồng bộ 100% */
+html body .hn-switch-card.is-on {
+  background: #EFFBD9 !important;
+  border-color: #63BE3A !important;
+}
+
+html body .hn-switch-card.is-on .hn-switch-pill {
+  background: #237B3D !important;
+}
+
+html body .asset-tabs,
+html body .guard-tabs,
+html body .attendance-workflow-tabs,
+html body .filter-tabs,
+html body .hik-workspace-tabs,
+html body .status-controls {
+  background: #F4ECD6 !important;
+  border-color: #DFD3B6 !important;
+}
+
+html body .asset-tabs button.active,
+html body .guard-tabs button.active,
+html body .attendance-workflow-tabs button.active,
+html body .filter-tabs button.active,
+html body .hik-workspace-tabs button.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22) !important;
+}
+
+html body .audit-table th,
+html body .hik-roster-table thead tr,
+html body .hik-roster-table th,
+html body .asset-table th,
+html body .preview-table th {
+  background: #F5EDD8 !important;
+  color: #3B4E40 !important;
+  border-color: #E2D6BA !important;
+}
+
+html body .student-form label input:not([type='checkbox']):not([type='radio']),
+html body .student-form label select,
+html body .student-form label textarea,
+html body .adjustment-form-body input,
+html body .adjustment-form-body select,
+html body .adjustment-form-body textarea,
+html body .kiosk-code-form input,
+html body .scanner-form input,
+html body .hn-field input,
+html body .hn-field select,
+html body .hn-field textarea,
+html body .audit-field input,
+html body .audit-field select,
+html body .hik-field input,
+html body .hik-field select {
+  background-color: #FFFDF8 !important;
+  border-color: #D9CEB4 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .student-form label input:not([type='checkbox']):not([type='radio']):focus,
+html body .student-form label select:focus,
+html body .student-form label textarea:focus,
+html body .adjustment-form-body input:focus,
+html body .adjustment-form-body select:focus,
+html body .adjustment-form-body textarea:focus,
+html body .kiosk-code-form input:focus,
+html body .scanner-form input:focus,
+html body .hn-field input:focus,
+html body .hn-field select:focus,
+html body .hn-field textarea:focus,
+html body .audit-field input:focus,
+html body .audit-field select:focus,
+html body .hik-field input:focus,
+html body .hik-field select:focus {
+  border-color: #3EA63B !important;
+  box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22) !important;
+}
+
+html body .dashboard-pagination button,
+html body .finance-pagination button,
+html body .table-pagination button,
+html body .student-pagination button {
+  background: #FFFDF6 !important;
+  border-color: #DFD3B6 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .dashboard-pagination button:hover:not(:disabled),
+html body .finance-pagination button:hover:not(:disabled),
+html body .table-pagination button:hover:not(:disabled),
+html body .student-pagination button:hover:not(:disabled) {
+  background: #EFFBD9 !important;
+  border-color: #82D62E !important;
+  color: #18622D !important;
+}
+
+html body .audit-pagination,
+html body .hik-pagination-bar {
+  background: #FAF3DF !important;
+  border-top-color: #E2D6BA !important;
+}
+
+/* ============================================================================
+ * 10.6 BỐ CỤC CHUẨN HÓA TRANG CHẤM CÔNG NHÂN SỰ (/timekeeping) — RÕ CHỮ, CÂN ĐỐI & ĐỒNG BỘ TAB
+ * ============================================================================ */
+
+/* Banner trạng thái ca làm việc cá nhân hôm nay — rộng rãi, không bao giờ cắt chữ */
+html body .tk-self-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 24px;
+  padding: 22px 26px !important;
+  margin-bottom: 18px !important;
+  border-radius: 20px !important;
+  border: 1.5px solid #BBE57E !important;
+  background-color: #F6FCE7 !important;
+  background-image:
+    radial-gradient(circle at 92% 18%, rgba(169, 230, 104, 0.36), transparent 34%),
+    linear-gradient(115deg, #FFFDF6 0%, #EFFBD9 65%, #E1F7BE 100%) !important;
+  box-shadow: 0 8px 22px rgba(35, 123, 61, 0.08) !important;
+  overflow: visible !important;
+}
+
+html body .tk-self-banner-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 420px;
+}
+
+html body .tk-self-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #FFFDF7;
+  border: 1.5px solid #A8DF65;
+  color: #1B6B32;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.10);
+}
+
+html body .tk-self-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+html body .tk-self-kicker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+html body .tk-self-kicker-row .card-kicker {
+  margin: 0 !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  letter-spacing: 0.05em !important;
+  color: #1B6B32 !important;
+  font-weight: 800 !important;
+}
+
+html body .tk-self-code-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #FFFDF7;
+  border: 1px solid #A8DF65;
+  color: #165B2B;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+html body .tk-self-banner-copy h2 {
+  margin: 0 0 10px !important;
+  font-size: 20px !important;
+  line-height: 1.35 !important;
+  color: #183629 !important;
+  font-weight: 800 !important;
+}
+
+html body .tk-self-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+html body .tk-self-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.88);
+  border: 1px solid #CEE8AB;
+  color: #364B59;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+html body .tk-self-meta-chip strong {
+  color: #165B2B;
+  font-weight: 800;
+}
+
+html body .tk-self-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+html body .tk-self-banner-actions .button {
+  min-height: 44px !important;
+  padding: 0 18px !important;
+  font-size: 13.5px !important;
+}
+
+html body .tk-self-banner-notice {
+  flex: 1 1 100%;
+  margin: 4px 0 0 !important;
+  font-size: 13.5px !important;
+}
+
+/* Bố cục khung Hub & Đồng bộ hoàn toàn Thanh Tab chính + Tab con */
+html body .timekeeping-hub {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html body .timekeeping-hub-tabs {
+  display: grid !important;
+  gap: 6px !important;
+  padding: 6px !important;
+  border-radius: 16px !important;
+  background: #F4ECD6 !important;
+  border: 1px solid #DFD3B6 !important;
+  box-shadow: 0 3px 10px rgba(92, 70, 28, 0.04) !important;
+  overflow-x: auto;
+}
+
+html body .method-tabs {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  margin: 0 24px !important;
+  padding: 6px !important;
+  border-radius: 14px !important;
+  background: #F4ECD6 !important;
+  border: 1px solid #DFD3B6 !important;
+}
+
+html body .timekeeping-hub-tabs button,
+html body .method-tabs button {
+  min-height: 44px !important;
+  padding: 8px 16px !important;
+  border-radius: 12px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--hn-navy) !important;
+  font-family: var(--hn-font-body) !important;
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+
+html body .timekeeping-hub-tabs button:hover:not(.active),
+html body .method-tabs button:hover:not(.active) {
+  background: #E8F6D5 !important;
+  border-color: #BCE784 !important;
+  color: #18622D !important;
+}
+
+html body .timekeeping-hub-tabs button.active,
+html body .method-tabs button.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22) !important;
+}
+
+html body .timekeeping-hub-body {
+  display: grid;
+  gap: 18px;
+  margin-top: 0 !important;
+}
+
+/* Tab 1: Trạm Check-in Kiosk & Lượt chấm công vừa ghi nhận */
+html body .smart-layout {
+  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.85fr) !important;
+  gap: 18px !important;
+  align-items: stretch !important;
+}
+
+html body .scanner-heading,
+html body .activity-heading {
+  padding: 22px 24px 16px !important;
+}
+
+html body .scanner-heading h2,
+html body .activity-heading h2 {
+  font-size: 18px !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .scanner-online {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #EFFBD9;
+  border: 1px solid #BCE784;
+  color: #18622D !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+}
+
+html body .kiosk-mode {
+  min-height: auto !important;
+  padding: 26px 24px 24px !important;
+}
+
+html body .kiosk-mode h3 {
+  margin: 6px 0 8px !important;
+  font-size: 19px !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .kiosk-mode > p:not(.card-kicker):not(.scanner-hint) {
+  max-width: 520px !important;
+  font-size: 13.8px !important;
+  line-height: 1.6 !important;
+  color: #475569 !important;
+}
+
+html body .kiosk-code-form {
+  width: min(100%, 560px) !important;
+  margin: 22px auto 16px !important;
+  padding: 18px;
+  border-radius: 16px;
+  background: #FAF3DF;
+  border: 1px solid #DFD3B6;
+  text-align: left;
+}
+
+html body .kiosk-code-grid {
+  display: grid;
+  grid-template-columns: 195px minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+html body .kiosk-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+html body .kiosk-code-form label {
+  margin: 0 !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .kiosk-code-form select,
+html body .kiosk-code-form input {
+  width: 100% !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 13px !important;
+  border-radius: 12px !important;
+  border: 1.5px solid #D9CEB4 !important;
+  background-color: #FFFDF8 !important;
+  color: var(--hn-navy) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+html body .kiosk-inline-row {
+  display: flex;
+  gap: 10px;
+}
+
+html body .kiosk-inline-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+html body .kiosk-submit-btn {
+  width: 100% !important;
+  min-height: 44px !important;
+  font-size: 14px !important;
+}
+
+html body .scanner-hint {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px !important;
+  max-width: 560px;
+  margin: 4px auto 0 !important;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: #F4FCE6;
+  border: 1px solid #CEE8AB;
+  color: #2E593F !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.5 !important;
+  text-align: left;
+}
+
+html body .scanner-hint svg {
+  flex-shrink: 0;
+}
+
+html body .scan-activity {
+  min-height: 100% !important;
+  display: flex;
+  flex-direction: column;
+}
+
+html body .scan-activity .empty-state {
+  flex: 1;
+}
+
+html body .empty-state strong {
+  font-size: 15px !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .empty-state p {
+  max-width: 320px !important;
+  font-size: 13.5px !important;
+  color: #52616E !important;
+  line-height: 1.55 !important;
+}
+
+html body .scan-log article {
+  padding: 10px 0;
+  min-height: 68px !important;
+}
+
+html body .scan-log strong {
+  font-size: 14px !important;
+  color: var(--hn-navy) !important;
+  white-space: normal !important;
+}
+
+html body .scan-log small {
+  font-size: 12.5px !important;
+  color: #52616E !important;
+  white-space: normal !important;
+}
+
+html body .log-status {
+  font-size: 11.5px !important;
+  padding: 4px 10px !important;
+}
+
+html body .setup-note {
+  align-items: center !important;
+  margin-top: 0 !important;
+  padding: 16px 20px !important;
+  border-radius: 16px !important;
+}
+
+html body .setup-note strong {
+  font-size: 14px !important;
+  margin-bottom: 3px !important;
+}
+
+html body .setup-note p {
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+}
+
+/* Tab 2 & Tab 3: Đơn chấm công bù, Lịch sử công & Nghỉ phép cá nhân */
+html body .adjustment-hero {
+  margin-bottom: 0 !important;
+  padding: 22px 26px !important;
+}
+
+html body .adjustment-hero h2 {
+  font-size: 20px !important;
+  margin: 4px 0 6px !important;
+}
+
+html body .adjustment-hero > div > p:last-child {
+  font-size: 13.8px !important;
+  line-height: 1.6 !important;
+  max-width: 680px !important;
+}
+
+html body .adjustment-steps {
+  gap: 10px !important;
+}
+
+html body .adjustment-steps span {
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+}
+
+html body .adjustment-steps b {
+  width: 32px !important;
+  height: 32px !important;
+  font-size: 13px !important;
+}
+
+html body .adjustment-steps i {
+  width: 22px !important;
+  height: 2px !important;
+  margin-bottom: 20px !important;
+}
+
+html body .adjustment-workspace {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 310px !important;
+  gap: 18px !important;
+  align-items: stretch !important;
+}
+
+html body .tk-leave-stack {
+  display: grid;
+  gap: 18px;
+}
+
+html body .tk-card-subdesc {
+  margin: 4px 0 0 !important;
+  font-size: 13.8px !important;
+  color: #475569 !important;
+  font-weight: 600 !important;
+}
+
+html body .form-security {
+  padding: 7px 12px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+}
+
+html body .adjustment-form-body {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 16px !important;
+  padding: 0 24px 24px !important;
+}
+
+html body .tk-form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+html body .adjustment-form-body label {
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .adjustment-form-body input,
+html body .adjustment-form-body select {
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 13px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+
+html body .adjustment-form-body textarea {
+  min-height: 92px !important;
+  padding: 12px 13px !important;
+  font-size: 14px !important;
+  line-height: 1.55 !important;
+}
+
+html body .adjustment-form-body small {
+  font-size: 12px !important;
+  color: #64748B !important;
+}
+
+html body .adjustment-submit {
+  min-height: 44px !important;
+  padding: 0 20px !important;
+  font-size: 14px !important;
+}
+
+html body .adjustment-policy-card {
+  margin: 0 !important;
+  padding: 22px 22px !important;
+  display: flex;
+  flex-direction: column;
+}
+
+html body .adjustment-policy-card h3 {
+  font-size: 17px !important;
+  margin: 4px 0 12px !important;
+}
+
+html body .adjustment-policy-card ul {
+  padding: 0 0 16px 18px !important;
+  font-size: 13.5px !important;
+  line-height: 1.65 !important;
+  color: #364B59 !important;
+}
+
+html body .adjustment-policy-card ul li + li {
+  margin-top: 6px;
+}
+
+html body .adjustment-policy-card > p:last-child {
+  margin-top: auto !important;
+  padding-top: 14px;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  color: #475569 !important;
+}
+
+html body .tk-inline-tab-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1B6B32;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+html body .tk-inline-tab-link:hover {
+  color: #14532D;
+}
+
+html body .adjustment-history {
+  margin-top: 0 !important;
+}
+
+html body .history-count {
+  min-width: 36px !important;
+  height: 28px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+}
+
+/* Xếp dọc 2 bảng lịch sử để bảng 7 cột hiển thị trọn vẹn, không bao giờ mất cột hay ép chữ 10px */
+html body .adjustment-history-grid {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+}
+
+html body .history-panel {
+  padding: 20px 24px 24px !important;
+}
+
+html body .history-panel + .history-panel {
+  border-left: 0 !important;
+  border-top: 1px solid #E5D9BE !important;
+}
+
+html body .history-panel h3 {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+  color: var(--hn-navy) !important;
+  margin-bottom: 12px !important;
+}
+
+html body .history-panel .data-table th {
+  padding: 11px 12px !important;
+  font-size: 11.5px !important;
+}
+
+html body .history-panel .data-table td {
+  padding: 12px 12px !important;
+  font-size: 13px !important;
+}
+
+html body .history-panel .data-table th:first-child,
+html body .history-panel .data-table td:first-child {
+  padding-left: 12px !important;
+}
+
+html body .history-panel .data-table th:nth-child(4),
+html body .history-panel .data-table td:nth-child(4) {
+  display: table-cell !important;
+}
+
+html body .record-status,
+html body .adjustment-status {
+  padding: 5px 10px !important;
+  font-size: 11.5px !important;
+}
+
+html body .record-status.incomplete {
+  background: #FFF3C4 !important;
+  border: 1px solid #F2CE68 !important;
+  color: #784B00 !important;
+}
+
+html body .history-empty {
+  margin: 14px 0 4px !important;
+  padding: 16px;
+  border-radius: 12px;
+  background: #FAF3DF;
+  border: 1px dashed #D8CCB0;
+  color: #52616E !important;
+  font-size: 13.5px !important;
+  text-align: center;
+}
+
+@media (max-width: 1080px) {
+  html body .smart-layout,
+  html body .adjustment-workspace {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 820px) {
+  html body .timekeeping-hub-tabs {
+    grid-template-columns: 1fr !important;
+  }
+
+  html body .tk-form-row-3,
+  html body .kiosk-code-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  html body .kiosk-inline-row {
+    flex-direction: column;
+  }
+
+  html body .method-tabs {
+    margin: 0 16px !important;
+  }
+}
 
 
 
+
+
+
+/* ============================================================================
+ * 16. CHUẨN HÓA KHOẢNG ĐỆM LỀ TOÀN HỆ THỐNG, ĐỒNG BỘ TAB & TRUNG TÂM TIN NHẮN THÔNG MINH
+ * ============================================================================ */
+
+/* --- 16.1. Căn thẳng hàng Topbar & Page Content trên mọi độ phân giải (1366px -> 2560px & Mobile) --- */
+html body .page-content {
+  max-width: 1600px !important;
+  margin-inline: auto !important;
+  padding: 22px clamp(18px, 2.4vw, 32px) 64px !important;
+}
+
+html body .topbar {
+  padding: 10px max(clamp(18px, 2.4vw, 32px), calc((100% - 1600px) / 2 + clamp(18px, 2.4vw, 32px))) !important;
+}
+
+@media (max-width: 768px) {
+  html body .page-content {
+    padding: 16px 16px 44px !important;
+  }
+
+  html body .topbar {
+    padding: 10px 16px !important;
+  }
+}
+
+/* --- 16.2. Triệt tiêu thụt lề kép (44px) khi .card-heading / .list-toolbar nằm trong thẻ đã có padding --- */
+html body :is(.student-list-card, .student-form, .internal-panel) > :is(.card-heading, .list-toolbar) {
+  padding: 0 0 16px !important;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #EAE0C8;
+}
+
+html body .hr-workspace :is(.student-list-card, .student-form) > :is(.card-heading, .list-toolbar) {
+  padding: 18px 22px 16px !important;
+  margin-bottom: 0;
+}
+
+html body .student-form > .dc-class-picker-card {
+  margin-inline: 0 !important;
+}
+
+html body .student-list-card > .fee-schedule-list {
+  padding: 4px 0 0 !important;
+}
+
+/* --- 16.3. Xử lý toàn bộ các khối con bị dính sát viền 0px trong .content-card không có padding --- */
+html body .daily-care-history {
+  padding: 18px 22px 22px !important;
+  display: grid !important;
+  gap: 12px !important;
+}
+
+html body .content-card:not(.student-list-card) > .teacher-unassigned-card {
+  margin: 18px 22px 22px !important;
+}
+
+html body .staffing-section > .table-wrap {
+  padding: 0 22px 16px !important;
+}
+
+html body .staffing-section > .form-actions {
+  margin-top: 0 !important;
+  padding: 14px 22px 20px !important;
+  border-top: 1px solid #EAE0C8;
+}
+
+html body .content-card:not(.student-list-card):not(.student-form):not(.internal-panel)
+  > :is(.timekeeping-notice, .notice, .form-error) {
+  margin: 16px 22px 0 !important;
+}
+
+html body .parent-feedback-form {
+  padding: 18px 22px 22px !important;
+}
+
+html body .parent-feedback-form label {
+  font-size: 13.5px !important;
+  color: var(--hn-navy) !important;
+}
+
+html body .parent-feedback-form input,
+html body .parent-feedback-form select,
+html body .parent-feedback-form textarea {
+  font-size: 14px !important;
+}
+
+html body .parent-feedback-note {
+  background: #F2FCE2 !important;
+  border: 1px solid #C5E4B3 !important;
+  color: #18622D !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  padding: 10px 14px !important;
+  border-radius: 10px !important;
+}
+
+html body .accounting-report-section > .table-wrap {
+  padding: 0 24px 22px !important;
+}
+
+html body .table-pagination {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  flex-wrap: wrap !important;
+  margin-top: 16px !important;
+  padding-top: 14px !important;
+  border-top: 1px solid #EAE0C8 !important;
+}
+
+html body .table-pagination > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+html body .profile-request-list {
+  padding: 8px 22px 22px !important;
+  gap: 14px !important;
+}
+
+html body .profile-request-page .card-heading select {
+  width: auto !important;
+  min-width: 180px !important;
+  min-height: 40px !important;
+  padding: 0 34px 0 14px !important;
+  font-size: 13.5px !important;
+  border-radius: 11px !important;
+}
+
+html body .profile-request-list > article {
+  border-radius: 14px !important;
+  border: 1px solid #DFD3B6 !important;
+}
+
+html body .profile-request-list > article > header {
+  background: #FAF3DF !important;
+  border-bottom: 1px solid #E6DEC8 !important;
+  padding: 12px 16px !important;
+}
+
+html body .profile-request-list .parent-feedback-manager-body,
+html body .profile-request-list p,
+html body .profile-request-list small {
+  font-size: 13.5px !important;
+}
+
+/* --- 16.4. Đồng bộ 100% Thanh Tab, Filter Pill & Spinner còn sót sang chuẩn Xanh lá Hoa Nắng --- */
+html body .teacher-mode-tabs,
+html body .parent-portal-tabs,
+html body .credential-tabs,
+html body .recruitment-tabs,
+html body .development-tabs,
+html body .hik-workspace-tabs {
+  background: #F4ECD6 !important;
+  border: 1px solid var(--hn-border-soft) !important;
+  border-radius: 16px !important;
+  padding: 6px !important;
+  gap: 6px !important;
+  box-shadow: 0 2px 8px rgba(92, 70, 28, 0.04) !important;
+}
+
+html body .teacher-mode-tab,
+html body .parent-portal-tabs button,
+html body .credential-tabs button,
+html body .recruitment-tabs button,
+html body .development-tabs button,
+html body .hik-workspace-tab {
+  min-height: 40px !important;
+  padding: 0 14px !important;
+  border: 1px solid transparent !important;
+  border-bottom: 1px solid transparent !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  color: #364B5E !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  transition: all 0.16s ease !important;
+}
+
+html body .teacher-mode-tab:hover:not(.active),
+html body .parent-portal-tabs button:hover:not(.active),
+html body .credential-tabs button:hover:not(.active),
+html body .recruitment-tabs button:hover:not(.active),
+html body .development-tabs button:hover:not(.active),
+html body .hik-workspace-tab:hover:not(.active) {
+  background: #EFFAD9 !important;
+  color: #18622D !important;
+}
+
+html body .teacher-mode-tab.active,
+html body .teacher-mode-tab.active-amber,
+html body .teacher-mode-tab.active-emerald,
+html body .teacher-mode-tab.active-blue,
+html body .parent-portal-tabs button.active,
+html body .credential-tabs button.active,
+html body .recruitment-tabs button.active,
+html body .development-tabs button.active,
+html body .hik-workspace-tab.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(31, 115, 55, 0.22) !important;
+}
+
+html body .teacher-mode-tab.active svg,
+html body .parent-portal-tabs button.active svg,
+html body .hik-workspace-tab.active svg {
+  color: #FFFFFF !important;
+  filter: none !important;
+}
+
+html body .finance-filter-pill,
+html body .hik-filter-pill,
+html body .audit-op-pill {
+  background: #FFFDF8 !important;
+  border: 1px solid #D9CEB2 !important;
+  color: #364B5E !important;
+  font-weight: 700 !important;
+}
+
+html body .finance-filter-pill:hover,
+html body .hik-filter-pill:hover,
+html body .audit-op-pill:hover {
+  background: #EFFAD9 !important;
+  border-color: #9ED964 !important;
+  color: #18622D !important;
+}
+
+html body .finance-filter-pill.is-active,
+html body .hik-filter-pill.active,
+html body .audit-op-pill.active,
+html body .audit-op-pill[class*='active-'] {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  border-color: #1F7337 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 3px 10px rgba(31, 115, 55, 0.2) !important;
+}
+
+html body .loading-orb {
+  border-color: #D7E8CA !important;
+  border-top-color: #237B3D !important;
+}
+
+html body .pf-avatar-circle {
+  background: linear-gradient(135deg, #359E4E 0%, #1E7034 100%) !important;
+}
+
+/* --- 16.5. Giao diện Trung tâm Tin nhắn Thông minh (/messages) thoáng đãng, không sát lề --- */
+html body .hn-smart-chat-layout {
+  display: grid;
+  grid-template-columns: minmax(325px, 390px) minmax(0, 1fr);
+  gap: 22px;
+  min-height: min(740px, calc(100dvh - 185px));
+  align-items: stretch;
+}
+
+html body .hn-smart-chat-sidebar,
+html body .hn-smart-chat-room {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 20px !important;
+  overflow: hidden;
+}
+
+html body .hn-chat-sidebar-top {
+  padding: 20px 20px 14px;
+  border-bottom: 1px solid #E6DEC8;
+  background: linear-gradient(180deg, #FFFDF8 0%, #FAF3DF 100%);
+  display: grid;
+  gap: 12px;
+}
+
+html body .hn-chat-sidebar-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+html body .hn-chat-class-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #EFFBD9;
+  border: 1px solid #B6E188;
+  color: #1B6B32;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+html body .hn-chat-segmented-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 5px;
+  border-radius: 13px;
+  background: #EFE6CC;
+  border: 1px solid #DFD3B6;
+}
+
+html body .hn-chat-segmented-tabs button {
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #364B5E;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+html body .hn-chat-segmented-tabs button:hover:not(.active) {
+  background: #F7FCEB;
+  color: #1B6B32;
+}
+
+html body .hn-chat-segmented-tabs button.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 3px 10px rgba(31, 115, 55, 0.22);
+}
+
+html body .hn-chat-tab-badge {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+html body .hn-chat-live-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 13px;
+  min-height: 42px;
+  border-radius: 12px;
+  background: #FFFDF8;
+  border: 1px solid #D9CEB2;
+  color: #52616E;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+html body .hn-chat-live-search:focus-within {
+  border-color: #2D8E47;
+  box-shadow: 0 0 0 3px rgba(45, 142, 71, 0.14);
+}
+
+html body .hn-chat-live-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: 13.5px !important;
+  color: #1B2A38 !important;
+}
+
+html body .hn-chat-search-clear {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: #EAE0C8;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+html body .hn-chat-class-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+html body .hn-chat-class-filter-row button {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #D9CEB2;
+  background: #FFFDF8;
+  color: #364B5E;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+html body .hn-chat-class-filter-row button.active {
+  background: #237B3D;
+  border-color: #1B6B32;
+  color: #FFFFFF;
+}
+
+html body .hn-chat-card-list {
+  padding: 14px 16px 18px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+html body .hn-chat-thread-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid #E6DEC8;
+  background: #FFFDF8;
+  color: #1B2A38;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+html body .hn-chat-thread-card:hover,
+html body .hn-chat-thread-card.active {
+  background: #EFFBD9 !important;
+  border-color: #8FD456 !important;
+}
+
+html body .hn-chat-thread-card.unread {
+  background: #F6FDE9;
+  border-color: #B4E186;
+}
+
+html body .hn-chat-thread-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+html body .hn-chat-thread-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+html body .hn-chat-thread-top strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #1B2A38;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html body .hn-chat-thread-top time {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748B;
+  flex-shrink: 0;
+}
+
+html body .hn-chat-thread-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1B6B32;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html body .hn-chat-thread-preview {
+  font-size: 12.5px;
+  color: #52616E;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html body .hn-chat-role-tag {
+  font-style: normal;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #E8F7EA;
+  border: 1px solid #BFE3C6;
+  color: #18622D;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+html body .hn-chat-unread-pill {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+html body .hn-chat-empty-card {
+  padding: 24px 18px;
+  border-radius: 16px;
+  background: #FAF3DF;
+  border: 1px dashed #CFC09B;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  color: #1E293B;
+}
+
+html body .hn-chat-empty-card.warning {
+  background: #FAF5E4;
+  border: 1px solid #DEC996;
+}
+
+html body .hn-chat-empty-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 2px;
+  border-radius: 14px;
+  background: #EFFBD9;
+  border: 1px solid #C5E4B3;
+  color: #1B6B32;
+  display: inline-grid;
+  place-items: center;
+}
+
+html body .hn-chat-empty-card strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #1B2A38;
+}
+
+html body .hn-chat-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+html body .hn-chat-room-header {
+  padding: 18px 24px !important;
+  border-bottom: 1px solid #E6DEC8 !important;
+  background: #FFFDF8;
+  flex-wrap: wrap;
+}
+
+html body .hn-chat-mobile-back {
+  display: none;
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+html body .hn-chat-student-context-bar {
+  padding: 10px 24px;
+  background: #FAF3DF;
+  border-bottom: 1px solid #E6DEC8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html body .hn-chat-context-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html body .hn-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #FFFDF8;
+  border: 1px solid #DFD3B6;
+  color: #1B2A38;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html body .hn-context-chip.safe {
+  background: #EFFBD9;
+  border-color: #B9E18B;
+  color: #1B6B32;
+}
+
+html body .hn-context-chip.allergy-alert {
+  background: #FEF3C7;
+  border-color: #F59E0B;
+  color: #92400E;
+  font-weight: 800;
+}
+
+html body .hn-chat-context-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html body .hn-context-link {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1B6B32;
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #EFFBD9;
+  border: 1px solid #C5E4B3;
+  transition: background 0.14s ease;
+}
+
+html body .hn-context-link:hover {
+  background: #DFF5BB;
+}
+
+html body .hn-smart-chat-messages {
+  padding: 22px 24px !important;
+  gap: 12px !important;
+  background: linear-gradient(180deg, #FFFDF9 0%, #FAF5E6 100%) !important;
+}
+
+html body .hn-chat-date-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 6px 0;
+}
+
+html body .hn-chat-date-divider span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #EFE6CC;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+html body .chat-message-actions button.danger {
+  color: #FEE2E2 !important;
+}
+
+html body .hn-smart-templates-panel {
+  padding: 12px 24px;
+  background: #FAF3DF;
+  border-top: 1px solid #E6DEC8;
+  display: grid;
+  gap: 9px;
+}
+
+html body .hn-smart-templates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html body .hn-smart-template-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+html body .hn-smart-template-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #475569;
+  margin-right: 2px;
+}
+
+html body .hn-smart-template-tabs button {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid #D9CEB2;
+  background: #FFFDF8;
+  color: #364B5E;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+html body .hn-smart-template-tabs button.active {
+  background: #237B3D;
+  border-color: #1B6B32;
+  color: #FFFFFF;
+}
+
+html body .hn-smart-template-toggle {
+  border: 0;
+  background: transparent;
+  color: #1B6B32;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+html body .hn-smart-template-chips {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+html body .hn-smart-template-chips .teacher-quick-chip {
+  flex-shrink: 0;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 12px !important;
+  border-radius: 999px !important;
+  background: #FFFDF8 !important;
+  border: 1px solid #CFE3B8 !important;
+  color: #1B4D27 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+
+html body .hn-smart-template-chips .teacher-quick-chip:hover {
+  background: #EFFBD9 !important;
+  border-color: #8FD456 !important;
+}
+
+html body .hn-smart-composer {
+  padding: 14px 24px 18px !important;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  background: #FFFDF8 !important;
+  border-top: 1px solid #E6DEC8 !important;
+}
+
+html body .hn-smart-composer textarea {
+  flex: 1;
+  min-height: 46px;
+  max-height: 130px;
+  padding: 11px 14px !important;
+  border-radius: 13px !important;
+  border: 1px solid #D9CEB2 !important;
+  background: #FAF5E8 !important;
+  font-size: 14.5px !important;
+  line-height: 1.5 !important;
+  color: #1B2A38 !important;
+  resize: vertical;
+}
+
+html body .hn-chat-smart-launchpad {
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  flex: 1;
+}
+
+html body .hn-launchpad-hero {
+  text-align: center;
+  max-width: 580px;
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+}
+
+html body .hn-chat-welcome-badge {
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 4px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #EFFBD9 0%, #DCF4B6 100%);
+  border: 1px solid #B8E18A;
+  color: #1B6B32;
+  display: inline-grid;
+  place-items: center;
+}
+
+html body .hn-launchpad-hero h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  color: #1B2A38;
+}
+
+html body .hn-launchpad-hero p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+html body .hn-launchpad-contacts-wrap {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  display: grid;
+  gap: 12px;
+}
+
+html body .hn-launchpad-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html body .hn-launchpad-section-head strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1B6B32;
+}
+
+html body .hn-launchpad-view-all {
+  border: 0;
+  background: transparent;
+  color: #1B6B32;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+html body .hn-launchpad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 12px;
+}
+
+html body .hn-launchpad-contact-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid #DFD3B6;
+  background: #FFFDF8;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+html body .hn-launchpad-contact-card:hover {
+  transform: translateY(-1px);
+  background: #EFFBD9;
+  border-color: #8FD456;
+}
+
+html body .hn-launchpad-card-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+html body .hn-launchpad-card-info strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #1B2A38;
+}
+
+html body .hn-launchpad-card-info small {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+html body .hn-launchpad-allergy {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #92400E;
+}
+
+html body .hn-launchpad-cta {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1B6B32;
+  white-space: nowrap;
+}
+
+html body .hn-launchpad-empty-guide {
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: #FAF3DF;
+  border: 1px solid #DFD3B6;
+  display: grid;
+  gap: 14px;
+}
+
+html body .hn-launchpad-guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+html body .hn-launchpad-guide-step > b {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #237B3D;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+html body .hn-launchpad-guide-step strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1B2A38;
+  margin-bottom: 2px;
+}
+
+html body .hn-launchpad-guide-step span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+@media (max-width: 960px) {
+  html body .hn-smart-chat-layout {
+    grid-template-columns: 1fr !important;
+    min-height: auto;
+  }
+
+  html body .hn-smart-chat-layout.is-mobile-room-open .hn-smart-chat-sidebar {
+    display: none !important;
+  }
+
+  html body .hn-chat-mobile-back {
+    display: inline-flex !important;
+  }
+
+  html body .hn-smart-composer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  html body .hn-chat-smart-launchpad {
+    padding: 24px 18px;
+  }
+}
+
+/* --- 16.6. Chống tràn cột 4 nút Điểm danh (Có mặt / Muộn / Vắng / Có phép) đè lên ô Ghi chú trên màn 1024px–1366px --- */
+html body .student-row {
+  grid-template-columns: 32px 44px minmax(180px, 1.15fr) minmax(332px, auto) minmax(200px, 0.95fr) !important;
+  gap: 14px !important;
+  align-items: center !important;
+}
+
+html body .student-row .status-controls {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(76px, 1fr)) !important;
+  gap: 6px !important;
+}
+
+html body .student-row .status-controls .status-option {
+  padding: 0 10px !important;
+  font-size: 13px !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 1180px) {
+  html body .student-row {
+    grid-template-columns: 30px 42px minmax(0, 1fr) !important;
+  }
+
+  html body .student-row .status-controls,
+  html body .student-row > div:last-child {
+    grid-column: 2 / -1 !important;
+  }
+}

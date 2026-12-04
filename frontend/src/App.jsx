@@ -135,8 +135,8 @@ function ModuleGateRoute({ moduleKey, children }) {
           padding: '32px 28px',
           textAlign: 'center',
           borderRadius: 18,
-          border: '1px solid #E5F7CA',
-          background: 'linear-gradient(180deg, #FFFDF7 0%, #ffffff 100%)'
+          border: '1px solid #CBE5AE',
+          background: 'linear-gradient(180deg, #FFFDF7 0%, #FAF2DD 100%)'
         }}
       >
         <div

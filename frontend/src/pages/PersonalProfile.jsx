@@ -52,16 +52,13 @@ const PAYROLL_STATUS_LABELS = {
   paid: 'Đã chi trả'
 };
 
+import { toVietnamDateInput } from '../utils/dateHelpers';
+
 const VALID_TABS = ['overview', 'family', 'payroll', 'security'];
 
 const formatMoney = (val) => `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0))} đ`;
 
-const toInputDate = (val) => {
-  if (!val) return '';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
-};
+const toInputDate = (val) => toVietnamDateInput(val);
 
 const formatDisplayDate = (val) => {
   if (!val) return 'Chưa cập nhật';

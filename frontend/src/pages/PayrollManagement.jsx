@@ -714,7 +714,16 @@ export default function PayrollManagement() {
                           </div>
                         </td>
                         <td>
-                          <strong>{p.actualWorkDays || 0}</strong> / {p.standardWorkDays || 26} công
+                          <div className="finance-student-cell">
+                            <span>
+                              <strong>{p.actualWorkDays || 0}</strong> / {p.standardWorkDays || 26} công
+                            </span>
+                            {p.paidLeaveDays > 0 && (
+                              <span style={{ color: '#1B6B32', fontWeight: 700 }}>
+                                +{p.paidLeaveDays} ngày phép hưởng lương
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <span className="finance-money">{money(p.baseSalary)}</span>

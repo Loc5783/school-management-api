@@ -50,6 +50,35 @@ const applySecurityMiddleware = (app) => {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
 
+    // Chốt chặn an toàn toàn cục cho mọi phản hồi JSON mã >= 500:
+    // Chuyển CastError bị lọt thành 400 và tuyệt đối không để lộ chi tiết lỗi kỹ thuật MongoDB/Node.js ra Client.
+    const origJson = res.json.bind(res);
+    res.json = function safeSecurityJson(body) {
+      if (res.statusCode >= 500 && body && typeof body === 'object' && !Array.isArray(body)) {
+        const rawMsg = String(body.message || body.error || '');
+        if (/^Cast to \w+ failed for value/i.test(rawMsg)) {
+          res.status(400);
+          return origJson({
+            success: false,
+            message: 'Mã định danh dữ liệu không hợp lệ.'
+          });
+        }
+
+        const sanitized = { ...body };
+        delete sanitized.error;
+        delete sanitized.stack;
+        if (
+          !rawMsg ||
+          /(E11000|MongoServerError|MongooseError|Topology|Cannot read propert|is not a function|is not defined|ReferenceError|TypeError|SyntaxError|RangeError|BSON|socket hang up|ECONNREFUSED|ETIMEDOUT|buff)/i.test(rawMsg)
+        ) {
+          console.error('[Safe500Guard] Đã ẩn chi tiết lỗi kỹ thuật nội bộ:', rawMsg);
+          sanitized.message = 'Hệ thống đang bận hoặc gặp sự cố tạm thời. Vui lòng thử lại sau.';
+        }
+        return origJson(sanitized);
+      }
+      return origJson(body);
+    };
+
     next();
   });
 };
