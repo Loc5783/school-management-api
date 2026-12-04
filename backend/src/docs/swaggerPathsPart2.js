@@ -866,10 +866,40 @@ const swaggerPathsPart2 = {
       responses: { 200: { description: 'Danh sách công nợ học phí', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }
   },
+  '/api/finance/students': {
+    get: {
+      tags: ['10. Tài chính, Học phí, Sổ quỹ & Khóa kỳ (Finance)'],
+      summary: '[admin, principal, accountant] Tra cứu danh sách học sinh đang theo học gọn nhẹ để lập phiếu thu lẻ giữa tháng',
+      parameters: [
+        { name: 'classroomId', in: 'query', schema: { type: 'string' } },
+        { name: 'search', in: 'query', schema: { type: 'string' } }
+      ],
+      responses: { 200: { description: 'Danh sách học sinh đang theo học', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/finance/tuition/notify-period': {
+    post: {
+      tags: ['10. Tài chính, Học phí, Sổ quỹ & Khóa kỳ (Finance)'],
+      summary: '[admin, principal, accountant] Gửi Thông báo kỳ thu học phí mới (ngữ điệu lịch sự đầu kỳ, chống gửi trùng) tới Phụ huynh',
+      requestBody: {
+        required: true,
+        content: jsonContent({
+          type: 'object',
+          required: ['period'],
+          properties: {
+            period: { type: 'string', example: '12-2026' },
+            classroomId: { type: 'string' },
+            forceResend: { type: 'boolean', default: false }
+          }
+        })
+      },
+      responses: { 200: { description: 'Kết quả gửi thông báo kỳ thu học phí', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
   '/api/finance/debts/remind': {
     post: {
       tags: ['10. Tài chính, Học phí, Sổ quỹ & Khóa kỳ (Finance)'],
-      summary: '[admin, accountant] Gửi thông báo nhắc đóng học phí tự động tới ứng dụng của Phụ huynh',
+      summary: '[admin, principal, accountant] Gửi thông báo nhắc đóng học phí / quá hạn tới ứng dụng của Phụ huynh',
       requestBody: { required: true, content: jsonContent({ type: 'object', properties: { invoiceIds: { type: 'array', items: { type: 'string' } }, period: { type: 'string', example: '12-2026' } } }) },
       responses: { 200: { description: 'Số lượng phụ huynh đã gửi thông báo nhắc học phí', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
     }

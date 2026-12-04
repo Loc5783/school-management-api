@@ -236,14 +236,15 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       : Promise.resolve([]),
     !isVicePrincipal
       ? TuitionRefundRequest.find({ status: 'pending', ...tenantFilter })
-          .select('amount studentName reason createdAt')
+          .select('invoiceId amount reason createdAt')
+          .populate('invoiceId', 'studentName className period')
           .sort({ createdAt: -1 })
           .limit(20)
           .lean()
       : Promise.resolve([]),
     !isVicePrincipal
       ? OperatingExpenseRequest.find({ status: 'pending', ...tenantFilter })
-          .select('amount payee purpose category createdAt')
+          .select('amount payee description category createdAt')
           .sort({ createdAt: -1 })
           .limit(20)
           .lean()

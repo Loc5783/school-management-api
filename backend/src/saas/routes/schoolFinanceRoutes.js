@@ -16,6 +16,7 @@ const {
   getInvoices,
   getDebtReport,
   sendDebtReminders,
+  notifyBillingPeriod,
   getPaymentsByInvoice,
   getReceipt,
   cancelTuitionFee,
@@ -23,6 +24,7 @@ const {
   addBulkInvoiceItem,
   getInvoiceAdjustments,
   getFinanceClassrooms,
+  getFinanceStudents,
   getAccountingProcurementOverview,
   getFeeSchedules,
   saveFeeSchedule,
@@ -112,6 +114,7 @@ const handleUploadExcel = (req, res, next) => {
 
 // --- A. Classrooms & Overview (2 endpoints) ---
 router.get('/classrooms', roleCheck(['admin', 'principal', 'accountant']), getFinanceClassrooms);
+router.get('/students', roleCheck(['admin', 'principal', 'accountant']), getFinanceStudents);
 router.get('/procurement-overview', roleCheck(['admin', 'principal', 'accountant']), getAccountingProcurementOverview);
 
 // --- B. Fee Schedules (3 endpoints) ---
@@ -127,7 +130,8 @@ router.post('/tuition/bulk-additional-item', roleCheck(['admin', 'accountant']),
 router.post('/tuition', roleCheck(['admin', 'accountant']), periodOpen.byPeriod, createTuitionFee);
 router.get('/invoices', roleCheck(['admin', 'principal', 'accountant']), getInvoices);
 router.get('/debts', roleCheck(['admin', 'principal', 'accountant']), getDebtReport);
-router.post('/debts/remind', roleCheck(['admin', 'accountant']), sendDebtReminders);
+router.post('/debts/remind', roleCheck(['admin', 'principal', 'accountant']), sendDebtReminders);
+router.post('/tuition/notify-period', roleCheck(['admin', 'principal', 'accountant']), notifyBillingPeriod);
 router.get('/tuition/student/:studentId', roleCheck(['admin', 'principal', 'accountant', 'parent']), getTuitionByStudent);
 router.get('/tuition/class/:classroomId', roleCheck(['admin', 'principal', 'accountant']), getTuitionByClass);
 router.put('/tuition/cancel/:id', roleCheck(['admin', 'principal']), periodOpen.byInvoice, cancelTuitionFee);
@@ -147,9 +151,9 @@ router.post('/expenses', roleCheck(['admin', 'accountant']), periodOpen.byPaidDa
 // --- F. Operating Expenses (5 endpoints) ---
 router.get('/operating-expenses', roleCheck(['admin', 'principal', 'accountant']), operating.getOperatingExpenses);
 router.get('/operating-expense-requests', roleCheck(['admin', 'principal', 'accountant']), operating.listOperatingExpenseRequests);
-router.post('/operating-expense-requests', roleCheck(['accountant']), operating.createOperatingExpenseRequest);
+router.post('/operating-expense-requests', roleCheck(['admin', 'accountant']), operating.createOperatingExpenseRequest);
 router.patch('/operating-expense-requests/:id/review', roleCheck(['admin', 'principal']), operating.reviewOperatingExpenseRequest);
-router.post('/operating-expenses', roleCheck(['accountant']), periodOpen.byPaidDate, operating.recordOperatingExpense);
+router.post('/operating-expenses', roleCheck(['admin', 'accountant']), periodOpen.byPaidDate, operating.recordOperatingExpense);
 
 // --- G. Cashbook & Accounting Period (5 endpoints) ---
 router.get('/cashbook', roleCheck(['admin', 'principal', 'accountant']), getCashbook);

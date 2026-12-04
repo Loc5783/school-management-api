@@ -170,6 +170,7 @@ const cascadeStudentClassroomChange = async ({
   const today = getWorkDate();
   const cleanName = String(toClassName || '').trim();
 
+  const TuitionFee = require('../models/zone4_finance/TuitionFee');
   await Promise.all([
     PickupRecord.updateMany(
       { ...tenantFilter, studentId, status: 'scheduled', pickupDate: { $gte: today } },
@@ -188,6 +189,11 @@ const cascadeStudentClassroomChange = async ({
     ),
     StudentProfileChangeRequest.updateMany(
       { ...tenantFilter, studentId, status: 'pending' },
+      { $set: { classroomId: toClassroomId, className: cleanName } },
+      sessionOpt
+    ),
+    TuitionFee.updateMany(
+      { ...tenantFilter, studentId, status: { $in: ['unpaid', 'partial'] } },
       { $set: { classroomId: toClassroomId, className: cleanName } },
       sessionOpt
     )

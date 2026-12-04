@@ -1604,17 +1604,14 @@ const parseAndValidateInvoices = async (buffer, { defaultPeriod = '', context = 
   }
 
   // Kiểm tra kỳ đóng và hóa đơn đã tồn tại trong DB
-  let periodClosedFound = false;
-  let closedPeriodName = '';
+  const closedPeriodsSet = new Set();
   const periodsInFile = [...new Set(parsedRows.map(r => r.period).filter(p => PERIOD_REGEX.test(p)))];
 
   for (const p of periodsInFile) {
     try {
       await assertOpen(fromPeriod(p), null, context);
     } catch {
-      periodClosedFound = true;
-      closedPeriodName = p;
-      break;
+      closedPeriodsSet.add(p);
     }
   }
 
@@ -1629,7 +1626,7 @@ const parseAndValidateInvoices = async (buffer, { defaultPeriod = '', context = 
   const existingInvoiceSet = new Set(existingInvoices.map(inv => `${String(inv.studentId)}___${inv.period}`));
 
   for (const item of parsedRows) {
-    if (periodClosedFound && item.period === closedPeriodName) {
+    if (closedPeriodsSet.has(item.period)) {
       item.isValid = false;
       item.errors.push(`Kỳ kế toán ${item.period} đã chốt sổ. Không thể tạo hóa đơn mới trong kỳ đã đóng.`);
     }

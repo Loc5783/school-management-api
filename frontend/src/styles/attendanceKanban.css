@@ -289,20 +289,48 @@
 .akb-board-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
   align-items: stretch;
-  min-height: 540px;
 }
 
-@media (max-width: 1180px) {
-  .akb-board-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.akb-mobile-col-tabs {
+  display: none;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 1120px) {
   .akb-board-grid {
     grid-template-columns: 1fr;
+  }
+
+  .akb-mobile-col-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 6px;
+    margin-bottom: 12px;
+    background: #FFFDF6;
+    border: 1px solid #E5DEC9;
+    border-radius: 14px;
+  }
+
+  .akb-mobile-col-tab {
+    padding: 9px 8px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .akb-mobile-col-tab.active {
+    background: #237B3D;
+    color: #FFFFFF;
+  }
+
+  .akb-column.mobile-hidden {
+    display: none;
   }
 }
 
@@ -314,8 +342,15 @@
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 4px 16px rgba(31, 61, 43, 0.05);
-  max-height: calc(100vh - 220px);
-  min-height: 510px;
+  max-height: calc(100vh - 255px);
+  min-height: 360px;
+}
+
+@media (max-width: 1120px) {
+  .akb-column {
+    max-height: none;
+    min-height: 300px;
+  }
 }
 
 .akb-col-header {
@@ -377,17 +412,19 @@
 }
 
 .akb-subtab {
-  padding: 7px 6px;
+  padding: 6px 4px;
   border-radius: 999px;
   border: 1px solid #E5DEC9;
   background: #F6F1E3;
   color: #475569;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   text-align: center;
   transition: all 0.15s ease;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .akb-subtab:hover {
@@ -607,15 +644,13 @@
 }
 
 .akb-dots-menu {
-  position: absolute;
-  top: 30px;
-  right: 0;
-  z-index: 40;
-  min-width: 215px;
+  position: fixed;
+  z-index: 1200;
+  min-width: 220px;
   background: #FFFFFF;
   border: 1px solid #D9CEB4;
   border-radius: 12px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -651,9 +686,15 @@
 /* Nút thao tác 1 chạm cho cột Chưa điểm danh */
 .akb-quick-actions {
   display: grid;
-  grid-template-columns: 1.35fr 0.95fr 1fr 0.85fr;
+  grid-template-columns: 1.3fr 0.95fr 1fr 0.85fr;
   gap: 6px;
   margin-top: 10px;
+}
+
+@media (max-width: 1440px) and (min-width: 1121px) {
+  .akb-quick-actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .akb-qbtn {
@@ -712,7 +753,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 10px;
   padding-top: 9px;
   border-top: 1px dashed #ECE5D3;
@@ -907,5 +949,19 @@
 .akb-health-chip:hover {
   border-color: #237B3D;
   color: #1B6B32;
+}
+
+.student-row-note-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 210px;
+}
+
+@media (max-width: 1120px) {
+  .student-row-note-col {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
 }
 

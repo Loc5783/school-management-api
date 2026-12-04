@@ -51,8 +51,8 @@ const allNavItems = [
   { to: '/accounting', label: 'Tổng quan kế toán', icon: 'grid', roles: ['accountant'], theme: 'system' },
   { to: '/accounting/expenses', label: 'Sổ chi mua sắm', icon: 'money', roles: ['accountant', 'admin'], theme: 'finance' },
   { to: '/accounting/operating-expenses', label: 'Chi vận hành', icon: 'money', roles: ['admin', 'principal', 'accountant'], theme: 'finance' },
-  { to: '/accounting/cashbook', label: 'Đối soát thu – chi', icon: 'chart', roles: ['accountant', 'admin'], theme: 'finance' },
-  { to: '/accounting/report', label: 'Báo cáo kế toán', icon: 'chart', roles: ['accountant', 'admin'], theme: 'finance' },
+  { to: '/accounting/cashbook', label: 'Đối soát thu – chi', icon: 'chart', roles: ['accountant', 'admin', 'principal'], theme: 'finance' },
+  { to: '/accounting/report', label: 'Báo cáo kế toán', icon: 'chart', roles: ['accountant', 'admin', 'principal'], theme: 'finance' },
   { to: '/kitchen', label: 'Bếp hôm nay', icon: 'grid', roles: ['chef', 'admin'], theme: 'ops' },
   { to: '/nutrition', label: 'Bếp ăn & Bán trú', icon: 'utensils', roles: ['admin', 'principal', 'chef', 'teacher'], theme: 'ops' },
   { to: '/guard', label: 'Tổng quan trực cổng', icon: 'grid', roles: ['guard', 'admin'], theme: 'ops' },
@@ -110,6 +110,17 @@ const adminNavSections = [
     ],
   },
   {
+    id: 'admin-finance-students',
+    label: 'HỌC SINH & TÀI CHÍNH',
+    icon: 'money',
+    theme: 'finance',
+    items: [
+      { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
+      { to: '/finance', label: 'Kỳ thu Học phí & Công nợ', icon: 'money' },
+      { to: '/accounting/report', label: 'Báo cáo & Khóa kỳ Kế toán', icon: 'chart' },
+    ],
+  },
+  {
     id: 'admin-devices-logs',
     label: 'MÁY CHẤM CÔNG & NHẬT KÝ',
     icon: 'clock',
@@ -160,6 +171,7 @@ const principalNavSections = [
       { to: '/finance', label: 'Học phí, Công nợ & Hoàn phí', icon: 'money' },
       { to: '/payroll?tab=approvals', label: 'Duyệt Bảng lương tháng', icon: 'check' },
       { to: '/accounting/operating-expenses', label: 'Duyệt Chi vận hành', icon: 'card' },
+      { to: '/accounting/report', label: 'Báo cáo & Khóa sổ Kế toán', icon: 'chart' },
     ],
   },
   {
@@ -963,10 +975,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     refresh();
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('chat:updated', refresh);
+    window.addEventListener('hoanang:notifications-updated', refresh);
     window.addEventListener('focus', refresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('chat:updated', refresh);
+      window.removeEventListener('hoanang:notifications-updated', refresh);
       window.removeEventListener('focus', refresh);
     };
   }, [user, tenant, loadNotifications, loadUnreadChat]);

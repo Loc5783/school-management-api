@@ -85,12 +85,13 @@ export default function AccountantDashboard() {
           <article className="content-card accounting-metric-warning"><small>NỢ QUÁ HẠN</small><strong>{state.debts ? money(state.debts.summary?.overdueDebt) : '—'}</strong><span>{state.debts?.summary?.invoices ?? '—'} hóa đơn còn nợ trong kỳ</span><Link to={`/finance?tab=debts&period=${period}`}>Xem danh sách →</Link></article>
         </div>
         <div className="toolbar-buttons" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <Link className="button button-primary" to={`/finance?tab=create&period=${period}`}>＋ Tạo kỳ thu tiền {period}</Link>
           <Link className="button button-secondary" to="/accounting/cashbook">Mở sổ đối soát thu – chi →</Link>
           <Link className="button button-secondary" to="/accounting/report">Xem báo cáo kế toán →</Link>
         </div>
         {(state.errors.finance || state.errors.debts) && <p className="accounting-error" role="alert">{state.errors.finance && `Báo cáo thu: ${state.errors.finance}. `}{state.errors.debts && `Công nợ: ${state.errors.debts}.`}</p>}
         <section className="content-card accounting-section">
-          <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to="/finance">Mở sổ học phí</Link></div>
+          <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to={`/finance?period=${period}`}>Mở sổ học phí kỳ {period}</Link></div>
           {state.finance?.byClass?.length ? <div className="accounting-table-wrap"><table><thead><tr><th>Lớp</th><th>Hóa đơn</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th></tr></thead><tbody>{state.finance.byClass.map((item) => <tr key={item._id}><td>{item.className}</td><td>{item.totalStudents}</td><td>{money(item.totalAmount)}</td><td>{money(item.paidAmount)}</td><td>{money(item.totalAmount - item.paidAmount)}</td></tr>)}</tbody></table></div> : <p className="accounting-empty">{state.errors.finance ? 'Chưa tải được báo cáo thu.' : 'Chưa có hóa đơn trong kỳ này.'}</p>}
         </section>
         {hasProcurement && (

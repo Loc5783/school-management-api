@@ -4,6 +4,7 @@
  * hình minh họa SVG thuần Việt để giữ trang AttendanceDetail gọn sạch, dễ bảo trì.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   QUICK_HEALTH_CHIPS,
   formatClockHHhMM,
@@ -213,6 +214,7 @@ export function PresentStudentCard({
   busy,
   isToday,
   hasPickups,
+  canMessageParent,
   onQuickMark,
   onSaveNote,
   onSaveCheckInClock,
@@ -223,6 +225,7 @@ export function PresentStudentCard({
   onNavigateMessages
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(record?.note || '');
   const [editingClock, setEditingClock] = useState(false);
@@ -240,17 +243,51 @@ export function PresentStudentCard({
   const [customPickerName, setCustomPickerName] = useState('');
   const [customPickerRel, setCustomPickerRel] = useState('Người thân');
 
-  const menuRef = useRef(null);
+  const menuBtnRef = useRef(null);
+  const portalMenuRef = useRef(null);
+
+  const toggleDotsMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    const rect = menuBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const estHeight = 230;
+      const openUpward = rect.bottom + estHeight > window.innerHeight - 12 && rect.top > estHeight;
+      setMenuPos({
+        top: openUpward ? Math.max(12, rect.top - estHeight + 16) : rect.bottom + 6,
+        right: Math.max(12, window.innerWidth - rect.right)
+      });
+    }
+    setMenuOpen(true);
+  };
 
   useEffect(() => {
     if (!menuOpen) return undefined;
     const closeOnOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
+      if (
+        menuBtnRef.current &&
+        !menuBtnRef.current.contains(e.target) &&
+        (!portalMenuRef.current || !portalMenuRef.current.contains(e.target))
+      ) {
         setMenuOpen(false);
       }
     };
+    const closeOnScrollOrEsc = (e) => {
+      if (e.type === 'keydown' && e.key !== 'Escape') return;
+      setMenuOpen(false);
+    };
     document.addEventListener('mousedown', closeOnOutside);
-    return () => document.removeEventListener('mousedown', closeOnOutside);
+    window.addEventListener('scroll', closeOnScrollOrEsc, true);
+    window.addEventListener('resize', closeOnScrollOrEsc);
+    window.addEventListener('keydown', closeOnScrollOrEsc);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside);
+      window.removeEventListener('scroll', closeOnScrollOrEsc, true);
+      window.removeEventListener('resize', closeOnScrollOrEsc);
+      window.removeEventListener('keydown', closeOnScrollOrEsc);
+    };
   }, [menuOpen]);
 
   const allergyText = summarizeAllergies(student);
@@ -291,94 +328,103 @@ export function PresentStudentCard({
           </div>
         </div>
 
-        <div className="akb-dots-wrap" ref={menuRef}>
+        <div className="akb-dots-wrap">
           <button
+            ref={menuBtnRef}
             type="button"
             className="akb-dots-btn"
             aria-label="Tùy chọn học sinh"
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={toggleDotsMenu}
           >
             •••
           </button>
-          {menuOpen && (
-            <div className="akb-dots-menu">
-              {record?.status === 'late' ? (
+          {menuOpen &&
+            createPortal(
+              <div
+                ref={portalMenuRef}
+                className="akb-dots-menu"
+                style={{ top: menuPos.top, right: menuPos.right }}
+              >
+                {record?.status === 'late' ? (
+                  <button
+                    type="button"
+                    className="akb-dots-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onQuickMark(student, 'present', record?.note);
+                    }}
+                  >
+                    ✓ Đổi sang Đi học đúng giờ
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="akb-dots-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onQuickMark(student, 'late', record?.note);
+                    }}
+                  >
+                    ⏰ Đánh dấu Đi muộn
+                  </button>
+                )}
                 <button
                   type="button"
                   className="akb-dots-item"
                   onClick={() => {
                     setMenuOpen(false);
-                    onQuickMark(student, 'present', record?.note);
+                    onQuickMark(student, 'absent_permission', record?.note);
                   }}
                 >
-                  ✓ Đổi sang Đi học đúng giờ
+                  📄 Chuyển sang Nghỉ có phép
                 </button>
-              ) : (
                 <button
                   type="button"
                   className="akb-dots-item"
                   onClick={() => {
                     setMenuOpen(false);
-                    onQuickMark(student, 'late', record?.note);
+                    onQuickMark(student, 'absent', record?.note);
                   }}
                 >
-                  ⏰ Đánh dấu Đi muộn
+                  ✕ Chuyển sang Vắng không phép
                 </button>
-              )}
-              <button
-                type="button"
-                className="akb-dots-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onQuickMark(student, 'absent_permission', record?.note);
-                }}
-              >
-                📄 Chuyển sang Nghỉ có phép
-              </button>
-              <button
-                type="button"
-                className="akb-dots-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onQuickMark(student, 'absent', record?.note);
-                }}
-              >
-                ✕ Chuyển sang Vắng không phép
-              </button>
-              <button
-                type="button"
-                className="akb-dots-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenHistory(student);
-                }}
-              >
-                📅 Xem lịch sử chuyên cần
-              </button>
-              <button
-                type="button"
-                className="akb-dots-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onNavigateMessages(student);
-                }}
-              >
-                💬 Nhắn tin Phụ huynh
-              </button>
-              {record?._id && !isDeparted && (
                 <button
                   type="button"
-                  className="akb-dots-item danger"
+                  className="akb-dots-item"
                   onClick={() => {
                     setMenuOpen(false);
-                    onResetUnmarked(student, record);
+                    onOpenHistory(student);
                   }}
                 >
-                  ↩ Hoàn tác về Chưa điểm danh
+                  📅 Xem lịch sử chuyên cần
                 </button>
-              )}
-            </div>
-          )}
+                {canMessageParent && (
+                  <button
+                    type="button"
+                    className="akb-dots-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onNavigateMessages(student);
+                    }}
+                  >
+                    💬 Nhắn tin Phụ huynh
+                  </button>
+                )}
+                {record?._id && !isDeparted && (
+                  <button
+                    type="button"
+                    className="akb-dots-item danger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onResetUnmarked(student, record);
+                    }}
+                  >
+                    ↩ Hoàn tác về Chưa điểm danh
+                  </button>
+                )}
+              </div>,
+              document.body
+            )}
         </div>
       </div>
 
@@ -597,6 +643,7 @@ export function AbsentStudentCard({
   record,
   leaveReq,
   busy,
+  canMessageParent,
   onQuickMark,
   onSaveNote,
   onResetUnmarked,
@@ -658,13 +705,15 @@ export function AbsentStudentCard({
           ✓ Bé đã đến lớp
         </button>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            className="akb-picker-chip"
-            onClick={() => onNavigateMessages(student)}
-          >
-            💬 Hỏi thăm PH
-          </button>
+          {canMessageParent && (
+            <button
+              type="button"
+              className="akb-picker-chip"
+              onClick={() => onNavigateMessages(student)}
+            >
+              💬 Hỏi thăm PH
+            </button>
+          )}
           {record?._id && (
             <button
               type="button"

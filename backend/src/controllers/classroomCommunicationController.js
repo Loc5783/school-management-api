@@ -612,11 +612,14 @@ const saveClassCareReport = async (req, res) => {
             recordedByName: req.user.profile?.fullName || req.user.username,
             sentAt: new Date()
         };
-        if (tenantId) setPayload.tenantId = tenantId;
 
+        // NOTE: Không gán tenantId vào $set khi đã có $setOnInsert.tenantId để tránh lỗi MongoDB Code 40 (ConflictingUpdateOperators)
         const report = await ClassroomDailyCareReport.findOneAndUpdate(
             { classroomId, dateKey, ...tenantFilter },
-            { $set: setPayload, $setOnInsert: tenantId ? { tenantId } : {} },
+            {
+                $set: setPayload,
+                $setOnInsert: tenantId ? { tenantId } : { tenantId: null }
+            },
             { upsert: true, returnDocument: 'after', runValidators: true }
         );
 

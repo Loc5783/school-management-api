@@ -3,6 +3,9 @@ import { generateClientId } from '../utils/storage';
 
 export const getInvoices = (params) => api.get('/finance/invoices', { params });
 export const getFinanceClassrooms = () => api.get('/finance/classrooms');
+export const getFinanceStudents = (params) => api.get('/finance/students', { params });
+export const createSingleStudentInvoice = (data) => api.post('/finance/tuition', data);
+export const notifyTuitionPeriod = (data) => api.post('/finance/tuition/notify-period', data);
 export const getAccountingProcurementOverview = (period) => api.get('/finance/procurement-overview', { params: { period } });
 export const getExpenseOrders = () => api.get('/finance/expense-orders');
 export const getPurchaseExpenses = (period, page = 1) => api.get('/finance/expenses', { params: { period, page } });
@@ -18,6 +21,7 @@ export const getFeeSchedules = (period) => api.get('/finance/fee-schedules', { p
 export const saveFeeSchedule = (data) => api.put('/finance/fee-schedules', data);
 export const deleteFeeSchedule = (id) => api.delete(`/finance/fee-schedules/${id}`);
 export const createClassInvoices = (data) => api.post('/finance/tuition/bulk', data);
+export const createSingleInvoice = (data) => api.post('/finance/tuition', data);
 export const previewClassInvoices = (data) => api.post('/finance/tuition/bulk/preview', data);
 export const addBulkInvoiceItem = (data) => api.post('/finance/tuition/bulk-additional-item', data);
 export const recordPayment = (data, idempotencyKey = generateClientId()) => api.post('/finance/payment', data, { headers: { 'Idempotency-Key': idempotencyKey } });

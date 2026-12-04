@@ -361,8 +361,12 @@ export default function ParentPortal() {
     } catch (err) { setProfileNotice(err.response?.data?.message || "Không thể gửi yêu cầu cập nhật hồ sơ."); }
     finally { setProfileSaving(false); }
   };
-  const upcomingInvoices = data.invoices.filter(
+  const activeInvoices = data.invoices.filter((item) => item.status !== "cancelled");
+  const upcomingInvoices = activeInvoices.filter(
     (item) => (item.totalAmount || 0) > (item.paidAmount || 0),
+  );
+  const completedInvoices = activeInvoices.filter(
+    (item) => (item.totalAmount || 0) <= (item.paidAmount || 0),
   );
   const child = data.profile || selected;
   const todayKey = today();
@@ -402,10 +406,14 @@ export default function ParentPortal() {
     }).format(new Date()).toLowerCase();
     return days.find((day) => String(day.dayOfWeek || "").toLowerCase() === weekdayName) || null;
   }, [currentWeekMenu, todayKey]);
+  const inDueInvoices = upcomingInvoices.filter(
+    (item) => !item.dueDate || toSchoolDateKey(item.dueDate) >= todayKey,
+  );
   const actionItems = [
-    ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} hóa đơn quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
+    ...(hasFinance && overdueInvoices.length ? [{ type: "finance", icon: "money", title: `${overdueInvoices.length} phiếu thu học phí quá hạn`, detail: `Cần thanh toán ${money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))}.`, tab: "finance" }] : []),
+    ...(hasFinance && !overdueInvoices.length && inDueInvoices.length ? [{ type: "finance", icon: "money", title: `Phiếu báo học phí kỳ ${inDueInvoices[0].period}`, detail: `Cần nộp ${money(inDueInvoices.reduce((sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)), 0))} (hạn ${dateText(inDueInvoices[0].dueDate)}).`, tab: "finance" }] : []),
     ...(hasAttendance && pendingLeaves.length ? [{ type: "leave", icon: "calendar", title: `${pendingLeaves.length} đơn xin nghỉ đang chờ duyệt`, detail: "Nhà trường sẽ phản hồi sau khi xét duyệt.", tab: "leave" }] : []),
-    ...(hasNotifications && unreadNotifications.length ? [{ type: "notification", icon: "bell", title: `${unreadNotifications.length} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: hasClassAnnouncements ? "announcements" : "profile" }] : []),
+    ...(hasNotifications && unreadNotifications.length ? [{ type: "notification", icon: "bell", title: `${unreadNotifications.length} thông báo chưa đọc`, detail: unreadNotifications[0]?.title || "Có thông tin mới từ nhà trường.", tab: unreadNotifications[0]?.type === "finance" && hasFinance ? "finance" : hasClassAnnouncements ? "announcements" : "profile" }] : []),
   ];
   return (
     <AppShell
@@ -590,7 +598,39 @@ export default function ParentPortal() {
               {hasNotifications && (
                 <article className="content-card parent-notification-card">
                   <div className="card-heading"><div><p className="card-kicker">THÔNG TIN MỚI</p><h2>Thông báo gần đây</h2></div>{hasClassAnnouncements && <button type="button" className="button button-secondary" onClick={() => openPortalTab("announcements")}>Xem thông báo lớp</button>}</div>
-                  {data.notifications.length ? <div className="parent-dashboard-notifications">{data.notifications.slice(0, 4).map((item) => <button type="button" key={item._id} className={item.isRead ? "" : "unread"} onClick={() => openPortalTab(hasClassAnnouncements ? "announcements" : "profile")}><span><Icon name={item.type === "finance" ? "money" : item.type === "attendance" ? "attendance" : "bell"} size={16} /></span><div><strong>{item.title}</strong><small>{item.message}</small></div>{!item.isRead && <i aria-label="Chưa đọc" />}</button>)}</div> : <div className="empty-state compact">Chưa có thông báo mới từ nhà trường.</div>}
+                  {data.notifications.length ? (
+                    <div className="parent-dashboard-notifications">
+                      {data.notifications.slice(0, 4).map((item) => (
+                        <button
+                          type="button"
+                          key={item._id}
+                          className={item.isRead ? "" : "unread"}
+                          onClick={() =>
+                            openPortalTab(
+                              item.type === "finance" && hasFinance
+                                ? "finance"
+                                : item.type === "attendance" && hasAttendance
+                                  ? "attendance"
+                                  : hasClassAnnouncements
+                                    ? "announcements"
+                                    : "profile"
+                            )
+                          }
+                        >
+                          <span>
+                            <Icon name={item.type === "finance" ? "money" : item.type === "attendance" ? "attendance" : "bell"} size={16} />
+                          </span>
+                          <div>
+                            <strong>{item.title}</strong>
+                            <small>{item.message}</small>
+                          </div>
+                          {!item.isRead && <i aria-label="Chưa đọc" />}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="empty-state compact">Chưa có thông báo mới từ nhà trường.</div>
+                  )}
                 </article>
               )}
             </section>
@@ -907,30 +947,118 @@ export default function ParentPortal() {
             <article className="content-card">
               <div className="card-heading">
                 <div>
-                  <p className="card-kicker">HỌC PHÍ</p>
-                  <h2>Hóa đơn của con</h2>
+                  <p className="card-kicker">PHIẾU BÁO THU HỌC PHÍ</p>
+                  <h2>Khoản cần nộp của {child.fullName}</h2>
                 </div>
               </div>
               {upcomingInvoices.length ? (
-                <div className="parent-invoice-list">
-                  {upcomingInvoices.slice(0, 5).map((item) => (
-                    <article key={item._id}>
+                <div className="parent-invoice-list" style={{ display: "grid", gap: 12, padding: "0 20px 18px" }}>
+                  {upcomingInvoices.map((item) => {
+                    const remaining = Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0));
+                    const extraItemsTotal = (item.additionalItems || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+                    return (
+                      <article
+                        key={item._id}
+                        style={{
+                          padding: "14px 16px",
+                          borderRadius: 13,
+                          border: "1px solid #DFD3B6",
+                          background: "#FFFDF8",
+                          display: "grid",
+                          gap: 10
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
+                          <div>
+                            <strong style={{ fontSize: 15, color: "#0F172A" }}>Kỳ học phí {item.period}</strong>
+                            <small style={{ display: "block", color: "#64748B", marginTop: 2 }}>
+                              Hạn nộp: <strong>{dateText(item.dueDate)}</strong> · Lớp {item.className || child.currentClassName || "—"}
+                            </small>
+                          </div>
+                          <div className="parent-invoice-payment">
+                            <span style={{ fontSize: 16, fontWeight: 800, color: "#B91C1C" }}>{money(remaining)}</span>
+                            <button type="button" onClick={() => setOnlinePaymentInvoice(item)}>
+                              <Icon name="money" size={14} /> Xem chi tiết &amp; Đóng phí
+                            </button>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+                            gap: 8,
+                            padding: "10px 12px",
+                            borderRadius: 10,
+                            background: "#FAF3DF",
+                            fontSize: 12
+                          }}
+                        >
+                          <div><span style={{ color: "#64748B" }}>Học phí chính:</span> <strong style={{ display: "block" }}>{money(item.tuitionBase || 0)}</strong></div>
+                          <div><span style={{ color: "#64748B" }}>Tiền ăn bán trú:</span> <strong style={{ display: "block" }}>{money(item.mealFee || 0)}</strong></div>
+                          {((item.busFee || 0) + (item.extraFee || 0) + extraItemsTotal) > 0 && (
+                            <div><span style={{ color: "#64748B" }}>Xe &amp; Khoản khác:</span> <strong style={{ display: "block" }}>{money((item.busFee || 0) + (item.extraFee || 0) + extraItemsTotal)}</strong></div>
+                          )}
+                          {(item.discount || 0) > 0 && (
+                            <div><span style={{ color: "#15803D" }}>Trừ nghỉ phép / Giảm:</span> <strong style={{ display: "block", color: "#15803D" }}>−{money(item.discount)}</strong></div>
+                          )}
+                          {(item.paidAmount || 0) > 0 && (
+                            <div><span style={{ color: "#1D4ED8" }}>Đã nộp:</span> <strong style={{ display: "block", color: "#1D4ED8" }}>{money(item.paidAmount)}</strong></div>
+                          )}
+                        </div>
+
+                        {item.note && (
+                          <p style={{ margin: 0, fontSize: 12, color: "#14532D", background: "#EFFBD9", padding: "7px 10px", borderRadius: 8 }}>
+                            📝 {item.note}
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="empty-state compact">
+                  Bé không có khoản học phí nào còn nợ trong kỳ hiện tại.
+                </div>
+              )}
+            </article>
+
+            <article className="content-card">
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">LỊCH SỬ ĐÓNG HỌC PHÍ</p>
+                  <h2>Các kỳ đã hoàn tất ({completedInvoices.length})</h2>
+                </div>
+              </div>
+              {completedInvoices.length ? (
+                <div style={{ display: "grid", gap: 8, padding: "0 20px 18px" }}>
+                  {completedInvoices.slice(0, 8).map((item) => (
+                    <div
+                      key={item._id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        border: "1px solid #E2E8F0",
+                        background: "#F8FAFC"
+                      }}
+                    >
                       <div>
-                        <strong>Tháng {item.period}</strong>
-                        <small>Hạn thanh toán: {dateText(item.dueDate)}</small>
+                        <strong style={{ fontSize: 13.5, color: "#0F172A" }}>Kỳ {item.period}</strong>
+                        <small style={{ display: "block", color: "#64748B", fontSize: 11.5 }}>
+                          Đã nộp đủ: {money(item.paidAmount || item.totalAmount || 0)}
+                          {(item.discount || 0) > 0 ? ` · Đã khấu trừ: ${money(item.discount)}` : ""}
+                        </small>
                       </div>
-                      <div className="parent-invoice-payment">
-                        <span>{money(Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)))}</span>
-                        <button type="button" onClick={() => setOnlinePaymentInvoice(item)}>
-                          <Icon name="money" size={14} /> Thanh toán online
-                        </button>
-                      </div>
-                    </article>
+                      <span className="student-status enrolled">Đã nộp đủ</span>
+                    </div>
                   ))}
                 </div>
               ) : (
                 <div className="empty-state compact">
-                  Chưa có hóa đơn cần theo dõi.
+                  Chưa có lịch sử kỳ thu hoàn tất.
                 </div>
               )}
             </article>
@@ -1139,14 +1267,63 @@ export default function ParentPortal() {
                   if (e.target === e.currentTarget) setOnlinePaymentInvoice(null);
                 }}
               >
-                <section className="content-card parent-payment-coming-soon">
+                <section className="content-card parent-payment-coming-soon" style={{ textAlign: "left", width: "min(500px, calc(100% - 28px))" }}>
                   <button type="button" className="parent-payment-close" onClick={() => setOnlinePaymentInvoice(null)} aria-label="Đóng">×</button>
-                  <span className="parent-payment-icon"><Icon name="money" size={27} /></span>
-                  <p className="card-kicker">THANH TOÁN HỌC PHÍ ONLINE</p>
-                  <h2 id="online-payment-title">Tính năng đang phát triển</h2>
-                  <p>Nhà trường đang hoàn thiện thanh toán bằng mã QR. Khi được kích hoạt, QR sẽ tự điền đúng số tiền và mã hóa đơn của bé.</p>
-                  <div className="parent-payment-summary"><span>Học phí kỳ {onlinePaymentInvoice.period}</span><strong>{money(Math.max(0, (onlinePaymentInvoice.totalAmount || 0) - (onlinePaymentInvoice.paidAmount || 0)))}</strong></div>
-                  <button type="button" className="button button-primary" onClick={() => setOnlinePaymentInvoice(null)}>Đã hiểu</button>
+                  <p className="card-kicker">CHI TIẾT PHIẾU BÁO THU &amp; HƯỚNG DẪN ĐÓNG HỌC PHÍ</p>
+                  <h2 id="online-payment-title" style={{ marginTop: 4 }}>Học phí kỳ {onlinePaymentInvoice.period} — {child.fullName}</h2>
+
+                  <div style={{ display: "grid", gap: 6, margin: "14px 0", padding: "12px 14px", borderRadius: 12, background: "#FAF6EA", border: "1px solid #DFD3B6", fontSize: 13 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>Học phí chính:</span><strong>{money(onlinePaymentInvoice.tuitionBase || 0)}</strong></div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>Tiền ăn bán trú:</span><strong>{money(onlinePaymentInvoice.mealFee || 0)}</strong></div>
+                    {(onlinePaymentInvoice.busFee || 0) > 0 && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Tiền xe đưa đón:</span><strong>{money(onlinePaymentInvoice.busFee)}</strong></div>}
+                    {(onlinePaymentInvoice.extraFee || 0) > 0 && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Khoản thu định kỳ khác:</span><strong>{money(onlinePaymentInvoice.extraFee)}</strong></div>}
+                    {(onlinePaymentInvoice.additionalItems || []).map((ext, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between" }}><span>{ext.name}:</span><strong>{money(ext.amount)}</strong></div>
+                    ))}
+                    {(onlinePaymentInvoice.discount || 0) > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", color: "#15803D" }}><span>Khấu trừ nghỉ phép / Miễn giảm:</span><strong>−{money(onlinePaymentInvoice.discount)}</strong></div>
+                    )}
+                    {(onlinePaymentInvoice.paidAmount || 0) > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", color: "#1D4ED8" }}><span>Đã thanh toán:</span><strong>−{money(onlinePaymentInvoice.paidAmount)}</strong></div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, borderTop: "1px dashed #CBD5E1", fontSize: 15 }}>
+                      <strong>Số tiền cần đóng:</strong>
+                      <strong style={{ color: "#B91C1C" }}>{money(Math.max(0, (onlinePaymentInvoice.totalAmount || 0) - (onlinePaymentInvoice.paidAmount || 0)))}</strong>
+                    </div>
+                  </div>
+
+                  {onlinePaymentInvoice.note && (
+                    <p style={{ margin: "0 0 12px", padding: "8px 10px", borderRadius: 8, background: "#EFFBD9", color: "#14532D", fontSize: 12 }}>
+                      {onlinePaymentInvoice.note}
+                    </p>
+                  )}
+
+                  <div style={{ padding: "12px 14px", borderRadius: 12, background: "#F8FAFC", border: "1px solid #E2E8F0", marginBottom: 16 }}>
+                    <small style={{ display: "block", color: "#64748B", fontWeight: 700 }}>NỘI DUNG CHUYỂN KHOẢN CHUẨN ĐỂ KẾ TOÁN ĐỐI SOÁT NHANH:</small>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 6 }}>
+                      <code style={{ fontSize: 13, fontWeight: 800, color: "#0F172A" }}>
+                        {`${child.studentCode || ""} ${child.fullName || ""} HP ${onlinePaymentInvoice.period}`.trim()}
+                      </code>
+                      <button
+                        type="button"
+                        className="button button-soft-emerald"
+                        style={{ padding: "5px 10px", fontSize: 11.5 }}
+                        onClick={() => {
+                          const memo = `${child.studentCode || ""} ${child.fullName || ""} HP ${onlinePaymentInvoice.period}`.trim();
+                          navigator.clipboard?.writeText(memo).catch(() => {});
+                        }}
+                      >
+                        Sao chép
+                      </button>
+                    </div>
+                    <small style={{ display: "block", marginTop: 6, color: "#64748B", fontSize: 11.5 }}>
+                      Quý phụ huynh có thể chuyển khoản theo nội dung trên hoặc nộp trực tiếp tại phòng Kế toán nhà trường. Ngay khi ghi nhận, biên lai điện tử sẽ cập nhật tự động trên ứng dụng.
+                    </small>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button type="button" className="button button-primary" onClick={() => setOnlinePaymentInvoice(null)}>Đóng</button>
+                  </div>
                 </section>
               </div>,
               document.body

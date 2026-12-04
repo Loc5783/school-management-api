@@ -14,6 +14,7 @@ const FeeScheduleSchema = new mongoose.Schema({
     extraFee: { type: Number, default: 0, min: 0 },
     additionalItems: [{ name: { type: String, required: true }, amount: { type: Number, required: true, min: 0 } }],
     discount: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, default: 0, min: 0 },
     dueDate: { type: Date, required: true },
     note: { type: String, default: '', maxlength: 1000 },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }

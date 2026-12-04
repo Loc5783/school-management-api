@@ -263,6 +263,7 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
 
   const [monthYear, monthNum] = String(data.selectedMonth || '').split('-');
   const displayMonthLabel = monthNum && monthYear ? `Tháng ${monthNum}/${monthYear}` : data.selectedMonth;
+  const financePeriodLink = monthNum && monthYear ? `/finance?period=${monthNum}-${monthYear}` : '/finance';
 
   return (
     <div className="bgh-workspace">
@@ -455,7 +456,10 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
                     <span className="bgh-kicker">BÁO CÁO TÀI CHÍNH &amp; DÒNG TIỀN</span>
                     <h2>Thu – Chi – Công nợ ({displayMonthLabel})</h2>
                   </div>
-                  <Link to="/finance" className="bgh-card-link">
+                  <Link
+                    to={financePeriodLink}
+                    className="bgh-card-link"
+                  >
                     Chi tiết Học phí →
                   </Link>
                 </div>
@@ -730,7 +734,10 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
               <span className="bgh-kicker">CHI TIẾT TÀI CHÍNH THEO LỚP ({displayMonthLabel.toUpperCase()})</span>
               <h2>Tiến độ Thu học phí &amp; Công nợ từng lớp</h2>
             </div>
-            <Link to="/finance" className="button button-secondary">
+            <Link
+              to={financePeriodLink}
+              className="button button-secondary"
+            >
               Mở Quản lý Hóa đơn Học phí
             </Link>
           </div>

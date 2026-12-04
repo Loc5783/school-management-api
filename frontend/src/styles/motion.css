@@ -702,6 +702,16 @@ button.is-busy:not(:has(.loading-orb, .hik-spinner, .hn-btn-spinner))::before {
   margin-right: 0;
 }
 
+/* Giữ cố định kích thước các nút nhỏ trên thẻ Kanban (chỉ dùng dải sáng ::after, không chèn thêm vòng xoay làm tràn lưới) */
+.akb-qbtn[data-hn-net-busy='true']::before,
+.akb-qbtn[data-hn-react-busy='true']::before,
+.akb-picker-chip[data-hn-net-busy='true']::before,
+.akb-picker-chip[data-hn-react-busy='true']::before,
+.akb-dots-item[data-hn-net-busy='true']::before,
+.akb-dots-item[data-hn-react-busy='true']::before {
+  display: none !important;
+}
+
 /* Dải sáng tiến trình lướt ngang bề mặt nút */
 button[data-hn-net-busy='true']::after,
 button[data-hn-react-busy='true']::after,

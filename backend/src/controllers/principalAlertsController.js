@@ -210,9 +210,11 @@ const getPrincipalAlerts = async (req, res) => {
     const overdueThreshold = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000); // 3 ngày
     const [pendingRefunds, pendingExpenses, pendingLeaves, pendingPayrolls, pendingProfiles, overdueTasks] = await Promise.all([
       TuitionRefundRequest.find({ status: 'pending', createdAt: { $lt: overdueThreshold }, ...tenantFilter })
-        .select('amount createdAt studentName reason').lean(),
+        .select('invoiceId amount createdAt reason')
+        .populate('invoiceId', 'studentName')
+        .lean(),
       OperatingExpenseRequest.find({ status: 'pending', createdAt: { $lt: overdueThreshold }, ...tenantFilter })
-        .select('payee amount createdAt purpose category').lean(),
+        .select('payee amount createdAt description category').lean(),
       LeaveRequest.find({ status: 'pending', createdAt: { $lt: overdueThreshold }, ...tenantFilter })
         .select('employeeName startDate endDate createdAt').lean(),
       Payroll.find({ status: 'reviewed', updatedAt: { $lt: overdueThreshold }, ...tenantFilter })
@@ -231,7 +233,7 @@ const getPrincipalAlerts = async (req, res) => {
         id: r._id,
         type: 'refund',
         typeLabel: 'Hoàn học phí',
-        title: `Hoàn phí: ${new Intl.NumberFormat('vi-VN').format(r.amount)} đ (${r.studentName || 'Học sinh'})`,
+        title: `Hoàn phí: ${new Intl.NumberFormat('vi-VN').format(r.amount)} đ (${r.invoiceId?.studentName || 'Học sinh'})`,
         createdAt: r.createdAt,
         dueDate: null,
         daysOverdue: Math.max(1, Math.floor((now - new Date(r.createdAt)) / (1000 * 60 * 60 * 24))),

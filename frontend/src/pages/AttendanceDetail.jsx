@@ -94,10 +94,11 @@ export default function AttendanceDetail() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const hasPickups = isTenantModuleEnabled('pickups');
-  const hasDailyCare = isTenantModuleEnabled('dailyCare');
+  const hasDailyCare = isTenantModuleEnabled('daily_care');
   const hasNutrition = isTenantModuleEnabled('nutrition');
-  const hasMessages = isTenantModuleEnabled('parentPortal');
+  const hasMessages = isTenantModuleEnabled('chat');
   const role = getStoredUser()?.role || '';
+  const canMessageParent = hasMessages && role === 'teacher';
 
   const activeTab = hasPickups && searchParams.get('tab') === 'departure' ? 'departure' : 'arrival';
   const urlDate = searchParams.get('date');
@@ -124,6 +125,7 @@ export default function AttendanceDetail() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [presentSubTab, setPresentSubTab] = useState('all'); // 'all' | 'staying' | 'departed'
   const [absentSubTab, setAbsentSubTab] = useState('all'); // 'all' | 'excused' | 'unexcused'
+  const [mobileColTab, setMobileColTab] = useState('unmarked'); // 'unmarked' | 'present' | 'absent'
   const [notice, setNotice] = useState(null);
   const [page, setPage] = useState(1);
 
@@ -354,6 +356,22 @@ export default function AttendanceDetail() {
     const existingRecord = attendanceMap[sid];
     const nextNote = customNote !== undefined ? customNote : existingRecord?.note || '';
 
+    // Cập nhật lạc quan (Optimistic UI) giúp thẻ chuyển cột mượt ngay lập tức, hoàn nguyên nếu lỗi mạng
+    const prevRecord = existingRecord ? { ...existingRecord } : undefined;
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [sid]: {
+        ...(prev[sid] || {}),
+        studentId: student._id,
+        status: targetStatus,
+        note: nextNote,
+        checkInTime:
+          ['present', 'late'].includes(targetStatus)
+            ? prev[sid]?.checkInTime || new Date().toISOString()
+            : null
+      }
+    }));
+
     try {
       if (student.isHistoricalMember && existingRecord?._id) {
         await updateAttendance(existingRecord._id, { status: targetStatus, note: nextNote });
@@ -367,6 +385,12 @@ export default function AttendanceDetail() {
       }
       await Promise.all([refreshClassAttendanceOnly(), refreshPickupRosterSafe(), refreshClassOverview()]);
     } catch (err) {
+      setAttendanceMap((prev) => {
+        const reverted = { ...prev };
+        if (prevRecord) reverted[sid] = prevRecord;
+        else delete reverted[sid];
+        return reverted;
+      });
       setNotice({
         type: 'error',
         text: err.response?.data?.message || `Không thể cập nhật điểm danh cho bé ${student.fullName}.`
@@ -907,7 +931,7 @@ export default function AttendanceDetail() {
               Bán trú &amp; Thực đơn
             </Link>
           )}
-          {hasMessages && ['admin', 'principal', 'teacher'].includes(role) && (
+          {canMessageParent && (
             <Link className="akb-hub-pill" to="/messages">
               <Icon name="bell" size={16} />
               Tương tác Phụ huynh
@@ -1104,9 +1128,37 @@ export default function AttendanceDetail() {
             </section>
           ) : viewMode === 'board' ? (
             /* ==================== CHẾ ĐỘ 1: BẢNG 3 CỘT KANBAN HIỆN ĐẠI ==================== */
-            <div className="akb-board-grid">
+            <>
+              <div className="akb-mobile-col-tabs" role="tablist" aria-label="Chuyển cột trên màn hình nhỏ">
+                <button
+                  type="button"
+                  className={`akb-mobile-col-tab ${mobileColTab === 'unmarked' ? 'active' : ''}`}
+                  onClick={() => setMobileColTab('unmarked')}
+                >
+                  Chưa ĐD ({unmarkedCount})
+                </button>
+                <button
+                  type="button"
+                  className={`akb-mobile-col-tab ${mobileColTab === 'present' ? 'active' : ''}`}
+                  onClick={() => setMobileColTab('present')}
+                >
+                  Đi học ({arrivedCount})
+                </button>
+                <button
+                  type="button"
+                  className={`akb-mobile-col-tab ${mobileColTab === 'absent' ? 'active' : ''}`}
+                  onClick={() => setMobileColTab('absent')}
+                >
+                  Nghỉ học ({absentCount})
+                </button>
+              </div>
+
+              <div className="akb-board-grid">
               {/* CỘT 1: CHƯA ĐIỂM DANH */}
-              <section className="akb-column" aria-label="Cột học sinh chưa điểm danh">
+              <section
+                className={`akb-column ${mobileColTab !== 'unmarked' ? 'mobile-hidden' : ''}`}
+                aria-label="Cột học sinh chưa điểm danh"
+              >
                 <header className="akb-col-header unmarked">
                   <div className="akb-col-title">
                     <span className="akb-col-icon">🎒</span>
@@ -1142,7 +1194,10 @@ export default function AttendanceDetail() {
               </section>
 
               {/* CỘT 2: ĐI HỌC (TẤT CẢ / CHƯA VỀ / ĐÃ VỀ) */}
-              <section className="akb-column" aria-label="Cột học sinh đi học">
+              <section
+                className={`akb-column ${mobileColTab !== 'present' ? 'mobile-hidden' : ''}`}
+                aria-label="Cột học sinh đi học"
+              >
                 <header className="akb-col-header present">
                   <div className="akb-col-title">
                     <span className="akb-col-icon">🧒</span>
@@ -1201,6 +1256,7 @@ export default function AttendanceDetail() {
                           busy={Boolean(busyStudentIds[sid])}
                           isToday={isToday}
                           hasPickups={hasPickups}
+                          canMessageParent={canMessageParent}
                           onQuickMark={handleKanbanQuickMark}
                           onSaveNote={handleKanbanSaveNote}
                           onSaveCheckInClock={handleKanbanSaveCheckInClock}
@@ -1217,7 +1273,10 @@ export default function AttendanceDetail() {
               </section>
 
               {/* CỘT 3: NGHỈ HỌC (TẤT CẢ / CÓ PHÉP / KHÔNG PHÉP) */}
-              <section className="akb-column" aria-label="Cột học sinh nghỉ học">
+              <section
+                className={`akb-column ${mobileColTab !== 'absent' ? 'mobile-hidden' : ''}`}
+                aria-label="Cột học sinh nghỉ học"
+              >
                 <header className="akb-col-header absent">
                   <div className="akb-col-title">
                     <span className="akb-col-icon">📕</span>
@@ -1270,6 +1329,7 @@ export default function AttendanceDetail() {
                           record={attendanceMap[sid]}
                           leaveReq={leaveByStudentMap[sid]}
                           busy={Boolean(busyStudentIds[sid])}
+                          canMessageParent={canMessageParent}
                           onQuickMark={handleKanbanQuickMark}
                           onSaveNote={handleKanbanSaveNote}
                           onResetUnmarked={handleKanbanResetUnmarked}
@@ -1281,7 +1341,8 @@ export default function AttendanceDetail() {
                   )}
                 </div>
               </section>
-            </div>
+              </div>
+            </>
           ) : (
             /* ==================== CHẾ ĐỘ 2: DANH SÁCH BẢNG TRUYỀN THỐNG ==================== */
             <>
@@ -1409,7 +1470,7 @@ export default function AttendanceDetail() {
                             </button>
                           ))}
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 210 }}>
+                        <div className="student-row-note-col">
                           <input
                             className="note-input"
                             value={record.note || ''}

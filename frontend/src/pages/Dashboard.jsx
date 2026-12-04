@@ -112,9 +112,11 @@ export default function Dashboard() {
     {
       title: isTenantModuleEnabled('finance', tenant) ? 'Điểm danh & Thu Học phí' : 'Điểm danh Lớp học',
       desc: isTenantModuleEnabled('finance', tenant) ? 'Tự trừ tiền ăn nghỉ có phép' : 'Theo dõi chuyên cần & đơn nghỉ',
-      to: ['admin', 'accountant', 'principal'].includes(role) && isRouteAllowedByTenant('/finance?tab=create', tenant)
+      to: ['admin', 'accountant'].includes(role) && isRouteAllowedByTenant('/finance?tab=create', tenant)
         ? '/finance?tab=create'
-        : '/attendance',
+        : role === 'principal' && isRouteAllowedByTenant('/finance', tenant)
+          ? '/finance'
+          : '/attendance',
       tone: 'green',
       icon: 'money'
     }

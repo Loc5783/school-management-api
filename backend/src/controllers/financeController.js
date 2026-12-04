@@ -204,11 +204,173 @@ const getFinanceClassrooms = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const data = await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name').sort({ name: 1 }).lean();
+        const data = await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name ageGroup').sort({ name: 1 }).lean();
         return res.json({ success: true, data });
     } catch (error) {
         return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể tải danh sách lớp cho kỳ thu' });
     }
+};
+
+/**
+ * Tra cứu danh sách học sinh đang theo học gọn nhẹ phục vụ Kế toán / Admin lập phiếu thu lẻ
+ * mà không mở rộng quyền truy cập hồ sơ y tế chi tiết tại /api/students.
+ */
+const getFinanceStudents = async (req, res) => {
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const { classroomId, search = '' } = req.query;
+        const filter = { status: 'enrolled', ...tenantFilter };
+        if (classroomId) {
+            if (!isValidObjectId(classroomId)) {
+                return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
+            }
+            filter.classroomId = classroomId;
+        }
+        const cleanSearch = String(search || '').trim();
+        if (cleanSearch) {
+            const escaped = cleanSearch.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            filter.$or = [
+                { fullName: { $regex: escaped, $options: 'i' } },
+                { studentCode: { $regex: escaped, $options: 'i' } },
+                { nickname: { $regex: escaped, $options: 'i' } }
+            ];
+        }
+        const data = await Student.find(filter)
+            .select('_id studentCode fullName nickname classroomId currentClassName className')
+            .sort({ className: 1, fullName: 1 })
+            .limit(300)
+            .lean();
+        return res.json({ success: true, data });
+    } catch (error) {
+        return res.status(error.statusCode || 500).json({
+            message: error.statusCode ? error.message : 'Không thể tải danh sách học sinh lập phiếu thu'
+        });
+    }
+};
+
+/**
+ * Gửi thông báo phát hành Kỳ thu học phí mới tới tài khoản Phụ huynh liên kết và Ban Giám hiệu.
+ * Tách biệt rõ ngữ điệu lịch sự đầu kỳ với thông báo "Nhắc nợ quá hạn".
+ */
+const dispatchTuitionPeriodNotifications = async ({
+    invoices,
+    period,
+    actorUser,
+    tenantId,
+    tenantFilter,
+    notifyPrincipal = false,
+    forceResend = false
+}) => {
+    const activeInvoices = (invoices || []).filter(
+        (inv) => inv && ['unpaid', 'partial'].includes(inv.status) && (Number(inv.totalAmount) - Number(inv.paidAmount || 0)) > 0
+    );
+    if (!activeInvoices.length) {
+        return { invoices: 0, notifications: 0, skippedAlreadySent: 0, unlinkedInvoices: 0 };
+    }
+
+    const studentIds = [...new Set(activeInvoices.map((inv) => inv.studentId).filter(Boolean))];
+    const [parentUsers, principalUsers] = await Promise.all([
+        studentIds.length
+            ? User.find({
+                role: 'parent',
+                status: 'active',
+                'parentInfo.studentIds': { $in: studentIds },
+                ...tenantFilter
+            })
+                .select('_id parentInfo.studentIds')
+                .lean()
+            : [],
+        notifyPrincipal
+            ? User.find({ role: 'principal', status: 'active', ...tenantFilter }).select('_id').lean()
+            : []
+    ]);
+
+    const parentsByStudent = new Map();
+    for (const parent of parentUsers) {
+        for (const sid of parent.parentInfo?.studentIds || []) {
+            const key = String(sid);
+            if (!parentsByStudent.has(key)) parentsByStudent.set(key, []);
+            parentsByStudent.get(key).push(parent);
+        }
+    }
+
+    const todayKey = getWorkDate();
+    const notificationDocs = [];
+
+    for (const inv of activeInvoices) {
+        const parents = parentsByStudent.get(String(inv.studentId)) || [];
+        const remaining = Math.max(0, (Number(inv.totalAmount) || 0) - (Number(inv.paidAmount) || 0));
+        const dueStr = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('vi-VN') : '';
+        const hasMealCredit = String(inv.note || '').includes('Khấu trừ');
+        const dedupScope = forceResend ? `tuition_reissue:${todayKey}` : `tuition_issue:${period}`;
+
+        for (const parent of parents) {
+            notificationDocs.push({
+                ...(tenantId ? { tenantId } : {}),
+                recipientId: parent._id,
+                title: `Thông báo học phí kỳ ${period}`,
+                message: `Nhà trường gửi phiếu báo học phí kỳ ${period} của bé ${inv.studentName}: Cần đóng ${remaining.toLocaleString('vi-VN')}đ${hasMealCredit ? ' (đã đối soát khấu trừ tiền ăn ngày nghỉ phép)' : ''}${dueStr ? `, hạn nộp ${dueStr}` : ''}.`,
+                type: 'finance',
+                link: '/parent-portal?tab=finance',
+                createdBy: actorUser?._id,
+                deduplicationKey: `${dedupScope}:${inv._id}:${parent._id}`,
+                metadata: { invoiceId: inv._id, studentId: inv.studentId, period, kind: 'billing_issue' }
+            });
+        }
+    }
+
+    let created = 0;
+    if (notificationDocs.length) {
+        const bulkRes = await Notification.bulkWrite(
+            notificationDocs.map((doc) => ({
+                updateOne: {
+                    filter: { ...tenantFilter, deduplicationKey: doc.deduplicationKey },
+                    update: { $setOnInsert: doc },
+                    upsert: true
+                }
+            })),
+            { ordered: false }
+        );
+        created = bulkRes?.upsertedCount || 0;
+    }
+
+    if (notifyPrincipal && principalUsers.length) {
+        const totalIssuedAmount = activeInvoices.reduce(
+            (sum, inv) => sum + Math.max(0, (Number(inv.totalAmount) || 0) - (Number(inv.paidAmount) || 0)),
+            0
+        );
+        const actorLabel = actorUser?.profile?.fullName || actorUser?.username || 'Bộ phận Kế toán';
+        const principalDocs = principalUsers.map((p) => ({
+            ...(tenantId ? { tenantId } : {}),
+            recipientId: p._id,
+            title: `Phát hành kỳ thu học phí ${period}`,
+            message: `${actorLabel} vừa phát hành ${activeInvoices.length} phiếu thu học phí kỳ ${period} (Tổng phải thu: ${totalIssuedAmount.toLocaleString('vi-VN')}đ).`,
+            type: 'finance',
+            link: `/finance?period=${period}`,
+            createdBy: actorUser?._id,
+            metadata: { period, count: activeInvoices.length, totalIssuedAmount, kind: 'billing_issue_summary' }
+        }));
+        await Notification.insertMany(principalDocs).catch(() => {});
+    }
+
+    const skippedAlreadySent = Math.max(0, notificationDocs.length - created);
+    const unlinkedInvoices = activeInvoices.filter((inv) => !parentsByStudent.has(String(inv.studentId))).length;
+
+    return {
+        invoices: activeInvoices.length,
+        notifications: created,
+        skippedAlreadySent,
+        unlinkedInvoices
+    };
+};
+
+const sortPeriodsChronologicallyDesc = (a, b) => {
+    const [mA, yA] = String(a?.period || '').split('-').map(Number);
+    const [mB, yB] = String(b?.period || '').split('-').map(Number);
+    const scoreA = (yA || 0) * 100 + (mA || 0);
+    const scoreB = (yB || 0) * 100 + (mB || 0);
+    return scoreB - scoreA;
 };
 
 const getFeeSchedules = async (req, res) => {
@@ -217,7 +379,22 @@ const getFeeSchedules = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const data = await FeeSchedule.find({ period, ...tenantFilter }).sort({ classroomName: 1 }).lean();
+        const raw = await FeeSchedule.find({ period, ...tenantFilter }).sort({ classroomName: 1 }).lean();
+        const data = raw.map((item) => ({
+            ...item,
+            totalAmount:
+                typeof item.totalAmount === 'number' && item.totalAmount > 0
+                    ? item.totalAmount
+                    : Math.max(
+                          0,
+                          (Number(item.tuitionBase) || 0) +
+                              (Number(item.mealFee) || 0) +
+                              (Number(item.busFee) || 0) +
+                              (Number(item.extraFee) || 0) +
+                              (item.additionalItems || []).reduce((s, ad) => s + (Number(ad.amount) || 0), 0) -
+                              (Number(item.discount) || 0)
+                      )
+        }));
         return res.json({ success: true, data });
     } catch (error) { return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể tải mức thu đã lưu' }); }
 };
@@ -317,7 +494,22 @@ const createTuitionFee = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
-        const { studentId, period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, note, additionalItems } = req.body;
+        const {
+            studentId,
+            period,
+            tuitionBase,
+            mealFee,
+            busFee,
+            extraFee,
+            discount,
+            dueDate,
+            note,
+            additionalItems,
+            deductPriorMeal = true,
+            creditPeriod = '',
+            dailyMealCreditRate,
+            notifyParents = false
+        } = req.body;
         const input = validateInvoiceInput({ period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, additionalItems });
 
         if (!isValidStudentId(studentId)) {
@@ -346,8 +538,14 @@ const createTuitionFee = async (req, res) => {
         }
 
         // Tự động khấu trừ tiền ăn từ số ngày nghỉ có phép của tháng trước (nếu có)
-        const { prevPeriodLabel, byStudentId: creditByStudent } = await computePriorMonthMealCredits([student._id], period, input.mealFee, tenantFilter);
-        const resolvedInvoiceInput = applyStudentMealCreditToInput(input, note, creditByStudent.get(String(student._id)), prevPeriodLabel);
+        const { prevPeriodLabel, byStudentId: creditByStudent } = await computePriorMonthMealCredits(
+            [student._id],
+            period,
+            input.mealFee,
+            tenantFilter,
+            { deductPriorMeal, creditPeriod, dailyMealCreditRate }
+        );
+        const resolvedInvoiceInput = applyStudentMealCreditToInput(input, note, creditByStudent.get(String(student._id)), prevPeriodLabel || creditPeriod || period);
 
         // Tính tổng
         const fee = new TuitionFee({
@@ -380,9 +578,26 @@ const createTuitionFee = async (req, res) => {
             await fee.save({ session });
         });
 
+        let notificationSummary = null;
+        if (notifyParents) {
+            try {
+                notificationSummary = await dispatchTuitionPeriodNotifications({
+                    invoices: [fee],
+                    period,
+                    actorUser: req.user,
+                    tenantId,
+                    tenantFilter,
+                    notifyPrincipal: req.user?.role === 'accountant'
+                });
+            } catch (notifErr) {
+                console.error('Lỗi gửi thông báo học phí lẻ:', notifErr);
+            }
+        }
+
         res.status(201).json({
             message: 'Tạo hóa đơn học phí thành công',
-            data: fee
+            data: fee,
+            ...(notificationSummary ? { notificationSummary } : {})
         });
     } catch (err) {
         if (err.code === 11000) return res.status(409).json({ message: 'Học sinh đã có hóa đơn cho kỳ này' });
@@ -404,6 +619,9 @@ const createBulkTuitionFees = async (req, res) => {
         const {
             classroomId,
             applyToAll = false,
+            useSavedClassSchedules = false,
+            skipExisting = false,
+            notifyParents = false,
             period,
             tuitionBase,
             mealFee,
@@ -435,17 +653,59 @@ const createBulkTuitionFees = async (req, res) => {
             return res.status(404).json({ message: applyToAll ? 'Không có học sinh đang theo học trong các lớp hoạt động' : 'Không có học sinh nào trong lớp' });
         }
 
+        // Hỗ trợ tự động áp dụng biểu phí mẫu riêng của từng lớp khi phát hành toàn trường
+        const classInputMap = new Map();
+        if (applyToAll && useSavedClassSchedules) {
+            const schedules = await FeeSchedule.find({ period, ...tenantFilter }).lean();
+            for (const sch of schedules) {
+                if (sch.classroomId) {
+                    try {
+                        classInputMap.set(String(sch.classroomId), validateInvoiceInput({
+                            period,
+                            tuitionBase: sch.tuitionBase,
+                            mealFee: sch.mealFee,
+                            busFee: sch.busFee,
+                            extraFee: sch.extraFee,
+                            discount: sch.discount,
+                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : dueDate,
+                            additionalItems: sch.additionalItems || additionalItems
+                        }));
+                    } catch {
+                        // Bỏ qua nếu biểu phí mẫu cũ không hợp lệ, dùng mức thu mặc định từ form
+                    }
+                }
+            }
+        }
+
         const existed = await TuitionFee.find({
             studentId: { $in: students.map((student) => student._id) },
             period,
             status: { $ne: 'cancelled' },
             ...tenantFilter
-        }).select('studentName className');
-        if (existed.length) return res.status(409).json({ message: `${applyToAll ? 'Các lớp đã chọn' : 'Lớp'} đã có ${existed.length} hóa đơn kỳ ${period}. Không lập chồng hóa đơn.`, data: existed });
+        }).select('studentId studentName className');
+
+        if (existed.length && !skipExisting) {
+            return res.status(409).json({
+                message: `${applyToAll ? 'Các lớp đã chọn' : 'Lớp'} đã có ${existed.length} hóa đơn kỳ ${period}. Không lập chồng hóa đơn.`,
+                data: existed
+            });
+        }
+
+        const existingIdSet = new Set(existed.map((e) => String(e.studentId)));
+        const targetStudents = skipExisting
+            ? students.filter((s) => !existingIdSet.has(String(s._id)))
+            : students;
+
+        if (targetStudents.length === 0) {
+            return res.status(409).json({
+                message: `Tất cả ${students.length} học sinh trong phạm vi chọn đã được lập phiếu thu kỳ ${period}.`,
+                data: existed
+            });
+        }
 
         // Tự động khấu trừ tiền ăn những ngày nghỉ có phép của kỳ đối chiếu cho toàn bộ danh sách học sinh (1 câu aggregate duy nhất)
         const { prevPeriodLabel, byStudentId: creditByStudent } = await computePriorMonthMealCredits(
-            students.map((student) => student._id),
+            targetStudents.map((student) => student._id),
             period,
             input.mealFee,
             tenantFilter,
@@ -461,25 +721,52 @@ const createBulkTuitionFees = async (req, res) => {
             }
             await lockOpenPeriod(fromPeriod(period), session, req);
             const existedInTx = await TuitionFee.find({
-                studentId: { $in: students.map((student) => student._id) },
+                studentId: { $in: targetStudents.map((student) => student._id) },
                 period,
                 status: { $ne: 'cancelled' },
                 ...tenantFilter
-            }).select('studentName className').session(session);
-            if (existedInTx.length) {
+            }).select('studentId studentName className').session(session);
+
+            const existedInTxSet = new Set(existedInTx.map((e) => String(e.studentId)));
+            if (existedInTx.length && !skipExisting) {
                 const dupErr = new Error(`${applyToAll ? 'Các lớp đã chọn' : 'Lớp'} đã có ${existedInTx.length} hóa đơn kỳ ${period}. Không lập chồng hóa đơn.`);
                 dupErr.statusCode = 409;
                 throw dupErr;
             }
-            const fees = students.map((student) => {
+
+            const finalStudents = skipExisting
+                ? targetStudents.filter((s) => !existedInTxSet.has(String(s._id)))
+                : targetStudents;
+            if (!finalStudents.length) {
+                const dupErr = new Error(`Tất cả học sinh trong phạm vi chọn đã có phiếu thu kỳ ${period}.`);
+                dupErr.statusCode = 409;
+                throw dupErr;
+            }
+
+            const fees = finalStudents.map((student) => {
+                const studentBaseInput = classInputMap.get(String(student.classroomId)) || input;
+                const rawCredit = creditByStudent.get(String(student._id));
+                const adjustedCreditMap = new Map();
+                if (rawCredit && studentBaseInput.mealFee !== input.mealFee) {
+                    const classRate = Number(dailyMealCreditRate) > 0
+                        ? Math.round(Number(dailyMealCreditRate))
+                        : Math.round(studentBaseInput.mealFee / 22);
+                    adjustedCreditMap.set(String(student._id), {
+                        absentDays: rawCredit.absentDays,
+                        deduction: Math.min(studentBaseInput.mealFee, rawCredit.absentDays * classRate)
+                    });
+                } else if (rawCredit) {
+                    adjustedCreditMap.set(String(student._id), rawCredit);
+                }
+
                 const effectiveCredit = resolveStudentCreditWithOverride(
                     student._id,
-                    creditByStudent,
+                    adjustedCreditMap,
                     studentCreditOverrides,
-                    input.totalAmount
+                    studentBaseInput.totalAmount
                 );
                 const resolvedStudentInput = applyStudentMealCreditToInput(
-                    input,
+                    studentBaseInput,
                     note,
                     effectiveCredit,
                     prevPeriodLabel || creditPeriod || period
@@ -498,9 +785,32 @@ const createBulkTuitionFees = async (req, res) => {
             return TuitionFee.insertMany(fees, session ? { session } : undefined);
         });
 
+        let notificationSummary = null;
+        if (notifyParents && result.length > 0) {
+            try {
+                notificationSummary = await dispatchTuitionPeriodNotifications({
+                    invoices: result,
+                    period,
+                    actorUser: req.user,
+                    tenantId,
+                    tenantFilter,
+                    notifyPrincipal: req.user?.role === 'accountant'
+                });
+            } catch (notifErr) {
+                console.error('Lỗi gửi thông báo kỳ thu hàng loạt:', notifErr);
+            }
+        }
+
+        const skippedCount = students.length - result.length;
+        const notifNote = notificationSummary
+            ? ` · Đã gửi ${notificationSummary.notifications} thông báo tới Phụ huynh.`
+            : '';
+
         res.status(201).json({
-            message: `Tạo hóa đơn thành công cho ${result.length} học sinh${applyToAll ? ` thuộc ${classrooms.length} lớp` : ''}`,
-            data: result
+            message: `Tạo hóa đơn thành công cho ${result.length} học sinh${applyToAll ? ` thuộc ${classrooms.length} lớp` : ''}${skippedCount > 0 ? ` (bỏ qua ${skippedCount} bé đã có phiếu thu)` : ''}${notifNote}`,
+            data: result,
+            skippedExistingCount: skippedCount,
+            ...(notificationSummary ? { notificationSummary } : {})
         });
     } catch (err) {
         if (err.code === 11000) return res.status(409).json({ message: 'Một hoặc nhiều học sinh đã có hóa đơn cho kỳ này' });
@@ -517,6 +827,7 @@ const previewBulkTuitionFees = async (req, res) => {
         const {
             classroomId,
             applyToAll = false,
+            useSavedClassSchedules = false,
             period,
             deductPriorMeal = true,
             creditPeriod = '',
@@ -531,8 +842,32 @@ const previewBulkTuitionFees = async (req, res) => {
         if (!classrooms.length || classrooms.some((item) => !item)) return res.status(404).json({ message: 'Không tìm thấy lớp đang hoạt động' });
         const classIds = classrooms.map((item) => item._id);
         const classNameMap = new Map(classrooms.map((c) => [String(c._id), c.name]));
+
+        const classInputMap = new Map();
+        if (applyToAll && useSavedClassSchedules) {
+            const schedules = await FeeSchedule.find({ period, ...tenantFilter }).lean();
+            for (const sch of schedules) {
+                if (sch.classroomId) {
+                    try {
+                        classInputMap.set(String(sch.classroomId), validateInvoiceInput({
+                            period,
+                            tuitionBase: sch.tuitionBase,
+                            mealFee: sch.mealFee,
+                            busFee: sch.busFee,
+                            extraFee: sch.extraFee,
+                            discount: sch.discount,
+                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : req.body.dueDate,
+                            additionalItems: sch.additionalItems || req.body.additionalItems
+                        }));
+                    } catch {
+                        // Dùng mức thu chung nếu bản mẫu lớp lỗi
+                    }
+                }
+            }
+        }
+
         const students = await Student.find({ classroomId: { $in: classIds }, status: 'enrolled', ...tenantFilter })
-            .select('_id fullName className classroomId')
+            .select('_id studentCode fullName className classroomId')
             .sort({ className: 1, fullName: 1 })
             .lean();
         const existing = await TuitionFee.find({
@@ -550,31 +885,53 @@ const previewBulkTuitionFees = async (req, res) => {
             { deductPriorMeal, creditPeriod, dailyMealCreditRate }
         );
         let netTotalAmount = 0;
+        let newNetTotalAmount = 0;
         let totalMealCreditDeduction = 0;
         let mealCreditStudents = 0;
         const studentCredits = [];
 
         for (const student of students) {
+            const alreadyIssued = existingIds.has(String(student._id));
+            const studentBaseInput = classInputMap.get(String(student.classroomId)) || input;
             const autoCredit = creditByStudent.get(String(student._id));
+            const adjustedCreditMap = new Map();
+            if (autoCredit && studentBaseInput.mealFee !== input.mealFee) {
+                const classRate = Number(dailyMealCreditRate) > 0
+                    ? Math.round(Number(dailyMealCreditRate))
+                    : Math.round(studentBaseInput.mealFee / 22);
+                adjustedCreditMap.set(String(student._id), {
+                    absentDays: autoCredit.absentDays,
+                    deduction: Math.min(studentBaseInput.mealFee, autoCredit.absentDays * classRate)
+                });
+            } else if (autoCredit) {
+                adjustedCreditMap.set(String(student._id), autoCredit);
+            }
+
             const effectiveCredit = resolveStudentCreditWithOverride(
                 student._id,
-                creditByStudent,
+                adjustedCreditMap,
                 studentCreditOverrides,
-                input.totalAmount
+                studentBaseInput.totalAmount
             );
             const appliedDeduction = effectiveCredit?.deduction || 0;
-            const studentTotal = Math.max(0, input.totalAmount - appliedDeduction);
+            const studentTotal = Math.max(0, studentBaseInput.totalAmount - appliedDeduction);
             netTotalAmount += studentTotal;
-            if (appliedDeduction > 0) {
+            if (!alreadyIssued) {
+                newNetTotalAmount += studentTotal;
+            }
+            if (appliedDeduction > 0 && !alreadyIssued) {
                 totalMealCreditDeduction += appliedDeduction;
                 mealCreditStudents += 1;
             }
             studentCredits.push({
                 studentId: student._id,
+                studentCode: student.studentCode || '',
                 fullName: student.fullName,
                 className: classNameMap.get(String(student.classroomId)) || student.className || '',
+                alreadyIssued,
+                baseTotal: studentBaseInput.totalAmount,
                 absentDays: autoCredit?.absentDays || 0,
-                suggestedDeduction: autoCredit?.deduction || 0,
+                suggestedDeduction: adjustedCreditMap.get(String(student._id))?.deduction || 0,
                 appliedDeduction,
                 finalTotal: studentTotal
             });
@@ -584,10 +941,12 @@ const previewBulkTuitionFees = async (req, res) => {
             return {
                 classroomId: item._id,
                 name: item.name,
+                hasCustomSchedule: classInputMap.has(String(item._id)),
                 studentCount: classStudents.length,
                 existingCount: classStudents.filter((student) => existingIds.has(String(student._id))).length
             };
         });
+        const newStudentsCount = Math.max(0, students.length - existingIds.size);
         return res.json({
             success: true,
             data: {
@@ -596,14 +955,17 @@ const previewBulkTuitionFees = async (req, res) => {
                 perStudent: input.totalAmount,
                 studentCount: students.length,
                 existingCount: existingIds.size,
-                totalAmount: netTotalAmount,
+                newStudentsCount,
+                totalAmount: newStudentsCount > 0 && existingIds.size > 0 ? newNetTotalAmount : netTotalAmount,
+                allStudentsTotalAmount: netTotalAmount,
                 mealCreditPeriod: prevPeriodLabel,
                 dailyMealCreditRate: dailyMealRate,
                 mealCreditStudents,
                 totalMealCreditDeduction,
                 studentCredits,
                 byClass,
-                canCreate: students.length > 0 && existingIds.size === 0
+                canCreate: students.length > 0 && existingIds.size === 0,
+                canCreateSupplement: newStudentsCount > 0
             }
         });
     } catch (error) { return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể xem trước hóa đơn' }); }
@@ -634,14 +996,14 @@ const makePayment = async (req, res) => {
                         ...(payNotifTenantId ? { tenantId: payNotifTenantId } : {}),
                         recipientId: parent._id, title: 'Đã ghi nhận thanh toán học phí',
                         message: `Nhà trường đã ghi nhận ${amountText} cho học phí của ${invoice.studentName}.`,
-                        type: 'finance', link: '/parent-portal', createdBy: req.user._id,
+                        type: 'finance', link: '/parent-portal?tab=finance', createdBy: req.user._id,
                         metadata: { invoiceId: invoice._id, paymentId: payment._id }
                     })),
                     ...principals.map((principal) => ({
                         ...(payNotifTenantId ? { tenantId: payNotifTenantId } : {}),
                         recipientId: principal._id, title: 'Kế toán đã ghi nhận khoản thu',
                         message: `${collectedBy} đã ghi nhận ${amountText} của ${invoice.studentName} (${invoice.className}, kỳ ${invoice.period}).`,
-                        type: 'finance', link: '/finance', createdBy: req.user._id,
+                        type: 'finance', link: `/finance?period=${invoice.period}`, createdBy: req.user._id,
                         metadata: { invoiceId: invoice._id, paymentId: payment._id, collectorId: req.user._id }
                     }))
                 ];
@@ -691,7 +1053,8 @@ const getTuitionByStudent = async (req, res) => {
             return res.status(403).json({ message: 'Bạn không có quyền xem học phí của học sinh này' });
         }
 
-        const fees = await TuitionFee.find({ studentId, ...tenantFilter }).sort({ period: -1 }).limit(120).lean();
+        const rawFees = await TuitionFee.find({ studentId, ...tenantFilter }).limit(120).lean();
+        const fees = rawFees.sort(sortPeriodsChronologicallyDesc);
         return res.json({
             message: 'Lấy danh sách hóa đơn thành công',
             data: fees
@@ -924,7 +1287,7 @@ const sendDebtReminders = async (req, res) => {
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: parent._id, title: overdueOnly ? 'Nhắc học phí quá hạn' : 'Nhắc thanh toán học phí',
                 message: `${invoice.studentName} còn ${remaining.toLocaleString('vi-VN')}đ học phí kỳ ${invoice.period}, hạn thanh toán ${invoice.dueDate.toLocaleDateString('vi-VN')}.`,
-                type: 'finance', link: '/parent-portal', createdBy: req.user._id,
+                type: 'finance', link: '/parent-portal?tab=finance', createdBy: req.user._id,
                 deduplicationKey: `debt:${today}:${invoice._id}:${parent._id}`,
                 metadata: { invoiceId: invoice._id, studentId: invoice.studentId }
             }));
@@ -944,6 +1307,68 @@ const sendDebtReminders = async (req, res) => {
         return res.json({ success: true, message,
             data: { invoices: invoices.length, notifications: created, skippedToday, unlinkedInvoices } });
     } catch (err) { return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể gửi nhắc nợ' }); }
+};
+
+/**
+ * Chủ động gửi "Thông báo kỳ thu học phí mới" (ngữ điệu lịch sự đầu tháng) tới Phụ huynh
+ * cho toàn bộ hoặc 1 lớp trong kỳ, tránh trùng lặp cho các phụ huynh đã nhận thông báo.
+ */
+const notifyBillingPeriod = async (req, res) => {
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const resolvedTenant = resolveTenantContext(req);
+        const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
+
+        const { period, classroomId, forceResend = false } = req.body || {};
+        if (!PERIOD_PATTERN.test(String(period || ''))) {
+            return res.status(400).json({ message: 'Vui lòng chọn kỳ thu hợp lệ (MM-YYYY)' });
+        }
+        const filter = { period, status: { $in: ['unpaid', 'partial'] }, ...tenantFilter };
+        if (classroomId) {
+            if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
+            filter.classroomId = classroomId;
+        }
+        const invoices = await TuitionFee.find(filter)
+            .select('_id studentId studentName period status totalAmount paidAmount dueDate note')
+            .lean();
+
+        if (!invoices.length) {
+            return res.json({
+                success: true,
+                message: `Chưa có phiếu thu cần đóng nào trong kỳ ${period} để gửi thông báo.`,
+                data: { invoices: 0, notifications: 0, skippedAlreadySent: 0, unlinkedInvoices: 0 }
+            });
+        }
+
+        const summary = await dispatchTuitionPeriodNotifications({
+            invoices,
+            period,
+            actorUser: req.user,
+            tenantId,
+            tenantFilter,
+            notifyPrincipal: false,
+            forceResend: Boolean(forceResend)
+        });
+
+        const details = [];
+        if (summary.skippedAlreadySent > 0) {
+            details.push(`${summary.skippedAlreadySent} phụ huynh đã nhận thông báo kỳ này trước đó`);
+        }
+        if (summary.unlinkedInvoices > 0) {
+            details.push(`${summary.unlinkedInvoices} bé chưa liên kết tài khoản phụ huynh`);
+        }
+
+        return res.json({
+            success: true,
+            message: `Đã gửi ${summary.notifications} thông báo học phí kỳ ${period} tới Phụ huynh${details.length ? ` (${details.join('; ')})` : ''}.`,
+            data: summary
+        });
+    } catch (err) {
+        return res.status(err.statusCode || 500).json({
+            message: err.statusCode ? err.message : 'Không thể gửi thông báo kỳ thu học phí'
+        });
+    }
 };
 
 const adjustTuitionFee = async (req, res) => {
@@ -1093,6 +1518,7 @@ module.exports = {
     getInvoices,
     getDebtReport,
     sendDebtReminders,
+    notifyBillingPeriod,
     getPaymentsByInvoice,
     getReceipt,
     cancelTuitionFee,
@@ -1100,5 +1526,6 @@ module.exports = {
     addBulkInvoiceItem,
     getInvoiceAdjustments,
     getFinanceClassrooms,
+    getFinanceStudents,
     getAccountingProcurementOverview
 };

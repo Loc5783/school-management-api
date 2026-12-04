@@ -6,16 +6,20 @@ import {
   adjustInvoice,
   cancelInvoice,
   createClassInvoices,
+  createSingleStudentInvoice,
   createRefundRequest,
   previewClassInvoices,
   getDebtReport,
+  getFeeSchedules,
   getFinanceClassrooms,
+  getFinanceStudents,
   getFinanceReport,
   getInvoiceAdjustments,
   getInvoices,
   getPayments,
   getReceipt,
   getRefundRequests,
+  notifyTuitionPeriod,
   payRefundRequest,
   recordPayment,
   reviewRefundRequest,
@@ -59,6 +63,12 @@ const periodToMonthInput = (periodStr) => {
   if (!PERIOD_REGEX.test(String(periodStr || ''))) return '';
   const [mm, yyyy] = String(periodStr).split('-');
   return `${yyyy}-${mm}`;
+};
+
+const periodToDefaultDueDate = (periodStr) => {
+  if (!PERIOD_REGEX.test(String(periodStr || ''))) return '';
+  const [mm, yyyy] = String(periodStr).split('-');
+  return `${yyyy}-${mm}-10`;
 };
 
 const monthInputToPeriod = (monthVal) => {
@@ -169,6 +179,11 @@ export default function FinanceManagement() {
   const [invoicePreview, setInvoicePreview] = useState(null);
   const [studentCreditOverrides, setStudentCreditOverrides] = useState({});
   const [issuingInvoices, setIssuingInvoices] = useState(false);
+  const [notifyingPeriod, setNotifyingPeriod] = useState(false);
+  const [savedFormSchedules, setSavedFormSchedules] = useState([]);
+  const [singleStudentsList, setSingleStudentsList] = useState([]);
+  const [previewSearch, setPreviewSearch] = useState('');
+  const [previewOnlyCredit, setPreviewOnlyCredit] = useState(false);
 
   const [adjustment, setAdjustment] = useState(null);
   const [adjustments, setAdjustments] = useState([]);
@@ -198,18 +213,22 @@ export default function FinanceManagement() {
   }));
 
   const [form, setForm] = useState(() => {
-    const initPeriod = currentPeriod();
+    const initPeriod = initialFinanceView().period;
     return {
+      scopeMode: 'all', // 'all' | 'classroom' | 'student'
       classroomId: '',
-      applyToAll: false,
+      studentId: '',
+      applyToAll: true,
+      useSavedClassSchedules: true,
+      notifyParents: true,
       period: initPeriod,
-      tuitionBase: '',
-      mealFee: '0',
+      tuitionBase: '1500000',
+      mealFee: '600000',
       busFee: '0',
       extraFee: '0',
       additionalItems: [],
       discount: '0',
-      dueDate: `${initPeriod}-10`,
+      dueDate: periodToDefaultDueDate(initPeriod),
       note: '',
       deductPriorMeal: true,
       creditPeriod: priorPeriodOf(initPeriod),
@@ -349,7 +368,46 @@ export default function FinanceManagement() {
   const updateSharedPeriod = (nextPeriod) => {
     if (!PERIOD_REGEX.test(nextPeriod)) return;
     setFilters((current) => ({ ...current, period: nextPeriod, page: 1, debtPage: 1 }));
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('period', nextPeriod);
+      return next;
+    });
   };
+
+  // Đồng bộ kỳ thu từ URL (?period=MM-YYYY) khi chuyển hướng từ Tổng quan Hiệu trưởng / Kế toán / Chuông thông báo
+  const urlPeriodParam = searchParams.get('period');
+  useEffect(() => {
+    if (!urlPeriodParam || !PERIOD_REGEX.test(urlPeriodParam) || urlPeriodParam === filters.period) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setFilters((curr) => ({ ...curr, period: urlPeriodParam, page: 1, debtPage: 1 }));
+      setForm((curr) => ({
+        ...curr,
+        period: urlPeriodParam,
+        creditPeriod: priorPeriodOf(urlPeriodParam),
+        dueDate: periodToDefaultDueDate(urlPeriodParam)
+      }));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [urlPeriodParam, filters.period]);
+
+  // Nạp sẵn danh sách Biểu phí mẫu của kỳ đang chọn trong Tab Tạo kỳ thu để Kế toán chọn 1 chạm
+  useEffect(() => {
+    if (tab !== 'create' || !canManageInvoices || !PERIOD_REGEX.test(form.period)) return;
+    getFeeSchedules(form.period)
+      .then((res) => setSavedFormSchedules(res.data?.data || []))
+      .catch(() => setSavedFormSchedules([]));
+  }, [tab, canManageInvoices, form.period]);
+
+  // Nạp danh sách học sinh của lớp khi chọn chế độ lập phiếu cho 1 học sinh lẻ (giữa tháng)
+  useEffect(() => {
+    if (tab !== 'create' || form.scopeMode !== 'student' || !canManageInvoices) return;
+    getFinanceStudents(form.classroomId ? { classroomId: form.classroomId } : {})
+      .then((res) => setSingleStudentsList(res.data?.data || []))
+      .catch(() => setSingleStudentsList([]));
+  }, [tab, form.scopeMode, form.classroomId, canManageInvoices]);
 
   const updateSharedClassroom = (classroomId) => {
     setFilters((current) => ({ ...current, classroomId, page: 1, debtPage: 1 }));
@@ -441,13 +499,14 @@ export default function FinanceManagement() {
   const baseInvoicePayload = () => ({
     classroomId: form.applyToAll ? undefined : form.classroomId,
     applyToAll: form.applyToAll,
+    useSavedClassSchedules: Boolean(form.applyToAll && form.useSavedClassSchedules),
     period: form.period,
-    tuitionBase: Number(form.tuitionBase),
-    mealFee: Number(form.mealFee),
-    busFee: Number(form.busFee),
-    extraFee: Number(form.extraFee),
+    tuitionBase: Number(form.tuitionBase) || 0,
+    mealFee: Number(form.mealFee) || 0,
+    busFee: Number(form.busFee) || 0,
+    extraFee: Number(form.extraFee) || 0,
     additionalItems: form.additionalItems.map((item) => ({ name: item.name, amount: Number(item.amount) })),
-    discount: Number(form.discount),
+    discount: Number(form.discount) || 0,
     dueDate: form.dueDate,
     note: form.note,
     deductPriorMeal: form.deductPriorMeal !== false,
@@ -457,42 +516,84 @@ export default function FinanceManagement() {
       : {})
   });
 
-  const invoiceFingerprint = JSON.stringify(baseInvoicePayload());
+  const invoiceFingerprint = JSON.stringify({ scopeMode: form.scopeMode, studentId: form.studentId, ...baseInvoicePayload() });
   const activePreview = invoicePreview?.fingerprint === invoiceFingerprint ? invoicePreview.data : null;
 
   // Tính toán trực tiếp tổng tiền sau khi Kế toán gõ điều chỉnh từng học sinh trên bảng Xem trước
   const livePreviewSummary = useMemo(() => {
     if (!activePreview) return null;
-    const perStudent = Number(activePreview.perStudent || 0);
+    const defaultPerStudent = Number(activePreview.perStudent || 0);
     const rows = (activePreview.studentCredits || []).map((row) => {
       const sid = String(row.studentId);
+      const rowBase = Number(row.baseTotal ?? defaultPerStudent);
       const hasOverride = Object.prototype.hasOwnProperty.call(studentCreditOverrides, sid) && studentCreditOverrides[sid] !== '';
       const rawDeduction = hasOverride ? Number(studentCreditOverrides[sid]) : Number(row.appliedDeduction || 0);
       const safeDeduction = Number.isFinite(rawDeduction) && rawDeduction >= 0
-        ? Math.min(perStudent, Math.round(rawDeduction))
+        ? Math.min(rowBase, Math.round(rawDeduction))
         : 0;
-      const finalTotal = Math.max(0, perStudent - safeDeduction);
+      const finalTotal = Math.max(0, rowBase - safeDeduction);
       return {
         ...row,
+        rowBase,
         hasOverride,
         effectiveDeduction: safeDeduction,
         effectiveTotal: finalTotal
       };
     });
-    const totalAmount = rows.length
-      ? rows.reduce((sum, r) => sum + r.effectiveTotal, 0)
+    const billableRows = rows.filter((r) => !r.alreadyIssued);
+    const totalAmount = billableRows.length
+      ? billableRows.reduce((sum, r) => sum + r.effectiveTotal, 0)
       : Number(activePreview.totalAmount || 0);
-    const totalDeduction = rows.reduce((sum, r) => sum + r.effectiveDeduction, 0);
-    return { rows, totalAmount, totalDeduction };
+    const totalDeduction = billableRows.reduce((sum, r) => sum + r.effectiveDeduction, 0);
+    return { rows, billableRows, totalAmount, totalDeduction };
   }, [activePreview, studentCreditOverrides]);
 
+  const handleNotifyBillingPeriod = async () => {
+    if (notifyingPeriod) return;
+    setNotifyingPeriod(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await notifyTuitionPeriod({
+        period: filters.period,
+        ...(filters.classroomId ? { classroomId: filters.classroomId } : {})
+      });
+      setNotice(res.data?.message || `Đã gửi thông báo kỳ thu học phí ${filters.period} tới Phụ huynh.`);
+      window.dispatchEvent(new CustomEvent('hoanang:notifications-updated'));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Không thể gửi thông báo kỳ thu học phí.');
+    } finally {
+      setNotifyingPeriod(false);
+    }
+  };
+
   const submitInvoices = async (event) => {
-    event.preventDefault();
+    if (event?.preventDefault) event.preventDefault();
     if (issuingInvoices) return;
     setError('');
     setNotice('');
     setIssuingInvoices(true);
     try {
+      // Trường hợp 1: Phát hành phiếu thu lẻ cho 1 học sinh nhập học giữa tháng
+      if (form.scopeMode === 'student') {
+        if (!form.studentId) {
+          setError('Vui lòng chọn học sinh cần lập phiếu thu học phí.');
+          return;
+        }
+        const singleRes = await createSingleStudentInvoice({
+          ...baseInvoicePayload(),
+          studentId: form.studentId,
+          notifyParents: Boolean(form.notifyParents)
+        });
+        setNotice(singleRes.data?.message || 'Đã tạo phiếu thu học phí cho học sinh.');
+        window.dispatchEvent(new CustomEvent('hoanang:notifications-updated'));
+        updateSharedPeriod(form.period);
+        changeTab('invoices');
+        await load({ ...filters, period: form.period, page: 1 });
+        return;
+      }
+
+      // Trường hợp 2: Phát hành hàng loạt cho 1 lớp hoặc toàn trường (2 bước: Xem trước -> Xác nhận phát hành)
       const cleanOverrides = {};
       for (const [sid, val] of Object.entries(studentCreditOverrides)) {
         if (val !== '' && Number.isFinite(Number(val)) && Number(val) >= 0) {
@@ -507,28 +608,34 @@ export default function FinanceManagement() {
       if (!activePreview) {
         const result = await previewClassInvoices(payload);
         setStudentCreditOverrides({});
+        setPreviewSearch('');
+        setPreviewOnlyCredit(false);
         setInvoicePreview({ fingerprint: invoiceFingerprint, data: result.data.data });
-        setNotice('Đã tạo bản xem trước học phí & đối soát ngày nghỉ có phép kỳ trước. Bạn có thể chỉnh trực tiếp số tiền trừ từng bé nếu cần rồi bấm Xác nhận phát hành hóa đơn.');
+        setNotice('Đã đối soát tự động sĩ số & ngày nghỉ có phép. Vui lòng kiểm tra bảng bên dưới rồi bấm "Phát hành kỳ thu học phí".');
         return;
       }
-      if (!activePreview.canCreate) {
-        setError('Không thể lập hóa đơn: kỳ này đã có hóa đơn hoặc không có học sinh đang theo học.');
+
+      const canIssueNow = Boolean(activePreview.canCreate || activePreview.canCreateSupplement);
+      if (!canIssueNow) {
+        setError(`Tất cả ${activePreview.studentCount} học sinh trong phạm vi chọn đã được lập phiếu thu kỳ ${form.period}.`);
         return;
       }
-      const displayTotal = livePreviewSummary ? livePreviewSummary.totalAmount : activePreview.totalAmount;
-      const accepted = window.confirm(
-        `Lập ${activePreview.studentCount} hóa đơn kỳ ${form.period} cho ${activePreview.byClass.length} lớp, tổng phải thu ${money(displayTotal)}?`
-      );
-      if (!accepted) return;
-      const res = await createClassInvoices(payload);
+
+      const res = await createClassInvoices({
+        ...payload,
+        skipExisting: Boolean(activePreview.existingCount > 0),
+        notifyParents: Boolean(form.notifyParents)
+      });
       setInvoicePreview(null);
       setStudentCreditOverrides({});
-      setNotice(res.data.message || 'Đã lập hóa đơn học phí.');
+      setNotice(res.data.message || 'Đã phát hành kỳ thu học phí thành công.');
+      window.dispatchEvent(new CustomEvent('hoanang:notifications-updated'));
+      updateSharedPeriod(form.period);
       changeTab('invoices');
-      await load();
+      await load({ ...filters, period: form.period, page: 1 });
     } catch (err) {
       setInvoicePreview(null);
-      setError(err.response?.data?.message || 'Không thể xem trước hoặc lập hóa đơn. Vui lòng thử lại.');
+      setError(err.response?.data?.message || 'Không thể xem trước hoặc phát hành kỳ thu. Vui lòng thử lại.');
     } finally {
       setIssuingInvoices(false);
     }
@@ -1044,8 +1151,8 @@ export default function FinanceManagement() {
               },
               ...(canManageInvoices
                 ? [
-                    { key: 'create', label: 'Lập học phí đầu tháng', badge: null, urgent: false },
-                    { key: 'schedules', label: 'Biểu phí mẫu', badge: null, urgent: false }
+                    { key: 'schedules', label: 'Biểu phí mẫu', badge: null, urgent: false },
+                    { key: 'create', label: '＋ Tạo kỳ thu tiền', badge: null, urgent: false }
                   ]
                 : [])
             ].map((item) => (
@@ -1081,6 +1188,18 @@ export default function FinanceManagement() {
                 </p>
               </div>
               <div className="classroom-actions">
+                {['admin', 'principal', 'accountant'].includes(role) && invoices.length > 0 && (
+                  <button
+                    type="button"
+                    className="button button-soft-emerald"
+                    onClick={handleNotifyBillingPeriod}
+                    disabled={notifyingPeriod}
+                    title="Gửi thông báo kỳ thu học phí lịch sự đầu tháng tới Phụ huynh (chỉ gửi cho phụ huynh chưa nhận thông báo kỳ này)"
+                  >
+                    <Icon name="bell" size={16} />
+                    {notifyingPeriod ? 'Đang gửi thông báo...' : 'Gửi thông báo kỳ thu'}
+                  </button>
+                )}
                 {canManageInvoices && (
                   <button type="button" className="button button-secondary" onClick={() => setImportModal('invoices')}>
                     <Icon name="upload" size={16} />
@@ -1238,7 +1357,39 @@ export default function FinanceManagement() {
                       ) : (
                         <tr>
                           <td colSpan="7" className="history-empty">
-                            Không có phiếu thu học phí nào khớp bộ lọc trong {formatPeriodLabel(filters.period)}.
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '14px 0' }}>
+                              <span>
+                                {filters.status || filters.search
+                                  ? `Không có phiếu thu học phí nào khớp bộ lọc trong ${formatPeriodLabel(filters.period)}.`
+                                  : `Chưa phát hành kỳ thu học phí cho ${formatPeriodLabel(filters.period)}.`}
+                              </span>
+                              {canManageInvoices && !filters.status && !filters.search && (
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    className="button button-primary"
+                                    onClick={() => {
+                                      setForm((prev) => ({
+                                        ...prev,
+                                        period: filters.period,
+                                        creditPeriod: priorPeriodOf(filters.period),
+                                        dueDate: periodToDefaultDueDate(filters.period)
+                                      }));
+                                      changeTab('create');
+                                    }}
+                                  >
+                                    ＋ Tạo kỳ thu tiền {formatPeriodLabel(filters.period)}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-secondary"
+                                    onClick={() => changeTab('schedules')}
+                                  >
+                                    Thiết lập Biểu phí mẫu
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       )}
@@ -1895,30 +2046,37 @@ export default function FinanceManagement() {
             </section>
             {PERIOD_REGEX.test(filters.period) ? (
               <FeeSchedulePanel
+                key={filters.period}
                 period={filters.period}
                 classrooms={classrooms}
-                onUse={(item) => {
+                onNotice={setNotice}
+                onError={setError}
+                onOpenImport={() => setImportModal('schedules')}
+                onExport={() => exportFeeSchedules(filters.period)}
+                exporting={exporting}
+                onApply={(item) => {
                   setForm((prev) => ({
                     ...prev,
+                    scopeMode: item.classroomId ? 'classroom' : 'all',
                     classroomId: item.classroomId || '',
                     applyToAll: !item.classroomId,
                     period: item.period,
                     creditPeriod: priorPeriodOf(item.period),
-                    tuitionBase: String(item.tuitionBase),
-                    mealFee: String(item.mealFee),
-                    busFee: String(item.busFee),
-                    extraFee: String(item.extraFee),
+                    tuitionBase: String(item.tuitionBase || 0),
+                    mealFee: String(item.mealFee || 0),
+                    busFee: String(item.busFee || 0),
+                    extraFee: String(item.extraFee || 0),
                     additionalItems: (item.additionalItems || []).map(({ name, amount }) => ({
                       name,
                       amount: String(amount)
                     })),
-                    discount: String(item.discount),
-                    dueDate: item.dueDate.slice(0, 10),
+                    discount: String(item.discount || 0),
+                    dueDate: item.dueDate ? String(item.dueDate).slice(0, 10) : periodToDefaultDueDate(item.period),
                     note: item.note || ''
                   }));
                   changeTab('create');
                   setNotice(
-                    `Đã nạp mức thu ${item.classroomName || 'tất cả lớp'}. Bấm Xem trước để hệ thống đối soát ngày nghỉ có phép kỳ trước.`
+                    `Đã nạp biểu phí "${item.classroomName || 'Tất cả lớp'}". Bấm "Xem trước & Đối soát ngày nghỉ" để kiểm tra trước khi phát hành.`
                   );
                 }}
               />
@@ -1928,45 +2086,136 @@ export default function FinanceManagement() {
           </>
         )}
 
-        {/* ================= TAB 6 (KẾ TOÁN/ADMIN): LẬP HỌC PHÍ ĐẦU THÁNG ================= */}
+        {/* ================= TAB TẠO KỲ THU TIỀN (KẾ TOÁN/ADMIN): QUY TRÌNH 3 BƯỚC ĐƠN GIẢN ================= */}
         {tab === 'create' && canManageInvoices && (
           <section className="content-card student-form">
-            <div className="card-heading">
+            <div className="card-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
               <div>
-                <p className="card-kicker">LẬP HỌC PHÍ ĐẦU THÁNG</p>
-                <h2>Phát hành phiếu thu học phí & tự động trừ tiền ăn nghỉ phép</h2>
+                <p className="card-kicker">TẠO KỲ THU TIỀN HỌC PHÍ ĐẦU THÁNG</p>
+                <h2>Phát hành kỳ thu {formatPeriodLabel(form.period)} &amp; Gửi thông báo Phụ huynh</h2>
+                <p style={{ margin: '4px 0 0', fontSize: 13.5, color: '#475569' }}>
+                  Quy trình 3 bước gọn nhẹ: Chọn biểu phí → Tự động đối soát ngày nghỉ ăn từ Bảng điểm danh → Phát hành &amp; gửi thông báo đồng bộ.
+                </p>
               </div>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => changeTab('schedules')}
+              >
+                Quản lý Biểu phí mẫu →
+              </button>
             </div>
-            <form className="student-form-grid" onSubmit={submitInvoices}>
-              <label>
-                Lớp áp dụng *
-                <select
-                  value={form.applyToAll ? '__all__' : form.classroomId}
-                  onChange={(e) => {
-                    setStudentCreditOverrides({});
-                    setForm({
-                      ...form,
-                      applyToAll: e.target.value === '__all__',
-                      classroomId: e.target.value === '__all__' ? '' : e.target.value
-                    });
-                  }}
-                  required
-                >
-                  <option value="">Chọn lớp</option>
-                  <option value="__all__">Tất cả lớp đang hoạt động</option>
-                  {classrooms.map((item) => (
-                    <option key={item._id} value={item._id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-                <small>
-                  {form.applyToAll
-                    ? 'Áp dụng cho toàn bộ học sinh đang theo học ở tất cả lớp.'
-                    : 'Chỉ tạo hóa đơn cho học sinh đang theo học của lớp đã chọn.'}
-                </small>
-              </label>
 
+            {/* Thanh tiến trình 3 bước trực quan */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 10,
+                marginBottom: 18
+              }}
+            >
+              {[
+                {
+                  step: '1',
+                  title: 'Chọn Kỳ thu & Mức thu chuẩn',
+                  desc: 'Áp dụng cho toàn trường, từng lớp hoặc 1 bé nhập học mới',
+                  active: true
+                },
+                {
+                  step: '2',
+                  title: 'Đối soát Ngày nghỉ ăn tự động',
+                  desc: `Tự động đếm ngày Nghỉ có phép kỳ ${form.creditPeriod || 'trước'} để trừ tiền ăn`,
+                  active: Boolean(activePreview || form.scopeMode === 'student')
+                },
+                {
+                  step: '3',
+                  title: 'Thông báo Phụ huynh & Phát hành',
+                  desc: form.notifyParents
+                    ? 'Tự động báo Chuông & Cổng Phụ huynh + Hiệu trưởng'
+                    : 'Lưu nội bộ trước, gửi thông báo sau',
+                  active: Boolean(activePreview)
+                }
+              ].map((s) => (
+                <div
+                  key={s.step}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    border: s.active ? '1.5px solid #237B3D' : '1px solid #E5DEC9',
+                    background: s.active ? '#F2FCF6' : '#FAF6EA'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#14532D', fontSize: 13.5 }}>
+                    <span
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        background: s.active ? '#237B3D' : '#CBD5E1',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 12
+                      }}
+                    >
+                      {s.step}
+                    </span>
+                    <span>{s.title}</span>
+                  </div>
+                  <small style={{ display: 'block', marginTop: 4, color: '#475569', fontSize: 12 }}>{s.desc}</small>
+                </div>
+              ))}
+            </div>
+
+            {/* Hộp nạp nhanh Biểu phí mẫu đã lưu của kỳ này */}
+            {savedFormSchedules.length > 0 && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  marginBottom: 16,
+                  borderRadius: 12,
+                  background: '#FFFDF6',
+                  border: '1px solid #D9CEB4',
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8
+                }}
+              >
+                <strong style={{ fontSize: 13, color: '#1B6B32' }}>⚡ Chọn nhanh biểu phí đã lưu kỳ {form.period}:</strong>
+                {savedFormSchedules.map((sch) => (
+                  <button
+                    key={sch._id}
+                    type="button"
+                    className="button button-soft-emerald"
+                    style={{ padding: '5px 12px', fontSize: 12.5 }}
+                    onClick={() => {
+                      setStudentCreditOverrides({});
+                      setInvoicePreview(null);
+                      setForm((prev) => ({
+                        ...prev,
+                        scopeMode: sch.classroomId ? 'classroom' : 'all',
+                        classroomId: sch.classroomId || '',
+                        applyToAll: !sch.classroomId,
+                        tuitionBase: String(sch.tuitionBase || 0),
+                        mealFee: String(sch.mealFee || 0),
+                        busFee: String(sch.busFee || 0),
+                        extraFee: String(sch.extraFee || 0),
+                        discount: String(sch.discount || 0),
+                        dueDate: sch.dueDate ? String(sch.dueDate).slice(0, 10) : periodToDefaultDueDate(prev.period),
+                        note: sch.note || ''
+                      }));
+                    }}
+                  >
+                    {sch.classroomName || 'Tất cả lớp'} ({money(sch.totalAmount)})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form className="student-form-grid" onSubmit={submitInvoices}>
               <label>
                 Tháng thu học phí *
                 <input
@@ -1976,18 +2225,121 @@ export default function FinanceManagement() {
                     const nextPeriod = monthInputToPeriod(e.target.value);
                     if (!nextPeriod) return;
                     setStudentCreditOverrides({});
+                    setInvoicePreview(null);
                     setForm((prev) => ({
                       ...prev,
                       period: nextPeriod,
-                      creditPeriod: priorPeriodOf(nextPeriod)
+                      creditPeriod: priorPeriodOf(nextPeriod),
+                      dueDate: periodToDefaultDueDate(nextPeriod)
                     }));
                   }}
                   required
                 />
                 <small>
-                  Kỳ hóa đơn: <strong>{form.period}</strong>
+                  Kỳ thu: <strong>{formatPeriodLabel(form.period)} ({form.period})</strong>
                 </small>
               </label>
+
+              <label>
+                Phạm vi phát hành *
+                <select
+                  value={form.scopeMode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value;
+                    setStudentCreditOverrides({});
+                    setInvoicePreview(null);
+                    setForm((prev) => ({
+                      ...prev,
+                      scopeMode: nextMode,
+                      applyToAll: nextMode === 'all',
+                      classroomId: nextMode === 'all' ? '' : prev.classroomId,
+                      studentId: ''
+                    }));
+                  }}
+                >
+                  <option value="all">Toàn trường — Tất cả các lớp đang hoạt động</option>
+                  <option value="classroom">Theo lớp — Chọn 1 lớp cụ thể</option>
+                  <option value="student">Học sinh lẻ — Nhập học giữa tháng / Lập bổ sung</option>
+                </select>
+                <small>
+                  {form.scopeMode === 'all'
+                    ? 'Tự động bỏ qua những bé đã có phiếu thu kỳ này (không lo lập trùng).'
+                    : form.scopeMode === 'classroom'
+                      ? 'Phát hành cho các bé đang theo học thuộc lớp được chọn.'
+                      : 'Tạo nhanh 1 phiếu thu cho bé mới nhập học giữa tháng.'}
+                </small>
+              </label>
+
+              {form.scopeMode !== 'all' && (
+                <label>
+                  Chọn lớp học {form.scopeMode === 'classroom' ? '*' : '(lọc nhanh)'}
+                  <select
+                    value={form.classroomId}
+                    required={form.scopeMode === 'classroom'}
+                    onChange={(e) => {
+                      setStudentCreditOverrides({});
+                      setInvoicePreview(null);
+                      setForm((prev) => ({
+                        ...prev,
+                        classroomId: e.target.value,
+                        studentId: ''
+                      }));
+                    }}
+                  >
+                    <option value="">{form.scopeMode === 'student' ? '— Tất cả lớp —' : '— Chọn lớp học —'}</option>
+                    {classrooms.map((item) => (
+                      <option key={item._id} value={item._id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {form.scopeMode === 'student' && (
+                <label>
+                  Chọn học sinh cần lập phiếu *
+                  <select
+                    value={form.studentId}
+                    required
+                    onChange={(e) => setForm((prev) => ({ ...prev, studentId: e.target.value }))}
+                  >
+                    <option value="">— Chọn học sinh ({singleStudentsList.length} bé) —</option>
+                    {singleStudentsList.map((st) => (
+                      <option key={st._id} value={st._id}>
+                        {st.fullName} ({st.studentCode}){st.className ? ` · ${st.className}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label>
+                Hạn thanh toán *
+                <input
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                  required
+                />
+                <small>Hiển thị rõ trên Phiếu báo học phí gửi Phụ huynh.</small>
+              </label>
+
+              {form.scopeMode === 'all' && savedFormSchedules.some((s) => s.classroomId) && (
+                <div className="form-wide" style={{ padding: '10px 14px', borderRadius: 10, background: '#EFFBD9', border: '1px solid #C5E4B3' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#14532D', cursor: 'pointer', margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.useSavedClassSchedules !== false}
+                      onChange={(e) => {
+                        setInvoicePreview(null);
+                        setForm((prev) => ({ ...prev, useSavedClassSchedules: e.target.checked }));
+                      }}
+                    />
+                    Tự động áp dụng Biểu phí mẫu riêng cho từng lớp đã lưu (các lớp còn lại dùng mức chuẩn bên dưới)
+                  </label>
+                </div>
+              )}
 
               <label>
                 Học phí chính (VNĐ) *
@@ -1999,10 +2351,11 @@ export default function FinanceManagement() {
                   placeholder="VD: 1500000"
                   required
                 />
+                <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.tuitionBase)}</small>
               </label>
 
               <label>
-                Tiền ăn trọn tháng (VNĐ)
+                Tiền ăn bán trú trọn tháng (VNĐ)
                 <input
                   type="number"
                   min="0"
@@ -2011,8 +2364,9 @@ export default function FinanceManagement() {
                     setStudentCreditOverrides({});
                     setForm({ ...form, mealFee: e.target.value });
                   }}
-                  placeholder="VD: 880000"
+                  placeholder="VD: 600000"
                 />
+                <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.mealFee)}</small>
               </label>
 
               <label>
@@ -2023,28 +2377,60 @@ export default function FinanceManagement() {
                   value={form.busFee}
                   onChange={(e) => setForm({ ...form, busFee: e.target.value })}
                 />
+                <small>{money(form.busFee)}</small>
               </label>
 
               <label>
-                Giảm trừ chung (VNĐ)
+                Khoản thu định kỳ khác (VNĐ)
+                <input
+                  type="number"
+                  min="0"
+                  value={form.extraFee}
+                  onChange={(e) => setForm({ ...form, extraFee: e.target.value })}
+                  placeholder="Năng khiếu, bán trú chiều..."
+                />
+                <small>{money(form.extraFee)}</small>
+              </label>
+
+              <label>
+                Miễn giảm chung (VNĐ)
                 <input
                   type="number"
                   min="0"
                   value={form.discount}
                   onChange={(e) => setForm({ ...form, discount: e.target.value })}
                 />
+                <small style={{ color: '#b91c1c' }}>− {money(form.discount)}</small>
               </label>
 
-              <label>
-                Hạn thanh toán *
-                <input
-                  type="date"
-                  value={form.dueDate}
-                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                  required
-                />
-              </label>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: '#F4FBF6',
+                  border: '1px solid #BCE784'
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>MỨC THU CHUẨN TRƯỚC TRỪ TIỀN ĂN / 1 BÉ</span>
+                <strong style={{ fontSize: 20, color: '#15803D', marginTop: 2 }}>
+                  {money(
+                    Math.max(
+                      0,
+                      (Number(form.tuitionBase) || 0) +
+                        (Number(form.mealFee) || 0) +
+                        (Number(form.busFee) || 0) +
+                        (Number(form.extraFee) || 0) +
+                        form.additionalItems.reduce((s, it) => s + (Number(it.amount) || 0), 0) -
+                        (Number(form.discount) || 0)
+                    )
+                  )}
+                </strong>
+              </div>
 
+              {/* BƯỚC 2: ĐỐI SOÁT TIỀN ĂN NGHỈ PHÉP */}
               <div
                 className="form-wide content-card"
                 style={{ padding: '16px 18px', background: '#FAF3DF', border: '1px solid #DFD3B6', boxShadow: 'none' }}
@@ -2054,7 +2440,8 @@ export default function FinanceManagement() {
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px',
-                    fontWeight: 700,
+                    fontWeight: 800,
+                    color: '#1E293B',
                     cursor: 'pointer',
                     marginBottom: form.deductPriorMeal ? '12px' : 0
                   }}
@@ -2067,13 +2454,13 @@ export default function FinanceManagement() {
                       setForm({ ...form, deductPriorMeal: e.target.checked });
                     }}
                   />
-                  Tự động trừ lùi tiền ăn các ngày bé nghỉ có phép của kỳ trước
+                  Bước 2 — Tự động đồng bộ Điểm danh để trừ tiền ăn những ngày bé Nghỉ có phép kỳ trước
                 </label>
 
                 {form.deductPriorMeal && (
                   <div className="student-form-grid" style={{ padding: 0 }}>
                     <label>
-                      Tháng điểm danh dùng để trừ tiền ăn
+                      Tháng điểm danh dùng đối soát
                       <input
                         type="month"
                         value={periodToMonthInput(form.creditPeriod)}
@@ -2085,11 +2472,11 @@ export default function FinanceManagement() {
                         }}
                       />
                       <small>
-                        Hệ thống đếm số buổi <strong>Nghỉ có phép</strong> trong tháng {form.creditPeriod || 'trước'}.
+                        Tự động tổng hợp từ Bảng điểm danh lớp của tháng <strong>{form.creditPeriod || 'trước'}</strong>.
                       </small>
                     </label>
                     <label>
-                      Đơn giá hoàn tiền ăn / 1 ngày nghỉ có phép (VNĐ)
+                      Đơn giá hoàn ăn / 1 ngày nghỉ có phép (VNĐ)
                       <input
                         type="number"
                         min="0"
@@ -2101,11 +2488,11 @@ export default function FinanceManagement() {
                         }}
                         placeholder={
                           Number(form.mealFee) > 0
-                            ? `Mặc định tự tính: ${new Intl.NumberFormat('vi-VN').format(Math.round(Number(form.mealFee) / 22))} đ/ngày`
-                            : 'VD: 35000 hoặc 40000'
+                            ? `Tự tính: ${new Intl.NumberFormat('vi-VN').format(Math.round(Number(form.mealFee) / 22))} đ/ngày`
+                            : 'VD: 35000'
                         }
                       />
-                      <small>Để trống để tự chia Tiền ăn / 22 ngày, hoặc nhập mức cố định của trường (VD: 35.000 đ).</small>
+                      <small>Để trống để tự chia Tiền ăn / 22 ngày chuẩn, hoặc nhập mức hoàn ăn cố định của trường.</small>
                     </label>
                   </div>
                 )}
@@ -2113,8 +2500,8 @@ export default function FinanceManagement() {
 
               <div className="form-wide invoice-extra-items">
                 <div>
-                  <label>Các khoản thu thêm đầu kỳ (nếu có)</label>
-                  <small>Ví dụ: Đồng phục, học phẩm, dã ngoại, BHYT.</small>
+                  <label>Khoản thu đầu năm / sự kiện kèm theo (nếu có)</label>
+                  <small>Ví dụ: Đồng phục, học phẩm đầu năm, dã ngoại, Bảo hiểm y tế.</small>
                 </div>
                 {form.additionalItems.map((item, index) => (
                   <div className="invoice-extra-row" key={index}>
@@ -2145,18 +2532,48 @@ export default function FinanceManagement() {
                   </div>
                 ))}
                 <button type="button" className="button button-secondary invoice-add-item" onClick={addAdditionalItem}>
-                  ＋ Thêm khoản thu
+                  ＋ Thêm dòng khoản thu
                 </button>
               </div>
 
               <label className="form-wide">
-                Ghi chú trên phiếu thu
+                Lời nhắn / Ghi chú chung trên phiếu báo thu
                 <textarea
                   value={form.note}
                   onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  placeholder="Nội dung ghi chú chung cho kỳ thu này"
+                  placeholder="VD: Kính gửi Quý Phụ huynh thông báo học phí tháng mới. Nhà trường trân trọng cảm ơn!"
                 />
               </label>
+
+              {/* BƯỚC 3: TUỲ CHỌN GỬI THÔNG BÁO PHỤ HUYNH & BAN GIÁM HIỆU */}
+              <div
+                className="form-wide"
+                style={{
+                  padding: '15px 18px',
+                  borderRadius: 14,
+                  background: form.notifyParents ? '#EFFBD9' : '#F8FAFC',
+                  border: form.notifyParents ? '1.5px solid #237B3D' : '1px solid #CBD5E1'
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.notifyParents)}
+                    onChange={(e) => setForm((prev) => ({ ...prev, notifyParents: e.target.checked }))}
+                    style={{ marginTop: 3 }}
+                  />
+                  <div>
+                    <strong style={{ fontSize: 14, color: '#0F172A' }}>
+                      Bước 3 — Gửi ngay &ldquo;Thông báo kỳ thu học phí {form.period}&rdquo; tới Phụ huynh &amp; Ban Giám hiệu khi phát hành
+                    </strong>
+                    <small style={{ display: 'block', marginTop: 4, color: '#334155', lineHeight: 1.5 }}>
+                      {form.notifyParents
+                        ? 'Phụ huynh nhận thông báo lịch sự đầu kỳ qua Chuông thông báo & Cổng Phụ huynh (hiển thị chi tiết các khoản thu và tiền ăn nghỉ phép được trừ); Hiệu trưởng nhận báo cáo tổng hợp kỳ thu.'
+                        : 'Chỉ lưu danh sách phiếu thu nội bộ để Kế toán kiểm tra lại trước. Bạn có thể bấm nút "Gửi thông báo kỳ thu" ở tab Danh sách thu bất kỳ lúc nào.'}
+                    </small>
+                  </div>
+                </label>
+              </div>
 
               <div className="form-actions form-wide">
                 {activePreview && (
@@ -2169,15 +2586,17 @@ export default function FinanceManagement() {
                     }}
                     disabled={issuingInvoices}
                   >
-                    Đặt lại xem trước
+                    Chỉnh lại thông số
                   </button>
                 )}
                 <button className="button button-primary" disabled={issuingInvoices}>
                   {issuingInvoices
                     ? 'Đang xử lý...'
-                    : activePreview
-                      ? 'Xác nhận phát hành hóa đơn'
-                      : '1. Xem trước & Đối soát ngày nghỉ'}
+                    : form.scopeMode === 'student'
+                      ? `✓ Phát hành phiếu thu lẻ${form.notifyParents ? ' & Báo Phụ huynh' : ''}`
+                      : activePreview
+                        ? `✓ Phát hành ${activePreview.newStudentsCount ?? activePreview.studentCount} phiếu thu học phí`
+                        : 'Xem trước & Đối soát ngày nghỉ →'}
                 </button>
               </div>
             </form>
@@ -2186,32 +2605,55 @@ export default function FinanceManagement() {
 
         {tab === 'create' && canManageInvoices && activePreview && (
           <section className="content-card student-list-card">
-            <div className="card-heading">
+            <div className="card-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
               <div>
-                <p className="card-kicker">BẢNG ĐỐI SOÁT TRƯỚC KHI PHÁT HÀNH HÓA ĐƠN</p>
+                <p className="card-kicker">BƯỚC 2 &amp; 3: KIỂM TRA BẢNG ĐỐI SOÁT TRƯỚC KHI PHÁT HÀNH</p>
                 <h2>
-                  {activePreview.studentCount} học sinh · Tổng thực thu:{' '}
-                  {money(livePreviewSummary ? livePreviewSummary.totalAmount : activePreview.totalAmount)}
+                  Sẽ phát hành <strong>{activePreview.newStudentsCount ?? activePreview.studentCount}</strong> phiếu thu mới · Tổng thực thu:{' '}
+                  <span style={{ color: '#15803D' }}>
+                    {money(livePreviewSummary ? livePreviewSummary.totalAmount : activePreview.totalAmount)}
+                  </span>
                 </h2>
                 <p>
-                  Mức chuẩn trước khấu trừ: {money(activePreview.perStudent)} / HS
+                  Mức chuẩn: {money(activePreview.perStudent)} / bé
                   {activePreview.dailyMealCreditRate > 0
                     ? ` · Đơn giá hoàn ăn kỳ ${activePreview.mealCreditPeriod}: ${money(activePreview.dailyMealCreditRate)}/ngày`
                     : ''}
                   {livePreviewSummary?.totalDeduction > 0
-                    ? ` · Tổng trừ tiền ăn: −${money(livePreviewSummary.totalDeduction)}`
+                    ? ` · Tổng trừ tiền ăn nghỉ phép: −${money(livePreviewSummary.totalDeduction)}`
                     : ''}
                 </p>
               </div>
             </div>
 
+            {activePreview.existingCount > 0 && activePreview.newStudentsCount > 0 && (
+              <div
+                style={{
+                  margin: '0 24px 14px',
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: '#FFFBEB',
+                  border: '1px solid #FCD34D',
+                  color: '#92400E',
+                  fontSize: 13.5,
+                  fontWeight: 600
+                }}
+              >
+                ℹ️ Phát hiện <strong>{activePreview.existingCount}</strong> bé đã có phiếu thu kỳ {form.period}. Hệ thống sẽ{' '}
+                <strong>tự động giữ nguyên không lập trùng</strong> và chỉ phát hành bổ sung cho{' '}
+                <strong>{activePreview.newStudentsCount} bé mới</strong> chưa có phiếu thu.
+              </div>
+            )}
+
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Lớp</th>
-                    <th>Học sinh đang học</th>
-                    <th>Đã có hóa đơn kỳ này</th>
+                    <th>Lớp học</th>
+                    <th>Biểu phí áp dụng</th>
+                    <th>Sĩ số đang học</th>
+                    <th>Đã có phiếu thu</th>
+                    <th>Sẽ lập mới đợt này</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2220,8 +2662,20 @@ export default function FinanceManagement() {
                       <td>
                         <strong>{item.name}</strong>
                       </td>
+                      <td>
+                        {item.hasCustomSchedule ? (
+                          <span className="finance-badge is-paid">Biểu phí riêng của lớp</span>
+                        ) : (
+                          <span>Mức chuẩn chung</span>
+                        )}
+                      </td>
                       <td>{item.studentCount}</td>
                       <td>{item.existingCount}</td>
+                      <td>
+                        <strong style={{ color: '#15803D' }}>
+                          {Math.max(0, item.studentCount - item.existingCount)} phiếu
+                        </strong>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -2230,10 +2684,36 @@ export default function FinanceManagement() {
 
             {livePreviewSummary?.rows?.length > 0 && (
               <>
-                <div style={{ padding: '16px 24px 6px' }}>
+                <div
+                  style={{
+                    padding: '16px 24px 10px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10
+                  }}
+                >
                   <h3 style={{ margin: 0, fontSize: '15.5px', color: '#0f172a' }}>
-                    Chi tiết tiền ăn trừ lùi & số phải thu từng học sinh (có thể sửa tay nếu cần)
+                    Chi tiết từng học sinh &amp; khấu trừ tiền ăn (có thể chỉnh tay nếu cần)
                   </h3>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={previewOnlyCredit}
+                        onChange={(e) => setPreviewOnlyCredit(e.target.checked)}
+                      />
+                      Chỉ hiện bé được trừ tiền ăn
+                    </label>
+                    <input
+                      type="search"
+                      value={previewSearch}
+                      onChange={(e) => setPreviewSearch(e.target.value)}
+                      placeholder="Tìm tên bé hoặc lớp..."
+                      style={{ padding: '6px 12px', borderRadius: 999, border: '1px solid #CBD5E1', fontSize: 12.5 }}
+                    />
+                  </div>
                 </div>
                 <div className="table-wrap">
                   <table className="data-table">
@@ -2241,63 +2721,113 @@ export default function FinanceManagement() {
                       <tr>
                         <th>Học sinh</th>
                         <th>Lớp</th>
+                        <th>Trạng thái kỳ {form.period}</th>
                         <th>Nghỉ có phép ({activePreview.mealCreditPeriod || 'kỳ trước'})</th>
                         <th>Số tiền trừ tiền ăn (VNĐ)</th>
                         <th>Thành tiền phải thu</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {livePreviewSummary.rows.map((row) => {
-                        const sid = String(row.studentId);
-                        const inputVal = Object.prototype.hasOwnProperty.call(studentCreditOverrides, sid)
-                          ? studentCreditOverrides[sid]
-                          : String(row.appliedDeduction || 0);
-                        return (
-                          <tr key={sid}>
-                            <td>
-                              <strong>{row.fullName}</strong>
-                            </td>
-                            <td>{formatClassLabel(row.className)}</td>
-                            <td>
-                              {row.absentDays > 0 ? (
-                                <span className="finance-badge is-partial">{row.absentDays} ngày</span>
-                              ) : (
-                                <span style={{ color: '#475569', fontWeight: 600 }}>0 ngày</span>
-                              )}
-                            </td>
-                            <td>
-                              <input
-                                type="number"
-                                min="0"
-                                max={activePreview.perStudent}
-                                step="1000"
-                                value={inputVal}
-                                onChange={(e) =>
-                                  setStudentCreditOverrides((prev) => ({
-                                    ...prev,
-                                    [sid]: e.target.value
-                                  }))
-                                }
-                                style={{ width: '155px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #64748b' }}
-                              />
-                            </td>
-                            <td>
-                              <span className="finance-money">{money(row.effectiveTotal)}</span>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {livePreviewSummary.rows
+                        .filter((row) => {
+                          if (previewOnlyCredit && !(row.absentDays > 0 || row.effectiveDeduction > 0)) return false;
+                          if (previewSearch.trim()) {
+                            const kw = previewSearch.trim().toLowerCase();
+                            if (!`${row.fullName} ${row.className} ${row.studentCode || ''}`.toLowerCase().includes(kw)) {
+                              return false;
+                            }
+                          }
+                          return true;
+                        })
+                        .map((row) => {
+                          const sid = String(row.studentId);
+                          const inputVal = Object.prototype.hasOwnProperty.call(studentCreditOverrides, sid)
+                            ? studentCreditOverrides[sid]
+                            : String(row.appliedDeduction || 0);
+                          return (
+                            <tr key={sid} style={row.alreadyIssued ? { opacity: 0.6 } : undefined}>
+                              <td>
+                                <strong>{row.fullName}</strong>
+                              </td>
+                              <td>{formatClassLabel(row.className)}</td>
+                              <td>
+                                {row.alreadyIssued ? (
+                                  <span className="finance-badge is-cancelled">Đã có phiếu (Bỏ qua)</span>
+                                ) : (
+                                  <span className="finance-badge is-paid">Sẽ phát hành</span>
+                                )}
+                              </td>
+                              <td>
+                                {row.absentDays > 0 ? (
+                                  <span className="finance-badge is-partial">{row.absentDays} ngày</span>
+                                ) : (
+                                  <span style={{ color: '#64748b', fontWeight: 600 }}>0 ngày</span>
+                                )}
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={row.rowBase}
+                                  step="1000"
+                                  disabled={row.alreadyIssued}
+                                  value={inputVal}
+                                  onChange={(e) =>
+                                    setStudentCreditOverrides((prev) => ({
+                                      ...prev,
+                                      [sid]: e.target.value
+                                    }))
+                                  }
+                                  style={{ width: '145px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #94a3b8' }}
+                                />
+                              </td>
+                              <td>
+                                <span className="finance-money">{money(row.effectiveTotal)}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
               </>
             )}
 
-            <p style={{ padding: '14px 24px 20px', margin: 0, color: '#1e293b', fontWeight: 600 }}>
-              {activePreview.canCreate
-                ? 'Số liệu đã sẵn sàng. Bấm nút "Xác nhận phát hành hóa đơn" phía trên để lưu chính thức.'
-                : 'Không thể lập: lớp trống hoặc đã có hóa đơn trong kỳ này. Hãy kiểm tra lại trước khi tiếp tục.'}
-            </p>
+            {/* Thanh hành động chốt phát hành ngay cuối bảng để Kế toán không phải cuộn ngược lên trên */}
+            <div
+              style={{
+                padding: '16px 24px 20px',
+                borderTop: '1px solid #E5DEC9',
+                background: '#FAF6EA',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12
+              }}
+            >
+              <div>
+                <strong style={{ color: '#0F172A', fontSize: 14 }}>
+                  {activePreview.canCreate || activePreview.canCreateSupplement
+                    ? `Sẵn sàng phát hành ${activePreview.newStudentsCount ?? activePreview.studentCount} phiếu thu · ${
+                        form.notifyParents ? 'Có gửi thông báo ngay tới Phụ huynh' : 'Chưa gửi thông báo Phụ huynh'
+                      }`
+                    : `Tất cả ${activePreview.studentCount} học sinh đã có phiếu thu trong kỳ ${form.period}.`}
+                </strong>
+              </div>
+              {(activePreview.canCreate || activePreview.canCreateSupplement) && (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={issuingInvoices}
+                  onClick={submitInvoices}
+                >
+                  {issuingInvoices
+                    ? 'Đang phát hành...'
+                    : `✓ Xác nhận phát hành ${activePreview.newStudentsCount ?? activePreview.studentCount} phiếu thu`}
+                </button>
+              )}
+            </div>
           </section>
         )}
       </div>
@@ -2583,7 +3113,7 @@ export default function FinanceManagement() {
                   <tbody>
                     {payments.map((item) => (
                       <tr key={item._id}>
-                        <td>{item.receiptNumber || `PT-LEGACY-${item._id.slice(-6)}`}</td>
+                        <td>{item.receiptNumber || `PT-${String(item._id || '').slice(-6).toUpperCase()}`}</td>
                         <td>{dateText(item.paidAt)}</td>
                         <td>
                           <span className="finance-money paid">{money(item.amount)}</span>

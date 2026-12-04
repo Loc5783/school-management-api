@@ -383,11 +383,13 @@ const ensureMultiTenantIndexes = async (db) => {
   const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
   const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
   const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
+  const Notification = require('../models/zone1_system/Notification');
 
   await Promise.all([
     Tenant.createIndexes().catch(() => {}),
     Permission.createIndexes().catch(() => {}),
     User.createIndexes().catch(() => {}),
+    Notification.createIndexes().catch(() => {}),
     TimekeepingDevice.createIndexes().catch(() => {}),
     DeviceStoredPerson.createIndexes().catch(() => {}),
     RawAttendanceEvent.createIndexes().catch(() => {}),
