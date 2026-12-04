@@ -310,7 +310,10 @@ export default function StudentList() {
                       </td>
                       <td>
                         <strong>{student.fullName}</strong>
-                        <small>{student.gender === 'female' ? 'Nữ' : 'Nam'}</small>
+                        <small>
+                          {student.gender === 'female' ? 'Nữ' : 'Nam'}
+                          {student.nickname ? ` • Biệt danh: ${student.nickname}` : ''}
+                        </small>
                       </td>
                       <td>{student.identityCode || '—'}</td>
                       <td>

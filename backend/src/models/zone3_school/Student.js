@@ -69,6 +69,13 @@ const StudentSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    // Tên thân mật ở nhà / Biệt danh gọi bé tại lớp mầm non (VD: Bánh Mì, Sóc, Bơ, Rô, Pip...)
+    nickname: {
+        type: String,
+        trim: true,
+        maxlength: 50,
+        default: ''
+    },
     birthDate: {
         type: Date,
         required: true

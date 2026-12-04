@@ -63,6 +63,34 @@ const swaggerPathsPart3 = {
       responses: { 200: { description: 'Đã xóa món ăn', content: jsonContent({ $ref: '#/components/schemas/ApiMessageResponse' }) } }
     }
   },
+  '/api/nutrition/menus/auto-generate': {
+    post: {
+      tags: ['11. Bếp ăn, Thực đơn & An toàn Thực phẩm (Nutrition)'],
+      summary: '[admin, chef] Tự động xếp Thực đơn Tuần thông minh 5 ngày (2 chế độ: Theo tồn kho FEFO hoặc Tối ưu dinh dưỡng kèm dự trù mua thêm)',
+      requestBody: {
+        required: false,
+        content: jsonContent({
+          type: 'object',
+          properties: {
+            inventoryMode: { type: 'string', enum: ['use_inventory', 'ignore_inventory'] },
+            strictStockOnly: { type: 'boolean' },
+            targetAgeGroup: { type: 'string', enum: ['infant', 'nursery', 'preschool', 'all'] },
+            dietaryRegime: { type: 'string', enum: ['balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion'] },
+            season: { type: 'string', enum: ['all_year', 'spring_summer', 'autumn_winter'] },
+            applyScope: { type: 'string', enum: ['school_wide', 'preschool_group', 'nursery_group', 'single'] }
+          }
+        })
+      },
+      responses: { 200: { description: 'Thực đơn 5 ngày hợp lý & bảng dự trù nguyên liệu thiếu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
+  '/api/nutrition/menus/check-compatibility': {
+    post: {
+      tags: ['11. Bếp ăn, Thực đơn & An toàn Thực phẩm (Nutrition)'],
+      summary: '[admin, principal, chef, teacher] Kiểm tra tương kỵ thực phẩm, nguy cơ rối loạn tiêu hóa & an toàn lứa tuổi trên thực đơn',
+      responses: { 200: { description: 'Báo cáo tương kỵ hardBlocks & cautions', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
   '/api/nutrition/dishes/{id}/clone-to-school': {
     post: {
       tags: ['11. Bếp ăn, Thực đơn & An toàn Thực phẩm (Nutrition)'],

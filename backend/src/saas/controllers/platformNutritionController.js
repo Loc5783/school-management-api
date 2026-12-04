@@ -26,6 +26,13 @@ const {
     hydrateTemplateDaysFromDishes,
     ensurePlatformNutritionLibrarySeeded
 } = require('../../services/platformNutritionLibraryService');
+const {
+    AGE_NUTRITION_PROFILES,
+    DIETARY_REGIME_PROFILES,
+    enrichDishScientificProfile,
+    evaluateWeekMenuCompatibility,
+    generateSmartWeeklyMenu
+} = require('../../services/pediatricNutritionScienceService');
 
 const VALID_INGREDIENT_CATEGORIES = new Set([
     'meat', 'seafood', 'vegetable', 'fruit', 'dry_grain', 'dairy', 'spice', 'other'
@@ -38,7 +45,10 @@ const DISH_CATEGORY_ALIASES = {
     main: 'main_course',
     side: 'side_dish'
 };
-const VALID_AGE_GROUPS = new Set(['all', 'nursery', 'preschool']);
+const VALID_AGE_GROUPS = new Set(['all', 'infant', 'nursery', 'preschool']);
+const VALID_DIETARY_REGIMES = new Set([
+    'balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion'
+]);
 const VALID_DISH_AGE_ENUM = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6', 'all']);
 const VALID_SEASONS = new Set(['all_year', 'spring_summer', 'autumn_winter']);
 
@@ -47,7 +57,8 @@ const normalizeDishAgeGroups = (rawAgeGroup) => {
     const expanded = [];
     for (const entry of rawAgeGroup) {
         const val = String(entry || '').trim();
-        if (val === 'nursery') expanded.push('1-2', '2-3');
+        if (val === 'infant') expanded.push('6-12m', '1-2');
+        else if (val === 'nursery') expanded.push('1-2', '2-3');
         else if (val === 'preschool') expanded.push('3-4', '4-5', '5-6');
         else if (VALID_DISH_AGE_ENUM.has(val)) expanded.push(val);
         else throw Object.assign(new Error(`Độ tuổi món ăn không hợp lệ: ${val}`), { statusCode: 422 });
@@ -121,7 +132,7 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
     try {
         await ensurePlatformNutritionLibrarySeeded();
 
-        const [ingredients, dishes, rawTemplates] = await Promise.all([
+        const [ingredients, rawDishes, rawTemplates] = await Promise.all([
             IngredientMaster.find({ tenantId: null, isSystemStandard: true, status: 'active' })
                 .sort({ category: 1, name: 1 })
                 .lean(),
@@ -133,9 +144,13 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
                 .lean()
         ]);
 
+        const dishes = rawDishes.map(enrichDishScientificProfile);
+        const dishLookup = new Map(dishes.map((d) => [String(d._id), d]));
+
         const templates = rawTemplates.map((tpl) => ({
             ...tpl,
-            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool')
+            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool'),
+            compatibilityReport: evaluateWeekMenuCompatibility(tpl.days || [], dishLookup, tpl.targetAgeGroup || 'preschool')
         }));
 
         const categoryCounts = dishes.reduce((acc, d) => {
@@ -147,6 +162,8 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
             success: true,
             data: {
                 standards: PRESCHOOL_NUTRITION_STANDARDS,
+                ageProfiles: AGE_NUTRITION_PROFILES,
+                dietaryRegimes: DIETARY_REGIME_PROFILES,
                 ingredients,
                 dishes,
                 templates,
@@ -468,7 +485,7 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
         ? normalizeDishAgeGroups(body.ageGroup)
         : (existingDish?.ageGroup || ['all']);
 
-    return {
+    const basePayload = {
         name: cleanName,
         category,
         ageGroup,
@@ -481,7 +498,55 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
         ingredients: computed.ingredients,
         nutritionSourceMode: isAuto ? 'auto_from_ingredients' : 'manual',
         nutritionQualityNote: String(body.nutritionQualityNote ?? existingDish?.nutritionQualityNote ?? '').trim(),
-        recipe: String(body.recipe ?? existingDish?.recipe ?? '').trim()
+        recipe: String(body.recipe ?? existingDish?.recipe ?? '').trim(),
+        prepInstructions: String(body.prepInstructions ?? existingDish?.prepInstructions ?? '').trim(),
+        cookingSteps: Array.isArray(body.cookingSteps)
+            ? body.cookingSteps.map((s) => String(s || '').trim()).filter(Boolean)
+            : (existingDish?.cookingSteps || []),
+        textureByAge: body.textureByAge && typeof body.textureByAge === 'object'
+            ? {
+                infant: String(body.textureByAge.infant ?? existingDish?.textureByAge?.infant ?? '').trim(),
+                nursery: String(body.textureByAge.nursery ?? existingDish?.textureByAge?.nursery ?? '').trim(),
+                preschool: String(body.textureByAge.preschool ?? existingDish?.textureByAge?.preschool ?? '').trim()
+            }
+            : (existingDish?.textureByAge || {}),
+        sampleRetentionRule: String(body.sampleRetentionRule ?? existingDish?.sampleRetentionRule ?? '').trim(),
+        suitableDietModes: Array.isArray(body.suitableDietModes)
+            ? body.suitableDietModes.filter((m) => VALID_DIETARY_REGIMES.has(m))
+            : (existingDish?.suitableDietModes || []),
+        micronutrientHighlights: Array.isArray(body.micronutrientHighlights)
+            ? body.micronutrientHighlights.map((m) => String(m || '').trim()).filter(Boolean)
+            : (existingDish?.micronutrientHighlights || []),
+        incompatibilities: Array.isArray(body.incompatibilities)
+            ? body.incompatibilities
+                .map((inc) => ({
+                    targetLabel: String(inc?.targetLabel || '').trim(),
+                    severity: inc?.severity === 'hard_block' ? 'hard_block' : 'caution',
+                    timingRule: String(inc?.timingRule || '').trim(),
+                    reason: String(inc?.reason || '').trim(),
+                    symptomRisk: String(inc?.symptomRisk || '').trim()
+                }))
+                .filter((inc) => inc.targetLabel)
+            : (existingDish?.incompatibilities || []),
+        foodSafetyNote: String(body.foodSafetyNote ?? existingDish?.foodSafetyNote ?? '').trim()
+    };
+
+    const hasCustomIncompatibilities = Array.isArray(body.incompatibilities) && body.incompatibilities.length > 0;
+    const enriched = enrichDishScientificProfile(basePayload, {
+        recomputeDerived: !hasCustomIncompatibilities
+    });
+    return {
+        ...basePayload,
+        prepInstructions: enriched.prepInstructions,
+        cookingSteps: enriched.cookingSteps,
+        textureByAge: enriched.textureByAge,
+        sampleRetentionRule: enriched.sampleRetentionRule,
+        primaryProteinGroup: enriched.primaryProteinGroup,
+        suitableDietModes: enriched.suitableDietModes,
+        micronutrientHighlights: enriched.micronutrientHighlights,
+        foodSafetyTags: enriched.foodSafetyTags,
+        incompatibilities: enriched.incompatibilities,
+        foodSafetyNote: enriched.foodSafetyNote
     };
 };
 
@@ -493,7 +558,8 @@ const listPlatformDishesHandler = async (req, res) => {
         if (normalizedCat && VALID_DISH_CATEGORIES.has(normalizedCat)) {
             query.category = normalizedCat;
         }
-        const data = await Dish.find(query).sort({ category: 1, name: 1 }).lean();
+        const rawData = await Dish.find(query).sort({ category: 1, name: 1 }).lean();
+        const data = rawData.map(enrichDishScientificProfile);
         return res.json({ success: true, count: data.length, data });
     } catch (error) {
         return res.status(500).json({ message: 'Không thể tải Kho Món ăn Chuẩn' });
@@ -676,6 +742,20 @@ const createPlatformMenuTemplateHandler = async (req, res) => {
         if (!averageNutrition.calories || averageNutrition.calories <= 0) {
             return res.status(422).json({ message: 'Vui lòng chọn ít nhất một món ăn cho Bộ Thực đơn Tuần Mẫu trước khi lưu' });
         }
+
+        const compatibilityReport = evaluateWeekMenuCompatibility(days, dishLookup, targetAgeGroup);
+        if (!compatibilityReport.valid) {
+            const firstBlock = compatibilityReport.hardBlocks[0];
+            return res.status(422).json({
+                code: 'FOOD_INCOMPATIBILITY_CONFLICT',
+                message: `${firstBlock.dayLabel}: ${firstBlock.message}`,
+                compatibilityReport
+            });
+        }
+
+        const dietaryRegime = VALID_DIETARY_REGIMES.has(req.body?.dietaryRegime)
+            ? req.body.dietaryRegime
+            : 'balanced';
         const resolvedCode = code
             ? String(code).trim().toUpperCase()
             : await generateUniquePlatformCode(MenuTemplate, 'TPL', cleanName);
@@ -685,6 +765,7 @@ const createPlatformMenuTemplateHandler = async (req, res) => {
             name: cleanName,
             description: String(description || '').trim(),
             targetAgeGroup,
+            dietaryRegime,
             season,
             nutritionGoalNote: String(nutritionGoalNote || '').trim(),
             days,
@@ -740,6 +821,12 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             }
             existing.season = body.season;
         }
+        if (body.dietaryRegime !== undefined) {
+            if (!VALID_DIETARY_REGIMES.has(body.dietaryRegime)) {
+                return res.status(422).json({ message: 'Chế độ dinh dưỡng không hợp lệ' });
+            }
+            existing.dietaryRegime = body.dietaryRegime;
+        }
         if (body.isDefault !== undefined) existing.isDefault = Boolean(body.isDefault);
 
         if (body.days !== undefined) {
@@ -756,6 +843,15 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             const { days, averageNutrition } = hydrateTemplateDaysFromDishes(body.days, dishLookup);
             if (!averageNutrition.calories || averageNutrition.calories <= 0) {
                 return res.status(422).json({ message: 'Bộ Thực đơn Tuần Mẫu không được để trống hoàn toàn các món ăn' });
+            }
+            const compatibilityReport = evaluateWeekMenuCompatibility(days, dishLookup, existing.targetAgeGroup);
+            if (!compatibilityReport.valid) {
+                const firstBlock = compatibilityReport.hardBlocks[0];
+                return res.status(422).json({
+                    code: 'FOOD_INCOMPATIBILITY_CONFLICT',
+                    message: `${firstBlock.dayLabel}: ${firstBlock.message}`,
+                    compatibilityReport
+                });
             }
             existing.days = days;
             existing.averageNutrition = averageNutrition;
@@ -799,6 +895,57 @@ const deletePlatformMenuTemplateHandler = async (req, res) => {
     }
 };
 
+/**
+ * Tự động xếp Thực đơn Tuần Mẫu thông minh (Smart Random Planner) cho SuperAdmin
+ * theo Độ tuổi (`infant | nursery | preschool | all`), Chế độ dinh dưỡng và Mùa.
+ */
+const autoGeneratePlatformMenuTemplateHandler = async (req, res) => {
+    try {
+        await ensurePlatformNutritionLibrarySeeded();
+        const {
+            targetAgeGroup = 'preschool',
+            dietaryRegime = 'balanced',
+            season = 'all_year',
+            excludedAllergens = [],
+            seed = null
+        } = req.body || {};
+
+        if (!VALID_AGE_GROUPS.has(targetAgeGroup)) {
+            return res.status(422).json({ message: 'Độ tuổi mục tiêu không hợp lệ' });
+        }
+        if (!VALID_DIETARY_REGIMES.has(dietaryRegime)) {
+            return res.status(422).json({ message: 'Chế độ dinh dưỡng không hợp lệ' });
+        }
+
+        const [dishes, ingredients] = await Promise.all([
+            Dish.find({ tenantId: null, isSystemTemplate: true, status: 'active' }).lean(),
+            IngredientMaster.find({ tenantId: null, isSystemStandard: true, status: 'active' }).lean()
+        ]);
+
+        const generated = generateSmartWeeklyMenu({
+            dishes,
+            inventoryLots: [],
+            ingredientsMaster: ingredients,
+            targetAgeGroup,
+            dietaryRegime,
+            season: VALID_SEASONS.has(season) ? season : 'all_year',
+            inventoryMode: 'ignore_inventory',
+            headcount: 30,
+            excludedAllergens: Array.isArray(excludedAllergens) ? excludedAllergens : [],
+            seed
+        });
+
+        return res.json({
+            success: true,
+            message: `Đã tự động xếp thực đơn tuần chuẩn cho ${generated.meta.ageLabel} (${generated.meta.dietaryRegimeLabel} · TB ${generated.averageNutrition.calories} Kcal/ngày)`,
+            data: generated
+        });
+    } catch (error) {
+        console.error('Lỗi autoGeneratePlatformMenuTemplateHandler:', error);
+        return res.status(500).json({ message: 'Không thể tự động xếp Bộ Thực đơn Tuần Mẫu' });
+    }
+};
+
 module.exports = {
     getPlatformNutritionOverviewHandler,
     reseedPlatformNutritionDefaultsHandler,
@@ -813,5 +960,6 @@ module.exports = {
     listPlatformMenuTemplatesHandler,
     createPlatformMenuTemplateHandler,
     updatePlatformMenuTemplateHandler,
-    deletePlatformMenuTemplateHandler
+    deletePlatformMenuTemplateHandler,
+    autoGeneratePlatformMenuTemplateHandler
 };

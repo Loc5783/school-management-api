@@ -17,6 +17,7 @@ import MealServingOperations from '../components/MealServingOperations';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
 import WeeklyMenuBuilderModal from '../components/WeeklyMenuBuilderModal';
 import NutritionBalanceWidget from '../components/NutritionBalanceWidget';
+import DishScientificDetailModal from '../components/DishScientificDetailModal';
 import {
   computeDishNutritionClient,
   summarizeDayNutrition,
@@ -395,6 +396,7 @@ export default function NutritionManagement() {
   const [recipeIngredients, setRecipeIngredients] = useState([]);
   const [dishScopeFilter, setDishScopeFilter] = useState('all'); // 'all' | 'platform' | 'school'
   const [dishSearchText, setDishSearchText] = useState('');
+  const [scientificDetailDish, setScientificDetailDish] = useState(null);
   const [cloningDishSourceId, setCloningDishSourceId] = useState(null);
   const [inventories, setInventories] = useState([]);
   const [inventoryAlerts, setInventoryAlerts] = useState({ expiredItems: [], expiringItems: [], lowStockAlerts: [] });
@@ -519,7 +521,7 @@ export default function NutritionManagement() {
     setLoading(true);
     try {
       if (activeTab === 'menus') {
-        const [res, allergyOverviewRes, dishRes, tplRes] = await Promise.all([
+        const [res, allergyOverviewRes, dishRes, tplRes, stdIngRes] = await Promise.all([
           getWeeklyMenus({ startDate: selectedWeekStart }),
           !isRegularTeacher && !isParent
             ? getSchoolAllergiesOverview().catch(() => ({ data: { data: null } }))
@@ -527,6 +529,9 @@ export default function NutritionManagement() {
           !isParent ? getDishes().catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
           canManageMenuContent
             ? getMenuTemplates().catch(() => ({ data: { data: [] } }))
+            : Promise.resolve({ data: { data: [] } }),
+          !isParent
+            ? getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } }))
             : Promise.resolve({ data: { data: [] } })
         ]);
         setWeekMenus(res.data?.data || []);
@@ -539,6 +544,9 @@ export default function NutritionManagement() {
         }
         if (tplRes.data?.data) {
           setMenuTemplates(tplRes.data.data);
+        }
+        if (stdIngRes.data?.data?.length) {
+          setRecipeIngredients(stdIngRes.data.data);
         }
       } else if (activeTab === 'inventory') {
         const [invRes, alertRes, ingRes, stdIngRes, recRes, txRes] = await Promise.all([
@@ -2936,7 +2944,35 @@ export default function NutritionManagement() {
                                 </span>
                               )}
                             </div>
-                            <strong>{cleanFoodLabel(dish.name)}</strong>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                              <strong>{cleanFoodLabel(dish.name)}</strong>
+                              <button
+                                type="button"
+                                onClick={() => setScientificDetailDish(dish)}
+                                title="Xem chi tiết cách nấu chuẩn mầm non, độ tuổi & các món kỵ kết hợp"
+                                aria-label={`Xem chi tiết món ${cleanFoodLabel(dish.name)}`}
+                                style={{
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: 999,
+                                  border: '1.5px solid #237B3D',
+                                  background: '#F4FBE8',
+                                  color: '#1E6A34',
+                                  fontWeight: 900,
+                                  fontFamily: 'Georgia, serif',
+                                  fontStyle: 'italic',
+                                  fontSize: 13.5,
+                                  lineHeight: 1,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  flexShrink: 0
+                                }}
+                              >
+                                i
+                              </button>
+                            </div>
                             {dish.nutritionQualityNote && (
                               <div className="finance-subtext" style={{ marginTop: 2 }}>
                                 💡 {dish.nutritionQualityNote}
@@ -2955,8 +2991,16 @@ export default function NutritionManagement() {
                               <span className="finance-subtext">An toàn</span>
                             )}
                           </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div className="classroom-actions">
+                          <td>
+                            <div className="classroom-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="button button-secondary"
+                                title="Xem công thức nấu, độ thô theo tuổi & các món kỵ kết hợp"
+                                onClick={() => setScientificDetailDish(dish)}
+                              >
+                                ⓘ Cách nấu
+                              </button>
                               {dish.isSystemTemplate ? (
                                 <button
                                   type="button"
@@ -3502,6 +3546,7 @@ export default function NutritionManagement() {
         setMenuForm={setNewMenuForm}
         classrooms={classrooms}
         dishes={dishes}
+        ingredients={availableRecipeIngredients}
         menuTemplates={menuTemplates}
         schoolAllergies={schoolAllergies}
         dietaryAlerts={classroomDietaryAlerts}
@@ -3528,7 +3573,9 @@ export default function NutritionManagement() {
         singleDayForm={dailyMenuForm}
         onChangeSingleDaySlot={updateDailyMenuMeal}
         onSaveSingleDay={handleSaveDailyMenu}
+        classrooms={classrooms}
         dishes={dishes}
+        ingredients={availableRecipeIngredients}
         blockedAllergens={classroomBlockedAllergens}
         allergenLabels={ALLERGEN_LABELS}
         onClose={() => {
@@ -5062,6 +5109,19 @@ export default function NutritionManagement() {
           </div>,
           document.body
         )}
+      {/* 14. Modal Chi tiết Khoa học, Cách nấu & Kỵ thực phẩm — Nút (i) */}
+      <DishScientificDetailModal
+        dish={scientificDetailDish}
+        isOpen={Boolean(scientificDetailDish)}
+        onClose={() => setScientificDetailDish(null)}
+        allDishes={dishes}
+        masterIngredients={availableRecipeIngredients}
+        onEditDish={
+          scientificDetailDish && !scientificDetailDish.isSystemTemplate && canManageMenuContent
+            ? (target) => openEditDishModal(target)
+            : null
+        }
+      />
     </AppShell>
   );
 }

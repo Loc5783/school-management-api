@@ -44,6 +44,7 @@ const empty = {
   healthInsuranceCode: "",
   bloodType: "",
   fullName: "",
+  nickname: "",
   birthDate: "",
   gender: "male",
   classroomId: "",
@@ -168,6 +169,7 @@ export default function StudentForm() {
           identityCode: data.identityCode || "",
           healthInsuranceCode: data.healthInsuranceCode || "",
           bloodType: data.bloodType || "",
+          nickname: data.nickname || "",
           ethnicity: data.ethnicity || "Kinh",
           birthDate: toDate(data.birthDate),
           admissionDate: toDate(data.admissionDate),
@@ -234,6 +236,7 @@ export default function StudentForm() {
         "healthInsuranceCode",
         "bloodType",
         "fullName",
+        "nickname",
         "birthDate",
         "gender",
         "address",
@@ -244,7 +247,7 @@ export default function StudentForm() {
         "notes",
         "classroomId",
       ];
-      const teacherUpdateFields = ["avatar", "notes", "healthInsuranceCode", "bloodType"];
+      const teacherUpdateFields = ["avatar", "notes", "healthInsuranceCode", "bloodType", "nickname"];
       const managerFields = [...teacherCreateFields, "admissionDate", "schoolYear"];
       const fields = manager
         ? managerFields
@@ -444,6 +447,15 @@ export default function StudentForm() {
                 maxLength="120"
                 value={form.fullName}
                 onChange={(e) => set("fullName", e.target.value)}
+              />
+            </label>
+            <label>
+              Tên thân mật ở nhà (Biệt danh của bé)
+              <input
+                maxLength="50"
+                placeholder="VD: Bánh Mì, Sóc, Bơ, Rô, Pip..."
+                value={form.nickname || ""}
+                onChange={(e) => set("nickname", e.target.value)}
               />
             </label>
             <label>

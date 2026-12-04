@@ -84,9 +84,14 @@ const MenuTemplateSchema = new mongoose.Schema({
     },
     targetAgeGroup: {
         type: String,
-        enum: ['nursery', 'preschool', 'all'],
+        enum: ['infant', 'nursery', 'preschool', 'all'],
         default: 'preschool',
         index: true
+    },
+    dietaryRegime: {
+        type: String,
+        enum: ['balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion'],
+        default: 'balanced'
     },
     season: {
         type: String,

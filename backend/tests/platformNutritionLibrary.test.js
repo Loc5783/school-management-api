@@ -295,4 +295,120 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
         expect(cookRes.status).toBe(200);
         expect(cookRes.body.data.cookedCount).toBe(1);
     });
+
+    it('API Nút (i) chi tiết khoa học, Chặn cứng tương kỵ thực phẩm (HTTP 422) & Tự động xếp thực đơn 2 chế độ Kho (SuperAdmin + Nhà trường)', async () => {
+        // 1. Kiểm tra API thư viện trả đầy đủ dữ liệu chi tiết cho nút chữ (i)
+        const libRes = await request(app)
+            .get('/api/multi-school/nutrition/library')
+            .set('Authorization', `Bearer ${superAdminToken}`);
+        expect(libRes.status).toBe(200);
+
+        const dishes = libRes.body.data.dishes || [];
+        const salmonPorridge = dishes.find((d) => d.code === 'HN_BS_03');
+        expect(salmonPorridge).toBeTruthy();
+        expect(salmonPorridge.prepInstructions).toBeTruthy();
+        expect(Array.isArray(salmonPorridge.cookingSteps)).toBe(true);
+        expect(salmonPorridge.cookingSteps.length).toBeGreaterThanOrEqual(4);
+        expect(salmonPorridge.textureByAge?.nursery).toBeTruthy();
+        expect(salmonPorridge.sampleRetentionRule).toMatch(/1246\/QĐ-BYT/);
+        expect(salmonPorridge.incompatibilities.length).toBeGreaterThan(0);
+
+        // 2. SuperAdmin tự động xếp Thực đơn Mẫu thông minh cho lớp Mầm cháo (6-18th) -> không bao giờ dính mật ong
+        const saAutoRes = await request(app)
+            .post('/api/multi-school/nutrition/menu-templates/auto-generate')
+            .set('Authorization', `Bearer ${superAdminToken}`)
+            .send({
+                targetAgeGroup: 'infant',
+                dietaryRegime: 'gentle_digestion',
+                season: 'autumn_winter'
+            });
+        expect(saAutoRes.status).toBe(200);
+        expect(saAutoRes.body.data.compatibilityReport.valid).toBe(true);
+        expect(saAutoRes.body.data.days).toHaveLength(5);
+
+        // 3. SuperAdmin cố tình lưu Thực đơn Mẫu ghép Sữa bò tươi + Nước cam chua chung Phụ sáng -> Chặn cứng 422
+        const milkDish = dishes.find((d) => d.code === 'HN_PS_01');
+        const orangeDish = dishes.find((d) => d.code === 'HN_PS_03');
+        const badTplRes = await request(app)
+            .post('/api/multi-school/nutrition/menu-templates')
+            .set('Authorization', `Bearer ${superAdminToken}`)
+            .send({
+                name: 'Thực đơn lỗi kỵ sữa cam',
+                targetAgeGroup: 'preschool',
+                season: 'all_year',
+                days: [
+                    {
+                        dayOfWeek: 'monday',
+                        breakfast: [salmonPorridge._id],
+                        morningSnack: [milkDish._id, orangeDish._id],
+                        lunch: { mainDishes: [salmonPorridge._id], soupDishes: [] },
+                        afternoonSnack: [milkDish._id]
+                    }
+                ]
+            });
+        expect(badTplRes.status).toBe(422);
+        expect(badTplRes.body.code).toBe('FOOD_INCOMPATIBILITY_CONFLICT');
+
+        // 4. Bếp Nhà trường chạy Chế độ 2 (Không phụ thuộc kho - ignore_inventory) -> nhận thực đơn + dự trù đi chợ + gợi ý khay dị ứng
+        const schoolIgnoreStockRes = await request(app)
+            .post('/api/nutrition/menus/auto-generate')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                inventoryMode: 'ignore_inventory',
+                dietaryRegime: 'height_immunity',
+                applyScope: 'school_wide',
+                respectSchoolAllergies: 'auto_substitute'
+            });
+        expect(schoolIgnoreStockRes.status).toBe(200);
+        expect(schoolIgnoreStockRes.body.data.compatibilityReport.valid).toBe(true);
+        expect(schoolIgnoreStockRes.body.data.shoppingShortages.length).toBeGreaterThan(0);
+
+        // 4b. Bếp Nhà trường bật strictStockOnly = true khi kho đang trống -> trả 422 rõ ràng, không trả thực đơn 0 Kcal rỗng
+        const emptyStrictRes = await request(app)
+            .post('/api/nutrition/menus/auto-generate')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                inventoryMode: 'use_inventory',
+                strictStockOnly: true,
+                dietaryRegime: 'balanced',
+                applyScope: 'school_wide'
+            });
+        expect(emptyStrictRes.status).toBe(422);
+        expect(emptyStrictRes.body.code).toBe('EMPTY_OR_INSUFFICIENT_STOCK');
+
+        // 5. Nhập kho thực tế cho trường A (kể cả tên ngắn gọn như "Rau ngót") rồi chạy Chế độ 1 (Theo tồn kho FEFO - use_inventory)
+        const Inventory = require('../src/models/zone5_nutrition/Inventory');
+        const riceIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_GAO_TE');
+        const chickenIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_THIT_GA_TA');
+        const lotusIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_HAT_SEN');
+        const oilIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_DAU_OLIU_TRE_EM');
+        const bananaIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_CHUOI_CHIN');
+        const milkIng = libRes.body.data.ingredients.find((i) => i.code === 'NL_SUA_TUOI');
+
+        await Inventory.insertMany(
+            [riceIng, chickenIng, lotusIng, oilIng, bananaIng, milkIng].filter(Boolean).map((ing, idx) => ({
+                tenantId: tenantA._id,
+                ingredientId: ing._id,
+                ingredientName: ing.name,
+                batchNumber: `BATCH-A-${idx + 1}`,
+                quantity: 25000,
+                unit: ing.unit,
+                expiryDate: new Date(Date.now() + 5 * 86400000),
+                status: 'near_expiry'
+            }))
+        );
+
+        const schoolStockRes = await request(app)
+            .post('/api/nutrition/menus/auto-generate')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                inventoryMode: 'use_inventory',
+                strictStockOnly: false,
+                dietaryRegime: 'balanced',
+                applyScope: 'school_wide'
+            });
+        expect(schoolStockRes.status).toBe(200);
+        expect(schoolStockRes.body.data.meta.stockCoveragePercent).toBeGreaterThan(0);
+        expect(schoolStockRes.body.data.compatibilityReport.valid).toBe(true);
+    });
 });

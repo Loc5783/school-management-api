@@ -50,6 +50,7 @@ const serializeStudent = (student, role, mode = 'detail') => {
         studentCode: raw.studentCode || '',
         identityCode: raw.identityCode || '',
         fullName: raw.fullName,
+        nickname: raw.nickname || '',
         birthDate: raw.birthDate,
         gender: raw.gender,
         classroomId: raw.classroomId,
@@ -63,7 +64,36 @@ const serializeStudent = (student, role, mode = 'detail') => {
         createdAt: raw.createdAt,
         updatedAt: raw.updatedAt
     };
-    if (mode === 'list') return base;
+    if (mode === 'list') {
+        if (['admin', 'principal', 'teacher'].includes(role)) {
+            const seenNames = new Set();
+            const pickupCandidates = [];
+            const pushCandidate = (name, relationship, phone) => {
+                const clean = String(name || '').trim();
+                if (!clean || seenNames.has(clean.toLowerCase())) return;
+                seenNames.add(clean.toLowerCase());
+                pickupCandidates.push({
+                    fullName: clean,
+                    relationship: relationship || '',
+                    phone: phone || ''
+                });
+            };
+            (raw.parents || []).forEach((p) => pushCandidate(p.fullName, p.relationship, p.phone));
+            (raw.authorizedPickers || [])
+                .filter((pk) => pk && pk.isActive !== false)
+                .forEach((pk) => pushCandidate(pk.fullName, pk.relationship, pk.phone));
+
+            return {
+                ...base,
+                allergies: (raw.allergies || []).map((a) => ({
+                    allergen: a.allergen || '',
+                    severity: a.severity || 'moderate'
+                })),
+                pickupCandidates: pickupCandidates.slice(0, 6)
+            };
+        }
+        return base;
+    }
     if (role === 'hr') {
         return {
             ...base,

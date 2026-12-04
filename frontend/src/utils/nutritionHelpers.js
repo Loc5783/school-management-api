@@ -89,11 +89,12 @@ export const STOCK_TIER_META = {
 
 let activeModalLockCount = 0;
 let savedBodyOverflow = '';
+const activeModalStack = [];
 
 /**
  * Hook cô lập tương tác bên trong Modal:
- * - Khóa cuộn `document.body` theo bộ đếm tham chiếu an toàn (hỗ trợ cả modal lồng nhau)
- * - Hỗ trợ phím `Esc` để đóng nhanh (tự khóa khi `disabledClose = true` lúc đang gửi biểu mẫu)
+ * - Khóa cuộn `document.body` theo bộ đếm tham chiếu an toàn (hỗ trợ cả modal lồng nhau, VD mở nút `(i)` trên trình lập thực đơn)
+ * - Quản lý ngăn xếp `activeModalStack` để phím `Esc` chỉ đóng đúng hộp thoại đang nằm trên cùng (không đóng nhầm hộp thoại cha phía dưới)
  * - Bẫy tiêu điểm bàn phím `Tab / Shift+Tab` trong hộp thoại đang mở trên cùng
  */
 export function useModalIsolation(isOpen, onClose, disabledClose = false) {
@@ -108,6 +109,9 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    const modalToken = Symbol('modal-layer');
+    activeModalStack.push(modalToken);
+
     if (activeModalLockCount === 0 && typeof document !== 'undefined') {
       savedBodyOverflow = document.body.style.overflow || '';
       document.body.style.overflow = 'hidden';
@@ -115,9 +119,13 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
     activeModalLockCount += 1;
 
     const handleKeyDown = (event) => {
+      // Chỉ lớp modal mở sau cùng (trên đỉnh ngăn xếp) mới xử lý phím Escape & Tab
+      const isTopmostModal = activeModalStack[activeModalStack.length - 1] === modalToken;
+      if (!isTopmostModal) return;
+
       if (event.key === 'Escape' && !disabledCloseRef.current) {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         onCloseRef.current?.();
         return;
       }
@@ -147,6 +155,8 @@ export function useModalIsolation(isOpen, onClose, disabledClose = false) {
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      const idx = activeModalStack.lastIndexOf(modalToken);
+      if (idx !== -1) activeModalStack.splice(idx, 1);
       activeModalLockCount = Math.max(0, activeModalLockCount - 1);
       if (activeModalLockCount === 0 && typeof document !== 'undefined') {
         document.body.style.overflow = savedBodyOverflow;

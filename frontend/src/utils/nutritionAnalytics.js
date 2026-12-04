@@ -4,6 +4,16 @@
  */
 
 export const PRESCHOOL_NUTRITION_STANDARDS = {
+  infant: {
+    key: 'infant',
+    label: 'Lớp Mầm Cháo / Nhũ nhi (6 – 18 tháng)',
+    shortLabel: 'Mầm cháo 6–18 tháng',
+    minCalories: 500,
+    maxCalories: 650,
+    proteinPctRange: [13, 18],
+    fatPctRange: [35, 45],
+    carbsPctRange: [42, 52]
+  },
   nursery: {
     key: 'nursery',
     label: 'Khối Nhà trẻ (18 – 36 tháng)',
@@ -53,7 +63,8 @@ export const SEASON_LABELS_VI = {
 };
 
 export const TARGET_AGE_LABELS_VI = {
-  nursery: 'Khối Nhà trẻ (< 3 tuổi)',
+  infant: 'Lớp Mầm Cháo (6 – 18 tháng)',
+  nursery: 'Khối Nhà trẻ (18 – 36 tháng)',
   preschool: 'Khối Mẫu giáo (3 – 6 tuổi)',
   all: 'Toàn trường (Nhà trẻ & Mẫu giáo)'
 };

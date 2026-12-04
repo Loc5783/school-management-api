@@ -1,34 +1,72 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
+import { getDailyClassAttendanceOverview } from '../api/attendance';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
 
+const getVietnamToday = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+const shiftDateKey = (dateKey, deltaDays) => {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  const utc = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return utc.toISOString().slice(0, 10);
+};
+
 export default function AttendanceClassList() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const role = getStoredUser()?.role || '';
+  const todayStr = getVietnamToday();
+
+  const initialDate = (() => {
+    const sp = new URLSearchParams(location.search);
+    const d = sp.get('date');
+    return d && d <= todayStr ? d : todayStr;
+  })();
+
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const [classrooms, setClassrooms] = useState([]);
+  const [overviewByClass, setOverviewByClass] = useState({});
+  const [schoolSummary, setSchoolSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const [query, setQuery] = useState('');
-  const location = useLocation();
-  const navigate = useNavigate();
-  const role = getStoredUser().role;
 
   useEffect(() => {
     let active = true;
     const searchParams = new URLSearchParams(location.search);
     const forceShowList = searchParams.get('list') === '1';
 
-    api.get('/classrooms')
-      .then((res) => {
+    Promise.all([
+      api.get('/classrooms'),
+      getDailyClassAttendanceOverview(selectedDate).catch(() => null)
+    ])
+      .then(([res, overviewRes]) => {
         if (!active) return;
-        const list = res.data.data || [];
-        // Nếu Giáo viên chủ nhiệm chỉ phụ trách đúng 1 lớp (và không bấm nút "Danh sách lớp"), tự mở thẳng lớp đó
+        const list = res.data?.data || [];
+        // Nếu Giáo viên chủ nhiệm chỉ phụ trách đúng 1 lớp (và không chủ động bấm "Danh sách tất cả lớp"), tự mở thẳng Bảng 3 cột lớp đó
         if (role === 'teacher' && list.length === 1 && list[0]?._id && !forceShowList) {
-          navigate(`/attendance/class/${list[0]._id}${location.search}`, { replace: true });
+          const qs = selectedDate && selectedDate !== todayStr ? `?date=${selectedDate}` : '';
+          navigate(`/attendance/class/${list[0]._id}${qs}`, { replace: true });
           return;
         }
+        const ovPayload = overviewRes?.data?.data || null;
+        const ovMap = {};
+        (ovPayload?.classes || []).forEach((item) => {
+          ovMap[String(item.classroomId)] = item;
+        });
+        setOverviewByClass(ovMap);
+        setSchoolSummary(ovPayload?.schoolSummary || null);
         setError('');
         setClassrooms(list);
       })
@@ -40,10 +78,22 @@ export default function AttendanceClassList() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
     return () => {
       active = false;
     };
-  }, [role, navigate, location.search, reloadTick]);
+  }, [role, navigate, location.search, selectedDate, todayStr, reloadTick]);
+
+  const handleDateChange = (nextDate) => {
+    const safe = nextDate && nextDate <= todayStr ? nextDate : todayStr;
+    setLoading(true);
+    setSelectedDate(safe);
+    const sp = new URLSearchParams(location.search);
+    if (safe && safe !== todayStr) sp.set('date', safe);
+    else sp.delete('date');
+    const qs = sp.toString();
+    navigate(`/attendance${qs ? `?${qs}` : ''}`, { replace: true });
+  };
 
   const handleRetryLoad = () => {
     setLoading(true);
@@ -51,34 +101,160 @@ export default function AttendanceClassList() {
     setReloadTick((n) => n + 1);
   };
 
-  const cleanClassSearch = (() => {
+  const cleanClassSearch = useMemo(() => {
     const sp = new URLSearchParams(location.search);
     sp.delete('list');
+    if (selectedDate && selectedDate !== todayStr) sp.set('date', selectedDate);
+    else sp.delete('date');
     const qs = sp.toString();
     return qs ? `?${qs}` : '';
-  })();
+  }, [location.search, selectedDate, todayStr]);
 
   const visibleClasses = classrooms.filter((item) =>
     `${item.name} ${item.fullName || ''}`.toLowerCase().includes(query.toLowerCase())
   );
 
   return (
-    <AppShell title="Điểm danh" subtitle="Ghi nhận theo lớp, theo dõi lịch sử và báo cáo vắng mặt.">
+    <AppShell
+      title="Điểm danh & Chuyên cần các lớp"
+      subtitle="Theo dõi tiến độ điểm danh Chưa điểm danh · Đi học · Nghỉ học trực tiếp của từng lớp và báo suất ăn bếp theo thời gian thực."
+    >
+      {/* Thanh tổng hợp toàn trường trong ngày giúp Ban Giám hiệu & Giáo vụ nắm bắt ngay tiến độ */}
+      {schoolSummary && !loading && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+            gap: 12,
+            marginBottom: 14
+          }}
+        >
+          <div className="content-card" style={{ padding: '12px 16px' }}>
+            <small style={{ color: '#64748B', fontWeight: 700 }}>TỔNG SĨ SỐ ĐANG HỌC</small>
+            <div style={{ fontSize: 22, fontWeight: 900, color: '#0F172A', marginTop: 2 }}>
+              {schoolSummary.totalStudents || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
+            </div>
+          </div>
+          <div className="content-card" style={{ padding: '12px 16px', background: '#F2FCF6', borderColor: '#BCE784' }}>
+            <small style={{ color: '#166534', fontWeight: 800 }}>ĐI HỌC / BÁO SUẤT BẾP</small>
+            <div style={{ fontSize: 22, fontWeight: 900, color: '#15803D', marginTop: 2 }}>
+              {schoolSummary.arrivedCount || 0}{' '}
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+                ({schoolSummary.checkedOutCount || 0} đã về)
+              </span>
+            </div>
+          </div>
+          <div className="content-card" style={{ padding: '12px 16px', background: '#FFFBEB', borderColor: '#FDE68A' }}>
+            <small style={{ color: '#9A3412', fontWeight: 800 }}>CHƯA ĐIỂM DANH</small>
+            <div style={{ fontSize: 22, fontWeight: 900, color: '#D97706', marginTop: 2 }}>
+              {schoolSummary.unmarkedCount || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
+            </div>
+          </div>
+          <div className="content-card" style={{ padding: '12px 16px', background: '#FEF2F2', borderColor: '#FECACA' }}>
+            <small style={{ color: '#991B1B', fontWeight: 800 }}>NGHỈ HỌC HÔM NAY</small>
+            <div style={{ fontSize: 22, fontWeight: 900, color: '#DC2626', marginTop: 2 }}>
+              {schoolSummary.absentCount || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       <section className="content-card class-list-card">
-        <div className="list-toolbar">
+        <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <p className="card-kicker">DANH SÁCH LỚP</p>
+            <p className="card-kicker">DANH SÁCH LỚP HỌC</p>
             <h2>{loading ? 'Đang tải lớp học...' : `${visibleClasses.length} lớp đang hoạt động`}</h2>
           </div>
-          <div className="toolbar-buttons">
+
+          <div className="toolbar-buttons" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '3px 6px',
+                borderRadius: 999,
+                background: '#FAF3DF',
+                border: '1px solid #D9CEB4'
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleDateChange(shiftDateKey(selectedDate, -1))}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  border: 'none',
+                  background: '#FFFDF6',
+                  color: '#237B3D',
+                  fontWeight: 800,
+                  cursor: 'pointer'
+                }}
+                title="Ngày trước"
+              >
+                ‹
+              </button>
+              <input
+                type="date"
+                max={todayStr}
+                value={selectedDate}
+                onChange={(e) => handleDateChange(e.target.value)}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  fontWeight: 700,
+                  fontSize: 13,
+                  color: '#1E293B',
+                  outline: 'none'
+                }}
+              />
+              <button
+                type="button"
+                disabled={selectedDate >= todayStr}
+                onClick={() => handleDateChange(shiftDateKey(selectedDate, 1))}
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  border: 'none',
+                  background: '#FFFDF6',
+                  color: '#237B3D',
+                  fontWeight: 800,
+                  cursor: selectedDate >= todayStr ? 'not-allowed' : 'pointer',
+                  opacity: selectedDate >= todayStr ? 0.4 : 1
+                }}
+                title="Ngày sau"
+              >
+                ›
+              </button>
+            </div>
+
             {['admin', 'principal', 'teacher'].includes(role) && (
               <Link className="button button-soft-blue" to="/attendance/reports">
-                <Icon name="chart" size={17} />Báo cáo vắng mặt
+                <Icon name="chart" size={17} />
+                Báo cáo vắng mặt
               </Link>
             )}
             {['admin', 'principal', 'teacher'].includes(role) && (
               <Link className="button button-soft-amber" to="/attendance/leave-requests">
-                <Icon name="attendance" size={17} />{role === 'teacher' ? 'Đơn nghỉ học sinh lớp tôi' : 'Duyệt đơn nghỉ'}
+                <Icon name="attendance" size={17} />
+                {role === 'teacher' ? 'Đơn nghỉ lớp tôi' : 'Duyệt đơn nghỉ'}
+                {schoolSummary?.pendingLeaveCount > 0 && (
+                  <span
+                    style={{
+                      marginLeft: 4,
+                      padding: '1px 7px',
+                      borderRadius: 999,
+                      background: '#D97706',
+                      color: '#fff',
+                      fontSize: 11.5,
+                      fontWeight: 800
+                    }}
+                  >
+                    {schoolSummary.pendingLeaveCount}
+                  </span>
+                )}
               </Link>
             )}
             <label className="search-box">
@@ -87,50 +263,157 @@ export default function AttendanceClassList() {
             </label>
           </div>
         </div>
+
         {loading ? (
-          <div className="inline-loader"><span className="loading-orb" />Đang lấy danh sách lớp...</div>
+          <div className="inline-loader">
+            <span className="loading-orb" />
+            Đang lấy danh sách lớp...
+          </div>
         ) : error ? (
           <div className="empty-state">
-            <p className="form-error" style={{ marginBottom: 10 }}>{error}</p>
+            <p className="form-error" style={{ marginBottom: 10 }}>
+              {error}
+            </p>
             <button type="button" className="button button-secondary" onClick={handleRetryLoad}>
               <Icon name="refresh" size={16} /> Thử tải lại
             </button>
           </div>
         ) : visibleClasses.length ? (
           <div className="class-grid">
-            {visibleClasses.map((cls, index) => (
-              <Link key={cls._id} to={`/attendance/class/${cls._id}${cleanClassSearch}`} className="class-card">
-                <span className={`class-symbol symbol-${index % 4}`}>{cls.name?.charAt(0) || 'L'}</span>
-                <div className="class-info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <h3 style={{ fontSize: '18px', color: '#0f172a', margin: 0 }}>{cls.name}</h3>
-                    {cls.campus && (
-                      <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#EFFBD9', border: '1px solid #C5E4B3', color: '#1B6B32' }}>
-                        {cls.campus}
+            {visibleClasses.map((cls, index) => {
+              const ov = overviewByClass[String(cls._id)];
+              const total = ov ? ov.totalStudents : cls.statistics?.currentStudents || 0;
+              const unmarked = ov ? ov.unmarkedCount : total;
+              const arrived = ov ? ov.arrivedCount : 0;
+              const absent = ov ? ov.absentCount : 0;
+              const checkedPercent = total > 0 ? Math.round(((total - unmarked) / total) * 100) : 0;
+
+              return (
+                <Link
+                  key={cls._id}
+                  to={`/attendance/class/${cls._id}${cleanClassSearch}`}
+                  className="class-card"
+                  style={{ alignItems: 'flex-start' }}
+                >
+                  <span className={`class-symbol symbol-${index % 4}`}>{cls.name?.charAt(0) || 'L'}</span>
+                  <div className="class-info" style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <h3 style={{ fontSize: '18px', color: '#0f172a', margin: 0 }}>{cls.name}</h3>
+                      {cls.campus && (
+                        <span
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: '#EFFBD9',
+                            border: '1px solid #C5E4B3',
+                            color: '#1B6B32'
+                          }}
+                        >
+                          {cls.campus}
+                        </span>
+                      )}
+                      {ov?.pendingLeaveCount > 0 && (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: '#FEF3C7',
+                            color: '#92400E'
+                          }}
+                        >
+                          📩 {ov.pendingLeaveCount} đơn nghỉ
+                        </span>
+                      )}
+                    </div>
+
+                    <p style={{ fontSize: '13.5px', color: '#475569', margin: '4px 0 8px' }}>
+                      {cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}
+                      {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''} · Sĩ số: <b>{total}</b>/{cls.maxSize || 25}
+                    </p>
+
+                    {/* Nhãn trạng thái 3 cột thu gọn ngay trên từng thẻ lớp */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: unmarked > 0 ? '#FFEDD5' : '#F1F5F9',
+                          color: unmarked > 0 ? '#C2410C' : '#64748B'
+                        }}
+                      >
+                        Chưa điểm danh: {unmarked}
                       </span>
-                    )}
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: '#DCFCE7',
+                          color: '#15803D'
+                        }}
+                      >
+                        Đi học: {arrived}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: absent > 0 ? '#FEE2E2' : '#F1F5F9',
+                          color: absent > 0 ? '#B91C1C' : '#64748B'
+                        }}
+                      >
+                        Nghỉ học: {absent}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: '#EFE8D5',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${checkedPercent}%`,
+                          height: '100%',
+                          background: checkedPercent === 100 ? '#1E8E5A' : '#D97706',
+                          transition: 'width 0.25s ease'
+                        }}
+                      />
+                    </div>
                   </div>
-                  <p style={{ fontSize: '14px', color: '#334155' }}>
-                    {cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}
-                    {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''}
-                  </p>
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#1B6B32' }}>
-                    <Icon name="students" size={16} />{cls.statistics?.currentStudents || 0} / {cls.maxSize || 25} học sinh
+                  <span className="round-arrow">
+                    <Icon name="chevronRight" size={18} />
                   </span>
-                </div>
-                <span className="round-arrow"><Icon name="chevronRight" size={18} /></span>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
         ) : role === 'teacher' && classrooms.length === 0 ? (
           <div className="teacher-unassigned-card">
             <Icon name="classes" size={30} />
             <h3>Tài khoản của bạn chưa được phân công phụ trách lớp học</h3>
-            <p>Vui lòng báo Ban Giám hiệu hoặc Nhân sự (HR) gán lớp chủ nhiệm / phụ trách để bắt đầu điểm danh và trả trẻ hằng ngày.</p>
+            <p>
+              Vui lòng báo Ban Giám hiệu hoặc Nhân sự (HR) gán lớp chủ nhiệm / phụ trách để bắt đầu điểm danh và trả trẻ
+              hằng ngày.
+            </p>
           </div>
         ) : (
           <div className="empty-state">
-            <span className="empty-icon"><Icon name="classes" /></span>
+            <span className="empty-icon">
+              <Icon name="classes" />
+            </span>
             <strong>Không tìm thấy lớp học</strong>
             <p>Thử tìm bằng tên lớp khác hoặc kiểm tra dữ liệu lớp.</p>
           </div>

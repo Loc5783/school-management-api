@@ -1027,5 +1027,91 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
     expect(guardDashRes.status).toBe(200);
     expect(guardDashRes.body.success).toBe(true);
   });
+
+  test('8. 3-Column Kanban Attendance APIs: Student nickname + pickupCandidates, Daily Class Overview, and Safe Undo to Unmarked', async () => {
+    // 8.1) Giáo viên cập nhật Tên thân mật ở nhà (nickname) cho học sinh trong lớp
+    const nickRes = await request(app)
+      .put(`/api/v1/students/${student1._id}`)
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({ nickname: 'Bánh Mì' });
+    expect(nickRes.status).toBe(200);
+    expect(nickRes.body.data.nickname).toBe('Bánh Mì');
+
+    // Danh sách học sinh của Giáo viên nhận đủ nickname, allergies và pickupCandidates không cần N+1 request
+    const teacherListRes = await request(app)
+      .get(`/api/v1/students?classroomId=${classroomA._id}&status=enrolled`)
+      .set('Authorization', `Bearer ${tokenTeacherA}`);
+    expect(teacherListRes.status).toBe(200);
+    const s1Row = teacherListRes.body.data.find((s) => String(s._id) === String(student1._id));
+    expect(s1Row).toBeTruthy();
+    expect(s1Row.nickname).toBe('Bánh Mì');
+    expect(Array.isArray(s1Row.pickupCandidates)).toBe(true);
+
+    // 8.2) API Tổng quan 3 cột (/attendance/reports/daily-overview) trả số liệu chính xác & cách ly multi-tenant
+    const overviewDate = '2026-11-18'; // Thứ Tư hợp lệ chưa khóa sổ
+    const markS1Res = await request(app)
+      .post('/api/v1/attendance/bulk')
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({
+        classroomId: classroomA._id.toString(),
+        attendDate: overviewDate,
+        upsertExisting: true,
+        records: [{ studentId: student1._id.toString(), status: 'present', note: 'Đi học ngoan' }]
+      });
+    expect(markS1Res.status).toBe(201);
+
+    const overviewRes = await request(app)
+      .get(`/api/v1/attendance/reports/daily-overview?date=${overviewDate}`)
+      .set('Authorization', `Bearer ${tokenTeacherA}`);
+    expect(overviewRes.status).toBe(200);
+    expect(overviewRes.body.success).toBe(true);
+    const clsOverview = overviewRes.body.data.classes.find(
+      (c) => String(c.classroomId) === String(classroomA._id)
+    );
+    expect(clsOverview).toBeTruthy();
+    expect(clsOverview.totalStudents).toBe(2);
+    expect(clsOverview.arrivedCount).toBe(1);
+    expect(clsOverview.unmarkedCount).toBe(1);
+    expect(clsOverview.absentCount).toBe(0);
+
+    // 8.3) Chặn Giáo viên tự ý hoàn tác bản ghi quẹt thẻ/khuôn mặt tại cổng (bảo vệ tính toàn vẹn Hikvision)
+    const todayStr = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+    const cardAtt = await StudentAttendance.findOne({
+      tenantId: tenantA._id,
+      studentId: student2._id,
+      attendanceDateKey: todayStr
+    }).lean();
+    if (cardAtt) {
+      const rejectBiometricReset = await request(app)
+        .put(`/api/v1/attendance/${cardAtt._id}`)
+        .set('Authorization', `Bearer ${tokenTeacherA}`)
+        .send({ resetToUnmarked: true });
+      expect(rejectBiometricReset.status).toBe(409);
+    }
+
+    // 8.4) Cho phép Giáo viên hoàn tác bản ghi bấm nhầm thủ công về cột Chưa điểm danh
+    const manualAtt = await StudentAttendance.findOne({
+      tenantId: tenantA._id,
+      studentId: student1._id,
+      attendanceDateKey: overviewDate
+    }).lean();
+    expect(manualAtt).toBeTruthy();
+
+    const undoManualRes = await request(app)
+      .put(`/api/v1/attendance/${manualAtt._id}`)
+      .set('Authorization', `Bearer ${tokenTeacherA}`)
+      .send({ resetToUnmarked: true });
+    expect(undoManualRes.status).toBe(200);
+    expect(undoManualRes.body.resetToUnmarked).toBe(true);
+
+    const overviewAfterUndo = await request(app)
+      .get(`/api/v1/attendance/reports/daily-overview?date=${overviewDate}`)
+      .set('Authorization', `Bearer ${tokenTeacherA}`);
+    const clsAfter = overviewAfterUndo.body.data.classes.find(
+      (c) => String(c.classroomId) === String(classroomA._id)
+    );
+    expect(clsAfter.unmarkedCount).toBe(2);
+    expect(clsAfter.arrivedCount).toBe(0);
+  });
 });
 

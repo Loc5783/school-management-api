@@ -105,6 +105,65 @@ const DishSchema = new mongoose.Schema({
         type: String,
         default: ''
     },
+    // Hướng dẫn sơ chế an toàn thực phẩm (khử tanh, lọc xương, ngâm rửa...)
+    prepInstructions: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    // Các bước chế biến chi tiết theo quy trình bếp một chiều mầm non
+    cookingSteps: [{
+        type: String,
+        trim: true
+    }],
+    // Hướng dẫn độ thô / kích thước cắt thái phù hợp cho từng lứa tuổi
+    textureByAge: {
+        infant: { type: String, trim: true, default: '' },
+        nursery: { type: String, trim: true, default: '' },
+        preschool: { type: String, trim: true, default: '' }
+    },
+    // Quy chuẩn lưu mẫu thức ăn 24h theo Quyết định 1246/QĐ-BYT của Bộ Y tế
+    sampleRetentionRule: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    // Nhóm đạm chủ đạo để thuật toán xoay vòng đạm không trùng lặp trong ngày/tuần
+    primaryProteinGroup: {
+        type: String,
+        enum: ['pork', 'beef', 'poultry', 'fish', 'crustacean', 'egg', 'plant_soy', 'dairy', 'none'],
+        default: 'none'
+    },
+    // Các chế độ dinh dưỡng khoa học phù hợp với món ăn
+    suitableDietModes: [{
+        type: String,
+        enum: ['balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion']
+    }],
+    // Các vi chất dinh dưỡng nổi bật (Canxi, Sắt heme, DHA/Omega-3, Kẽm, Vitamin A/C...)
+    micronutrientHighlights: [{
+        type: String,
+        trim: true
+    }],
+    // Thẻ đặc tính sinh hóa thực phẩm phục vụ kiểm tra tương kỵ / ngộ độc / cản trở hấp thu
+    foodSafetyTags: [{
+        type: String,
+        trim: true,
+        lowercase: true
+    }],
+    // Danh sách cảnh báo kỵ kết hợp thực phẩm / lưu ý an toàn VSATTP chuyên biệt của món
+    incompatibilities: [{
+        targetLabel: { type: String, trim: true, default: '' },
+        severity: { type: String, enum: ['hard_block', 'caution'], default: 'caution' },
+        timingRule: { type: String, trim: true, default: '' },
+        reason: { type: String, trim: true, default: '' },
+        symptomRisk: { type: String, trim: true, default: '' }
+    }],
+    // Lưu ý kiểm thực đầu vào & phòng ngừa ngộ độc thực phẩm
+    foodSafetyNote: {
+        type: String,
+        trim: true,
+        default: ''
+    },
     status: {
         type: String,
         enum: ['active', 'inactive'],

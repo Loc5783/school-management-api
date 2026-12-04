@@ -572,6 +572,7 @@ export default function StudentDetail() {
                 <h3>Thông tin tổng quan</h3>
                 <dl>
                   <dt>Mã ID học sinh</dt><dd><strong>{student.studentCode || '—'}</strong></dd>
+                  <dt>Tên thân mật ở nhà</dt><dd>{student.nickname || '—'}</dd>
                   <dt>Mã định danh</dt><dd>{student.identityCode || '—'}</dd>
                   <dt>Số thẻ BHYT</dt><dd><strong>{student.healthInsuranceCode || 'Chưa cập nhật'}</strong></dd>
                   <dt>Nhóm máu</dt><dd>{student.bloodType ? `Nhóm ${student.bloodType}` : 'Chưa xác định'}</dd>

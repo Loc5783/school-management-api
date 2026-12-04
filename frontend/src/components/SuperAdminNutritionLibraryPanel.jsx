@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
+import DishScientificDetailModal from './DishScientificDetailModal';
 import {
   getPlatformNutritionLibrary,
   reseedPlatformNutritionDefaults,
@@ -9,6 +10,7 @@ import {
   updatePlatformDish,
   deletePlatformDish,
   createPlatformMenuTemplate,
+  autoGeneratePlatformMenuTemplate,
   updatePlatformMenuTemplate,
   deletePlatformMenuTemplate,
   createPlatformIngredient,
@@ -24,6 +26,12 @@ import {
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
+import {
+  DIETARY_REGIME_OPTIONS,
+  DIETARY_REGIME_SHORT_LABELS_VI,
+  EXTENDED_AGE_GROUP_OPTIONS,
+  evaluateClientDayCompatibility
+} from '../utils/nutritionScienceEngine';
 import { formatUnitVi, useModalIsolation } from '../utils/nutritionHelpers';
 
 const DAY_DEFS = [
@@ -111,6 +119,7 @@ const extractTemplatePlanIds = (tpl) => {
 const emptyDishForm = () => ({
   name: '',
   category: 'main_course',
+  ageGroup: ['all'],
   servingSizeGram: 180,
   nutritionSourceMode: 'auto_from_ingredients',
   calories: 0,
@@ -118,8 +127,11 @@ const emptyDishForm = () => ({
   fat: 0,
   carbs: 0,
   allergens: [],
+  suitableDietModes: ['balanced'],
   nutritionQualityNote: '',
+  prepInstructions: '',
   recipe: '',
+  foodSafetyNote: '',
   ingredients: []
 });
 
@@ -164,6 +176,7 @@ export default function SuperAdminNutritionLibraryPanel() {
   const [tplForm, setTplForm] = useState({
     name: '',
     targetAgeGroup: 'preschool',
+    dietaryRegime: 'balanced',
     season: 'spring_summer',
     description: '',
     nutritionGoalNote: '',
@@ -173,6 +186,10 @@ export default function SuperAdminNutritionLibraryPanel() {
   const [activePlanDay, setActivePlanDay] = useState('monday');
   const [tplDishSearch, setTplDishSearch] = useState('');
   const [savingTpl, setSavingTpl] = useState(false);
+  const [autoGeneratingTpl, setAutoGeneratingTpl] = useState(false);
+
+  // Modal Chi tiết Khoa học & Cách nấu Món ăn — Nút chữ (i)
+  const [detailDish, setDetailDish] = useState(null);
 
   // Modal Nguyên liệu 100g
   const [ingModalOpen, setIngModalOpen] = useState(false);
@@ -316,6 +333,20 @@ export default function SuperAdminNutritionLibraryPanel() {
     [liveTemplateDaysPreview, dishById]
   );
 
+  // Kiểm tra tương kỵ thực phẩm & an toàn lứa tuổi trực tiếp cho cả tuần & ngày đang chọn
+  const liveTemplateCompatibility = useMemo(() => {
+    const byDay = {};
+    const hardBlocks = [];
+    const cautions = [];
+    for (const { key, label } of DAY_DEFS) {
+      const rep = evaluateClientDayCompatibility(tplForm.plan[key] || {}, dishById, tplForm.targetAgeGroup);
+      byDay[key] = rep;
+      rep.hardBlocks.forEach((b) => hardBlocks.push({ ...b, dayKey: key, dayLabel: label }));
+      rep.cautions.forEach((c) => cautions.push({ ...c, dayKey: key, dayLabel: label }));
+    }
+    return { byDay, hardBlocks, cautions, valid: hardBlocks.length === 0 };
+  }, [tplForm.plan, tplForm.targetAgeGroup, dishById]);
+
   const handleReseed = async () => {
     try {
       setLoading(true);
@@ -342,6 +373,7 @@ export default function SuperAdminNutritionLibraryPanel() {
     setDishForm({
       name: dish.name || '',
       category: dish.category || 'main_course',
+      ageGroup: Array.isArray(dish.ageGroup) && dish.ageGroup.length ? dish.ageGroup : ['all'],
       servingSizeGram: dish.servingSizeGram || 180,
       nutritionSourceMode: dish.nutritionSourceMode || (dish.ingredients?.length ? 'auto_from_ingredients' : 'manual'),
       calories: dish.calories || 0,
@@ -349,8 +381,11 @@ export default function SuperAdminNutritionLibraryPanel() {
       fat: dish.fat || 0,
       carbs: dish.carbs || 0,
       allergens: dish.allergens || [],
+      suitableDietModes: Array.isArray(dish.suitableDietModes) && dish.suitableDietModes.length ? dish.suitableDietModes : ['balanced'],
       nutritionQualityNote: dish.nutritionQualityNote || '',
+      prepInstructions: dish.prepInstructions || '',
       recipe: dish.recipe || '',
+      foodSafetyNote: dish.foodSafetyNote || '',
       ingredients: (dish.ingredients || []).map((i) => ({
         ingredientId: String(i.ingredientId || ''),
         quantity: i.quantity || 30,
@@ -444,6 +479,7 @@ export default function SuperAdminNutritionLibraryPanel() {
     setTplForm({
       name: '',
       targetAgeGroup: 'preschool',
+      dietaryRegime: 'balanced',
       season: 'spring_summer',
       description: '',
       nutritionGoalNote: '',
@@ -461,6 +497,7 @@ export default function SuperAdminNutritionLibraryPanel() {
     setTplForm({
       name: tpl.name || '',
       targetAgeGroup: tpl.targetAgeGroup || 'preschool',
+      dietaryRegime: tpl.dietaryRegime || 'balanced',
       season: tpl.season || 'all_year',
       description: tpl.description || '',
       nutritionGoalNote: tpl.nutritionGoalNote || '',
@@ -468,6 +505,36 @@ export default function SuperAdminNutritionLibraryPanel() {
       plan: extractTemplatePlanIds(tpl)
     });
     setTplModalOpen(true);
+  };
+
+  const handleAutoGenerateTemplatePlan = async () => {
+    try {
+      setModalError('');
+      setAutoGeneratingTpl(true);
+      const res = await autoGeneratePlatformMenuTemplate({
+        targetAgeGroup: tplForm.targetAgeGroup,
+        dietaryRegime: tplForm.dietaryRegime || 'balanced',
+        season: tplForm.season || 'all_year'
+      });
+      const generated = res.data?.data;
+      if (generated?.planByIds) {
+        const regimeInfo = DIETARY_REGIME_OPTIONS.find((r) => r.value === (tplForm.dietaryRegime || 'balanced'));
+        setTplForm((prev) => ({
+          ...prev,
+          name:
+            prev.name ||
+            `Thực đơn ${TARGET_AGE_LABELS_VI[prev.targetAgeGroup] || 'Chuẩn'} — ${regimeInfo?.shortLabel || 'Cân đối'}`,
+          description: prev.description || regimeInfo?.desc || '',
+          nutritionGoalNote:
+            `TB ~${generated.averageNutrition?.calories || 0} Kcal/ngày · Chế độ ${regimeInfo?.label || 'Cân đối'} · Sạch xung đột thực phẩm`,
+          plan: generated.planByIds
+        }));
+      }
+    } catch (err) {
+      setModalError(err.response?.data?.message || 'Không thể tự động xếp thực đơn mẫu');
+    } finally {
+      setAutoGeneratingTpl(false);
+    }
   };
 
   const toggleTemplateDish = (dayKey, slotKey, dishId) => {
@@ -518,6 +585,7 @@ export default function SuperAdminNutritionLibraryPanel() {
       const payload = {
         name: String(tplForm.name || '').trim(),
         targetAgeGroup: tplForm.targetAgeGroup,
+        dietaryRegime: tplForm.dietaryRegime || 'balanced',
         season: tplForm.season,
         description: tplForm.description,
         nutritionGoalNote: tplForm.nutritionGoalNote,
@@ -712,9 +780,21 @@ export default function SuperAdminNutritionLibraryPanel() {
               <Icon name="refresh" size={15} /> Đồng bộ Bộ mẫu chuẩn
             </button>
             {subTab === 'dishes' && (
-              <button type="button" className="button button-primary" onClick={openCreateDish}>
-                <Icon name="plus" size={15} /> Thêm Món ăn Chuẩn
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => {
+                    setSubTab('templates');
+                    openCreateTemplate();
+                  }}
+                >
+                  🎲 Xếp Thực đơn Tự động
+                </button>
+                <button type="button" className="button button-primary" onClick={openCreateDish}>
+                  <Icon name="plus" size={15} /> Thêm Món ăn Chuẩn
+                </button>
+              </>
             )}
             {subTab === 'templates' && (
               <button type="button" className="button button-primary" onClick={openCreateTemplate}>
@@ -821,7 +901,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                      <div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                           <span
                             style={{
@@ -851,6 +931,35 @@ export default function SuperAdminNutritionLibraryPanel() {
                         </div>
                         <h3 style={{ margin: 0, fontSize: 15, color: '#21365A', lineHeight: 1.35 }}>{dish.name}</h3>
                       </div>
+
+                      {/* NÚT (i) XEM CHI TIẾT CÁCH NẤU, ĐỘ TUỔI & TƯƠNG KỴ THỰC PHẨM */}
+                      <button
+                        type="button"
+                        onClick={() => setDetailDish(dish)}
+                        title="Xem chi tiết cách nấu chuẩn mầm non, độ tuổi & các món kỵ kết hợp"
+                        aria-label={`Xem chi tiết món ${dish.name}`}
+                        style={{
+                          width: 30,
+                          height: 30,
+                          borderRadius: 999,
+                          border: '1.5px solid #237B3D',
+                          background: '#F4FBE8',
+                          color: '#1E6A34',
+                          fontWeight: 900,
+                          fontFamily: 'Georgia, serif',
+                          fontStyle: 'italic',
+                          fontSize: 15,
+                          lineHeight: 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                          boxShadow: '0 2px 6px rgba(35, 123, 61, 0.14)'
+                        }}
+                      >
+                        i
+                      </button>
                     </div>
 
                     <NutritionBalanceWidget variant="compact" mode="dish" nutrition={dish} />
@@ -902,18 +1011,36 @@ export default function SuperAdminNutritionLibraryPanel() {
                       </div>
                     )}
 
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 'auto', paddingTop: 4 }}>
-                      <button type="button" className="button button-secondary" style={{ padding: '5px 11px', fontSize: 12 }} onClick={() => openEditDish(dish)}>
-                        <Icon name="edit" size={13} /> Chỉnh sửa
-                      </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 4, flexWrap: 'wrap' }}>
                       <button
                         type="button"
-                        className="button button-secondary"
-                        style={{ padding: '5px 11px', fontSize: 12, color: '#B91C1C', borderColor: '#FECACA' }}
-                        onClick={() => handleDeleteDish(dish)}
+                        onClick={() => setDetailDish(dish)}
+                        style={{
+                          padding: '5px 10px',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          borderRadius: 8,
+                          border: '1px solid #CBE5AE',
+                          background: '#F4FBE8',
+                          color: '#1E6A34',
+                          cursor: 'pointer'
+                        }}
                       >
-                        <Icon name="trash" size={13} /> Gỡ
+                        ⓘ Cách nấu &amp; Kỵ món
                       </button>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button type="button" className="button button-secondary" style={{ padding: '5px 11px', fontSize: 12 }} onClick={() => openEditDish(dish)}>
+                          <Icon name="edit" size={13} /> Chỉnh sửa
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          style={{ padding: '5px 11px', fontSize: 12, color: '#B91C1C', borderColor: '#FECACA' }}
+                          onClick={() => handleDeleteDish(dish)}
+                        >
+                          <Icon name="trash" size={13} /> Gỡ
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
@@ -959,7 +1086,8 @@ export default function SuperAdminNutritionLibraryPanel() {
             {[
               ['all', 'Tất cả độ tuổi'],
               ['preschool', 'Khối Mẫu giáo (3 – 6 tuổi)'],
-              ['nursery', 'Khối Nhà trẻ (< 3 tuổi)']
+              ['nursery', 'Khối Nhà trẻ (18 – 36 tháng)'],
+              ['infant', 'Lớp Mầm Cháo (6 – 18 tháng)']
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -1000,6 +1128,11 @@ export default function SuperAdminNutritionLibraryPanel() {
                       <span style={{ padding: '3px 10px', borderRadius: 999, background: '#FAF2DD', border: '1px solid #DFD1A7', color: '#21365A', fontSize: 11.5, fontWeight: 600 }}>
                         {SEASON_LABELS_VI[tpl.season] || tpl.season}
                       </span>
+                      {tpl.dietaryRegime && (
+                        <span style={{ padding: '3px 10px', borderRadius: 999, background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534', fontSize: 11.5, fontWeight: 700 }}>
+                          🥗 {DIETARY_REGIME_SHORT_LABELS_VI[tpl.dietaryRegime] || tpl.dietaryRegime}
+                        </span>
+                      )}
                     </div>
                     <h2 style={{ margin: '0 0 6px', fontSize: 18, color: '#21365A' }}>{tpl.name}</h2>
                     <p style={{ margin: 0, fontSize: 13, color: '#4A5A6A', lineHeight: 1.5 }}>{tpl.description}</p>
@@ -1552,7 +1685,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Quy cách chế biến chuẩn mầm non</label>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Quy cách sơ chế &amp; cách nấu chuẩn mầm non</label>
                     <textarea
                       rows={2}
                       value={dishForm.recipe}
@@ -1560,6 +1693,67 @@ export default function SuperAdminNutritionLibraryPanel() {
                       placeholder="VD: Cá hồi lọc sạch xương 100%, ninh nhừ cháo tỷ lệ 1:8..."
                       style={{ ...INPUT_STYLE, minHeight: 62 }}
                     />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Hướng dẫn sơ chế sạch / khử tanh (Tùy chọn)</label>
+                    <input
+                      type="text"
+                      value={dishForm.prepInstructions}
+                      onChange={(e) => setDishForm((p) => ({ ...p, prepInstructions: e.target.value }))}
+                      placeholder="Để trống hệ thống sẽ tự sinh hướng dẫn chuẩn VSATTP..."
+                      style={INPUT_STYLE}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Lưu ý kiểm thực &amp; phòng ngộ độc (Tùy chọn)</label>
+                    <input
+                      type="text"
+                      value={dishForm.foodSafetyNote}
+                      onChange={(e) => setDishForm((p) => ({ ...p, foodSafetyNote: e.target.value }))}
+                      placeholder="VD: Kiểm tra kỹ khoai tây không mọc mầm / trứng chín 100%..."
+                      style={INPUT_STYLE}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: '#21365A' }}>
+                    Chế độ dinh dưỡng phù hợp (phục vụ thuật toán Tự động xếp thực đơn):
+                  </label>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {DIETARY_REGIME_OPTIONS.map((opt) => {
+                      const picked = (dishForm.suitableDietModes || []).includes(opt.value);
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setDishForm((p) => {
+                              const cur = p.suitableDietModes || [];
+                              const next = cur.includes(opt.value)
+                                ? cur.filter((x) => x !== opt.value)
+                                : [...cur, opt.value];
+                              return { ...p, suitableDietModes: next.length ? next : ['balanced'] };
+                            })
+                          }
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: 999,
+                            fontSize: 11.5,
+                            fontWeight: picked ? 700 : 500,
+                            border: picked ? '1.5px solid #237B3D' : '1px solid #D8CA9E',
+                            background: picked ? '#E6F5D0' : '#FFFDF8',
+                            color: picked ? '#1E6A34' : '#475569',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {picked ? '✓ ' : ''}{opt.shortLabel}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1669,8 +1863,8 @@ export default function SuperAdminNutritionLibraryPanel() {
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-                  <div style={{ gridColumn: 'span 2', minWidth: 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 12 }}>
+                  <div style={{ minWidth: 0 }}>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Tên Bộ Thực đơn Tuần Mẫu *</label>
                     <input
                       type="text"
@@ -1682,15 +1876,27 @@ export default function SuperAdminNutritionLibraryPanel() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Khối lớp áp dụng</label>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Độ tuổi khoa học</label>
                     <select
                       value={tplForm.targetAgeGroup}
                       onChange={(e) => setTplForm((p) => ({ ...p, targetAgeGroup: e.target.value }))}
                       style={SELECT_STYLE}
                     >
-                      <option value="preschool">Khối Mẫu giáo (3 – 6 tuổi)</option>
-                      <option value="nursery">Khối Nhà trẻ (&lt; 3 tuổi)</option>
-                      <option value="all">Toàn trường</option>
+                      {EXTENDED_AGE_GROUP_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>Chế độ dinh dưỡng</label>
+                    <select
+                      value={tplForm.dietaryRegime || 'balanced'}
+                      onChange={(e) => setTplForm((p) => ({ ...p, dietaryRegime: e.target.value }))}
+                      style={SELECT_STYLE}
+                    >
+                      {DIETARY_REGIME_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -1706,6 +1912,69 @@ export default function SuperAdminNutritionLibraryPanel() {
                     </select>
                   </div>
                 </div>
+
+                {/* THANH TỰ ĐỘNG XẾP THỰC ĐƠN NGẪU NHIÊN HỢP LÝ (CHUẨN KHOA HỌC & SẠCH XUNG ĐỘT) */}
+                <div
+                  style={{
+                    background: 'linear-gradient(180deg, #F4FBE8 0%, #EBF7D8 100%)',
+                    border: '1.5px solid #BCE096',
+                    borderRadius: 12,
+                    padding: '12px 15px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <div style={{ flex: '1 1 420px' }}>
+                    <strong style={{ fontSize: 13.5, color: '#1E6A34', display: 'block' }}>
+                      🎲 Tự động xếp thực đơn ngẫu nhiên hợp lý (Chuẩn Dinh dưỡng Nhi khoa &amp; 0 Tương kỵ)
+                    </strong>
+                    <span style={{ fontSize: 12, color: '#3E563B' }}>
+                      Tự động chọn món 5 ngày theo đúng <strong>Độ tuổi + Chế độ dinh dưỡng + Mùa</strong> đang chọn ở trên, xoay vòng đạm không trùng lặp và loại trừ 100% cặp món kỵ nhau.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={autoGeneratingTpl || savingTpl}
+                    onClick={handleAutoGenerateTemplatePlan}
+                  >
+                    {autoGeneratingTpl ? 'Đang tính toán...' : '🎲 Tự động chọn món hợp lý (Đổi phương án)'}
+                  </button>
+                </div>
+
+                {/* CẢNH BÁO TƯƠNG KỴ THỰC PHẨM / NGỘ ĐỘC TRỰC TIẾP TRONG LÚC XẾP MÓN */}
+                {(liveTemplateCompatibility.hardBlocks.length > 0 || liveTemplateCompatibility.cautions.length > 0) && (
+                  <div
+                    style={{
+                      padding: '11px 14px',
+                      borderRadius: 12,
+                      background: liveTemplateCompatibility.hardBlocks.length > 0 ? '#FEF2F2' : '#FFFBEB',
+                      border: `1.5px solid ${liveTemplateCompatibility.hardBlocks.length > 0 ? '#FCA5A5' : '#FCD34D'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 5
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.8, color: liveTemplateCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
+                      {liveTemplateCompatibility.hardBlocks.length > 0
+                        ? `⛔ Phát hiện ${liveTemplateCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / độ tuổi cần đổi món trước khi lưu:`
+                        : `⚠️ Lưu ý cân chỉnh tiêu hóa & hấp thu vi chất (${liveTemplateCompatibility.cautions.length} mục):`}
+                    </strong>
+                    {liveTemplateCompatibility.hardBlocks.map((item, idx) => (
+                      <div key={`hb-${idx}`} style={{ fontSize: 12.2, color: '#991B1B', fontWeight: 600 }}>
+                        • <strong>[{item.dayLabel}]</strong> {item.message}
+                      </div>
+                    ))}
+                    {liveTemplateCompatibility.cautions.slice(0, 4).map((item, idx) => (
+                      <div key={`ct-${idx}`} style={{ fontSize: 12, color: '#92400E' }}>
+                        • <strong>[{item.dayLabel}]</strong> {item.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
                   <input
@@ -1800,23 +2069,52 @@ export default function SuperAdminNutritionLibraryPanel() {
                           {candidates.map((dish) => {
                             const picked = selectedIds.includes(String(dish._id));
                             return (
-                              <button
+                              <div
                                 key={dish._id}
-                                type="button"
-                                onClick={() => toggleTemplateDish(activePlanDay, slot.key, dish._id)}
                                 style={{
-                                  padding: '5px 10px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
                                   borderRadius: 999,
-                                  fontSize: 12,
-                                  fontWeight: picked ? 700 : 500,
                                   border: picked ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
                                   background: picked ? '#237B3D' : '#FAF3E0',
-                                  color: picked ? '#FFFFFF' : '#21365A',
-                                  cursor: 'pointer'
+                                  overflow: 'hidden'
                                 }}
                               >
-                                {picked ? '✓ ' : '+ '}{dish.name} ({dish.calories} Kcal)
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTemplateDish(activePlanDay, slot.key, dish._id)}
+                                  style={{
+                                    padding: '5px 8px 5px 10px',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    fontSize: 12,
+                                    fontWeight: picked ? 700 : 500,
+                                    color: picked ? '#FFFFFF' : '#21365A',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {picked ? '✓ ' : '+ '}{dish.name} ({dish.calories} Kcal)
+                                </button>
+                                <button
+                                  type="button"
+                                  title={`Xem cách nấu & món kỵ của ${dish.name}`}
+                                  onClick={() => setDetailDish(dish)}
+                                  style={{
+                                    padding: '5px 8px 5px 5px',
+                                    border: 'none',
+                                    borderLeft: picked ? '1px solid rgba(255,255,255,0.28)' : '1px solid #DFD1A7',
+                                    background: 'transparent',
+                                    color: picked ? '#E6F5D0' : '#1E6A34',
+                                    fontWeight: 900,
+                                    fontFamily: 'Georgia, serif',
+                                    fontStyle: 'italic',
+                                    fontSize: 12,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  i
+                                </button>
+                              </div>
                             );
                           })}
                           {candidates.length === 0 && (
@@ -1858,7 +2156,11 @@ export default function SuperAdminNutritionLibraryPanel() {
                   >
                     Hủy bỏ
                   </button>
-                  <button type="submit" className="button button-primary" disabled={savingTpl}>
+                  <button
+                    type="submit"
+                    className="button button-primary"
+                    disabled={savingTpl || liveTemplateCompatibility.hardBlocks.length > 0}
+                  >
                     {savingTpl ? 'Đang lưu...' : '✓ Lưu Bộ Thực đơn Tuần Mẫu'}
                   </button>
                 </div>
@@ -1978,12 +2280,13 @@ export default function SuperAdminNutritionLibraryPanel() {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10 }}>
                   {[
                     ['caloriesPer100g', 'Kcal / 100g'],
                     ['proteinPer100g', 'Đạm P (g)'],
                     ['fatPer100g', 'Béo L (g)'],
-                    ['carbsPer100g', 'Bột G (g)']
+                    ['carbsPer100g', 'Bột G (g)'],
+                    ['standardPrice', 'Giá chuẩn (k-đ/kg)']
                   ].map(([f, lbl]) => (
                     <div key={f}>
                       <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>{lbl}</label>
@@ -2062,6 +2365,15 @@ export default function SuperAdminNutritionLibraryPanel() {
           </div>,
           document.body
         )}
+      {/* MODAL CHI TIẾT KHOA HỌC, CÁCH NẤU & TƯƠNG KỴ MÓN ĂN — NÚT (i) */}
+      <DishScientificDetailModal
+        dish={detailDish}
+        isOpen={Boolean(detailDish)}
+        onClose={() => setDetailDish(null)}
+        allDishes={dishes}
+        masterIngredients={ingredients}
+        onEditDish={(target) => openEditDish(target)}
+      />
     </div>
   );
 }

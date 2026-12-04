@@ -12,6 +12,8 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
+import DishScientificDetailModal from './DishScientificDetailModal';
+import { autoGenerateSchoolMenu } from '../api/nutrition';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import {
   SEASON_LABELS_VI,
@@ -19,6 +21,11 @@ import {
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
+import {
+  DIETARY_REGIME_OPTIONS,
+  EXTENDED_AGE_GROUP_OPTIONS,
+  evaluateClientDayCompatibility
+} from '../utils/nutritionScienceEngine';
 
 const MENU_DAYS = [
   { key: 'monday', label: 'Thứ Hai', short: 'T2' },
@@ -114,6 +121,7 @@ export default function WeeklyMenuBuilderModal({
   onSaveSingleDay,
   classrooms = [],
   dishes = [],
+  ingredients = [],
   menuTemplates = [],
   schoolAllergies = null,
   allergenLabels = {},
@@ -133,6 +141,21 @@ export default function WeeklyMenuBuilderModal({
   const [substitutionsByAllergen, setSubstitutionsByAllergen] = useState({});
   const [dishSourceFilter, setDishSourceFilter] = useState('all'); // 'all' | 'platform' | 'school'
   const [dishQuery, setDishQuery] = useState('');
+
+  // Cấu hình Tự động Xếp Thực đơn Ngẫu nhiên Hợp lý (2 Chế độ Kho + Độ tuổi + Dinh dưỡng khoa học)
+  const [autoInventoryMode, setAutoInventoryMode] = useState('use_inventory'); // 'use_inventory' | 'ignore_inventory'
+  const [strictStockOnly, setStrictStockOnly] = useState(false);
+  const [autoAgeGroup, setAutoAgeGroup] = useState('auto');
+  const [autoDietaryRegime, setAutoDietaryRegime] = useState('balanced');
+  const [autoSeason, setAutoSeason] = useState('all_year');
+  const [autoAllergyPolicy, setAutoAllergyPolicy] = useState('auto_substitute'); // 'auto_substitute' | 'exclude_completely'
+  const [autoGenerating, setAutoGenerating] = useState(false);
+  const [autoGenSummary, setAutoGenSummary] = useState(null);
+  const [autoGenError, setAutoGenError] = useState('');
+  const [showShortagesPanel, setShowShortagesPanel] = useState(false);
+
+  // Hộp thoại Chi tiết Khoa học & Cách nấu — Nút chữ (i)
+  const [detailDish, setDetailDish] = useState(null);
 
   useModalIsolation(isOpen, onClose, submitting);
 
@@ -164,6 +187,50 @@ export default function WeeklyMenuBuilderModal({
     }
     return dayNutritionList[selectedDayIdx] || dayNutritionList[0] || { calories: 0, protein: 0, fat: 0, carbs: 0 };
   }, [mode, singleDayForm, dayNutritionList, selectedDayIdx, dishById]);
+
+  const effectiveTargetAgeForCheck = useMemo(() => {
+    if (autoAgeGroup && autoAgeGroup !== 'auto') return autoAgeGroup;
+    if (applyScope === 'nursery_group') return 'nursery';
+    if (applyScope === 'preschool_group') return 'preschool';
+    if (applyScope === 'single') {
+      const cls = classrooms.find((c) => String(c._id) === String(menuForm?.classroomId));
+      if (cls && /^6-12m/i.test(cls.ageGroup || '')) return 'infant';
+      if (cls && isNurseryClass(cls)) return 'nursery';
+      return 'preschool';
+    }
+    return 'all';
+  }, [autoAgeGroup, applyScope, classrooms, menuForm?.classroomId]);
+
+  // Kiểm tra tương kỵ thực phẩm & nguy cơ ngộ độc / rối loạn tiêu hóa theo thời gian thực (0ms)
+  const liveCompatibility = useMemo(() => {
+    const extractDaySlots = (dayObj = {}) => ({
+      breakfast: getSlotDishIds(dayObj, 'breakfast'),
+      morningSnack: getSlotDishIds(dayObj, 'morningSnack'),
+      mainDishes: getSlotDishIds(dayObj, 'lunch.mainDishes'),
+      stirFryDishes: getSlotDishIds(dayObj, 'lunch.stirFryDishes'),
+      soupDishes: getSlotDishIds(dayObj, 'lunch.soupDishes'),
+      desserts: getSlotDishIds(dayObj, 'lunch.desserts'),
+      afternoonSnack: getSlotDishIds(dayObj, 'afternoonSnack')
+    });
+
+    if (mode === 'single_day' && singleDayForm) {
+      const rep = evaluateClientDayCompatibility(extractDaySlots(singleDayForm), dishById, effectiveTargetAgeForCheck);
+      return {
+        hardBlocks: rep.hardBlocks.map((b) => ({ ...b, dayLabel: 'Ngày đang sửa' })),
+        cautions: rep.cautions.map((c) => ({ ...c, dayLabel: 'Ngày đang sửa' }))
+      };
+    }
+
+    const hardBlocks = [];
+    const cautions = [];
+    (menuForm?.days || []).forEach((dayObj, idx) => {
+      const lbl = MENU_DAYS[idx]?.label || dayObj.dayOfWeek;
+      const rep = evaluateClientDayCompatibility(extractDaySlots(dayObj), dishById, effectiveTargetAgeForCheck);
+      rep.hardBlocks.forEach((b) => hardBlocks.push({ ...b, dayLabel: lbl }));
+      rep.cautions.forEach((c) => cautions.push({ ...c, dayLabel: lbl }));
+    });
+    return { hardBlocks, cautions };
+  }, [mode, singleDayForm, menuForm?.days, dishById, effectiveTargetAgeForCheck]);
 
   const filteredDishesBySlot = useMemo(() => {
     const q = dishQuery.trim().toLocaleLowerCase('vi-VN');
@@ -366,20 +433,113 @@ export default function WeeklyMenuBuilderModal({
       };
     });
 
+  const handleAutoGenerateMenu = async () => {
+    try {
+      setAutoGenError('');
+      setAutoGenerating(true);
+      const res = await autoGenerateSchoolMenu({
+        targetAgeGroup: autoAgeGroup === 'auto' ? undefined : autoAgeGroup,
+        dietaryRegime: autoDietaryRegime,
+        season: autoSeason,
+        inventoryMode: autoInventoryMode,
+        strictStockOnly: autoInventoryMode === 'use_inventory' ? strictStockOnly : false,
+        applyScope,
+        classroomId: applyScope === 'single' ? menuForm?.classroomId : null,
+        dishScope: dishSourceFilter,
+        respectSchoolAllergies: autoAllergyPolicy
+      });
+      const generated = res.data?.data;
+      if (generated?.days) {
+        if ((generated.meta?.totalSelectedMeals || 0) === 0) {
+          setAutoGenError(
+            'Kho thực phẩm hiện tại chưa đủ 100% nguyên liệu cho bất kỳ món nào. Vui lòng bỏ tích "Chỉ lấy món đủ 100% kho" hoặc nhập kho trước.'
+          );
+          return;
+        }
+        const hydratedDays = mapTemplateDaysIntoBuilder(generated.days);
+        setMenuForm((prev) => ({
+          ...prev,
+          sourceTemplateId: null,
+          sourceTemplateName: `Tự động xếp (${generated.meta?.dietaryRegimeLabel || 'Cân đối'} · ${
+            autoInventoryMode === 'use_inventory' ? 'Theo tồn kho' : 'Tối ưu dinh dưỡng'
+          })`,
+          days: hydratedDays
+        }));
+
+        if (Array.isArray(generated.suggestedSubstitutions) && generated.suggestedSubstitutions.length > 0) {
+          const subMap = {};
+          generated.suggestedSubstitutions.forEach((sub) => {
+            if (sub.allergen && sub.replacementDishId) {
+              subMap[sub.allergen] = { replacementDishId: String(sub.replacementDishId) };
+            }
+          });
+          setSubstitutionsByAllergen((prev) => ({ ...prev, ...subMap }));
+        }
+        setAutoGenSummary(generated);
+      }
+    } catch (err) {
+      setAutoGenError(err.response?.data?.message || 'Không thể tự động xếp thực đơn tuần');
+    } finally {
+      setAutoGenerating(false);
+    }
+  };
+
   const renderDishChip = (dish, active, onClick) => (
-    <button
+    <div
       key={dish._id}
-      type="button"
-      className={`nt-chip ${active ? 'is-selected' : ''}`}
-      title={`${dish.isSystemTemplate ? '[Kho chuẩn Hoa Nắng]' : '[Món riêng trường]'} ${dish.calories || 0} Kcal · Đạm ${dish.protein || 0}g · Béo ${dish.fat || 0}g · Tinh bột ${dish.carbs || 0}g`}
-      onClick={onClick}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'stretch',
+        maxWidth: '100%',
+        borderRadius: 999,
+        border: active ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
+        background: active ? '#237B3D' : '#FFFDF8',
+        overflow: 'hidden'
+      }}
     >
-      {active ? '✓ ' : dish.isSystemTemplate ? '★ ' : ''}
-      {cleanFoodLabel(dish.name)}
-      <small style={{ marginLeft: 5, opacity: 0.85, fontWeight: 700 }}>
-        · {dish.calories || 0} Kcal
-      </small>
-    </button>
+      <button
+        type="button"
+        title={`${dish.isSystemTemplate ? '[Kho chuẩn Hoa Nắng]' : '[Món riêng trường]'} ${dish.calories || 0} Kcal · Đạm ${dish.protein || 0}g · Béo ${dish.fat || 0}g · Tinh bột ${dish.carbs || 0}g`}
+        onClick={onClick}
+        style={{
+          padding: '6px 9px 6px 11px',
+          minWidth: 0,
+          textAlign: 'left',
+          border: 'none',
+          background: 'transparent',
+          color: active ? '#FFFFFF' : '#21365A',
+          fontSize: 12.5,
+          fontWeight: active ? 700 : 600,
+          cursor: 'pointer'
+        }}
+      >
+        {active ? '✓ ' : dish.isSystemTemplate ? '★ ' : ''}
+        {cleanFoodLabel(dish.name)}
+        <small style={{ marginLeft: 5, opacity: 0.85, fontWeight: 700 }}>
+          · {dish.calories || 0} Kcal
+        </small>
+      </button>
+      <button
+        type="button"
+        title={`Xem cách nấu & các món kỵ với "${cleanFoodLabel(dish.name)}"`}
+        aria-label={`Chi tiết món ${cleanFoodLabel(dish.name)}`}
+        onClick={() => setDetailDish(dish)}
+        style={{
+          padding: '0 9px 0 6px',
+          border: 'none',
+          borderLeft: active ? '1px solid rgba(255,255,255,0.28)' : '1px solid #E5D8B4',
+          background: 'transparent',
+          color: active ? '#E6F5D0' : '#1E6A34',
+          fontWeight: 900,
+          fontFamily: 'Georgia, serif',
+          fontStyle: 'italic',
+          fontSize: 12.5,
+          cursor: 'pointer'
+        }}
+      >
+        i
+      </button>
+    </div>
   );
 
   const renderDishFilterToolbar = (extraActions = null) => (
@@ -423,9 +583,11 @@ export default function WeeklyMenuBuilderModal({
   // Chế độ sửa nhanh 1 ngày (Đồng bộ luôn cho Thực đơn Chung)
   if (mode === 'single_day' && singleDayForm) {
     const dayMeta = MENU_DAYS.find((d) => d.key === singleDayForm.dayOfWeek);
-    return createPortal(
-      <div className="modal-backdrop" role="presentation" onMouseDown={handleBackdropMouseDown}>
-        <form
+    return (
+      <>
+        {createPortal(
+          <div className="modal-backdrop" role="presentation" onMouseDown={handleBackdropMouseDown}>
+            <form
           className="content-card student-form nt-builder-modal"
           style={{
             maxHeight: 'min(92dvh, 880px)',
@@ -470,10 +632,34 @@ export default function WeeklyMenuBuilderModal({
             <div style={{ marginBottom: 12 }}>
               <NutritionBalanceWidget
                 nutrition={liveActiveDayNutrition}
-                targetGroup="preschool"
+                targetGroup={effectiveTargetAgeForCheck}
                 title="CÂN ĐỐI DINH DƯỠNG NGÀY ĐANG CHỈNH SỬA"
               />
             </div>
+
+            {(liveCompatibility.hardBlocks.length > 0 || liveCompatibility.cautions.length > 0) && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  background: liveCompatibility.hardBlocks.length > 0 ? '#FEF2F2' : '#FFFBEB',
+                  border: `1.5px solid ${liveCompatibility.hardBlocks.length > 0 ? '#FCA5A5' : '#FCD34D'}`
+                }}
+              >
+                <strong style={{ fontSize: 12.5, color: liveCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
+                  {liveCompatibility.hardBlocks.length > 0
+                    ? '⛔ Phát hiện món ăn kỵ nhau / nguy cơ rối loạn tiêu hóa cấp cần đổi:'
+                    : '⚠️ Lưu ý kết hợp thực phẩm & hấp thu vi chất:'}
+                </strong>
+                {liveCompatibility.hardBlocks.map((b, i) => (
+                  <div key={`sd-hb-${i}`} style={{ fontSize: 12.2, color: '#991B1B', marginTop: 3, fontWeight: 600 }}>• {b.message}</div>
+                ))}
+                {liveCompatibility.cautions.map((c, i) => (
+                  <div key={`sd-ct-${i}`} style={{ fontSize: 12, color: '#92400E', marginTop: 3 }}>• {c.message}</div>
+                ))}
+              </div>
+            )}
 
             {renderDishFilterToolbar()}
 
@@ -524,7 +710,11 @@ export default function WeeklyMenuBuilderModal({
               <button type="button" className="button button-secondary" disabled={submitting} onClick={onClose}>
                 Hủy
               </button>
-              <button type="submit" className="button button-approve-solid" disabled={submitting}>
+              <button
+                type="submit"
+                className="button button-approve-solid"
+                disabled={submitting || liveCompatibility.hardBlocks.length > 0}
+              >
                 <Icon name="check" size={16} />
                 {submitting ? 'Đang đồng bộ...' : 'Lưu cập nhật ngày này'}
               </button>
@@ -532,7 +722,16 @@ export default function WeeklyMenuBuilderModal({
           </div>
         </form>
       </div>,
-      document.body
+          document.body
+        )}
+        <DishScientificDetailModal
+          dish={detailDish}
+          isOpen={Boolean(detailDish)}
+          onClose={() => setDetailDish(null)}
+          allDishes={dishes}
+          masterIngredients={ingredients}
+        />
+      </>
     );
   }
 
@@ -540,10 +739,12 @@ export default function WeeklyMenuBuilderModal({
   const activeDay = menuForm.days[selectedDayIdx] || menuForm.days[0];
   const completedDaysCount = menuForm.days.filter(isDayComplete).length;
 
-  return createPortal(
-    <div className="modal-backdrop" role="presentation" onMouseDown={handleBackdropMouseDown}>
-      <div
-        className="content-card student-form nt-builder-modal"
+  return (
+    <>
+      {createPortal(
+        <div className="modal-backdrop" role="presentation" onMouseDown={handleBackdropMouseDown}>
+          <div
+            className="content-card student-form nt-builder-modal"
         style={{
           maxHeight: 'min(92dvh, 900px)',
           display: 'flex',
@@ -736,6 +937,249 @@ export default function WeeklyMenuBuilderModal({
             </div>
           )}
 
+          {/* KHỐI 3B: TỰ ĐỘNG XẾP THỰC ĐƠN NGẪU NHIÊN HỢP LÝ (2 CHẾ ĐỘ KHO + ĐỘ TUỔI + CHẾ ĐỘ DINH DƯỠNG KHOA HỌC) */}
+          <div
+            style={{
+              background: 'linear-gradient(180deg, #F4FBE8 0%, #EBF7D8 100%)',
+              border: '1.5px solid #B7DE8E',
+              borderRadius: 14,
+              padding: '13px 15px',
+              marginBottom: 14
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+              <div>
+                <strong style={{ fontSize: 13.8, color: '#1E6A34', display: 'block' }}>
+                  🎲 Tự động xếp thực đơn ngẫu nhiên hợp lý (Đúng chuẩn Khoa học &amp; Không vi phạm quy tắc kỵ món)
+                </strong>
+                <span style={{ fontSize: 12, color: '#3E563B' }}>
+                  Xoay vòng đủ nhóm Đạm 5 ngày, không lặp món chính, chặn 100% cặp thực phẩm kỵ nhau / sai lứa tuổi.
+                </span>
+              </div>
+
+              {/* CHUYỂN ĐỔI 2 CHẾ ĐỘ ĐỐI CHIẾU KHO */}
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setAutoInventoryMode('use_inventory')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    border: autoInventoryMode === 'use_inventory' ? '1.5px solid #237B3D' : '1px solid #C5D9A9',
+                    background: autoInventoryMode === 'use_inventory' ? '#237B3D' : '#FFFDF8',
+                    color: autoInventoryMode === 'use_inventory' ? '#FFFFFF' : '#1E6A34',
+                    cursor: 'pointer'
+                  }}
+                >
+                  📦 Chế độ 1: Nhìn vào Kho rồi xếp (FEFO)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoInventoryMode('ignore_inventory')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    border: autoInventoryMode === 'ignore_inventory' ? '1.5px solid #237B3D' : '1px solid #C5D9A9',
+                    background: autoInventoryMode === 'ignore_inventory' ? '#237B3D' : '#FFFDF8',
+                    color: autoInventoryMode === 'ignore_inventory' ? '#FFFFFF' : '#1E6A34',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ✨ Chế độ 2: Không phụ thuộc Kho (Tối ưu Dinh dưỡng)
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(156px, 1fr))', gap: 10, alignItems: 'end' }}>
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#21365A', marginBottom: 4 }}>
+                  Độ tuổi chuẩn khoa học
+                </label>
+                <select
+                  value={autoAgeGroup}
+                  onChange={(e) => setAutoAgeGroup(e.target.value)}
+                  style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
+                >
+                  <option value="auto">Theo Khối lớp đang chọn</option>
+                  {EXTENDED_AGE_GROUP_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#21365A', marginBottom: 4 }}>
+                  Chế độ dinh dưỡng
+                </label>
+                <select
+                  value={autoDietaryRegime}
+                  onChange={(e) => setAutoDietaryRegime(e.target.value)}
+                  style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
+                >
+                  {DIETARY_REGIME_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#21365A', marginBottom: 4 }}>
+                  Mùa thực phẩm
+                </label>
+                <select
+                  value={autoSeason}
+                  onChange={(e) => setAutoSeason(e.target.value)}
+                  style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
+                >
+                  <option value="all_year">Áp dụng Quanh năm</option>
+                  <option value="spring_summer">Mùa Xuân – Hè</option>
+                  <option value="autumn_winter">Mùa Thu – Đông</option>
+                </select>
+              </div>
+
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#21365A', marginBottom: 4 }}>
+                  Xử lý trẻ dị ứng
+                </label>
+                <select
+                  value={autoAllergyPolicy}
+                  onChange={(e) => setAutoAllergyPolicy(e.target.value)}
+                  style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
+                >
+                  <option value="auto_substitute">Tự gắn Khay ăn riêng</option>
+                  <option value="exclude_completely">Né 100% món dị nguyên</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                {autoInventoryMode === 'use_inventory' && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700, color: '#1E6A34', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={strictStockOnly}
+                      onChange={(e) => setStrictStockOnly(e.target.checked)}
+                    />
+                    Chỉ lấy món đủ 100% kho
+                  </label>
+                )}
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={autoGenerating || submitting || !dishes.length}
+                  onClick={handleAutoGenerateMenu}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  {autoGenerating ? 'Đang xếp thông minh...' : '🎲 Xếp tự động 5 ngày'}
+                </button>
+              </div>
+            </div>
+
+            {autoGenError && (
+              <div className="form-error" style={{ marginTop: 10, marginBottom: 0 }}>
+                {autoGenError}
+              </div>
+            )}
+
+            {autoGenSummary && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  background: '#FFFDF8',
+                  border: '1px solid #CBE5AE',
+                  fontSize: 12.3,
+                  color: '#1F3422'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>
+                    ✓ Đã xếp chuẩn <strong>{autoGenSummary.meta?.ageLabel}</strong> · Chế độ{' '}
+                    <strong>{autoGenSummary.meta?.dietaryRegimeLabel}</strong> · TB{' '}
+                    <strong style={{ color: '#1E6A34' }}>{autoGenSummary.averageNutrition?.calories || 0} Kcal/ngày</strong> ·{' '}
+                    {autoGenSummary.meta?.inventoryMode === 'use_inventory'
+                      ? `Đáp ứng từ kho hiện tại: ${autoGenSummary.meta?.stockCoveragePercent || 0}% (${autoGenSummary.meta?.headcount || 30} suất)`
+                      : `Dự trù cho ${autoGenSummary.meta?.headcount || 30} suất ăn`}
+                  </span>
+                  {autoGenSummary.shoppingShortages?.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowShortagesPanel((v) => !v)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        border: '1px solid #D8CA9E',
+                        background: '#FAF3DF',
+                        color: '#8A5300',
+                        fontWeight: 700,
+                        fontSize: 11.5,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {showShortagesPanel ? 'Ẩn dự trù mua thêm' : `📋 Xem ${autoGenSummary.shoppingShortages.length} nguyên liệu cần nhập thêm`}
+                    </button>
+                  )}
+                </div>
+
+                {showShortagesPanel && autoGenSummary.shoppingShortages?.length > 0 && (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #DFD1A7', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {autoGenSummary.shoppingShortages.map((sh, idx) => (
+                      <span
+                        key={idx}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: 8,
+                          background: '#FFFBEB',
+                          border: '1px solid #FDE68A',
+                          color: '#92400E',
+                          fontSize: 11.5
+                        }}
+                      >
+                        {sh.ingredientName}: cần mua thêm <strong>{sh.shortageToBuyDisplay} {sh.displayUnit}</strong> (kho có {sh.availableInStockDisplay} {sh.displayUnit})
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* CẢNH BÁO TƯƠNG KỴ THỰC PHẨM / NGUY CƠ NGỘ ĐỘC TRỰC TIẾP KHI ĐANG SOẠN */}
+          {(liveCompatibility.hardBlocks.length > 0 || liveCompatibility.cautions.length > 0) && (
+            <div
+              style={{
+                marginBottom: 14,
+                padding: '11px 14px',
+                borderRadius: 12,
+                background: liveCompatibility.hardBlocks.length > 0 ? '#FEF2F2' : '#FFFBEB',
+                border: `1.5px solid ${liveCompatibility.hardBlocks.length > 0 ? '#FCA5A5' : '#FCD34D'}`,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4
+              }}
+            >
+              <strong style={{ fontSize: 12.8, color: liveCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
+                {liveCompatibility.hardBlocks.length > 0
+                  ? `⛔ Phát hiện ${liveCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / sai độ tuổi bắt buộc đổi món trước khi lưu:`
+                  : `⚠️ Gợi ý tối ưu tiêu hóa & hấp thu vi chất (${liveCompatibility.cautions.length} lưu ý):`}
+              </strong>
+              {liveCompatibility.hardBlocks.map((b, idx) => (
+                <div key={`wk-hb-${idx}`} style={{ fontSize: 12.2, color: '#991B1B', fontWeight: 600 }}>
+                  • <strong>[{b.dayLabel}]</strong> {b.message}
+                </div>
+              ))}
+              {liveCompatibility.cautions.slice(0, 5).map((c, idx) => (
+                <div key={`wk-ct-${idx}`} style={{ fontSize: 12, color: '#92400E' }}>
+                  • <strong>[{c.dayLabel}]</strong> {c.message}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* BIỂU ĐỒ TỔNG HỢP DINH DƯỠNG TRUNG BÌNH TUẦN ĐANG THIẾT KẾ */}
           <div style={{ marginBottom: 14 }}>
             <NutritionBalanceWidget
@@ -827,7 +1271,7 @@ export default function WeeklyMenuBuilderModal({
             </div>
           ) : (
             <div className="nt-info-strip">
-              ✓ Bạn có thể bấm nạp nhanh 1 <strong>Bộ Thực đơn Tuần Mẫu</strong> ở trên rồi đổi bất kỳ món lẻ nào theo thực phẩm sẵn có tại trường.
+              ✓ Bạn có thể bấm nạp nhanh 1 <strong>Bộ Thực đơn Tuần Mẫu</strong> hoặc dùng <strong>Tự động xếp thực đơn ngẫu nhiên hợp lý</strong> ở trên rồi đổi bất kỳ món lẻ nào.
             </div>
           )}
 
@@ -942,7 +1386,7 @@ export default function WeeklyMenuBuilderModal({
             <button
               type="button"
               className="button button-secondary"
-              disabled={submitting || !dishes.length}
+              disabled={submitting || !dishes.length || liveCompatibility.hardBlocks.length > 0}
               onClick={() =>
                 onSubmitWeek?.({
                   applyAllClasses: applyScope !== 'single',
@@ -959,7 +1403,7 @@ export default function WeeklyMenuBuilderModal({
             <button
               type="button"
               className="button button-approve-solid"
-              disabled={submitting || !dishes.length}
+              disabled={submitting || !dishes.length || liveCompatibility.hardBlocks.length > 0}
               onClick={() =>
                 onSubmitWeek?.({
                   applyAllClasses: applyScope !== 'single',
@@ -978,6 +1422,15 @@ export default function WeeklyMenuBuilderModal({
         </div>
       </div>
     </div>,
-    document.body
+        document.body
+      )}
+      <DishScientificDetailModal
+        dish={detailDish}
+        isOpen={Boolean(detailDish)}
+        onClose={() => setDetailDish(null)}
+        allDishes={dishes}
+        masterIngredients={ingredients}
+      />
+    </>
   );
 }

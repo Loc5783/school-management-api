@@ -1,0 +1,911 @@
+/* ==========================================================================
+   Bảng Điểm Danh & Ra Về 3 Cột Thông Minh (Hoa Nắng Preschool Kanban)
+   Thiết kế đồng bộ bảng màu Kem Ấm (#FFFDF6 / #FAF3DF) & Xanh Lá Rừng (#237B3D)
+   ========================================================================== */
+
+.akb-hub-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  background: #FFFDF6;
+  border: 1px solid #E6DEC8;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(31, 61, 43, 0.04);
+}
+
+.akb-hub-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.akb-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #3D5245;
+  background: transparent;
+  border: 1px solid transparent;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.akb-hub-pill:hover {
+  background: #F3ECD8;
+  color: #1B6B32;
+}
+
+.akb-hub-pill.active {
+  background: #237B3D;
+  color: #FFFFFF;
+  border-color: #1B6B32;
+  box-shadow: 0 3px 10px rgba(35, 123, 61, 0.22);
+}
+
+.akb-hub-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: #D97706;
+  color: #FFFFFF;
+}
+
+/* Thanh công cụ điều khiển trung tâm */
+.akb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  background: #FFFDF6;
+  border: 1px solid #E6DEC8;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(31, 61, 43, 0.04);
+}
+
+.akb-toolbar-left,
+.akb-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.akb-date-stepper {
+  display: inline-flex;
+  align-items: center;
+  background: #FAF3DF;
+  border: 1px solid #D9CEB4;
+  border-radius: 999px;
+  padding: 3px 5px;
+  gap: 2px;
+}
+
+.akb-date-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #FFFDF6;
+  color: #237B3D;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.akb-date-step-btn:hover:not(:disabled) {
+  background: #237B3D;
+  color: #FFFFFF;
+}
+
+.akb-date-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.akb-date-input {
+  border: none;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1E293B;
+  padding: 4px 8px;
+  outline: none;
+  cursor: pointer;
+}
+
+.akb-today-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #BCE784;
+  background: #EFFBD9;
+  color: #1B6B32;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.akb-class-select {
+  height: 38px;
+  padding: 0 32px 0 14px;
+  border-radius: 999px;
+  border: 1px solid #D9CEB4;
+  background-color: #FFFDF6;
+  color: #0F172A;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.akb-class-select:focus {
+  border-color: #237B3D;
+  box-shadow: 0 0 0 3px rgba(35, 123, 61, 0.14);
+}
+
+.akb-metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: #EFFBD9;
+  border: 1px solid #C5E4B3;
+  color: #1B6B32;
+}
+
+.akb-metric-chip.allergy {
+  background: #FFF4E5;
+  border-color: #F6AD55;
+  color: #B45309;
+}
+
+.akb-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #D9CEB4;
+  background: #FAF6EA;
+  min-width: 225px;
+}
+
+.akb-search-box:focus-within {
+  background: #FFFFFF;
+  border-color: #237B3D;
+  box-shadow: 0 0 0 3px rgba(35, 123, 61, 0.12);
+}
+
+.akb-search-box input {
+  border: none;
+  background: transparent;
+  outline: none;
+  width: 100%;
+  font-size: 13.5px;
+  color: #1E293B;
+}
+
+.akb-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 11px;
+  background: #F1E9D2;
+  border: 1px solid #D9CEB4;
+  gap: 2px;
+}
+
+.akb-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.akb-view-btn.active {
+  background: #FFFDF6;
+  color: #1B6B32;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+/* Banner Đơn xin nghỉ phép chờ xử lý ngay đầu bảng */
+.akb-leave-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+}
+
+.akb-leave-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #92400E;
+}
+
+.akb-leave-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.akb-leave-item {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #FDE68A;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+/* Bố cục Bảng 3 cột Kanban */
+.akb-board-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  min-height: 540px;
+}
+
+@media (max-width: 1180px) {
+  .akb-board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .akb-board-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.akb-column {
+  display: flex;
+  flex-direction: column;
+  background: #FFFDF8;
+  border: 1px solid #E5DEC9;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(31, 61, 43, 0.05);
+  max-height: calc(100vh - 220px);
+  min-height: 510px;
+}
+
+.akb-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.akb-col-header.unmarked {
+  background: linear-gradient(135deg, #FDE8CD 0%, #FCE0BA 100%);
+  color: #9A3412;
+}
+
+.akb-col-header.present {
+  background: linear-gradient(135deg, #CCF2DC 0%, #B8ECCF 100%);
+  color: #14532D;
+}
+
+.akb-col-header.absent {
+  background: linear-gradient(135deg, #FDE2E4 0%, #FBCFD3 100%);
+  color: #991B1B;
+}
+
+.akb-col-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.akb-col-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+
+.akb-col-count {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+/* Sub-tabs trong cột Đi học & Nghỉ học */
+.akb-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 10px 12px 6px;
+  background: #FFFDF8;
+}
+
+.akb-subtab {
+  padding: 7px 6px;
+  border-radius: 999px;
+  border: 1px solid #E5DEC9;
+  background: #F6F1E3;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.akb-subtab:hover {
+  background: #EDE5CE;
+}
+
+.akb-subtab.active-present {
+  background: #1E8E5A;
+  border-color: #166E45;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(30, 142, 90, 0.25);
+}
+
+.akb-subtab.active-absent {
+  background: #DC2626;
+  border-color: #B91C1C;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.22);
+}
+
+.akb-col-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Minh họa trạng thái trống thân thiện */
+.akb-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 20px;
+  color: #475569;
+}
+
+.akb-empty-state svg {
+  width: 132px;
+  height: 112px;
+  margin-bottom: 12px;
+}
+
+.akb-empty-state p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.akb-empty-state small {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+/* Thẻ Học sinh (Student Card) */
+.akb-card {
+  position: relative;
+  background: #FFFFFF;
+  border: 1px solid #E5DEC9;
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.akb-card:hover {
+  border-color: #C7D9B7;
+  box-shadow: 0 5px 14px rgba(31, 61, 43, 0.08);
+}
+
+.akb-card.busy {
+  opacity: 0.68;
+  pointer-events: none;
+}
+
+.akb-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.akb-student-ident {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.akb-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: #1B6B32;
+  background: linear-gradient(135deg, #E8F8EE 0%, #D1F0DC 100%);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+
+.akb-avatar.female {
+  color: #9D174D;
+  background: linear-gradient(135deg, #FCE7F3 0%, #FBCFE8 100%);
+}
+
+.akb-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.akb-student-meta {
+  min-width: 0;
+}
+
+.akb-student-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.akb-student-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.akb-nickname-pill {
+  color: #1B6B32;
+  font-weight: 700;
+}
+
+.akb-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.akb-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.akb-mini-tag.allergy {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+}
+
+.akb-mini-tag.gate {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+}
+
+.akb-mini-tag.leave {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+
+.akb-mini-tag.late {
+  background: #FFF7ED;
+  border: 1px solid #FED7AA;
+  color: #C2410C;
+}
+
+/* Nút 3 chấm góc phải thẻ */
+.akb-dots-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.akb-dots-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: #D8F3E5;
+  color: #15803D;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.akb-dots-btn:hover {
+  background: #BBF7D0;
+}
+
+.akb-dots-menu {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  z-index: 40;
+  min-width: 215px;
+  background: #FFFFFF;
+  border: 1px solid #D9CEB4;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.akb-dots-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1E293B;
+  cursor: pointer;
+}
+
+.akb-dots-item:hover {
+  background: #FAF3DF;
+  color: #1B6B32;
+}
+
+.akb-dots-item.danger {
+  color: #B91C1C;
+}
+
+.akb-dots-item.danger:hover {
+  background: #FEF2F2;
+}
+
+/* Nút thao tác 1 chạm cho cột Chưa điểm danh */
+.akb-quick-actions {
+  display: grid;
+  grid-template-columns: 1.35fr 0.95fr 1fr 0.85fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.akb-qbtn {
+  padding: 7px 6px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.14s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.akb-qbtn.present {
+  background: #1E8E5A;
+  color: #FFFFFF;
+}
+
+.akb-qbtn.present:hover {
+  background: #167247;
+}
+
+.akb-qbtn.late {
+  background: #FFF7ED;
+  border-color: #FDBA74;
+  color: #C2410C;
+}
+
+.akb-qbtn.late:hover {
+  background: #FFEDD5;
+}
+
+.akb-qbtn.excused {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1D4ED8;
+}
+
+.akb-qbtn.excused:hover {
+  background: #DBEAFE;
+}
+
+.akb-qbtn.absent {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+.akb-qbtn.absent:hover {
+  background: #FEE2E2;
+}
+
+/* Dòng Giờ đi học & Nút Ra về trong cột Đi học */
+.akb-present-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #ECE5D3;
+}
+
+.akb-arrival-time {
+  font-size: 13px;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.akb-arrival-clock-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #15803D;
+  cursor: pointer;
+}
+
+.akb-arrival-clock-btn:hover {
+  background: #ECFDF5;
+}
+
+.akb-checkout-btn {
+  min-width: 128px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid #D5DCE4;
+  background: #FFFFFF;
+  color: #1E293B;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.akb-checkout-btn:hover {
+  border-color: #237B3D;
+  background: #EFFBD9;
+  color: #1B6B32;
+}
+
+.akb-departed-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.akb-departed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.akb-departed-sub {
+  font-size: 11px;
+  color: #64748B;
+}
+
+/* Khung chọn người đón 1 chạm ngay trên thẻ */
+.akb-handover-drawer {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #FAF6EA;
+  border: 1px solid #DFD4B8;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.akb-picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.akb-picker-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #D9CEB4;
+  background: #FFFFFF;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.akb-picker-chip.selected {
+  background: #237B3D;
+  border-color: #1B6B32;
+  color: #FFFFFF;
+}
+
+/* Nút "+ Thêm ghi chú" và khung sửa ghi chú nhanh */
+.akb-card-foot {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #F3EFE4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.akb-add-note-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  color: #1E8E5A;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.akb-add-note-btn:hover {
+  text-decoration: underline;
+}
+
+.akb-note-plus {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #D8F3E5;
+  color: #15803D;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.akb-note-editor {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #FAF6EA;
+  border: 1px solid #E2D8BE;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.akb-note-editor input {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #D9CEB4;
+  background: #FFFFFF;
+  font-size: 12.5px;
+}
+
+.akb-health-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.akb-health-chip {
+  border: 1px solid #DFD3B6;
+  background: #FFFDF6;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.akb-health-chip:hover {
+  border-color: #237B3D;
+  color: #1B6B32;
+}
+

@@ -1,0 +1,169 @@
+'use strict';
+
+const {
+    DEFAULT_STANDARD_INGREDIENTS,
+    DEFAULT_PLATFORM_DISHES,
+    computeDishNutritionFromIngredients
+} = require('../src/services/platformNutritionLibraryService');
+const {
+    enrichDishScientificProfile,
+    evaluateDayFoodCompatibility,
+    generateSmartWeeklyMenu
+} = require('../src/services/pediatricNutritionScienceService');
+
+describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Menu Planner', () => {
+    let masterIngredients = [];
+    let hydratedDishes = [];
+
+    beforeAll(() => {
+        masterIngredients = DEFAULT_STANDARD_INGREDIENTS.map((ing, idx) => ({
+            ...ing,
+            _id: `6600000000000000000001${String(idx).padStart(2, '0')}`
+        }));
+        const ingByCode = new Map(masterIngredients.map((i) => [i.code, i]));
+        const masterById = new Map(masterIngredients.map((m) => [String(m._id), m]));
+
+        hydratedDishes = DEFAULT_PLATFORM_DISHES.map((def, idx) => {
+            const rawIngs = (def.ingredientRefs || [])
+                .map((r) => {
+                    const ing = ingByCode.get(r.code);
+                    return ing ? { ingredientId: ing._id, quantity: r.quantity, unit: ing.unit } : null;
+                })
+                .filter(Boolean);
+            const computed = computeDishNutritionFromIngredients(rawIngs, masterById);
+            return enrichDishScientificProfile({
+                _id: `6600000000000000000002${String(idx).padStart(2, '0')}`,
+                ...def,
+                calories: computed.totals.calories,
+                protein: computed.totals.protein,
+                fat: computed.totals.fat,
+                carbs: computed.totals.carbs,
+                servingSizeGram: computed.totals.servingSizeGram,
+                allergens: computed.allergens,
+                ingredients: computed.ingredients
+            });
+        });
+    });
+
+    test('Làm giàu đầy đủ quy trình sơ chế, 4 bước nấu, độ thô 3 lứa tuổi, lưu mẫu 24h và danh sách kỵ món cho 42 món chuẩn', () => {
+        expect(hydratedDishes).toHaveLength(42);
+        for (const dish of hydratedDishes) {
+            expect(dish.prepInstructions.length).toBeGreaterThan(15);
+            expect(Array.isArray(dish.cookingSteps)).toBe(true);
+            expect(dish.cookingSteps.length).toBeGreaterThanOrEqual(3);
+            expect(dish.textureByAge.infant).toBeTruthy();
+            expect(dish.textureByAge.nursery).toBeTruthy();
+            expect(dish.textureByAge.preschool).toBeTruthy();
+            expect(dish.sampleRetentionRule).toMatch(/1246\/QĐ-BYT/);
+            expect(Array.isArray(dish.incompatibilities)).toBe(true);
+            expect(dish.incompatibilities.length).toBeGreaterThanOrEqual(1);
+        }
+    });
+
+    test('Phát hiện và chặn cứng (hard_block) các cặp thực phẩm kỵ nhau & nguy cơ ngộ độc lứa tuổi', () => {
+        const byCode = new Map(hydratedDishes.map((d) => [d.code, d]));
+
+        // 1. Sữa bò tươi + Nước cam chua trong cùng bữa -> Chặn cứng đông vón Casein
+        const milkAndCitrus = evaluateDayFoodCompatibility(
+            {
+                morningSnack: [byCode.get('HN_PS_01'), byCode.get('HN_PS_03')]
+            },
+            'preschool'
+        );
+        expect(milkAndCitrus.hardBlocks.some((b) => b.code === 'COW_MILK_CITRUS_CURDLING')).toBe(true);
+
+        // 2. Trùng 2 món Tôm trong cùng bữa trưa -> Chặn cứng quá tải giáp xác; Tôm + Nước cam chua -> Cảnh báo tiêu hóa; Tôm + Quả hồng giòn giàu Tannin -> Chặn cứng kết tủa Tannate-Protein
+        const persimmonDish = enrichDishScientificProfile({
+            _id: '660000000000000000000888',
+            name: 'Hồng giòn gọt vỏ',
+            category: 'dessert',
+            calories: 60
+        });
+        const doubleShrimpAndTannin = evaluateDayFoodCompatibility(
+            {
+                mainDishes: [byCode.get('HN_TM_06')], // Cơm tôm sú rim
+                soupDishes: [byCode.get('HN_CA_02')], // Canh bí đao tôm sú
+                desserts: [persimmonDish, byCode.get('HN_PS_03')]
+            },
+            'preschool'
+        );
+        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')).toBe(true);
+        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(true);
+
+        // 3. Món có mật ong (HN_TM_02) dùng cho lớp Mầm cháo < 18 tháng -> Chặn cứng nguy cơ Botulism nhũ nhi
+        const honeyForInfant = evaluateDayFoodCompatibility(
+            {
+                mainDishes: [byCode.get('HN_TM_02')]
+            },
+            'infant'
+        );
+        expect(honeyForInfant.hardBlocks.some((b) => b.code === 'HONEY_INFANT_BOTULISM')).toBe(true);
+    });
+
+    test('Chế độ Tối ưu Dinh dưỡng (ignore_inventory) xếp đủ 5 ngày sạch 100% xung đột theo từng Độ tuổi & Chế độ ăn', () => {
+        for (const age of ['infant', 'nursery', 'preschool']) {
+            for (const regime of ['balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion']) {
+                const res = generateSmartWeeklyMenu({
+                    dishes: hydratedDishes,
+                    inventoryLots: [],
+                    ingredientsMaster: masterIngredients,
+                    targetAgeGroup: age,
+                    dietaryRegime: regime,
+                    inventoryMode: 'ignore_inventory',
+                    headcount: 35,
+                    seed: 20261204
+                });
+
+                expect(res.days).toHaveLength(5);
+                expect(res.compatibilityReport.valid).toBe(true);
+                expect(res.compatibilityReport.hardBlocks).toHaveLength(0);
+                expect(res.averageNutrition.calories).toBeGreaterThan(400);
+                expect(res.shoppingShortages.length).toBeGreaterThan(0);
+            }
+        }
+    });
+
+    test('Chế độ Nhìn vào Kho (use_inventory - FEFO) ưu tiên tuyệt đối nguyên liệu sẵn có trong kho và tính chuẩn chênh lệch', () => {
+        const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+        // Nạp kho đầy đủ Gạo tẻ, Thịt gà ta, Hạt sen, Bí đỏ, Dầu ô liu, Chuối chín, Sữa tươi cho 30 học sinh
+        const stockedCodes = new Set([
+            'NL_GAO_TE',
+            'NL_THIT_GA_TA',
+            'NL_HAT_SEN',
+            'NL_BI_DO',
+            'NL_DAU_OLIU_TRE_EM',
+            'NL_CHUOI_CHIN',
+            'NL_SUA_TUOI',
+            'NL_BONG_CAI_XANH',
+            'NL_CA_ROT'
+        ]);
+        const inventoryLots = masterIngredients
+            .filter((m) => stockedCodes.has(m.code))
+            .map((m, i) => ({
+                _id: `6600000000000000000009${String(i).padStart(2, '0')}`,
+                ingredientId: m._id,
+                ingredientName: m.name,
+                batchNumber: `LOT-${m.code}`,
+                quantity: 50000, // 50kg / 50L dư dả cho cả tuần
+                unit: m.unit,
+                expiryDate: futureDate,
+                status: i % 2 === 0 ? 'near_expiry' : 'available'
+            }));
+
+        const strictRes = generateSmartWeeklyMenu({
+            dishes: hydratedDishes,
+            inventoryLots,
+            ingredientsMaster: masterIngredients,
+            targetAgeGroup: 'preschool',
+            dietaryRegime: 'balanced',
+            inventoryMode: 'use_inventory',
+            strictStockOnly: true,
+            headcount: 30,
+            seed: 99
+        });
+
+        expect(strictRes.compatibilityReport.valid).toBe(true);
+        expect(strictRes.meta.stockCoveragePercent).toBe(100);
+        expect(strictRes.shoppingShortages).toHaveLength(0);
+    });
+});

@@ -18,9 +18,19 @@ const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const Dish = require('../models/zone5_nutrition/Dish');
 const MenuTemplate = require('../models/zone5_nutrition/MenuTemplate');
 const Menu = require('../models/zone5_nutrition/Menu');
+const { enrichDishScientificProfile } = require('./pediatricNutritionScienceService');
 
 // Định mức khuyến nghị bữa ăn bán trú tại trường theo Thông tư của Bộ GD&ĐT
 const PRESCHOOL_NUTRITION_STANDARDS = {
+    infant: {
+        key: 'infant',
+        label: 'Mầm cháo / Nhũ nhi (6 – 18 tháng)',
+        minCalories: 500,
+        maxCalories: 650,
+        proteinPctRange: [13, 18],
+        fatPctRange: [35, 45],
+        carbsPctRange: [42, 52]
+    },
     nursery: {
         key: 'nursery',
         label: 'Nhà trẻ (18 – 36 tháng)',
@@ -321,7 +331,7 @@ const DEFAULT_PLATFORM_DISHES = [
         code: 'HN_TM_02',
         name: 'Cơm mềm & Ức gà áp chảo sốt cam mật ong',
         category: 'main_course',
-        ageGroup: ['all'],
+        ageGroup: ['1-2', '2-3', '3-4', '4-5', '5-6'],
         servingSizeGram: 205,
         nutritionQualityNote: 'Giàu đạm nạc giúp phát triển cơ bắp, sốt cam tươi thơm dịu giúp bé ăn ngon miệng.',
         recipe: 'Cơm trắng nấu mềm; ức gà thái hạt lựu mềm áp chảo dầu ô liu sốt cam tươi.',
@@ -1214,6 +1224,15 @@ const runPlatformNutritionSeed = async ({ force = false } = {}) => {
             .filter(Boolean);
 
         const computed = computeDishNutritionFromIngredients(rawIngredients, masterById);
+        const scientific = enrichDishScientificProfile({
+            ...def,
+            calories: computed.totals.calories,
+            protein: computed.totals.protein,
+            fat: computed.totals.fat,
+            carbs: computed.totals.carbs,
+            allergens: computed.allergens,
+            ingredients: computed.ingredients
+        });
         return {
             updateOne: {
                 filter: {
@@ -1237,6 +1256,16 @@ const runPlatformNutritionSeed = async ({ force = false } = {}) => {
                         nutritionSourceMode: 'auto_from_ingredients',
                         nutritionQualityNote: def.nutritionQualityNote || '',
                         recipe: def.recipe || '',
+                        prepInstructions: scientific.prepInstructions,
+                        cookingSteps: scientific.cookingSteps,
+                        textureByAge: scientific.textureByAge,
+                        sampleRetentionRule: scientific.sampleRetentionRule,
+                        primaryProteinGroup: scientific.primaryProteinGroup,
+                        suitableDietModes: scientific.suitableDietModes,
+                        micronutrientHighlights: scientific.micronutrientHighlights,
+                        foodSafetyTags: scientific.foodSafetyTags,
+                        incompatibilities: scientific.incompatibilities,
+                        foodSafetyNote: scientific.foodSafetyNote,
                         status: 'active'
                     },
                     $setOnInsert: {

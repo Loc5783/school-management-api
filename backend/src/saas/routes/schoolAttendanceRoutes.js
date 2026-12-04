@@ -16,7 +16,8 @@ const {
   getLeaveRequests,
   reviewLeaveRequest,
   cancelLeaveRequest,
-  getAbsenceReport
+  getAbsenceReport,
+  getDailyClassAttendanceOverview
 } = require('../../controllers/attendanceController');
 const {
   pingWebhook,
@@ -94,6 +95,7 @@ router.patch('/leave-requests/:id/cancel', schoolAuthMiddleware, roleCheck(['par
 
 // 7. GET /reports/absence (absence report) -> teacher, admin, principal
 router.get('/reports/absence', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), getAbsenceReport);
+router.get('/reports/daily-overview', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), getDailyClassAttendanceOverview);
 
 // 8. GET /student/:studentId (student attendance history) -> parent, teacher, admin, principal
 router.get('/student/:studentId', schoolAuthMiddleware, roleCheck(['parent', 'teacher', 'admin', 'principal']), getAttendanceByStudent);

@@ -51,6 +51,13 @@ const {
     ensurePlatformNutritionLibrarySeeded,
     backfillMenuMacrosIfNeeded
 } = require('../services/platformNutritionLibraryService');
+const {
+    AGE_NUTRITION_PROFILES,
+    DIETARY_REGIME_PROFILES,
+    enrichDishScientificProfile,
+    evaluateWeekMenuCompatibility,
+    generateSmartWeeklyMenu
+} = require('../services/pediatricNutritionScienceService');
 
 const resolveReqTenantId = (req) => {
     const ctx = resolveTenantContext(req);
@@ -525,6 +532,8 @@ const createMenu = async (req, res) => {
         }
 
         await assertClassroomMenuIsAllergenSafe(classroomId, preparedDays, req);
+        const targetAgeGroup = resolveClassroomNutritionAgeKey(classroom);
+        const compatibilityReport = await assertMenuFoodCompatibility(preparedDays, targetAgeGroup, req);
 
         const menu = await Menu.create({
             tenantId: req.tenantId || req.user?.tenantId,
@@ -556,6 +565,7 @@ const createMenu = async (req, res) => {
             success: true,
             message: 'Đã tạo thực đơn tuần thành công',
             allergyWarningsFound: 0,
+            compatibilityWarnings: compatibilityReport.cautions,
             data: menu
         });
     } catch (err) {
@@ -605,6 +615,10 @@ const updateMenu = async (req, res) => {
             const startDate = getWorkDate(menu.startDate);
             const preparedDays = await prepareMenuDays(days, startDate, req);
             const tenantId = resolveReqTenantId(req);
+            const classroomForAge = await Classroom.findOne({ _id: menu.classroomId, ...buildTenantFilter(req) })
+                .select('name ageGroup')
+                .lean();
+            await assertMenuFoodCompatibility(preparedDays, resolveClassroomNutritionAgeKey(classroomForAge || {}), req);
 
             if (isSharedMenuMode) {
                 const rawConflicts = await checkAllergyAndDiseaseConflicts(
@@ -1178,6 +1192,59 @@ const isNurseryClassroom = (cls = {}) => {
     );
 };
 
+const resolveClassroomNutritionAgeKey = (cls = {}) => {
+    const age = String(cls.ageGroup || '').toLowerCase();
+    const name = String(cls.name || '').toLowerCase();
+    if (/^(6-12m|6-18)/.test(age) || /^(mầm cháo|nhũ nhi)/.test(name)) {
+        return 'infant';
+    }
+    return isNurseryClassroom(cls) ? 'nursery' : 'preschool';
+};
+
+/**
+ * Kiểm tra tương kỵ thực phẩm & an toàn lứa tuổi trên thực đơn tuần bằng 1 truy vấn gộp O(1).
+ * Chặn cứng (`hard_block`) các cặp nguy cơ ngộ độc/dị ứng chéo/hóc nghẹn và trả danh sách cảnh báo tiêu hóa (`cautions`).
+ */
+const assertMenuFoodCompatibility = async (preparedDays = [], targetAgeGroup = 'preschool', req = null) => {
+    const dishIdSet = new Set();
+    for (const day of preparedDays || []) {
+        const pushItems = (arr = []) => {
+            for (const it of arr) {
+                if (it?.dishId && isValidObjectId(it.dishId)) dishIdSet.add(String(it.dishId));
+            }
+        };
+        pushItems(day?.breakfast?.items || (day?.breakfast?.dishId ? [day.breakfast] : []));
+        pushItems(day?.morningSnack?.items || (day?.morningSnack?.dishId ? [day.morningSnack] : []));
+        pushItems(day?.afternoonSnack?.items || (day?.afternoonSnack?.dishId ? [day.afternoonSnack] : []));
+        pushItems(day?.lunch?.mainDishes || (day?.lunch?.mainDish?.dishId ? [day.lunch.mainDish] : []));
+        pushItems(day?.lunch?.stirFryDishes || (day?.lunch?.stirFryDish?.dishId ? [day.lunch.stirFryDish] : []));
+        pushItems(day?.lunch?.soupDishes || (day?.lunch?.soupDish?.dishId ? [day.lunch.soupDish] : []));
+        pushItems(day?.lunch?.desserts || (day?.lunch?.dessert?.dishId ? [day.lunch.dessert] : []));
+    }
+
+    if (!dishIdSet.size) {
+        return { valid: true, hardBlocks: [], cautions: [], dayReports: {} };
+    }
+
+    const dishes = await Dish.find({
+        _id: { $in: [...dishIdSet] },
+        ...(req ? buildSharedOrTenantDishFilter(req) : {})
+    }).lean();
+
+    const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishScientificProfile(d)]));
+    const report = evaluateWeekMenuCompatibility(preparedDays, dishLookup, targetAgeGroup);
+
+    if (!report.valid && report.hardBlocks.length > 0) {
+        const first = report.hardBlocks[0];
+        const err = new Error(`${first.dayLabel}: ${first.message}`);
+        err.statusCode = 422;
+        err.code = 'FOOD_INCOMPATIBILITY_CONFLICT';
+        err.conflicts = report.hardBlocks;
+        throw err;
+    }
+    return report;
+};
+
 const SCOPE_LABELS_MAP = {
     school_wide: 'Thực đơn Chung Toàn trường',
     preschool_group: 'Thực đơn Chung Khối Mẫu giáo (3–5 tuổi)',
@@ -1242,6 +1309,14 @@ const createBulkWeeklyMenus = async (req, res) => {
         const weekNumber = getIsoWeekNumber(startDate);
         const preparedDays = await prepareMenuDays(days, startDate, req);
         const tenantId = resolveReqTenantId(req);
+        const bulkTargetAge = resolvedScope === 'nursery_group'
+            ? 'nursery'
+            : resolvedScope === 'preschool_group'
+                ? 'preschool'
+                : targetClassrooms.length === 1
+                    ? resolveClassroomNutritionAgeKey(targetClassrooms[0])
+                    : 'all';
+        const compatibilityReport = await assertMenuFoodCompatibility(preparedDays, bulkTargetAge, req);
         const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}`;
         const scopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
 
@@ -1439,6 +1514,7 @@ const createBulkWeeklyMenus = async (req, res) => {
             data: savedMenus,
             sharedGroupKey,
             allergyClassesSummary,
+            compatibilityWarnings: compatibilityReport.cautions,
             skippedExisting,
             allergyBlocked: []
         });
@@ -1528,7 +1604,7 @@ const getMenuTemplatesForSchool = async (req, res) => {
     try {
         await ensurePlatformNutritionLibrarySeeded();
         const query = { status: 'active' };
-        if (req.query?.targetAgeGroup && ['all', 'nursery', 'preschool'].includes(req.query.targetAgeGroup)) {
+        if (req.query?.targetAgeGroup && ['all', 'infant', 'nursery', 'preschool'].includes(req.query.targetAgeGroup)) {
             query.targetAgeGroup = { $in: ['all', req.query.targetAgeGroup] };
         }
         if (req.query?.season && ['all_year', 'spring_summer', 'autumn_winter'].includes(req.query.season)) {
@@ -1554,6 +1630,10 @@ const getMenuTemplatesForSchool = async (req, res) => {
 
 const getDishes = async (req, res) => {
     try {
+        const ctx = resolveTenantContext(req);
+        if (!ctx.isValid) {
+            return res.status(403).json({ message: 'Ngữ cảnh trường học không hợp lệ' });
+        }
         await ensurePlatformNutritionLibrarySeeded();
         await normalizeRealKitchenDataForTenant(resolveReqTenantId(req));
         const { category, search, scope } = req.query;
@@ -1576,7 +1656,8 @@ const getDishes = async (req, res) => {
             query.name = { $regex: escapeRegex(search.trim().slice(0, 120)), $options: 'i' };
         }
 
-        const dishes = await Dish.find(query).sort({ isSystemTemplate: 1, category: 1, name: 1 }).lean();
+        const rawDishes = await Dish.find(query).sort({ isSystemTemplate: 1, category: 1, name: 1 }).lean();
+        const dishes = rawDishes.map(enrichDishScientificProfile);
         res.json({ success: true, count: dishes.length, data: dishes });
     } catch (err) {
         res.status(500).json({ message: 'Không thể lấy danh sách món ăn' });
@@ -1590,7 +1671,7 @@ const getDishById = async (req, res) => {
         }
         const dish = await Dish.findOne({ _id: req.params.id, ...buildSharedOrTenantDishFilter(req) }).lean();
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
-        res.json({ success: true, data: dish });
+        res.json({ success: true, data: enrichDishScientificProfile(dish) });
     } catch (err) {
         res.status(500).json({ message: 'Lỗi server' });
     }
@@ -1724,6 +1805,17 @@ const createDish = async (req, res) => {
             ...(isAuto ? computed.allergens.filter((al) => ALLERGEN_CODES.includes(al)) : [])
         ])];
 
+        const scientific = enrichDishScientificProfile({
+            ...safeBody,
+            name: cleanName,
+            calories,
+            protein,
+            fat,
+            carbs,
+            allergens: mergedAllergens,
+            ingredients: computed.ingredients
+        });
+
         const dish = await Dish.create({
             ...safeBody,
             name: cleanName,
@@ -1736,9 +1828,19 @@ const createDish = async (req, res) => {
             servingSizeGram,
             nutritionSourceMode: isAuto ? 'auto_from_ingredients' : 'manual',
             allergens: mergedAllergens,
-            ingredients: computed.ingredients
+            ingredients: computed.ingredients,
+            prepInstructions: scientific.prepInstructions,
+            cookingSteps: scientific.cookingSteps,
+            textureByAge: scientific.textureByAge,
+            sampleRetentionRule: scientific.sampleRetentionRule,
+            primaryProteinGroup: scientific.primaryProteinGroup,
+            suitableDietModes: scientific.suitableDietModes,
+            micronutrientHighlights: scientific.micronutrientHighlights,
+            foodSafetyTags: scientific.foodSafetyTags,
+            incompatibilities: scientific.incompatibilities,
+            foodSafetyNote: scientific.foodSafetyNote
         });
-        res.status(201).json({ success: true, message: 'Đã thêm món ăn mới của trường', data: dish });
+        res.status(201).json({ success: true, message: 'Đã thêm món ăn mới của trường', data: enrichDishScientificProfile(dish.toObject()) });
     } catch (err) {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Tên món ăn này đã tồn tại trong danh mục riêng của trường' });
@@ -1769,7 +1871,10 @@ const updateDish = async (req, res) => {
         const allowedFields = [
             'name', 'category', 'ageGroup', 'calories', 'servingSizeGram',
             'protein', 'fat', 'carbs', 'allergens', 'ingredients',
-            'recipe', 'nutritionSourceMode', 'nutritionQualityNote'
+            'recipe', 'nutritionSourceMode', 'nutritionQualityNote',
+            'prepInstructions', 'cookingSteps', 'textureByAge',
+            'sampleRetentionRule', 'suitableDietModes', 'micronutrientHighlights',
+            'incompatibilities', 'foodSafetyNote'
         ];
         const updates = Object.fromEntries(
             allowedFields.filter((field) => req.body[field] !== undefined).map((field) => [field, req.body[field]])
@@ -1819,13 +1924,26 @@ const updateDish = async (req, res) => {
                 ])];
             }
         }
+        const recomputedProfile = enrichDishScientificProfile(
+            { ...existingDish, ...updates },
+            { recomputeDerived: !Array.isArray(req.body.incompatibilities) }
+        );
+        updates.primaryProteinGroup = recomputedProfile.primaryProteinGroup;
+        updates.foodSafetyTags = recomputedProfile.foodSafetyTags;
+        if (req.body.micronutrientHighlights === undefined) {
+            updates.micronutrientHighlights = recomputedProfile.micronutrientHighlights;
+        }
+        if (req.body.incompatibilities === undefined) {
+            updates.incompatibilities = recomputedProfile.incompatibilities;
+        }
+
         const dish = await Dish.findOneAndUpdate(
             { _id: req.params.id, ...buildTenantFilter(req), isSystemTemplate: { $ne: true } },
             updates,
             { returnDocument: 'after', runValidators: true }
         );
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
-        res.json({ success: true, message: 'Cập nhật món ăn thành công', data: dish });
+        res.json({ success: true, message: 'Cập nhật món ăn thành công', data: enrichDishScientificProfile(dish.toObject()) });
     } catch (err) {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Tên món ăn bị trùng trong danh mục của trường' });
@@ -1890,6 +2008,21 @@ const cloneSystemDishToSchool = async (req, res) => {
             }
         }
 
+        const enrichedClone = enrichDishScientificProfile(
+            {
+                ...sourceDish,
+                ...body,
+                name: desiredName,
+                calories,
+                protein,
+                fat,
+                carbs,
+                allergens,
+                ingredients
+            },
+            { recomputeDerived: true }
+        );
+
         const cloned = await Dish.create({
             tenantId,
             isSystemTemplate: false,
@@ -1907,6 +2040,16 @@ const cloneSystemDishToSchool = async (req, res) => {
             nutritionSourceMode: effectiveSourceMode,
             nutritionQualityNote: body.nutritionQualityNote !== undefined ? String(body.nutritionQualityNote).trim() : (sourceDish.nutritionQualityNote || ''),
             recipe: body.recipe !== undefined ? String(body.recipe).trim() : (sourceDish.recipe || ''),
+            prepInstructions: enrichedClone.prepInstructions,
+            cookingSteps: enrichedClone.cookingSteps,
+            textureByAge: enrichedClone.textureByAge,
+            sampleRetentionRule: enrichedClone.sampleRetentionRule,
+            primaryProteinGroup: enrichedClone.primaryProteinGroup,
+            suitableDietModes: enrichedClone.suitableDietModes,
+            micronutrientHighlights: enrichedClone.micronutrientHighlights,
+            foodSafetyTags: enrichedClone.foodSafetyTags,
+            incompatibilities: enrichedClone.incompatibilities,
+            foodSafetyNote: enrichedClone.foodSafetyNote,
             status: 'active'
         });
 
@@ -3107,6 +3250,196 @@ const getKitchenClassrooms = async (req, res) => {
     }
 };
 
+/**
+ * Tự động xếp Thực đơn Tuần Thông minh 5 ngày cho Bếp Nhà trường (`POST /api/nutrition/menus/auto-generate`).
+ * Hỗ trợ đủ 2 chế độ:
+ * 1. `inventoryMode = 'use_inventory'`: Xếp theo tồn kho thực tế còn hạn (FEFO) nhân theo sĩ số học sinh thực tế.
+ * 2. `inventoryMode = 'ignore_inventory'`: Xếp tối ưu dinh dưỡng không phụ thuộc kho, kèm bảng dự trù nguyên liệu thiếu.
+ * // NOTE: Cách ly nghiêm ngặt theo `buildTenantFilter(req)` trên toàn bộ lớp, học sinh và kho thực phẩm.
+ */
+const autoGenerateSchoolWeeklyMenu = async (req, res) => {
+    try {
+        const ctx = resolveTenantContext(req);
+        if (!ctx.isValid) {
+            return res.status(403).json({ message: 'Ngữ cảnh trường học không hợp lệ' });
+        }
+        await ensurePlatformNutritionLibrarySeeded();
+        const tenantFilter = buildTenantFilter(req);
+        const {
+            targetAgeGroup: rawAgeGroup,
+            dietaryRegime = 'balanced',
+            season = 'all_year',
+            inventoryMode = 'ignore_inventory',
+            strictStockOnly = false,
+            applyScope = 'school_wide',
+            classroomId = null,
+            dishScope = 'all',
+            respectSchoolAllergies = true,
+            excludedAllergens = [],
+            headcountOverride = null,
+            seed = null
+        } = req.body || {};
+
+        if (!DIETARY_REGIME_PROFILES[dietaryRegime]) {
+            return res.status(422).json({ message: 'Chế độ dinh dưỡng không hợp lệ' });
+        }
+        if (!['use_inventory', 'ignore_inventory'].includes(inventoryMode)) {
+            return res.status(422).json({ message: 'Chế độ đối chiếu kho không hợp lệ' });
+        }
+
+        const dishFilter = dishScope === 'school'
+            ? { ...tenantFilter, isSystemTemplate: { $ne: true }, status: 'active' }
+            : dishScope === 'platform'
+                ? { tenantId: null, isSystemTemplate: true, status: 'active' }
+                : { ...buildSharedOrTenantDishFilter(req), status: 'active' };
+
+        const [dishes, inventoryLots, ingredients, allClassrooms] = await Promise.all([
+            Dish.find(dishFilter).lean(),
+            Inventory.find({
+                ...tenantFilter,
+                status: { $in: ['available', 'near_expiry'] },
+                quantity: { $gt: 0 }
+            }).lean(),
+            IngredientMaster.find({
+                ...buildSharedOrTenantIngredientFilter(req),
+                status: 'active'
+            }).lean(),
+            Classroom.find({ ...tenantFilter, status: 'active' })
+                .select('_id name ageGroup capacity')
+                .lean()
+        ]);
+
+        // Xác định các lớp đích để tính đúng sĩ số thực tế & độ tuổi mục tiêu
+        let targetClassrooms = allClassrooms;
+        if (applyScope === 'nursery_group') {
+            targetClassrooms = allClassrooms.filter(isNurseryClassroom);
+        } else if (applyScope === 'preschool_group') {
+            targetClassrooms = allClassrooms.filter((c) => !isNurseryClassroom(c));
+        } else if (applyScope === 'single' && classroomId && isValidObjectId(classroomId)) {
+            targetClassrooms = allClassrooms.filter((c) => String(c._id) === String(classroomId));
+        }
+
+        const resolvedAgeGroup = AGE_NUTRITION_PROFILES[rawAgeGroup]
+            ? rawAgeGroup
+            : applyScope === 'nursery_group'
+                ? 'nursery'
+                : applyScope === 'preschool_group'
+                    ? 'preschool'
+                    : targetClassrooms.length === 1
+                        ? resolveClassroomNutritionAgeKey(targetClassrooms[0])
+                        : 'all';
+
+        const targetClassIds = targetClassrooms.map((c) => c._id);
+        const enrolledStudents = targetClassIds.length > 0
+            ? await Student.find({
+                ...tenantFilter,
+                classroomId: { $in: targetClassIds },
+                status: 'enrolled'
+            }).select('_id allergies').lean()
+            : [];
+
+        const fallbackCapacity = targetClassrooms.reduce((sum, c) => sum + (Number(c.capacity) || 25), 0) || 30;
+        const resolvedHeadcount = Number(headcountOverride) > 0
+            ? Math.round(Number(headcountOverride))
+            : (enrolledStudents.length > 0 ? enrolledStudents.length : fallbackCapacity);
+
+        const detectedSchoolAllergenCodes = [...new Set(
+            enrolledStudents.flatMap((st) =>
+                (st.allergies || [])
+                    .map((a) => normalizeAllergen(a?.allergen || ''))
+                    .filter((code) => ALLERGEN_CODES.includes(code))
+            )
+        )];
+
+        const effectiveExcludedAllergens = [
+            ...new Set([
+                ...(Array.isArray(excludedAllergens) ? excludedAllergens.map(normalizeAllergen) : []),
+                ...(respectSchoolAllergies === 'exclude_completely' ? detectedSchoolAllergenCodes : [])
+            ])
+        ].filter(Boolean);
+
+        const generated = generateSmartWeeklyMenu({
+            dishes,
+            inventoryLots,
+            ingredientsMaster: ingredients,
+            targetAgeGroup: resolvedAgeGroup,
+            dietaryRegime,
+            season: ['all_year', 'spring_summer', 'autumn_winter'].includes(season) ? season : 'all_year',
+            inventoryMode,
+            strictStockOnly: Boolean(strictStockOnly),
+            headcount: resolvedHeadcount,
+            excludedAllergens: effectiveExcludedAllergens,
+            schoolAllergies: detectedSchoolAllergenCodes,
+            seed
+        });
+
+        if (inventoryMode === 'use_inventory' && strictStockOnly && generated.meta.totalSelectedMeals === 0) {
+            return res.status(422).json({
+                code: 'EMPTY_OR_INSUFFICIENT_STOCK',
+                message: `Kho thực phẩm hiện tại của trường đang trống hoặc chưa đủ 100% định lượng nguyên liệu cho ${resolvedHeadcount} suất của bất kỳ món ăn nào. Vui lòng bỏ tích "Chỉ lấy món đủ 100% kho" để hệ thống kết hợp tồn kho hiện có kèm bảng dự trù mua thêm, hoặc nhập kho thực phẩm trước.`
+            });
+        }
+
+        const modeLabel = inventoryMode === 'use_inventory'
+            ? `Theo tồn kho (${generated.meta.stockCoveragePercent}% món đủ nguyên liệu kho cho ${resolvedHeadcount} suất)`
+            : `Tối ưu dinh dưỡng (${generated.averageNutrition.calories} Kcal/ngày · ${generated.meta.dietaryRegimeLabel})`;
+
+        return res.json({
+            success: true,
+            message: `Đã tự động xếp thực đơn tuần thông minh: ${modeLabel}`,
+            data: generated
+        });
+    } catch (error) {
+        console.error('Lỗi autoGenerateSchoolWeeklyMenu:', error);
+        return res.status(500).json({ message: 'Không thể tự động xếp thực đơn tuần thông minh' });
+    }
+};
+
+/**
+ * Kiểm tra nhanh (Dry-Run) tương kỵ thực phẩm & an toàn lứa tuổi cho thực đơn đang soạn.
+ */
+const checkMenuCompatibilityDryRun = async (req, res) => {
+    try {
+        const ctx = resolveTenantContext(req);
+        if (!ctx.isValid) {
+            return res.status(403).json({ message: 'Ngữ cảnh trường học không hợp lệ' });
+        }
+        const { days = [], targetAgeGroup = 'preschool' } = req.body || {};
+        const dishIdSet = new Set();
+        const collectIds = (val) => {
+            if (!val) return;
+            const arr = Array.isArray(val) ? val : (Array.isArray(val.items) ? val.items : (val.dishId ? [val] : []));
+            for (const x of arr) {
+                const id = typeof x === 'string' ? x : String(x?.dishId || x?._id || '');
+                if (isValidObjectId(id)) dishIdSet.add(id);
+            }
+        };
+        const dayEntries = Array.isArray(days) ? days : Object.values(days || {});
+        for (const d of dayEntries) {
+            collectIds(d?.breakfast);
+            collectIds(d?.morningSnack);
+            collectIds(d?.afternoonSnack);
+            collectIds(d?.lunch?.mainDishes || d?.mainDishes);
+            collectIds(d?.lunch?.stirFryDishes || d?.stirFryDishes);
+            collectIds(d?.lunch?.soupDishes || d?.soupDishes);
+            collectIds(d?.lunch?.desserts || d?.desserts);
+        }
+
+        const dishes = dishIdSet.size > 0
+            ? await Dish.find({
+                _id: { $in: [...dishIdSet] },
+                ...buildSharedOrTenantDishFilter(req),
+                status: 'active'
+            }).lean()
+            : [];
+        const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishScientificProfile(d)]));
+        const report = evaluateWeekMenuCompatibility(days, dishLookup, targetAgeGroup);
+        return res.json({ success: true, data: report });
+    } catch (error) {
+        return res.status(500).json({ message: 'Không thể kiểm tra tương kỵ thực đơn' });
+    }
+};
+
 module.exports = {
     // Menu
     getMenus,
@@ -3115,6 +3448,8 @@ module.exports = {
     getKitchenClassrooms,
     createMenu,
     createBulkWeeklyMenus,
+    autoGenerateSchoolWeeklyMenu,
+    checkMenuCompatibilityDryRun,
     getSchoolAllergiesOverviewController,
     updateMenu,
     submitMenuForApproval,

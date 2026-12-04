@@ -8,7 +8,7 @@ const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
-const { addWorkDays, getWorkDate, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
+const { addWorkDays, getWorkDate, getWorkDateRange, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [

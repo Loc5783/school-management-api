@@ -696,6 +696,24 @@ const swaggerPathsPart1 = {
       responses: { 201: { description: 'Thực đơn mẫu vừa ban hành', content: jsonContent({ type: 'object', properties: { data: { $ref: '#/components/schemas/DB_MenuTemplate' } } }) } }
     }
   },
+  '/api/multi-school/nutrition/menu-templates/auto-generate': {
+    post: {
+      tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
+      summary: '[SuperAdmin] Tự động xếp Thực đơn Mẫu Tuần thông minh theo Độ tuổi & Chế độ dinh dưỡng khoa học (sạch 100% tương kỵ thực phẩm)',
+      requestBody: {
+        required: false,
+        content: jsonContent({
+          type: 'object',
+          properties: {
+            targetAgeGroup: { type: 'string', enum: ['infant', 'nursery', 'preschool', 'all'] },
+            dietaryRegime: { type: 'string', enum: ['balanced', 'height_immunity', 'underweight_boost', 'weight_control', 'gentle_digestion'] },
+            season: { type: 'string', enum: ['all_year', 'spring_summer', 'autumn_winter'] }
+          }
+        })
+      },
+      responses: { 200: { description: 'Phương án thực đơn 5 ngày tối ưu', content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' }) } }
+    }
+  },
   '/api/multi-school/nutrition/menu-templates/{id}': {
     put: {
       tags: ['02. Quản trị Tổng Đa Trường (SuperAdmin)'],
@@ -1602,6 +1620,21 @@ const swaggerPathsPart1 = {
         { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } }
       ],
       responses: { 200: { description: 'Danh sách StudentAttendance của học sinh', content: jsonContent({ type: 'object', properties: { success: { type: 'boolean' }, data: { type: 'array', items: { $ref: '#/components/schemas/DB_StudentAttendance' } } } }) } }
+    }
+  },
+  '/api/attendance/reports/daily-overview': {
+    get: {
+      tags: ['06. Điểm danh & Đơn xin nghỉ học (Attendance)'],
+      summary: '[teacher, admin, principal] Tổng hợp tiến độ Bảng điểm danh 3 cột (Chưa điểm danh · Đi học · Nghỉ học) và báo suất bếp của tất cả lớp trong ngày',
+      parameters: [
+        { name: 'date', in: 'query', description: 'Ngày điểm danh YYYY-MM-DD (mặc định hôm nay)', schema: { type: 'string', format: 'date' } }
+      ],
+      responses: {
+        200: {
+          description: 'Tổng hợp tiến độ điểm danh theo từng lớp và toàn trường',
+          content: jsonContent({ $ref: '#/components/schemas/ApiSuccessAny' })
+        }
+      }
     }
   },
   '/api/attendance/reports/absence': {

@@ -61,6 +61,8 @@ export const deletePlatformDish = (id) =>
   api.delete(`/multi-school/nutrition/dishes/${id}`, { headers: superAdminHeaders() });
 export const createPlatformMenuTemplate = (data) =>
   api.post('/multi-school/nutrition/menu-templates', data, { headers: superAdminHeaders() });
+export const autoGeneratePlatformMenuTemplate = (data) =>
+  api.post('/multi-school/nutrition/menu-templates/auto-generate', data, { headers: superAdminHeaders() });
 export const updatePlatformMenuTemplate = (id, data) =>
   api.put(`/multi-school/nutrition/menu-templates/${id}`, data, { headers: superAdminHeaders() });
 export const deletePlatformMenuTemplate = (id) =>

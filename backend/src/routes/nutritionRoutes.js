@@ -10,6 +10,8 @@ const {
     getKitchenClassrooms,
     createMenu,
     createBulkWeeklyMenus,
+    autoGenerateSchoolWeeklyMenu,
+    checkMenuCompatibilityDryRun,
     getSchoolAllergiesOverviewController,
     updateMenu,
     submitMenuForApproval,
@@ -82,6 +84,8 @@ router.get('/classrooms/:id/dietary-alerts', roleCheck(['admin', 'principal', 'c
 router.get('/menus/:id', roleCheck(['admin', 'principal', 'chef', 'teacher', 'parent']), getMenuById);
 router.post('/menus', roleCheck(['admin', 'chef']), createMenu);
 router.post('/menus/bulk-create', roleCheck(['admin', 'chef']), createBulkWeeklyMenus);
+router.post('/menus/auto-generate', roleCheck(['admin', 'chef']), autoGenerateSchoolWeeklyMenu);
+router.post('/menus/check-compatibility', roleCheck(['admin', 'principal', 'chef', 'teacher']), checkMenuCompatibilityDryRun);
 router.put('/menus/:id', roleCheck(['admin', 'chef']), updateMenu);
 router.post('/menus/:id/submit', roleCheck(['admin', 'chef']), submitMenuForApproval);
 router.post('/menus/:id/approve', roleCheck(['admin', 'principal', 'teacher']), approveMenu);

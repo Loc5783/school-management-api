@@ -6,6 +6,8 @@ export const getClassroomDietaryAlerts = (classroomId) => api.get(`/nutrition/cl
 export const getSchoolAllergiesOverview = () => api.get('/nutrition/allergies-overview');
 export const createMenu = (data) => api.post('/nutrition/menus', data);
 export const createBulkMenus = (data) => api.post('/nutrition/menus/bulk-create', data);
+export const autoGenerateSchoolMenu = (data) => api.post('/nutrition/menus/auto-generate', data);
+export const checkMenuCompatibility = (data) => api.post('/nutrition/menus/check-compatibility', data);
 export const updateMenu = (id, data) => api.put(`/nutrition/menus/${id}`, data);
 export const submitMenuForApproval = (id, data = {}) => api.post(`/nutrition/menus/${id}/submit`, data);
 export const approveMenu = (id, data = {}) => api.post(`/nutrition/menus/${id}/approve`, data);

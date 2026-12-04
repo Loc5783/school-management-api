@@ -24,3 +24,5 @@ export const reviewLeaveRequest = (id, data) =>
 export const cancelLeaveRequest = (id) =>
   api.patch(`/attendance/leave-requests/${id}/cancel`);
 export const getAbsenceReport = (params) => api.get('/attendance/reports/absence', { params });
+export const getDailyClassAttendanceOverview = (date) =>
+  api.get('/attendance/reports/daily-overview', { params: date ? { date } : {} });

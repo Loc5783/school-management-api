@@ -689,12 +689,41 @@ const updateAttendance = async (req, res) => {
                 .map((field) => [field, req.body[field]])
         );
 
+        const dateKey = record.attendanceDateKey || getWorkDate(record.attendDate, DEFAULT_SCHOOL_TIMEZONE);
+        const todayKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+        const PickupRecord = require('../models/zone3_school/PickupRecord');
+
+        // Cho phép Giáo viên / Hiệu trưởng / Admin hoàn tác bản ghi điểm danh bấm nhầm về lại cột "Chưa điểm danh"
+        if (req.body?.resetToUnmarked === true) {
+            const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
+            const [closedPeriodForReset, closedKitchen, confirmedPickup] = await Promise.all([
+                AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
+                KitchenDayClosing.exists({ dateKey, ...tenantFilter }),
+                PickupRecord.exists({ studentId: record.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
+            ]);
+            if (closedPeriodForReset || closedKitchen || confirmedPickup) {
+                return res.status(409).json({
+                    message: 'Không thể hoàn tác về Chưa điểm danh khi ngày học đã chốt suất bếp, đã khóa kỳ kế toán hoặc trẻ đã được bàn giao đón về.'
+                });
+            }
+            if (req.user.role !== 'admin' && ['face', 'card'].includes(record.attendanceMethod)) {
+                return res.status(409).json({
+                    message: 'Bản ghi do máy nhận diện khuôn mặt / thẻ từ tại cổng ghi nhận — không thể xóa hoàn tác thủ công.'
+                });
+            }
+            await StudentAttendance.deleteOne({ _id: id, ...tenantFilter });
+            return res.json({
+                message: 'Đã hoàn tác đưa bé về cột Chưa điểm danh',
+                resetToUnmarked: true,
+                studentId: record.studentId
+            });
+        }
+
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ message: 'Không có trường điểm danh hợp lệ để cập nhật' });
         }
 
-        const dateKey = record.attendanceDateKey || getWorkDate(record.attendDate, DEFAULT_SCHOOL_TIMEZONE);
-        const todayKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
         if (dateKey > todayKey && updates.status && ['present', 'late', 'absent'].includes(updates.status)) {
             return res.status(400).json({
                 message: 'Không thể điểm danh có mặt, đi muộn hoặc vắng không phép trước cho ngày trong tương lai.'
@@ -703,8 +732,6 @@ const updateAttendance = async (req, res) => {
         if (updates.note != null && String(updates.note).length > 500) {
             return res.status(400).json({ message: 'Ghi chú điểm danh tối đa 500 ký tự' });
         }
-        const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
-        const PickupRecord = require('../models/zone3_school/PickupRecord');
         const closedPeriod = await AccountingPeriod.exists({
             month: String(dateKey).slice(0, 7),
             status: 'closed',
@@ -1232,6 +1259,196 @@ const cancelLeaveRequest = async (req, res) => {
     }
 };
 
+/**
+ * Tổng quan tiến độ điểm danh 3 cột (`Chưa điểm danh` · `Đi học` · `Nghỉ học`) của tất cả lớp trong ngày
+ * bằng 1 truy vấn gộp O(1) — phục vụ màn hình Danh sách lớp `/attendance` và bộ chuyển lớp nhanh.
+ */
+const getDailyClassAttendanceOverview = async (req, res) => {
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req);
+
+        const todayKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+        const workDate = req.query?.date ? parseWorkDate(String(req.query.date)) : todayKey;
+        if (!workDate) {
+            return res.status(400).json({ success: false, message: 'Ngày truy vấn tổng quan điểm danh không hợp lệ' });
+        }
+
+        let classroomFilter = { status: 'active', ...tenantFilter };
+        if (req.user.role === 'teacher' && !hasSchoolWideReadAccess(req.user)) {
+            const teacherClassIds = await getTeacherClassroomIds(req.user, req);
+            classroomFilter._id = { $in: teacherClassIds };
+        }
+
+        const classrooms = await Classroom.find(classroomFilter)
+            .select('_id name fullName ageGroup schoolYear campus maxSize statistics')
+            .sort({ name: 1 })
+            .lean();
+
+        if (!classrooms.length) {
+            return res.json({ success: true, date: workDate, data: [] });
+        }
+
+        const classIds = classrooms.map((c) => c._id);
+        const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
+
+        const [enrolledAgg, attendanceDocs, pendingLeaveAgg] = await Promise.all([
+            Student.aggregate([
+                {
+                    $match: {
+                        ...tenantFilter,
+                        classroomId: { $in: classIds },
+                        status: 'enrolled'
+                    }
+                },
+                {
+                    $group: {
+                        _id: '$classroomId',
+                        count: { $sum: 1 }
+                    }
+                }
+            ]),
+            StudentAttendance.find({
+                ...tenantFilter,
+                classroomId: { $in: classIds },
+                $or: [
+                    { attendanceDateKey: workDate },
+                    { attendDate: { $gte: start, $lt: end } }
+                ]
+            })
+                .select('classroomId studentId status checkOutTime')
+                .lean(),
+            StudentLeaveRequest.aggregate([
+                {
+                    $match: {
+                        ...tenantFilter,
+                        classroomId: { $in: classIds },
+                        status: 'pending',
+                        startDate: { $lte: workDate },
+                        endDate: { $gte: workDate }
+                    }
+                },
+                {
+                    $group: {
+                        _id: '$classroomId',
+                        count: { $sum: 1 }
+                    }
+                }
+            ])
+        ]);
+
+        const enrolledByClass = new Map(enrolledAgg.map((r) => [String(r._id), r.count]));
+        const pendingLeavesByClass = new Map(pendingLeaveAgg.map((r) => [String(r._id), r.count]));
+
+        const bucketsByClass = new Map();
+        for (const doc of attendanceDocs) {
+            const cid = String(doc.classroomId);
+            if (!bucketsByClass.has(cid)) {
+                bucketsByClass.set(cid, {
+                    seenStudents: new Set(),
+                    presentCount: 0,
+                    lateCount: 0,
+                    checkedOutCount: 0,
+                    absentPermissionCount: 0,
+                    absentUnexcusedCount: 0
+                });
+            }
+            const b = bucketsByClass.get(cid);
+            const sid = String(doc.studentId);
+            if (b.seenStudents.has(sid)) continue;
+            b.seenStudents.add(sid);
+
+            if (doc.status === 'present') {
+                b.presentCount += 1;
+                if (doc.checkOutTime) b.checkedOutCount += 1;
+            } else if (doc.status === 'late') {
+                b.lateCount += 1;
+                if (doc.checkOutTime) b.checkedOutCount += 1;
+            } else if (doc.status === 'absent_permission') {
+                b.absentPermissionCount += 1;
+            } else if (doc.status === 'absent') {
+                b.absentUnexcusedCount += 1;
+            }
+        }
+
+        const classes = classrooms.map((cls) => {
+            const cid = String(cls._id);
+            const totalStudents = enrolledByClass.get(cid) ?? (cls.statistics?.currentStudents || 0);
+            const b = bucketsByClass.get(cid) || {
+                presentCount: 0,
+                lateCount: 0,
+                checkedOutCount: 0,
+                absentPermissionCount: 0,
+                absentUnexcusedCount: 0
+            };
+            const arrivedCount = b.presentCount + b.lateCount;
+            const absentCount = b.absentPermissionCount + b.absentUnexcusedCount;
+            const recordedTotal = arrivedCount + absentCount;
+            const unmarkedCount = Math.max(0, totalStudents - recordedTotal);
+
+            return {
+                classroomId: cls._id,
+                name: cls.name,
+                fullName: cls.fullName || '',
+                ageGroup: cls.ageGroup || '',
+                campus: cls.campus || '',
+                schoolYear: cls.schoolYear || '',
+                maxSize: cls.maxSize || 25,
+                totalStudents,
+                unmarkedCount,
+                arrivedCount,
+                presentCount: b.presentCount,
+                lateCount: b.lateCount,
+                checkedOutCount: b.checkedOutCount,
+                stayingCount: Math.max(0, arrivedCount - b.checkedOutCount),
+                absentCount,
+                absentPermissionCount: b.absentPermissionCount,
+                absentUnexcusedCount: b.absentUnexcusedCount,
+                pendingLeaveCount: pendingLeavesByClass.get(cid) || 0
+            };
+        });
+
+        const schoolSummary = classes.reduce(
+            (acc, cls) => ({
+                totalClasses: acc.totalClasses + 1,
+                totalStudents: acc.totalStudents + cls.totalStudents,
+                unmarkedCount: acc.unmarkedCount + cls.unmarkedCount,
+                arrivedCount: acc.arrivedCount + cls.arrivedCount,
+                checkedOutCount: acc.checkedOutCount + cls.checkedOutCount,
+                stayingCount: acc.stayingCount + cls.stayingCount,
+                absentCount: acc.absentCount + cls.absentCount,
+                pendingLeaveCount: acc.pendingLeaveCount + cls.pendingLeaveCount
+            }),
+            {
+                totalClasses: 0,
+                totalStudents: 0,
+                unmarkedCount: 0,
+                arrivedCount: 0,
+                checkedOutCount: 0,
+                stayingCount: 0,
+                absentCount: 0,
+                pendingLeaveCount: 0
+            }
+        );
+
+        return res.json({
+            success: true,
+            date: workDate,
+            data: {
+                date: workDate,
+                schoolSummary,
+                classes
+            }
+        });
+    } catch (err) {
+        if (err.statusCode) {
+            return res.status(err.statusCode).json({ success: false, message: err.message });
+        }
+        console.error('Lỗi getDailyClassAttendanceOverview:', err);
+        return res.status(500).json({ success: false, message: 'Không thể tải tổng quan điểm danh các lớp' });
+    }
+};
+
 module.exports = {
     createAttendance,
     automaticCheckIn,
@@ -1244,5 +1461,6 @@ module.exports = {
     getLeaveRequests,
     reviewLeaveRequest,
     cancelLeaveRequest,
-    getAbsenceReport
+    getAbsenceReport,
+    getDailyClassAttendanceOverview
 };
