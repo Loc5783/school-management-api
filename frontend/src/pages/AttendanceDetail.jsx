@@ -264,7 +264,7 @@ export default function AttendanceDetail() {
       setNotice(null);
       try {
         const [studentRes, attendanceRes] = await Promise.all([
-          api.get('/students', { params: { classroomId, status: 'enrolled', limit: 120 } }),
+          api.get('/students', { params: { classroomId, status: 'enrolled', limit: 120, includePickupContext: 'true' } }),
           getAttendanceByClass(classroomId, attendDate),
           refreshClassOverview(),
           refreshPickupRosterSafe(),
@@ -820,7 +820,9 @@ export default function AttendanceDetail() {
 
   const presentAllergyCount = useMemo(
     () =>
-      arrivedStudentsAll.filter((s) => Array.isArray(s.allergies) && s.allergies.length > 0).length,
+      arrivedStudentsAll.filter(
+        (s) => Boolean(s.hasAllergyAlert) || (Array.isArray(s.allergies) && s.allergies.length > 0)
+      ).length,
     [arrivedStudentsAll]
   );
 

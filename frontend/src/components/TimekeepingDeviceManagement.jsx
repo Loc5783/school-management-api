@@ -29,6 +29,7 @@ import {
   getTimekeepingDeviceSyncLogs,
   getUnmappedDeviceEvents,
   simulateSchoolTimekeepingWebhook,
+  rotateSchoolWebhookSecret,
   getSchoolWebhookLogs,
   downloadConnectorPackageZip,
   configureTimekeepingDeviceWebhook,
@@ -260,11 +261,21 @@ export default function TimekeepingDeviceManagement() {
   });
   const [simulating, setSimulating] = useState(false);
   const [simResult, setSimResult] = useState(null);
+  const [showSecretUrl, setShowSecretUrl] = useState(false);
+  const [rotatingSecret, setRotatingSecret] = useState(false);
 
   const resolvedSchoolCode = webhookMeta.schoolCode || storedTenant?.code || currentUser?.schoolCode || '';
-  const fullWebhookUrl = resolvedSchoolCode
-    ? `${window.location.origin}/api/attendance/webhook/${resolvedSchoolCode}`
-    : `${window.location.origin}/api/attendance/webhook/<MA_TRUONG>`;
+  const fullWebhookUrl = webhookMeta.endpointPath
+    ? `${window.location.origin}${webhookMeta.endpointPath}`
+    : resolvedSchoolCode
+      ? `${window.location.origin}/api/attendance/webhook/token/<KHOA-BI-MAT>/${resolvedSchoolCode}`
+      : `${window.location.origin}/api/attendance/webhook/<MA_TRUONG>`;
+  const maskedWebhookUrl = webhookMeta.webhookSecret && !showSecretUrl
+    ? fullWebhookUrl.replace(
+        webhookMeta.webhookSecret,
+        `${webhookMeta.webhookSecret.slice(0, 6)}••••••••${webhookMeta.webhookSecret.slice(-4)}`
+      )
+    : fullWebhookUrl;
 
   const showToast = useCallback((msg, type = 'success') => {
     setNotice(msg);
@@ -1348,8 +1359,8 @@ export default function TimekeepingDeviceManagement() {
 
     const consentConfirmed = window.confirm(
       person.subjectType === 'STUDENT'
-        ? `[Xác nhận Pháp lý — Điều 20 Nghị định 13/2023/NĐ-CP]\nNhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ của bé "${person.fullName}" để lưu ảnh sinh trắc học khuôn mặt phục vụ điểm danh tại cổng trường?`
-        : `[Xác nhận Pháp lý — Nghị định 13/2023/NĐ-CP]\nXác nhận nhân sự "${person.fullName}" đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ tại nhà trường?`
+        ? `[Xác nhận Pháp lý — Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP]\nNhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ của bé "${person.fullName}" để lưu ảnh sinh trắc học khuôn mặt phục vụ điểm danh tại cổng trường?`
+        : `[Xác nhận Pháp lý — Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP]\nXác nhận nhân sự "${person.fullName}" đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ tại nhà trường?`
     );
     if (!consentConfirmed) return;
 
@@ -3049,7 +3060,7 @@ export default function TimekeepingDeviceManagement() {
             >
               <Icon name="shield" size={14} />
               <span>
-                Lưu ý pháp lý (Nghị định 13/2023/NĐ-CP): Chỉ tải lên &amp; đồng bộ ảnh khuôn mặt khi Nhà trường đã có xác nhận đồng ý của Phụ huynh (đối với trẻ em) hoặc Nhân sự phục vụ điểm danh tại trường.
+                Lưu ý pháp lý (Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP): Chỉ tải lên &amp; đồng bộ ảnh khuôn mặt khi Nhà trường đã có xác nhận đồng ý của Phụ huynh (đối với trẻ em) hoặc Nhân sự phục vụ điểm danh tại trường.
               </span>
             </div>
           </div>
@@ -3289,10 +3300,50 @@ export default function TimekeepingDeviceManagement() {
           </div>
           <div className="hik-webhook-url-box">
             <Icon name="link" size={15} />
-            <code>{fullWebhookUrl}</code>
+            <code>{maskedWebhookUrl}</code>
+            {webhookMeta.webhookSecret && (
+              <button
+                type="button"
+                className="hik-btn hik-btn-secondary hik-btn-sm"
+                onClick={() => setShowSecretUrl((prev) => !prev)}
+              >
+                {showSecretUrl ? 'Ẩn khóa' : 'Hiện khóa'}
+              </button>
+            )}
             <button type="button" className="hik-btn hik-btn-secondary hik-btn-sm" onClick={handleCopyWebhookUrl}>
-              <Icon name="copy" size={13} /> {copiedUrl ? 'Đã sao chép' : 'Sao chép địa chỉ'}
+              <Icon name="copy" size={13} /> {copiedUrl ? 'Đã sao chép (kèm khóa)' : 'Sao chép địa chỉ'}
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="hik-btn hik-btn-secondary hik-btn-sm"
+                disabled={rotatingSecret}
+                onClick={async () => {
+                  if (!window.confirm('Đổi khóa bí mật Webhook sẽ vô hiệu hóa ngay đường dẫn cũ trên các máy chấm công cho đến khi cập nhật đường dẫn mới. Bạn chắc chắn muốn tiếp tục?')) {
+                    return;
+                  }
+                  setRotatingSecret(true);
+                  try {
+                    const rotRes = await rotateSchoolWebhookSecret();
+                    const nextData = rotRes.data?.data || {};
+                    setWebhookMeta((prev) => ({
+                      ...prev,
+                      webhookSecret: nextData.webhookSecret || prev.webhookSecret,
+                      endpointPath: nextData.endpointPath || prev.endpointPath,
+                      fullWebhookUrl: nextData.fullWebhookUrl || prev.fullWebhookUrl
+                    }));
+                    showToast('Đã tạo khóa bí mật Webhook mới. Hãy cập nhật lại đường dẫn xuống máy chấm công.');
+                  } catch (rotErr) {
+                    showToast(rotErr.response?.data?.message || 'Không thể đổi khóa bí mật Webhook.', 'error');
+                  } finally {
+                    setRotatingSecret(false);
+                  }
+                }}
+              >
+                <Icon name="refresh" size={13} className={rotatingSecret ? 'hik-spin' : ''} />{' '}
+                {rotatingSecret ? 'Đang đổi...' : 'Đổi khóa bí mật'}
+              </button>
+            )}
           </div>
         </div>
 

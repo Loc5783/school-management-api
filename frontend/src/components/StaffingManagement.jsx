@@ -38,9 +38,21 @@ function StaffingManagementInner({ employees, initialDate }) {
   const [filterSchoolYear, setFilterSchoolYear] = useState('all');
 
   const [state, setState] = useState({ loading: true, saving: false, error: '', notice: '' });
-  const active = employees.filter((employee) => employee.status === 'active' && employee.userId?.status === 'active');
-  const teachers = active.filter((employee) => employee.userId?.role === 'teacher');
-  const shiftWorkers = active.filter((employee) => ['chef', 'guard'].includes(employee.userId?.role));
+  const active = employees.filter(
+    (employee) => employee.status === 'active' && (!employee.userId || employee.userId?.status === 'active')
+  );
+  const teachers = active.filter(
+    (employee) =>
+      employee.userId?.role === 'teacher' ||
+      (!employee.userId &&
+        (employee.payrollRole === 'teacher' ||
+          ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(employee.position)))
+  );
+  const shiftWorkers = active.filter(
+    (employee) =>
+      ['chef', 'guard'].includes(employee.userId?.role) ||
+      (!employee.userId && ['chef', 'guard'].includes(employee.payrollRole))
+  );
   const employeeName = (value) => employees.find((employee) => idOf(employee._id) === idOf(value))?.fullName || 'Nhân viên';
 
   const chosenTarget = replacementForm.kind === 'classroom'

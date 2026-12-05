@@ -312,7 +312,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
 
     if (!guardianConsentConfirmed) {
       setError(
-        'Vui lòng tích xác nhận Nhà trường đã thu thập đồng thuận của Cha/Mẹ/Người giám hộ theo Điều 20 Nghị định 13/2023/NĐ-CP trước khi nhập danh sách học sinh.'
+        'Vui lòng tích xác nhận Nhà trường đã thu thập đồng thuận của Cha/Mẹ/Người giám hộ theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP trước khi nhập danh sách học sinh.'
       );
       return;
     }
@@ -328,6 +328,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       }
       const payload = {
         classroomId: selectedClassId,
+        parentalConsent: true,
         students: previewData.rows
       };
 
@@ -795,7 +796,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                           style={{ marginTop: '3px', accentColor: '#237B3D' }}
                         />
                         <span>
-                          <strong>Xác nhận Nghị định 13/2023/NĐ-CP (Điều 20):</strong> Nhà trường cam kết toàn bộ hồ sơ trẻ em &amp; phụ huynh trong tệp Excel đã có sự đồng ý hợp pháp của Cha/Mẹ/Người giám hộ để quản lý điểm danh, y tế bán trú và cấp tài khoản Cổng Phụ huynh.
+                          <strong>Xác nhận Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP:</strong> Nhà trường cam kết toàn bộ hồ sơ trẻ em &amp; phụ huynh trong tệp Excel đã có sự đồng ý hợp pháp của Cha/Mẹ/Người giám hộ để quản lý điểm danh, y tế bán trú và cấp tài khoản Cổng Phụ huynh (lưu thời điểm xác nhận lên máy chủ).
                         </span>
                       </label>
                     </div>

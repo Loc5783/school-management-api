@@ -27,9 +27,11 @@ const listTenants = async (req, res) => {
 
     let query = Tenant.find(filter).sort({ createdAt: -1 });
 
-    // Role-based projection: platform_support cannot view sensitive configs
+    // Role-based projection: platform_support cannot view sensitive configs; never leak raw webhookSecret in tenant lists
     if (isSupport) {
       query = query.select('_id code name status contactEmail enabledModules createdAt updatedAt');
+    } else {
+      query = query.select('-webhookSecret');
     }
 
     if (hasPagination) {

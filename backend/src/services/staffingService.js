@@ -12,11 +12,19 @@ const leaveOn = (leave, date) => leave.status === 'approved' && (leave.workDates
   ? leave.workDates.includes(date)
   : getWorkDate(leave.startDate) <= date && getWorkDate(leave.endDate) >= date);
 
+const isUnlinkedTeachingEmployee = (emp) =>
+  Boolean(
+    emp &&
+    !emp.userId &&
+    emp.status === 'active' &&
+    (emp.payrollRole === 'teacher' || ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(emp.position))
+  );
+
 const getStaffingSnapshot = async (date, context) => {
   const tenantFilter = buildTenantFilter(context, { throwOnInvalid: true });
   const [classes, employees, leaves, shifts, replacements] = await Promise.all([
     Classroom.find({ status: 'active', ...tenantFilter }).select('name schoolYear teachers homeroomTeacherId requiredTeachers teachingWeekdays tenantId').lean(),
-    Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter }).select('fullName employeeCode payrollRole status userId tenantId').populate({ path: 'userId', match: tenantFilter, select: 'role status tenantId' }).lean(),
+    Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter }).select('fullName employeeCode payrollRole position status userId tenantId').populate({ path: 'userId', match: tenantFilter, select: 'role status tenantId' }).lean(),
     LeaveRequest.find({ status: 'approved', ...tenantFilter }).select('employeeId startDate endDate workDates status tenantId').lean(),
     StaffShift.find({ status: 'active', validFrom: { $lte: date }, validUntil: { $gte: date }, ...tenantFilter }).lean(),
     StaffReplacement.find({ date, status: 'active', ...tenantFilter }).lean()
@@ -24,11 +32,13 @@ const getStaffingSnapshot = async (date, context) => {
   const byUserId = new Map(employees.filter((employee) => employee.userId?._id).map((employee) => [String(employee.userId._id), employee]));
   const byEmployeeId = new Map(employees.map((employee) => [String(employee._id), employee]));
   const away = new Set(leaves.filter((leave) => leaveOn(leave, date)).map((leave) => String(leave.employeeId)));
-  const available = (employee) => Boolean(employee && employee.status === 'active' && employee.userId?.status === 'active' && !away.has(String(employee._id)));
+  const available = (employee) => Boolean(employee && employee.status === 'active' && (!employee.userId || employee.userId?.status === 'active') && !away.has(String(employee._id)));
   const classrooms = classes.map((classroom) => {
     const schoolDay = (classroom.teachingWeekdays || [1, 2, 3, 4, 5]).includes(weekdayOf(date));
     const ids = [...new Set([classroom.homeroomTeacherId, ...(classroom.teachers || []).filter((entry) => entry.role !== 'subject').map((entry) => entry.teacherId)].filter(Boolean).map(String))];
-    const assigned = ids.map((id) => byUserId.get(id)).filter((employee) => employee?.userId?.role === 'teacher');
+    const assigned = ids
+      .map((id) => byUserId.get(id) || byEmployeeId.get(id))
+      .filter((employee) => employee && (employee.userId?.role === 'teacher' || isUnlinkedTeachingEmployee(employee)));
     const covering = replacements.filter((entry) => entry.kind === 'classroom' && String(entry.classroomId) === String(classroom._id) &&
       assigned.some((employee) => String(employee._id) === String(entry.absentEmployeeId)) && away.has(String(entry.absentEmployeeId)))
       .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).filter(available);
@@ -36,12 +46,14 @@ const getStaffingSnapshot = async (date, context) => {
     const required = Math.max(1, classroom.requiredTeachers || 1);
     const missingTeachers = schoolDay ? Math.max(0, required - present.length) : 0;
     const quotaStatus = !schoolDay ? 'off' : missingTeachers > 0 ? 'shortage' : (present.length > required ? 'surplus' : 'sufficient');
-    return { _id: classroom._id, name: classroom.name, schoolYear: classroom.schoolYear, requiredTeachers: required, teachingWeekdays: classroom.teachingWeekdays || [1, 2, 3, 4, 5], schoolDay,
+    return {
+      _id: classroom._id, name: classroom.name, schoolYear: classroom.schoolYear, requiredTeachers: required, teachingWeekdays: classroom.teachingWeekdays || [1, 2, 3, 4, 5], schoolDay,
       homeroomTeacherId: classroom.homeroomTeacherId || null,
       supportTeacherIds: (classroom.teachers || []).filter((entry) => entry.role === 'support').map((entry) => entry.teacherId),
       assigned: assigned.map((employee) => ({ _id: employee._id, name: employee.fullName, absent: !available(employee) })),
       replacements: covering.map((employee) => ({ _id: employee._id, name: employee.fullName })),
-      presentTeachers: present.length, missingTeachers, quotaStatus };
+      presentTeachers: present.length, missingTeachers, quotaStatus
+    };
   });
   const duties = shifts.filter((shift) => worksOn(shift, date)).map((shift) => {
     const employee = byEmployeeId.get(String(shift.employeeId));
@@ -49,14 +61,18 @@ const getStaffingSnapshot = async (date, context) => {
       String(entry.absentEmployeeId) === String(shift.employeeId) && away.has(String(entry.absentEmployeeId)))
       .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).find(available);
     const uncovered = !available(employee) && !covering;
-    return { ...shift, employeeName: employee?.fullName || 'Không tìm thấy nhân viên', absent: !available(employee),
+    return {
+      ...shift, employeeName: employee?.fullName || 'Không tìm thấy nhân viên', absent: !available(employee),
       replacement: covering ? { _id: covering._id, name: covering.fullName } : null,
       uncovered,
-      quotaStatus: uncovered ? 'shortage' : 'sufficient' };
+      quotaStatus: uncovered ? 'shortage' : 'sufficient'
+    };
   });
-  return { date, classrooms, duties, replacements, teacherShortages: classrooms.filter((item) => item.missingTeachers > 0),
+  return {
+    date, classrooms, duties, replacements, teacherShortages: classrooms.filter((item) => item.missingTeachers > 0),
     missingTeacherTotal: classrooms.reduce((sum, item) => sum + item.missingTeachers, 0),
-    uncoveredShifts: duties.filter((item) => item.uncovered).length };
+    uncoveredShifts: duties.filter((item) => item.uncovered).length
+  };
 };
 
 const getStaffingTimetable = async ({ startDate, daysCount = 7, schoolYear, role, classroomId, employeeId, shiftId, context }) => {
@@ -81,13 +97,15 @@ const getStaffingTimetable = async ({ startDate, daysCount = 7, schoolYear, role
 
   const timetableByDate = days.map((date) => {
     const away = new Set(leaves.filter((l) => leaveOn(l, date)).map((l) => String(l.employeeId)));
-    const available = (e) => Boolean(e && e.status === 'active' && e.userId?.status === 'active' && !away.has(String(e._id)));
+    const available = (e) => Boolean(e && e.status === 'active' && (!e.userId || e.userId?.status === 'active') && !away.has(String(e._id)));
     const dateReplacements = allReplacements.filter((r) => r.date === date);
 
     let classrooms = classes.map((classroom) => {
       const schoolDay = (classroom.teachingWeekdays || [1, 2, 3, 4, 5]).includes(weekdayOf(date));
       const ids = [...new Set([classroom.homeroomTeacherId, ...(classroom.teachers || []).filter((entry) => entry.role !== 'subject').map((entry) => entry.teacherId)].filter(Boolean).map(String))];
-      const assigned = ids.map((id) => byUserId.get(id)).filter((emp) => emp?.userId?.role === 'teacher');
+      const assigned = ids
+        .map((id) => byUserId.get(id) || byEmployeeId.get(id))
+        .filter((emp) => emp && (emp.userId?.role === 'teacher' || isUnlinkedTeachingEmployee(emp)));
       const covering = dateReplacements.filter((entry) => entry.kind === 'classroom' && String(entry.classroomId) === String(classroom._id) &&
         assigned.some((emp) => String(emp._id) === String(entry.absentEmployeeId)) && away.has(String(entry.absentEmployeeId)))
         .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).filter(available);
@@ -108,7 +126,10 @@ const getStaffingTimetable = async ({ startDate, daysCount = 7, schoolYear, role
           _id: emp._id,
           name: emp.fullName,
           absent: !available(emp),
-          isHomeroom: String(emp.userId?._id) === String(classroom.homeroomTeacherId)
+          isHomeroom: Boolean(classroom.homeroomTeacherId) && (
+            String(emp.userId?._id || '') === String(classroom.homeroomTeacherId) ||
+            String(emp._id) === String(classroom.homeroomTeacherId)
+          )
         })),
         replacements: covering.map((emp) => ({ _id: emp._id, name: emp.fullName })),
         presentTeachers: present.length,

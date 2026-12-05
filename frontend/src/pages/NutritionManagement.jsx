@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/HoaNangBrandAssets';
 import Icon from '../components/Icon';
 import MealServingOperations from '../components/MealServingOperations';
@@ -18,7 +19,10 @@ import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
 import WeeklyMenuBuilderModal from '../components/WeeklyMenuBuilderModal';
 import NutritionBalanceWidget from '../components/NutritionBalanceWidget';
 import DishScientificDetailModal from '../components/DishScientificDetailModal';
+import NutritionLegalReferenceModal from '../components/NutritionLegalReferenceModal';
 import {
+  REGION_LABELS_VI,
+  REGION_OPTIONS_VI,
   computeDishNutritionClient,
   summarizeDayNutrition,
   summarizeWeekNutrition
@@ -351,6 +355,10 @@ export default function NutritionManagement() {
   const [menuDisplayMode, setMenuDisplayMode] = useState('shared'); // 'shared' | 'by_class'
   const [selectedSharedGroupIdx, setSelectedSharedGroupIdx] = useState(0);
   const [schoolAllergies, setSchoolAllergies] = useState(null);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [dishRegionFilter, setDishRegionFilter] = useState('all_regions');
+  const [dishAllergySafeOnly, setDishAllergySafeOnly] = useState(false);
+  const [menuCampusFilter, setMenuCampusFilter] = useState('all');
   const [archiveSubview, setArchiveSubview] = useState(() => {
     const raw = searchParams.get('tab');
     if (raw === 'dailyKitchenReport') return 'servings';
@@ -784,10 +792,21 @@ export default function NutritionManagement() {
     return dishes.filter((d) => {
       if (dishScopeFilter === 'platform' && !d.isSystemTemplate) return false;
       if (dishScopeFilter === 'school' && d.isSystemTemplate) return false;
-      if (q && !String(d.name || '').toLocaleLowerCase('vi-VN').includes(q)) return false;
+      if (dishRegionFilter !== 'all_regions') {
+        const reg = d.region || 'all_regions';
+        if (reg !== dishRegionFilter && reg !== 'all_regions') return false;
+      }
+      if (dishAllergySafeOnly && !d.isAllergyAlternative) return false;
+      if (
+        q &&
+        !String(d.name || '').toLocaleLowerCase('vi-VN').includes(q) &&
+        !String(d.code || '').toLocaleLowerCase('vi-VN').includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [dishes, dishScopeFilter, dishSearchText]);
+  }, [dishes, dishScopeFilter, dishRegionFilter, dishAllergySafeOnly, dishSearchText]);
 
   const dishPagination = paginate(filteredDishes, dishPage);
 
@@ -945,21 +964,28 @@ export default function NutritionManagement() {
     showFeedback('success', 'Đã nạp các món từ thực đơn tuần gần nhất để chỉnh sửa nhanh.');
   };
 
-  // Lưu thực đơn tuần (mặc định lập Thực đơn Chung toàn trường / theo khối + gắn Món thay thế trẻ dị ứng)
+  // Lưu thực đơn tuần (mặc định lập Thực đơn Chung toàn trường / theo khối + gắn Món thay thế trẻ dị ứng + Khung pháp lý Kcal)
   const handleSubmitWeekMenu = async ({
     applyAllClasses = true,
     menuScope = 'school_wide',
+    mealScheduleMode = 'full_boarding_breakfast',
     allergySubstitutions = [],
     sourceTemplateId = null,
     sourceTemplateName = '',
     autoSubmit = false
   }) => {
     if (submitting) return;
+    const isStandardMoet = mealScheduleMode === 'standard_moet';
+    const isInfantMenu = menuScope === 'infant';
     const requiredMealFields = [
-      ['breakfast', 'Bữa sáng'],
-      ['morningSnack', 'Phụ sáng'],
-      ['lunch.mainDishes', 'Món mặn trưa'],
-      ['lunch.soupDishes', 'Canh / súp trưa'],
+      ...(!isStandardMoet
+        ? [
+            ['breakfast', 'Bữa sáng'],
+            ['morningSnack', 'Phụ sáng']
+          ]
+        : []),
+      ['lunch.mainDishes', 'Món chính trưa'],
+      ...(!isInfantMenu ? [['lunch.soupDishes', 'Canh / súp trưa']] : []),
       ['afternoonSnack', 'Xế chiều']
     ];
     const incompleteDays = newMenuForm.days
@@ -988,6 +1014,7 @@ export default function NutritionManagement() {
         days: newMenuForm.days,
         applyToAll: applyAllClasses,
         menuScope,
+        mealScheduleMode,
         classroomIds: applyAllClasses ? undefined : [newMenuForm.classroomId],
         allergySubstitutions,
         sourceTemplateId,
@@ -1725,6 +1752,25 @@ export default function NutritionManagement() {
               Nhập kho
             </button>
           )}
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setLegalModalOpen(true)}
+            title="Tra cứu 8 Văn bản quy phạm pháp luật Bộ GD&ĐT, Bộ Y tế & Viện Dinh dưỡng"
+            style={{ borderColor: '#237B3D', color: '#1E6A34', background: '#F4FBE8', fontWeight: 800 }}
+          >
+            ⚖️ Căn cứ Pháp lý
+          </button>
+          {activeTab === 'menus' && currentMenu && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => window.print()}
+              title="In bảng thực đơn tuần kèm căn cứ pháp lý để niêm yết bảng tin phụ huynh / hồ sơ thanh tra"
+            >
+              🖨️ In niêm yết
+            </button>
+          )}
           <button type="button" className="button button-secondary" onClick={() => void loadTabData()}>
             <Icon name="refresh" size={15} />
             Làm mới
@@ -1885,6 +1931,31 @@ export default function NutritionManagement() {
                 )}
               </div>
 
+              {/* Lọc nhanh theo Phân hiệu cho trường nhiều cơ sở */}
+              {classrooms.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <CampusFilterBar
+                    campuses={[...new Set(classrooms.map((c) => String(c.campus || 'Cơ sở chính').trim()).filter(Boolean))]}
+                    selectedCampus={menuCampusFilter}
+                    onSelectCampus={(nextCp) => {
+                      setMenuCampusFilter(nextCp);
+                      if (nextCp !== 'all') {
+                        const firstInCampus = classrooms.find(
+                          (c) => String(c.campus || 'Cơ sở chính').trim().toLowerCase() === nextCp.toLowerCase()
+                        );
+                        if (firstInCampus) {
+                          setSelectedClassId(firstInCampus._id);
+                          setMenuDisplayMode('by_class');
+                        }
+                      }
+                    }}
+                    totalCount={classrooms.length}
+                    canManageCampuses={sessionRole === 'admin'}
+                    compact
+                  />
+                </div>
+              )}
+
               {/* Chế độ Thực đơn Chung Toàn trường (mặc định cho Hiệu trưởng / Tổng phụ trách / Bếp / Admin) */}
               {!isRegularTeacher && !isParent ? (
                 <div className="nt-shared-group-strip">
@@ -1925,7 +1996,13 @@ export default function NutritionManagement() {
 
                   {menuDisplayMode === 'by_class' && classrooms.length > 0 && (
                     <div className="nt-class-strip" style={{ width: '100%', paddingTop: 10 }}>
-                      {classrooms.map((cls) => {
+                      {classrooms
+                        .filter(
+                          (cls) =>
+                            menuCampusFilter === 'all' ||
+                            String(cls.campus || 'Cơ sở chính').trim().toLowerCase() === menuCampusFilter.toLowerCase()
+                        )
+                        .map((cls) => {
                         const clsMenu = menuByClassroomMap.get(String(cls._id));
                         const statusKey = clsMenu?.status || 'empty';
                         const isSelected = String(cls._id) === String(selectedClassId);
@@ -2030,9 +2107,13 @@ export default function NutritionManagement() {
                             }}
                           >
                             <span style={{ color: '#b91c1c' }}>{al.studentName}:</span>{' '}
-                            {allergenText ? `Dị ứng ${allergenText}` : ''}
-                            {allergenText && al.medicalNote ? ' · ' : ''}
-                            {al.medicalNote ? `Bệnh lý: ${al.medicalNote}` : ''}
+                            {[
+                              allergenText ? `Dị ứng ${allergenText}` : '',
+                              al.dietarySummary ? `Chế độ ăn: ${al.dietarySummary}` : '',
+                              al.medicalNote ? `Lưu ý y tế: ${al.medicalNote}` : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </span>
                         );
                       })}
@@ -2046,12 +2127,42 @@ export default function NutritionManagement() {
               </section>
             )}
 
-            {/* Bảng Khay ăn riêng cho Học sinh Dị ứng (Không chặn thực đơn chung của toàn trường) */}
+            {/* Tóm tắt tách bạch rõ Trẻ Dị ứng thực phẩm vs Trẻ Chế độ ăn kiêng / Độ mềm riêng */}
+            {!isParent && !isRegularTeacher && schoolAllergies && schoolAllergies.totalStudentsWithAlerts > 0 && (
+              <section
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: '#FFFDF7',
+                  border: '1px solid #E5DAC0',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  alignItems: 'center',
+                  fontSize: 13
+                }}
+              >
+                <strong style={{ color: '#1E293B' }}>📋 Tổng hợp Chế độ đặc biệt toàn trường:</strong>
+                <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B', fontWeight: 800 }}>
+                  ⚠ Dị ứng thực phẩm: {schoolAllergies.totalAllergicStudents ?? 0} trẻ
+                </span>
+                <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', color: '#92400E', fontWeight: 800 }}>
+                  🥣 Chế độ ăn kiêng / Độ mềm riêng: {schoolAllergies.totalDietaryStudents ?? 0} trẻ
+                </span>
+                {(schoolAllergies.totalMedicalNoteStudents ?? 0) > 0 && (
+                  <span style={{ padding: '4px 10px', borderRadius: 999, background: '#E0F2FE', color: '#075985', fontWeight: 800 }}>
+                    🩺 Lưu ý bệnh lý y tế: {schoolAllergies.totalMedicalNoteStudents} trẻ
+                  </span>
+                )}
+              </section>
+            )}
+
+            {/* Bảng Khay ăn riêng cho Học sinh Dị ứng & Chế độ ăn kiêng / Độ thô (Không chặn thực đơn chung của toàn trường) */}
             {!isParent && activeMenuAllergyTrays.length > 0 && (
-              <section className="nt-allergy-tray-panel" role="region" aria-label="Danh sách khay ăn riêng trẻ dị ứng">
+              <section className="nt-allergy-tray-panel" role="region" aria-label="Danh sách khay ăn riêng trẻ dị ứng và kiêng khem">
                 <div className="nt-allergy-tray-head">
                   <strong>
-                    ⚠ DANH SÁCH KHAY ĂN RIÊNG CHO TRẺ DỊ ỨNG TRONG TUẦN ({activeMenuAllergyTrays.length} lưu ý — Thực đơn chung toàn trường vẫn giữ nguyên)
+                    ⚠ DANH SÁCH KHAY ĂN RIÊNG DỊ ỨNG &amp; CHẾ ĐỘ KIÊNG KHEM TRONG TUẦN ({activeMenuAllergyTrays.length} lưu ý — Thực đơn chung toàn trường vẫn giữ nguyên)
                   </strong>
                 </div>
                 <div className="nt-allergy-tray-grid">
@@ -2062,9 +2173,19 @@ export default function NutritionManagement() {
                         {w.className && <span className="tray-class">Lớp {w.className}</span>}
                       </div>
                       <div style={{ marginTop: 4 }}>
-                        • Trùng món: <strong>{cleanFoodLabel(w.dishName)}</strong> (Dị ứng:{' '}
+                        • Trùng món: <strong>{cleanFoodLabel(w.dishName)}</strong> (
+                        {w.warningType === 'dietary'
+                          ? 'Chế độ ăn: '
+                          : w.warningType === 'texture'
+                            ? 'Độ mềm: '
+                            : 'Dị ứng: '}
                         <strong style={{ color: '#b91c1c' }}>
                           {ALLERGEN_LABELS[w.allergenCode] || ALLERGEN_LABELS[w.allergenMatched] || w.allergenMatched}
+                          {w.severity === 'anaphylaxis'
+                            ? ' [SỐC PHẢN VỆ]'
+                            : w.severity === 'severe'
+                              ? ' [NẶNG]'
+                              : ''}
                         </strong>
                         {w.dayOfWeek
                           ? ` · ${MENU_DAYS.find((d) => d.key === w.dayOfWeek)?.label || w.dayOfWeek}`
@@ -2072,7 +2193,7 @@ export default function NutritionManagement() {
                         )
                       </div>
                       <div className="tray-replace">
-                        ✓ Phương án Bếp: {cleanFoodLabel(w.replacementDishName) || 'Khay ăn chế biến riêng không chứa dị nguyên'}
+                        ✓ Phương án Bếp: {cleanFoodLabel(w.replacementDishName) || 'Khay ăn chế biến riêng an toàn cho bé'}
                       </div>
                     </div>
                   ))}
@@ -2101,6 +2222,24 @@ export default function NutritionManagement() {
                         ★ Mẫu chuẩn: {currentMenu.sourceTemplateName}
                       </span>
                     )}
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        padding: '2px 9px',
+                        borderRadius: 999,
+                        background: currentMenu.mealScheduleMode === 'standard_moet' ? '#E0F2FE' : '#F4FBE8',
+                        color: currentMenu.mealScheduleMode === 'standard_moet' ? '#075985' : '#1E6A34',
+                        border:
+                          currentMenu.mealScheduleMode === 'standard_moet'
+                            ? '1px solid #BAE6FD'
+                            : '1px solid #AEDD7A'
+                      }}
+                    >
+                      {currentMenu.mealScheduleMode === 'standard_moet'
+                        ? '🏛️ Chuẩn Công lập Bộ GD&ĐT (01/VBHN · Không ăn sáng)'
+                        : '🍽️ Bán trú cả ngày có Bữa sáng (70–80% Kcal)'}
+                    </span>
                     {currentMenu.approvedByName && <span>Người duyệt: {currentMenu.approvedByName}</span>}
                     {currentMenu.status === 'published' && (
                       <span style={{ color: '#065f46', fontWeight: 700 }}>
@@ -2164,7 +2303,9 @@ export default function NutritionManagement() {
                 <NutritionBalanceWidget
                   nutrition={summarizeWeekNutrition(currentMenu.days || [], dishByIdMap)}
                   targetGroup={currentMenu.menuScope || 'preschool'}
-                  title="CÂN ĐỐI DINH DƯỠNG TRUNG BÌNH TUẦN (ĐỐI CHIẾU CHUẨN BỘ GD&ĐT)"
+                  mealScheduleMode={currentMenu.mealScheduleMode || 'full_boarding_breakfast'}
+                  onOpenLegalReference={() => setLegalModalOpen(true)}
+                  title="CÂN ĐỐI DINH DƯỠNG TRUNG BÌNH TUẦN (ĐỐI CHIẾU CHUẨN BỘ GD&ĐT & BỘ Y TẾ)"
                 />
 
                 {/* Lưới 5 ngày Thứ Hai -> Thứ Sáu rõ nét, nhìn lướt 3 giây nắm trọn khẩu phần */}
@@ -2172,6 +2313,9 @@ export default function NutritionManagement() {
                   {(currentMenu.days || []).map((day, index) => {
                     const dayMeta = MENU_DAYS.find((d) => d.key === day.dayOfWeek);
                     const dayNut = summarizeDayNutrition(day, dishByIdMap);
+                    const isStandardMoetMenu = currentMenu.mealScheduleMode === 'standard_moet';
+                    const hasBreakfastItems = Boolean(day.breakfast?.items?.length || day.breakfast?.dishName);
+                    const hasMorningSnackItems = Boolean(day.morningSnack?.items?.length || day.morningSnack?.dishName);
                     return (
                       <article key={day.dayOfWeek} className="nt-day-card">
                         <header className="nt-day-card-head">
@@ -2183,15 +2327,31 @@ export default function NutritionManagement() {
                         </header>
 
                         <div className="nt-day-card-body">
-                          <div className="nt-meal-block">
-                            <span>Bữa sáng (07:30)</span>
-                            <strong>{getDishNames(day.breakfast)}</strong>
-                          </div>
+                          {(!isStandardMoetMenu || hasBreakfastItems) && (
+                            <div className="nt-meal-block">
+                              <span>Bữa sáng (07:30)</span>
+                              <strong>{getDishNames(day.breakfast)}</strong>
+                            </div>
+                          )}
 
-                          <div className="nt-meal-block">
-                            <span>Phụ sáng (09:00)</span>
-                            <strong>{getDishNames(day.morningSnack)}</strong>
-                          </div>
+                          {(!isStandardMoetMenu || hasMorningSnackItems) && (
+                            <div className="nt-meal-block">
+                              <span>Phụ sáng (09:00)</span>
+                              <strong>{getDishNames(day.morningSnack)}</strong>
+                            </div>
+                          )}
+
+                          {isStandardMoetMenu && !hasBreakfastItems && !hasMorningSnackItems && (
+                            <div
+                              className="nt-meal-block"
+                              style={{ background: '#F8FAFC', borderStyle: 'dashed', color: '#475569' }}
+                            >
+                              <span>Buổi sáng</span>
+                              <strong style={{ fontWeight: 600, fontSize: 12.5, color: '#64748B' }}>
+                                Trẻ ăn sáng tại gia đình (Chuẩn 01/VBHN-BGDĐT)
+                              </strong>
+                            </div>
+                          )}
 
                           <div className="nt-lunch-highlight">
                             <span>Bữa trưa chính (10:45)</span>
@@ -2221,6 +2381,7 @@ export default function NutritionManagement() {
                               variant="compact"
                               nutrition={dayNut}
                               targetGroup={currentMenu.menuScope || 'preschool'}
+                              mealScheduleMode={currentMenu.mealScheduleMode || 'full_boarding_breakfast'}
                             />
                           </div>
                         </div>
@@ -2241,6 +2402,46 @@ export default function NutritionManagement() {
                     );
                   })}
                 </div>
+
+                {/* Khung Căn cứ Pháp lý niêm yết công khai phục vụ đoàn kiểm tra & bảng tin Phụ huynh */}
+                <section
+                  style={{
+                    padding: '12px 16px',
+                    borderRadius: 12,
+                    background: '#F8FCF3',
+                    border: '1px solid #CFE8B4',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    fontSize: 12.5,
+                    color: '#1E3A2F'
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: '#1E6A34' }}>⚖️ CĂN CỨ PHÁP LÝ ĐỊNH LƯỢNG &amp; AN TOÀN THỰC PHẨM:</strong>{' '}
+                    {currentMenu.legalCitationSummary ||
+                      'Áp dụng Văn bản hợp nhất 01/VBHN-BGDĐT (13/04/2021), Thông tư 51/2020/TT-BGDĐT, Quyết định 2195/QĐ-BGDĐT, Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017), Thông tư 43/2014/TT-BYT & Quy trình kiểm thực 3 bước – Lưu mẫu 24h theo Quyết định 1246/QĐ-BYT.'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalOpen(true)}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: 999,
+                      border: '1px solid #237B3D',
+                      background: '#FFFFFF',
+                      color: '#1E6A34',
+                      fontWeight: 800,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Xem chi tiết 8 Văn bản Pháp quy →
+                  </button>
+                </section>
               </>
             ) : (
               <div className="finance-empty-box">
@@ -2873,9 +3074,41 @@ export default function NutritionManagement() {
                     {label}
                   </button>
                 ))}
+                <select
+                  aria-label="Lọc món theo vùng miền"
+                  value={dishRegionFilter}
+                  onChange={(e) => {
+                    setDishRegionFilter(e.target.value);
+                    setDishPage(1);
+                  }}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 9,
+                    border: '1px solid #D8CA9E',
+                    background: '#FFFDF9',
+                    fontSize: 12.5,
+                    fontWeight: 700
+                  }}
+                >
+                  {REGION_OPTIONS_VI.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={`finance-filter-pill ${dishAllergySafeOnly ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setDishAllergySafeOnly((prev) => !prev);
+                    setDishPage(1);
+                  }}
+                >
+                  🛡️ Món thay thế dị ứng
+                </button>
                 <input
                   type="search"
-                  placeholder="Tìm món ăn..."
+                  placeholder="Tìm món ăn hoặc mã HN_..."
                   value={dishSearchText}
                   onChange={(e) => {
                     setDishSearchText(e.target.value);
@@ -2916,7 +3149,7 @@ export default function NutritionManagement() {
                         <tr key={dish._id}>
                           <td style={{ maxWidth: 270 }}>
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 3 }}>
-                              {dish.isSystemTemplate ? (
+                                {dish.isSystemTemplate ? (
                                 <span
                                   style={{
                                     fontSize: 10.5,
@@ -2927,7 +3160,7 @@ export default function NutritionManagement() {
                                     color: '#1E6A34'
                                   }}
                                 >
-                                  ★ Kho chuẩn Hoa Nắng
+                                  ★ Kho chuẩn Bộ Y tế · GD&amp;ĐT
                                 </span>
                               ) : (
                                 <span
@@ -2941,6 +3174,34 @@ export default function NutritionManagement() {
                                   }}
                                 >
                                   🏠 Món riêng trường
+                                </span>
+                              )}
+                              {dish.region && dish.region !== 'all_regions' && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    background: '#E0F2FE',
+                                    color: '#075985'
+                                  }}
+                                >
+                                  {REGION_LABELS_VI[dish.region] || dish.region}
+                                </span>
+                              )}
+                              {dish.isAllergyAlternative && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    background: '#FEF3C7',
+                                    color: '#92400E'
+                                  }}
+                                >
+                                  🛡️ Khay dị ứng
                                 </span>
                               )}
                             </div>
@@ -3568,7 +3829,16 @@ export default function NutritionManagement() {
       <WeeklyMenuBuilderModal
         isOpen={showEditDayModal && Boolean(dailyMenuForm)}
         mode="single_day"
-        menuForm={newMenuForm}
+        menuForm={
+          currentMenu
+            ? {
+                ...newMenuForm,
+                classroomId: String(currentMenu.classroomId?._id || currentMenu.classroomId || ''),
+                menuScope: currentMenu.menuScope || 'single',
+                mealScheduleMode: currentMenu.mealScheduleMode || 'full_boarding_breakfast'
+              }
+            : newMenuForm
+        }
         setMenuForm={setNewMenuForm}
         singleDayForm={dailyMenuForm}
         onChangeSingleDaySlot={updateDailyMenuMeal}
@@ -5122,6 +5392,9 @@ export default function NutritionManagement() {
             : null
         }
       />
+
+      {/* 15. Modal Tra cứu 8 Văn bản Pháp quy Dinh dưỡng Bộ GD&ĐT & Bộ Y tế */}
+      <NutritionLegalReferenceModal isOpen={legalModalOpen} onClose={() => setLegalModalOpen(false)} />
     </AppShell>
   );
 }

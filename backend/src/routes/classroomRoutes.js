@@ -21,6 +21,7 @@ router.get('/', roleCheck(['admin', 'principal', 'teacher', 'hr']), getAllClassr
 router.get('/:id', roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
 router.put('/:id', roleCheck(['admin', 'principal']), updateClassroom);
 router.put('/:id/homeroom-teacher', roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
+router.patch('/:id/homeroom-teacher', roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
 router.delete('/:id', roleCheck(['admin', 'principal']), deleteClassroom);
 
 module.exports = router;

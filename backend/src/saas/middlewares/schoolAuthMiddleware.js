@@ -3,6 +3,7 @@ const User = require('../../models/zone1_system/User');
 const Tenant = require('../../models/zone1_system/Tenant');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { getSystemSettings, sanitizeEnabledModules } = require('../../services/superAdminControlService');
+const { runWithActorContext } = require('../../utils/requestActorContext');
 
 /**
  * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
@@ -251,6 +252,21 @@ const schoolAuthMiddleware = async (req, res, next) => {
     req.tokenExp = decoded.exp;
     req.isVendorSupport = Boolean(decoded.isVendorSupport);
     req.vendorUsername = decoded.vendorUsername || null;
+    req.supportReason = decoded.supportReason || '';
+
+    if (req.isVendorSupport && req.vendorUsername) {
+      user.isVendorSupport = true;
+      user.vendorUsername = req.vendorUsername;
+      user.supportReason = req.supportReason;
+      return runWithActorContext(
+        {
+          isVendorSupport: true,
+          vendorUsername: req.vendorUsername,
+          supportReason: req.supportReason
+        },
+        () => next()
+      );
+    }
 
     next();
   } catch (error) {

@@ -1353,6 +1353,20 @@ export default function AccountManagement() {
                         ))}
                       </select>
                     </label>
+
+                    <label>
+                      Phân hiệu / Cơ sở làm việc
+                      <select
+                        value={form.campus || campusOptions[0] || 'Cơ sở chính'}
+                        onChange={(e) => setForm((c) => ({ ...c, campus: e.target.value }))}
+                      >
+                        {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                          <option key={cpName} value={cpName}>
+                            {cpName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
 

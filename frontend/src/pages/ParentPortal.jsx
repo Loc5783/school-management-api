@@ -8,6 +8,7 @@ import AppShell from "../components/AppShell";
 import { HoaNangEmptyState } from "../components/HoaNangBrandAssets";
 import Icon from "../components/Icon";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
+import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
 import { ALLERGEN_LABELS_VI, cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/hoaNangDesignTokens";
@@ -111,6 +112,7 @@ export default function ParentPortal() {
   const location = useLocation();
   const navigate = useNavigate();
   const [tenant, setTenant] = useState(() => getStoredTenant());
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
   useEffect(() => {
     const sync = () => setTenant(getStoredTenant());
     window.addEventListener("tenant-updated", sync);
@@ -324,13 +326,18 @@ export default function ParentPortal() {
   };
   const beginProfileEdit = () => {
     setProfileNotice("");
+    const sevMap = {};
+    (child.allergies || []).forEach((item) => {
+      if (item?.allergen) sevMap[item.allergen] = item.severity || "moderate";
+    });
     setProfileForm({
       fullName: child.fullName || "", birthDate: dateInput(child.birthDate), gender: child.gender || "male",
       address: child.address || "", nationality: child.nationality || "Việt Nam", ethnicity: child.ethnicity || "",
       birthPlace: child.birthPlace || "",
       healthInsuranceCode: child.healthInsuranceCode || "", bloodType: child.bloodType || "",
       allergens: (child.allergies || []).map((item) => item.allergen).filter(Boolean),
-      diseaseName: child.disease?.name || "", diseaseDescription: child.disease?.description || "",
+      allergenSeverities: sevMap,
+      diseaseName: child.disease?.name || "", diseaseDescription: child.disease?.description || child.disease?.note || "",
       emergencyName: child.emergencyContact?.name || "", emergencyPhone: child.emergencyContact?.phone || "",
       emergencyRelationship: child.emergencyContact?.relationship || "",
     });
@@ -351,7 +358,10 @@ export default function ParentPortal() {
         birthPlace: profileForm.birthPlace,
         healthInsuranceCode: (profileForm.healthInsuranceCode || "").trim().toUpperCase(),
         bloodType: profileForm.bloodType || "",
-        allergies: (profileForm.allergens || []).map((allergen) => ({ allergen, severity: "moderate" })),
+        allergies: (profileForm.allergens || []).map((allergen) => ({
+          allergen,
+          severity: profileForm.allergenSeverities?.[allergen] || "moderate",
+        })),
         disease: { name: profileForm.diseaseName, description: profileForm.diseaseDescription },
         emergencyContact: { name: profileForm.emergencyName, phone: profileForm.emergencyPhone, relationship: profileForm.emergencyRelationship },
         },
@@ -737,23 +747,39 @@ export default function ParentPortal() {
                 <strong>{child.bloodType ? `Nhóm ${child.bloodType}` : "Chưa xác định"}</strong>
               </div>
               <div className="is-wide">
-                <small>Dị ứng / lưu ý ăn uống</small>
+                <small>Dị ứng &amp; Chế độ ăn đặc thù</small>
                 <strong>
-                  {child.allergies?.length
-                    ? child.allergies
-                        .map(
-                          (item) =>
-                            `${formatAllergenLabel(item.allergen)}${item.note ? ` (${item.note})` : ""}`,
-                        )
-                        .join(", ")
-                    : "Không có dữ liệu dị ứng"}
+                  {[
+                    ...(child.allergies || []).map((item) => {
+                      const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
+                      return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
+                    }),
+                    ...(child.dietaryRestrictions || []).map(
+                      (code) =>
+                        ({
+                          vegetarian: "Ăn chay trường",
+                          vegetarian_lunar: "Ăn chay Rằm/Mùng 1",
+                          no_pork: "Không ăn thịt lợn",
+                          no_beef: "Không ăn thịt bò",
+                          no_seafood: "Không ăn hải sản",
+                          no_allium: "Kiêng hành tỏi",
+                          low_sugar_no_spicy: "Ít đường, không cay",
+                          g6pd_deficiency: "Thiếu men G6PD",
+                        }[code] || code)
+                    ),
+                    child.foodTexture && child.foodTexture !== "regular"
+                      ? { soft_rice: "Ăn cơm nát/mềm", porridge_pureed: "Ăn cháo/xay nhuyễn" }[child.foodTexture]
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Không có dữ liệu dị ứng / kiêng khem"}
                 </strong>
               </div>
               <div className="is-wide">
                 <small>Bệnh lý cần lưu ý</small>
                 <strong>
                   {child.disease?.name
-                    ? [child.disease.name, child.disease.note]
+                    ? [child.disease.name, child.disease.description || child.disease.note]
                         .filter(Boolean)
                         .join(" · ")
                     : "Không có dữ liệu bệnh lý"}
@@ -1177,28 +1203,46 @@ export default function ParentPortal() {
                     : "Chưa có thực đơn được công bố"}
                 </h2>
               </div>
-              {publishedMenus.length > 1 ? (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {publishedMenus.slice(0, 4).map((m, idx) => {
-                    const isActive = (publishedMenus[selectedMenuIdx]?._id || currentWeekMenu?._id) === m._id;
-                    return (
-                      <button
-                        key={m._id || idx}
-                        type="button"
-                        className={isActive ? "button button-primary" : "button button-secondary"}
-                        style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
-                        onClick={() => setSelectedMenuIdx(idx)}
-                      >
-                        Tuần {m.weekNumber}{idx === currentWeekMenuIdx ? " (Tuần này)" : ""}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : latestMenu ? (
-                <span className="history-count">
-                  Tuần {latestMenu.weekNumber}
-                </span>
-              ) : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{
+                    minHeight: 34,
+                    padding: "0 12px",
+                    fontSize: 12,
+                    borderColor: "#237B3D",
+                    color: "#1E6A34",
+                    background: "#F4FBE8",
+                    fontWeight: 800,
+                  }}
+                  onClick={() => setLegalModalOpen(true)}
+                >
+                  ⚖️ Căn cứ Pháp lý Bộ GD&amp;ĐT · Bộ Y tế
+                </button>
+                {publishedMenus.length > 1 ? (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {publishedMenus.slice(0, 4).map((m, idx) => {
+                      const isActive = (publishedMenus[selectedMenuIdx]?._id || currentWeekMenu?._id) === m._id;
+                      return (
+                        <button
+                          key={m._id || idx}
+                          type="button"
+                          className={isActive ? "button button-primary" : "button button-secondary"}
+                          style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
+                          onClick={() => setSelectedMenuIdx(idx)}
+                        >
+                          Tuần {m.weekNumber}{idx === currentWeekMenuIdx ? " (Tuần này)" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : latestMenu ? (
+                  <span className="history-count">
+                    Tuần {latestMenu.weekNumber}
+                  </span>
+                ) : null}
+              </div>
             </div>
             {latestMenu ? (
               <>
@@ -1206,6 +1250,8 @@ export default function ParentPortal() {
                   <NutritionBalanceWidget
                     nutrition={summarizeWeekNutrition(latestMenu.days || [])}
                     targetGroup={latestMenu.menuScope || "preschool"}
+                    mealScheduleMode={latestMenu.mealScheduleMode || "full_boarding_breakfast"}
+                    onOpenLegalReference={() => setLegalModalOpen(true)}
                     title="HÀM LƯỢNG DINH DƯỠNG TRUNG BÌNH / NGÀY CỦA BÉ TẠI TRƯỜNG"
                   />
                 </div>
@@ -1226,26 +1272,61 @@ export default function ParentPortal() {
                   </div>
                 )}
                 <div className="parent-menu-days">
-                  {(latestMenu.days || []).slice(0, 5).map((day) => (
-                    <article key={day.dayOfWeek} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      <strong>{formatMenuDayTitle(day)}</strong>
-                      <p>
-                        <b>Sáng:</b> {dishes(day.breakfast) || "—"}
-                      </p>
-                      <p>
-                        <b>Phụ sáng:</b> {dishes(day.morningSnack) || "—"}
-                      </p>
-                      <p>
-                        <b>Trưa:</b> {lunchDishes(day.lunch) || "—"}
-                      </p>
-                      <p>
-                        <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
-                      </p>
-                      <div style={{ marginTop: "auto", paddingTop: 6 }}>
-                        <NutritionBalanceWidget variant="compact" nutrition={summarizeDayNutrition(day)} />
-                      </div>
-                    </article>
-                  ))}
+                  {(latestMenu.days || []).slice(0, 5).map((day) => {
+                    const isStandardMoet = latestMenu.mealScheduleMode === "standard_moet";
+                    const breakfastText = dishes(day.breakfast);
+                    const morningSnackText = dishes(day.morningSnack);
+                    return (
+                      <article key={day.dayOfWeek} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <strong>{formatMenuDayTitle(day)}</strong>
+                        {(!isStandardMoet || breakfastText) && (
+                          <p>
+                            <b>Sáng:</b> {breakfastText || "—"}
+                          </p>
+                        )}
+                        {(!isStandardMoet || morningSnackText) && (
+                          <p>
+                            <b>Phụ sáng:</b> {morningSnackText || "—"}
+                          </p>
+                        )}
+                        {isStandardMoet && !breakfastText && !morningSnackText && (
+                          <p style={{ color: "#64748B", fontSize: 12.5 }}>
+                            <b>Buổi sáng:</b> Bé ăn sáng tại gia đình (Chuẩn 01/VBHN-BGDĐT)
+                          </p>
+                        )}
+                        <p>
+                          <b>Trưa:</b> {lunchDishes(day.lunch) || "—"}
+                        </p>
+                        <p>
+                          <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
+                        </p>
+                        <div style={{ marginTop: "auto", paddingTop: 6 }}>
+                          <NutritionBalanceWidget
+                            variant="compact"
+                            nutrition={summarizeDayNutrition(day)}
+                            targetGroup={latestMenu.menuScope || "preschool"}
+                            mealScheduleMode={latestMenu.mealScheduleMode || "full_boarding_breakfast"}
+                          />
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                <div
+                  style={{
+                    margin: "14px 22px 6px",
+                    padding: "10px 14px",
+                    borderRadius: 10,
+                    background: "#F8FCF3",
+                    border: "1px solid #CFE8B4",
+                    fontSize: 12,
+                    color: "#1E3A2F",
+                  }}
+                >
+                  <strong style={{ color: "#1E6A34" }}>⚖️ Cam kết chuẩn pháp lý:</strong> Thực đơn của bé được cân đối năng lượng &amp; vi chất theo{" "}
+                  <strong>Văn bản hợp nhất 01/VBHN-BGDĐT</strong>, <strong>Thông tư 51/2020/TT-BGDĐT</strong>,{" "}
+                  <strong>Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017)</strong> và lưu mẫu kiểm thực 24 giờ theo{" "}
+                  <strong>Quyết định 1246/QĐ-BYT</strong>.
                 </div>
               </>
             ) : (
@@ -1330,6 +1411,7 @@ export default function ParentPortal() {
             )}
         </>
       )}
+      <NutritionLegalReferenceModal isOpen={legalModalOpen} onClose={() => setLegalModalOpen(false)} />
     </AppShell>
   );
 }

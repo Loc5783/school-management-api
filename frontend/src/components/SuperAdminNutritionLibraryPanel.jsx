@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
+import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
 import {
   getPlatformNutritionLibrary,
   reseedPlatformNutritionDefaults,
@@ -19,6 +20,8 @@ import {
 } from '../api/multiSchool';
 import {
   DISH_CATEGORY_LABELS_VI,
+  REGION_LABELS_VI,
+  REGION_OPTIONS_VI,
   SEASON_LABELS_VI,
   TARGET_AGE_LABELS_VI,
   ALLERGEN_LABELS_VI,
@@ -153,14 +156,19 @@ export default function SuperAdminNutritionLibraryPanel() {
   const [dishes, setDishes] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [ingredients, setIngredients] = useState([]);
+  const [legalDocs, setLegalDocs] = useState([]);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [banner, setBanner] = useState(null);
   const [modalError, setModalError] = useState('');
 
   // Bộ lọc & phân trang
   const [dishCategoryFilter, setDishCategoryFilter] = useState('all');
+  const [dishRegionFilter, setDishRegionFilter] = useState('all_regions');
+  const [dishAllergySafeOnly, setDishAllergySafeOnly] = useState(false);
   const [dishSearch, setDishSearch] = useState('');
   const [dishPage, setDishPage] = useState(1);
   const [tplAgeFilter, setTplAgeFilter] = useState('all');
+  const [tplScheduleFilter, setTplScheduleFilter] = useState('all');
   const [ingSearch, setIngSearch] = useState('');
   const [ingPage, setIngPage] = useState(1);
 
@@ -218,6 +226,7 @@ export default function SuperAdminNutritionLibraryPanel() {
       setDishes(payload.dishes || []);
       setTemplates(payload.templates || []);
       setIngredients(payload.ingredients || []);
+      setLegalDocs(payload.legalDocuments || []);
     } catch (err) {
       setBanner({
         type: 'error',
@@ -244,12 +253,14 @@ export default function SuperAdminNutritionLibraryPanel() {
     const q = dishSearch.trim().toLocaleLowerCase('vi-VN');
     return dishes.filter((d) => {
       if (dishCategoryFilter !== 'all' && d.category !== dishCategoryFilter) return false;
+      if (dishRegionFilter !== 'all_regions' && d.region !== dishRegionFilter && d.region !== 'all_regions') return false;
+      if (dishAllergySafeOnly && !d.isAllergyAlternative) return false;
       if (q && !String(d.name || '').toLocaleLowerCase('vi-VN').includes(q) && !String(d.code || '').toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [dishes, dishCategoryFilter, dishSearch]);
+  }, [dishes, dishCategoryFilter, dishRegionFilter, dishAllergySafeOnly, dishSearch]);
 
   const totalDishPages = Math.max(1, Math.ceil(filteredDishes.length / DISH_PAGE_SIZE));
   const safeDishPage = Math.min(dishPage, totalDishPages);
@@ -259,8 +270,13 @@ export default function SuperAdminNutritionLibraryPanel() {
   }, [filteredDishes, safeDishPage]);
 
   const filteredTemplates = useMemo(
-    () => templates.filter((t) => tplAgeFilter === 'all' || t.targetAgeGroup === tplAgeFilter),
-    [templates, tplAgeFilter]
+    () =>
+      templates.filter((t) => {
+        if (tplAgeFilter !== 'all' && t.targetAgeGroup !== tplAgeFilter) return false;
+        if (tplScheduleFilter !== 'all' && (t.mealScheduleMode || 'full_boarding_breakfast') !== tplScheduleFilter) return false;
+        return true;
+      }),
+    [templates, tplAgeFilter, tplScheduleFilter]
   );
 
   const filteredIngredients = useMemo(() => {
@@ -739,11 +755,11 @@ export default function SuperAdminNutritionLibraryPanel() {
             <strong>{ingredients.length} nguyên liệu gốc</strong>
           </div>
         </article>
-        <article>
+        <article style={{ cursor: 'pointer' }} onClick={() => setLegalModalOpen(true)} title="Bấm xem chi tiết 8 Văn bản quy phạm pháp luật">
           <span><Icon name="shieldCheck" size={21} /></span>
           <div>
-            <small>CHUẨN BÁN TRÚ BỘ GD&amp;ĐT</small>
-            <strong>600 – 950 Kcal · P:L:G</strong>
+            <small>CĂN CỨ PHÁP LÝ NHÀ NƯỚC</small>
+            <strong style={{ color: '#1E6A34', textDecoration: 'underline' }}>8 Văn bản Bộ GD&amp;ĐT · Bộ Y tế</strong>
           </div>
         </article>
       </div>
@@ -776,6 +792,14 @@ export default function SuperAdminNutritionLibraryPanel() {
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setLegalModalOpen(true)}
+              style={{ borderColor: '#237B3D', color: '#1E6A34', fontWeight: 700 }}
+            >
+              ⚖️ Căn cứ Pháp lý ({legalDocs.length || 8})
+            </button>
             <button type="button" className="button button-secondary" onClick={handleReseed} disabled={loading}>
               <Icon name="refresh" size={15} /> Đồng bộ Bộ mẫu chuẩn
             </button>
@@ -853,24 +877,69 @@ export default function SuperAdminNutritionLibraryPanel() {
               ))}
             </div>
 
-            <input
-              type="search"
-              placeholder="Tìm tên món ăn hoặc mã HN_..."
-              value={dishSearch}
-              onChange={(e) => {
-                setDishSearch(e.target.value);
-                setDishPage(1);
-              }}
-              style={{
-                minWidth: 250,
-                padding: '8px 12px',
-                borderRadius: 10,
-                border: '1px solid #D8CA9E',
-                background: '#FFFDF8',
-                color: '#21365A',
-                fontSize: 13
-              }}
-            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                aria-label="Lọc theo vùng miền ẩm thực"
+                value={dishRegionFilter}
+                onChange={(e) => {
+                  setDishRegionFilter(e.target.value);
+                  setDishPage(1);
+                }}
+                style={{
+                  minHeight: 36,
+                  padding: '6px 28px 6px 10px',
+                  borderRadius: 10,
+                  border: '1px solid #D8CA9E',
+                  background: '#FFFDF8',
+                  color: '#21365A',
+                  fontSize: 12.5,
+                  fontWeight: 700
+                }}
+              >
+                {REGION_OPTIONS_VI.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDishAllergySafeOnly((v) => !v);
+                  setDishPage(1);
+                }}
+                style={{
+                  padding: '7px 11px',
+                  borderRadius: 10,
+                  border: dishAllergySafeOnly ? '1.5px solid #15803D' : '1px solid #D8CA9E',
+                  background: dishAllergySafeOnly ? '#DCFCE7' : '#FFFDF8',
+                  color: dishAllergySafeOnly ? '#15803D' : '#21365A',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer'
+                }}
+              >
+                🛡️ Khay thay thế dị ứng
+              </button>
+
+              <input
+                type="search"
+                placeholder="Tìm tên món ăn hoặc mã HN_..."
+                value={dishSearch}
+                onChange={(e) => {
+                  setDishSearch(e.target.value);
+                  setDishPage(1);
+                }}
+                style={{
+                  minWidth: 230,
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  border: '1px solid #D8CA9E',
+                  background: '#FFFDF8',
+                  color: '#21365A',
+                  fontSize: 13
+                }}
+              />
+            </div>
           </div>
 
           {filteredDishes.length === 0 ? (
@@ -928,6 +997,16 @@ export default function SuperAdminNutritionLibraryPanel() {
                             {DISH_CATEGORY_LABELS_VI[dish.category] || dish.category}
                           </span>
                           <span style={{ fontSize: 11, color: '#58677E' }}>{dish.servingSizeGram || 150}g/suất</span>
+                          {dish.region && dish.region !== 'all_regions' && (
+                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#EFF6FF', color: '#1D4ED8' }}>
+                              {REGION_LABELS_VI[dish.region] || dish.region}
+                            </span>
+                          )}
+                          {dish.isAllergyAlternative && (
+                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 7px', borderRadius: 999, background: '#DCFCE7', color: '#15803D' }}>
+                              🛡️ Khay Dị ứng
+                            </span>
+                          )}
                         </div>
                         <h3 style={{ margin: 0, fontSize: 15, color: '#21365A', lineHeight: 1.35 }}>{dish.name}</h3>
                       </div>
@@ -1082,31 +1161,59 @@ export default function SuperAdminNutritionLibraryPanel() {
            TAB 2: BỘ THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH CHO CÁC TRƯỜNG
            ============================================================== */
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {[
-              ['all', 'Tất cả độ tuổi'],
-              ['preschool', 'Khối Mẫu giáo (3 – 6 tuổi)'],
-              ['nursery', 'Khối Nhà trẻ (18 – 36 tháng)'],
-              ['infant', 'Lớp Mầm Cháo (6 – 18 tháng)']
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTplAgeFilter(key)}
-                style={{
-                  padding: '6px 13px',
-                  borderRadius: 999,
-                  border: tplAgeFilter === key ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
-                  background: tplAgeFilter === key ? '#E6F5D0' : '#FFFDF6',
-                  color: tplAgeFilter === key ? '#1E6A34' : '#21365A',
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  cursor: 'pointer'
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {[
+                ['all', 'Tất cả độ tuổi'],
+                ['preschool', 'Khối Mẫu giáo (3 – 6 tuổi)'],
+                ['nursery', 'Khối Nhà trẻ (18 – 36 tháng)'],
+                ['infant', 'Lớp Mầm Cháo (6 – 18 tháng)']
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTplAgeFilter(key)}
+                  style={{
+                    padding: '6px 13px',
+                    borderRadius: 999,
+                    border: tplAgeFilter === key ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
+                    background: tplAgeFilter === key ? '#E6F5D0' : '#FFFDF6',
+                    color: tplAgeFilter === key ? '#1E6A34' : '#21365A',
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                ['all', 'Tất cả Khung Pháp lý'],
+                ['full_boarding_breakfast', 'Bán trú cả ngày (Có ăn sáng)'],
+                ['standard_moet', 'Chuẩn 01/VBHN-BGDĐT (Không ăn sáng)']
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTplScheduleFilter(key)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: 999,
+                    border: tplScheduleFilter === key ? '1.5px solid #21365A' : '1px solid #DFD1A7',
+                    background: tplScheduleFilter === key ? '#21365A' : '#FFFDF6',
+                    color: tplScheduleFilter === key ? '#FFFFFF' : '#21365A',
+                    fontWeight: 700,
+                    fontSize: 12,
+                    cursor: 'pointer'
+                  }}
+                >
+                  ⚖️ {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {filteredTemplates.length === 0 ? (
@@ -1133,12 +1240,25 @@ export default function SuperAdminNutritionLibraryPanel() {
                           🥗 {DIETARY_REGIME_SHORT_LABELS_VI[tpl.dietaryRegime] || tpl.dietaryRegime}
                         </span>
                       )}
+                      {tpl.region && tpl.region !== 'all_regions' && (
+                        <span style={{ padding: '3px 10px', borderRadius: 999, background: '#EFF6FF', border: '1px solid #BFDBFE', color: '#1D4ED8', fontSize: 11.5, fontWeight: 700 }}>
+                          📍 {REGION_LABELS_VI[tpl.region] || tpl.region}
+                        </span>
+                      )}
+                      <span style={{ padding: '3px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E', fontSize: 11.5, fontWeight: 800 }}>
+                        ⚖️ {tpl.mealScheduleMode === 'standard_moet' ? 'Chuẩn 01/VBHN-BGDĐT (Trưa + Phụ)' : 'Bán trú Cả ngày (Có ăn sáng)'}
+                      </span>
                     </div>
                     <h2 style={{ margin: '0 0 6px', fontSize: 18, color: '#21365A' }}>{tpl.name}</h2>
                     <p style={{ margin: 0, fontSize: 13, color: '#4A5A6A', lineHeight: 1.5 }}>{tpl.description}</p>
                     {tpl.nutritionGoalNote && (
                       <p style={{ margin: '6px 0 0', fontSize: 12.5, color: '#1E6A34', fontWeight: 600 }}>
                         🎯 {tpl.nutritionGoalNote}
+                      </p>
+                    )}
+                    {tpl.legalCitationSummary && (
+                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#21365A', fontWeight: 700 }}>
+                        📜 Căn cứ pháp lý: {tpl.legalCitationSummary}
                       </p>
                     )}
                   </div>
@@ -1162,6 +1282,8 @@ export default function SuperAdminNutritionLibraryPanel() {
                   <NutritionBalanceWidget
                     nutrition={tpl.averageNutrition}
                     targetGroup={tpl.targetAgeGroup}
+                    mealScheduleMode={tpl.mealScheduleMode || 'full_boarding_breakfast'}
+                    onOpenLegalReference={() => setLegalModalOpen(true)}
                     title="TRUNG BÌNH DINH DƯỠNG MỖI NGÀY TRONG TUẦN"
                   />
                 </div>
@@ -1223,9 +1345,11 @@ export default function SuperAdminNutritionLibraryPanel() {
         <section className="content-card" style={{ padding: '20px 22px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 17, color: '#21365A' }}>Bảng Thành phần Dinh dưỡng Nguyên liệu Chuẩn (trên 100g/100ml)</h2>
-              <small style={{ color: '#58677E' }}>
-                Dùng làm cơ sở tự động quy đổi Kcal – Đạm – Béo – Tinh bột khi SuperAdmin hoặc Bếp trưởng các trường thiết kế món ăn mới.
+              <h2 style={{ margin: 0, fontSize: 17, color: '#21365A' }}>
+                Bảng Thành phần Thực phẩm Việt Nam Chuẩn (trên 100g phần ăn được — Bộ Y tế 2017)
+              </h2>
+              <small style={{ color: '#1E6A34', fontWeight: 600 }}>
+                ⚖️ Căn cứ: Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng Quốc gia, Bộ Y tế (NXB Y học 2007 &amp; cập nhật 2017). Có tính Tỷ lệ thải bỏ (%) khi đi chợ.
               </small>
             </div>
             <input
@@ -1261,11 +1385,10 @@ export default function SuperAdminNutritionLibraryPanel() {
                       <th>Mã chuẩn</th>
                       <th>Tên nguyên liệu</th>
                       <th>Nhóm thực phẩm</th>
-                      <th>Đơn vị</th>
-                      <th>Năng lượng / 100g</th>
-                      <th>Đạm (P)</th>
-                      <th>Béo (L)</th>
-                      <th>Tinh bột (G)</th>
+                      <th>% Thải bỏ</th>
+                      <th>Kcal / 100g</th>
+                      <th>Đạm · Béo · Bột</th>
+                      <th>Canxi · Sắt · Xơ</th>
                       <th>Dị nguyên</th>
                       <th>Thao tác</th>
                     </tr>
@@ -1274,13 +1397,21 @@ export default function SuperAdminNutritionLibraryPanel() {
                     {pagedIngredients.map((ing) => (
                       <tr key={ing._id}>
                         <td><code>{ing.code}</code></td>
-                        <td><strong>{ing.name}</strong></td>
+                        <td>
+                          <strong>{ing.name}</strong>
+                          <div style={{ fontSize: 11, color: '#64748B' }}>
+                            ĐVT: {formatUnitVi(ing.unit, ing.name)} · {ing.legalSourceCode ? 'Bộ Y tế 2017' : 'Chuẩn'}
+                          </div>
+                        </td>
                         <td>{INGREDIENT_CATEGORIES_VI[ing.category] || ing.category}</td>
-                        <td>{formatUnitVi(ing.unit, ing.name)}</td>
+                        <td><strong>{ing.refusePct ? `${ing.refusePct}%` : '0%'}</strong></td>
                         <td><strong style={{ color: '#1E6A34' }}>{ing.caloriesPer100g || 0} Kcal</strong></td>
-                        <td>{ing.proteinPer100g || 0} g</td>
-                        <td>{ing.fatPer100g || 0} g</td>
-                        <td>{ing.carbsPer100g || 0} g</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          P {ing.proteinPer100g || 0}g · L {ing.fatPer100g || 0}g · G {ing.carbsPer100g || 0}g
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
+                          Ca {ing.calciumMgPer100g || 0}mg · Fe {ing.ironMgPer100g || 0}mg · Xơ {ing.fiberPer100g || 0}g
+                        </td>
                         <td>
                           {(ing.allergens || []).length > 0
                             ? ing.allergens.map((al) => ALLERGEN_LABELS_VI[al] || al).join(', ')
@@ -2373,6 +2504,11 @@ export default function SuperAdminNutritionLibraryPanel() {
         allDishes={dishes}
         masterIngredients={ingredients}
         onEditDish={(target) => openEditDish(target)}
+      />
+      <NutritionLegalReferenceModal
+        isOpen={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        customLegalDocs={legalDocs}
       />
     </div>
   );

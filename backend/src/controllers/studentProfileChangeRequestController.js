@@ -14,7 +14,9 @@ const {
   normalizeVehicleType
 } = require('../constants/preschoolEnums');
 
-const PARENT_CHANGE_FIELDS = new Set(['fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'healthInsuranceCode', 'bloodType', 'allergies', 'disease', 'emergencyContact', 'authorizedPickers']);
+const PARENT_CHANGE_FIELDS = new Set(['fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'healthInsuranceCode', 'bloodType', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'disease', 'emergencyContact', 'authorizedPickers']);
+const VALID_DIETARY_RESTRICTIONS = new Set(['vegetarian', 'vegetarian_lunar', 'no_pork', 'no_beef', 'no_seafood', 'no_allium', 'low_sugar_no_spicy', 'g6pd_deficiency']);
+const VALID_FOOD_TEXTURES = new Set(['regular', 'soft_rice', 'porridge_pureed']);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Người dùng';
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -55,10 +57,22 @@ const cleanChanges = (body = {}) => {
         const sev = String(item.severity || '').trim();
         return {
           allergen: String(item.allergen || '').trim(),
-          severity: ['mild', 'moderate', 'severe'].includes(sev) ? sev : 'moderate',
+          severity: ['mild', 'moderate', 'severe', 'anaphylaxis'].includes(sev) ? sev : 'moderate',
           note: String(item.note || item.reaction || '').trim()
         };
       });
+  }
+  if (changes.dietaryRestrictions != null) {
+    if (!Array.isArray(changes.dietaryRestrictions)) throw error('Chế độ ăn kiêng không hợp lệ');
+    changes.dietaryRestrictions = [...new Set(changes.dietaryRestrictions.map((x) => String(x || '').trim()).filter((x) => VALID_DIETARY_RESTRICTIONS.has(x)))];
+  }
+  if (changes.dietaryNote != null) {
+    changes.dietaryNote = String(changes.dietaryNote || '').trim().slice(0, 500);
+  }
+  if (changes.foodTexture != null) {
+    const tex = String(changes.foodTexture || '').trim();
+    if (!VALID_FOOD_TEXTURES.has(tex)) throw error('Độ mềm thức ăn không hợp lệ');
+    changes.foodTexture = tex;
   }
   if (changes.emergencyContact && typeof changes.emergencyContact === 'object') {
     changes.emergencyContact = {

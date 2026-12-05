@@ -221,7 +221,23 @@ export default function ChefDashboard() {
 
         <section className="content-card chef-warnings">
           <div className="chef-section-heading"><div><p className="card-kicker">CẦN XEM TRƯỚC KHI NẤU</p><h2>Cảnh báo ăn uống hôm nay</h2></div><span>{warnings.length} trẻ cần lưu ý</span></div>
-          {warnings.length ? <div className="chef-warning-list">{warnings.map((student) => <article key={`${student.classroomId}-${student.studentId}`}><div><strong>{student.studentName}</strong><small>{student.className}</small></div><div>{student.allergies?.length > 0 && <p><b>Dị ứng:</b> {student.allergies.map((allergy) => [allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen), SEVERITY_LABELS_VI[allergy.severity] || allergy.severity, allergy.note].filter(Boolean).join(' · ')).join('; ')}</p>}{student.medicalReviewRequired && <p><b>Cần xác nhận với y tế trường:</b> {student.medicalNote}</p>}</div></article>)}</div>
+          {warnings.length ? <div className="chef-warning-list">{warnings.map((student) => {
+            const dietaryTags = [
+              ...(student.dietaryRestrictions || []).map((d) => d.label || d.code),
+              student.foodTexture && student.foodTexture !== 'regular' ? student.foodTextureLabel : '',
+              student.dietaryNote || ''
+            ].filter(Boolean).join(' · ');
+            return (
+              <article key={`${student.classroomId}-${student.studentId}`}>
+                <div><strong>{student.studentName}</strong><small>{student.className}</small></div>
+                <div>
+                  {student.allergies?.length > 0 && <p><b>Dị ứng:</b> {student.allergies.map((allergy) => [allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen), SEVERITY_LABELS_VI[allergy.severity] || allergy.severity, allergy.note].filter(Boolean).join(' · ')).join('; ')}</p>}
+                  {(student.dietarySummary || dietaryTags) && <p><b>Chế độ ăn / Độ thô:</b> {student.dietarySummary || dietaryTags}</p>}
+                  {student.medicalReviewRequired && student.medicalNote && <p><b>Cần xác nhận với y tế trường:</b> {student.medicalNote}</p>}
+                </div>
+              </article>
+            );
+          })}</div>
             : <p className="chef-empty">Không có lưu ý ăn uống của trẻ đã điểm danh có mặt. Vẫn phải đối chiếu thực đơn được duyệt trước khi nấu.</p>}
           <p className="chef-safety-note">Không tự thay đổi chế độ ăn theo ghi chú bệnh lý; cần xác nhận với y tế trường và người phụ trách.</p>
         </section>

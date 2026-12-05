@@ -358,7 +358,14 @@ const extractHikvisionSummary = (parsedPayload, filesMeta = [], fallbackIp = '')
  * 1. Ưu tiên theo `schoolCode` trên URL (`/api/attendance/webhook/HOANANG-A`).
  * 2. Nếu URL không truyền `schoolCode`, tự dò thiết bị đã đăng ký theo `shortSerialNumber` hoặc `deviceIp`.
  */
-const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary }) => {
+const resolveTenantAndDevice = async ({
+  rawSchoolCode,
+  rawDeviceCode,
+  summary,
+  authenticatedDevice = null,
+  authenticatedTenant = null,
+  isInternalSimulator = false
+}) => {
   if (mongoose.connection.readyState !== 1) {
     return {
       tenantId: null,
@@ -368,10 +375,13 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
     };
   }
 
-  let tenantDoc = null;
+  let tenantDoc = authenticatedTenant || null;
   const cleanSchoolCode = String(rawSchoolCode || '').trim().toUpperCase();
-  if (cleanSchoolCode) {
+  if (!tenantDoc && cleanSchoolCode) {
     tenantDoc = await Tenant.findOne({ code: cleanSchoolCode, status: 'active' }).select('_id code').lean();
+  }
+  if (!tenantDoc && authenticatedDevice?.tenantId) {
+    tenantDoc = await Tenant.findOne({ _id: authenticatedDevice.tenantId, status: 'active' }).select('_id code').lean();
   }
 
   const buildSerialQueryFilter = (rawSn) => {
@@ -389,7 +399,7 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
     return { serialNumber: cleanSn };
   };
 
-  let deviceDoc = null;
+  let deviceDoc = authenticatedDevice || null;
   if (tenantDoc) {
     // Khóa an toàn theo deviceSerial (hỗ trợ đối chiếu hậu tố shortSerialNumber 9 ký tự với Serial nhà máy 25 ký tự):
     // Nếu gói tin gửi kèm Serial của máy đã khóa cho PHÂN HIỆU KHÁC -> chặn cứng!
@@ -397,11 +407,11 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
       const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
       const foreignCandidates = snFilter
         ? await TimekeepingDevice.find({
-            tenantId: { $ne: tenantDoc._id },
-            ...snFilter
-          })
-            .select('_id tenantId serialNumber name')
-            .lean()
+          tenantId: { $ne: tenantDoc._id },
+          ...snFilter
+        })
+          .select('_id tenantId serialNumber name')
+          .lean()
         : [];
       const foreignLockedDevice = foreignCandidates.find((d) =>
         isSameHardwareSerial(d.serialNumber, summary.shortSerialNumber)
@@ -417,21 +427,114 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
       }
     }
 
-    // Tìm máy chấm công thuộc trường này (khớp deviceCode, serialNumber/shortSerialNumber hoặc IP nội bộ trong cùng trường)
-    const deviceConditions = [];
-    if (rawDeviceCode) deviceConditions.push({ deviceCode: String(rawDeviceCode).trim().toUpperCase() });
-    if (summary.shortSerialNumber) {
-      const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
-      if (snFilter) deviceConditions.push(snFilter);
-    }
-    if (summary.deviceIp) deviceConditions.push({ host: summary.deviceIp });
+    const cleanExplicitCode = rawDeviceCode ? String(rawDeviceCode).trim().toUpperCase() : '';
+    const isDefaultSimCode = isInternalSimulator && (!cleanExplicitCode || cleanExplicitCode === 'SIMULATOR-WEB');
 
-    if (deviceConditions.length > 0) {
-      deviceDoc = await TimekeepingDevice.findOne({ tenantId: tenantDoc._id, $or: deviceConditions }).lean();
+    // Nếu đã xác thực bằng khóa API riêng của thiết bị mà gửi kèm deviceCode khác -> từ chối ngay
+    if (deviceDoc && cleanExplicitCode && !isDefaultSimCode && deviceDoc.deviceCode !== cleanExplicitCode) {
+      return {
+        tenantId: tenantDoc._id,
+        schoolCode: tenantDoc.code,
+        deviceDoc: null,
+        deviceCode: cleanExplicitCode,
+        deviceAuthRejected: true,
+        httpStatus: 403,
+        rejectCode: 'UNREGISTERED_DEVICE',
+        rejectMessage: `Mã thiết bị "${cleanExplicitCode}" không khớp với khóa xác thực thiết bị đã đăng ký.`
+      };
     }
+
+    // Nếu request truyền rõ mã thiết bị (`rawDeviceCode`) -> BẮT BUỘC phải tồn tại & đang bật trong danh sách thiết bị của trường
+    if (!deviceDoc && cleanExplicitCode && !isDefaultSimCode) {
+      deviceDoc = await TimekeepingDevice.findOne({
+        tenantId: tenantDoc._id,
+        deviceCode: cleanExplicitCode,
+        enabled: true
+      }).lean();
+      if (!deviceDoc) {
+        return {
+          tenantId: tenantDoc._id,
+          schoolCode: tenantDoc.code,
+          deviceDoc: null,
+          deviceCode: cleanExplicitCode,
+          deviceAuthRejected: true,
+          httpStatus: 403,
+          rejectCode: 'UNREGISTERED_DEVICE',
+          rejectMessage: `Từ chối gói tin: Mã thiết bị "${cleanExplicitCode}" chưa được đăng ký hoặc đang bị vô hiệu hóa tại trường.`
+        };
+      }
+    }
+
+    // Nếu gói tin phần cứng gửi kèm số Serial (`shortSerialNumber`) -> đối chiếu thiết bị đã đăng ký của trường
+    if (!deviceDoc && summary.shortSerialNumber && !isInternalSimulator) {
+      const snFilter = buildSerialQueryFilter(summary.shortSerialNumber);
+      if (snFilter) {
+        deviceDoc = await TimekeepingDevice.findOne({
+          tenantId: tenantDoc._id,
+          enabled: true,
+          ...snFilter
+        }).lean();
+      }
+      // Nếu trường đã có máy khai báo Serial nhưng gói tin gửi Serial lạ không khớp máy nào -> chặn giả mạo!
+      if (!deviceDoc) {
+        const anyDeviceWithoutSn = await TimekeepingDevice.findOne({
+          tenantId: tenantDoc._id,
+          enabled: true,
+          $or: [{ serialNumber: '' }, { serialNumber: null }, { serialNumber: { $exists: false } }]
+        }).sort({ createdAt: 1 }).lean();
+
+        if (!anyDeviceWithoutSn) {
+          return {
+            tenantId: tenantDoc._id,
+            schoolCode: tenantDoc.code,
+            deviceDoc: null,
+            deviceCode: summary.shortSerialNumber,
+            deviceAuthRejected: true,
+            httpStatus: 403,
+            rejectCode: 'UNREGISTERED_DEVICE_SERIAL',
+            rejectMessage: `Từ chối gói tin: Số Serial thiết bị "${summary.shortSerialNumber}" chưa được đăng ký tại trường.`
+          };
+        }
+        deviceDoc = anyDeviceWithoutSn;
+      }
+    }
+
+    if (!deviceDoc && summary.deviceIp) {
+      deviceDoc = await TimekeepingDevice.findOne({
+        tenantId: tenantDoc._id,
+        enabled: true,
+        host: summary.deviceIp
+      }).lean();
+    }
+
     if (!deviceDoc) {
       deviceDoc = await TimekeepingDevice.findOne({ tenantId: tenantDoc._id, enabled: true }).sort({ createdAt: 1 }).lean();
     }
+
+    // Gói tin từ bên ngoài bắt buộc trường phải có ít nhất 1 thiết bị đang hoạt động được đăng ký
+    if (!deviceDoc && !isInternalSimulator) {
+      return {
+        tenantId: tenantDoc._id,
+        schoolCode: tenantDoc.code,
+        deviceDoc: null,
+        deviceCode: cleanExplicitCode || 'UNREGISTERED',
+        deviceAuthRejected: true,
+        httpStatus: 403,
+        rejectCode: 'NO_ACTIVE_DEVICE_REGISTERED',
+        rejectMessage: 'Từ chối nhận dữ liệu máy quét: Trường chưa có thiết bị chấm công đang hoạt động được đăng ký.'
+      };
+    }
+  } else if (!isInternalSimulator && process.env.USE_LEGACY_APP !== 'true') {
+    return {
+      tenantId: null,
+      schoolCode: cleanSchoolCode || null,
+      deviceDoc: null,
+      deviceCode: rawDeviceCode || 'UNREGISTERED',
+      deviceAuthRejected: true,
+      httpStatus: 403,
+      rejectCode: 'INVALID_TENANT_OR_DEVICE',
+      rejectMessage: 'Không xác định được trường học hoặc thiết bị máy quét hợp lệ.'
+    };
   } else {
     // URL không có schoolCode -> CHỈ tự nhận diện trường thông qua mã định danh phần cứng duy nhất toàn cầu (Serial hoặc MAC),
     // TUYỆT ĐỐI KHÔNG dò chéo trường theo địa chỉ IP LAN nội bộ (192.168.x.x) để chống rò rỉ điểm danh chéo trường!
@@ -466,7 +569,7 @@ const resolveTenantAndDevice = async ({ rawSchoolCode, rawDeviceCode, summary })
     if (incomingSn && !deviceDoc.serialNumber && (/^DS-/i.test(incomingSn) || incomingSn.length > 14)) {
       deviceUpdate.serialNumber = incomingSn;
     }
-    TimekeepingDevice.updateOne({ _id: deviceDoc._id }, { $set: deviceUpdate }).exec().catch(() => {});
+    TimekeepingDevice.updateOne({ _id: deviceDoc._id }, { $set: deviceUpdate }).exec().catch(() => { });
   }
 
   return {
@@ -524,11 +627,44 @@ const captureIncomingWebhook = async (req) => {
   // Bước 3: Xác định Trường học (tenantId) & Thiết bị (deviceCode)
   const rawSchoolCode = req.params?.schoolCode || req.query?.schoolCode || req.header('X-School-Code') || null;
   const rawDeviceCode = req.query?.deviceCode || req.header('X-Device-Code') || null;
-  const { tenantId, schoolCode, deviceDoc, deviceCode, crossCampusSerialBlocked } = await resolveTenantAndDevice({
+  const {
+    tenantId,
+    schoolCode,
+    deviceDoc,
+    deviceCode,
+    crossCampusSerialBlocked,
+    deviceAuthRejected,
+    httpStatus,
+    rejectCode,
+    rejectMessage
+  } = await resolveTenantAndDevice({
     rawSchoolCode,
     rawDeviceCode,
-    summary: rawSummary
+    summary: rawSummary,
+    authenticatedDevice: req.authenticatedDevice || null,
+    authenticatedTenant: req.authenticatedTenant || null,
+    isInternalSimulator: Boolean(req._internalSimulatorTrusted)
   });
+
+  if (deviceAuthRejected) {
+    return {
+      savedId: null,
+      persisted: false,
+      skippedNoise: false,
+      deviceAuthRejected: true,
+      httpStatus: httpStatus || 403,
+      rejectCode: rejectCode || 'UNREGISTERED_DEVICE',
+      rejectMessage: rejectMessage || 'Thiết bị máy quét chưa được đăng ký tại trường.',
+      attendanceResult: { status: 'REJECTED_UNREGISTERED_DEVICE' },
+      record: {
+        tenantId,
+        schoolCode,
+        deviceCode,
+        processingStatus: 'IGNORED',
+        processingNote: rejectMessage || 'Từ chối thiết bị chưa đăng ký'
+      }
+    };
+  }
 
   if (crossCampusSerialBlocked) {
     return {
@@ -705,7 +841,7 @@ const captureIncomingWebhook = async (req) => {
                   )
                 );
               })
-              .catch(() => {});
+              .catch(() => { });
           }
         } else {
           processingStatus = 'PROCESSED';
@@ -948,7 +1084,8 @@ const simulateSchoolWebhookEvent = async ({
       return this.headers[String(name || '').toLowerCase()];
     },
     body: simulatedPayload,
-    ip: sourceIp
+    ip: sourceIp,
+    _internalSimulatorTrusted: true
   };
 
   return captureIncomingWebhook(mockReq);

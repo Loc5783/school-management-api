@@ -18,6 +18,7 @@ export const checkMenuAllergies = (data) => api.post('/nutrition/menus/check-all
 export const normalizeKitchenRealData = () => api.post('/nutrition/normalize-real-data');
 
 export const getMenuTemplates = (params) => api.get('/nutrition/menu-templates', { params });
+export const getNutritionLegalStandards = () => api.get('/nutrition/legal-standards');
 export const getDishes = (params) => api.get('/nutrition/dishes', { params });
 export const createDish = (data) => api.post('/nutrition/dishes', data);
 export const cloneDishToSchool = (id, data = {}) => api.post(`/nutrition/dishes/${id}/clone-to-school`, data);

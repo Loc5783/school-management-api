@@ -7,6 +7,14 @@ const MealItemSchema = new mongoose.Schema({
     protein: { type: Number, default: 0 },
     fat: { type: Number, default: 0 },
     carbs: { type: Number, default: 0 },
+    fiber: { type: Number, default: 0 },
+    calciumMg: { type: Number, default: 0 },
+    ironMg: { type: Number, default: 0 },
+    zincMg: { type: Number, default: 0 },
+    vitaminAMcg: { type: Number, default: 0 },
+    vitaminCMg: { type: Number, default: 0 },
+    vitaminDMcg: { type: Number, default: 0 },
+    sodiumMg: { type: Number, default: 0 },
     servingSizeGram: { type: Number, default: 0 },
     allergens: [{ type: String, trim: true, lowercase: true }],
     isSystemTemplate: { type: Boolean, default: false },
@@ -95,7 +103,15 @@ const DayMealSchema = new mongoose.Schema({
     totalCarbs: {
         type: Number,
         default: 0
-    }
+    },
+    totalFiber: { type: Number, default: 0 },
+    totalCalciumMg: { type: Number, default: 0 },
+    totalIronMg: { type: Number, default: 0 },
+    totalZincMg: { type: Number, default: 0 },
+    totalVitaminAMcg: { type: Number, default: 0 },
+    totalVitaminCMg: { type: Number, default: 0 },
+    totalVitaminDMcg: { type: Number, default: 0 },
+    totalSodiumMg: { type: Number, default: 0 }
 }, { _id: false });
 
 const MenuSchema = new mongoose.Schema({
@@ -161,6 +177,20 @@ const MenuSchema = new mongoose.Schema({
         type: String,
         trim: true,
         default: ''
+    },
+    mealScheduleMode: {
+        type: String,
+        enum: ['standard_moet', 'full_boarding_breakfast'],
+        default: 'full_boarding_breakfast'
+    },
+    legalBasisCodes: {
+        type: [String],
+        default: () => ['VBHN_01_2021_BGDDT', 'TT_51_2020_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT']
+    },
+    legalCitationSummary: {
+        type: String,
+        trim: true,
+        default: 'VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT), Bảng TPTP Việt Nam (Bộ Y tế 2017) & QĐ 1246/QĐ-BYT'
     },
     medicalNotes: {
         type: String,

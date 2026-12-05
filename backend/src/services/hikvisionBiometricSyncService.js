@@ -252,9 +252,14 @@ function parseAndValidateFaceImagePayload(rawInput) {
 /**
  * Tải toàn bộ danh sách Phân hiệu, Nhân sự, Học sinh và Hồ sơ Ảnh khuôn mặt của trường (`tenantId`).
  */
-async function loadTenantBiometricContext(tenantId) {
-  const [tenantDoc, classrooms, employees, staffUsers, students, faceProfiles] = await Promise.all([
-    Tenant.findById(tenantId).select('name code campuses').lean(),
+async function loadTenantBiometricContext(tenantId, options = {}) {
+  const includeBase64 = options.includeBase64 !== false;
+  const faceSelectFields = includeBase64
+    ? '_id subjectType subjectId linkedUserId personCode campus mimeType imageBase64 sizeBytes source updatedAt lastSyncedAt syncedDeviceIds'
+    : '_id subjectType subjectId linkedUserId personCode campus mimeType sizeBytes source updatedAt lastSyncedAt syncedDeviceIds';
+
+  const [rawTenantDoc, classrooms, employees, staffUsers, students, faceProfiles] = await Promise.all([
+    Tenant.findById(tenantId).select('name code campuses webhookSecret').lean(),
     Classroom.find({ tenantId })
       .select('_id name campus status homeroomTeacherId teachers')
       .lean(),
@@ -271,9 +276,20 @@ async function loadTenantBiometricContext(tenantId) {
       .select('_id studentCode fullName avatar classroomId className status attendanceCardId faceProfileId')
       .lean(),
     BiometricFaceProfile.find({ tenantId })
-      .select('_id subjectType subjectId linkedUserId personCode campus mimeType imageBase64 sizeBytes source updatedAt lastSyncedAt syncedDeviceIds')
+      .select(faceSelectFields)
       .lean()
   ]);
+
+  let tenantDoc = rawTenantDoc;
+  if (tenantDoc && !tenantDoc.webhookSecret) {
+    const generatedSecret = crypto.randomBytes(24).toString('hex');
+    await Tenant.updateOne(
+      { _id: tenantDoc._id, $or: [{ webhookSecret: { $exists: false } }, { webhookSecret: '' }, { webhookSecret: null }] },
+      { $set: { webhookSecret: generatedSecret } }
+    );
+    const refreshed = await Tenant.findById(tenantDoc._id).select('name code campuses webhookSecret').lean();
+    tenantDoc = refreshed || { ...tenantDoc, webhookSecret: generatedSecret };
+  }
 
   const campusSet = new Set([DEFAULT_CAMPUS_NAME]);
   if (Array.isArray(tenantDoc?.campuses)) {
@@ -368,8 +384,8 @@ async function loadTenantBiometricContext(tenantId) {
       isActive,
       isReclaimableInactive: isResigned && Boolean(personCode),
       hasBiometricFace: Boolean(faceDoc),
-      faceSizeKB: faceDoc ? Math.max(1, Math.round((faceDoc.sizeBytes / 1024) * 10) / 10) : 0,
-      faceDataUrl: faceDoc ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
+      faceSizeKB: faceDoc ? Math.max(1, Math.round(((faceDoc.sizeBytes || 0) / 1024) * 10) / 10) : 0,
+      faceDataUrl: faceDoc?.imageBase64 ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
       faceSource: faceDoc?.source || null,
       faceProfileDoc: faceDoc
     });
@@ -407,8 +423,8 @@ async function loadTenantBiometricContext(tenantId) {
       isActive,
       isReclaimableInactive: !isActive && Boolean(personCode),
       hasBiometricFace: Boolean(faceDoc),
-      faceSizeKB: faceDoc ? Math.max(1, Math.round((faceDoc.sizeBytes / 1024) * 10) / 10) : 0,
-      faceDataUrl: faceDoc ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
+      faceSizeKB: faceDoc ? Math.max(1, Math.round(((faceDoc.sizeBytes || 0) / 1024) * 10) / 10) : 0,
+      faceDataUrl: faceDoc?.imageBase64 ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
       faceSource: faceDoc?.source || null,
       faceProfileDoc: faceDoc
     });
@@ -449,8 +465,8 @@ async function loadTenantBiometricContext(tenantId) {
       isActive,
       isReclaimableInactive,
       hasBiometricFace: Boolean(faceDoc),
-      faceSizeKB: faceDoc ? Math.max(1, Math.round((faceDoc.sizeBytes / 1024) * 10) / 10) : 0,
-      faceDataUrl: faceDoc ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
+      faceSizeKB: faceDoc ? Math.max(1, Math.round(((faceDoc.sizeBytes || 0) / 1024) * 10) / 10) : 0,
+      faceDataUrl: faceDoc?.imageBase64 ? `data:${faceDoc.mimeType || 'image/jpeg'};base64,${faceDoc.imageBase64}` : '',
       faceSource: faceDoc?.source || null,
       faceProfileDoc: faceDoc
     });
@@ -753,8 +769,8 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
   const limit = Math.min(200, Math.max(10, Number(query.limit) || 60));
 
   const [deviceDocs, bioCtx] = await Promise.all([
-    TimekeepingDevice.find({ tenantId }).sort({ campus: 1, createdAt: 1 }),
-    loadTenantBiometricContext(tenantId)
+    TimekeepingDevice.find({ tenantId }).sort({ campus: 1, createdAt: 1 }).lean(),
+    loadTenantBiometricContext(tenantId, { includeBase64: false })
   ]);
 
   const campusSet = new Set(bioCtx.campuses);
@@ -782,6 +798,7 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
     filteredDeviceIds.length > 0
       ? await Promise.all([
           DeviceStoredPerson.find({ tenantId, deviceId: { $in: filteredDeviceIds } })
+            .select('-imageBase64')
             .sort({ externalPersonId: 1 })
             .lean(),
           AttendanceDevicePersonMapping.find({
@@ -814,7 +831,7 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
       unmatchedOnDevicesCount += 1;
     }
 
-    const hasFaceImg = Boolean(sp.imageBase64);
+    const hasFaceImg = Boolean(Number(sp.sizeBytes || 0) > 0 || sp.imageBase64);
     return {
       _id: String(sp._id),
       deviceId: String(sp.deviceId),
@@ -827,7 +844,7 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
       numOfFace: Number(sp.numOfFace || (hasFaceImg ? 1 : 0)),
       hasFaceOnDevice: Boolean(Number(sp.numOfFace || 0) > 0 || hasFaceImg),
       faceSizeKB: hasFaceImg ? Math.max(1, Math.round(((sp.sizeBytes || 0) / 1024) * 10) / 10) : 0,
-      faceDataUrl: hasFaceImg ? `data:${sp.mimeType || 'image/jpeg'};base64,${sp.imageBase64}` : '',
+      faceDataUrl: sp.imageBase64 ? `data:${sp.mimeType || 'image/jpeg'};base64,${sp.imageBase64}` : '',
       lastPulledAt: sp.lastPulledAt,
       isMatchedOnWeb: Boolean(matched),
       matchedSubjectType: matched?.subjectType || null,
@@ -916,9 +933,51 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
   const totalItems = filteredActiveRoster.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / limit));
   const safePage = Math.min(page, totalPages);
-  const pagedRoster = filteredActiveRoster
-    .slice((safePage - 1) * limit, safePage * limit)
-    .map(({ faceProfileDoc: _omit, altCodes: _omitAlt, ...rest }) => rest);
+  const rawPageSlice = filteredActiveRoster.slice((safePage - 1) * limit, safePage * limit);
+
+  // Chỉ tải chuỗi ảnh `imageBase64` cho đúng các dòng thuộc trang hiện tại (<= 60 bản ghi) thay vì toàn bộ trường (tránh tràn bộ nhớ Heap)
+  const pageFaceIds = rawPageSlice
+    .map((item) => item.faceProfileDoc?._id)
+    .filter(Boolean);
+  const storedFacePreviewIds = deviceStoredPeople
+    .slice(0, 60)
+    .filter((sp) => sp.hasFaceOnDevice)
+    .map((sp) => sp._id);
+
+  const [pagedFaceBlobs, storedFaceBlobs] = await Promise.all([
+    pageFaceIds.length > 0
+      ? BiometricFaceProfile.find({ _id: { $in: pageFaceIds }, tenantId })
+          .select('_id mimeType imageBase64')
+          .lean()
+      : [],
+    storedFacePreviewIds.length > 0
+      ? DeviceStoredPerson.find({ _id: { $in: storedFacePreviewIds }, tenantId })
+          .select('_id mimeType imageBase64')
+          .lean()
+      : []
+  ]);
+
+  const faceBlobMap = new Map(
+    pagedFaceBlobs
+      .filter((fb) => fb.imageBase64)
+      .map((fb) => [String(fb._id), `data:${fb.mimeType || 'image/jpeg'};base64,${fb.imageBase64}`])
+  );
+  const storedBlobMap = new Map(
+    storedFaceBlobs
+      .filter((sb) => sb.imageBase64)
+      .map((sb) => [String(sb._id), `data:${sb.mimeType || 'image/jpeg'};base64,${sb.imageBase64}`])
+  );
+
+  for (const sp of deviceStoredPeople) {
+    if (storedBlobMap.has(sp._id)) {
+      sp.faceDataUrl = storedBlobMap.get(sp._id);
+    }
+  }
+
+  const pagedRoster = rawPageSlice.map(({ faceProfileDoc, altCodes: _omitAlt, ...rest }) => ({
+    ...rest,
+    faceDataUrl: (faceProfileDoc?._id && faceBlobMap.get(String(faceProfileDoc._id))) || rest.faceDataUrl || ''
+  }));
 
   // Tóm tắt nhanh danh sách lựa chọn để Ghép 1 chạm khi kéo hồ sơ lạ từ máy về Web
   const quickLinkCandidates = activeWithCode.map((item) => ({
@@ -932,6 +991,7 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
   }));
 
   const schoolCode = bioCtx.tenantDoc?.code || '';
+  const webhookSecret = bioCtx.tenantDoc?.webhookSecret || '';
   const totalStoredOnDevices = filteredDevices.reduce(
     (sum, d) => sum + (Number(d.currentStoredUsers) || 0),
     0
@@ -945,7 +1005,12 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
     },
     webhookMeta: {
       schoolCode,
-      endpointPath: schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook'
+      authRequired: true,
+      webhookSecret,
+      endpointPath: schoolCode && webhookSecret
+        ? `/api/attendance/webhook/token/${webhookSecret}/${schoolCode}`
+        : (schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook'),
+      publicPatternPath: schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook'
     },
     kpi: {
       totalDevices: filteredDevices.length,
@@ -2773,7 +2838,7 @@ async function configureDeviceWebhookEndpoint(
   }
   const [device, tenantDoc] = await Promise.all([
     TimekeepingDevice.findOne({ _id: deviceId, tenantId }),
-    Tenant.findById(tenantId).select('code name').lean()
+    Tenant.findById(tenantId).select('code name webhookSecret')
   ]);
   if (!device) {
     throw createServiceError('Không tìm thấy máy chấm công trong phân hiệu của bạn.', 'DEVICE_NOT_FOUND', 404);
@@ -2782,8 +2847,15 @@ async function configureDeviceWebhookEndpoint(
     throw createServiceError('Không xác định được mã phân hiệu trường.', 'TENANT_NOT_FOUND', 404);
   }
 
+  let webhookSecret = tenantDoc.webhookSecret || '';
+  if (!webhookSecret) {
+    webhookSecret = crypto.randomBytes(24).toString('hex');
+    tenantDoc.webhookSecret = webhookSecret;
+    await tenantDoc.save();
+  }
+
   const cleanBase = String(publicBaseUrl || '').replace(/\/+$/, '');
-  const targetWebhookUrl = `${cleanBase}/api/attendance/webhook/${tenantDoc.code}`;
+  const targetWebhookUrl = `${cleanBase}/api/attendance/webhook/token/${webhookSecret}/${tenantDoc.code}`;
 
   if (connectorVerifiedResult) {
     if (connectorVerifiedResult.deviceInfo?.serialNumber) {

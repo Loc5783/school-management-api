@@ -40,6 +40,7 @@ const pingWebhook = async (req, res) => {
   return res.status(200).json({
     success: true,
     status: 'OK',
+    authRequired: true,
     message: rawCode
       ? (schoolActive
           ? `Webhook đồng bộ chấm công & điểm danh của trường ${rawCode} (${schoolName}) đang sẵn sàng hoạt động`
@@ -62,6 +63,13 @@ const pingWebhook = async (req, res) => {
 const handleWebhook = async (req, res) => {
   try {
     const result = await captureIncomingWebhook(req);
+    if (result.deviceAuthRejected) {
+      return res.status(result.httpStatus || 403).json({
+        success: false,
+        code: result.rejectCode || 'UNREGISTERED_DEVICE',
+        message: result.rejectMessage || 'Thiết bị máy quét chưa được đăng ký hoặc không hợp lệ.'
+      });
+    }
     return res.status(200).json({
       success: true,
       message: 'Success',

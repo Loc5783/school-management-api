@@ -18,7 +18,7 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
     beforeAll(() => {
         masterIngredients = DEFAULT_STANDARD_INGREDIENTS.map((ing, idx) => ({
             ...ing,
-            _id: `6600000000000000000001${String(idx).padStart(2, '0')}`
+            _id: `660000000000000000001${String(idx).padStart(3, '0')}`
         }));
         const ingByCode = new Map(masterIngredients.map((i) => [i.code, i]));
         const masterById = new Map(masterIngredients.map((m) => [String(m._id), m]));
@@ -32,21 +32,29 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
                 .filter(Boolean);
             const computed = computeDishNutritionFromIngredients(rawIngs, masterById);
             return enrichDishScientificProfile({
-                _id: `6600000000000000000002${String(idx).padStart(2, '0')}`,
+                _id: `660000000000000000002${String(idx).padStart(3, '0')}`,
                 ...def,
                 calories: computed.totals.calories,
                 protein: computed.totals.protein,
                 fat: computed.totals.fat,
                 carbs: computed.totals.carbs,
+                fiber: computed.totals.fiber,
+                calciumMg: computed.totals.calciumMg,
+                ironMg: computed.totals.ironMg,
+                zincMg: computed.totals.zincMg,
+                vitaminAMcg: computed.totals.vitaminAMcg,
+                vitaminCMg: computed.totals.vitaminCMg,
                 servingSizeGram: computed.totals.servingSizeGram,
+                grossPurchaseGram: computed.totals.grossPurchaseGram,
                 allergens: computed.allergens,
                 ingredients: computed.ingredients
             });
         });
     });
 
-    test('Làm giàu đầy đủ quy trình sơ chế, 4 bước nấu, độ thô 3 lứa tuổi, lưu mẫu 24h và danh sách kỵ món cho 42 món chuẩn', () => {
-        expect(hydratedDishes).toHaveLength(42);
+    test('Làm giàu đầy đủ quy trình sơ chế, 4 bước nấu, độ thô 3 lứa tuổi, vi chất, tỷ lệ thải bỏ, lưu mẫu 24h và danh sách kỵ món cho 220 món chuẩn', () => {
+        expect(masterIngredients.length).toBeGreaterThanOrEqual(155);
+        expect(hydratedDishes.length).toBeGreaterThanOrEqual(200);
         for (const dish of hydratedDishes) {
             expect(dish.prepInstructions.length).toBeGreaterThan(15);
             expect(Array.isArray(dish.cookingSteps)).toBe(true);
@@ -57,6 +65,7 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
             expect(dish.sampleRetentionRule).toMatch(/1246\/QĐ-BYT/);
             expect(Array.isArray(dish.incompatibilities)).toBe(true);
             expect(dish.incompatibilities.length).toBeGreaterThanOrEqual(1);
+            expect(dish.grossPurchaseGram).toBeGreaterThanOrEqual(dish.servingSizeGram);
         }
     });
 
@@ -165,5 +174,33 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
         expect(strictRes.compatibilityReport.valid).toBe(true);
         expect(strictRes.meta.stockCoveragePercent).toBe(100);
         expect(strictRes.shoppingShortages).toHaveLength(0);
+    });
+
+    test('Hỗ trợ song song Khung Công lập Bộ GD&ĐT (standard_moet - không ăn sáng) và lọc món theo 3 vùng miền Bắc - Trung - Nam', () => {
+        for (const region of ['north', 'central', 'south']) {
+            const moetRes = generateSmartWeeklyMenu({
+                dishes: hydratedDishes,
+                inventoryLots: [],
+                ingredientsMaster: masterIngredients,
+                targetAgeGroup: 'preschool',
+                mealScheduleMode: 'standard_moet',
+                region,
+                dietaryRegime: 'balanced',
+                inventoryMode: 'ignore_inventory',
+                headcount: 30,
+                seed: 20261205
+            });
+
+            expect(moetRes.days).toHaveLength(5);
+            expect(moetRes.compatibilityReport.valid).toBe(true);
+            expect(moetRes.meta.mealScheduleMode).toBe('standard_moet');
+            expect(moetRes.meta.legalBasisCodes).toContain('VBHN_01_2021_BGDDT');
+            for (const day of moetRes.days) {
+                expect(day.breakfast.items).toHaveLength(0);
+                expect(day.morningSnack.items).toHaveLength(0);
+                expect(day.lunch.mainDishes.length).toBeGreaterThan(0);
+                expect(day.afternoonSnack.items.length).toBeGreaterThan(0);
+            }
+        }
     });
 });

@@ -67,6 +67,29 @@ const DishSchema = new mongoose.Schema({
         default: 0,
         min: 0
     },
+    // Vi chất dinh dưỡng & Chất xơ tính trên 1 khẩu phần chuẩn của trẻ (tự tổng hợp từ Bảng TPTP Việt Nam 2017)
+    fiber: { type: Number, default: 0, min: 0 },
+    calciumMg: { type: Number, default: 0, min: 0 },
+    ironMg: { type: Number, default: 0, min: 0 },
+    zincMg: { type: Number, default: 0, min: 0 },
+    vitaminAMcg: { type: Number, default: 0, min: 0 },
+    vitaminCMg: { type: Number, default: 0, min: 0 },
+    vitaminDMcg: { type: Number, default: 0, min: 0 },
+    sodiumMg: { type: Number, default: 0, min: 0 },
+    // Tổng khối lượng thực phẩm mua chợ cho 1 suất (đã cộng bù tỷ lệ thải bỏ refusePct %)
+    grossPurchaseGram: { type: Number, default: 0, min: 0 },
+    // Vùng miền ẩm thực đặc trưng & Cờ món thay thế khay riêng cho trẻ dị ứng
+    region: {
+        type: String,
+        enum: ['north', 'central', 'south', 'all_regions'],
+        default: 'all_regions',
+        index: true
+    },
+    isAllergyAlternative: {
+        type: Boolean,
+        default: false,
+        index: true
+    },
     allergens: [{
         type: String,
         trim: true,
@@ -86,10 +109,20 @@ const DishSchema = new mongoose.Schema({
         ingredientName: String,
         quantity: { type: Number, min: 0 },
         unit: String,
+        refusePct: { type: Number, default: 0, min: 0, max: 90 },
+        grossQuantityGram: { type: Number, default: 0, min: 0 },
         calories: { type: Number, default: 0, min: 0 },
         protein: { type: Number, default: 0, min: 0 },
         fat: { type: Number, default: 0, min: 0 },
-        carbs: { type: Number, default: 0, min: 0 }
+        carbs: { type: Number, default: 0, min: 0 },
+        fiber: { type: Number, default: 0, min: 0 },
+        calciumMg: { type: Number, default: 0, min: 0 },
+        ironMg: { type: Number, default: 0, min: 0 },
+        zincMg: { type: Number, default: 0, min: 0 },
+        vitaminAMcg: { type: Number, default: 0, min: 0 },
+        vitaminCMg: { type: Number, default: 0, min: 0 },
+        vitaminDMcg: { type: Number, default: 0, min: 0 },
+        sodiumMg: { type: Number, default: 0, min: 0 }
     }],
     nutritionSourceMode: {
         type: String,
@@ -150,6 +183,18 @@ const DishSchema = new mongoose.Schema({
         trim: true,
         lowercase: true
     }],
+    // Nhãn thành phần & chế độ ăn kiêng đặc thù (contains_pork, contains_beef, contains_animal_meat, contains_allium, contains_fava_bean, high_sugar_or_spicy...)
+    dietaryFlags: [{
+        type: String,
+        trim: true,
+        lowercase: true
+    }],
+    // Mức độ mềm / độ thô mặc định của món (regular: cơm/miếng nhai, soft_rice: bún/phở/mềm, porridge_pureed: cháo/súp/xay nhuyễn)
+    servingTextureLevel: {
+        type: String,
+        enum: ['regular', 'soft_rice', 'porridge_pureed'],
+        default: 'regular'
+    },
     // Danh sách cảnh báo kỵ kết hợp thực phẩm / lưu ý an toàn VSATTP chuyên biệt của món
     incompatibilities: [{
         targetLabel: { type: String, trim: true, default: '' },
@@ -163,6 +208,16 @@ const DishSchema = new mongoose.Schema({
         type: String,
         trim: true,
         default: ''
+    },
+    // Căn cứ văn bản quy phạm pháp luật & tài liệu chuyên môn Quốc gia áp dụng cho món ăn
+    legalBasisCodes: {
+        type: [String],
+        default: () => ['VBHN_01_2021_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT']
+    },
+    legalCitationSummary: {
+        type: String,
+        trim: true,
+        default: 'VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT), Bảng TPTP Việt Nam (Bộ Y tế 2017) & QĐ 1246/QĐ-BYT'
     },
     status: {
         type: String,
@@ -190,6 +245,7 @@ DishSchema.index(
     }
 );
 DishSchema.index({ tenantId: 1, isSystemTemplate: 1, status: 1, category: 1 });
+DishSchema.index({ tenantId: 1, status: 1, category: 1 });
 DishSchema.index({ allergens: 1 });
 
 module.exports = mongoose.model('Dish', DishSchema);

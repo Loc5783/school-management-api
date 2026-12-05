@@ -24,6 +24,9 @@ const Notification = require('../models/zone1_system/Notification');
 const {
     ALLERGEN_CODES,
     ALLERGEN_LABELS_VI,
+    DIETARY_RESTRICTION_LABELS_VI,
+    FOOD_TEXTURE_LABELS_VI,
+    extractStudentDietaryProfile,
     formatNutritionUnitVi,
     normalizeRealKitchenDataForTenant,
     checkAllergyAndDiseaseConflicts,
@@ -45,6 +48,9 @@ const {
 } = require('../services/inventoryTransactionService');
 const { buildTenantFilter, resolveTenantContext, FAIL_CLOSED_FILTER } = require('../services/tenantFilterService');
 const {
+    NUTRITION_LEGAL_DOCUMENTS,
+    MEAL_SCHEDULE_MODES,
+    REGION_LABELS_VI,
     PRESCHOOL_NUTRITION_STANDARDS,
     computeDishNutritionFromIngredients,
     evaluateMacroBalance,
@@ -93,8 +99,10 @@ const MENU_DAY_OFFSETS = {
     tuesday: 1,
     wednesday: 2,
     thursday: 3,
-    friday: 4
+    friday: 4,
+    saturday: 5
 };
+const REQUIRED_MENU_WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
 
 const getIsoWeekNumber = (workDate) => {
     const [year, month, day] = workDate.split('-').map(Number);
@@ -119,6 +127,14 @@ const getDishReference = (dish, existing = {}) => ({
     protein: roundMacro(dish.protein),
     fat: roundMacro(dish.fat),
     carbs: roundMacro(dish.carbs),
+    fiber: roundMacro(dish.fiber),
+    calciumMg: roundMacro(dish.calciumMg),
+    ironMg: roundMacro(dish.ironMg),
+    zincMg: roundMacro(dish.zincMg),
+    vitaminAMcg: Math.round(Number(dish.vitaminAMcg) || 0),
+    vitaminCMg: roundMacro(dish.vitaminCMg),
+    vitaminDMcg: roundMacro(dish.vitaminDMcg),
+    sodiumMg: Math.round(Number(dish.sodiumMg) || 0),
     servingSizeGram: Number(dish.servingSizeGram) || 100,
     allergens: Array.isArray(dish.allergens) ? dish.allergens : [],
     isSystemTemplate: Boolean(dish.isSystemTemplate),
@@ -251,16 +267,30 @@ const appendMenuAudit = (menu, user, action, fromStatus, toStatus, reason = '') 
 };
 
 const validatePublishReadiness = (menu) => {
-    const requiredDays = Object.keys(MENU_DAY_OFFSETS);
+    const requiredDays = REQUIRED_MENU_WEEKDAYS;
+    const isStandardMoet = menu.mealScheduleMode === 'standard_moet';
     const hasCompletePlan = requiredDays.every((dayName) => {
         const day = menu.days.find((entry) => entry.dayOfWeek === dayName);
-        return getMealItems(day?.breakfast).length && getMealItems(day?.morningSnack).length
-            && getLunchItems(day?.lunch, 'mainDishes', 'mainDish').length
-            && getLunchItems(day?.lunch, 'soupDishes', 'soupDish').length
-            && getMealItems(day?.afternoonSnack).length;
+        const mainItems = getLunchItems(day?.lunch, 'mainDishes', 'mainDish');
+        const soupItems = getLunchItems(day?.lunch, 'soupDishes', 'soupDish');
+        const mainIsPorridgeOrSoup = mainItems.some((m) => /^(bột|cháo|súp)/i.test(String(m?.dishName || '').trim()));
+        if (isStandardMoet) {
+            return mainItems.length > 0
+                && (soupItems.length > 0 || mainIsPorridgeOrSoup)
+                && getMealItems(day?.afternoonSnack).length > 0;
+        }
+        return getMealItems(day?.breakfast).length > 0
+            && getMealItems(day?.morningSnack).length > 0
+            && mainItems.length > 0
+            && (soupItems.length > 0 || mainIsPorridgeOrSoup)
+            && getMealItems(day?.afternoonSnack).length > 0;
     });
     if (!hasCompletePlan) {
-        const error = new Error('Chỉ được gửi duyệt khi đã hoàn thiện đủ bữa phục vụ từ Thứ Hai đến Thứ Sáu');
+        const error = new Error(
+            isStandardMoet
+                ? 'Khung chuẩn Bộ GD&ĐT (01/VBHN-BGDĐT) yêu cầu hoàn thiện đủ Bữa trưa và Bữa phụ chiều từ Thứ Hai đến Thứ Sáu trước khi gửi duyệt.'
+                : 'Chỉ được gửi duyệt khi đã hoàn thiện đủ bữa phục vụ từ Thứ Hai đến Thứ Sáu.'
+        );
         error.statusCode = 422;
         throw error;
     }
@@ -331,7 +361,7 @@ const prepareMenuDays = async (days, startDate, req = null) => {
     };
     const dishes = dishConditions.length
         ? await Dish.find(dishQuery)
-            .select('name calories protein fat carbs servingSizeGram allergens isSystemTemplate')
+            .select('name calories protein fat carbs fiber calciumMg ironMg zincMg vitaminAMcg vitaminCMg vitaminDMcg sodiumMg servingSizeGram allergens isSystemTemplate')
             .lean()
         : [];
     const dishesById = new Map(dishes.map((dish) => [String(dish._id), dish]));
@@ -379,6 +409,13 @@ const prepareMenuDays = async (days, startDate, req = null) => {
             const lunchFat = roundMacro(allLunchItems.reduce((total, item) => total + (Number(item.fat) || 0), 0));
             const lunchCarbs = roundMacro(allLunchItems.reduce((total, item) => total + (Number(item.carbs) || 0), 0));
 
+            const allDayItems = [
+                ...(breakfast.items || []),
+                ...(morningSnack.items || []),
+                ...allLunchItems,
+                ...(afternoonSnack.items || [])
+            ];
+
             return {
                 dayOfWeek: day.dayOfWeek,
                 date: startOfWorkDate(addWorkDays(startDate, MENU_DAY_OFFSETS[day.dayOfWeek])),
@@ -403,7 +440,15 @@ const prepareMenuDays = async (days, startDate, req = null) => {
                 totalCalories: breakfast.calories + morningSnack.calories + lunchCalories + afternoonSnack.calories,
                 totalProtein: roundMacro(breakfast.protein + morningSnack.protein + lunchProtein + afternoonSnack.protein),
                 totalFat: roundMacro(breakfast.fat + morningSnack.fat + lunchFat + afternoonSnack.fat),
-                totalCarbs: roundMacro(breakfast.carbs + morningSnack.carbs + lunchCarbs + afternoonSnack.carbs)
+                totalCarbs: roundMacro(breakfast.carbs + morningSnack.carbs + lunchCarbs + afternoonSnack.carbs),
+                totalFiber: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.fiber) || 0), 0)),
+                totalCalciumMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.calciumMg) || 0), 0)),
+                totalIronMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.ironMg) || 0), 0)),
+                totalZincMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.zincMg) || 0), 0)),
+                totalVitaminAMcg: Math.round(allDayItems.reduce((s, i) => s + (Number(i.vitaminAMcg) || 0), 0)),
+                totalVitaminCMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.vitaminCMg) || 0), 0)),
+                totalVitaminDMcg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.vitaminDMcg) || 0), 0)),
+                totalSodiumMg: Math.round(allDayItems.reduce((s, i) => s + (Number(i.sodiumMg) || 0), 0))
             };
         })
         .sort((left, right) => MENU_DAY_OFFSETS[left.dayOfWeek] - MENU_DAY_OFFSETS[right.dayOfWeek]);
@@ -420,6 +465,13 @@ const getMenus = async (req, res) => {
         await normalizeRealKitchenDataForTenant(tenantId);
         await backfillMenuMacrosIfNeeded(tenantId);
         const { classroomId, weekNumber, schoolYear, status, startDate } = req.query;
+        if (
+            (schoolYear !== undefined && typeof schoolYear !== 'string') ||
+            (status !== undefined && typeof status !== 'string') ||
+            (weekNumber !== undefined && typeof weekNumber !== 'string')
+        ) {
+            return res.status(400).json({ message: 'Tham số truy vấn thực đơn không hợp lệ' });
+        }
         const query = { ...buildTenantFilter(req) };
         if (classroomId) assertValidObjectId(classroomId, 'ID lớp học');
         const readableClassroomIds = await getReadableClassroomIds(req.user, req);
@@ -428,9 +480,15 @@ const getMenus = async (req, res) => {
         }
         if (classroomId) query.classroomId = classroomId;
         else if (readableClassroomIds) query.classroomId = { $in: readableClassroomIds };
-        if (weekNumber) query.weekNumber = Number(weekNumber);
-        if (schoolYear) query.schoolYear = schoolYear;
-        if (status && req.user.role !== 'parent') query.status = status;
+        if (weekNumber) {
+            const parsedWeek = Number(weekNumber);
+            if (!Number.isInteger(parsedWeek) || parsedWeek < 1 || parsedWeek > 54) {
+                return res.status(400).json({ message: 'Tuần thực đơn không hợp lệ' });
+            }
+            query.weekNumber = parsedWeek;
+        }
+        if (schoolYear) query.schoolYear = schoolYear.trim();
+        if (status && req.user.role !== 'parent') query.status = status.trim();
         if (req.user.role === 'parent') query.status = 'published';
         if (startDate && isValidWorkDate(startDate)) {
             query.startDate = {
@@ -481,23 +539,47 @@ const getClassroomDietaryAlerts = async (req, res) => {
             status: 'enrolled',
             $or: [
                 { 'allergies.0': { $exists: true } },
+                { 'dietaryRestrictions.0': { $exists: true } },
+                { dietaryNote: { $exists: true, $ne: '' } },
+                { foodTexture: { $in: ['soft_rice', 'porridge_pureed'] } },
                 { 'disease.name': { $exists: true, $ne: '' } }
             ]
-        }).select('fullName allergies disease').lean();
+        }).select('fullName allergies dietaryRestrictions dietaryNote foodTexture disease').lean();
 
-        const alerts = students.map((student) => ({
-            studentId: student._id,
-            studentName: student.fullName,
-            allergies: (student.allergies || []).map((allergy) => ({
-                allergen: allergy.allergen,
-                severity: allergy.severity,
-                note: allergy.note || ''
-            })),
-            medicalReviewRequired: Boolean(student.disease?.name),
-            medicalNote: student.disease?.name || ''
-        }));
+        const alerts = students.map((student) => {
+            const profile = extractStudentDietaryProfile(student);
+            return {
+                studentId: student._id,
+                studentName: student.fullName,
+                allergies: profile.trueAllergies.map((al) => ({
+                    allergen: al.allergenCode !== 'other' ? al.allergenCode : al.allergen,
+                    allergenLabel: al.allergenLabel,
+                    severity: al.severity || 'moderate',
+                    note: al.note || ''
+                })),
+                dietaryRestrictions: profile.dietaryRestrictions.map((code) => ({
+                    code,
+                    label: DIETARY_RESTRICTION_LABELS_VI[code] || code
+                })),
+                foodTexture: profile.foodTexture,
+                foodTextureLabel: FOOD_TEXTURE_LABELS_VI[profile.foodTexture] || 'Cơm thường',
+                dietaryNote: profile.dietaryNote,
+                medicalReviewRequired: Boolean(
+                    profile.medicalCondition ||
+                    profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity))
+                ),
+                medicalNote: profile.medicalCondition || '',
+                dietarySummary: [
+                    ...profile.dietaryRestrictions.map((c) => DIETARY_RESTRICTION_LABELS_VI[c] || c),
+                    profile.foodTexture !== 'regular' ? FOOD_TEXTURE_LABELS_VI[profile.foodTexture] : '',
+                    profile.dietaryNote
+                ]
+                    .filter(Boolean)
+                    .join(' · ')
+            };
+        });
         const blockedAllergens = [...new Set(
-            students.flatMap((student) => (student.allergies || [])
+            alerts.flatMap((al) => (al.allergies || [])
                 .map((allergy) => normalizeAllergen(allergy.allergen))
                 .filter((allergen) => ALLERGEN_CODES.includes(allergen)))
         )];
@@ -544,6 +626,9 @@ const createMenu = async (req, res) => {
             startDate: startOfWorkDate(startDate),
             endDate: startOfWorkDate(addWorkDays(startDate, 4)),
             dietaryType: dietaryType || 'standard',
+            mealScheduleMode: ['standard_moet', 'full_boarding_breakfast'].includes(req.body?.mealScheduleMode)
+                ? req.body.mealScheduleMode
+                : 'full_boarding_breakfast',
             sourceTemplateId: isValidObjectId(req.body?.sourceTemplateId) ? req.body.sourceTemplateId : null,
             sourceTemplateName: String(req.body?.sourceTemplateName || '').trim(),
             medicalNotes: medicalNotes || '',
@@ -835,15 +920,24 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
                 );
             });
 
-            const teacherIds = new Set();
-            if (classroom?.homeroomTeacherId) teacherIds.add(String(classroom.homeroomTeacherId));
+            const rawTeacherCandidateIds = new Set();
+            if (classroom?.homeroomTeacherId) rawTeacherCandidateIds.add(String(classroom.homeroomTeacherId));
             (classroom?.teachers || []).forEach((t) => {
-                if (t?.teacherId) teacherIds.add(String(t.teacherId));
+                if (t?.teacherId) rawTeacherCandidateIds.add(String(t.teacherId));
             });
-            classroomTeacherUsers.forEach((u) => teacherIds.add(String(u._id)));
-            teacherIds.forEach((tid) => {
+            classroomTeacherUsers.forEach((u) => rawTeacherCandidateIds.add(String(u._id)));
+
+            // Chỉ gửi Notification cho các ID thực sự là tài khoản User đang hoạt động (tránh bản ghi mồ côi khi GV chưa cấp TK Web)
+            const validTeacherUsers = rawTeacherCandidateIds.size > 0
+                ? await User.find({
+                    _id: { $in: [...rawTeacherCandidateIds] },
+                    status: 'active',
+                    ...tenantFilter
+                }).select('_id').lean()
+                : [];
+            validTeacherUsers.forEach((u) => {
                 addNotif(
-                    tid,
+                    u._id,
                     hasAllergyTrays
                         ? `⚠ CẢNH BÁO DỊ ỨNG & Thực đơn lớp ${menu.className} (Tuần ${menu.weekNumber})`
                         : `Thực đơn mới lớp ${menu.className} (Tuần ${menu.weekNumber})`,
@@ -1320,9 +1414,17 @@ const createBulkWeeklyMenus = async (req, res) => {
         const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}`;
         const scopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
 
+        const resolvedMealScheduleMode = ['standard_moet', 'full_boarding_breakfast'].includes(req.body?.mealScheduleMode)
+            ? req.body.mealScheduleMode
+            : 'full_boarding_breakfast';
+
         // Kiểm tra điều kiện đủ 5 ngày phục vụ ngay từ đầu trước khi ghi DB khi bật gửi duyệt ngay
         if (autoSubmit) {
-            validatePublishReadiness({ days: preparedDays, allergyWarnings: [] });
+            validatePublishReadiness({
+                days: preparedDays,
+                allergyWarnings: [],
+                mealScheduleMode: resolvedMealScheduleMode
+            });
         }
 
         const cleanSubstitutions = (Array.isArray(rawSubstitutions) ? rawSubstitutions : []).map((sub) => ({
@@ -1407,6 +1509,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                                 scopeLabel,
                                 sourceTemplateId: resolvedTemplateId || existing.sourceTemplateId || null,
                                 sourceTemplateName: resolvedTemplateName !== undefined ? resolvedTemplateName : (existing.sourceTemplateName || ''),
+                                mealScheduleMode: resolvedMealScheduleMode,
                                 dietaryType: effectiveDietaryType,
                                 allergySubstitutions: cleanSubstitutions,
                                 allergyWarnings: classWarnings,
@@ -1461,6 +1564,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                 scopeLabel,
                 sourceTemplateId: resolvedTemplateId,
                 sourceTemplateName: resolvedTemplateName || '',
+                mealScheduleMode: resolvedMealScheduleMode,
                 days: preparedDays,
                 allergySubstitutions: cleanSubstitutions,
                 allergyWarnings: classWarnings,
@@ -1600,6 +1704,24 @@ const checkAllergiesDryRun = async (req, res) => {
 // 2. QUẢN LÝ MÓN ĂN, THỰC ĐƠN MẪU & NGUYÊN LIỆU
 // ==========================================
 
+const getNutritionLegalStandardsController = async (req, res) => {
+    try {
+        return res.json({
+            success: true,
+            data: {
+                legalDocuments: NUTRITION_LEGAL_DOCUMENTS,
+                mealScheduleModes: MEAL_SCHEDULE_MODES,
+                regionLabels: REGION_LABELS_VI,
+                standards: PRESCHOOL_NUTRITION_STANDARDS,
+                ageProfiles: AGE_NUTRITION_PROFILES,
+                dietaryRegimes: DIETARY_REGIME_PROFILES
+            }
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Không thể tải danh mục quy định pháp lý dinh dưỡng' });
+    }
+};
+
 const getMenuTemplatesForSchool = async (req, res) => {
     try {
         await ensurePlatformNutritionLibrarySeeded();
@@ -1610,17 +1732,30 @@ const getMenuTemplatesForSchool = async (req, res) => {
         if (req.query?.season && ['all_year', 'spring_summer', 'autumn_winter'].includes(req.query.season)) {
             query.season = { $in: ['all_year', req.query.season] };
         }
+        if (req.query?.region && ['north', 'central', 'south', 'all_regions'].includes(req.query.region) && req.query.region !== 'all_regions') {
+            query.region = { $in: ['all_regions', req.query.region] };
+        }
+        if (req.query?.mealScheduleMode && ['standard_moet', 'full_boarding_breakfast'].includes(req.query.mealScheduleMode)) {
+            query.mealScheduleMode = req.query.mealScheduleMode;
+        }
         const templates = await MenuTemplate.find(query)
             .sort({ isDefault: -1, targetAgeGroup: 1, name: 1 })
             .lean();
         const data = templates.map((tpl) => ({
             ...tpl,
-            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool')
+            macroEvaluation: evaluateMacroBalance(
+                tpl.averageNutrition || {},
+                tpl.targetAgeGroup || 'preschool',
+                tpl.mealScheduleMode || 'full_boarding_breakfast'
+            )
         }));
         return res.json({
             success: true,
             count: data.length,
             standards: PRESCHOOL_NUTRITION_STANDARDS,
+            mealScheduleModes: MEAL_SCHEDULE_MODES,
+            legalDocuments: NUTRITION_LEGAL_DOCUMENTS,
+            regionLabels: REGION_LABELS_VI,
             data
         });
     } catch (err) {
@@ -1652,6 +1787,12 @@ const getDishes = async (req, res) => {
 
         const query = { status: 'active', ...scopeFilter };
         if (category && typeof category === 'string') query.category = category;
+        if (req.query?.region && ['north', 'central', 'south', 'all_regions'].includes(req.query.region) && req.query.region !== 'all_regions') {
+            query.region = { $in: ['all_regions', req.query.region] };
+        }
+        if (req.query?.allergyAlternativeOnly === 'true' || req.query?.allergyAlternativeOnly === '1') {
+            query.isAllergyAlternative = true;
+        }
         if (typeof search === 'string' && search.trim()) {
             query.name = { $regex: escapeRegex(search.trim().slice(0, 120)), $options: 'i' };
         }
@@ -1825,7 +1966,16 @@ const createDish = async (req, res) => {
             protein,
             fat,
             carbs,
+            fiber: isAuto ? (computed.totals.fiber || 0) : 0,
+            calciumMg: isAuto ? (computed.totals.calciumMg || 0) : 0,
+            ironMg: isAuto ? (computed.totals.ironMg || 0) : 0,
+            zincMg: isAuto ? (computed.totals.zincMg || 0) : 0,
+            vitaminAMcg: isAuto ? (computed.totals.vitaminAMcg || 0) : 0,
+            vitaminCMg: isAuto ? (computed.totals.vitaminCMg || 0) : 0,
+            vitaminDMcg: isAuto ? (computed.totals.vitaminDMcg || 0) : 0,
+            sodiumMg: isAuto ? (computed.totals.sodiumMg || 0) : 0,
             servingSizeGram,
+            grossPurchaseGram: isAuto ? (computed.totals.grossPurchaseGram || servingSizeGram) : servingSizeGram,
             nutritionSourceMode: isAuto ? 'auto_from_ingredients' : 'manual',
             allergens: mergedAllergens,
             ingredients: computed.ingredients,
@@ -1838,7 +1988,9 @@ const createDish = async (req, res) => {
             micronutrientHighlights: scientific.micronutrientHighlights,
             foodSafetyTags: scientific.foodSafetyTags,
             incompatibilities: scientific.incompatibilities,
-            foodSafetyNote: scientific.foodSafetyNote
+            foodSafetyNote: scientific.foodSafetyNote,
+            legalBasisCodes: scientific.legalBasisCodes,
+            legalCitationSummary: scientific.legalCitationSummary
         });
         res.status(201).json({ success: true, message: 'Đã thêm món ăn mới của trường', data: enrichDishScientificProfile(dish.toObject()) });
     } catch (err) {
@@ -1915,6 +2067,15 @@ const updateDish = async (req, res) => {
                 updates.protein = computed.totals.protein;
                 updates.fat = computed.totals.fat;
                 updates.carbs = computed.totals.carbs;
+                updates.fiber = computed.totals.fiber;
+                updates.calciumMg = computed.totals.calciumMg;
+                updates.ironMg = computed.totals.ironMg;
+                updates.zincMg = computed.totals.zincMg;
+                updates.vitaminAMcg = computed.totals.vitaminAMcg;
+                updates.vitaminCMg = computed.totals.vitaminCMg;
+                updates.vitaminDMcg = computed.totals.vitaminDMcg;
+                updates.sodiumMg = computed.totals.sodiumMg;
+                updates.grossPurchaseGram = computed.totals.grossPurchaseGram;
                 if (req.body.servingSizeGram === undefined) {
                     updates.servingSizeGram = computed.totals.servingSizeGram;
                 }
@@ -2342,27 +2503,37 @@ const getInventoryList = async (req, res) => {
         await assertNutritionOversightReader(req);
         const tenantFilter = buildTenantFilter(req);
         await normalizeRealKitchenDataForTenant(req.tenantId || req.user?.tenantId || null);
-        const todayStart = startOfWorkDate(getWorkDate(new Date()));
-        const threeDaysLater = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-        await Inventory.updateMany(
-            { quantity: { $lte: 0 }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
-            { $set: { status: 'depleted' } }
-        );
-        await Inventory.updateMany(
-            { quantity: { $gt: 0 }, expiryDate: { $lt: todayStart }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
-            { $set: { status: 'expired' } }
-        );
-        await Inventory.updateMany(
-            { quantity: { $gt: 0 }, expiryDate: { $gte: todayStart, $lte: threeDaysLater }, status: 'available', ...tenantFilter },
-            { $set: { status: 'near_expiry' } }
-        );
-        await Inventory.updateMany(
-            { quantity: { $gt: 0 }, expiryDate: { $gt: threeDaysLater }, status: 'near_expiry', ...tenantFilter },
-            { $set: { status: 'available' } }
-        );
+        const resolvedTenantKey = String(req.tenantId || req.user?.tenantId || 'legacy');
+        const nowMs = Date.now();
+        if (!global.__inventoryStatusSyncAt) global.__inventoryStatusSyncAt = new Map();
+        const lastSyncedMs = global.__inventoryStatusSyncAt.get(resolvedTenantKey) || 0;
+        if (nowMs - lastSyncedMs >= 5 * 60 * 1000) {
+            global.__inventoryStatusSyncAt.set(resolvedTenantKey, nowMs);
+            const todayStart = startOfWorkDate(getWorkDate(new Date()));
+            const threeDaysLater = new Date(nowMs + 3 * 24 * 60 * 60 * 1000);
+            await Promise.all([
+                Inventory.updateMany(
+                    { quantity: { $lte: 0 }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
+                    { $set: { status: 'depleted' } }
+                ),
+                Inventory.updateMany(
+                    { quantity: { $gt: 0 }, expiryDate: { $lt: todayStart }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
+                    { $set: { status: 'expired' } }
+                ),
+                Inventory.updateMany(
+                    { quantity: { $gt: 0 }, expiryDate: { $gte: todayStart, $lte: threeDaysLater }, status: 'available', ...tenantFilter },
+                    { $set: { status: 'near_expiry' } }
+                ),
+                Inventory.updateMany(
+                    { quantity: { $gt: 0 }, expiryDate: { $gt: threeDaysLater }, status: 'near_expiry', ...tenantFilter },
+                    { $set: { status: 'available' } }
+                )
+            ]);
+        }
         const rawInventories = await Inventory.find(tenantFilter)
             .populate('ingredientId', 'category minStockAlert standardPrice')
             .sort({ createdAt: -1, _id: -1 })
+            .limit(500)
             .lean();
         const inventories = rawInventories.map((lot) => ({
             ...lot,
@@ -3268,6 +3439,8 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
         const {
             targetAgeGroup: rawAgeGroup,
             dietaryRegime = 'balanced',
+            mealScheduleMode = 'full_boarding_breakfast',
+            region = 'all_regions',
             season = 'all_year',
             inventoryMode = 'ignore_inventory',
             strictStockOnly = false,
@@ -3305,7 +3478,7 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
                 status: 'active'
             }).lean(),
             Classroom.find({ ...tenantFilter, status: 'active' })
-                .select('_id name ageGroup capacity')
+                .select('_id name ageGroup maxSize capacity statistics.currentStudents')
                 .lean()
         ]);
 
@@ -3338,7 +3511,10 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
             }).select('_id allergies').lean()
             : [];
 
-        const fallbackCapacity = targetClassrooms.reduce((sum, c) => sum + (Number(c.capacity) || 25), 0) || 30;
+        const fallbackCapacity = targetClassrooms.reduce(
+            (sum, c) => sum + (Number(c.statistics?.currentStudents) || Number(c.maxSize) || Number(c.capacity) || 25),
+            0
+        ) || 30;
         const resolvedHeadcount = Number(headcountOverride) > 0
             ? Math.round(Number(headcountOverride))
             : (enrolledStudents.length > 0 ? enrolledStudents.length : fallbackCapacity);
@@ -3364,6 +3540,10 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
             ingredientsMaster: ingredients,
             targetAgeGroup: resolvedAgeGroup,
             dietaryRegime,
+            mealScheduleMode: ['standard_moet', 'full_boarding_breakfast'].includes(mealScheduleMode)
+                ? mealScheduleMode
+                : 'full_boarding_breakfast',
+            region: ['north', 'central', 'south', 'all_regions'].includes(region) ? region : 'all_regions',
             season: ['all_year', 'spring_summer', 'autumn_winter'].includes(season) ? season : 'all_year',
             inventoryMode,
             strictStockOnly: Boolean(strictStockOnly),
@@ -3459,6 +3639,7 @@ module.exports = {
     cloneMenu,
     checkAllergiesDryRun,
     // Dishes, Templates & Ingredients
+    getNutritionLegalStandardsController,
     getMenuTemplatesForSchool,
     getDishes,
     getDishById,

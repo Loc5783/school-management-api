@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import { getDailyClassAttendanceOverview } from '../api/attendance';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
 
@@ -41,6 +42,7 @@ export default function AttendanceClassList() {
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const [query, setQuery] = useState('');
+  const [campusFilter, setCampusFilter] = useState('all');
 
   useEffect(() => {
     let active = true;
@@ -110,9 +112,18 @@ export default function AttendanceClassList() {
     return qs ? `?${qs}` : '';
   }, [location.search, selectedDate, todayStr]);
 
-  const visibleClasses = classrooms.filter((item) =>
-    `${item.name} ${item.fullName || ''}`.toLowerCase().includes(query.toLowerCase())
+  const campusNamesFromClasses = useMemo(
+    () => [...new Set(classrooms.map((c) => String(c.campus || 'Cơ sở chính').trim()).filter(Boolean))],
+    [classrooms]
   );
+
+  const visibleClasses = classrooms.filter((item) => {
+    if (campusFilter !== 'all') {
+      const itemCampus = String(item.campus || 'Cơ sở chính').trim().toLowerCase();
+      if (itemCampus !== campusFilter.toLowerCase()) return false;
+    }
+    return `${item.name} ${item.fullName || ''}`.toLowerCase().includes(query.toLowerCase());
+  });
 
   return (
     <AppShell
@@ -262,6 +273,17 @@ export default function AttendanceClassList() {
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm lớp học..." />
             </label>
           </div>
+        </div>
+
+        <div style={{ padding: '0 22px 10px' }}>
+          <CampusFilterBar
+            campuses={campusNamesFromClasses}
+            selectedCampus={campusFilter}
+            onSelectCampus={setCampusFilter}
+            totalCount={classrooms.length}
+            canManageCampuses={role === 'admin'}
+            compact
+          />
         </div>
 
         {loading ? (

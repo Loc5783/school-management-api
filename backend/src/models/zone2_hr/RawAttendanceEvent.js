@@ -118,6 +118,8 @@ RawAttendanceEventSchema.index(
 RawAttendanceEventSchema.index({ tenantId: 1, userId: 1, occurredAt: 1 });
 RawAttendanceEventSchema.index({ tenantId: 1, userId: 1, workDate: 1 });
 RawAttendanceEventSchema.index({ tenantId: 1, studentId: 1, workDate: 1 });
+RawAttendanceEventSchema.index({ tenantId: 1, mappingStatus: 1, deviceId: 1, occurredAt: -1 });
+RawAttendanceEventSchema.index({ tenantId: 1, workDate: 1, subjectType: 1 });
 RawAttendanceEventSchema.index({ userId: 1, occurredAt: 1 });
 RawAttendanceEventSchema.index({ userId: 1, workDate: 1 });
 RawAttendanceEventSchema.index({ occurredAt: 1 });

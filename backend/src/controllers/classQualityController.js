@@ -41,7 +41,7 @@ const getClassQualityReport = async (req, res) => {
     }
 
     const classrooms = await Classroom.find(classFilter)
-      .select('name schoolYear homeroomTeacherId teachers maxSize maxCapacity requiredTeachers')
+      .select('name campus schoolYear homeroomTeacherId teachers maxSize maxCapacity requiredTeachers teachingWeekdays')
       .lean();
 
     if (!classrooms.length) {
@@ -111,15 +111,21 @@ const getClassQualityReport = async (req, res) => {
       feedbacksByClass.get(cId).push(fb);
     });
 
-    // Lấy đánh giá chuyên môn giáo viên (StaffReview)
-    const teacherUserIds = [
+    // Lấy đánh giá chuyên môn giáo viên (StaffReview) — hỗ trợ cả GV đã có tài khoản User lẫn GV chưa cấp TK Web (Employee._id)
+    const teacherRefIds = [
       ...new Set(classrooms.flatMap((c) => [c.homeroomTeacherId, ...(c.teachers || []).map((t) => t.teacherId)].filter(Boolean).map(String)))
     ];
 
-    const employees = await Employee.find({ userId: { $in: teacherUserIds }, ...tenantFilter })
-      .select('fullName userId employeeCode')
-      .lean();
-    const employeeByUserId = new Map(employees.map((e) => [String(e.userId), e]));
+    const employees = teacherRefIds.length
+      ? await Employee.find({
+          $or: [{ userId: { $in: teacherRefIds } }, { _id: { $in: teacherRefIds } }],
+          ...tenantFilter
+        })
+          .select('fullName userId employeeCode')
+          .lean()
+      : [];
+    const employeeByUserId = new Map(employees.filter((e) => e.userId).map((e) => [String(e.userId), e]));
+    const employeeById = new Map(employees.map((e) => [String(e._id), e]));
     const employeeIds = employees.map((e) => e._id);
 
     // Tìm review trong kỳ tương ứng (ví dụ YYYY-MM)
@@ -140,12 +146,25 @@ const getClassQualityReport = async (req, res) => {
       const classCareReports = careReportsByClass.get(cId) || [];
       const classFeedbacks = feedbacksByClass.get(cId) || [];
 
-      // 1. Phân tích chuyên cần:
-      // Tập hợp các ngày học thực tế có ghi nhận điểm danh
-      const uniqueDays = [...new Set(classAtts.map((a) => a.attendanceDateKey || a.attendDate?.toISOString().slice(0, 10)).filter(Boolean))];
+      // 1. Phân tích chuyên cần chuẩn ngày học chính khóa của lớp (`teachingWeekdays`, mặc định Thứ 2–Thứ 6):
+      // Bỏ qua các ngày nghỉ cuối tuần (Thứ 7, Chủ Nhật) không nằm trong lịch dạy của lớp để các lượt quét thử nghiệm lẻ
+      // vào cuối tuần không làm tăng mẫu số ngày học gây sai lệch tỷ lệ chuyên cần của cả lớp.
+      const allowedWeekdays = new Set(
+        Array.isArray(cls.teachingWeekdays) && cls.teachingWeekdays.length > 0
+          ? cls.teachingWeekdays.map(Number)
+          : [1, 2, 3, 4, 5]
+      );
+      const validClassAtts = classAtts.filter((a) => {
+        const dKey = a.attendanceDateKey || a.attendDate?.toISOString().slice(0, 10);
+        if (!dKey || !/^\d{4}-\d{2}-\d{2}$/.test(dKey)) return false;
+        const wd = new Date(`${dKey}T00:00:00.000Z`).getUTCDay();
+        return allowedWeekdays.has(wd);
+      });
+
+      const uniqueDays = [...new Set(validClassAtts.map((a) => a.attendanceDateKey || a.attendDate?.toISOString().slice(0, 10)).filter(Boolean))];
       const schoolDaysCount = uniqueDays.length;
 
-      // Mẫu số: Tổng số lượt học sinh = số trẻ đang học * số ngày học
+      // Mẫu số: Tổng số lượt học sinh = số trẻ đang học * số ngày học chính khóa
       const denominator = classStudents.length * schoolDaysCount;
 
       let presentCount = 0;
@@ -153,7 +172,7 @@ const getClassQualityReport = async (req, res) => {
       let excusedAbsentCount = 0;
       let unexcusedAbsentCount = 0;
 
-      classAtts.forEach((a) => {
+      validClassAtts.forEach((a) => {
         if (a.status === 'present') presentCount += 1;
         else if (a.status === 'late') lateCount += 1;
         else if (a.status === 'absent_permission') excusedAbsentCount += 1;
@@ -187,16 +206,19 @@ const getClassQualityReport = async (req, res) => {
       const inProgressFeedbacks = classFeedbacks.filter((fb) => fb.status === 'in_progress');
       const resolvedFeedbacks = classFeedbacks.filter((fb) => ['responded', 'closed'].includes(fb.status));
 
-      // 4. Đánh giá giáo viên phụ trách:
+      // 4. Đánh giá giáo viên phụ trách (khử trùng lặp Chủ nhiệm giữa homeroomTeacherId và cls.teachers):
       const teacherReviews = [];
-      const teachersList = [
+      const rawTeachersList = [
         cls.homeroomTeacherId ? { id: cls.homeroomTeacherId, role: 'homeroom' } : null,
         ...(cls.teachers || []).map((t) => ({ id: t.teacherId, role: t.role }))
       ].filter(Boolean);
 
-      teachersList.forEach((t) => {
-        const emp = employeeByUserId.get(String(t.id));
-        if (emp) {
+      const seenEmployeeIds = new Set();
+      rawTeachersList.forEach((t) => {
+        const keyStr = String(t.id);
+        const emp = employeeByUserId.get(keyStr) || employeeById.get(keyStr);
+        if (emp && !seenEmployeeIds.has(String(emp._id))) {
+          seenEmployeeIds.add(String(emp._id));
           const rev = reviewsByEmployeeId.get(String(emp._id));
           if (rev) {
             teacherReviews.push({

@@ -19,10 +19,22 @@ const {
 } = require('../services/schoolEntityCascadeService');
 const { isValidWorkDate, getWorkDate } = require('../utils/dateHelpers');
 
-const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'disease', 'emergencyContact', 'admissionDate'];
-const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents'];
-const TEACHER_MUTABLE = ['nickname', 'avatar', 'notes', 'healthInsuranceCode', 'bloodType'];
-const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'disease', 'emergencyContact', 'authorizedPickers'];
+const VALID_DIETARY_RESTRICTIONS = new Set([
+    'vegetarian',
+    'vegetarian_lunar',
+    'no_pork',
+    'no_beef',
+    'no_seafood',
+    'no_allium',
+    'low_sugar_no_spicy',
+    'g6pd_deficiency'
+]);
+const VALID_FOOD_TEXTURES = new Set(['regular', 'soft_rice', 'porridge_pureed']);
+
+const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact', 'admissionDate'];
+const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact'];
+const TEACHER_MUTABLE = ['nickname', 'avatar', 'notes', 'healthInsuranceCode', 'bloodType', 'dietaryNote', 'foodTexture'];
+const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact', 'authorizedPickers'];
 const VALID_BLOOD_TYPES = new Set(['', 'A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
 const SORTS = new Set(['fullName', 'studentCode', 'birthDate', 'admissionDate', 'createdAt', 'updatedAt']);
 const mutableFieldsFor = (role, creating = false) => role === 'teacher'
@@ -170,6 +182,59 @@ const validatePayload = (data, creating = false) => {
             if (String(picker.vehicleType || '').length > 80 || String(picker.vehiclePlate || '').length > 20) throw httpError('Thông tin phương tiện người đón quá dài', 422);
         }
     }
+    if (data.dietaryRestrictions != null) {
+        if (!Array.isArray(data.dietaryRestrictions) || data.dietaryRestrictions.length > 10) {
+            throw httpError('Danh sách chế độ ăn kiêng không hợp lệ', 422);
+        }
+        data.dietaryRestrictions = [...new Set(
+            data.dietaryRestrictions
+                .map((r) => String(r || '').trim())
+                .filter((r) => VALID_DIETARY_RESTRICTIONS.has(r))
+        )];
+    }
+    if (data.dietaryNote != null) {
+        data.dietaryNote = String(data.dietaryNote || '').trim().slice(0, 500);
+    }
+    if (data.foodTexture != null) {
+        const cleanTex = String(data.foodTexture || '').trim();
+        if (!VALID_FOOD_TEXTURES.has(cleanTex)) throw httpError('Độ mềm thức ăn không hợp lệ', 422);
+        data.foodTexture = cleanTex;
+    }
+};
+
+const normalizeParentalConsentInput = (rawConsent, actorUser, existingConsent = null) => {
+    if (rawConsent === undefined) return existingConsent || undefined;
+    const isBoolTrue = rawConsent === true || rawConsent === 'true';
+    const isObjTrue = Boolean(rawConsent && typeof rawConsent === 'object' && rawConsent.consented === true);
+    const consented = isBoolTrue || isObjTrue;
+    if (!consented) {
+        return {
+            consented: false,
+            consentedAt: null,
+            consentedByUserId: null,
+            consentedByName: '',
+            policyVersion: 'LUAT91-2025-ND356-2025',
+            consentMethod: 'school_verified_form'
+        };
+    }
+    if (existingConsent?.consented && existingConsent?.consentedAt) {
+        return {
+            consented: true,
+            consentedAt: existingConsent.consentedAt,
+            consentedByUserId: existingConsent.consentedByUserId || actorUser?._id || null,
+            consentedByName: existingConsent.consentedByName || actorName(actorUser),
+            policyVersion: (typeof rawConsent === 'object' && rawConsent.policyVersion) || existingConsent.policyVersion || 'LUAT91-2025-ND356-2025',
+            consentMethod: (typeof rawConsent === 'object' && rawConsent.consentMethod) || existingConsent.consentMethod || 'school_verified_form'
+        };
+    }
+    return {
+        consented: true,
+        consentedAt: new Date(),
+        consentedByUserId: actorUser?._id || null,
+        consentedByName: actorName(actorUser),
+        policyVersion: (typeof rawConsent === 'object' && rawConsent.policyVersion) || 'LUAT91-2025-ND356-2025',
+        consentMethod: (typeof rawConsent === 'object' && rawConsent.consentMethod) || 'school_verified_form'
+    };
 };
 const scopedFilter = async (user, filter, classroomId, req) => {
     if (!isParent(user) && user?.role !== 'teacher' && user?.role !== 'hr' && !hasSchoolWideReadAccess(user)) {
@@ -226,8 +291,13 @@ const createStudent = async (req, res) => {
                 ? await assertPersonCodeAvailable({ code: rawManualCode, tenantId, session })
                 : await generateStudentCode(admissionDate, session, tenantId, data.schoolYear);
 
+            const resolvedConsent = normalizeParentalConsentInput(
+                req.body?.parentalConsent ?? req.body?.guardianConsentConfirmed,
+                req.user
+            );
             const studentPayload = {
                 ...data,
+                ...(resolvedConsent ? { parentalConsent: resolvedConsent } : {}),
                 authorizedPickers: buildAuthorizedPickersFromParents(data.parents, data.authorizedPickers),
                 fullName: data.fullName.trim(),
                 classroomId: classroom._id,
@@ -253,16 +323,29 @@ const createStudent = async (req, res) => {
 
 const getAllStudents = async (req, res) => {
     try {
-        const { classroomId, status, schoolYear, search, sortBy = 'fullName', sortOrder = 'asc' } = req.query;
+        const { classroomId, campus, status, schoolYear, search, includePickupContext, sortBy = 'fullName', sortOrder = 'asc' } = req.query;
         const page = Number(req.query.page || 1); const limit = Number(req.query.limit || 20);
         if (classroomId && !isValidStudentId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
-        if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({ message: 'Thông tin phân trang không hợp lệ' });
+        if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 150) return res.status(400).json({ message: 'Thông tin phân trang không hợp lệ' });
         if (!SORTS.has(sortBy) || !['asc', 'desc'].includes(sortOrder)) return res.status(400).json({ message: 'Thông tin sắp xếp không hợp lệ' });
         if (status && status !== 'all' && !STUDENT_STATUSES.includes(status)) return res.status(400).json({ message: 'Trạng thái học sinh không hợp lệ' });
         if (schoolYear !== undefined && typeof schoolYear !== 'string') return res.status(400).json({ message: 'Năm học lọc không hợp lệ' });
+        if (campus !== undefined && typeof campus !== 'string') return res.status(400).json({ message: 'Phân hiệu lọc không hợp lệ' });
         if (search !== undefined && typeof search !== 'string') return res.status(400).json({ message: 'Từ khóa tìm kiếm không hợp lệ' });
         let filter = {};
-        if (classroomId) filter.classroomId = classroomId;
+        if (classroomId) {
+            filter.classroomId = classroomId;
+        } else if (typeof campus === 'string' && campus.trim() && campus.trim() !== 'all') {
+            const tenantFilter = buildTenantFilter(req);
+            const cleanCampus = campus.trim();
+            const campusClasses = await Classroom.find({
+                ...tenantFilter,
+                ...(cleanCampus === 'Cơ sở chính'
+                    ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
+                    : { campus: cleanCampus })
+            }).select('_id').lean();
+            filter.classroomId = { $in: campusClasses.map((c) => c._id) };
+        }
         if (typeof schoolYear === 'string' && schoolYear.trim()) filter.schoolYear = schoolYear.trim();
         if (status && status !== 'all') filter.status = status; else if (!status) filter.status = 'enrolled';
         if (typeof search === 'string' && search.trim()) {
@@ -275,8 +358,18 @@ const getAllStudents = async (req, res) => {
             ];
         }
         filter = await scopedFilter(req.user, filter, classroomId, req);
-        const [students, total] = await Promise.all([Student.find(filter).sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1, _id: 1 }).skip((page - 1) * limit).limit(limit), Student.countDocuments(filter)]);
-        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, 'list')), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+        const allowPickupInList = Boolean(classroomId && includePickupContext === 'true');
+        const listMode = allowPickupInList ? 'attendance_list' : 'list';
+        const [students, total] = await Promise.all([
+            Student.find(filter)
+                .select('-dailyReports -growthRecords -vaccinations -statusHistory -notes')
+                .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1, _id: 1 })
+                .skip((page - 1) * limit)
+                .limit(limit)
+                .lean(),
+            Student.countDocuments(filter)
+        ]);
+        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, listMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
 
@@ -329,6 +422,13 @@ const updateStudent = async (req, res) => {
             const currentInTx = await Student.findOne({ _id: current._id, ...tenantFilter }).session(session);
             if (!currentInTx) throw httpError('Không tìm thấy học sinh', 404);
 
+            if (Object.hasOwn(updates, 'parentalConsent') || Object.hasOwn(req.body || {}, 'guardianConsentConfirmed')) {
+                updates.parentalConsent = normalizeParentalConsentInput(
+                    updates.parentalConsent ?? req.body?.guardianConsentConfirmed,
+                    req.user,
+                    currentInTx.parentalConsent
+                );
+            }
             if (Object.hasOwn(updates, 'studentCode')) {
                 updates.studentCode = await assertPersonCodeAvailable({
                     code: updates.studentCode,
@@ -512,13 +612,21 @@ const saveDailyReport = async (req, res) => {
         await student.save();
         const saved = student.dailyReports.find((item) => new Date(item.reportDate).toISOString().slice(0, 10) === dateKey);
         const parents = await User.find({ role: 'parent', status: 'active', 'parentInfo.studentIds': student._id, ...tenantFilter }).select('_id').lean();
-        await Promise.all(parents.map((parent) => Notification.create({
-            ...(tenantId ? { tenantId } : {}),
-            recipientId: parent._id, title: `Sổ chăm sóc: ${student.fullName}`,
-            message: `Giáo viên đã cập nhật tình hình ăn, ngủ, sức khỏe và hoạt động ngày ${reportDate.toLocaleDateString('vi-VN')}.`,
-            type: 'info', link: '/parent-portal', createdBy: req.user._id,
-            metadata: { studentId: student._id, dailyReportId: saved?._id }
-        })));
+        if (parents.length > 0) {
+            await Notification.insertMany(
+                parents.map((parent) => ({
+                    ...(tenantId ? { tenantId } : {}),
+                    recipientId: parent._id,
+                    title: `Sổ chăm sóc: ${student.fullName}`,
+                    message: `Giáo viên đã cập nhật tình hình ăn, ngủ, sức khỏe và hoạt động ngày ${reportDate.toLocaleDateString('vi-VN')}.`,
+                    type: 'info',
+                    link: '/parent-portal',
+                    createdBy: req.user._id,
+                    metadata: { studentId: student._id, dailyReportId: saved?._id }
+                })),
+                { ordered: false }
+            );
+        }
         return res.json({ success: true, message: 'Đã lưu và gửi sổ chăm sóc cho phụ huynh', data: saved });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
@@ -1094,6 +1202,18 @@ const confirmExcelImport = async (req, res) => {
                     disease: data.disease,
                     classroomId: data.classroomId,
                     className: data.className,
+                    ...(req.body?.parentalConsent || req.body?.guardianConsentConfirmed
+                        ? {
+                            parentalConsent: {
+                                consented: true,
+                                consentedAt: now,
+                                consentedByUserId: req.user._id,
+                                consentedByName: actorFullName,
+                                policyVersion: 'LUAT91-2025-ND356-2025',
+                                consentMethod: 'excel_batch_verified'
+                            }
+                        }
+                        : {}),
                     status: 'enrolled',
                     schoolYear: data.schoolYear || deriveSchoolYear(effectiveAdmissionDate),
                     admissionDate: effectiveAdmissionDate,
@@ -1540,16 +1660,21 @@ const transferStudentClassroom = async (req, res) => {
                 effectiveDate: targetEffectiveDate
             }, session);
 
-            // Buffer notifications inside session
+            // Buffer notifications inside session (chỉ gửi cho ID là tài khoản User thực sự đang hoạt động)
             const recipients = new Set();
-            if (fromClassroom.homeroomTeacherId) recipients.add(String(fromClassroom.homeroomTeacherId));
-            if (toClassroom.homeroomTeacherId) recipients.add(String(toClassroom.homeroomTeacherId));
-
-            const parentUsers = await User.find({
-                role: 'parent',
-                'parentInfo.studentIds': studentDoc._id,
-                ...tenantFilter
-            }).select('_id').session(session);
+            const candidateHomeroomIds = [fromClassroom.homeroomTeacherId, toClassroom.homeroomTeacherId].filter(Boolean);
+            const [validHomeroomUsers, parentUsers] = await Promise.all([
+                candidateHomeroomIds.length > 0
+                    ? User.find({ _id: { $in: candidateHomeroomIds }, status: 'active', ...tenantFilter }).select('_id').session(session)
+                    : Promise.resolve([]),
+                User.find({
+                    role: 'parent',
+                    status: 'active',
+                    'parentInfo.studentIds': studentDoc._id,
+                    ...tenantFilter
+                }).select('_id').session(session)
+            ]);
+            for (const tUser of validHomeroomUsers) recipients.add(String(tUser._id));
             for (const p of parentUsers) recipients.add(String(p._id));
 
             const notifTenantId = req.tenantId || req.user?.tenantId || studentDoc.tenantId || null;

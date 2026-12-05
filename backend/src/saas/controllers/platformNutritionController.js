@@ -20,6 +20,9 @@ const MenuTemplate = require('../../models/zone5_nutrition/MenuTemplate');
 const { isValidObjectId } = require('../../utils/idValidation');
 const { ALLERGEN_CODES, normalizeAllergen } = require('../../services/nutritionService');
 const {
+    NUTRITION_LEGAL_DOCUMENTS,
+    MEAL_SCHEDULE_MODES,
+    REGION_LABELS_VI,
     PRESCHOOL_NUTRITION_STANDARDS,
     computeDishNutritionFromIngredients,
     evaluateMacroBalance,
@@ -51,6 +54,8 @@ const VALID_DIETARY_REGIMES = new Set([
 ]);
 const VALID_DISH_AGE_ENUM = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6', 'all']);
 const VALID_SEASONS = new Set(['all_year', 'spring_summer', 'autumn_winter']);
+const VALID_REGIONS = new Set(['north', 'central', 'south', 'all_regions']);
+const VALID_MEAL_SCHEDULE_MODES = new Set(['standard_moet', 'full_boarding_breakfast']);
 
 const normalizeDishAgeGroups = (rawAgeGroup) => {
     if (!Array.isArray(rawAgeGroup) || !rawAgeGroup.length) return ['all'];
@@ -149,7 +154,11 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
 
         const templates = rawTemplates.map((tpl) => ({
             ...tpl,
-            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool'),
+            macroEvaluation: evaluateMacroBalance(
+                tpl.averageNutrition || {},
+                tpl.targetAgeGroup || 'preschool',
+                tpl.mealScheduleMode || 'full_boarding_breakfast'
+            ),
             compatibilityReport: evaluateWeekMenuCompatibility(tpl.days || [], dishLookup, tpl.targetAgeGroup || 'preschool')
         }));
 
@@ -157,10 +166,18 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
             acc[d.category] = (acc[d.category] || 0) + 1;
             return acc;
         }, {});
+        const regionCounts = dishes.reduce((acc, d) => {
+            const rg = d.region || 'all_regions';
+            acc[rg] = (acc[rg] || 0) + 1;
+            return acc;
+        }, {});
 
         return res.json({
             success: true,
             data: {
+                legalDocuments: NUTRITION_LEGAL_DOCUMENTS,
+                mealScheduleModes: MEAL_SCHEDULE_MODES,
+                regionLabels: REGION_LABELS_VI,
                 standards: PRESCHOOL_NUTRITION_STANDARDS,
                 ageProfiles: AGE_NUTRITION_PROFILES,
                 dietaryRegimes: DIETARY_REGIME_PROFILES,
@@ -171,7 +188,9 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
                     totalStandardIngredients: ingredients.length,
                     totalPlatformDishes: dishes.length,
                     totalMenuTemplates: templates.length,
-                    categoryCounts
+                    totalLegalDocuments: NUTRITION_LEGAL_DOCUMENTS.length,
+                    categoryCounts,
+                    regionCounts
                 }
             }
         });
@@ -262,8 +281,21 @@ const createPlatformIngredientHandler = async (req, res) => {
             proteinPer100g: sanitizeNonNegativeNumber(proteinPer100g, 0),
             fatPer100g: sanitizeNonNegativeNumber(fatPer100g, 0),
             carbsPer100g: sanitizeNonNegativeNumber(carbsPer100g, 0),
+            fiberPer100g: sanitizeNonNegativeNumber(req.body?.fiberPer100g, 0),
+            refusePct: Math.min(85, sanitizeNonNegativeNumber(req.body?.refusePct, 0)),
+            calciumMgPer100g: sanitizeNonNegativeNumber(req.body?.calciumMgPer100g, 0),
+            ironMgPer100g: sanitizeNonNegativeNumber(req.body?.ironMgPer100g, 0),
+            zincMgPer100g: sanitizeNonNegativeNumber(req.body?.zincMgPer100g, 0),
+            vitaminAMcgPer100g: Math.round(sanitizeNonNegativeNumber(req.body?.vitaminAMcgPer100g, 0)),
+            vitaminCMgPer100g: sanitizeNonNegativeNumber(req.body?.vitaminCMgPer100g, 0),
+            vitaminDMcgPer100g: sanitizeNonNegativeNumber(req.body?.vitaminDMcgPer100g, 0),
+            sodiumMgPer100g: Math.round(sanitizeNonNegativeNumber(req.body?.sodiumMgPer100g, 0)),
             standardPrice: Math.round(sanitizeNonNegativeNumber(standardPrice, 0)),
             allergens: cleanAllergens,
+            vnFoodGroupLabel: String(req.body?.vnFoodGroupLabel || '').trim(),
+            legalSourceCitation: String(
+                req.body?.legalSourceCitation || 'Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng (Bộ Y tế, 2017)'
+            ).trim(),
             description: String(description || 'Nguyên liệu chuẩn dinh dưỡng Hoa Nắng').trim(),
             status: 'active'
         });
@@ -325,6 +357,16 @@ const updatePlatformIngredientHandler = async (req, res) => {
         if (body.carbsPer100g !== undefined) {
             existing.carbsPer100g = sanitizeNonNegativeNumber(body.carbsPer100g, 0);
         }
+        if (body.fiberPer100g !== undefined) existing.fiberPer100g = sanitizeNonNegativeNumber(body.fiberPer100g, 0);
+        if (body.refusePct !== undefined) existing.refusePct = Math.min(85, sanitizeNonNegativeNumber(body.refusePct, 0));
+        if (body.calciumMgPer100g !== undefined) existing.calciumMgPer100g = sanitizeNonNegativeNumber(body.calciumMgPer100g, 0);
+        if (body.ironMgPer100g !== undefined) existing.ironMgPer100g = sanitizeNonNegativeNumber(body.ironMgPer100g, 0);
+        if (body.zincMgPer100g !== undefined) existing.zincMgPer100g = sanitizeNonNegativeNumber(body.zincMgPer100g, 0);
+        if (body.vitaminAMcgPer100g !== undefined) existing.vitaminAMcgPer100g = Math.round(sanitizeNonNegativeNumber(body.vitaminAMcgPer100g, 0));
+        if (body.vitaminCMgPer100g !== undefined) existing.vitaminCMgPer100g = sanitizeNonNegativeNumber(body.vitaminCMgPer100g, 0);
+        if (body.vitaminDMcgPer100g !== undefined) existing.vitaminDMcgPer100g = sanitizeNonNegativeNumber(body.vitaminDMcgPer100g, 0);
+        if (body.sodiumMgPer100g !== undefined) existing.sodiumMgPer100g = Math.round(sanitizeNonNegativeNumber(body.sodiumMgPer100g, 0));
+        if (body.legalSourceCitation !== undefined) existing.legalSourceCitation = String(body.legalSourceCitation || '').trim();
         if (body.standardPrice !== undefined) {
             existing.standardPrice = Math.round(sanitizeNonNegativeNumber(body.standardPrice, 0));
         }
@@ -364,6 +406,15 @@ const updatePlatformIngredientHandler = async (req, res) => {
                                 protein: computed.totals.protein,
                                 fat: computed.totals.fat,
                                 carbs: computed.totals.carbs,
+                                fiber: computed.totals.fiber,
+                                calciumMg: computed.totals.calciumMg,
+                                ironMg: computed.totals.ironMg,
+                                zincMg: computed.totals.zincMg,
+                                vitaminAMcg: computed.totals.vitaminAMcg,
+                                vitaminCMg: computed.totals.vitaminCMg,
+                                vitaminDMcg: computed.totals.vitaminDMcg,
+                                sodiumMg: computed.totals.sodiumMg,
+                                grossPurchaseGram: computed.totals.grossPurchaseGram,
                                 allergens: computed.allergens.filter((al) => ALLERGEN_CODES.includes(al))
                             }
                         }
@@ -485,15 +536,31 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
         ? normalizeDishAgeGroups(body.ageGroup)
         : (existingDish?.ageGroup || ['all']);
 
+    const region = VALID_REGIONS.has(body.region) ? body.region : (existingDish?.region || 'all_regions');
+    const isAllergyAlternative = body.isAllergyAlternative !== undefined
+        ? Boolean(body.isAllergyAlternative)
+        : Boolean(existingDish?.isAllergyAlternative);
+
     const basePayload = {
         name: cleanName,
         category,
+        region,
+        isAllergyAlternative,
         ageGroup,
         servingSizeGram,
+        grossPurchaseGram: isAuto ? (computed.totals.grossPurchaseGram || servingSizeGram) : servingSizeGram,
         calories,
         protein,
         fat,
         carbs,
+        fiber: isAuto ? (computed.totals.fiber || 0) : sanitizeNonNegativeNumber(body.fiber ?? existingDish?.fiber, 0),
+        calciumMg: isAuto ? (computed.totals.calciumMg || 0) : sanitizeNonNegativeNumber(body.calciumMg ?? existingDish?.calciumMg, 0),
+        ironMg: isAuto ? (computed.totals.ironMg || 0) : sanitizeNonNegativeNumber(body.ironMg ?? existingDish?.ironMg, 0),
+        zincMg: isAuto ? (computed.totals.zincMg || 0) : sanitizeNonNegativeNumber(body.zincMg ?? existingDish?.zincMg, 0),
+        vitaminAMcg: isAuto ? (computed.totals.vitaminAMcg || 0) : Math.round(sanitizeNonNegativeNumber(body.vitaminAMcg ?? existingDish?.vitaminAMcg, 0)),
+        vitaminCMg: isAuto ? (computed.totals.vitaminCMg || 0) : sanitizeNonNegativeNumber(body.vitaminCMg ?? existingDish?.vitaminCMg, 0),
+        vitaminDMcg: isAuto ? (computed.totals.vitaminDMcg || 0) : sanitizeNonNegativeNumber(body.vitaminDMcg ?? existingDish?.vitaminDMcg, 0),
+        sodiumMg: isAuto ? (computed.totals.sodiumMg || 0) : Math.round(sanitizeNonNegativeNumber(body.sodiumMg ?? existingDish?.sodiumMg, 0)),
         allergens: mergedAllergens,
         ingredients: computed.ingredients,
         nutritionSourceMode: isAuto ? 'auto_from_ingredients' : 'manual',
@@ -546,7 +613,11 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
         micronutrientHighlights: enriched.micronutrientHighlights,
         foodSafetyTags: enriched.foodSafetyTags,
         incompatibilities: enriched.incompatibilities,
-        foodSafetyNote: enriched.foodSafetyNote
+        foodSafetyNote: enriched.foodSafetyNote,
+        legalBasisCodes: Array.isArray(body.legalBasisCodes) && body.legalBasisCodes.length > 0
+            ? body.legalBasisCodes
+            : enriched.legalBasisCodes,
+        legalCitationSummary: String(body.legalCitationSummary ?? existingDish?.legalCitationSummary ?? enriched.legalCitationSummary).trim()
     };
 };
 
@@ -695,7 +766,11 @@ const listPlatformMenuTemplatesHandler = async (req, res) => {
             .lean();
         const data = templates.map((tpl) => ({
             ...tpl,
-            macroEvaluation: evaluateMacroBalance(tpl.averageNutrition || {}, tpl.targetAgeGroup || 'preschool')
+            macroEvaluation: evaluateMacroBalance(
+                tpl.averageNutrition || {},
+                tpl.targetAgeGroup || 'preschool',
+                tpl.mealScheduleMode || 'full_boarding_breakfast'
+            )
         }));
         return res.json({ success: true, count: data.length, data });
     } catch (error) {
@@ -756,6 +831,10 @@ const createPlatformMenuTemplateHandler = async (req, res) => {
         const dietaryRegime = VALID_DIETARY_REGIMES.has(req.body?.dietaryRegime)
             ? req.body.dietaryRegime
             : 'balanced';
+        const region = VALID_REGIONS.has(req.body?.region) ? req.body.region : 'all_regions';
+        const mealScheduleMode = VALID_MEAL_SCHEDULE_MODES.has(req.body?.mealScheduleMode)
+            ? req.body.mealScheduleMode
+            : 'full_boarding_breakfast';
         const resolvedCode = code
             ? String(code).trim().toUpperCase()
             : await generateUniquePlatformCode(MenuTemplate, 'TPL', cleanName);
@@ -767,6 +846,12 @@ const createPlatformMenuTemplateHandler = async (req, res) => {
             targetAgeGroup,
             dietaryRegime,
             season,
+            region,
+            mealScheduleMode,
+            legalCitationSummary: String(
+                req.body?.legalCitationSummary ||
+                'VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT), Bảng TPTP Việt Nam (Bộ Y tế 2017) & QĐ 1246/QĐ-BYT'
+            ).trim(),
             nutritionGoalNote: String(nutritionGoalNote || '').trim(),
             days,
             averageNutrition,
@@ -780,7 +865,7 @@ const createPlatformMenuTemplateHandler = async (req, res) => {
             message: `Đã tạo Bộ Thực đơn Tuần Mẫu "${created.name}" (${created.averageNutrition.calories} Kcal/ngày)`,
             data: {
                 ...created.toObject(),
-                macroEvaluation: evaluateMacroBalance(created.averageNutrition, created.targetAgeGroup)
+                macroEvaluation: evaluateMacroBalance(created.averageNutrition, created.targetAgeGroup, created.mealScheduleMode)
             }
         });
     } catch (error) {
@@ -827,6 +912,13 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             }
             existing.dietaryRegime = body.dietaryRegime;
         }
+        if (body.region !== undefined && VALID_REGIONS.has(body.region)) existing.region = body.region;
+        if (body.mealScheduleMode !== undefined && VALID_MEAL_SCHEDULE_MODES.has(body.mealScheduleMode)) {
+            existing.mealScheduleMode = body.mealScheduleMode;
+        }
+        if (body.legalCitationSummary !== undefined) {
+            existing.legalCitationSummary = String(body.legalCitationSummary || '').trim();
+        }
         if (body.isDefault !== undefined) existing.isDefault = Boolean(body.isDefault);
 
         if (body.days !== undefined) {
@@ -864,7 +956,7 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             message: `Đã cập nhật Bộ Thực đơn Tuần Mẫu "${existing.name}"`,
             data: {
                 ...existing.toObject(),
-                macroEvaluation: evaluateMacroBalance(existing.averageNutrition, existing.targetAgeGroup)
+                macroEvaluation: evaluateMacroBalance(existing.averageNutrition, existing.targetAgeGroup, existing.mealScheduleMode)
             }
         });
     } catch (error) {
@@ -905,6 +997,8 @@ const autoGeneratePlatformMenuTemplateHandler = async (req, res) => {
         const {
             targetAgeGroup = 'preschool',
             dietaryRegime = 'balanced',
+            mealScheduleMode = 'full_boarding_breakfast',
+            region = 'all_regions',
             season = 'all_year',
             excludedAllergens = [],
             seed = null
@@ -928,6 +1022,8 @@ const autoGeneratePlatformMenuTemplateHandler = async (req, res) => {
             ingredientsMaster: ingredients,
             targetAgeGroup,
             dietaryRegime,
+            mealScheduleMode: VALID_MEAL_SCHEDULE_MODES.has(mealScheduleMode) ? mealScheduleMode : 'full_boarding_breakfast',
+            region: VALID_REGIONS.has(region) ? region : 'all_regions',
             season: VALID_SEASONS.has(season) ? season : 'all_year',
             inventoryMode: 'ignore_inventory',
             headcount: 30,

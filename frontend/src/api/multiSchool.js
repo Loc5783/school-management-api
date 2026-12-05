@@ -13,7 +13,16 @@ export const getPublicSystemMeta = (schoolCode) =>
 
 // API dành cho Admin Tổng Hệ thống Đa Trường (SuperAdmin)
 export const loginSuperAdmin = (data) => api.post('/multi-school/login', data);
+export const verifySuperAdminMfa = (challengeToken, totpCode) =>
+  api.post(
+    '/multi-school/verify-mfa',
+    { totpCode },
+    { headers: challengeToken ? { Authorization: `Bearer ${challengeToken}` } : {} }
+  );
 export const getSuperAdminMe = () => api.get('/multi-school/me', { headers: superAdminHeaders() });
+export const setupSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/setup', data, { headers: superAdminHeaders() });
+export const enableSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/enable', data, { headers: superAdminHeaders() });
+export const disableSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/disable', data, { headers: superAdminHeaders() });
 export const changeSuperAdminPassword = (data) => api.post('/multi-school/me/password', data, { headers: superAdminHeaders() });
 export const getSuperAdminSchools = (params = {}) =>
   api.get('/multi-school/schools', { params, headers: superAdminHeaders() });

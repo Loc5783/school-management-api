@@ -250,7 +250,7 @@ const makeEmptyCreateForm = (standards = {}, allModuleKeys = []) => ({
   adminPassword: generateRandomAdminPassword(),
   adminFullName: '',
   adminPhone: '',
-  maxCampuses: 1,
+  maxCampuses: standards.defaultMaxCampusesPerSchool || 3,
   maxStudents: standards.defaultMaxStudentsPerSchool || 800,
   maxStaff: standards.defaultMaxStaffPerSchool || 200,
   useCustomBasePrice: false,
@@ -667,7 +667,7 @@ export default function MultiSchoolManagement() {
       adminFullName: fullSchool.primaryAdmin?.fullName || '',
       adminPhone: fullSchool.primaryAdmin?.phone || '',
       newAdminPassword: '',
-      maxCampuses: 1,
+      maxCampuses: fullSchool.quotas?.maxCampuses || 3,
       maxStudents: fullSchool.quotas?.maxStudents || 800,
       maxStaff: fullSchool.quotas?.maxStaff || 200,
       useCustomBasePrice: Boolean(fullSchool.saasBilling?.useCustomBasePrice),
@@ -787,11 +787,18 @@ export default function MultiSchoolManagement() {
   const handleEnterSchool = async (school) => {
     if (enteringId) return;
     const rawReason = window.prompt(
-      `[Kiểm toán Pháp lý SaaS — Nghị định 13/2023/NĐ-CP]\nNhập lý do hỗ trợ kỹ thuật để ghi nhận Nhật ký Kiểm toán trước khi vào không gian của trường "${school.name}":`,
+      `[Kiểm toán Pháp lý SaaS — Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP]\nNhập lý do hỗ trợ kỹ thuật cụ thể (tối thiểu 6 ký tự) để lưu Nhật ký Kiểm toán của Nền tảng và Nhà trường "${school.name}":`,
       'Hỗ trợ cấu hình ban đầu & kiểm tra kỹ thuật theo yêu cầu của Nhà trường'
     );
     if (rawReason === null) return;
-    const supportReason = rawReason.trim() || 'Hỗ trợ kỹ thuật theo yêu cầu của Nhà trường';
+    const supportReason = rawReason.trim();
+    if (supportReason.length < 6) {
+      setNotice({
+        type: 'error',
+        text: 'Vui lòng nhập lý do hỗ trợ kỹ thuật cụ thể (tối thiểu 6 ký tự) để đảm bảo truy vết kiểm toán theo Nghị định 356/2025/NĐ-CP.'
+      });
+      return;
+    }
 
     setEnteringId(school._id);
     try {
@@ -2518,6 +2525,19 @@ export default function MultiSchoolManagement() {
                 </label>
 
                 <label>
+                  Số phân hiệu tối đa *
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={100}
+                    value={createForm.maxCampuses}
+                    onChange={(e) => setCreateForm({ ...createForm, maxCampuses: e.target.value })}
+                    title="Số lượng phân hiệu / cơ sở tối đa trường được phép mở"
+                  />
+                </label>
+
+                <label>
                   Tối đa Học sinh *
                   <input
                     type="number"
@@ -2896,6 +2916,18 @@ export default function MultiSchoolManagement() {
                     type="date"
                     value={editForm.licenseExpiresAt}
                     onChange={(e) => setEditForm({ ...editForm, licenseExpiresAt: e.target.value })}
+                  />
+                </label>
+
+                <label>
+                  Số phân hiệu tối đa
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={editForm.maxCampuses}
+                    onChange={(e) => setEditForm({ ...editForm, maxCampuses: e.target.value })}
+                    title="Hạn mức số phân hiệu / cơ sở của trường"
                   />
                 </label>
 

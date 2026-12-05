@@ -13,10 +13,13 @@ import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
+import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
 import { autoGenerateSchoolMenu } from '../api/nutrition';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import {
-  SEASON_LABELS_VI,
+  MEAL_SCHEDULE_MODE_OPTIONS,
+  REGION_LABELS_VI,
+  REGION_OPTIONS_VI,
   TARGET_AGE_LABELS_VI,
   summarizeDayNutrition,
   summarizeWeekNutrition
@@ -78,8 +81,28 @@ const getSlotDishIds = (day, slotKey) => {
   return arr.map((x) => String(x.dishId));
 };
 
-const isDayComplete = (day) =>
-  MEAL_SLOTS.filter((s) => s.required).every((s) => getSlotDishIds(day, s.key).length > 0);
+const isDayCompleteForMode = (day, mealScheduleMode = 'full_boarding_breakfast', dishById = null) => {
+  if (!day) return false;
+  const mainIds = getSlotDishIds(day, 'lunch.mainDishes');
+  const soupIds = getSlotDishIds(day, 'lunch.soupDishes');
+  const mainHasPorridge =
+    dishById instanceof Map &&
+    mainIds.some((id) => /^(bột|cháo|súp)/i.test(String(dishById.get(id)?.name || '').trim()));
+  if (mealScheduleMode === 'standard_moet') {
+    return (
+      mainIds.length > 0 &&
+      (soupIds.length > 0 || mainHasPorridge) &&
+      getSlotDishIds(day, 'afternoonSnack').length > 0
+    );
+  }
+  return (
+    getSlotDishIds(day, 'breakfast').length > 0 &&
+    getSlotDishIds(day, 'morningSnack').length > 0 &&
+    mainIds.length > 0 &&
+    (soupIds.length > 0 || mainHasPorridge) &&
+    getSlotDishIds(day, 'afternoonSnack').length > 0
+  );
+};
 
 const mapTemplateDaysIntoBuilder = (templateDays = []) =>
   MENU_DAYS.map(({ key }) => {
@@ -140,13 +163,17 @@ export default function WeeklyMenuBuilderModal({
   const [applyScope, setApplyScope] = useState('school_wide'); // 'school_wide' | 'preschool_group' | 'nursery_group' | 'single'
   const [substitutionsByAllergen, setSubstitutionsByAllergen] = useState({});
   const [dishSourceFilter, setDishSourceFilter] = useState('all'); // 'all' | 'platform' | 'school'
+  const [dishRegionFilter, setDishRegionFilter] = useState('all_regions');
   const [dishQuery, setDishQuery] = useState('');
+  const [mealScheduleMode, setMealScheduleMode] = useState('full_boarding_breakfast');
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
 
   // Cấu hình Tự động Xếp Thực đơn Ngẫu nhiên Hợp lý (2 Chế độ Kho + Độ tuổi + Dinh dưỡng khoa học)
   const [autoInventoryMode, setAutoInventoryMode] = useState('use_inventory'); // 'use_inventory' | 'ignore_inventory'
   const [strictStockOnly, setStrictStockOnly] = useState(false);
   const [autoAgeGroup, setAutoAgeGroup] = useState('auto');
   const [autoDietaryRegime, setAutoDietaryRegime] = useState('balanced');
+  const [autoRegion, setAutoRegion] = useState('all_regions');
   const [autoSeason, setAutoSeason] = useState('all_year');
   const [autoAllergyPolicy, setAutoAllergyPolicy] = useState('auto_substitute'); // 'auto_substitute' | 'exclude_completely'
   const [autoGenerating, setAutoGenerating] = useState(false);
@@ -240,12 +267,15 @@ export default function WeeklyMenuBuilderModal({
         if (!slot.categories.includes(dish.category)) return false;
         if (dishSourceFilter === 'platform' && !dish.isSystemTemplate) return false;
         if (dishSourceFilter === 'school' && dish.isSystemTemplate) return false;
+        if (dishRegionFilter !== 'all_regions' && dish.region !== dishRegionFilter && dish.region !== 'all_regions') {
+          return false;
+        }
         if (q && !cleanFoodLabel(dish.name).toLocaleLowerCase('vi-VN').includes(q)) return false;
         return true;
       });
     }
     return result;
-  }, [dishes, dishSourceFilter, dishQuery]);
+  }, [dishes, dishSourceFilter, dishRegionFilter, dishQuery]);
 
   // Phát hiện tự động những món đã chọn trong tuần có trùng dị nguyên với học sinh nào trong phạm vi áp dụng
   const detectedAllergyConflicts = useMemo(() => {
@@ -340,10 +370,13 @@ export default function WeeklyMenuBuilderModal({
     }
 
     const hydratedDays = mapTemplateDaysIntoBuilder(tpl.days);
+    const nextScheduleMode = tpl.mealScheduleMode || 'full_boarding_breakfast';
+    setMealScheduleMode(nextScheduleMode);
     setMenuForm((prev) => ({
       ...prev,
       sourceTemplateId: tpl._id,
       sourceTemplateName: tpl.name,
+      mealScheduleMode: nextScheduleMode,
       days: hydratedDays
     }));
     if (tpl.targetAgeGroup === 'nursery' && nurseryClasses.length > 0) {
@@ -403,7 +436,7 @@ export default function WeeklyMenuBuilderModal({
     setMenuForm((prev) => ({
       ...prev,
       days: prev.days.map((day, idx) => {
-        if (idx === selectedDayIdx || isDayComplete(day)) return day;
+        if (idx === selectedDayIdx || isDayCompleteForMode(day, mealScheduleMode, dishById)) return day;
         return {
           ...day,
           totalCalories: 0,
@@ -440,6 +473,8 @@ export default function WeeklyMenuBuilderModal({
       const res = await autoGenerateSchoolMenu({
         targetAgeGroup: autoAgeGroup === 'auto' ? undefined : autoAgeGroup,
         dietaryRegime: autoDietaryRegime,
+        mealScheduleMode,
+        region: autoRegion,
         season: autoSeason,
         inventoryMode: autoInventoryMode,
         strictStockOnly: autoInventoryMode === 'use_inventory' ? strictStockOnly : false,
@@ -559,6 +594,25 @@ export default function WeeklyMenuBuilderModal({
             {srcLabel}
           </button>
         ))}
+        <select
+          aria-label="Lọc món ăn theo vùng miền"
+          value={dishRegionFilter}
+          onChange={(e) => setDishRegionFilter(e.target.value)}
+          style={{
+            minHeight: 34,
+            padding: '4px 26px 4px 10px',
+            borderRadius: 999,
+            border: '1px solid #D8CA9E',
+            background: '#FFFDF9',
+            color: '#21365A',
+            fontSize: 12.2,
+            fontWeight: 700
+          }}
+        >
+          {REGION_OPTIONS_VI.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
         <input
           type="search"
           value={dishQuery}
@@ -737,7 +791,8 @@ export default function WeeklyMenuBuilderModal({
 
   // Chế độ Lập Thực đơn Tuần Chung (Thứ 2 -> Thứ 6)
   const activeDay = menuForm.days[selectedDayIdx] || menuForm.days[0];
-  const completedDaysCount = menuForm.days.filter(isDayComplete).length;
+  const isDayDone = (day) => isDayCompleteForMode(day, mealScheduleMode, dishById);
+  const completedDaysCount = menuForm.days.filter(isDayDone).length;
 
   return (
     <>
@@ -768,18 +823,28 @@ export default function WeeklyMenuBuilderModal({
           }}
         >
           <div>
-            <p className="card-kicker">CHỌN MÓN SẴN KHO HOA NẮNG · ĐỐI CHIẾU P:L:G BỘ GD&amp;ĐT · GẮN KHAY RIÊNG DỊ ỨNG</p>
+            <p className="card-kicker">VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT) · BẢNG TPTP BỘ Y TẾ 2017 · QĐ 1246/QĐ-BYT</p>
             <h2>Lập Thực đơn Tuần Chung &amp; Gửi Ban Giám hiệu / Tổng phụ trách Duyệt</h2>
           </div>
-          <button
-            type="button"
-            className="button button-secondary modal-close-btn"
-            aria-label="Đóng cửa sổ lập thực đơn tuần"
-            disabled={submitting}
-            onClick={onClose}
-          >
-            <Icon name="close" size={18} />
-          </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setLegalModalOpen(true)}
+              style={{ borderColor: '#237B3D', color: '#1E6A34', fontWeight: 700, fontSize: 12.5 }}
+            >
+              ⚖️ Căn cứ Pháp lý
+            </button>
+            <button
+              type="button"
+              className="button button-secondary modal-close-btn"
+              aria-label="Đóng cửa sổ lập thực đơn tuần"
+              disabled={submitting}
+              onClick={onClose}
+            >
+              <Icon name="close" size={18} />
+            </button>
+          </div>
         </div>
 
         {/* BODY CUỘN MƯỢT */}
@@ -871,6 +936,50 @@ export default function WeeklyMenuBuilderModal({
             </div>
           </div>
 
+          {/* CHỌN CHẾ ĐỘ KHUNG BỮA ĂN PHÁP LÝ (CÓ ĂN SÁNG TẠI TRƯỜNG vs CHUẨN BỘ GD&ĐT KHÔNG ĂN SÁNG) */}
+          <div
+            style={{
+              background: '#FAF6E8',
+              border: '1px solid #DFD1A7',
+              borderRadius: 12,
+              padding: '10px 14px',
+              marginBottom: 14,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap'
+            }}
+          >
+            <span style={{ fontSize: 12.8, fontWeight: 800, color: '#21365A' }}>
+              ⚖️ Khung định mức Kcal pháp lý đối chiếu:
+            </span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {MEAL_SCHEDULE_MODE_OPTIONS.map((opt) => {
+                const active = mealScheduleMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setMealScheduleMode(opt.value)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      border: active ? '1.5px solid #237B3D' : '1px solid #D8CA9E',
+                      background: active ? '#237B3D' : '#FFFDF9',
+                      color: active ? '#FFFFFF' : '#21365A',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {active ? '✓ ' : ''}{opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* KHUNG CHỌN NHANH BỘ THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH CỦA SUPERADMIN (1 CHẠM NẠP ĐỦ 5 NGÀY) */}
           {menuTemplates.length > 0 && (
             <div
@@ -920,9 +1029,12 @@ export default function WeeklyMenuBuilderModal({
                         gap: 4
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 11, fontWeight: 700, color: '#8A5300' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 10.5, fontWeight: 700, color: '#8A5300', flexWrap: 'wrap' }}>
                         <span>{TARGET_AGE_LABELS_VI[tpl.targetAgeGroup] || 'Toàn trường'}</span>
-                        <span>{SEASON_LABELS_VI[tpl.season] || ''}</span>
+                        <span>
+                          {tpl.mealScheduleMode === 'standard_moet' ? '⚖️ Chuẩn Bộ GD&ĐT' : '🍱 Cả ngày'}
+                          {tpl.region && tpl.region !== 'all_regions' ? ` · ${REGION_LABELS_VI[tpl.region]}` : ''}
+                        </span>
                       </div>
                       <strong style={{ fontSize: 13, color: '#21365A', lineHeight: 1.35 }}>
                         {isSelectedTpl ? '✓ ' : '★ '}{tpl.name}
@@ -1021,6 +1133,21 @@ export default function WeeklyMenuBuilderModal({
                   style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
                 >
                   {DIETARY_REGIME_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ minWidth: 0 }}>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#21365A', marginBottom: 4 }}>
+                  Vùng miền ẩm thực
+                </label>
+                <select
+                  value={autoRegion}
+                  onChange={(e) => setAutoRegion(e.target.value)}
+                  style={{ width: '100%', minWidth: 0, minHeight: 36, padding: '6px 26px 6px 10px', borderRadius: 9, border: '1px solid #C9D8B6', background: '#FFFDF9', fontSize: 12.3 }}
+                >
+                  {REGION_OPTIONS_VI.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
                 </select>
@@ -1184,6 +1311,8 @@ export default function WeeklyMenuBuilderModal({
           <div style={{ marginBottom: 14 }}>
             <NutritionBalanceWidget
               nutrition={liveWeekNutrition}
+              mealScheduleMode={mealScheduleMode}
+              onOpenLegalReference={() => setLegalModalOpen(true)}
               targetGroup={
                 applyScope === 'school_wide'
                   ? menuTemplates.find((t) => String(t._id) === String(menuForm.sourceTemplateId))?.targetAgeGroup || applyScope
@@ -1286,7 +1415,7 @@ export default function WeeklyMenuBuilderModal({
               <div className="nt-day-tabs-bar">
                 <div className="nt-day-tabs">
                   {MENU_DAYS.map((d, idx) => {
-                    const done = isDayComplete(menuForm.days[idx]);
+                    const done = isDayDone(menuForm.days[idx]);
                     const dayNut = dayNutritionList[idx] || { calories: 0 };
                     return (
                       <button
@@ -1314,7 +1443,7 @@ export default function WeeklyMenuBuilderModal({
                       Nạp từ tuần gần nhất
                     </button>
                   )}
-                  {isDayComplete(activeDay) && completedDaysCount < 5 && (
+                  {isDayDone(activeDay) && completedDaysCount < 5 && (
                     <button type="button" className="button button-secondary" onClick={copyCurrentDayToAllEmpty}>
                       Sao chép sang ngày trống
                     </button>
@@ -1326,6 +1455,7 @@ export default function WeeklyMenuBuilderModal({
                 <NutritionBalanceWidget
                   variant="compact"
                   nutrition={liveActiveDayNutrition}
+                  mealScheduleMode={mealScheduleMode}
                   targetGroup={applyScope}
                 />
               </div>
@@ -1345,7 +1475,13 @@ export default function WeeklyMenuBuilderModal({
                       <div className="nt-slot-head">
                         <strong>{slot.label}</strong>
                         <span>
-                          {selectedIds.length > 0 ? `Đã chọn ${selectedIds.length}` : slot.required ? 'Bắt buộc' : 'Tùy chọn'}
+                          {selectedIds.length > 0
+                            ? `Đã chọn ${selectedIds.length}`
+                            : mealScheduleMode === 'standard_moet' && ['breakfast', 'morningSnack'].includes(slot.key)
+                              ? 'Không bắt buộc (Ăn sáng tại nhà)'
+                              : slot.required
+                                ? 'Bắt buộc'
+                                : 'Tùy chọn'}
                         </span>
                       </div>
                       <div className="nt-chip-list">
@@ -1391,6 +1527,7 @@ export default function WeeklyMenuBuilderModal({
                 onSubmitWeek?.({
                   applyAllClasses: applyScope !== 'single',
                   menuScope: applyScope === 'single' ? 'single_class' : applyScope,
+                  mealScheduleMode,
                   allergySubstitutions: buildSubstitutionPayload(),
                   sourceTemplateId: menuForm.sourceTemplateId || null,
                   sourceTemplateName: menuForm.sourceTemplateName || '',
@@ -1408,6 +1545,7 @@ export default function WeeklyMenuBuilderModal({
                 onSubmitWeek?.({
                   applyAllClasses: applyScope !== 'single',
                   menuScope: applyScope === 'single' ? 'single_class' : applyScope,
+                  mealScheduleMode,
                   allergySubstitutions: buildSubstitutionPayload(),
                   sourceTemplateId: menuForm.sourceTemplateId || null,
                   sourceTemplateName: menuForm.sourceTemplateName || '',
@@ -1430,6 +1568,10 @@ export default function WeeklyMenuBuilderModal({
         onClose={() => setDetailDish(null)}
         allDishes={dishes}
         masterIngredients={ingredients}
+      />
+      <NutritionLegalReferenceModal
+        isOpen={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
       />
     </>
   );

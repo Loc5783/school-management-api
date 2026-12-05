@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
@@ -165,6 +166,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
       status: 'enrolled'
     });
 
+    const DEVICE_SECRET_KEY = 'dev_test_hik_gate_01_secret_key';
     hikDevice = await TimekeepingDevice.create({
       tenantId: tenantA._id,
       deviceCode: 'HIK-GATE-01',
@@ -173,6 +175,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
       model: 'DS-K1T320MX',
       host: '192.168.1.8',
       serialNumber: 'LA5403347',
+      apiKeyHash: crypto.createHash('sha256').update(DEVICE_SECRET_KEY).digest('hex'),
       protocol: 'PUSH_API',
       enabled: true,
       createdBy: adminUser._id
@@ -196,7 +199,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
 
     // Lần 1 (07:45): Đến lớp đúng giờ -> CHECK_IN (present)
     const scan1 = await request(saasApp)
-      .post('/api/attendance/webhook/HOANANG-A')
+      .post(`/api/attendance/webhook/token/${tenantA.webhookSecret}/HOANANG-A`)
       .field('event_log', JSON.stringify({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -223,6 +226,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // Lần 2 (07:47 - chỉ cách 2 phút < 5 phút): Đứng trước camera bị quét đúp -> COOLDOWN_IGNORED
     const scan2 = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -246,6 +250,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // Lần 3 (16:40 chiều - sau > 5 phút): Về trường -> CHECK_OUT
     const scan3 = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -272,6 +277,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // Gửi vào /api/attendance/webhook KHÔNG cần đuôi :schoolCode -> tự nhận diện trường qua Serial LA5403347
     const res = await request(saasApp)
       .post('/api/attendance/webhook')
+      .set('X-Device-Api-Key', 'dev_test_hik_gate_01_secret_key')
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -300,6 +306,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // 3a. Đầu bếp NV003 có StaffShift 07:30 -> quét lúc 08:05 tính muộn 35 phút
     const chefIn = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -324,6 +331,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // 3b. Giáo viên GV001 không có StaffShift -> dùng mặc định 08:00 -> quét lúc 08:12 tính muộn 12 phút
     const inRes = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -350,6 +358,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // Lần 2: 08:14 (sau 2 phút < 5 phút) -> Chống quẹt đúp COOLDOWN_IGNORED
     const dupRes = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -374,6 +383,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     // Lần 3: 17:10 chiều -> CHECK_OUT & chuyển status sang 'present'
     const outRes = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -401,6 +411,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
   test('4. Mã người mới trên máy chưa ánh xạ (VD: "2" - "khoa") được đưa vào danh sách UNMAPPED an toàn', async () => {
     const res = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',
@@ -459,6 +470,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
 
     const scanStu = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         shortSerialNumber: 'LA5403347',

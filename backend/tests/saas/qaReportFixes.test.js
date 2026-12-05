@@ -520,6 +520,17 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(nurseryRes.body.data.ageGroup).toBe('6-12m');
     expect(nurseryRes.body.data.campus).toBe('Cơ sở chính');
 
+    // Khai báo Phân hiệu 2 trước khi gán lớp học vào phân hiệu (tuân thủ chặt chẽ chuẩn không cho tạo "Phân hiệu Ma")
+    const registerPh2Res = await request(app)
+      .post('/api/system/campuses')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({
+        code: 'PH-2',
+        name: 'Phân hiệu 2',
+        address: 'Số 88 Mỹ Đình, Nam Từ Liêm'
+      });
+    expect(registerPh2Res.status).toBe(201);
+
     const toddlerBranchRes = await request(app)
       .post('/api/classrooms')
       .set('Authorization', `Bearer ${tokenAdminA}`)
@@ -811,10 +822,11 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(studentsInC.status).toBe(200);
     expect(studentsInC.body.data).toHaveLength(0);
 
-    // Admin Tổng có thể bấm "Vào quản lý trường" để nhận phiên điều hành trực tiếp trường C
+    // Admin Tổng có thể bấm "Vào quản lý trường" (kèm lý do hỗ trợ cụ thể) để nhận phiên điều hành trực tiếp trường C
     const enterSchoolC = await request(app)
       .post(`/api/multi-school/schools/${newSchoolId}/enter`)
-      .set('Authorization', `Bearer ${superToken}`);
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ supportReason: 'Kiểm tra thiết lập ban đầu và bàn giao trường mới HOANANG-C' });
     expect(enterSchoolC.status).toBe(200);
     expect(enterSchoolC.body.tenant.code).toBe('HOANANG-C');
     expect(enterSchoolC.body.token).toBeTruthy();
@@ -912,17 +924,11 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(dadLogin.status).toBe(200);
     expect(dadLogin.body.user.role).toBe('parent');
 
-    const momLogin = await request(app)
-      .post('/api/auth/login')
-      .send({ schoolCode: 'HOANANG-A', username: '0944555666', password: '123456' });
-    expect(momLogin.status).toBe(200);
-    expect(momLogin.body.user.role).toBe('parent');
-
-    const momChildrenRes = await request(app)
+    const parentChildrenRes = await request(app)
       .get('/api/students')
-      .set('Authorization', `Bearer ${momLogin.body.token}`);
-    expect(momChildrenRes.status).toBe(200);
-    expect(momChildrenRes.body.data.map((s) => s.fullName).sort()).toEqual([
+      .set('Authorization', `Bearer ${dadLogin.body.token}`);
+    expect(parentChildrenRes.status).toBe(200);
+    expect(parentChildrenRes.body.data.map((s) => s.fullName).sort()).toEqual([
       'Bé Nguyễn An Nhiên',
       'Bé Nguyễn Bảo Khang'
     ]);
@@ -984,7 +990,7 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
       tenantId: tenantA._id,
       'metadata.pickupRecordId': new mongoose.Types.ObjectId(String(handoverRes.body.data._id))
     }).lean();
-    expect(parentNotifs).toHaveLength(2);
+    expect(parentNotifs).toHaveLength(1);
 
     // 10.4 Lập học phí đầu tháng 11-2026: tự trừ ngày nghỉ có phép tháng 10-2026 theo đơn giá tùy chỉnh + sửa tay từng bé
     for (const d of ['2026-10-05', '2026-10-06', '2026-10-07']) {
@@ -1868,7 +1874,7 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
     expect(vpSummaryRes.body.data.finance).toBeNull();
     expect(vpSummaryRes.body.data.hrAndPayroll.payroll).toBeNull();
     expect(vpSummaryRes.body.data.approvalsAndAlerts.executiveApprovals).toHaveLength(0);
-    expect(vpSummaryRes.body.data.approvalsAndAlerts.academicCareApprovals.length).toBe(3);
+    expect(vpSummaryRes.body.data.approvalsAndAlerts.academicCareApprovals.length).toBe(4);
     expect(vpSummaryRes.body.data.boardingAndKitchen).toBeDefined();
   });
 

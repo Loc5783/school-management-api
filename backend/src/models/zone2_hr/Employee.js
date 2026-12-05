@@ -192,6 +192,13 @@ const EmployeeSchema = new mongoose.Schema({
         maxlength: 120,
         default: 'Cơ sở chính'
     },
+    campusCode: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        maxlength: 40,
+        default: 'CS-CHINH'
+    },
     position: {
         type: String,
         enum: [
@@ -348,5 +355,6 @@ EmployeeSchema.index({ status: 1 });
 EmployeeSchema.index({ position: 1 });
 EmployeeSchema.index({ payrollRole: 1, status: 1 });
 EmployeeSchema.index({ tenantId: 1, campus: 1, status: 1 });
+EmployeeSchema.index({ tenantId: 1, status: 1, fullName: 1 });
 
 module.exports = mongoose.model('Employee', EmployeeSchema);

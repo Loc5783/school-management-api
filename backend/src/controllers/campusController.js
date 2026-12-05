@@ -82,7 +82,7 @@ const listCampuses = async (req, res) => {
     const tenantId = req.tenantId || req.user?.tenantId;
     const tenantFilter = buildTenantFilter(req);
 
-    const [settings, tenant, classroomGroups] = await Promise.all([
+    const [settings, tenant, classroomGroups, staffGroups] = await Promise.all([
       getSystemSettings(),
       tenantId ? Tenant.findById(tenantId).lean() : Promise.resolve(null),
       Classroom.aggregate([
@@ -99,6 +99,21 @@ const listCampuses = async (req, res) => {
             classroomIds: { $push: '$_id' },
             classCount: { $sum: 1 },
             totalCapacity: { $sum: { $ifNull: ['$maxSize', { $ifNull: ['$capacity', 30] }] } }
+          }
+        }
+      ]),
+      Employee.aggregate([
+        { $match: { ...tenantFilter, status: { $in: ['active', 'on_leave'] } } },
+        {
+          $group: {
+            _id: {
+              $cond: [
+                { $or: [{ $eq: ['$campus', null] }, { $eq: ['$campus', ''] }] },
+                'Cơ sở chính',
+                '$campus'
+              ]
+            },
+            staffCount: { $sum: 1 }
           }
         }
       ])
@@ -142,41 +157,22 @@ const listCampuses = async (req, res) => {
       }
     }
 
+    const staffByCampusName = new Map();
+    for (const sg of staffGroups) {
+      const sName = String(sg._id || 'Cơ sở chính').trim().toLowerCase();
+      staffByCampusName.set(sName, (staffByCampusName.get(sName) || 0) + (sg.staffCount || 0));
+    }
+
     const declaredCampuses = ensureMainCampusPresent(tenant?.campuses || [], {
       openTime: defaultOpen,
       closeTime: defaultClose
     });
-    const usedCodes = new Set(declaredCampuses.map((c) => String(c.code || '').toUpperCase()));
-
-    for (const [lowerName, stat] of statsByCampusName.entries()) {
-      const exists = declaredCampuses.some((c) => String(c.name || '').trim().toLowerCase() === lowerName);
-      if (!exists) {
-        let generatedCode = normalizeCampusCode('', stat.name);
-        let suffix = 2;
-        while (usedCodes.has(generatedCode)) {
-          generatedCode = `${generatedCode.slice(0, 16)}-${suffix}`;
-          suffix += 1;
-        }
-        usedCodes.add(generatedCode);
-        declaredCampuses.push({
-          code: generatedCode,
-          name: stat.name,
-          address: '',
-          phone: '',
-          managerName: '',
-          openTime: defaultOpen,
-          closeTime: defaultClose,
-          maxClassrooms: 20,
-          notes: '',
-          isActive: true
-        });
-      }
-    }
 
     const mergedCampuses = declaredCampuses.map((c) => {
       const lowerName = String(c.name || '').trim().toLowerCase();
       const isMain = String(c.code || '').toUpperCase() === 'CS-CHINH';
       const stat = statsByCampusName.get(lowerName) || (isMain ? statsByCampusName.get('cơ sở chính') : null);
+      const staffCount = staffByCampusName.get(lowerName) ?? (isMain ? (staffByCampusName.get('cơ sở chính') || 0) : 0);
       return {
         code: c.code || normalizeCampusCode('', c.name),
         name: c.name,
@@ -190,6 +186,7 @@ const listCampuses = async (req, res) => {
         isActive: c.isActive !== false,
         classCount: stat?.classCount || 0,
         studentCount: stat?.studentCount || 0,
+        staffCount,
         totalCapacity: stat?.totalCapacity || 0
       };
     });
@@ -340,6 +337,18 @@ const createCampus = async (req, res) => {
     tenant.campuses.push(createdCampus);
     await tenant.save();
 
+    await AuditLog.create({
+      tenantId,
+      actorId: req.user._id,
+      actorUsername: req.user.username,
+      action: 'CAMPUS_CONFIG_UPDATED',
+      targetType: 'Campus',
+      targetId: tenant._id,
+      before: {},
+      after: createdCampus,
+      reason: req.supportReason ? `Thêm phân hiệu ${name} [Hỗ trợ kỹ thuật: ${req.supportReason}]` : `Thêm phân hiệu ${name}`
+    }).catch(() => {});
+
     return res.status(201).json({
       success: true,
       message: `Đã thêm phân hiệu "${name}" thành công`,
@@ -478,6 +487,18 @@ const updateCampus = async (req, res) => {
 
       return tenant.campuses[idx];
     });
+
+    await AuditLog.create({
+      tenantId,
+      actorId: req.user._id,
+      actorUsername: req.user.username,
+      action: 'CAMPUS_CONFIG_UPDATED',
+      targetType: 'Campus',
+      targetId: tenantId,
+      before: { code: targetCode },
+      after: updatedCampus,
+      reason: req.supportReason ? `Cập nhật phân hiệu ${updatedCampus?.name || targetCode} [Hỗ trợ kỹ thuật: ${req.supportReason}]` : `Cập nhật phân hiệu ${updatedCampus?.name || targetCode}`
+    }).catch(() => {});
 
     return res.json({
       success: true,
@@ -683,6 +704,18 @@ const deleteCampus = async (req, res) => {
       tenant.campuses = (tenant.campuses || []).filter((c) => String(c.code || '').toUpperCase() !== targetCode);
       await tenant.save();
     }
+
+    await AuditLog.create({
+      tenantId,
+      actorId: req.user._id,
+      actorUsername: req.user.username,
+      action: 'CAMPUS_CONFIG_UPDATED',
+      targetType: 'Campus',
+      targetId: tenant._id,
+      before: { code: targetCode, name: targetName },
+      after: {},
+      reason: req.supportReason ? `Xóa phân hiệu ${targetName} [Hỗ trợ kỹ thuật: ${req.supportReason}]` : `Xóa phân hiệu ${targetName}`
+    }).catch(() => {});
 
     return res.json({
       success: true,

@@ -4,7 +4,7 @@
  * trực tiếp ngay khi Bếp trưởng hoặc SuperAdmin bấm chọn từng món ăn trên lưới thực đơn.
  */
 
-import { toEquivalentGrams } from './nutritionAnalytics';
+import { computeGrossPurchaseGramsClient, toEquivalentGrams } from './nutritionAnalytics';
 import { formatUnitVi } from './nutritionHelpers';
 
 export const DIETARY_REGIME_OPTIONS = [
@@ -401,6 +401,9 @@ export const calculateScaledIngredientsForServings = (dish = {}, servingsCount =
   );
 
   let estimatedTotalCostVnd = 0;
+  let totalNetGramsAll = 0;
+  let totalGrossGramsAll = 0;
+
   const rows = (dish.ingredients || []).map((ing) => {
     const master =
       masterById.get(String(ing.ingredientId || '')) ||
@@ -412,23 +415,38 @@ export const calculateScaledIngredientsForServings = (dish = {}, servingsCount =
     const gramsPerChild = toEquivalentGrams(perChildQty, unitLower, ing.ingredientName);
     const totalGrams = gramsPerChild * n;
 
+    const refusePct = Math.min(85, Math.max(0, Number(ing.refusePct ?? master?.refusePct ?? 0)));
+    const grossGramsPerChild = computeGrossPurchaseGramsClient(gramsPerChild, refusePct);
+    const totalGrossGrams = grossGramsPerChild * n;
+    totalNetGramsAll += totalGrams;
+    totalGrossGramsAll += totalGrossGrams;
+
     const unitVi = formatUnitVi(unitLower, ing.ingredientName);
     const isDiscreteUnit = ['piece', 'pcs', 'quả', 'cái', 'box', 'hộp', 'can', 'lon', 'pack', 'gói', 'bottle', 'chai'].includes(unitLower);
 
     let scaledDisplay = `${Math.round(rawTotalQty * 10) / 10} ${unitVi}`;
+    let grossPurchaseDisplay = scaledDisplay;
+
     if (['g', 'gam', 'gram', 'kg'].includes(unitLower)) {
       scaledDisplay = totalGrams >= 1000
-        ? `${(totalGrams / 1000).toFixed(2)} kg (${Math.round(totalGrams)} g)`
+        ? `${(totalGrams / 1000).toFixed(2)} kg`
         : `${Math.round(totalGrams)} g`;
+      grossPurchaseDisplay = totalGrossGrams >= 1000
+        ? `${(totalGrossGrams / 1000).toFixed(2)} kg`
+        : `${Math.round(totalGrossGrams)} g`;
     } else if (['ml', 'l', 'lit', 'lít', 'liter'].includes(unitLower)) {
       scaledDisplay = totalGrams >= 1000
-        ? `${(totalGrams / 1000).toFixed(2)} lít (${Math.round(totalGrams)} ml)`
+        ? `${(totalGrams / 1000).toFixed(2)} lít`
         : `${Math.round(totalGrams)} ml`;
+      grossPurchaseDisplay = totalGrossGrams >= 1000
+        ? `${(totalGrossGrams / 1000).toFixed(2)} lít`
+        : `${Math.round(totalGrossGrams)} ml`;
     } else if (isDiscreteUnit) {
       const roundedUnits = Math.ceil(rawTotalQty);
       scaledDisplay = Math.abs(roundedUnits - rawTotalQty) > 0.05
-        ? `${roundedUnits} ${unitVi} (thực dùng ${rawTotalQty.toFixed(1)})`
+        ? `${roundedUnits} ${unitVi} (thực ăn ${rawTotalQty.toFixed(1)})`
         : `${roundedUnits} ${unitVi}`;
+      grossPurchaseDisplay = `${roundedUnits} ${unitVi}`;
     }
 
     let rowCost = 0;
@@ -438,8 +456,9 @@ export const calculateScaledIngredientsForServings = (dish = {}, servingsCount =
         const unitPriceVnd = stdPrice < 500 ? stdPrice * 1000 : stdPrice;
         rowCost = Math.ceil(rawTotalQty) * unitPriceVnd;
       } else {
+        // Tính chi phí đi chợ dựa trên khối lượng thực mua (đã tính bù tỷ lệ thải bỏ vỏ/cuống/xương)
         const pricePerKgOrLiterVnd = stdPrice < 1000 ? stdPrice * 1000 : stdPrice;
-        rowCost = (totalGrams / 1000) * pricePerKgOrLiterVnd;
+        rowCost = (totalGrossGrams / 1000) * pricePerKgOrLiterVnd;
       }
     }
     estimatedTotalCostVnd += rowCost;
@@ -449,9 +468,13 @@ export const calculateScaledIngredientsForServings = (dish = {}, servingsCount =
       ingredientCode: ing.ingredientCode || master?.code || '',
       perChildQty,
       unit: ing.unit || master?.unit || 'g',
+      refusePct,
       scaledDisplay,
+      grossPurchaseDisplay,
       caloriesPerChild: ing.calories || 0,
       proteinPerChild: ing.protein || 0,
+      calciumMgPerChild: ing.calciumMg || 0,
+      ironMgPerChild: ing.ironMg || 0,
       estimatedCostVnd: Math.round(rowCost)
     };
   });
@@ -459,6 +482,8 @@ export const calculateScaledIngredientsForServings = (dish = {}, servingsCount =
   return {
     servingsCount: n,
     rows,
+    totalNetKg: Math.round((totalNetGramsAll / 1000) * 100) / 100,
+    totalGrossKg: Math.round((totalGrossGramsAll / 1000) * 100) / 100,
     estimatedTotalCostVnd: Math.round(estimatedTotalCostVnd),
     estimatedPerChildCostVnd: Math.round(estimatedTotalCostVnd / n)
   };

@@ -26,6 +26,9 @@ const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
 const Payroll = require('../models/zone2_hr/Payroll');
 const PayrollEvent = require('../models/zone2_hr/PayrollEvent');
 const AttendanceRecord = require('../models/zone2_hr/AttendanceRecord');
+const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
+const Classroom = require('../models/zone3_school/Classroom');
+const { buildPersonCodeVariants } = require('../services/personCodeService');
 const OvertimeRequest = require('../models/zone2_hr/OvertimeRequest');
 const OvertimeRate = require('../models/zone2_hr/OvertimeRate');
 const Notification = require('../models/zone1_system/Notification');
@@ -341,6 +344,21 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}, option
     }
 
     await User.updateOne({ _id: user._id }, updateDoc, { session });
+
+    // Nếu trước đó giáo viên đã được phân công đứng lớp trực tiếp bằng Employee._id (khi chưa có tài khoản),
+    // tự động chuyển sang User._id ngay khi liên kết tài khoản để giáo viên đăng nhập thấy lớp ngay
+    if (nextRole === 'teacher' && employee?._id) {
+        await Classroom.updateMany(
+            { homeroomTeacherId: employee._id, ...tenantFilter },
+            { $set: { homeroomTeacherId: user._id } },
+            { session }
+        );
+        await Classroom.updateMany(
+            { 'teachers.teacherId': employee._id, ...tenantFilter },
+            { $set: { 'teachers.$[elem].teacherId': user._id } },
+            { arrayFilters: [{ 'elem.teacherId': employee._id }], session }
+        );
+    }
 
     if (roleChanged && options.actor) {
         await AuditLog.create([{
@@ -894,24 +912,47 @@ const employeeView = (employee, role) => {
 const getEmployees = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { status, position, payrollRole, departmentId, search } = req.query;
+        const { status, position, payrollRole, departmentId, search, campus } = req.query;
+        if (
+            (status !== undefined && typeof status !== 'string') ||
+            (position !== undefined && typeof position !== 'string') ||
+            (payrollRole !== undefined && typeof payrollRole !== 'string') ||
+            (search !== undefined && typeof search !== 'string') ||
+            (campus !== undefined && typeof campus !== 'string')
+        ) {
+            return res.status(400).json({ message: 'Tham số lọc nhân sự không hợp lệ' });
+        }
         const filter = { ...tenantFilter };
         if (status) filter.status = status;
         if (position) filter.position = position;
         if (payrollRole) filter.payrollRole = payrollRole;
+        if (campus && campus.trim() && campus.trim() !== 'all') {
+            const cleanCampus = campus.trim();
+            if (cleanCampus === 'Cơ sở chính') {
+                filter.$and = [...(filter.$and || []), { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }];
+            } else {
+                filter.campus = cleanCampus;
+            }
+        }
         if (departmentId) {
-            if (!isValidObjectId(departmentId)) return res.status(400).json({ message: 'ID tổ/bộ phận không hợp lệ' });
+            if (typeof departmentId !== 'string' || !isValidObjectId(departmentId)) return res.status(400).json({ message: 'ID tổ/bộ phận không hợp lệ' });
             filter.departmentId = departmentId;
         }
-        if (search) {
-            const escapedSearch = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            filter.$or = [
-                { fullName: { $regex: escapedSearch, $options: 'i' } },
-                { employeeCode: { $regex: escapedSearch, $options: 'i' } },
-                { phone: { $regex: escapedSearch, $options: 'i' } }
+        if (search && search.trim()) {
+            const escapedSearch = String(search).trim().slice(0, 120).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            filter.$and = [
+                ...(filter.$and || []),
+                {
+                    $or: [
+                        { fullName: { $regex: escapedSearch, $options: 'i' } },
+                        { employeeCode: { $regex: escapedSearch, $options: 'i' } },
+                        { phone: { $regex: escapedSearch, $options: 'i' } }
+                    ]
+                }
             ];
         }
         const employees = await Employee.find(filter)
+            .select('-mediaAttachments')
             .populate({ path: 'departmentId', match: tenantFilter, select: 'name code tenantId' })
             .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
             .sort({ fullName: 1 })
@@ -931,7 +972,7 @@ const getEmployees = async (req, res) => {
         res.json({ message: 'Lấy danh sách nhân viên thành công', data });
     } catch (error) {
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
-        res.status(status).json({ message: 'Lỗi máy chủ', error: error.message });
+        res.status(status).json({ message: status < 500 ? error.message : 'Lỗi máy chủ khi tải danh sách nhân sự' });
     }
 };
 
@@ -954,7 +995,7 @@ const getEmployeeById = async (req, res) => {
         res.json({ message: 'Lấy thông tin nhân viên thành công', data: employeeView(item, req.user.role) });
     } catch (error) {
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
-        res.status(status).json({ message: 'Lỗi máy chủ', error: error.message });
+        res.status(status).json({ message: status < 500 ? error.message : 'Lỗi máy chủ khi tải hồ sơ nhân sự' });
     }
 };
 
@@ -1071,7 +1112,13 @@ const createEmployee = async (req, res) => {
             data.salaryConfig = data.salaryConfig || { baseSalary: 0, positionAllowance: 0, lunchAllowance: 0 };
             if (tenantContext.tenantId && mongoose.isValidObjectId(tenantContext.tenantId)) {
                 const tenantDoc = await Tenant.findById(tenantContext.tenantId).select('name campuses').session(session).lean();
-                data.campus = resolveValidTenantCampus(tenantDoc, data.campus).campusName;
+                const resolvedCampus = resolveValidTenantCampus(
+                    tenantDoc,
+                    Object.hasOwn(req.body || {}, 'campus') ? data.campus : (req.body?.campusCode || ''),
+                    { strict: true }
+                );
+                data.campus = resolvedCampus.campusName;
+                data.campusCode = resolvedCampus.campusCode;
             }
             validateEmployeeData(data, linkedUser);
             const department = await resolveDepartment(data.departmentId, session, tenantFilter);
@@ -1175,19 +1222,21 @@ const updateEmployee = async (req, res) => {
             if (next.contractType === 'indefinite') { fields.endDate = null; next.endDate = null; }
             validateEmployeeData(next, linkedUser, { allowRoleSync: true });
 
-            // Kiểm tra / gỡ phân công đứng lớp khi thăng chức Giáo viên sang nhóm vai trò quản lý/nghiệp vụ khác (VD: Phó Hiệu trưởng, HR, Kế toán)
-            if (linkedUser && linkedUser.role === 'teacher' && nextAccountRole && nextAccountRole !== 'teacher') {
-                const Classroom = require('../models/zone3_school/Classroom');
+            // Kiểm tra / gỡ phân công đứng lớp khi thăng chức Giáo viên sang nhóm vai trò quản lý/nghiệp vụ khác (hỗ trợ cả nhân sự đã có TK lẫn chưa có TK Web)
+            const wasTeachingRole = (linkedUser && linkedUser.role === 'teacher') || (!linkedUser && payrollRoleFromPosition(current.position) === 'teacher');
+            const isLeavingTeachingRole = linkedUser ? Boolean(nextAccountRole && nextAccountRole !== 'teacher') : (payrollRoleFromPosition(next.position) !== 'teacher');
+            if (wasTeachingRole && isLeavingTeachingRole) {
+                const candidateTeacherIds = [linkedUser?._id, current._id].filter(Boolean);
                 if (shouldReleaseClassrooms) {
                     await Promise.all([
                         Classroom.updateMany(
-                            { status: 'active', homeroomTeacherId: linkedUser._id, ...tenantFilter },
+                            { status: 'active', homeroomTeacherId: { $in: candidateTeacherIds }, ...tenantFilter },
                             { $set: { homeroomTeacherId: null } },
                             { session }
                         ),
                         Classroom.updateMany(
-                            { status: 'active', 'teachers.teacherId': linkedUser._id, ...tenantFilter },
-                            { $pull: { teachers: { teacherId: linkedUser._id } } },
+                            { status: 'active', 'teachers.teacherId': { $in: candidateTeacherIds }, ...tenantFilter },
+                            { $pull: { teachers: { teacherId: { $in: candidateTeacherIds } } } },
                             { session }
                         )
                     ]);
@@ -1196,8 +1245,8 @@ const updateEmployee = async (req, res) => {
                         status: 'active',
                         ...tenantFilter,
                         $or: [
-                            { homeroomTeacherId: linkedUser._id },
-                            { 'teachers.teacherId': linkedUser._id }
+                            { homeroomTeacherId: { $in: candidateTeacherIds } },
+                            { 'teachers.teacherId': { $in: candidateTeacherIds } }
                         ]
                     }).session(session);
                     if (hasActiveClass) {
@@ -1206,9 +1255,15 @@ const updateEmployee = async (req, res) => {
                 }
             }
 
-            if (Object.hasOwn(fields, 'campus') && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
+            if ((Object.hasOwn(fields, 'campus') || Object.hasOwn(req.body || {}, 'campusCode')) && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
                 const tenantDoc = await Tenant.findById(current.tenantId).select('name campuses').session(session).lean();
-                fields.campus = resolveValidTenantCampus(tenantDoc, fields.campus).campusName;
+                const resolvedCampus = resolveValidTenantCampus(
+                    tenantDoc,
+                    Object.hasOwn(fields, 'campus') ? fields.campus : req.body?.campusCode,
+                    { strict: true }
+                );
+                fields.campus = resolvedCampus.campusName;
+                fields.campusCode = resolvedCampus.campusCode;
             }
             const department = Object.hasOwn(fields, 'departmentId') ? await resolveDepartment(fields.departmentId, session, tenantFilter) : {};
             if (Object.hasOwn(fields, 'departmentCode') || Object.hasOwn(fields, 'departmentName') || Object.hasOwn(fields, 'position')) {
@@ -1450,9 +1505,15 @@ const getLeaveRequests = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const { employeeId, status, leaveType, year } = req.query;
+        if (
+            (status !== undefined && typeof status !== 'string') ||
+            (leaveType !== undefined && typeof leaveType !== 'string')
+        ) {
+            return res.status(400).json({ message: 'Tham số lọc đơn nghỉ phép không hợp lệ' });
+        }
         const filter = { ...tenantFilter };
         if (employeeId) {
-            if (!isValidObjectId(employeeId)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
+            if (typeof employeeId !== 'string' || !isValidObjectId(employeeId)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
             filter.employeeId = employeeId;
         }
         if (status) filter.status = status;
@@ -1601,21 +1662,16 @@ const generateMonthlyPayroll = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const tenantId = req.tenantId || req.user?.tenantId || null;
 
-        // A linked employee whose salary is not configured is a valid HR profile,
-        // but must not create a zero-value payroll record by accident.
-        const [employees, unlinkedCount] = await Promise.all([
-            Employee.find({ status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter })
-                .populate('userId', 'role')
-                .lean(),
-            Employee.countDocuments({ status: { $in: ['active', 'on_leave'] }, userId: null, ...tenantFilter })
-        ]);
+        // Hỗ trợ tính lương đầy đủ cho toàn bộ hồ sơ Nhân sự đang làm việc, kể cả nhân sự chưa tạo tài khoản đăng nhập Web (`userId: null`)
+        const employees = await Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter })
+            .populate('userId', 'role')
+            .lean();
         if (employees.length === 0) {
             return res.status(400).json({
-                message: unlinkedCount > 0
-                    ? `Chưa có nhân viên nào được liên kết tài khoản để tính lương (${unlinkedCount} hồ sơ nhân sự chưa gắn tài khoản đăng nhập).`
-                    : 'Không có nhân viên đang hoạt động để tính lương.'
+                message: 'Không có nhân viên đang hoạt động để tính lương.'
             });
         }
+        const unlinkedCount = employees.filter((emp) => !emp.userId).length;
 
         // Bước 1: Xác định biên thời gian tháng lương
         const numericMonth = Number(month);
@@ -1640,27 +1696,47 @@ const generateMonthlyPayroll = async (req, res) => {
             context: recalcCtx
         });
 
-        // Bước 2: Tải lô (Batch Pre-fetch) toàn bộ bảng lương cũ, chấm công, nghỉ phép và tăng ca của kỳ này (khử triệt để lỗi N+1)
+        // Bước 2: Tải lô (Batch Pre-fetch) toàn bộ bảng lương cũ, chấm công, sự kiện máy quét của nhân sự chưa có TK, nghỉ phép và tăng ca của kỳ này (khử triệt để lỗi N+1)
         const employeeIds = employees.map((emp) => emp._id);
         const userIds = employees.map((emp) => emp.userId?._id || emp.userId).filter(Boolean);
+        const unlinkedCodeVariants = [
+            ...new Set(
+                employees
+                    .filter((emp) => !emp.userId && emp.employeeCode)
+                    .flatMap((emp) => buildPersonCodeVariants(String(emp.employeeCode).toUpperCase()))
+            )
+        ];
 
         const [
             existingPayrolls,
             allAttendanceRecords,
+            unlinkedRawEvents,
             allApprovedLeaves,
             allApprovedOvertime,
             allOvertimeRates
         ] = await Promise.all([
             Payroll.find({ employeeId: { $in: employeeIds }, month: numericMonth, year: numericYear, ...tenantFilter }).lean(),
-            AttendanceRecord.find({
-                userId: { $in: userIds },
-                workDate: { $gte: monthStart, $lt: monthEndExclusive },
-                finalized: true,
-                status: 'present',
-                checkInTime: { $ne: null },
-                checkOutTime: { $ne: null },
-                ...tenantFilter
-            }).lean(),
+            userIds.length
+                ? AttendanceRecord.find({
+                    userId: { $in: userIds },
+                    workDate: { $gte: monthStart, $lt: monthEndExclusive },
+                    finalized: true,
+                    status: 'present',
+                    checkInTime: { $ne: null },
+                    checkOutTime: { $ne: null },
+                    ...tenantFilter
+                }).lean()
+                : Promise.resolve([]),
+            unlinkedCodeVariants.length
+                ? RawAttendanceEvent.find({
+                    userId: null,
+                    subjectType: 'EMPLOYEE',
+                    externalPersonId: { $in: unlinkedCodeVariants },
+                    workDate: { $gte: monthStart, $lt: monthEndExclusive },
+                    isValid: true,
+                    ...tenantFilter
+                }).select('externalPersonId workDate eventType occurredAt').lean()
+                : Promise.resolve([]),
             LeaveRequest.find({
                 employeeId: { $in: employeeIds },
                 status: 'approved',
@@ -1690,6 +1766,18 @@ const generateMonthlyPayroll = async (req, res) => {
             if (!attendanceByUserId.has(key)) attendanceByUserId.set(key, []);
             attendanceByUserId.get(key).push(rec);
         }
+
+        // Gom sự kiện máy quét / Kiosk theo Map<codeUpper, Map<dateKey, evList>> (tra cứu O(1)) cho nhân sự chưa có tài khoản Web (`userId: null`)
+        const rawEventsByCodeMap = new Map();
+        for (const ev of unlinkedRawEvents) {
+            const cKey = String(ev.externalPersonId || '').trim().toUpperCase();
+            const dKey = getWorkDate(ev.workDate || ev.occurredAt);
+            if (!cKey || !dKey) continue;
+            if (!rawEventsByCodeMap.has(cKey)) rawEventsByCodeMap.set(cKey, new Map());
+            const dateMap = rawEventsByCodeMap.get(cKey);
+            if (!dateMap.has(dKey)) dateMap.set(dKey, []);
+            dateMap.get(dKey).push(ev);
+        }
         const leavesByEmpId = new Map();
         for (const lr of allApprovedLeaves) {
             const key = String(lr.employeeId);
@@ -1714,16 +1802,42 @@ const generateMonthlyPayroll = async (req, res) => {
                 if (isUnverifiedLowMonthlySalary(employee.salaryConfig)) throw new Error(`Lương ${employee.salaryConfig.baseSalary.toLocaleString('vi-VN')}đ/tháng dễ nhầm với tiền một công. HR cần mở hồ sơ, chọn đúng đơn vị và xác nhận trước khi lập lương.`);
 
                 const empIdStr = String(employee._id);
-                const userIdStr = String(employee.userId?._id || employee.userId);
+                const rawLinkedUid = employee.userId?._id || employee.userId || null;
+                const userIdStr = rawLinkedUid ? String(rawLinkedUid) : '';
                 const existing = payrollByEmpId.get(empIdStr) || null;
                 if (existing && existing.status !== 'draft') {
                     errors.push({ employee: employee.fullName, reason: 'Bảng lương đã được kế toán đối soát, xác nhận hoặc chi trả' });
                     continue;
                 }
 
-                const attendanceRecords = attendanceByUserId.get(userIdStr) || [];
-                const attendedDates = new Set(attendanceRecords.map((rec) => getWorkDate(rec.workDate)));
-                const actualWorkDays = attendanceRecords.reduce((sum, rec) => sum + (rec.workday ?? 1), 0);
+                let attendedDates = new Set();
+                let actualWorkDays = 0;
+                if (userIdStr) {
+                    const attendanceRecords = attendanceByUserId.get(userIdStr) || [];
+                    attendedDates = new Set(attendanceRecords.map((rec) => getWorkDate(rec.workDate)));
+                    actualWorkDays = attendanceRecords.reduce((sum, rec) => sum + (rec.workday ?? 1), 0);
+                } else if (employee.employeeCode) {
+                    const codeVariants = buildPersonCodeVariants(String(employee.employeeCode).toUpperCase());
+                    const dayBuckets = new Map();
+                    for (const variant of codeVariants) {
+                        const vKey = String(variant).toUpperCase();
+                        const dateMap = rawEventsByCodeMap.get(vKey);
+                        if (!dateMap) continue;
+                        for (const [dPart, evList] of dateMap.entries()) {
+                            if (!dayBuckets.has(dPart)) dayBuckets.set(dPart, []);
+                            dayBuckets.get(dPart).push(...evList);
+                        }
+                    }
+                    for (const [dPart, evList] of dayBuckets.entries()) {
+                        const sortedTimes = evList.map((e) => new Date(e.occurredAt).getTime()).sort((a, b) => a - b);
+                        const hasCheckIn = evList.some((e) => e.eventType === 'CHECK_IN' || e.eventType === 'PUNCH');
+                        const hasCheckOut = evList.some((e) => e.eventType === 'CHECK_OUT') || (sortedTimes.length >= 2 && sortedTimes.at(-1) - sortedTimes[0] >= 5 * 60000);
+                        if (hasCheckIn && hasCheckOut) {
+                            attendedDates.add(dPart);
+                            actualWorkDays += 1;
+                        }
+                    }
+                }
 
                 const empLeaves = leavesByEmpId.get(empIdStr) || [];
                 const approvedPaidLeaves = empLeaves.filter((lr) => ['annual', 'sick', 'maternity', 'compensatory'].includes(lr.leaveType));

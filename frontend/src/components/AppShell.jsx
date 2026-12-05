@@ -1675,7 +1675,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             type="button"
             data-no-progress="true"
             onClick={() => setShowLegalModal(true)}
-            title="Xem Điều khoản dịch vụ SaaS & Chính sách bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)"
+            title="Xem Điều khoản dịch vụ SaaS & Chính sách bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP)"
             style={{
               width: '100%',
               marginBottom: '8px',

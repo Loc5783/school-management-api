@@ -183,8 +183,8 @@ export default function BiometricFaceCameraModal({
     if (!biometricConsent) {
       setLocalError(
         target?.subjectType === 'STUDENT'
-          ? 'Vui lòng tích xác nhận Nhà trường đã có sự đồng ý của Cha/Mẹ/Người giám hộ trước khi lưu dữ liệu sinh trắc học khuôn mặt (Điều 20 Nghị định 13/2023/NĐ-CP).'
-          : 'Vui lòng tích xác nhận Nhân sự đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ (Nghị định 13/2023/NĐ-CP).'
+          ? 'Vui lòng tích xác nhận Nhà trường đã có sự đồng ý của Cha/Mẹ/Người giám hộ trước khi lưu dữ liệu sinh trắc học khuôn mặt (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP).'
+          : 'Vui lòng tích xác nhận Nhân sự đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP).'
       );
       return;
     }
@@ -352,8 +352,8 @@ export default function BiometricFaceCameraModal({
                   style={{ marginTop: '3px', accentColor: '#237B3D' }}
                 />
                 <span>
-                  <strong>Xác nhận tuân thủ Nghị định 13/2023/NĐ-CP:</strong> Nhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của{' '}
-                  {target.subjectType === 'STUDENT' ? 'Cha/Mẹ/Người giám hộ trẻ (Điều 20)' : 'cán bộ/nhân viên'} để lưu ảnh khuôn mặt duy nhất cho mục đích điểm danh &amp; an ninh cổng trường.
+                  <strong>Xác nhận tuân thủ Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP:</strong> Nhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của{' '}
+                  {target.subjectType === 'STUDENT' ? 'Cha/Mẹ/Người giám hộ trẻ' : 'cán bộ/nhân viên'} để lưu ảnh khuôn mặt duy nhất cho mục đích điểm danh &amp; an ninh cổng trường.
                 </span>
               </label>
 

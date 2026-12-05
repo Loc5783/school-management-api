@@ -10,7 +10,11 @@ const { authLimiter } = require('../middlewares/rateLimiter');
 const {
   getPublicSystemMeta,
   loginSuperAdmin,
+  verifySuperAdminMfaLoginHandler,
   getSuperAdminMe,
+  setupSuperAdmin2fa,
+  enableSuperAdmin2fa,
+  disableSuperAdmin2fa,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
   searchSchoolsLookupHandler,
@@ -49,9 +53,13 @@ const {
 
 router.get('/public-meta', getPublicSystemMeta);
 router.post('/login', authLimiter, loginSuperAdmin);
+router.post('/verify-mfa', authLimiter, verifySuperAdminMfaLoginHandler);
 
 router.use(platformAuthMiddleware);
 router.get('/me', getSuperAdminMe);
+router.post('/me/2fa/setup', authLimiter, setupSuperAdmin2fa);
+router.post('/me/2fa/enable', authLimiter, enableSuperAdmin2fa);
+router.post('/me/2fa/disable', authLimiter, disableSuperAdmin2fa);
 router.post('/me/password', authLimiter, changeSuperAdminPassword);
 router.get('/schools/lookup', searchSchoolsLookupHandler);
 router.get('/schools', listAllSchoolsOverview);

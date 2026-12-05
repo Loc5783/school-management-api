@@ -28,11 +28,11 @@ router.get('/logs', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']
 router.get('/logs/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), getWebhookLogById);
 router.get('/:schoolCode', deviceIngestLimiter, webhookTestAuth, pingWebhook);
 
-router.post('/', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/hikvision', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/hikvision/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/token/:token/hikvision', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/token/:token/hikvision/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/hikvision', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/hikvision/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/token/:token/hikvision', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/token/:token/hikvision/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
 
 module.exports = router;

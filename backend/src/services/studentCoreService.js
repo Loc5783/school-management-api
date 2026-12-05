@@ -64,7 +64,27 @@ const serializeStudent = (student, role, mode = 'detail') => {
         createdAt: raw.createdAt,
         updatedAt: raw.updatedAt
     };
+    // Chế độ danh sách tổng quát (GET /api/students): Tuân thủ nguyên tắc tối thiểu hóa dữ liệu nhạy cảm
+    // (Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP) — KHÔNG trả chi tiết dị ứng hay SĐT người đón ra danh sách chung
     if (mode === 'list') {
+        if (['admin', 'principal', 'teacher', 'hr'].includes(role)) {
+            return {
+                ...base,
+                schoolYear: raw.schoolYear || '',
+                hasAllergyAlert: Boolean((raw.allergies || []).length > 0),
+                hasDietaryAlert: Boolean(
+                    (raw.dietaryRestrictions || []).length > 0 ||
+                    (raw.foodTexture && raw.foodTexture !== 'regular') ||
+                    raw.dietaryNote
+                ),
+                parentalConsented: Boolean(raw.parentalConsent?.consented)
+            };
+        }
+        return base;
+    }
+    // Chế độ bảng điểm danh/đón trả trẻ tại lớp cụ thể (includePickupContext=true cho đúng lớp được phân quyền):
+    // Trả mã dị nguyên/chế độ ăn rút gọn phục vụ cảnh báo an toàn bữa ăn tại lớp mà không lộ địa chỉ/bệnh án chi tiết.
+    if (mode === 'attendance_list') {
         if (['admin', 'principal', 'teacher'].includes(role)) {
             const seenNames = new Set();
             const pickupCandidates = [];
@@ -86,9 +106,16 @@ const serializeStudent = (student, role, mode = 'detail') => {
             return {
                 ...base,
                 allergies: (raw.allergies || []).map((a) => ({
-                    allergen: a.allergen || '',
+                    allergen: a.allergen,
                     severity: a.severity || 'moderate'
                 })),
+                dietaryRestrictions: Array.isArray(raw.dietaryRestrictions) ? raw.dietaryRestrictions : [],
+                foodTexture: raw.foodTexture || 'regular',
+                hasAllergyAlert: Boolean((raw.allergies || []).length > 0),
+                hasDietaryAlert: Boolean(
+                    (raw.dietaryRestrictions || []).length > 0 ||
+                    (raw.foodTexture && raw.foodTexture !== 'regular')
+                ),
                 pickupCandidates: pickupCandidates.slice(0, 6)
             };
         }
@@ -98,6 +125,7 @@ const serializeStudent = (student, role, mode = 'detail') => {
         return {
             ...base,
             schoolYear: raw.schoolYear || '',
+            parentalConsent: raw.parentalConsent || { consented: false },
             statusHistory: (raw.statusHistory || []).map((h) => ({
                 toStatus: h.toStatus,
                 effectiveDate: h.effectiveDate,
@@ -118,6 +146,10 @@ const serializeStudent = (student, role, mode = 'detail') => {
             vaccinations: raw.vaccinations || [],
             growthRecords: raw.growthRecords || [],
             allergies: raw.allergies || [],
+            dietaryRestrictions: raw.dietaryRestrictions || [],
+            dietaryNote: raw.dietaryNote || '',
+            foodTexture: raw.foodTexture || 'regular',
+            parentalConsent: raw.parentalConsent || { consented: false },
             disease: raw.disease || {},
             emergencyContact: raw.emergencyContact || {},
             authorizedPickers: (raw.authorizedPickers || []).map((item) => ({
@@ -136,7 +168,12 @@ const serializeStudent = (student, role, mode = 'detail') => {
             bloodType: raw.bloodType || '',
             vaccinations: raw.vaccinations || [],
             growthRecords: raw.growthRecords || [],
-            allergies: raw.allergies || [], disease: raw.disease || {}, emergencyContact: raw.emergencyContact || {}, notes: raw.notes || '',
+            allergies: raw.allergies || [],
+            dietaryRestrictions: raw.dietaryRestrictions || [],
+            dietaryNote: raw.dietaryNote || '',
+            foodTexture: raw.foodTexture || 'regular',
+            parentalConsent: raw.parentalConsent || { consented: false },
+            disease: raw.disease || {}, emergencyContact: raw.emergencyContact || {}, notes: raw.notes || '',
             authorizedPickers: (raw.authorizedPickers || []).filter((item) => item.isActive !== false).map((item) => ({
                 fullName: item.fullName || '', phone: item.phone || '', relationship: item.relationship || '', photoURL: item.photoURL || '', vehicleType: item.vehicleType || '', vehiclePlate: item.vehiclePlate || ''
             }))
@@ -148,6 +185,8 @@ const serializeStudent = (student, role, mode = 'detail') => {
         healthInsuranceCode: raw.healthInsuranceCode || '', bloodType: raw.bloodType || '',
         vaccinations: raw.vaccinations || [], growthRecords: raw.growthRecords || [],
         notes: raw.notes || '', parents: raw.parents || [], authorizedPickers: raw.authorizedPickers || [], allergies: raw.allergies || [],
+        dietaryRestrictions: raw.dietaryRestrictions || [], dietaryNote: raw.dietaryNote || '', foodTexture: raw.foodTexture || 'regular',
+        parentalConsent: raw.parentalConsent || { consented: false },
         disease: raw.disease || {}, emergencyContact: raw.emergencyContact || {}, attendanceCardId: raw.attendanceCardId || '',
         faceProfileId: raw.faceProfileId || '', schoolYear: raw.schoolYear, statusHistory: raw.statusHistory || [],
         createdBy: raw.createdBy || null, updatedBy: raw.updatedBy || null

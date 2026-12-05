@@ -25,16 +25,40 @@ const ALLERGEN_OPTIONS = [
 
 const ALLERGEN_ALIASES = {
   gluten: ["gluten", "lúa mì", "bột mì"],
-  crustacean: ["giáp xác", "tôm", "cua", "hải sản"],
-  fish: ["cá"],
+  crustacean: ["giáp xác", "tôm", "cua"],
+  fish: ["cá", "cá hồi", "cá quả", "cá lóc"],
   egg: ["trứng"],
-  milk: ["sữa", "sữa bò"],
+  milk: ["sữa", "sữa bò", "lactose"],
   peanut: ["đậu phộng", "lạc"],
   soy: ["đậu nành"],
   sesame: ["mè", "vừng"],
   tree_nut: ["hạt cây", "hạnh nhân", "hạt điều", "óc chó"],
-  mollusc: ["nhuyễn thể", "nghêu", "sò", "ốc", "mực"],
+  mollusc: ["nhuyễn thể", "nghêu", "ngao", "sò", "ốc", "mực"],
 };
+
+const SEVERITY_OPTIONS = [
+  { value: "mild", label: "Nhẹ (Mẩn đỏ nhẹ)" },
+  { value: "moderate", label: "Vừa (Cần thay món)" },
+  { value: "severe", label: "Nặng (Kiêng tuyệt đối)" },
+  { value: "anaphylaxis", label: "Nguy cơ sốc phản vệ (Cần Y tế giám sát)" },
+];
+
+const DIETARY_RESTRICTION_OPTIONS = [
+  { value: "vegetarian", label: "Ăn chay trường" },
+  { value: "vegetarian_lunar", label: "Ăn chay ngày Rằm / Mùng 1" },
+  { value: "no_pork", label: "Chế độ ăn không thịt lợn" },
+  { value: "no_beef", label: "Chế độ ăn không thịt bò" },
+  { value: "no_seafood", label: "Chế độ ăn không hải sản (Tôm, cua, cá, nhuyễn thể)" },
+  { value: "no_allium", label: "Kiêng hành, tỏi, hẹ" },
+  { value: "low_sugar_no_spicy", label: "Hạn chế đường, không gia vị cay" },
+  { value: "g6pd_deficiency", label: "Thiếu men G6PD (Kiêng đậu tằm, bạc hà)" },
+];
+
+const FOOD_TEXTURE_OPTIONS = [
+  { value: "regular", label: "Cơm thường (Theo lứa tuổi lớp)" },
+  { value: "soft_rice", label: "Cơm nát / Thức ăn hầm mềm" },
+  { value: "porridge_pureed", label: "Ăn cháo / Đồ xay nhuyễn riêng" },
+];
 
 const BLOOD_TYPE_OPTIONS = ["", "A", "B", "AB", "O", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
@@ -57,7 +81,11 @@ const empty = {
   birthPlace: "",
   notes: "",
   allergens: [],
+  allergenSeverities: {},
   allergyNote: "",
+  dietaryRestrictions: [],
+  dietaryNote: "",
+  foodTexture: "regular",
   diseaseName: "",
   diseaseDescription: "",
   parent1Name: "",
@@ -76,6 +104,8 @@ const toDate = (value) => toVietnamDateInput(value);
 
 const normalizeAllergen = (value) => {
   const normalized = String(value || "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (ALLERGEN_OPTIONS.some((opt) => opt.value === normalized)) return normalized;
   return (
     Object.entries(ALLERGEN_ALIASES).find(([, aliases]) =>
       aliases.some((alias) => normalized === alias || normalized.includes(alias)),
@@ -100,7 +130,8 @@ export default function StudentForm() {
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [excelImported, setExcelImported] = useState(false);
   const editing = Boolean(id);
-  const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(Boolean(id));
+  const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
+  const [hadExistingConsent, setHadExistingConsent] = useState(false);
 
   const role = (() => {
     try {
@@ -156,13 +187,23 @@ export default function StudentForm() {
         const standardCodes = [
           ...new Set(normalized.map((item) => item.code).filter(Boolean)),
         ];
+        const severityMap = {};
+        normalized.forEach((item) => {
+          if (item.code) {
+            severityMap[item.code] = item.severity || "moderate";
+          }
+        });
         const otherNotes = normalized
           .filter((item) => !item.code)
-          .map((item) => [item.allergen, item.note].filter(Boolean).join(": "))
+          .map((item) => [item.allergen !== "Khác" ? item.allergen : "", item.note].filter(Boolean).join(": "))
           .filter(Boolean);
         const existingParents = Array.isArray(data.parents) ? data.parents : [];
         const p1 = existingParents[0] || {};
         const p2 = existingParents[1] || {};
+        if (data.parentalConsent?.consented) {
+          setGuardianConsentConfirmed(true);
+          setHadExistingConsent(true);
+        }
         setForm((old) => ({
           ...old,
           ...data,
@@ -174,7 +215,11 @@ export default function StudentForm() {
           birthDate: toDate(data.birthDate),
           admissionDate: toDate(data.admissionDate),
           allergens: standardCodes,
+          allergenSeverities: severityMap,
           allergyNote: otherNotes.join("; "),
+          dietaryRestrictions: Array.isArray(data.dietaryRestrictions) ? data.dietaryRestrictions : [],
+          dietaryNote: data.dietaryNote || "",
+          foodTexture: data.foodTexture || "regular",
           diseaseName: data.disease?.name || "",
           diseaseDescription: data.disease?.description || "",
           parent1Name: p1.fullName || "",
@@ -279,19 +324,22 @@ export default function StudentForm() {
           data.parents = builtParents;
         }
       }
-      if (manager) {
-        if (!editing) data.status = form.status;
+      if (manager || !editing) {
+        if (!editing && manager) data.status = form.status;
         data.allergies = form.allergens.map((allergen) => ({
           allergen,
-          severity: "moderate",
+          severity: form.allergenSeverities?.[allergen] || "moderate",
         }));
         if (form.allergyNote.trim()) {
           data.allergies.push({
             allergen: "Khác",
-            severity: "moderate",
+            severity: form.allergenSeverities?.other || "moderate",
             note: form.allergyNote.trim(),
           });
         }
+        data.dietaryRestrictions = Array.isArray(form.dietaryRestrictions) ? form.dietaryRestrictions : [];
+        data.dietaryNote = String(form.dietaryNote || "").trim();
+        data.foodTexture = form.foodTexture || "regular";
         data.disease = {
           name: form.diseaseName.trim(),
           description: form.diseaseDescription.trim(),
@@ -304,10 +352,17 @@ export default function StudentForm() {
       }
       if (!editing && !guardianConsentConfirmed) {
         setError(
-          "Vui lòng tích xác nhận Nhà trường đã nhận được sự đồng ý của Cha/Mẹ/Người giám hộ về xử lý dữ liệu trẻ em theo Điều 20 Nghị định 13/2023/NĐ-CP."
+          "Vui lòng tích xác nhận Nhà trường đã nhận được sự đồng ý của Cha/Mẹ/Người giám hộ về xử lý dữ liệu trẻ em theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP."
         );
         setSaving(false);
         return;
+      }
+      if (guardianConsentConfirmed) {
+        data.parentalConsent = {
+          consented: true,
+          policyVersion: "LUAT91-2025-ND356-2025",
+          consentMethod: "school_verified_form",
+        };
       }
       if (editing) {
         await updateStudent(id, data);
@@ -579,37 +634,130 @@ export default function StudentForm() {
                   />
                 </label>
                 <fieldset className="student-allergy-fieldset form-wide">
-                  <legend>Dị ứng / lưu ý ăn uống</legend>
+                  <legend>1. Dị ứng thực phẩm &amp; Mức độ phản ứng</legend>
                   <p>
-                    Chọn dị nguyên chuẩn để hệ thống đối chiếu trực tiếp với công
-                    thức món ăn bán trú.
+                    Chọn dị nguyên và mức độ phản ứng (Nhẹ / Vừa / Nặng / Từng sốc phản vệ) để hệ thống đối chiếu trực tiếp với thực đơn bán trú và gắn cờ Y tế.
                   </p>
                   <div className="student-allergen-options">
-                    {ALLERGEN_OPTIONS.map((allergen) => (
-                      <label key={allergen.value}>
-                        <input
-                          type="checkbox"
-                          checked={form.allergens.includes(allergen.value)}
-                          onChange={() => toggleAllergen(allergen.value)}
-                        />
-                        {allergen.label}
-                      </label>
-                    ))}
+                    {ALLERGEN_OPTIONS.map((allergen) => {
+                      const isChecked = form.allergens.includes(allergen.value);
+                      return (
+                        <div key={allergen.value} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleAllergen(allergen.value)}
+                            />
+                            {allergen.label}
+                          </label>
+                          {isChecked && (
+                            <select
+                              aria-label={`Mức độ dị ứng ${allergen.label}`}
+                              value={form.allergenSeverities?.[allergen.value] || "moderate"}
+                              onChange={(e) => {
+                                setIsDirty(true);
+                                setForm((prev) => ({
+                                  ...prev,
+                                  allergenSeverities: {
+                                    ...(prev.allergenSeverities || {}),
+                                    [allergen.value]: e.target.value,
+                                  },
+                                }));
+                              }}
+                              style={{ fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+                            >
+                              {SEVERITY_OPTIONS.map((sv) => (
+                                <option key={sv.value} value={sv.value}>
+                                  {sv.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                   <label className="student-allergy-note">
-                    Dị ứng khác hoặc lưu ý chế độ ăn
+                    Dị nguyên thực phẩm / thuốc đặc hiệu khác (nếu ngoài 10 nhóm trên)
                     <textarea
                       value={form.allergyNote}
                       onChange={(e) => set("allergyNote", e.target.value)}
-                      placeholder="Ví dụ: Không dùng mật ong; cần cắt nhỏ thức ăn. Nội dung này hiển thị cho bếp nhưng không thay thế cảnh báo tự động."
+                      placeholder="Ví dụ: Dị ứng kiwi, dị ứng kháng sinh nhóm Penicillin..."
                       maxLength="500"
                     />
                   </label>
                   {form.allergens.length > 0 && (
                     <small className="student-allergy-selection">
-                      Đã chọn: {form.allergens.map(labelAllergen).join(", ")}
+                      Đã chọn dị ứng:{" "}
+                      {form.allergens
+                        .map(
+                          (code) =>
+                            `${labelAllergen(code)} (${
+                              SEVERITY_OPTIONS.find((s) => s.value === (form.allergenSeverities?.[code] || "moderate"))
+                                ?.label || "Vừa"
+                            })`
+                        )
+                        .join(" · ")}
                     </small>
                   )}
+                </fieldset>
+
+                <fieldset className="student-allergy-fieldset form-wide">
+                  <legend>2. Chế độ ăn kiêng riêng &amp; Độ mềm thức ăn (Tách biệt với Dị ứng)</legend>
+                  <p>
+                    Ghi nhận dưới dạng chế độ ăn trung lập (tuân thủ bảo vệ dữ liệu nhạy cảm theo Nghị định 356/2025/NĐ-CP) để Bếp tự động kiểm tra thực đơn tuần và chuẩn bị khay riêng.
+                  </p>
+                  <div className="student-allergen-options">
+                    {DIETARY_RESTRICTION_OPTIONS.map((opt) => {
+                      const checked = (form.dietaryRestrictions || []).includes(opt.value);
+                      return (
+                        <label key={opt.value}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setIsDirty(true);
+                              setForm((prev) => {
+                                const cur = prev.dietaryRestrictions || [];
+                                return {
+                                  ...prev,
+                                  dietaryRestrictions: checked
+                                    ? cur.filter((x) => x !== opt.value)
+                                    : [...cur, opt.value],
+                                };
+                              });
+                            }}
+                          />
+                          {opt.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
+                    <label>
+                      Độ mềm / kết cấu suất ăn của trẻ
+                      <select
+                        value={form.foodTexture || "regular"}
+                        onChange={(e) => set("foodTexture", e.target.value)}
+                      >
+                        {FOOD_TEXTURE_OPTIONS.map((tx) => (
+                          <option key={tx.value} value={tx.value}>
+                            {tx.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Ghi chú chế độ ăn thêm cho Bếp
+                      <input
+                        maxLength={500}
+                        value={form.dietaryNote || ""}
+                        onChange={(e) => set("dietaryNote", e.target.value)}
+                        placeholder="VD: Cắt nhỏ thịt, múc riêng trước khi nêm hành..."
+                      />
+                    </label>
+                  </div>
                 </fieldset>
                 <label>
                   Bệnh lý cần lưu ý
@@ -731,7 +879,7 @@ export default function StudentForm() {
                 onChange={(e) => set("notes", e.target.value)}
               />
             </label>
-            {!editing && (
+            {(!editing || !hadExistingConsent) && (
               <label
                 className="form-wide"
                 style={{
@@ -759,8 +907,8 @@ export default function StudentForm() {
                   style={{ width: "auto", marginTop: "3px", accentColor: "#237B3D" }}
                 />
                 <span>
-                  <strong>Xác nhận đồng thuận dữ liệu trẻ em &amp; phụ huynh (Điều 20 Nghị định 13/2023/NĐ-CP &amp; Luật Trẻ em 2016):</strong>{" "}
-                  Nhà trường xác nhận đã thông báo mục đích xử lý dữ liệu (điểm danh, chăm sóc bán trú, cảnh báo dị ứng, đón trả trẻ) và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ; đồng thời sẽ bàn giao Phiếu tài khoản Phụ huynh để gia đình đổi mật khẩu ngay lần đầu đăng nhập.
+                  <strong>Xác nhận đồng thuận dữ liệu trẻ em &amp; phụ huynh (Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định 356/2025/NĐ-CP &amp; Luật Trẻ em 2016):</strong>{" "}
+                  Nhà trường xác nhận đã thông báo mục đích xử lý dữ liệu (điểm danh, chăm sóc bán trú, cảnh báo dị ứng, đón trả trẻ) và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ; hệ thống lưu trữ thời điểm xác nhận và người ghi nhận trên máy chủ phục vụ kiểm chứng pháp lý.
                 </span>
               </label>
             )}

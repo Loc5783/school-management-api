@@ -29,6 +29,13 @@ const ClassroomSchema = new mongoose.Schema({
         maxlength: 120,
         default: 'Cơ sở chính'
     },
+    campusCode: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        maxlength: 40,
+        default: 'CS-CHINH'
+    },
     // Hỗ trợ đầy đủ khối Nhà trẻ (từ 6 tháng tuổi) và khối Mẫu giáo (3–6 tuổi)
     ageGroup: {
         type: String,
@@ -94,7 +101,9 @@ const ClassroomSchema = new mongoose.Schema({
     timestamps: true
 });
 
-// Index để tìm kiếm nhanh
+// Index để tìm kiếm nhanh chuẩn Multi-Tenant
+ClassroomSchema.index({ tenantId: 1, campus: 1, status: 1 });
+ClassroomSchema.index({ tenantId: 1, schoolYear: 1, status: 1 });
 ClassroomSchema.index({ name: 1 });
 ClassroomSchema.index({ schoolYear: 1 });
 ClassroomSchema.index({ status: 1 });

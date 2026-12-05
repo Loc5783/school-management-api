@@ -210,9 +210,11 @@ const assignClassroomStaff = async (req, res) => {
       if (!classroom) throw fail('Không tìm thấy lớp học', 404);
       if (classroom.status !== 'active') throw fail('Không thể phân công cho lớp đã lưu trữ', 409);
 
-      // Check alien employee link on teachers
+      // Check alien employee link on teachers (supports both User._id and unlinked Employee._id)
       if (teacherIds.length) {
-        const unscopedEmps = await Employee.find({ userId: { $in: teacherIds } }).select('_id tenantId userId').session(session);
+        const unscopedEmps = await Employee.find({
+          $or: [{ userId: { $in: teacherIds } }, { _id: { $in: teacherIds } }]
+        }).select('_id tenantId userId').session(session);
         const isSaaS = Boolean(req.tenantId);
         for (const meta of unscopedEmps) {
           const same = isSaaS
@@ -224,41 +226,87 @@ const assignClassroomStaff = async (req, res) => {
         }
       }
 
-      const profiles = teacherIds.length
-        ? await Employee.find({ userId: { $in: teacherIds }, status: 'active', ...tenantFilter })
+      const rawProfiles = teacherIds.length
+        ? await Employee.find({
+            $or: [{ userId: { $in: teacherIds } }, { _id: { $in: teacherIds } }],
+            status: 'active',
+            ...tenantFilter
+          })
             .populate({ path: 'userId', match: tenantFilter, select: 'role status profile username' })
             .session(session)
         : [];
-      if (profiles.length !== teacherIds.length || profiles.some((employee) => employee.userId?.role !== 'teacher' || employee.userId?.status !== 'active')) {
-        throw fail('Chỉ phân công giáo viên đang làm việc và có tài khoản hợp lệ');
+
+      const resolvedTeacherEntries = [];
+      const linkedUserIdsToTouch = [];
+      let resolvedHomeroomId = homeroomTeacherId ? String(homeroomTeacherId) : null;
+
+      for (const reqTid of teacherIds) {
+        const tidStr = String(reqTid);
+        const matchedEmp = rawProfiles.find(
+          (e) => (e.userId?._id && String(e.userId._id) === tidStr) || String(e._id) === tidStr
+        );
+        if (!matchedEmp) {
+          throw fail('Chỉ phân công giáo viên đang làm việc hợp lệ');
+        }
+        if (matchedEmp.userId) {
+          if (matchedEmp.userId.role !== 'teacher' || matchedEmp.userId.status !== 'active') {
+            throw fail('Chỉ phân công giáo viên đang làm việc và có tài khoản hợp lệ');
+          }
+          const canonicalUid = String(matchedEmp.userId._id);
+          linkedUserIdsToTouch.push(matchedEmp.userId._id);
+          if (resolvedHomeroomId === tidStr) resolvedHomeroomId = canonicalUid;
+          resolvedTeacherEntries.push({
+            canonicalId: canonicalUid,
+            employee: matchedEmp
+          });
+        } else {
+          const isTeaching =
+            matchedEmp.payrollRole === 'teacher' ||
+            ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(matchedEmp.position);
+          if (!isTeaching) {
+            throw fail('Chỉ phân công nhân sự thuộc nhóm Giáo viên / Bảo mẫu đứng lớp');
+          }
+          const canonicalEid = String(matchedEmp._id);
+          if (resolvedHomeroomId === tidStr) resolvedHomeroomId = canonicalEid;
+          resolvedTeacherEntries.push({
+            canonicalId: canonicalEid,
+            employee: matchedEmp
+          });
+        }
       }
+
+      const profiles = resolvedTeacherEntries.map((x) => x.employee);
+      const canonicalTeacherIds = [...new Set(resolvedTeacherEntries.map((x) => x.canonicalId))];
+
       if (await StaffHandover.exists({ employeeId: { $in: profiles.map((employee) => employee._id) }, kind: 'resignation', status: 'scheduled', ...tenantFilter }).session(session)) {
         throw fail('Giáo viên đã hẹn nghỉ việc. Không thể phân công lớp mới.', 409);
       }
 
       // Homeroom constraint: teacher can only be homeroom teacher for max 1 class in the academic year
-      if (homeroomTeacherId) {
+      if (resolvedHomeroomId) {
         const existingHomeroom = await Classroom.findOne({
           _id: { $ne: classroom._id },
           schoolYear: classroom.schoolYear,
           status: 'active',
-          homeroomTeacherId,
+          homeroomTeacherId: resolvedHomeroomId,
           ...tenantFilter
         }).session(session).select('name').lean();
         if (existingHomeroom) throw fail(`Giáo viên này đã làm giáo viên chủ nhiệm lớp ${existingHomeroom.name} trong năm học ${classroom.schoolYear}. Mỗi giáo viên chỉ được chủ nhiệm 1 lớp/năm học.`, 409);
       }
 
       // Double booking constraint: cannot assign teacher to overlapping classes on the same teaching weekdays
-      const conflicts = await Classroom.find({
-        _id: { $ne: classroom._id },
-        schoolYear: classroom.schoolYear,
-        status: 'active',
-        ...tenantFilter,
-        $or: [
-          { homeroomTeacherId: { $in: teacherIds } },
-          { teachers: { $elemMatch: { teacherId: { $in: teacherIds }, role: { $in: ['homeroom', 'support'] } } } }
-        ]
-      }).session(session).select('name teachingWeekdays').lean();
+      const conflicts = canonicalTeacherIds.length
+        ? await Classroom.find({
+            _id: { $ne: classroom._id },
+            schoolYear: classroom.schoolYear,
+            status: 'active',
+            ...tenantFilter,
+            $or: [
+              { homeroomTeacherId: { $in: canonicalTeacherIds } },
+              { teachers: { $elemMatch: { teacherId: { $in: canonicalTeacherIds }, role: { $in: ['homeroom', 'support'] } } } }
+            ]
+          }).session(session).select('name teachingWeekdays').lean()
+        : [];
 
       for (const conflict of conflicts) {
         const conflictDays = conflict.teachingWeekdays || [1, 2, 3, 4, 5];
@@ -268,11 +316,12 @@ const assignClassroomStaff = async (req, res) => {
         }
       }
 
-      // Coordination conditional write on teacher Users
-      if (teacherIds.length) {
+      // Coordination conditional write on linked teacher Users
+      if (linkedUserIdsToTouch.length) {
+        const uniqueLinkedIds = [...new Set(linkedUserIdsToTouch.map(String))];
         const updatedTeachers = await User.updateMany(
           {
-            _id: { $in: teacherIds },
+            _id: { $in: uniqueLinkedIds },
             role: 'teacher',
             status: 'active',
             ...tenantFilter
@@ -280,20 +329,20 @@ const assignClassroomStaff = async (req, res) => {
           { $inc: { assignmentVersion: 1 } },
           { session }
         );
-        if (updatedTeachers.matchedCount !== teacherIds.length) {
+        if (updatedTeachers.matchedCount !== uniqueLinkedIds.length) {
           throw fail('Chỉ phân công giáo viên đang làm việc và có tài khoản hợp lệ');
         }
       }
 
       const before = classroom.toObject();
-      const byUser = new Map(profiles.map((employee) => [String(employee.userId._id), employee]));
-      classroom.homeroomTeacherId = homeroomTeacherId || null;
+      const byCanonical = new Map(resolvedTeacherEntries.map((entry) => [entry.canonicalId, entry.employee]));
+      classroom.homeroomTeacherId = resolvedHomeroomId || null;
       classroom.teachers = [
-        ...(classroom.teachers || []).filter((entry) => entry.role === 'subject' && !teacherIds.includes(String(entry.teacherId))),
-        ...teacherIds.map((userId) => ({
-          teacherId: userId,
-          teacherName: byUser.get(userId).fullName,
-          role: userId === String(homeroomTeacherId) ? 'homeroom' : 'support',
+        ...(classroom.teachers || []).filter((entry) => entry.role === 'subject' && !canonicalTeacherIds.includes(String(entry.teacherId))),
+        ...canonicalTeacherIds.map((cid) => ({
+          teacherId: cid,
+          teacherName: byCanonical.get(cid).fullName,
+          role: cid === String(resolvedHomeroomId) ? 'homeroom' : 'support',
           assignedAt: new Date()
         }))
       ];
@@ -336,15 +385,20 @@ const createShift = async (req, res) => {
         throw fail('Chỉ phân ca cho nhân viên bếp hoặc bảo vệ đang hoạt động');
       }
 
-      const unscopedUser = await User.findById(emp.userId).session(session).select('_id tenantId role status').lean();
-      const isSaaS = Boolean(req.tenantId);
-      const isCrossUser = isSaaS
-        ? (!unscopedUser?.tenantId || String(unscopedUser.tenantId) !== String(req.tenantId))
-        : (unscopedUser?.tenantId !== null && unscopedUser?.tenantId !== undefined);
-      if (isCrossUser) {
-        throw fail('Phát hiện liên kết hồ sơ nhân sự ngoại lai không hợp lệ', 409);
-      }
-      if (!unscopedUser || !['chef', 'guard'].includes(unscopedUser.role) || unscopedUser.status !== 'active') {
+      let unscopedUser = null;
+      if (emp.userId) {
+        unscopedUser = await User.findById(emp.userId).session(session).select('_id tenantId role status').lean();
+        const isSaaS = Boolean(req.tenantId);
+        const isCrossUser = isSaaS
+          ? (!unscopedUser?.tenantId || String(unscopedUser.tenantId) !== String(req.tenantId))
+          : (unscopedUser?.tenantId !== null && unscopedUser?.tenantId !== undefined);
+        if (isCrossUser) {
+          throw fail('Phát hiện liên kết hồ sơ nhân sự ngoại lai không hợp lệ', 409);
+        }
+        if (!unscopedUser || !['chef', 'guard'].includes(unscopedUser.role) || unscopedUser.status !== 'active') {
+          throw fail('Chỉ phân ca cho nhân viên bếp hoặc bảo vệ đang hoạt động');
+        }
+      } else if (!['chef', 'guard'].includes(emp.payrollRole)) {
         throw fail('Chỉ phân ca cho nhân viên bếp hoặc bảo vệ đang hoạt động');
       }
 
@@ -375,7 +429,7 @@ const createShift = async (req, res) => {
 
       const [shiftDoc] = await StaffShift.create([{
         employeeId,
-        role: unscopedUser.role,
+        role: unscopedUser?.role || emp.payrollRole,
         name: String(name).trim(),
         startTime,
         endTime,
@@ -465,8 +519,8 @@ const createReplacement = async (req, res) => {
       }
 
       const [absentUserMeta, replUserMeta] = await Promise.all([
-        User.findById(absent.userId).session(session).select('_id tenantId role status').lean(),
-        User.findById(repl.userId).session(session).select('_id tenantId role status').lean()
+        absent.userId ? User.findById(absent.userId).session(session).select('_id tenantId role status').lean() : Promise.resolve(null),
+        repl.userId ? User.findById(repl.userId).session(session).select('_id tenantId role status').lean() : Promise.resolve(null)
       ]);
       const isSaaS = Boolean(req.tenantId);
       const isCross = (u) => {
@@ -477,7 +531,7 @@ const createReplacement = async (req, res) => {
       if (isCross(absentUserMeta) || isCross(replUserMeta)) {
         throw fail('Phát hiện liên kết hồ sơ nhân sự ngoại lai không hợp lệ', 409);
       }
-      if (!replUserMeta || replUserMeta.status !== 'active') {
+      if (repl.userId && (!replUserMeta || replUserMeta.status !== 'active')) {
         throw fail('Nhân viên thay thế phải đang làm việc');
       }
 
@@ -492,22 +546,31 @@ const createReplacement = async (req, res) => {
       }
 
       let tgt;
+      const absentEffectiveRole = absentUserMeta?.role || absent.payrollRole;
+      const replEffectiveRole = replUserMeta?.role || repl.payrollRole;
+      const absentCanonicalId = absentUserMeta?._id || absent._id;
+      const replCanonicalId = replUserMeta?._id || repl._id;
+
       if (kind === 'classroom') {
-        if (!id(classroomId) || absentUserMeta?.role !== 'teacher' || replUserMeta?.role !== 'teacher') {
+        if (!id(classroomId) || absentEffectiveRole !== 'teacher' || replEffectiveRole !== 'teacher') {
           throw fail('Thay lớp chỉ áp dụng cho giáo viên');
         }
         tgt = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).session(session);
-        if (!tgt || ![tgt.homeroomTeacherId, ...(tgt.teachers || []).map((entry) => entry.teacherId)].some((value) => String(value) === String(absentUserMeta?._id))) {
+        const classAssignedIds = [tgt?.homeroomTeacherId, ...(tgt?.teachers || []).map((entry) => entry.teacherId)]
+          .filter(Boolean)
+          .map(String);
+        if (!tgt || (!classAssignedIds.includes(String(absentCanonicalId)) && !classAssignedIds.includes(String(absent._id)))) {
           throw fail('Giáo viên vắng không được phân công lớp này');
         }
         if (!(tgt.teachingWeekdays || [1, 2, 3, 4, 5]).includes(weekdayOf(date))) {
           throw fail('Lớp không có lịch học trong ngày này');
         }
-        if (await Classroom.exists({ status: 'active', schoolYear: tgt.schoolYear, ...tenantFilter, $or: [{ homeroomTeacherId: replUserMeta._id }, { 'teachers.teacherId': replUserMeta._id }] }).session(session)) {
+        const replCandidateIds = [replCanonicalId, repl._id].filter(Boolean);
+        if (await Classroom.exists({ status: 'active', schoolYear: tgt.schoolYear, ...tenantFilter, $or: [{ homeroomTeacherId: { $in: replCandidateIds } }, { 'teachers.teacherId': { $in: replCandidateIds } }] }).session(session)) {
           throw fail('Giáo viên thay đã được phân công lớp trong năm học này', 409);
         }
       } else {
-        if (!id(shiftId) || !['chef', 'guard'].includes(absentUserMeta?.role) || replUserMeta?.role !== absentUserMeta?.role) {
+        if (!id(shiftId) || !['chef', 'guard'].includes(absentEffectiveRole) || replEffectiveRole !== absentEffectiveRole) {
           throw fail('Người thay ca phải cùng vai trò bếp hoặc bảo vệ');
         }
         tgt = await StaffShift.findOne({ _id: shiftId, status: 'active', employeeId: absentEmployeeId, ...tenantFilter }).session(session);

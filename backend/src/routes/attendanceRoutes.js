@@ -35,8 +35,9 @@ router.get('/webhook/:schoolCode', deviceIngestLimiter, (req, res, next) => {
     if (String(req.params.schoolCode || '').toLowerCase() === 'logs') return next();
     return webhookTestAuth(req, res, () => pingWebhook(req, res, next));
 });
-router.post('/webhook', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/webhook', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/token/:token/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
 
 // Tất cả các route nghiệp vụ bên dưới đều yêu cầu xác thực người dùng
 router.use(auth);

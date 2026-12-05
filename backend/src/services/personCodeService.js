@@ -532,6 +532,27 @@ const previewSequentialStudentCodes = async ({ tenantId = null, items = [] } = {
   });
 };
 
+/**
+ * Tạo danh sách các biến thể mã nhân sự / học sinh để đối chiếu linh hoạt với sự kiện máy chấm công
+ * (ví dụ `"005"` <-> `"5"`, `"SM005"` <-> `"sm005"`).
+ *
+ * @param {string | number} rawCode
+ * @returns {string[]}
+ */
+const buildPersonCodeVariants = (rawCode) => {
+  const clean = String(rawCode ?? '').trim();
+  if (!clean) return [];
+  const upper = clean.toUpperCase();
+  const variants = new Set([clean, upper, clean.toLowerCase()]);
+  if (/^\d+$/.test(upper)) {
+    const stripped = String(Number.parseInt(upper, 10));
+    variants.add(stripped);
+    variants.add(stripped.padStart(3, '0'));
+    variants.add(stripped.padStart(4, '0'));
+  }
+  return [...variants].filter(Boolean);
+};
+
 module.exports = {
   UNIFIED_PERSON_SEQUENCE_BUCKET,
   MAX_DEVICE_INT32_ID,
@@ -540,6 +561,7 @@ module.exports = {
   resolveSchoolYearPrefix,
   formatSchoolYearStudentCode,
   normalizePersonCode,
+  buildPersonCodeVariants,
   assertPersonCodeAvailable,
   generateNextPersonCode,
   generateNextStudentCodeBySchoolYear,

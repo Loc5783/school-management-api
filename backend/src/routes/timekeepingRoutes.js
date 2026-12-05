@@ -85,6 +85,7 @@ router.post('/devices/sync-all', roleCheck(['admin', 'principal', 'hr']), device
 router.post('/devices/pull-all', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pullAllDevicesFast);
 router.post('/devices/quick-bidirectional-sync', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.quickBidirectionalSync);
 router.post('/devices/simulate-webhook', roleCheck(['admin', 'principal']), deviceCtrl.simulateWebhook);
+router.post('/devices/webhook-secret/rotate', roleCheck(['admin']), deviceCtrl.rotateWebhookSecret);
 router.get('/devices-unmapped', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getUnmappedEvents);
 router.get('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getDeviceById);
 router.patch('/devices/:id', roleCheck(['admin']), deviceCtrl.updateDevice);

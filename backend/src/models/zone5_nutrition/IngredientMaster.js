@@ -53,6 +53,38 @@ const IngredientMasterSchema = new mongoose.Schema({
         default: 0,
         min: 0
     },
+    // Tỷ lệ phần thải bỏ không ăn được (%) theo Bảng Thành phần Thực phẩm Việt Nam (Bộ Y tế - Viện Dinh dưỡng 2017)
+    refusePct: {
+        type: Number,
+        default: 0,
+        min: 0,
+        max: 90
+    },
+    // Vi chất thiết yếu & Chất xơ tính trên 100g thực phẩm ăn được
+    fiberPer100g: { type: Number, default: 0, min: 0 },
+    calciumMgPer100g: { type: Number, default: 0, min: 0 },
+    ironMgPer100g: { type: Number, default: 0, min: 0 },
+    zincMgPer100g: { type: Number, default: 0, min: 0 },
+    vitaminAMcgPer100g: { type: Number, default: 0, min: 0 },
+    vitaminCMgPer100g: { type: Number, default: 0, min: 0 },
+    vitaminDMcgPer100g: { type: Number, default: 0, min: 0 },
+    sodiumMgPer100g: { type: Number, default: 0, min: 0 },
+    // Căn cứ văn bản chuyên môn / pháp lý ban hành số liệu
+    legalSourceCode: {
+        type: String,
+        trim: true,
+        default: 'BANG_TPTP_VN_2017_BYT'
+    },
+    legalSourceCitation: {
+        type: String,
+        trim: true,
+        default: 'Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng (Bộ Y tế, 2017)'
+    },
+    vnFoodGroupLabel: {
+        type: String,
+        trim: true,
+        default: ''
+    },
     isSystemStandard: {
         type: Boolean,
         default: false,

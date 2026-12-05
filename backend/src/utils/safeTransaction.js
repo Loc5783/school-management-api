@@ -23,9 +23,20 @@ const mongoose = require('mongoose');
  */
 const supportsTransactions = async () => {
   try {
-    const topoType = mongoose.connection?.client?.topology?.description?.type;
+    const topoDesc = mongoose.connection?.client?.topology?.description;
+    const topoType = topoDesc?.type;
+    if (topoType === 'ReplicaSetWithPrimary' || topoType === 'Sharded' || topoType === 'LoadBalanced') {
+      return true;
+    }
+    if (topoType === 'Single' && topoDesc?.servers) {
+      const firstServer = topoDesc.servers.values().next().value;
+      if (firstServer && (firstServer.type === 'RSPrimary' || Boolean(firstServer.setName))) {
+        return true;
+      }
+      return false;
+    }
     if (topoType) {
-      return topoType === 'ReplicaSetWithPrimary' || topoType === 'Sharded' || topoType === 'LoadBalanced';
+      return false;
     }
     if (!mongoose.connection?.db) return false;
     const topology = await mongoose.connection.db.admin().command({ hello: 1 });

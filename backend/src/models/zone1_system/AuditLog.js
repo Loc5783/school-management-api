@@ -83,7 +83,8 @@ const AuditLogSchema = new mongoose.Schema({
       'BIOMETRIC_SYNC_EXECUTED',
       'SELF_PROFILE_UPDATED',
       'ACCOUNT_HANDOVER_PASSWORD_REISSUED',
-      'PARENT_ACCOUNTS_AUTO_SYNCED'
+      'PARENT_ACCOUNTS_AUTO_SYNCED',
+      'SUPERADMIN_SUPPORT_SESSION_STARTED'
     ],
     required: true
   },
@@ -96,6 +97,8 @@ const AuditLogSchema = new mongoose.Schema({
   occurredAt: { type: Date, default: Date.now, required: true }
 }, { timestamps: true, collection: 'authorization_audit_logs' });
 
+AuditLogSchema.index({ tenantId: 1, occurredAt: -1 });
+AuditLogSchema.index({ tenantId: 1, targetType: 1, targetId: 1, occurredAt: -1 });
 AuditLogSchema.index({ targetType: 1, targetId: 1, occurredAt: -1 });
 AuditLogSchema.index({ actorId: 1, occurredAt: -1 });
 AuditLogSchema.index({ action: 1, occurredAt: -1 });

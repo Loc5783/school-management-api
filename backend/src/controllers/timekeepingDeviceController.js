@@ -8,6 +8,7 @@ const DeviceStoredPerson = require('../models/zone2_hr/DeviceStoredPerson');
 const DeviceSyncLog = require('../models/zone2_hr/DeviceSyncLog');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const User = require('../models/zone1_system/User');
+const AuditLog = require('../models/zone1_system/AuditLog');
 const Student = require('../models/zone3_school/Student');
 const Tenant = require('../models/zone1_system/Tenant');
 const { testDeviceConnection, syncDeviceEvents } = require('../services/hikvisionSyncService');
@@ -113,10 +114,18 @@ async function resolveTenantCode(req, tenantId) {
 async function listDevices(req, res) {
   try {
     const tenantId = assertTenantContext(req);
-    const [devices, schoolCode] = await Promise.all([
+    const [devices, schoolCode, tenantDoc] = await Promise.all([
       TimekeepingDevice.find({ tenantId }).sort({ createdAt: -1 }),
-      resolveTenantCode(req, tenantId)
+      resolveTenantCode(req, tenantId),
+      Tenant.findById(tenantId).select('code webhookSecret')
     ]);
+
+    let webhookSecret = tenantDoc?.webhookSecret || '';
+    if (tenantDoc && !webhookSecret) {
+      webhookSecret = crypto.randomBytes(24).toString('hex');
+      tenantDoc.webhookSecret = webhookSecret;
+      await tenantDoc.save();
+    }
 
     const deviceCodes = devices.map((d) => d.deviceCode);
     const unmappedCounts = await RawAttendanceEvent.aggregate([
@@ -132,20 +141,31 @@ async function listDevices(req, res) {
       unmappedCount: countMap.get(d.deviceCode) || 0
     }));
 
+    const canSeeWebhookSecret = ['admin', 'principal'].includes(req.user?.role);
+    const secureEndpointPath = schoolCode && webhookSecret
+      ? `/api/attendance/webhook/token/${webhookSecret}/${schoolCode}`
+      : (schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook');
+
     return res.json({
       success: true,
       data: result,
       webhookMeta: {
         schoolCode: schoolCode || null,
-        endpointPath: schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook',
-        hikvisionAliasPath: schoolCode ? `/api/webhooks/timekeeping/hikvision/${schoolCode}` : '/api/webhooks/timekeeping/hikvision'
+        authRequired: true,
+        ...(canSeeWebhookSecret ? { webhookSecret } : {}),
+        endpointPath: canSeeWebhookSecret ? secureEndpointPath : (schoolCode ? `/api/attendance/webhook/token/<KHOA-BI-MAT>/${schoolCode}` : '/api/attendance/webhook'),
+        publicPatternPath: schoolCode ? `/api/attendance/webhook/${schoolCode}` : '/api/attendance/webhook',
+        hikvisionAliasPath: schoolCode && webhookSecret && canSeeWebhookSecret
+          ? `/api/webhooks/timekeeping/token/${webhookSecret}/hikvision/${schoolCode}`
+          : (schoolCode ? `/api/webhooks/timekeeping/hikvision/${schoolCode}` : '/api/webhooks/timekeeping/hikvision')
       }
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({
+    const status = err.statusCode || 500;
+    return res.status(status).json({
       success: false,
       code: err.code || 'LIST_DEVICES_FAILED',
-      message: err.message || 'Lỗi tải danh sách thiết bị'
+      message: status < 500 ? err.message : 'Lỗi tải danh sách thiết bị'
     });
   }
 }
@@ -336,17 +356,17 @@ async function createDevice(req, res) {
       }
     }
 
-    // Hash apiKey if provided
-    let apiKeyHash;
-    if (apiKey && String(apiKey).trim()) {
-      apiKeyHash = crypto.createHash('sha256').update(String(apiKey).trim()).digest('hex');
-      const keyConflict = await TimekeepingDevice.findOne({ apiKeyHash });
-      if (keyConflict) {
-        return res.status(409).json({
-          success: false,
-          message: 'Khóa API Key này đã được gán cho một thiết bị khác trong hệ thống'
-        });
-      }
+    // Tự động cấp khóa API riêng cho từng thiết bị nếu người dùng không tự nhập
+    const effectivePlainApiKey = apiKey && String(apiKey).trim()
+      ? String(apiKey).trim()
+      : `dev_${crypto.randomBytes(18).toString('hex')}`;
+    const apiKeyHash = crypto.createHash('sha256').update(effectivePlainApiKey).digest('hex');
+    const keyConflict = await TimekeepingDevice.findOne({ apiKeyHash });
+    if (keyConflict) {
+      return res.status(409).json({
+        success: false,
+        message: 'Khóa API Key này đã được gán cho một thiết bị khác trong hệ thống'
+      });
     }
 
     const device = new TimekeepingDevice({
@@ -1068,9 +1088,59 @@ async function simulateWebhook(req, res) {
       }
     });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({
+    const status = err.statusCode || 500;
+    return res.status(status).json({
       success: false,
-      message: err.message || 'Không thể giả lập sự kiện Webhook chấm công'
+      message: status < 500 ? err.message : 'Không thể giả lập sự kiện Webhook chấm công'
+    });
+  }
+}
+
+/**
+ * Xoay vòng (đổi mới) khóa bí mật `Tenant.webhookSecret` cho trường học khi nghi ngờ lộ URL Webhook.
+ */
+async function rotateWebhookSecret(req, res) {
+  try {
+    const tenantId = assertTenantContext(req);
+    const tenantDoc = await Tenant.findById(tenantId);
+    if (!tenantDoc) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy trường học' });
+    }
+    const newSecret = crypto.randomBytes(24).toString('hex');
+    tenantDoc.webhookSecret = newSecret;
+    await tenantDoc.save();
+
+    await AuditLog.create({
+      tenantId,
+      actorId: req.user._id,
+      actorUsername: req.user.username,
+      actorName: req.user.profile?.fullName || req.user.username,
+      actorRole: req.user.role,
+      action: 'TIMEKEEPING_DEVICE_MANAGED',
+      targetType: 'TenantWebhookSecret',
+      targetId: tenantDoc._id,
+      before: {},
+      after: { rotatedAt: new Date().toISOString() },
+      reason: req.supportReason ? `Đổi khóa bí mật Webhook [Hỗ trợ kỹ thuật: ${req.supportReason}]` : 'Đổi khóa bí mật Webhook máy chấm công'
+    }).catch(() => {});
+
+    const dynamicOrigin = resolveDynamicPublicBaseUrl(req, req.header('Origin') || '');
+    const endpointPath = `/api/attendance/webhook/token/${newSecret}/${tenantDoc.code}`;
+    return res.status(200).json({
+      success: true,
+      message: 'Đã tạo khóa bí mật Webhook mới. Vui lòng cập nhật lại đường dẫn trên máy chấm công.',
+      data: {
+        schoolCode: tenantDoc.code,
+        webhookSecret: newSecret,
+        endpointPath,
+        fullWebhookUrl: `${dynamicOrigin}${endpointPath}`
+      }
+    });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    return res.status(status).json({
+      success: false,
+      message: status < 500 ? err.message : 'Không thể đổi khóa bí mật Webhook'
     });
   }
 }
@@ -1084,11 +1154,16 @@ async function getBiometricOverview(req, res) {
     const tenantId = assertTenantContext(req);
     const data = await biometricSyncService.getBiometricOverview(tenantId, req.query || {}, sanitizeDevice);
     const dynamicOrigin = resolveDynamicPublicBaseUrl(req, req.header('Origin') || '');
+    const canSeeWebhookSecret = ['admin', 'principal'].includes(req.user?.role);
     if (data?.webhookMeta) {
+      if (!canSeeWebhookSecret) {
+        delete data.webhookMeta.webhookSecret;
+        data.webhookMeta.endpointPath = data.webhookMeta.schoolCode
+          ? `/api/attendance/webhook/token/<KHOA-BI-MAT>/${data.webhookMeta.schoolCode}`
+          : '/api/attendance/webhook';
+      }
       data.webhookMeta.publicBaseUrl = dynamicOrigin;
-      data.webhookMeta.fullWebhookUrl = data.webhookMeta.schoolCode
-        ? `${dynamicOrigin}/api/attendance/webhook/${data.webhookMeta.schoolCode}`
-        : `${dynamicOrigin}/api/attendance/webhook`;
+      data.webhookMeta.fullWebhookUrl = `${dynamicOrigin}${data.webhookMeta.endpointPath}`;
     }
     data.sessionMeta = {
       isVendorSupport: Boolean(req.isVendorSupport),
@@ -1486,14 +1561,23 @@ async function issueLocalConnectorGrant(req, res) {
       isVendorSupport: Boolean(req.isVendorSupport)
     });
 
+    const tenantForSecret = await Tenant.findById(tenantId).select('code webhookSecret');
+    let secToken = tenantForSecret?.webhookSecret || '';
+    if (tenantForSecret && !secToken) {
+      secToken = crypto.randomBytes(24).toString('hex');
+      tenantForSecret.webhookSecret = secToken;
+      await tenantForSecret.save();
+    }
+
     return res.json({
       success: true,
       data: {
         ...grantData,
         publicBaseUrl: allowedOrigin,
-        webhookUrl: schoolCode
-          ? `${allowedOrigin}/api/attendance/webhook/${schoolCode}`
-          : `${allowedOrigin}/api/attendance/webhook`
+        webhookSecret: secToken,
+        webhookUrl: schoolCode && secToken
+          ? `${allowedOrigin}/api/attendance/webhook/token/${secToken}/${schoolCode}`
+          : (schoolCode ? `${allowedOrigin}/api/attendance/webhook/${schoolCode}` : `${allowedOrigin}/api/attendance/webhook`)
       }
     });
   } catch (err) {
@@ -1547,7 +1631,13 @@ async function prepareConnectorAction(req, res) {
       req.body || {}
     );
     const dynamicOrigin = resolveDynamicPublicBaseUrl(req, req.body?.clientOrigin || req.header('Origin') || '');
-    const tenantDoc = await Tenant.findById(tenantId).select('code name').lean();
+    const tenantDoc = await Tenant.findById(tenantId).select('code name webhookSecret');
+    let secToken = tenantDoc?.webhookSecret || '';
+    if (tenantDoc && !secToken) {
+      secToken = crypto.randomBytes(24).toString('hex');
+      tenantDoc.webhookSecret = secToken;
+      await tenantDoc.save();
+    }
     const schoolCode = tenantDoc?.code || (await resolveTenantCode(req, tenantId));
     const grantInfo = await issueConnectorGrantForTenant({
       tenantId,
@@ -1557,9 +1647,10 @@ async function prepareConnectorAction(req, res) {
       isVendorSupport: Boolean(req.isVendorSupport)
     });
     taskPayload.grantToken = grantInfo.grantToken;
-    taskPayload.webhookUrl = schoolCode
-      ? `${dynamicOrigin}/api/attendance/webhook/${schoolCode}`
-      : `${dynamicOrigin}/api/attendance/webhook`;
+    taskPayload.webhookSecret = secToken;
+    taskPayload.webhookUrl = schoolCode && secToken
+      ? `${dynamicOrigin}/api/attendance/webhook/token/${secToken}/${schoolCode}`
+      : (schoolCode ? `${dynamicOrigin}/api/attendance/webhook/${schoolCode}` : `${dynamicOrigin}/api/attendance/webhook`);
 
     return res.json({ success: true, data: taskPayload });
   } catch (err) {
@@ -1715,6 +1806,7 @@ module.exports = {
   getSyncLogs,
   getUnmappedEvents,
   simulateWebhook,
+  rotateWebhookSecret,
   getBiometricOverview,
   discoverLanDevices,
   checkDeviceCapacity,

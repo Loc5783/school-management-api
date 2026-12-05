@@ -414,29 +414,81 @@ const normalizeHrMediaCategory = (rawInput) => {
  * @param {string | undefined} rawCampus
  * @returns {{ campusName: string, validCampusNames: string[] }}
  */
-const resolveValidTenantCampus = (tenantDoc, rawCampus) => {
-  const declared = Array.isArray(tenantDoc?.campuses)
+const resolveValidTenantCampus = (tenantDoc, rawCampus, options = {}) => {
+  const strict = Boolean(options?.strict);
+  const declaredObjs = Array.isArray(tenantDoc?.campuses)
     ? tenantDoc.campuses
         .filter((c) => c && c.isActive !== false && String(c.name || '').trim())
-        .map((c) => String(c.name).trim())
+        .map((c) => ({
+          code: String(c.code || 'CS-CHINH').trim().toUpperCase(),
+          name: String(c.name).trim()
+        }))
     : [];
-  const validCampusNames = declared.length > 0 ? [...new Set(declared)] : ['Cơ sở chính'];
-  const defaultCampus = validCampusNames[0] || 'Cơ sở chính';
+
+  const validCampuses = declaredObjs.length > 0
+    ? declaredObjs
+    : [{ code: 'CS-CHINH', name: 'Cơ sở chính' }];
+  const validCampusNames = [...new Set(validCampuses.map((c) => c.name))];
+  const defaultCampusObj = validCampuses[0] || { code: 'CS-CHINH', name: 'Cơ sở chính' };
 
   const clean = String(rawCampus || '').trim();
   if (!clean) {
-    return { campusName: defaultCampus, validCampusNames };
+    return {
+      campusCode: defaultCampusObj.code,
+      campusName: defaultCampusObj.name,
+      validCampusNames,
+      validCampuses
+    };
   }
 
-  // Nếu gửi trùng tên trường (lỗi cũ trên giao diện), tự động đưa về phân hiệu mặc định của trường
+  // Tương thích ngược khi phân hiệu gốc CS-CHINH đã được đổi tên (ví dụ "Phân hiệu Trung tâm") nhưng form gửi mặc định "Cơ sở chính"
+  if (clean.toLowerCase() === 'cơ sở chính') {
+    const mainObj = validCampuses.find((c) => c.code === 'CS-CHINH') || defaultCampusObj;
+    return {
+      campusCode: mainObj.code,
+      campusName: mainObj.name,
+      validCampusNames,
+      validCampuses
+    };
+  }
+
+  // Nếu gửi trùng tên trường, tự động đưa về phân hiệu mặc định của trường
   if (tenantDoc?.name && clean.toLowerCase() === String(tenantDoc.name).trim().toLowerCase()) {
-    return { campusName: defaultCampus, validCampusNames };
+    return {
+      campusCode: defaultCampusObj.code,
+      campusName: defaultCampusObj.name,
+      validCampusNames,
+      validCampuses
+    };
   }
 
-  const matched = validCampusNames.find((name) => name.toLowerCase() === clean.toLowerCase());
+  const matched = validCampuses.find(
+    (c) => c.name.toLowerCase() === clean.toLowerCase() || c.code.toLowerCase() === clean.toLowerCase()
+  );
+
+  if (matched) {
+    return {
+      campusCode: matched.code,
+      campusName: matched.name,
+      validCampusNames,
+      validCampuses
+    };
+  }
+
+  if (strict) {
+    const err = new Error(
+      `Phân hiệu "${clean}" không tồn tại hoặc đang tạm ngưng trong danh sách phân hiệu của trường. Vui lòng chọn từ danh sách: ${validCampusNames.join(', ')}.`
+    );
+    err.statusCode = 422;
+    err.code = 'INVALID_CAMPUS';
+    throw err;
+  }
+
   return {
-    campusName: matched || clean.slice(0, 120),
-    validCampusNames
+    campusCode: defaultCampusObj.code,
+    campusName: clean.slice(0, 120),
+    validCampusNames,
+    validCampuses
   };
 };
 

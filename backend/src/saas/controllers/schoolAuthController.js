@@ -23,6 +23,10 @@ const Employee = require('../../models/zone2_hr/Employee');
 const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { generateSchoolUserToken, generatePlatformAdminToken } = require('../utils/saasJwt');
+const {
+  issueSuperAdminMfaChallenge,
+  verifySuperAdminMfaLoginHandler
+} = require('../utils/superAdmin2faService');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
@@ -67,6 +71,7 @@ const buildSuperAdminPayload = (platformAdmin) => ({
     username: platformAdmin.username,
     role: 'superadmin',
     platformRole: platformAdmin.role,
+    twoFactorEnabled: Boolean(platformAdmin.twoFactorEnabled),
     profile: {
       fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
     }
@@ -198,6 +203,9 @@ const login = async (req, res) => {
               code: 'ACCOUNT_LOCKED',
               message: 'Tài khoản Quản trị Tổng đang bị khóa hoặc tạm ngưng hoạt động'
             });
+          }
+          if (platformAdmin.twoFactorEnabled) {
+            return res.status(200).json(await issueSuperAdminMfaChallenge(platformAdmin));
           }
           return res.status(200).json(buildSuperAdminPayload(platformAdmin));
         }
@@ -361,6 +369,9 @@ const login = async (req, res) => {
             code: 'ACCOUNT_LOCKED',
             message: 'Tài khoản Quản trị Tổng đang bị khóa hoặc tạm ngưng hoạt động'
           });
+        }
+        if (platformAdminFallback.twoFactorEnabled) {
+          return res.status(200).json(await issueSuperAdminMfaChallenge(platformAdminFallback));
         }
         return res.status(200).json(buildSuperAdminPayload(platformAdminFallback));
       }

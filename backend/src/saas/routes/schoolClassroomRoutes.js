@@ -48,14 +48,16 @@ router.get('/teacher-candidates', (req, res, next) => {
 }, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), listTeacherCandidates);
 router.get('/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
 
-// Approved 1D route for homeroom teacher assignment
-router.put('/:id/homeroom-teacher', (req, res, next) => {
+// Approved 1D route for homeroom teacher assignment (hỗ trợ cả PUT và PATCH)
+const homeroomModeGuard = (req, res, next) => {
   const saasMode = getRequestSaasMode(req);
   if (!isHomeroomAssignmentAllowed(saasMode)) {
     return next('router');
   }
   next();
-}, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
+};
+router.put('/:id/homeroom-teacher', homeroomModeGuard, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
+router.patch('/:id/homeroom-teacher', homeroomModeGuard, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), assignHomeroomTeacher);
 
 // Mutation gating for Classroom write endpoints (POST, PUT, DELETE)
 const mutationGate = (req, res, next) => {

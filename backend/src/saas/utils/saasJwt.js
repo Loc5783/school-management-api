@@ -94,7 +94,13 @@ const generateSchoolUserToken = (user, tenant, expiresIn = '8h', extraClaims = {
       authVersion: Number.isInteger(user.authVersion) ? user.authVersion : 0,
       tenantAuthVersion: Number.isInteger(tenant.authVersion) ? tenant.authVersion : 0,
       purpose: 'SCHOOL_USER_ACCESS',
-      ...(extraClaims.isVendorSupport ? { isVendorSupport: true, vendorUsername: String(extraClaims.vendorUsername || '') } : {}),
+      ...(extraClaims.isVendorSupport
+        ? {
+            isVendorSupport: true,
+            vendorUsername: String(extraClaims.vendorUsername || ''),
+            supportReason: String(extraClaims.supportReason || '').slice(0, 300)
+          }
+        : {}),
       jti
     },
     getSigningSecret(),

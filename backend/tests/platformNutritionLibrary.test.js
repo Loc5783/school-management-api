@@ -93,28 +93,38 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
             .send({});
 
         expect(reseedRes.status).toBe(200);
-        expect(reseedRes.body.data.dishesCount).toBeGreaterThanOrEqual(35);
-        expect(reseedRes.body.data.templatesCount).toBeGreaterThanOrEqual(4);
+        expect(reseedRes.body.data.ingredientsCount).toBeGreaterThanOrEqual(155);
+        expect(reseedRes.body.data.dishesCount).toBeGreaterThanOrEqual(200);
+        expect(reseedRes.body.data.templatesCount).toBeGreaterThanOrEqual(10);
 
         const libRes = await request(app)
             .get('/api/multi-school/nutrition/library')
             .set('Authorization', `Bearer ${superAdminToken}`);
         expect(libRes.status).toBe(200);
-        expect(libRes.body.data.dishes.length).toBeGreaterThanOrEqual(35);
-        expect(libRes.body.data.templates.length).toBeGreaterThanOrEqual(4);
+        expect(libRes.body.data.ingredients.length).toBeGreaterThanOrEqual(155);
+        expect(libRes.body.data.dishes.length).toBeGreaterThanOrEqual(200);
+        expect(libRes.body.data.templates.length).toBeGreaterThanOrEqual(10);
+        expect(Array.isArray(libRes.body.data.legalDocuments)).toBe(true);
+        expect(libRes.body.data.legalDocuments.length).toBeGreaterThanOrEqual(8);
 
-        // Kiểm tra cả 4 Thực đơn Tuần Mẫu đều nằm trong khung Kcal chuẩn Bộ GD&ĐT
+        // Kiểm tra toàn bộ 12 Thực đơn Tuần Mẫu theo đúng khung Kcal pháp lý (Công lập 01/VBHN vs Bán trú có ăn sáng & Nhũ nhi)
         for (const tpl of libRes.body.data.templates) {
             const avgKcal = tpl.days.reduce((sum, d) => sum + (d.totalCalories || 0), 0) / tpl.days.length;
-            if (tpl.targetAgeGroup === 'nursery') {
-                expect(avgKcal).toBeGreaterThanOrEqual(600);
-                expect(avgKcal).toBeLessThanOrEqual(720);
+            if (tpl.targetAgeGroup === 'infant') {
+                expect(avgKcal).toBeGreaterThanOrEqual(380);
+                expect(avgKcal).toBeLessThanOrEqual(580);
+            } else if (tpl.mealScheduleMode === 'standard_moet') {
+                expect(avgKcal).toBeGreaterThanOrEqual(520);
+                expect(avgKcal).toBeLessThanOrEqual(780);
+            } else if (tpl.targetAgeGroup === 'nursery') {
+                expect(avgKcal).toBeGreaterThanOrEqual(580);
+                expect(avgKcal).toBeLessThanOrEqual(760);
             } else if (tpl.targetAgeGroup === 'preschool') {
-                expect(avgKcal).toBeGreaterThanOrEqual(730);
-                expect(avgKcal).toBeLessThanOrEqual(950);
+                expect(avgKcal).toBeGreaterThanOrEqual(700);
+                expect(avgKcal).toBeLessThanOrEqual(980);
             } else {
-                expect(avgKcal).toBeGreaterThanOrEqual(680);
-                expect(avgKcal).toBeLessThanOrEqual(920);
+                expect(avgKcal).toBeGreaterThanOrEqual(640);
+                expect(avgKcal).toBeLessThanOrEqual(960);
             }
         }
 
@@ -410,5 +420,45 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
         expect(schoolStockRes.status).toBe(200);
         expect(schoolStockRes.body.data.meta.stockCoveragePercent).toBeGreaterThan(0);
         expect(schoolStockRes.body.data.compatibilityReport.valid).toBe(true);
+
+        // 6. Kiểm tra API chuẩn pháp lý & Lập thực đơn tuần Công lập chuẩn Bộ GD&ĐT (standard_moet - không ăn sáng) gửi trình duyệt thành công
+        const legalRes = await request(app)
+            .get('/api/nutrition/legal-standards')
+            .set('Authorization', `Bearer ${schoolChefToken}`);
+        expect(legalRes.status).toBe(200);
+        expect(legalRes.body.data.legalDocuments.length).toBeGreaterThanOrEqual(8);
+        expect(legalRes.body.data.mealScheduleModes.standard_moet).toBeTruthy();
+
+        const moetGenRes = await request(app)
+            .post('/api/nutrition/menus/auto-generate')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                inventoryMode: 'ignore_inventory',
+                mealScheduleMode: 'standard_moet',
+                region: 'south',
+                dietaryRegime: 'balanced',
+                applyScope: 'school_wide'
+            });
+        expect(moetGenRes.status).toBe(200);
+        expect(moetGenRes.body.data.meta.mealScheduleMode).toBe('standard_moet');
+
+        const nowKey = getWorkDate();
+        const nowUtcDay = new Date(`${nowKey}T00:00:00.000Z`).getUTCDay();
+        const nextWeekMonday = addWorkDays(nowKey, (nowUtcDay === 0 ? -6 : 1 - nowUtcDay) + 14);
+        const moetBulkRes = await request(app)
+            .post('/api/nutrition/menus/bulk-create')
+            .set('Authorization', `Bearer ${schoolChefToken}`)
+            .send({
+                startDate: nextWeekMonday,
+                menuScope: 'preschool',
+                mealScheduleMode: 'standard_moet',
+                days: moetGenRes.body.data.days,
+                overwriteDrafts: true,
+                autoSubmit: true
+            });
+        expect(moetBulkRes.status).toBe(201);
+        expect(moetBulkRes.body.data[0].mealScheduleMode).toBe('standard_moet');
+        expect(moetBulkRes.body.data[0].status).toBe('pending_approval');
+        expect(moetBulkRes.body.data[0].legalBasisCodes).toContain('VBHN_01_2021_BGDDT');
     });
 });

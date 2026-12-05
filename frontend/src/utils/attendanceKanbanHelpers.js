@@ -53,11 +53,13 @@ export const formatClockInputHHMM = (value) => {
 
 export const summarizeAllergies = (student) => {
   const list = Array.isArray(student?.allergies) ? student.allergies : [];
-  if (!list.length) return '';
-  return list
+  const labels = list
     .map((item) => ALLERGEN_LABELS_VI[item.allergen] || item.allergen)
     .filter(Boolean)
-    .slice(0, 3)
-    .join(', ');
+    .slice(0, 3);
+  if (labels.length > 0) return labels.join(', ');
+  if (student?.hasAllergyAlert) return 'Có lưu ý dị ứng';
+  if (student?.hasDietaryAlert) return 'Chế độ ăn riêng';
+  return '';
 };
 

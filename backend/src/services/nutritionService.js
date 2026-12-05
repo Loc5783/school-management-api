@@ -9,6 +9,7 @@ const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransac
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const { addWorkDays, getWorkDate, getWorkDateRange, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
+const { enrichDishScientificProfile } = require('./pediatricNutritionScienceService');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -17,29 +18,46 @@ const ALLERGEN_CODES = [
 ];
 
 const ALLERGEN_ALIASES = {
-    gluten: ['gluten', 'wheat', 'lúa mì', 'lua mi', 'bot mi', 'bột mì'],
-    crustacean: ['crustacean', 'shrimp', 'crab', 'shellfish', 'seafood', 'hải sản', 'hai san', 'tôm', 'tom', 'cua', 'giáp xác'],
-    fish: ['fish', 'cá'],
+    gluten: ['gluten', 'wheat', 'lúa mì', 'lua mi', 'bot mi', 'bột mì', 'celiac'],
+    crustacean: ['crustacean', 'shrimp', 'crab', 'shellfish', 'tôm', 'tom', 'cua', 'ghẹ', 'giáp xác'],
+    fish: ['fish', 'cá', 'cá hồi', 'ca hoi', 'cá quả', 'cá lóc', 'cá thu', 'cá basa'],
     egg: ['egg', 'trứng', 'trung'],
     milk: ['milk', 'dairy', 'lactose', 'sữa', 'sua', 'sữa bò', 'sua bo'],
     peanut: ['peanut', 'đậu phộng', 'dau phong', 'lạc'],
     soy: ['soy', 'soybean', 'đậu nành', 'dau nanh'],
     sesame: ['sesame', 'mè', 'vừng', 'vung'],
     tree_nut: ['tree_nut', 'hạt cây', 'hạnh nhân', 'hạt điều', 'óc chó'],
-    mollusc: ['mollusc', 'nhuyễn thể', 'nghêu', 'sò', 'ốc', 'mực']
+    mollusc: ['mollusc', 'nhuyễn thể', 'nghêu', 'ngao', 'sò', 'ốc', 'mực']
 };
 
 const ALLERGEN_LABELS_VI = {
     gluten: 'Gluten / Lúa mì',
-    crustacean: 'Tôm, cua (Hải sản giáp xác)',
+    crustacean: 'Tôm, cua (Giáp xác)',
     fish: 'Cá',
     egg: 'Trứng',
     milk: 'Sữa bò / Lactose',
     peanut: 'Đậu phộng (Lạc)',
     soy: 'Đậu nành',
     sesame: 'Mè / Vừng',
-    tree_nut: 'Hạt cây (Điều, Hạnh nhân...)',
-    mollusc: 'Nghêu, sò, ốc, mực'
+    tree_nut: 'Hạt cây (Óc chó, Hạnh nhân, Điều...)',
+    mollusc: 'Nghêu, sò, ốc, mực (Nhuyễn thể)'
+};
+
+const DIETARY_RESTRICTION_LABELS_VI = {
+    vegetarian: 'Chế độ ăn chay trường',
+    vegetarian_lunar: 'Chế độ ăn chay ngày Rằm / Mùng 1',
+    no_pork: 'Chế độ ăn không thịt lợn',
+    no_beef: 'Chế độ ăn không thịt bò',
+    no_seafood: 'Chế độ ăn không hải sản (Tôm, cua, cá, nhuyễn thể)',
+    no_allium: 'Kiêng hành, tỏi, hẹ',
+    low_sugar_no_spicy: 'Hạn chế đường, không gia vị cay',
+    g6pd_deficiency: 'Thiếu men G6PD (Kiêng đậu tằm, bạc hà)'
+};
+
+const FOOD_TEXTURE_LABELS_VI = {
+    regular: 'Cơm thường',
+    soft_rice: 'Cơm nát / Thức ăn hầm mềm',
+    porridge_pureed: 'Ăn cháo / Đồ xay nhuyễn'
 };
 
 /**
@@ -262,15 +280,137 @@ const normalizeText = (text) => {
     return String(text).toLowerCase().trim();
 };
 
+const escapeWordRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const normalizeAllergen = (value) => {
     const normalized = normalizeText(value);
     if (!normalized) return '';
+    if (ALLERGEN_CODES.includes(normalized)) return normalized;
+    if (normalized === 'other' || normalized === 'khác' || normalized === 'khac') return 'other';
 
-    const matched = Object.entries(ALLERGEN_ALIASES).find(([, aliases]) => (
-        aliases.some((alias) => normalized === alias || normalized.includes(alias) || alias.includes(normalized))
-    ));
+    // Bước 1: Khớp chính xác 100% tên alias trước (chống lỗi chuỗi con ngược như 'fish' nằm trong 'shellfish')
+    for (const [code, aliases] of Object.entries(ALLERGEN_ALIASES)) {
+        if (aliases.some((alias) => normalized === alias)) {
+            return code;
+        }
+    }
 
-    return matched ? matched[0] : normalized;
+    // Bước 2: Khớp theo ranh giới từ an toàn khi chuỗi đầu vào là cụm từ tiếng Việt dài (VD: 'dị ứng cá hồi', 'không dung nạp lactose')
+    for (const [code, aliases] of Object.entries(ALLERGEN_ALIASES)) {
+        const hit = aliases.some((alias) => {
+            const pattern = new RegExp(`(^|[\\s,;/()-])${escapeWordRegex(alias)}($|[\\s,;/()-])`, 'i');
+            return pattern.test(normalized);
+        });
+        if (hit) return code;
+    }
+
+    return normalized;
+};
+
+/**
+ * Chuẩn hóa hồ sơ Dị ứng thực sự vs Chế độ ăn kiêng / Độ mềm / Bệnh lý G6PD của trẻ.
+ * Hỗ trợ tự động bóc tách cả dữ liệu cũ đã lưu trong `allergies[allergen='Khác'].note` và `disease.name`
+ * để các trường đang vận hành nhận được ngay cảnh báo chính xác mà không cần nhập lại.
+ */
+const extractStudentDietaryProfile = (student = {}) => {
+    const trueAllergies = [];
+    const dietarySet = new Set(Array.isArray(student.dietaryRestrictions) ? student.dietaryRestrictions : []);
+    let resolvedTexture = ['regular', 'soft_rice', 'porridge_pureed'].includes(student.foodTexture)
+        ? student.foodTexture
+        : 'regular';
+    const extraTextParts = [];
+
+    if (student.dietaryNote) extraTextParts.push(String(student.dietaryNote));
+    if (student.disease?.name) extraTextParts.push(String(student.disease.name));
+    if (student.disease?.description) extraTextParts.push(String(student.disease.description));
+    if (student.disease?.note) extraTextParts.push(String(student.disease.note));
+
+    const classifyFreeTextDietary = (rawText) => {
+        const txt = normalizeText(rawText);
+        if (!txt) return false;
+        let matchedAnyDietary = false;
+
+        if (/ăn chay rằm|chay rằm|mùng 1|chay theo ngày/.test(txt)) {
+            dietarySet.add('vegetarian_lunar');
+            matchedAnyDietary = true;
+        } else if (/ăn chay|chay trường|thuần chay/.test(txt)) {
+            dietarySet.add('vegetarian');
+            matchedAnyDietary = true;
+        }
+        if (/không ăn thịt lợn|không thịt lợn|kiêng thịt lợn|không ăn thịt heo|không thịt heo|kiêng thịt heo|halal/.test(txt)) {
+            dietarySet.add('no_pork');
+            matchedAnyDietary = true;
+        }
+        if (/không ăn thịt bò|không thịt bò|kiêng thịt bò/.test(txt)) {
+            dietarySet.add('no_beef');
+            matchedAnyDietary = true;
+        }
+        if (/toàn bộ hải sản|kiêng hải sản|không ăn hải sản/.test(txt)) {
+            dietarySet.add('no_seafood');
+            matchedAnyDietary = true;
+        }
+        if (/hành tỏi|kiêng hành|kiêng tỏi|không hành/.test(txt)) {
+            dietarySet.add('no_allium');
+            matchedAnyDietary = true;
+        }
+        if (/không cay|hạn chế đường|kiêng đường|ít đường|kiêng ngọt/.test(txt)) {
+            dietarySet.add('low_sugar_no_spicy');
+            matchedAnyDietary = true;
+        }
+        if (/g6pd|đậu tằm/.test(txt)) {
+            dietarySet.add('g6pd_deficiency');
+            matchedAnyDietary = true;
+        }
+        if (/ăn cháo|xay nhuyễn|đồ xay|ăn xay/.test(txt)) {
+            resolvedTexture = 'porridge_pureed';
+            matchedAnyDietary = true;
+        } else if (/cơm nát|ăn mềm|thức ăn mềm/.test(txt) && resolvedTexture === 'regular') {
+            resolvedTexture = 'soft_rice';
+            matchedAnyDietary = true;
+        }
+        return matchedAnyDietary;
+    };
+
+    extraTextParts.forEach(classifyFreeTextDietary);
+
+    for (const al of student.allergies || []) {
+        if (!al) continue;
+        const code = normalizeAllergen(al.allergen);
+        const noteStr = String(al.note || '').trim();
+        if (!code) continue;
+
+        if (code === 'other') {
+            const wasDietary = classifyFreeTextDietary(noteStr || al.allergen);
+            // Nếu ghi chú dưới mục "Khác" thực chất là kiêng khem/độ thô (ăn chay, không thịt lợn, ăn xay...) -> chuyển sang chế độ ăn riêng, KHÔNG đếm nhầm là dị ứng!
+            if (!wasDietary && noteStr) {
+                const subCode = normalizeAllergen(noteStr);
+                trueAllergies.push({
+                    allergen: noteStr,
+                    allergenCode: ALLERGEN_CODES.includes(subCode) ? subCode : 'other',
+                    allergenLabel: ALLERGEN_LABELS_VI[subCode] || `Dị ứng khác (${noteStr})`,
+                    severity: al.severity || 'moderate',
+                    note: noteStr
+                });
+            }
+        } else {
+            if (noteStr) classifyFreeTextDietary(noteStr);
+            trueAllergies.push({
+                allergen: al.allergen,
+                allergenCode: code,
+                allergenLabel: ALLERGEN_LABELS_VI[code] || al.allergen,
+                severity: al.severity || 'moderate',
+                note: noteStr
+            });
+        }
+    }
+
+    return {
+        trueAllergies,
+        dietaryRestrictions: [...dietarySet],
+        foodTexture: resolvedTexture,
+        dietaryNote: String(student.dietaryNote || '').trim(),
+        medicalCondition: String(student.disease?.name || '').trim()
+    };
 };
 
 const toMealItems = (meal = {}) => (
@@ -299,7 +439,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
             ...tenantFilter,
             classroomId: classIdArray.length === 1 ? classIdArray[0] : { $in: classIdArray },
             status: 'enrolled'
-        }).select('fullName classroomId className allergies disease').lean(),
+        }).select('fullName classroomId className allergies dietaryRestrictions dietaryNote foodTexture disease').lean(),
         Classroom.find({
             ...tenantFilter,
             _id: classIdArray.length === 1 ? classIdArray[0] : { $in: classIdArray }
@@ -339,10 +479,10 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
             ? { $or: [{ tenantId }, { tenantId: null, isSystemTemplate: true }] }
             : { tenantId: null };
         const dishes = await Dish.find({ ...sharedOrTenantFilter, _id: { $in: Array.from(dishIdSet) } })
-            .select('name allergens ingredients')
+            .select('name category allergens ingredients dietaryFlags servingTextureLevel prepInstructions cookingSteps')
             .lean();
         dishes.forEach((d) => {
-            dishLookupMap[String(d._id)] = d;
+            dishLookupMap[String(d._id)] = enrichDishScientificProfile(d);
         });
     }
 
@@ -363,6 +503,11 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
 
     const warnings = [];
 
+    const studentProfiles = students.map((st) => ({
+        student: st,
+        profile: extractStudentDietaryProfile(st)
+    }));
+
     days.forEach((day) => {
         const mealItems = [
             ...toMealItems(day.breakfast).map((item) => ({ type: 'breakfast', item })),
@@ -377,40 +522,162 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
         mealItems.forEach(({ type: mealType, item }) => {
             if (!item || (!item.dishName && !item.dishId)) return;
 
-            const dishDoc = item.dishId ? dishLookupMap[String(item.dishId)] : null;
+            const dishDoc = item.dishId ? dishLookupMap[String(item.dishId)] : enrichDishScientificProfile({ name: item.dishName || '' });
             const dishName = item.dishName || dishDoc?.name || '';
-            const dishAllergens = [...new Set((dishDoc?.allergens || []).map(normalizeAllergen).filter(Boolean))];
+            const dishAllergens = [...new Set((dishDoc?.allergens || item.allergens || []).map(normalizeAllergen).filter(Boolean))];
+            const dishFlags = new Set(dishDoc?.dietaryFlags || []);
+            const dishTexture = dishDoc?.servingTextureLevel || 'regular';
+            const dishFullText = normalizeText(
+                `${dishName} ${(dishDoc?.ingredients || []).map((i) => i.ingredientName || '').join(' ')}`
+            );
 
-            students.forEach((student) => {
-                if (student.allergies && student.allergies.length > 0) {
-                    student.allergies.forEach((allergy) => {
-                        const allergenTerm = normalizeAllergen(allergy.allergen);
-                        if (!allergenTerm) return;
+            studentProfiles.forEach(({ student, profile }) => {
+                const resolvedClassName = classMap.get(String(student.classroomId)) || student.className || '';
+                const pushConflict = ({
+                    code,
+                    label,
+                    severity = 'moderate',
+                    warningType = 'allergy',
+                    defaultAction = ''
+                }) => {
+                    const matchedSub =
+                        (item.dishId && subByDishId.get(String(item.dishId))) ||
+                        subByAllergen.get(code) ||
+                        null;
+                    const resolvedReplacementName = matchedSub?.replacementDishName || defaultAction;
+                    warnings.push({
+                        studentId: student._id,
+                        studentName: student.fullName,
+                        classroomId: student.classroomId,
+                        className: resolvedClassName,
+                        warningType,
+                        allergenMatched: label,
+                        allergenCode: code,
+                        severity,
+                        diseaseMatched: warningType !== 'allergy' ? label : null,
+                        dishId: item.dishId || dishDoc?._id || null,
+                        dishName,
+                        dayOfWeek: day.dayOfWeek,
+                        mealType,
+                        replacementDishId: matchedSub?.replacementDishId || null,
+                        replacementDishName: resolvedReplacementName,
+                        resolved: Boolean(matchedSub?.replacementDishName || warningType !== 'allergy')
+                    });
+                };
 
-                        if (dishAllergens.includes(allergenTerm)) {
-                            const matchedSub =
-                                (item.dishId && subByDishId.get(String(item.dishId))) ||
-                                subByAllergen.get(allergenTerm) ||
-                                null;
+                // 1. Đối chiếu Dị nguyên chuẩn & Dị nguyên đặc hiệu (tách riêng Cá vs Tôm cua chính xác 100%)
+                for (const al of profile.trueAllergies) {
+                    const code = al.allergenCode;
+                    const isHit =
+                        (code !== 'other' && dishAllergens.includes(code)) ||
+                        (code === 'other' && al.note && dishFullText.includes(normalizeText(al.note)));
+                    if (isHit) {
+                        pushConflict({
+                            code,
+                            label: al.allergenLabel || ALLERGEN_LABELS_VI[code] || al.allergen,
+                            severity: al.severity || 'moderate',
+                            warningType: 'allergy'
+                        });
+                    }
+                }
 
-                            warnings.push({
-                                studentId: student._id,
-                                studentName: student.fullName,
-                                classroomId: student.classroomId,
-                                className: classMap.get(String(student.classroomId)) || student.className || '',
-                                allergenMatched: allergy.allergen,
-                                allergenCode: allergenTerm,
-                                severity: allergy.severity || 'moderate',
-                                diseaseMatched: null,
-                                dishId: item.dishId || dishDoc?._id || null,
-                                dishName,
-                                dayOfWeek: day.dayOfWeek,
-                                mealType,
-                                replacementDishId: matchedSub?.replacementDishId || null,
-                                replacementDishName: matchedSub?.replacementDishName || '',
-                                resolved: Boolean(matchedSub?.replacementDishName)
-                            });
-                        }
+                // 2. Đối chiếu Chế độ ăn kiêng riêng (Ăn chay, Không thịt lợn, Không thịt bò, Không hải sản, Hành tỏi, Ít đường/cay, G6PD)
+                for (const rule of profile.dietaryRestrictions) {
+                    if (rule === 'vegetarian' && (dishFlags.has('contains_animal_meat') || dishAllergens.includes('egg'))) {
+                        pushConflict({
+                            code: 'vegetarian',
+                            label: DIETARY_RESTRICTION_LABELS_VI.vegetarian,
+                            severity: 'moderate',
+                            warningType: 'dietary',
+                            defaultAction: 'Bố trí khay ăn chay riêng (đậu phụ / nấm / rau củ)'
+                        });
+                    } else if (rule === 'vegetarian_lunar' && dishFlags.has('contains_animal_meat')) {
+                        pushConflict({
+                            code: 'vegetarian_lunar',
+                            label: DIETARY_RESTRICTION_LABELS_VI.vegetarian_lunar,
+                            severity: 'mild',
+                            warningType: 'dietary',
+                            defaultAction: 'Đổi sang khay chay nếu trùng ngày Rằm / Mùng 1 Âm lịch'
+                        });
+                    } else if (rule === 'no_pork' && dishFlags.has('contains_pork')) {
+                        pushConflict({
+                            code: 'no_pork',
+                            label: DIETARY_RESTRICTION_LABELS_VI.no_pork,
+                            severity: 'moderate',
+                            warningType: 'dietary',
+                            defaultAction: 'Đổi sang khay đạm gà / cá / bò không chứa thịt lợn'
+                        });
+                    } else if (rule === 'no_beef' && dishFlags.has('contains_beef')) {
+                        pushConflict({
+                            code: 'no_beef',
+                            label: DIETARY_RESTRICTION_LABELS_VI.no_beef,
+                            severity: 'moderate',
+                            warningType: 'dietary',
+                            defaultAction: 'Đổi sang khay đạm gà / heo / cá không chứa thịt bò'
+                        });
+                    } else if (
+                        rule === 'no_seafood' &&
+                        (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish'))
+                    ) {
+                        pushConflict({
+                            code: 'no_seafood',
+                            label: DIETARY_RESTRICTION_LABELS_VI.no_seafood,
+                            severity: 'severe',
+                            warningType: 'dietary',
+                            defaultAction: 'Đổi sang khay thịt gà / thịt heo không hải sản'
+                        });
+                    } else if (rule === 'no_allium' && dishFlags.has('contains_allium')) {
+                        pushConflict({
+                            code: 'no_allium',
+                            label: DIETARY_RESTRICTION_LABELS_VI.no_allium,
+                            severity: 'mild',
+                            warningType: 'dietary',
+                            defaultAction: 'Múc riêng phần trước khi phi/nêm hành tỏi'
+                        });
+                    } else if (rule === 'low_sugar_no_spicy' && dishFlags.has('high_sugar_or_spicy')) {
+                        pushConflict({
+                            code: 'low_sugar_no_spicy',
+                            label: DIETARY_RESTRICTION_LABELS_VI.low_sugar_no_spicy,
+                            severity: 'mild',
+                            warningType: 'dietary',
+                            defaultAction: 'Phục vụ suất giảm đường / trái cây tươi ít ngọt, không cay'
+                        });
+                    } else if (rule === 'g6pd_deficiency' && dishFlags.has('contains_fava_bean')) {
+                        pushConflict({
+                            code: 'g6pd_deficiency',
+                            label: DIETARY_RESTRICTION_LABELS_VI.g6pd_deficiency,
+                            severity: 'severe',
+                            warningType: 'medical_diet',
+                            defaultAction: 'Tuyệt đối thay món không chứa đậu tằm / bạc hà (G6PD)'
+                        });
+                    }
+                }
+
+                // 3. Đối chiếu Độ mềm / Độ thô thức ăn (Trẻ ăn cháo / đồ xay nhuyễn khi lớp ăn cơm hạt / món xào miếng)
+                if (
+                    profile.foodTexture === 'porridge_pureed' &&
+                    dishTexture === 'regular' &&
+                    ['breakfast', 'lunch.mainDish', 'lunch.stirFryDish'].includes(mealType)
+                ) {
+                    pushConflict({
+                        code: 'texture_porridge_pureed',
+                        label: FOOD_TEXTURE_LABELS_VI.porridge_pureed,
+                        severity: 'moderate',
+                        warningType: 'texture',
+                        defaultAction: 'Chuyển sang khay cháo mềm hoặc xay nhuyễn riêng cho bé'
+                    });
+                } else if (
+                    profile.foodTexture === 'soft_rice' &&
+                    dishTexture === 'regular' &&
+                    mealType === 'lunch.mainDish' &&
+                    /^cơm /i.test(dishName)
+                ) {
+                    pushConflict({
+                        code: 'texture_soft_rice',
+                        label: FOOD_TEXTURE_LABELS_VI.soft_rice,
+                        severity: 'mild',
+                        warningType: 'texture',
+                        defaultAction: 'Phục vụ suất cơm nát / thức ăn băm nhỏ hầm mềm'
                     });
                 }
             });
@@ -444,54 +711,110 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
         status: 'enrolled',
         $or: [
             { 'allergies.0': { $exists: true } },
+            { 'dietaryRestrictions.0': { $exists: true } },
+            { dietaryNote: { $exists: true, $ne: '' } },
+            { foodTexture: { $in: ['soft_rice', 'porridge_pureed'] } },
             { 'disease.name': { $exists: true, $ne: '' } }
         ]
     })
-        .select('_id fullName classroomId className allergies disease')
+        .select('_id fullName classroomId className allergies dietaryRestrictions dietaryNote foodTexture disease')
         .sort({ className: 1, fullName: 1 })
         .lean();
 
     const allergenBucket = new Map();
+    const dietaryBucket = new Map();
     const classBucket = new Map();
+    let totalAllergicStudents = 0;
+    let totalDietaryStudents = 0;
+    let totalMedicalNoteStudents = 0;
 
     const formattedStudents = students.map((st) => {
         const cls = classMap.get(String(st.classroomId));
         const className = cls?.name || st.className || 'Chưa rõ lớp';
-        const normalizedAllergies = (st.allergies || []).map((al) => {
-            const code = normalizeAllergen(al.allergen);
-            const label = ALLERGEN_LABELS_VI[code] || al.allergen;
-            if (code) {
-                if (!allergenBucket.has(code)) {
-                    allergenBucket.set(code, {
-                        allergenCode: code,
-                        allergenLabel: label,
-                        students: []
-                    });
-                }
-                allergenBucket.get(code).students.push({
+        const profile = extractStudentDietaryProfile(st);
+
+        if (profile.trueAllergies.length > 0) totalAllergicStudents += 1;
+        if (profile.dietaryRestrictions.length > 0 || profile.foodTexture !== 'regular' || profile.dietaryNote) {
+            totalDietaryStudents += 1;
+        }
+        if (profile.medicalCondition) totalMedicalNoteStudents += 1;
+
+        profile.trueAllergies.forEach((al) => {
+            const code = al.allergenCode;
+            if (!allergenBucket.has(code)) {
+                allergenBucket.set(code, {
+                    allergenCode: code,
+                    allergenLabel: al.allergenLabel,
+                    students: []
+                });
+            }
+            const bucket = allergenBucket.get(code);
+            if (!bucket.students.some((x) => String(x.studentId) === String(st._id))) {
+                bucket.students.push({
                     studentId: st._id,
                     studentName: st.fullName,
                     classroomId: st.classroomId,
                     className,
-                    severity: al.severity || 'moderate'
+                    severity: al.severity || 'moderate',
+                    requiresMedicalReview: ['severe', 'anaphylaxis'].includes(al.severity)
                 });
             }
-            return {
-                allergen: al.allergen,
-                allergenCode: code,
-                allergenLabel: label,
-                severity: al.severity || 'moderate',
-                note: al.note || ''
-            };
         });
+
+        profile.dietaryRestrictions.forEach((dCode) => {
+            const dLabel = DIETARY_RESTRICTION_LABELS_VI[dCode] || dCode;
+            if (!dietaryBucket.has(dCode)) {
+                dietaryBucket.set(dCode, {
+                    dietaryCode: dCode,
+                    dietaryLabel: dLabel,
+                    students: []
+                });
+            }
+            const bucket = dietaryBucket.get(dCode);
+            if (!bucket.students.some((x) => String(x.studentId) === String(st._id))) {
+                bucket.students.push({
+                    studentId: st._id,
+                    studentName: st.fullName,
+                    classroomId: st.classroomId,
+                    className
+                });
+            }
+        });
+
+        if (profile.foodTexture !== 'regular') {
+            const tKey = `texture_${profile.foodTexture}`;
+            const tLabel = FOOD_TEXTURE_LABELS_VI[profile.foodTexture];
+            if (!dietaryBucket.has(tKey)) {
+                dietaryBucket.set(tKey, {
+                    dietaryCode: tKey,
+                    dietaryLabel: tLabel,
+                    students: []
+                });
+            }
+            dietaryBucket.get(tKey).students.push({
+                studentId: st._id,
+                studentName: st.fullName,
+                classroomId: st.classroomId,
+                className
+            });
+        }
 
         const entry = {
             studentId: st._id,
             studentName: st.fullName,
             classroomId: st.classroomId,
             className,
-            allergies: normalizedAllergies,
-            medicalNote: st.disease?.name || ''
+            hasTrueAllergy: profile.trueAllergies.length > 0,
+            requiresMedicalReview: profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity)),
+            allergies: profile.trueAllergies,
+            dietaryRestrictions: profile.dietaryRestrictions.map((c) => ({
+                code: c,
+                label: DIETARY_RESTRICTION_LABELS_VI[c] || c
+            })),
+            foodTexture: profile.foodTexture,
+            foodTextureLabel: FOOD_TEXTURE_LABELS_VI[profile.foodTexture] || 'Cơm thường',
+            dietaryNote: profile.dietaryNote,
+            medicalNote: profile.medicalCondition
         };
 
         if (!classBucket.has(String(st.classroomId))) {
@@ -507,9 +830,12 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
     });
 
     return {
-        totalAllergicStudents: formattedStudents.length,
+        totalAllergicStudents,
+        totalDietaryStudents,
+        totalMedicalNoteStudents,
         totalStudentsWithAlerts: formattedStudents.length,
         byAllergen: [...allergenBucket.values()],
+        byDietaryRestriction: [...dietaryBucket.values()],
         byClassroom: [...classBucket.values()],
         students: formattedStudents
     };
@@ -963,6 +1289,9 @@ const getInventoryAlerts = async (tenantId = null) => {
 module.exports = {
     ALLERGEN_CODES,
     ALLERGEN_LABELS_VI,
+    DIETARY_RESTRICTION_LABELS_VI,
+    FOOD_TEXTURE_LABELS_VI,
+    extractStudentDietaryProfile,
     formatNutritionUnitVi,
     cleanTestTag,
     normalizeRealKitchenDataForTenant,

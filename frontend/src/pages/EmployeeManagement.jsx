@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import StaffingManagement from '../components/StaffingManagement';
@@ -350,6 +351,7 @@ export default function EmployeeManagement() {
   const [employees, setEmployees] = useState([]);
   const [staffAccounts, setStaffAccounts] = useState([]);
   const [declaredCampuses, setDeclaredCampuses] = useState([]);
+  const [campusFilter, setCampusFilter] = useState('all');
   const campusOptions = useMemo(
     () => buildCampusOptions(getStoredTenant(), declaredCampuses),
     [declaredCampuses]
@@ -900,9 +902,22 @@ export default function EmployeeManagement() {
     }
   };
 
+  const empCountsByCampus = useMemo(() => {
+    const map = new Map();
+    employees.forEach((emp) => {
+      const cName = String(emp.campus || 'Cơ sở chính').trim().toLowerCase();
+      map.set(cName, (map.get(cName) || 0) + 1);
+    });
+    return map;
+  }, [employees]);
+
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return employees.filter((item) => {
+      if (campusFilter !== 'all') {
+        const empCampus = String(item.campus || 'Cơ sở chính').trim().toLowerCase();
+        if (empCampus !== campusFilter.toLowerCase()) return false;
+      }
       const effectiveRole = item.userId?.role ? payrollRoleFromAccountRole(item.userId.role) : item.payrollRole;
       if (roleFilter !== 'all' && effectiveRole !== roleFilter) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
@@ -917,7 +932,7 @@ export default function EmployeeManagement() {
         String(item.userId?.username || '').toLowerCase().includes(q)
       );
     });
-  }, [employees, searchQuery, roleFilter, statusFilter, accountFilter]);
+  }, [employees, campusFilter, searchQuery, roleFilter, statusFilter, accountFilter]);
 
   const EMP_PAGE_SIZE = 12;
   const currentEmpPage = Math.min(empPage, Math.max(1, Math.ceil(filteredEmployees.length / EMP_PAGE_SIZE)));
@@ -1103,6 +1118,21 @@ export default function EmployeeManagement() {
               )}
             </div>
 
+            <div style={{ padding: '12px 22px 0' }}>
+              <CampusFilterBar
+                campuses={declaredCampuses.length ? declaredCampuses : campusOptions}
+                selectedCampus={campusFilter}
+                onSelectCampus={(next) => {
+                  setCampusFilter(next);
+                  setEmpPage(1);
+                }}
+                countsByCampus={empCountsByCampus}
+                totalCount={employees.length}
+                canManageCampuses={role === 'admin'}
+                compact
+              />
+            </div>
+
             {canReviewHr && duplicatePairCount > 0 && (
               <div
                 style={{
@@ -1195,6 +1225,7 @@ export default function EmployeeManagement() {
                               <strong>{resolveDisplayPosition(item)}</strong>
                               <small style={{ display: 'block', color: '#64748b' }}>
                                 {deptLabel || payrollRoleText[effectiveRole] || payrollRoleText.teacher}
+                                {item.campus ? ` · 📍 ${item.campus}` : ''}
                               </small>
                             </td>
                             <td>
@@ -1311,7 +1342,7 @@ export default function EmployeeManagement() {
           </section>
         )}
 
-        {tab === 'staffing' && canManageHr && <StaffingManagement employees={employees} initialDate={staffingDate} />}
+        {tab === 'staffing' && canReviewHr && <StaffingManagement employees={employees} initialDate={staffingDate} />}
         {tab === 'transfers' && canManageHr && <StudentTransferManagement />}
         {tab === 'internal' && canManageHr && <InternalCommunicationManagement />}
         {tab === 'audit' && role === 'admin' && <HrAuditJournal />}
@@ -1815,6 +1846,19 @@ export default function EmployeeManagement() {
                           </optgroup>
                         );
                       })}
+                    </select>
+                  </label>
+                  <label>
+                    Phân hiệu / Cơ sở làm việc *
+                    <select
+                      value={form.campus || campusOptions[0] || 'Cơ sở chính'}
+                      onChange={(e) => setForm({ ...form, campus: e.target.value })}
+                    >
+                      {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                        <option key={cpName} value={cpName}>
+                          {cpName}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label>

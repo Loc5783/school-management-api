@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import StudentExcelImportModal from '../components/StudentExcelImportModal';
 import { listStudents } from '../api/students';
 import { autoSyncParentAccounts, previewAutoSyncParentAccounts } from '../api/systemUsers';
+import { getSchoolCampuses } from '../api/multiSchool';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 
@@ -31,6 +33,7 @@ export default function StudentList() {
   // Đồng bộ bộ lọc & trang hiện tại lên thanh địa chỉ để khi xem Chi tiết / Thêm mới rồi bấm Quay lại vẫn giữ nguyên trang đang xem
   const [filters, setFilters] = useState(() => ({
     search: searchParams.get('search') || '',
+    campus: searchParams.get('campus') || 'all',
     classroomId: searchParams.get('classroomId') || '',
     status: searchParams.get('status') || 'all',
     schoolYear: searchParams.get('schoolYear') || '',
@@ -39,6 +42,8 @@ export default function StudentList() {
     page: Math.max(1, Number(searchParams.get('page')) || 1),
     limit: PAGE_SIZE
   }));
+
+  const [campusesList, setCampusesList] = useState([]);
 
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1, limit: PAGE_SIZE });
   const [state, setState] = useState({ loading: true, initialized: false, error: '' });
@@ -59,6 +64,7 @@ export default function StudentList() {
   useEffect(() => {
     const nextParams = new URLSearchParams();
     if (filters.search.trim()) nextParams.set('search', filters.search.trim());
+    if (filters.campus && filters.campus !== 'all') nextParams.set('campus', filters.campus);
     if (filters.classroomId) nextParams.set('classroomId', filters.classroomId);
     if (filters.status && filters.status !== 'all') nextParams.set('status', filters.status);
     if (filters.schoolYear.trim()) nextParams.set('schoolYear', filters.schoolYear.trim());
@@ -97,9 +103,16 @@ export default function StudentList() {
       .get('/classrooms')
       .then((r) => setClasses(r.data.data || []))
       .catch(() => {});
+    getSchoolCampuses()
+      .then((r) => setCampusesList(r.data?.data?.campuses || []))
+      .catch(() => {});
   }, []);
 
-  const visibleClasses = classes;
+  const visibleClasses =
+    filters.campus && filters.campus !== 'all'
+      ? classes.filter((c) => String(c.campus || 'Cơ sở chính').trim().toLowerCase() === filters.campus.toLowerCase())
+      : classes;
+  const classCampusMap = new Map(classes.map((c) => [String(c._id), c.campus || 'Cơ sở chính']));
 
   const change = (key, value) =>
     setFilters((old) => ({ ...old, [key]: value, page: key === 'page' ? value : 1 }));
@@ -216,6 +229,22 @@ export default function StudentList() {
       }
     >
       <section className="content-card student-list-card">
+        <div style={{ padding: '14px 22px 0' }}>
+          <CampusFilterBar
+            campuses={campusesList}
+            selectedCampus={filters.campus || 'all'}
+            onSelectCampus={(nextCampus) =>
+              setFilters((old) => ({
+                ...old,
+                campus: nextCampus,
+                classroomId: '',
+                page: 1
+              }))
+            }
+            canManageCampuses={role === 'admin'}
+            compact
+          />
+        </div>
         <div className="student-filter-grid">
           <label className="search-box">
             <Icon name="search" size={18} />
@@ -233,7 +262,7 @@ export default function StudentList() {
             <option value="">Tất cả lớp học</option>
             {visibleClasses.map((item) => (
               <option key={item._id} value={item._id}>
-                {item.name}
+                {item.name}{campusesList.length > 1 && item.campus ? ` (${item.campus})` : ''}
               </option>
             ))}
           </select>
@@ -314,10 +343,29 @@ export default function StudentList() {
                           {student.gender === 'female' ? 'Nữ' : 'Nam'}
                           {student.nickname ? ` • Biệt danh: ${student.nickname}` : ''}
                         </small>
+                        {(student.hasAllergyAlert || student.hasDietaryAlert) && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                            {student.hasAllergyAlert && (
+                              <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 7px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B' }}>
+                                ⚠ Lưu ý dị ứng
+                              </span>
+                            )}
+                            {student.hasDietaryAlert && (
+                              <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 7px', borderRadius: 999, background: '#FEF3C7', color: '#92400E' }}>
+                                🥣 Chế độ ăn riêng
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td>{student.identityCode || '—'}</td>
                       <td>
                         <strong>{student.currentClassName || '—'}</strong>
+                        {campusesList.length > 1 && student.classroomId && (
+                          <small style={{ display: 'block', color: '#1B6B32', fontWeight: 600 }}>
+                            📍 {classCampusMap.get(String(student.classroomId)) || 'Cơ sở chính'}
+                          </small>
+                        )}
                       </td>
                       <td>
                         {student.birthDate ? new Date(student.birthDate).toLocaleDateString('vi-VN') : '—'}

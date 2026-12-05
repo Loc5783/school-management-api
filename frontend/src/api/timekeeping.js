@@ -78,6 +78,7 @@ export const deletePersonMapping = (deviceId, mappingId) => api.delete(`/timekee
 export const getTimekeepingDeviceSyncLogs = (deviceId) => api.get(`/timekeeping/devices/${deviceId}/sync-logs`);
 export const getUnmappedDeviceEvents = (deviceCode) => api.get('/timekeeping/devices-unmapped', { params: deviceCode ? { deviceCode } : {} });
 export const simulateSchoolTimekeepingWebhook = (data) => api.post('/timekeeping/devices/simulate-webhook', data);
+export const rotateSchoolWebhookSecret = () => api.post('/timekeeping/devices/webhook-secret/rotate');
 export const getSchoolWebhookLogs = (params = {}) => api.get('/attendance/webhook/logs', { params });
 
 // Cầu nối Mạng Nội Bộ (Local LAN Connector 127.0.0.1:18686), Tên miền động & Thông báo SSE Trực tiếp

@@ -13,10 +13,18 @@
 
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+const AuditLog = require('../../models/zone1_system/AuditLog');
 const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
 const PlatformAuditLog = require('../../models/zone1_system/PlatformAuditLog');
 const Tenant = require('../../models/zone1_system/Tenant');
 const User = require('../../models/zone1_system/User');
+const {
+  issueSuperAdminMfaChallenge,
+  verifySuperAdminMfaLoginHandler,
+  prepareAdminPending2faSecret,
+  activateAdminPending2faSecret,
+  disableAdmin2fa
+} = require('../utils/superAdmin2faService');
 const { ensureAllPermissions } = require('../../services/defaultAdminBootstrapService');
 const {
   ALL_ENABLED_MODULES,
@@ -204,6 +212,11 @@ const loginSuperAdmin = async (req, res) => {
       });
     }
 
+    if (admin.twoFactorEnabled) {
+      const challengePayload = await issueSuperAdminMfaChallenge(admin);
+      return res.status(200).json(challengePayload);
+    }
+
     const token = generatePlatformAdminToken(admin);
     return res.status(200).json({
       success: true,
@@ -215,6 +228,7 @@ const loginSuperAdmin = async (req, res) => {
         username: admin.username,
         role: 'superadmin',
         platformRole: admin.role,
+        twoFactorEnabled: Boolean(admin.twoFactorEnabled),
         profile: {
           fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
         }
@@ -230,18 +244,87 @@ const loginSuperAdmin = async (req, res) => {
 };
 
 const getSuperAdminMe = async (req, res) => {
+  const freshAdmin = await PlatformAdmin.findById(req.platformAdmin._id).select('username role twoFactorEnabled').lean();
   return res.status(200).json({
     success: true,
     data: {
       _id: req.platformAdmin._id,
-      username: req.platformAdmin.username,
+      username: freshAdmin?.username || req.platformAdmin.username,
       role: 'superadmin',
-      platformRole: req.platformAdmin.role,
+      platformRole: freshAdmin?.role || req.platformAdmin.role,
+      twoFactorEnabled: Boolean(freshAdmin?.twoFactorEnabled),
       profile: {
         fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
       }
     }
   });
+};
+
+const setupSuperAdmin2fa = async (req, res) => {
+  try {
+    const { currentPassword } = req.body || {};
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại để thiết lập xác thực 2 lớp (2FA)' });
+    }
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    const ok = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!ok) {
+      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
+    }
+    const setupData = await prepareAdminPending2faSecret(admin);
+    return res.status(200).json({
+      success: true,
+      message: 'Đã khởi tạo khóa bảo mật 2 lớp. Hãy quét mã hoặc nhập khóa vào ứng dụng Authenticator rồi nhập 6 chữ số để kích hoạt.',
+      data: setupData
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể khởi tạo 2FA' });
+  }
+};
+
+const enableSuperAdmin2fa = async (req, res) => {
+  try {
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    await activateAdminPending2faSecret(admin, req.body?.totpCode);
+    return res.status(200).json({
+      success: true,
+      message: 'Đã bật Xác thực 2 lớp (2FA) cho tài khoản Quản trị Tổng thành công',
+      data: { twoFactorEnabled: true }
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Không thể kích hoạt 2FA' });
+  }
+};
+
+const disableSuperAdmin2fa = async (req, res) => {
+  try {
+    const { currentPassword, totpCode } = req.body || {};
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại để tắt xác thực 2 lớp' });
+    }
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    const ok = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!ok) {
+      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
+    }
+    await disableAdmin2fa(admin, totpCode);
+    return res.status(200).json({
+      success: true,
+      message: 'Đã tắt Xác thực 2 lớp (2FA) cho tài khoản Quản trị Tổng',
+      data: { twoFactorEnabled: false }
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Không thể tắt 2FA' });
+  }
 };
 
 /**
@@ -251,7 +334,8 @@ const changeSuperAdminPassword = async (req, res) => {
   try {
     const { currentPassword, newPassword, newUsername } = req.body || {};
     const settings = await getSystemSettings();
-    const minLen = settings.securityPolicy?.minPasswordLength || 6;
+    // NOTE: Bắt buộc mật khẩu tài khoản Quản trị Tổng tối thiểu 12 ký tự theo chuẩn an toàn thông tin SaaS
+    const minLen = Math.max(12, Number(settings.securityPolicy?.minPasswordLength) || 12);
 
     if (typeof currentPassword !== 'string' || !currentPassword) {
       return res.status(400).json({
@@ -899,12 +983,22 @@ const updateSchoolAndAdmin = async (req, res) => {
         tenant.config = { ...(tenant.config || {}), moduleGateConfigured: true };
         tenant.markModified('config');
       }
-      if (rawQuotas && typeof rawQuotas === 'object') {
+      if ((rawQuotas && typeof rawQuotas === 'object') || req.body?.maxCampuses != null) {
+        const requestedMaxCampuses = rawQuotas?.maxCampuses ?? req.body?.maxCampuses ?? tenant.quotas?.maxCampuses;
+        const currentCampusCount = Array.isArray(tenant.campuses)
+          ? tenant.campuses.filter((c) => c && c.isActive !== false).length
+          : 1;
+        if (Number(requestedMaxCampuses) < currentCampusCount) {
+          throw Object.assign(
+            new Error(`Không thể hạ hạn mức phân hiệu (${requestedMaxCampuses}) thấp hơn số phân hiệu đang hoạt động (${currentCampusCount})`),
+            { statusCode: 422 }
+          );
+        }
         const mergedQuotas = parseQuotasInput(
           {
-            maxCampuses: rawQuotas.maxCampuses ?? tenant.quotas?.maxCampuses,
-            maxStudents: rawQuotas.maxStudents ?? tenant.quotas?.maxStudents,
-            maxStaff: rawQuotas.maxStaff ?? tenant.quotas?.maxStaff
+            maxCampuses: requestedMaxCampuses,
+            maxStudents: rawQuotas?.maxStudents ?? req.body?.maxStudents ?? tenant.quotas?.maxStudents,
+            maxStaff: rawQuotas?.maxStaff ?? req.body?.maxStaff ?? tenant.quotas?.maxStaff
           },
           settings.preschoolStandards
         );
@@ -1066,28 +1160,54 @@ const enterSchoolWorkspace = async (req, res) => {
       }
     }
 
-    const rawSupportReason = String(req.body?.supportReason || '').trim();
-    const supportReason = rawSupportReason
-      ? rawSupportReason.slice(0, 300)
-      : 'Hỗ trợ kỹ thuật và cấu hình theo yêu cầu của Nhà trường';
+    const rawSupportReason = String(req.body?.supportReason || req.body?.reason || '').trim();
+    if (rawSupportReason.length < 6) {
+      return res.status(422).json({
+        success: false,
+        code: 'SUPPORT_REASON_REQUIRED',
+        message: 'Vui lòng nhập lý do hỗ trợ kỹ thuật cụ thể (tối thiểu 6 ký tự) để lưu Nhật ký Kiểm toán.'
+      });
+    }
+    const supportReason = rawSupportReason.slice(0, 300);
 
     const schoolToken = generateSchoolUserToken(schoolAdmin, tenant, '4h', {
       isVendorSupport: true,
-      vendorUsername: req.platformAdmin.username
+      vendorUsername: req.platformAdmin.username,
+      supportReason
     });
-    // NOTE: Ghi nhận lý do hỗ trợ (supportReason) phục vụ đối soát pháp lý vai trò Bên Xử lý Dữ liệu theo Nghị định 13/2023/NĐ-CP
-    await PlatformAuditLog.create({
-      actorId: req.platformAdmin._id,
-      actorUsername: req.platformAdmin.username,
-      action: 'ENTER_SCHOOL_WORKSPACE',
-      targetType: 'tenant',
-      targetId: String(tenant._id),
-      details: {
-        code: tenant.code,
-        asSchoolAdmin: schoolAdmin.username,
-        supportReason
-      }
-    });
+    // NOTE: Ghi nhận đầy đủ lý do hỗ trợ (supportReason) vào cả Nhật ký Nền tảng lẫn Nhật ký Trường học
+    // phục vụ đối soát pháp lý vai trò Bên Xử lý Dữ liệu theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP
+    await Promise.all([
+      PlatformAuditLog.create({
+        actorId: req.platformAdmin._id,
+        actorUsername: req.platformAdmin.username,
+        action: 'ENTER_SCHOOL_WORKSPACE',
+        targetType: 'tenant',
+        targetId: String(tenant._id),
+        details: {
+          code: tenant.code,
+          asSchoolAdmin: schoolAdmin.username,
+          supportReason
+        }
+      }),
+      AuditLog.create({
+        tenantId: tenant._id,
+        actorId: schoolAdmin._id,
+        actorUsername: `SuperAdmin @${req.platformAdmin.username}`,
+        actorName: `SuperAdmin @${req.platformAdmin.username} (Phiên hỗ trợ)`,
+        actorRole: 'superadmin_support',
+        action: 'SUPERADMIN_SUPPORT_SESSION_STARTED',
+        targetType: 'Tenant',
+        targetId: tenant._id,
+        before: {},
+        after: {
+          supportSessionBy: `SuperAdmin @${req.platformAdmin.username}`,
+          schoolCode: tenant.code,
+          expiresIn: '4h'
+        },
+        reason: `Phiên hỗ trợ kỹ thuật của SuperAdmin @${req.platformAdmin.username}: ${supportReason}`
+      })
+    ]);
 
     const resolvedModules = tenant.config?.moduleGateConfigured
       ? sanitizeEnabledModules(tenant.enabledModules)
@@ -1201,7 +1321,11 @@ const updateSchoolAccountHandler = async (req, res) => {
 module.exports = {
   getPublicSystemMeta,
   loginSuperAdmin,
+  verifySuperAdminMfaLoginHandler,
   getSuperAdminMe,
+  setupSuperAdmin2fa,
+  enableSuperAdmin2fa,
+  disableSuperAdmin2fa,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
   searchSchoolsLookupHandler,

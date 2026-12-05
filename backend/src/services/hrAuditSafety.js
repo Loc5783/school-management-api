@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { getCurrentActorContext } = require('../utils/requestActorContext');
 
 const hiddenKey = (key) => /password|passwordhash|token|secret|authorization|cookie|otp|(^|[._])pin$|rawpayload|payload|fingerprint|photo|image|biometric/i.test(key);
 const maskedKey = (key) => /(^|[._])(idCard|accountNumber|bankAccountNumber)$/i.test(key);
@@ -18,6 +19,22 @@ const sanitizeAuditValue = (value, path = '', depth = 0) => {
 };
 const safeReason = (value) => String(value || '').replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [đã ẩn]').replace(/\bsk-[A-Za-z0-9_-]+/g, '[đã ẩn]').slice(0, 1000);
 const stampActor = async (document, actorId, fallback = '') => {
+  const supportCtx = getCurrentActorContext();
+  if (supportCtx?.isVendorSupport && supportCtx.vendorUsername) {
+    const cleanVendor = String(supportCtx.vendorUsername).replace(/^@+/, '').trim();
+    document.actorUsername = `SuperAdmin @${cleanVendor}`;
+    document.actorName = `SuperAdmin @${cleanVendor} (Phiên hỗ trợ)`;
+    document.actorRole = 'superadmin_support';
+    if (supportCtx.supportReason) {
+      const supportTag = `[Hỗ trợ kỹ thuật: ${supportCtx.supportReason}]`;
+      if (!document.reason) {
+        document.reason = supportTag;
+      } else if (!String(document.reason).includes('[Hỗ trợ kỹ thuật:')) {
+        document.reason = `${document.reason} ${supportTag}`.slice(0, 500);
+      }
+    }
+    return;
+  }
   if (document.actorName && document.actorRole) return;
   if (!actorId) { document.actorName = document.actorName || 'Tác vụ hệ thống'; document.actorRole = document.actorRole || 'system'; return; }
   const User = mongoose.models.User || require('../models/zone1_system/User');

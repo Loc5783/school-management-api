@@ -45,8 +45,9 @@ router.use((req, res, next) => {
 router.post('/device-events', deviceIngestLimiter, saasDeviceAuth, receiveDeviceEvent);
 router.get('/webhook', deviceIngestLimiter, webhookTestAuth, pingWebhook);
 router.get('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, pingWebhook);
-router.post('/webhook', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/webhook', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/token/:token/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
 
 // Explicitly gate unapproved timekeeping submodules so they cleanly fall through to tenantFeatureGate (501)
 const UNAPPROVED_TIMEKEEPING_PREFIXES = [
@@ -119,6 +120,7 @@ router.post('/devices/sync-all', roleCheck(['admin', 'principal', 'hr']), device
 router.post('/devices/pull-all', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pullAllDevicesFast);
 router.post('/devices/quick-bidirectional-sync', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.quickBidirectionalSync);
 router.post('/devices/simulate-webhook', roleCheck(['admin', 'principal']), deviceCtrl.simulateWebhook);
+router.post('/devices/webhook-secret/rotate', roleCheck(['admin']), deviceCtrl.rotateWebhookSecret);
 router.get('/devices-unmapped', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getUnmappedEvents);
 router.get('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getDeviceById);
 router.patch('/devices/:id', roleCheck(['admin']), deviceCtrl.updateDevice);

@@ -84,9 +84,14 @@ const hrAccessAudit = (area = 'hr') => (req, res, next) => {
     if (denied) for (const value of Object.values(req.params || {})) if (mongoose.isValidObjectId(value)) ids.push(String(value));
     const filters = Object.fromEntries(['date', 'workDate', 'period', 'month', 'year', 'fromMonth', 'toMonth', 'fromDate', 'toDate', 'status', 'type', 'page', 'section', 'category', 'operation', 'source', 'role'].filter((key) => typeof req.query[key] === 'string' && req.query[key].length <= 40).map((key) => [key, req.query[key]]));
     const tenantId = req.tenantId || req.user?.tenantId || null;
+    const isSupportSession = Boolean(req.isVendorSupport && req.vendorUsername);
+    const cleanVendor = isSupportSession ? String(req.vendorUsername).replace(/^@+/, '').trim() : '';
     const entry = {
       ...(tenantId ? { tenantId } : {}),
-      actorId: req.user._id, actorUsername: req.user.username, actorName: req.user.profile?.fullName || req.user.username, actorRole: req.user.role,
+      actorId: req.user._id,
+      actorUsername: isSupportSession ? `SuperAdmin @${cleanVendor}` : req.user.username,
+      actorName: isSupportSession ? `SuperAdmin @${cleanVendor} (Phiên hỗ trợ)` : (req.user.profile?.fullName || req.user.username),
+      actorRole: isSupportSession ? 'superadmin_support' : req.user.role,
       category: description.category, targetType: description.targetType, targetLabel: explicit?.label || description.label,
       operation: denied ? 'blocked' : req.path.endsWith('/export') ? 'export' : 'read', result: code === 403 ? 'denied' : code === 404 ? 'unavailable' : 'allowed',
       method: req.method, route: `${req.baseUrl}${req.route?.path || req.path}`, scope: req.path.includes('/my-') || req.path.endsWith('/me') || req.path.endsWith('/mine') || req.path.endsWith('/context') ? 'self' : ['admin', 'principal', 'hr', 'accountant'].includes(req.user.role) ? 'management' : 'scoped',

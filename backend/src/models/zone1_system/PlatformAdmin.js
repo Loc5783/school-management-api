@@ -36,6 +36,14 @@ const PlatformAdminSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  twoFactorEnabled: {
+    type: Boolean,
+    default: false
+  },
+  pendingTotpSecret: {
+    type: String,
+    default: ''
+  },
   status: {
     type: String,
     enum: ['active', 'inactive', 'locked'],
@@ -53,6 +61,7 @@ PlatformAdminSchema.set('toJSON', {
     delete ret.totpSecret;
     delete ret.totpSecretIv;
     delete ret.totpSecretTag;
+    delete ret.pendingTotpSecret;
     return ret;
   }
 });
@@ -63,6 +72,7 @@ PlatformAdminSchema.methods.toSafeObject = function() {
     username: this.username,
     role: this.role,
     authVersion: this.authVersion,
+    twoFactorEnabled: Boolean(this.twoFactorEnabled),
     status: this.status,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt

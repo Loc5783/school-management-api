@@ -653,8 +653,15 @@ const receiveDeviceEvent = async (req, res) => {
 
 const kioskCheckIn = async (req, res) => {
   try {
-    if (req.body.action && !['check-in', 'check-out'].includes(req.body.action)) return res.status(400).json({ message: 'Loại chấm công không hợp lệ' });
-    const eventType = req.body.action === 'check-out' ? 'CHECK_OUT' : 'CHECK_IN';
+    if (req.body.action && !['check-in', 'check-out'].includes(req.body.action)) {
+      return res.status(400).json({ message: 'Loại chấm công không hợp lệ' });
+    }
+    if (req.body.eventType && !['CHECK_IN', 'CHECK_OUT'].includes(String(req.body.eventType).toUpperCase())) {
+      return res.status(400).json({ message: 'Loại chấm công không hợp lệ' });
+    }
+    const eventType = (req.body.action === 'check-out' || String(req.body.eventType || '').toUpperCase() === 'CHECK_OUT')
+      ? 'CHECK_OUT'
+      : 'CHECK_IN';
     const result = await kioskCheckInByIdentifier(req.user, req.body.identifier, eventType, assertTenantContext(req));
     return res.status(result.duplicate ? 200 : 201).json({
       message: result.duplicate

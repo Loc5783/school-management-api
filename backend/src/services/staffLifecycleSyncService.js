@@ -44,16 +44,17 @@ const cleanupStaffOperationalAssignments = async ({
   const today = getWorkDate();
   const tasks = [];
 
-  if (releaseClassrooms && userId && mongoose.isValidObjectId(userId)) {
+  const targetTeacherIds = [userId, employeeId].filter((id) => id && mongoose.isValidObjectId(id));
+  if (releaseClassrooms && targetTeacherIds.length > 0) {
     tasks.push(
       Classroom.updateMany(
-        { homeroomTeacherId: userId, ...tenantFilter },
+        { homeroomTeacherId: { $in: targetTeacherIds }, ...tenantFilter },
         { $set: { homeroomTeacherId: null } },
         sessionOpt
       ),
       Classroom.updateMany(
-        { 'teachers.teacherId': userId, ...tenantFilter },
-        { $pull: { teachers: { teacherId: userId } } },
+        { 'teachers.teacherId': { $in: targetTeacherIds }, ...tenantFilter },
+        { $pull: { teachers: { teacherId: { $in: targetTeacherIds } } } },
         sessionOpt
       )
     );
@@ -116,17 +117,16 @@ const syncStaffDisplayNameReferences = async ({
   const sessionOpt = session ? { session } : undefined;
   const tasks = [];
 
-  if (userId && mongoose.isValidObjectId(userId)) {
+  const subjectIds = [userId, employeeId].filter((id) => id && mongoose.isValidObjectId(id));
+  if (subjectIds.length > 0) {
     tasks.push(
       Classroom.updateMany(
-        { 'teachers.teacherId': userId, ...tenantFilter },
+        { 'teachers.teacherId': { $in: subjectIds }, ...tenantFilter },
         { $set: { 'teachers.$[elem].teacherName': cleanName } },
-        { ...(sessionOpt || {}), arrayFilters: [{ 'elem.teacherId': userId }] }
+        { ...(sessionOpt || {}), arrayFilters: [{ 'elem.teacherId': { $in: subjectIds } }] }
       )
     );
   }
-
-  const subjectIds = [userId, employeeId].filter((id) => id && mongoose.isValidObjectId(id));
   if (subjectIds.length > 0) {
     tasks.push(
       BiometricFaceProfile.updateMany(

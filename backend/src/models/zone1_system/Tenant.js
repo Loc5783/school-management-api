@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 
 const TenantSchema = new mongoose.Schema({
@@ -88,6 +89,12 @@ const TenantSchema = new mongoose.Schema({
     maxStudents: { type: Number, min: 10, max: 20000, default: 800 },
     maxStaff: { type: Number, min: 5, max: 5000, default: 200 }
   },
+  // Khóa bí mật xác thực Webhook máy quét điểm danh riêng biệt cho từng trường (chống giả mạo gói tin từ bên ngoài)
+  webhookSecret: {
+    type: String,
+    trim: true,
+    default: () => crypto.randomBytes(24).toString('hex')
+  },
   // Chính sách giá bản quyền SaaS thỏa thuận riêng cho từng trường (nếu ghi đè bảng giá chuẩn hệ thống)
   saasBilling: {
     useCustomBasePrice: { type: Boolean, default: false },
@@ -116,7 +123,13 @@ const TenantSchema = new mongoose.Schema({
 }, {
   timestamps: true,
   autoIndex: false,
-  autoCreate: false
+  autoCreate: false,
+  toJSON: {
+    transform(_doc, ret) {
+      delete ret.webhookSecret;
+      return ret;
+    }
+  }
 });
 
 TenantSchema.index({ status: 1, createdAt: -1 });

@@ -45,8 +45,9 @@ router.get('/webhook', deviceIngestLimiter, webhookTestAuth, pingWebhook);
 router.get('/webhook/logs', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), getWebhookLogs);
 router.get('/webhook/logs/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'hr']), getWebhookLogById);
 router.get('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, pingWebhook);
-router.post('/webhook', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
-router.post('/webhook/:schoolCode', deviceIngestLimiter, webhookTestAuth, rawWebhookBody, handleWebhook);
+router.post('/webhook', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/token/:token/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
+router.post('/webhook/:schoolCode', deviceIngestLimiter, rawWebhookBody, webhookTestAuth, handleWebhook);
 
 // Guard against route parameter shadowing on :id, :studentId, and :classroomId:
 // If parameter matches a reserved sub-path / action (e.g. 'bulk', 'check-in', 'export', 'template', 'webhook'),

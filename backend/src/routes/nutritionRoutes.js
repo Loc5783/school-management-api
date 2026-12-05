@@ -21,6 +21,7 @@ const {
     cloneMenu,
     checkAllergiesDryRun,
     // Dishes & Ingredients
+    getNutritionLegalStandardsController,
     getMenuTemplatesForSchool,
     getDishes,
     getDishById,
@@ -96,6 +97,7 @@ router.post('/menus/check-allergies', roleCheck(['admin', 'chef', 'teacher']), c
 router.post('/normalize-real-data', roleCheck(['admin', 'principal', 'chef']), normalizeKitchenRealDataController);
 
 // ===== MÓN ĂN, THỰC ĐƠN MẪU & NGUYÊN LIỆU =====
+router.get('/legal-standards', roleCheck(['admin', 'principal', 'chef', 'teacher', 'accountant', 'parent']), getNutritionLegalStandardsController);
 router.get('/menu-templates', roleCheck(['admin', 'principal', 'chef', 'teacher']), getMenuTemplatesForSchool);
 router.get('/dishes', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishes);
 router.get('/dishes/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishById);

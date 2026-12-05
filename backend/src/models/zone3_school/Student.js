@@ -165,12 +165,50 @@ const StudentSchema = new mongoose.Schema({
         allergen: String,
         severity: {
             type: String,
-            enum: ['mild', 'moderate', 'severe'],
-            set: (v) => (['mild', 'moderate', 'severe'].includes(String(v || '').trim()) ? String(v).trim() : 'moderate'),
+            enum: ['mild', 'moderate', 'severe', 'anaphylaxis'],
+            set: (v) => (['mild', 'moderate', 'severe', 'anaphylaxis'].includes(String(v || '').trim()) ? String(v).trim() : 'moderate'),
             default: 'moderate'
         },
         note: String
     }],
+    // Chế độ ăn kiêng đặc thù (lưu mã trung lập theo chuẩn tối thiểu hóa dữ liệu cá nhân Luật 91/2025 & NĐ 356/2025)
+    dietaryRestrictions: {
+        type: [{
+            type: String,
+            enum: [
+                'vegetarian',
+                'vegetarian_lunar',
+                'no_pork',
+                'no_beef',
+                'no_seafood',
+                'no_allium',
+                'low_sugar_no_spicy',
+                'g6pd_deficiency'
+            ]
+        }],
+        default: []
+    },
+    dietaryNote: {
+        type: String,
+        trim: true,
+        maxlength: 500,
+        default: ''
+    },
+    // Độ mềm / kết cấu thức ăn của trẻ (regular: cơm thường, soft_rice: cơm nát/mềm, porridge_pureed: cháo/xay nhuyễn)
+    foodTexture: {
+        type: String,
+        enum: ['regular', 'soft_rice', 'porridge_pureed'],
+        default: 'regular'
+    },
+    // Xác nhận đồng thuận xử lý dữ liệu trẻ em của Cha/Mẹ/Người giám hộ (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP)
+    parentalConsent: {
+        consented: { type: Boolean, default: false },
+        consentedAt: { type: Date, default: null },
+        consentedByUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        consentedByName: { type: String, trim: true, default: '' },
+        policyVersion: { type: String, trim: true, default: 'LUAT91-2025-ND356-2025' },
+        consentMethod: { type: String, trim: true, default: 'school_verified_form' }
+    },
     disease: {
         name: String,
         description: String,
@@ -303,6 +341,8 @@ StudentSchema.index({ faceProfileId: 1 }, {
 });
 
 StudentSchema.index({ tenantId: 1, classroomId: 1, status: 1 });
+StudentSchema.index({ tenantId: 1, status: 1, fullName: 1 });
+StudentSchema.index({ tenantId: 1, schoolYear: 1, status: 1 });
 StudentSchema.index({ classroomId: 1, status: 1, fullName: 1 });
 StudentSchema.index({ tenantId: 1, 'parents.phone': 1 });
 StudentSchema.index({ tenantId: 1, 'parents.email': 1 });

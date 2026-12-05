@@ -15,6 +15,7 @@
  *    không ghi đè mật khẩu khi khởi động lại máy chủ.
  */
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const Tenant = require('../models/zone1_system/Tenant');
 const Permission = require('../models/zone1_system/Permission');
@@ -281,6 +282,22 @@ const ensureDefaultAdminAccount = async (options = {}) => {
 
   // Chế độ 2: Chuẩn SaaS Multi-Tenant — Tự động đảm bảo có tài khoản Admin Tổng (`admin`)
   const superAdminResult = await ensureDefaultSuperAdminAccount(adminUsername, adminPassword);
+
+  // Tự động cấp bù khóa bí mật `webhookSecret` cho các trường tạo trước bản nâng cấp bảo mật Webhook
+  const tenantsMissingSecret = await Tenant.find({
+    $or: [{ webhookSecret: { $exists: false } }, { webhookSecret: '' }, { webhookSecret: null }]
+  }).select('_id').lean();
+  if (tenantsMissingSecret.length > 0) {
+    await Tenant.bulkWrite(
+      tenantsMissingSecret.map((t) => ({
+        updateOne: {
+          filter: { _id: t._id },
+          update: { $set: { webhookSecret: crypto.randomBytes(24).toString('hex') } }
+        }
+      })),
+      { ordered: false }
+    );
+  }
 
   // Chỉ tự tạo sẵn 1 trường mẫu nếu cấu hình yêu cầu tường minh (`AUTO_CREATE_DEFAULT_SCHOOL=true`)
   const shouldAutoCreateSchool = Boolean(

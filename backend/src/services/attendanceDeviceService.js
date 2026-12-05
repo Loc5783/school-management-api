@@ -878,7 +878,6 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
     linkedEmpDoc = await Employee.findOne({
       status: { $in: ['active', 'on_leave'] },
       employeeCode: { $in: codeCandidates },
-      userId: { $ne: null },
       ...tenantFilter
     }).lean();
     if (linkedEmpDoc?.userId) {
@@ -889,16 +888,97 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
       });
     }
   }
-  if (!employee) {
+  if (!employee && !linkedEmpDoc) {
     employee = await User.findOne({
       status: 'active',
       username: { $in: [rawEntered, rawEntered.toLowerCase()] },
       ...tenantFilter
     });
   }
-  if (!employee) throw new TimekeepingError('Không tìm thấy nhân viên có mã này', 404, 'EMPLOYEE_NOT_FOUND');
+  if (!employee && !linkedEmpDoc) {
+    throw new TimekeepingError('Không tìm thấy nhân viên có mã này', 404, 'EMPLOYEE_NOT_FOUND');
+  }
 
   const operatorRoles = ['admin', 'principal', 'guard', 'hr'];
+
+  // Luồng dành cho Hồ sơ Nhân sự chưa gắn tài khoản đăng nhập Web (`userId: null`, ví dụ SM005, SM010)
+  if (!employee && linkedEmpDoc) {
+    if (!operatorRoles.includes(actor.role)) {
+      throw new TimekeepingError('Bạn chỉ có thể chấm công bằng mã của chính mình', 403, 'KIOSK_FORBIDDEN');
+    }
+    const now = new Date();
+    const workDateLabel = getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE);
+    const workDate = startOfWorkDate(workDateLabel, DEFAULT_SCHOOL_TIMEZONE);
+    const empCodeUpper = String(linkedEmpDoc.employeeCode || code).trim().toUpperCase();
+
+    const earliestCheckIn = await RawAttendanceEvent.findOne({
+      userId: null,
+      subjectType: 'EMPLOYEE',
+      externalPersonId: { $in: buildPersonCodeVariants(empCodeUpper) },
+      workDate,
+      eventType: { $in: ['CHECK_IN', 'PUNCH'] },
+      isValid: true,
+      ...tenantFilter
+    }).sort({ occurredAt: 1 });
+
+    if (eventType === 'CHECK_OUT' && !earliestCheckIn) {
+      throw new TimekeepingError('Chưa có giờ vào ca hôm nay. Hãy kiểm tra hoặc chấm giờ vào trước.', 409, 'CHECK_IN_REQUIRED');
+    }
+
+    const existingEmpEv = await RawAttendanceEvent.findOne({
+      userId: null,
+      subjectType: 'EMPLOYEE',
+      externalPersonId: { $in: buildPersonCodeVariants(empCodeUpper) },
+      workDate,
+      eventType,
+      isValid: true,
+      ...tenantFilter
+    }).sort({ occurredAt: -1 });
+
+    if (existingEmpEv && (eventType === 'CHECK_IN' || now.getTime() - new Date(existingEmpEv.occurredAt).getTime() < 2 * 60 * 1000)) {
+      return {
+        event: existingEmpEv,
+        duplicate: true,
+        employee: {
+          id: linkedEmpDoc._id,
+          name: linkedEmpDoc.fullName,
+          employeeId: linkedEmpDoc.employeeCode
+        }
+      };
+    }
+    if (eventType === 'CHECK_OUT' && earliestCheckIn && now <= new Date(earliestCheckIn.occurredAt)) {
+      throw new TimekeepingError('Giờ ra phải sau giờ vào ca', 409, 'INVALID_CHECK_OUT');
+    }
+
+    const externalEventId = existingEmpEv && eventType === 'CHECK_OUT'
+      ? `WEB_KIOSK-EMP-${linkedEmpDoc._id}-${workDateLabel}-${eventType}-${now.getTime()}`
+      : `WEB_KIOSK-EMP-${linkedEmpDoc._id}-${workDateLabel}-${eventType}`;
+
+    const result = await ingestDeviceEvent({
+      deviceId: 'WEB_KIOSK',
+      externalEventId,
+      tenantId: linkedEmpDoc.tenantId || resolvedTenantId || null,
+      userId: null,
+      externalPersonId: empCodeUpper,
+      employeeName: linkedEmpDoc.fullName,
+      eventType,
+      source: 'MANUAL_CODE',
+      occurredAt: now,
+      workDate: workDateLabel,
+      rawPayload: { channel: 'WEB_KIOSK', enteredIdentifier: code, employeeId: String(linkedEmpDoc._id) },
+      calculateImmediately: false
+    });
+
+    return {
+      ...result,
+      employee: {
+        id: linkedEmpDoc._id,
+        name: linkedEmpDoc.fullName,
+        employeeId: linkedEmpDoc.employeeCode
+      }
+    };
+  }
+
   if (!operatorRoles.includes(actor.role) && employee._id.toString() !== actor._id.toString()) {
     throw new TimekeepingError('Bạn chỉ có thể chấm công bằng mã của chính mình', 403, 'KIOSK_FORBIDDEN');
   }

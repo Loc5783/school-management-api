@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import {
   archiveClassroom,
@@ -11,9 +12,9 @@ import {
   updateClassroom
 } from '../api/classrooms';
 import { getSchoolCampuses } from '../api/multiSchool';
-import { getStoredUser } from '../utils/storage';
+import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { syncStoredTenantModules } from '../utils/tenantModules';
-import { AGE_GROUP_OPTIONS, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
+import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 
 const DEFAULT_CAMPUS = 'Cơ sở chính';
 
@@ -30,6 +31,7 @@ const blank = {
 export default function ClassroomManagement() {
   const role = getStoredUser()?.role || '';
   const canManage = ['admin', 'principal'].includes(role);
+  const canAssignTeacher = ['admin', 'principal', 'hr'].includes(role);
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
@@ -43,6 +45,8 @@ export default function ClassroomManagement() {
   const [teacherAccounts, setTeacherAccounts] = useState([]);
   const [teacherAssignment, setTeacherAssignment] = useState(null);
   const [assigningTeacher, setAssigningTeacher] = useState(false);
+  const [campusesList, setCampusesList] = useState([]);
+  const [campusFilter, setCampusFilter] = useState('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,7 +54,7 @@ export default function ClassroomManagement() {
     try {
       const [response, staffResponse, campusResponse] = await Promise.all([
         listClassrooms(showArchived),
-        canManage
+        canAssignTeacher
           ? getTeacherCandidates().catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
         getSchoolCampuses().catch(() => ({ data: { data: { campuses: [] } } }))
@@ -58,6 +62,7 @@ export default function ClassroomManagement() {
       if (campusResponse.data?.data?.school) {
         syncStoredTenantModules(campusResponse.data.data.school);
       }
+      setCampusesList(campusResponse.data?.data?.campuses || []);
       setItems(response.data.data || []);
       setTeacherAccounts((staffResponse.data.data || []).filter((account) => account.role === 'teacher' && account.status === 'active'));
     } catch (err) {
@@ -65,11 +70,30 @@ export default function ClassroomManagement() {
     } finally {
       setLoading(false);
     }
-  }, [showArchived, canManage]);
+  }, [showArchived, canAssignTeacher]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
-  const filteredItems = items;
+  const campusOptions = useMemo(
+    () => buildCampusOptions(getStoredTenant(), campusesList),
+    [campusesList]
+  );
+
+  const countsByCampus = useMemo(() => {
+    const map = new Map();
+    items.forEach((cls) => {
+      const cName = String(cls.campus || DEFAULT_CAMPUS).trim().toLowerCase();
+      map.set(cName, (map.get(cName) || 0) + 1);
+    });
+    return map;
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    if (campusFilter === 'all') return items;
+    return items.filter(
+      (cls) => String(cls.campus || DEFAULT_CAMPUS).trim().toLowerCase() === campusFilter.toLowerCase()
+    );
+  }, [items, campusFilter]);
 
   const summary = useMemo(() => filteredItems.reduce((result, item) => ({
     active: result.active + (item.status === 'active' ? 1 : 0),
@@ -99,9 +123,11 @@ export default function ClassroomManagement() {
 
   const openCreate = () => {
     setEditingId(null);
+    const defaultCampusName =
+      campusFilter !== 'all' ? campusFilter : (campusOptions[0] || DEFAULT_CAMPUS);
     setForm({
       ...blank,
-      campus: DEFAULT_CAMPUS
+      campus: defaultCampusName
     });
     setError('');
     setNotice('');
@@ -222,6 +248,15 @@ export default function ClassroomManagement() {
         <article><span className="classroom-summary-icon green"><Icon name="chart" size={20} /></span><div><small>Tổng sức chứa</small><strong>{summary.capacity}</strong></div></article>
       </section>
 
+      <CampusFilterBar
+        campuses={campusesList.length ? campusesList : campusOptions}
+        selectedCampus={campusFilter}
+        onSelectCampus={setCampusFilter}
+        countsByCampus={countsByCampus}
+        totalCount={items.length}
+        canManageCampuses={role === 'admin'}
+      />
+
       <section className="content-card classroom-list classroom-list-full">
         <div className="card-heading classroom-list-heading">
           <div>
@@ -244,13 +279,14 @@ export default function ClassroomManagement() {
               <thead>
                 <tr>
                   <th>Lớp học</th>
+                  <th>Phân hiệu</th>
                   <th>Nhóm tuổi</th>
                   <th>Chương trình</th>
                   <th>Năm học</th>
                   <th>Sĩ số</th>
                   <th>Giáo viên chủ nhiệm</th>
                   <th>Trạng thái</th>
-                  {canManage && <th>Thao tác</th>}
+                  {canAssignTeacher && <th>Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -273,6 +309,21 @@ export default function ClassroomManagement() {
                             <small>{item.fullName || 'Chưa có tên đầy đủ'}</small>
                           </span>
                         </div>
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '3px 9px',
+                            borderRadius: 999,
+                            background: '#EBF8DA',
+                            color: '#1B6B32',
+                            fontSize: 12,
+                            fontWeight: 700
+                          }}
+                        >
+                          📍 {item.campus || DEFAULT_CAMPUS}
+                        </span>
                       </td>
                       <td>{formatAgeGroupLabel(item.ageGroup)}</td>
                       <td>
@@ -306,12 +357,16 @@ export default function ClassroomManagement() {
                           {item.status === 'archived' ? 'Đã lưu trữ' : 'Đang hoạt động'}
                         </span>
                       </td>
-                      {canManage && (
+                      {canAssignTeacher && (
                         <td>
                           <div className="classroom-actions">
                             <button type="button" className="button button-secondary" onClick={() => openTeacherAssignment(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Gán giáo viên</button>
-                            <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Sửa</button>
-                            <button type="button" className="button button-danger" onClick={() => archive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
+                            {canManage && (
+                              <>
+                                <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Sửa</button>
+                                <button type="button" className="button button-danger" onClick={() => archive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
+                              </>
+                            )}
                           </div>
                         </td>
                       )}
@@ -351,6 +406,19 @@ export default function ClassroomManagement() {
               <label>
                 Tên đầy đủ
                 <input maxLength="120" value={form.fullName} onChange={(event) => set('fullName', event.target.value)} placeholder="Ví dụ: Nhà trẻ 6–12 tháng, lớp A" />
+              </label>
+              <label>
+                Phân hiệu / Cơ sở trực thuộc <span className="field-required">*</span>
+                <select
+                  value={form.campus || campusOptions[0] || DEFAULT_CAMPUS}
+                  onChange={(event) => set('campus', event.target.value)}
+                >
+                  {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                    <option key={cpName} value={cpName}>
+                      {cpName}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label>
                 Nhóm tuổi <span className="field-required">*</span>
@@ -417,7 +485,10 @@ export default function ClassroomManagement() {
                   <option value="">-- Chưa phân công --</option>
                   {teacherAccounts.map((teacher) => (
                     <option key={teacher._id} value={teacher._id}>
-                      {teacher.profile?.fullName || teacher.username} · @{teacher.username}
+                      {teacher.profile?.fullName || teacher.username} ·{' '}
+                      {teacher.hasAccount === false
+                        ? `Mã NV: ${teacher.employeeCode || teacher.username} (Chưa cấp TK Web)`
+                        : `@${teacher.username}`}
                     </option>
                   ))}
                 </select>
@@ -449,7 +520,10 @@ export default function ClassroomManagement() {
                           }
                         >
                           {checked ? '✓ ' : '+ '}
-                          {teacher.profile?.fullName || teacher.username} (@{teacher.username})
+                          {teacher.profile?.fullName || teacher.username}{' '}
+                          {teacher.hasAccount === false
+                            ? `(Mã NV: ${teacher.employeeCode || teacher.username})`
+                            : `(@${teacher.username})`}
                         </button>
                       );
                     })}

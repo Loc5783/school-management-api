@@ -1008,6 +1008,42 @@ const createInternalAccount = async (req, res) => {
           resolvedEmployee.position = positionByRole[role] || 'teacher';
         }
         await resolvedEmployee.save(txOpts(session));
+
+        // Đồng bộ phân công lớp học & máy chấm công khi gắn tài khoản đăng nhập cho hồ sơ nhân sự sẵn có
+        if (role === 'teacher') {
+          await Promise.all([
+            Classroom.updateMany(
+              { homeroomTeacherId: resolvedEmployee._id, ...tenantFilter },
+              { $set: { homeroomTeacherId: createdAccount._id } },
+              txOpts(session)
+            ),
+            Classroom.updateMany(
+              { 'teachers.teacherId': resolvedEmployee._id, ...tenantFilter },
+              {
+                $set: {
+                  'teachers.$[elem].teacherId': createdAccount._id,
+                  'teachers.$[elem].teacherName': createdAccount.profile.fullName
+                }
+              },
+              { ...(txOpts(session) || {}), arrayFilters: [{ 'elem.teacherId': resolvedEmployee._id }] }
+            )
+          ]);
+        } else {
+          await cleanupStaffOperationalAssignments({
+            employeeId: resolvedEmployee._id,
+            tenantFilter,
+            session,
+            releaseClassrooms: true,
+            cancelFutureShifts: false,
+            deactivateDeviceMappings: false
+          });
+        }
+        await backfillEmployeeBiometricUserLink({
+          employeeId: resolvedEmployee._id,
+          userId: createdAccount._id,
+          tenantFilter,
+          session
+        });
       } else {
         const employeeCode = rawRequestedCode
           ? await assertPersonCodeAvailable({ code: rawRequestedCode, tenantId: targetTenantId, excludeUserId: createdAccount._id, session })

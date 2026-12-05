@@ -16,6 +16,8 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [mfaChallengeToken, setMfaChallengeToken] = useState('');
+  const [mfaOtpCode, setMfaOtpCode] = useState('');
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [publicMeta, setPublicMeta] = useState({
     systemName: 'Hoa Nắng School',
@@ -60,7 +62,21 @@ export default function Login() {
         payload.schoolCode = trimmedSchoolCode;
       }
 
-      const res = await api.post('/auth/login', payload);
+      const res = mfaChallengeToken
+        ? await api.post(
+            '/auth/verify-mfa',
+            { totpCode: mfaOtpCode.trim() },
+            { headers: { Authorization: `Bearer ${mfaChallengeToken}` } }
+          )
+        : await api.post('/auth/login', payload);
+
+      if (res.data?.mfaRequired && res.data?.challengeToken) {
+        setMfaChallengeToken(res.data.challengeToken);
+        setMfaOtpCode('');
+        setError('');
+        return;
+      }
+
       if (!res.data?.token) {
         setError('Không nhận được phiên đăng nhập từ máy chủ.');
         return;
@@ -97,7 +113,17 @@ export default function Login() {
 
       navigate(getHomePathForUser(res.data.user, res.data.tenant || null));
     } catch (err) {
+      if (!err.response) {
+        setError('Không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền mạng và thử lại.');
+        return;
+      }
       const errCode = err.response?.data?.code;
+      if (mfaChallengeToken && err.response?.status === 401 && errCode && errCode !== 'INVALID_OTP') {
+        setMfaChallengeToken('');
+        setMfaOtpCode('');
+        setError(err.response?.data?.message || 'Phiên xác thực 2 lớp đã hết hạn. Vui lòng đăng nhập lại.');
+        return;
+      }
       if (errCode === 'SCHOOL_CODE_REQUIRED') {
         setShowSchoolCodeField(true);
         setError(err.response?.data?.message || 'Tài khoản trùng ở nhiều trường, vui lòng nhập thêm Mã trường học.');
@@ -248,6 +274,7 @@ export default function Login() {
                 <input
                   type="text"
                   autoComplete="username"
+                  disabled={loading || Boolean(mfaChallengeToken)}
                   value={username}
                   onChange={(event) => {
                     setUsername(event.target.value);
@@ -266,6 +293,7 @@ export default function Login() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
+                  disabled={loading || Boolean(mfaChallengeToken)}
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
@@ -337,18 +365,84 @@ export default function Login() {
               <a href={`mailto:${publicMeta.supportEmail}`} style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
             </div>
 
+            {mfaChallengeToken && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#EFFBD9',
+                  border: '1.5px solid #237B3D',
+                  marginBottom: '12px'
+                }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#1B6B32', marginBottom: '6px' }}>
+                  🔐 Xác thực 2 lớp Quản trị Tổng (2FA Authenticator)
+                </div>
+                <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#334155' }}>
+                  Mở ứng dụng Google Authenticator / Microsoft Authenticator và nhập mã 6 chữ số hiện tại:
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  autoFocus
+                  required
+                  value={mfaOtpCode}
+                  onChange={(e) => {
+                    setMfaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    if (error) setError('');
+                  }}
+                  placeholder="Nhập 6 chữ số (VD: 123456)"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: '9px',
+                    border: '1px solid #94A3B8',
+                    fontSize: '16px',
+                    fontWeight: 800,
+                    letterSpacing: '0.2em',
+                    textAlign: 'center'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMfaChallengeToken('');
+                    setMfaOtpCode('');
+                    setError('');
+                  }}
+                  style={{
+                    marginTop: '8px',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#475569',
+                    textDecoration: 'underline',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ← Quay lại bước nhập mật khẩu
+                </button>
+              </div>
+            )}
+
             {error && <p className="form-error" role="alert"><Icon name="alertCircle" size={16} />{error}</p>}
             <button className="button button-primary login-button" type="submit" disabled={loading}>
               {loading
                 ? <><span className="loading-orb" />Đang xác thực...</>
-                : <>Đăng nhập hệ thống <Icon name="chevronRight" size={18} /></>}
+                : mfaChallengeToken
+                  ? <>Xác nhận Mã 2FA &amp; Đăng nhập <Icon name="chevronRight" size={18} /></>
+                  : <>Đăng nhập hệ thống <Icon name="chevronRight" size={18} /></>}
             </button>
           </form>
 
           <div className="login-support" style={{ flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <Icon name="shield" size={17} />
-              <span>Cách ly dữ liệu đa trường &amp; tuân thủ NĐ 13/2023/NĐ-CP.</span>
+              <span>Cách ly dữ liệu đa trường &amp; tuân thủ Luật 91/2025/QH15 · NĐ 356/2025/NĐ-CP.</span>
             </span>
             <button
               type="button"

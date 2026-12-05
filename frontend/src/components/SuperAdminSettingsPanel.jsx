@@ -3,7 +3,11 @@ import Icon from './Icon';
 import { formatFullVnd } from '../utils/currencyFormatters';
 import {
   changeSuperAdminPassword,
+  disableSuperAdmin2fa,
+  enableSuperAdmin2fa,
+  getSuperAdminMe,
   getSuperAdminSystemSettings,
+  setupSuperAdmin2fa,
   updateSuperAdminSystemSettings
 } from '../api/multiSchool';
 
@@ -135,8 +139,23 @@ export default function SuperAdminSettingsPanel({
   const savingSecLockRef = useRef(false);
   const [secNotice, setSecNotice] = useState(null);
   const [showSecPwd, setShowSecPwd] = useState({ current: false, next: false, confirm: false });
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(superUser?.twoFactorEnabled));
+  const [twoFactorPwd, setTwoFactorPwd] = useState('');
+  const [twoFactorSetupData, setTwoFactorSetupData] = useState(null);
+  const [twoFactorOtp, setTwoFactorOtp] = useState('');
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
 
   const effectiveSecUsername = secForm.newUsername ?? (superUser?.username || 'admin');
+
+  useEffect(() => {
+    getSuperAdminMe()
+      .then((res) => {
+        if (res.data?.data) {
+          setTwoFactorEnabled(Boolean(res.data.data.twoFactorEnabled));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialSettings) return undefined;
@@ -272,8 +291,8 @@ export default function SuperAdminSettingsPanel({
   const handleSaveSuperAdminCredentials = async (e) => {
     e.preventDefault();
     if (savingSecLockRef.current || savingSec) return;
-    if (secForm.newPassword.length < 6) {
-      setSecNotice({ type: 'error', text: 'Mật khẩu mới cần có ít nhất 6 ký tự.' });
+    if (secForm.newPassword.length < 12) {
+      setSecNotice({ type: 'error', text: 'Mật khẩu mới của SuperAdmin bắt buộc tối thiểu 12 ký tự để đảm bảo an toàn.' });
       return;
     }
     if (secForm.newPassword !== secForm.confirmPassword) {
@@ -764,6 +783,32 @@ export default function SuperAdminSettingsPanel({
                 </div>
 
                 <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-def-campuses">
+                    Hạn mức Phân hiệu / trường
+                  </label>
+                  <div className="hn-input-suffix-wrap">
+                    <input
+                      id="sa-def-campuses"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={form.preschoolStandards.defaultMaxCampusesPerSchool ?? 3}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          preschoolStandards: {
+                            ...form.preschoolStandards,
+                            defaultMaxCampusesPerSchool: Number(e.target.value)
+                          }
+                        })
+                      }
+                    />
+                    <span className="hn-input-suffix-tag">cơ sở</span>
+                  </div>
+                  <span className="hn-field-hint">Mặc định khi tạo trường mới</span>
+                </div>
+
+                <div className="hn-field">
                   <label className="hn-field-label" htmlFor="sa-def-students">
                     Hạn mức Học sinh / trường
                   </label>
@@ -1016,9 +1061,9 @@ export default function SuperAdminSettingsPanel({
                     id="sa-sec-new-pwd"
                     type={showSecPwd.next ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={12}
                     autoComplete="new-password"
-                    placeholder="Tối thiểu 6 ký tự"
+                    placeholder="Tối thiểu 12 ký tự"
                     value={secForm.newPassword}
                     onChange={(e) => setSecForm({ ...secForm, newPassword: e.target.value })}
                   />
@@ -1042,9 +1087,9 @@ export default function SuperAdminSettingsPanel({
                     id="sa-sec-confirm-pwd"
                     type={showSecPwd.confirm ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={12}
                     autoComplete="new-password"
-                    placeholder="Nhập lại mật khẩu mới"
+                    placeholder="Nhập lại mật khẩu mới (>= 12 ký tự)"
                     value={secForm.confirmPassword}
                     onChange={(e) => setSecForm({ ...secForm, confirmPassword: e.target.value })}
                   />
@@ -1086,6 +1131,162 @@ export default function SuperAdminSettingsPanel({
             </div>
           </div>
         </form>
+
+        {/* KHỐI 6: XÁC THỰC 2 LỚP (2FA TOTP GOOGLE / MICROSOFT AUTHENTICATOR) CHO SUPERADMIN */}
+        <div className="hn-form-section-card">
+          <div className="hn-section-head">
+            <span className="hn-section-icon green">
+              <Icon name="shield" size={20} />
+            </span>
+            <div>
+              <h3>6. Xác thực 2 lớp (2FA Authenticator) — Quản trị Tổng</h3>
+              <p>
+                Bảo vệ tuyệt đối tài khoản SuperAdmin bằng mã OTP 6 chữ số thay đổi mỗi 30 giây. Trạng thái hiện tại:{' '}
+                <strong style={{ color: twoFactorEnabled ? '#15803d' : '#b45309' }}>
+                  {twoFactorEnabled ? '✓ Đang BẬT 2FA' : '○ Đang TẮT (Chủ động bật khi cần)'}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="hn-fields-stack">
+            {!twoFactorEnabled ? (
+              <>
+                <div className="hn-grid-2">
+                  <div className="hn-field">
+                    <label className="hn-field-label">Nhập mật khẩu hiện tại để tạo khóa 2FA</label>
+                    <input
+                      type="password"
+                      placeholder="Mật khẩu SuperAdmin hiện tại"
+                      value={twoFactorPwd}
+                      onChange={(e) => setTwoFactorPwd(e.target.value)}
+                    />
+                  </div>
+                  <div className="hn-field" style={{ display: 'flex', alignItems: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={twoFactorBusy || !twoFactorPwd}
+                      onClick={async () => {
+                        setTwoFactorBusy(true);
+                        setSecNotice(null);
+                        try {
+                          const res = await setupSuperAdmin2fa({ currentPassword: twoFactorPwd });
+                          setTwoFactorSetupData(res.data?.data || null);
+                          setSecNotice({ type: 'success', text: 'Đã tạo khóa 2FA. Hãy nhập khóa vào ứng dụng Authenticator và xác nhận mã 6 số.' });
+                        } catch (err) {
+                          setSecNotice({ type: 'error', text: err.response?.data?.message || 'Không thể khởi tạo 2FA.' });
+                        } finally {
+                          setTwoFactorBusy(false);
+                        }
+                      }}
+                    >
+                      🔐 Khởi tạo khóa 2FA (Authenticator)
+                    </button>
+                  </div>
+                </div>
+
+                {twoFactorSetupData && (
+                  <div style={{ padding: 14, borderRadius: 12, background: '#EFFBD9', border: '1px solid #BFE3C6' }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#1B6B32', marginBottom: 6 }}>
+                      Bước 2: Nhập khóa Base32 dưới đây vào Google Authenticator / Authy:
+                    </div>
+                    <code style={{ display: 'inline-block', padding: '6px 10px', borderRadius: 8, background: '#FFF', border: '1px solid #CBD5E1', fontSize: 14, fontWeight: 800 }}>
+                      {twoFactorSetupData.secret}
+                    </code>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="Nhập mã 6 chữ số"
+                        value={twoFactorOtp}
+                        onChange={(e) => setTwoFactorOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        style={{ maxWidth: 180 }}
+                      />
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={twoFactorBusy || twoFactorOtp.length !== 6}
+                        onClick={async () => {
+                          setTwoFactorBusy(true);
+                          try {
+                            await enableSuperAdmin2fa({ totpCode: twoFactorOtp });
+                            setTwoFactorEnabled(true);
+                            setTwoFactorSetupData(null);
+                            setTwoFactorOtp('');
+                            setTwoFactorPwd('');
+                            if (superUser) {
+                              const nextUser = { ...superUser, twoFactorEnabled: true };
+                              localStorage.setItem('superadmin_user', JSON.stringify(nextUser));
+                              onSuperUserUpdated?.(nextUser);
+                            }
+                            setSecNotice({ type: 'success', text: 'Đã BẬT Xác thực 2 lớp (2FA) thành công!' });
+                          } catch (err) {
+                            setSecNotice({ type: 'error', text: err.response?.data?.message || 'Mã OTP không chính xác.' });
+                          } finally {
+                            setTwoFactorBusy(false);
+                          }
+                        }}
+                      >
+                        ✓ Xác nhận &amp; Bật 2FA
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="hn-grid-2">
+                <div className="hn-field">
+                  <label className="hn-field-label">Mật khẩu hiện tại (để tắt 2FA nếu cần)</label>
+                  <input
+                    type="password"
+                    placeholder="Nhập mật khẩu SuperAdmin"
+                    value={twoFactorPwd}
+                    onChange={(e) => setTwoFactorPwd(e.target.value)}
+                  />
+                </div>
+                <div className="hn-field" style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Mã 6 số 2FA"
+                    value={twoFactorOtp}
+                    onChange={(e) => setTwoFactorOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    style={{ maxWidth: 130 }}
+                  />
+                  <button
+                    type="button"
+                    className="button button-danger"
+                    disabled={twoFactorBusy || !twoFactorPwd}
+                    onClick={async () => {
+                      setTwoFactorBusy(true);
+                      try {
+                        await disableSuperAdmin2fa({ currentPassword: twoFactorPwd, totpCode: twoFactorOtp });
+                        setTwoFactorEnabled(false);
+                        setTwoFactorPwd('');
+                        setTwoFactorOtp('');
+                        if (superUser) {
+                          const nextUser = { ...superUser, twoFactorEnabled: false };
+                          localStorage.setItem('superadmin_user', JSON.stringify(nextUser));
+                          onSuperUserUpdated?.(nextUser);
+                        }
+                        setSecNotice({ type: 'success', text: 'Đã tắt Xác thực 2 lớp (2FA).' });
+                      } catch (err) {
+                        setSecNotice({ type: 'error', text: err.response?.data?.message || 'Không thể tắt 2FA.' });
+                      } finally {
+                        setTwoFactorBusy(false);
+                      }
+                    }}
+                  >
+                    Tắt 2FA
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI */}

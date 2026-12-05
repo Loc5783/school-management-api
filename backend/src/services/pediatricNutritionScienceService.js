@@ -20,6 +20,11 @@
  */
 
 const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+const {
+    LEGAL_DOCUMENT_BY_CODE,
+    MEAL_SCHEDULE_MODES,
+    resolveNutritionStandard
+} = require('../constants/nutritionLegalStandards');
 const DAY_LABELS_VI = {
     monday: 'Thứ Hai',
     tuesday: 'Thứ Ba',
@@ -258,9 +263,71 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
         }
     }
 
+    // 5. Suy diễn Nhãn thành phần kiêng khem (dietaryFlags) & Độ thô mặc định (servingTextureLevel) cho đối chiếu Hồ sơ đặc biệt của trẻ
+    const fullRecipeText = [
+        combined,
+        String(dish.prepInstructions || '').toLocaleLowerCase('vi-VN'),
+        ...(Array.isArray(dish.cookingSteps) ? dish.cookingSteps.map((s) => String(s || '').toLocaleLowerCase('vi-VN')) : []),
+        ...(Array.isArray(dish.ingredients) ? dish.ingredients.map((i) => String(i?.ingredientCode || '').toLowerCase()) : [])
+    ].join(' | ');
+
+    const dietaryFlags = new Set(
+        !recomputeDerived && Array.isArray(dish.dietaryFlags) ? dish.dietaryFlags : []
+    );
+    if (dietaryFlags.size === 0) {
+        const hasPork =
+            primaryProteinGroup === 'pork' ||
+            /thịt heo|thịt lợn|sườn non|sườn heo|giò lụa|giò heo|chà bông heo|thăn heo|nạc vai|mỡ heo|nl_thit_heo|nl_suon_heo|nl_gio_lua/.test(fullRecipeText);
+        const hasBeef =
+            primaryProteinGroup === 'beef' ||
+            /thịt bò|bắp bò|thăn bò|bò bằm|bò viên|gan bò|nl_thit_bo|nl_gan_bo/.test(fullRecipeText);
+        const hasPoultry =
+            primaryProteinGroup === 'poultry' ||
+            /thịt gà|gà ta|ức gà|đùi gà|thịt vịt|chim cút|thịt ngan|nl_thit_ga|nl_thit_vit|nl_chim_cut/.test(fullRecipeText);
+        const hasFish =
+            primaryProteinGroup === 'fish' ||
+            allergens.has('fish') ||
+            /cá hồi|cá quả|cá lóc|cá thu|cá basa|cá trắm|cá chép|cá rô|cá điêu hồng|cá ngừ|cá cơm|chả cá|ruốc cá|nl_ca_/.test(fullRecipeText);
+        const hasShellfish =
+            primaryProteinGroup === 'crustacean' ||
+            allergens.has('crustacean') ||
+            allergens.has('mollusc') ||
+            /tôm |tôm sú|tôm thẻ|tôm đồng|cua đồng|thịt cua|ghẹ|nghêu|ngao|sò |ốc |mực|hàu|hến|nl_tom|nl_cua|nl_ngheu|nl_muc|nl_hau/.test(fullRecipeText);
+
+        if (hasPork) dietaryFlags.add('contains_pork');
+        if (hasBeef) dietaryFlags.add('contains_beef');
+        if (hasPoultry) dietaryFlags.add('contains_poultry');
+        if (hasFish) dietaryFlags.add('contains_fish');
+        if (hasShellfish) dietaryFlags.add('contains_shellfish');
+        if (hasPork || hasBeef || hasPoultry || hasFish || hasShellfish || /lươn|thịt ếch|nước hầm xương|xương ống/.test(fullRecipeText)) {
+            dietaryFlags.add('contains_animal_meat');
+        }
+        if (/hành lá|hành tây|hành tím|hành khô|hành phi|tỏi|hẹ|kiệu|nl_hanh|nl_toi/.test(fullRecipeText)) {
+            dietaryFlags.add('contains_allium');
+        }
+        if (/đậu tằm|fava|bạc hà|menthol/.test(fullRecipeText)) {
+            dietaryFlags.add('contains_fava_bean');
+        }
+        if (/chè |bánh ngọt|sữa đặc|mật ong|đường phèn|đường kính|flan|kem |cay|ớt |tiêu đen|sa tế/.test(fullRecipeText)) {
+            dietaryFlags.add('high_sugar_or_spicy');
+        }
+    }
+
+    const catLower = String(dish.category || '').toLowerCase();
+    const servingTextureLevel =
+        (!recomputeDerived && ['regular', 'soft_rice', 'porridge_pureed'].includes(dish.servingTextureLevel))
+            ? dish.servingTextureLevel
+            : (catLower === 'beverage' || /^(bột |cháo |súp |sữa |nước |sinh tố|sữa chua|flan|tàu hũ|đậu hũ non)/i.test(name) || /xay nhuyễn|nghiền mịn/i.test(name))
+                ? 'porridge_pureed'
+                : (catLower === 'soup' || /^(bún |phở |miến |mì |nui |hủ tiếu|bánh canh|bánh đúc|bánh bao|khoai .* nghiền|đu đủ|chuối|xoài|bơ |dưa hấu|thanh long)/i.test(name))
+                    ? 'soft_rice'
+                    : 'regular';
+
     return {
         primaryProteinGroup,
         foodSafetyTags: [...tags],
+        dietaryFlags: [...dietaryFlags],
+        servingTextureLevel,
         micronutrientHighlights: [...micronutrients],
         suitableDietModes: [...dietModes]
     };
@@ -272,6 +339,9 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
  */
 const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
     const recomputeDerived = Boolean(options?.recomputeDerived);
+    if (!recomputeDerived && rawDish && rawDish._scientificEnriched === true) {
+        return rawDish;
+    }
     const signals = inferScientificSignals(rawDish, { recomputeDerived });
     const cat = rawDish.category || 'main_course';
     const name = String(rawDish.name || 'Món ăn');
@@ -487,7 +557,7 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
                     : 'Tuân thủ bếp ăn một chiều: Dao thớt sống – chín tách biệt, thức ăn sau khi nấu chín chuyển đến lớp trong vòng < 2 giờ và giữ ấm >= 60°C.'
     );
 
-    return {
+    const enrichedResult = {
         ...rawDish,
         prepInstructions,
         cookingSteps,
@@ -497,9 +567,29 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
         suitableDietModes: signals.suitableDietModes,
         micronutrientHighlights: signals.micronutrientHighlights,
         foodSafetyTags: signals.foodSafetyTags,
+        dietaryFlags: signals.dietaryFlags,
+        servingTextureLevel: signals.servingTextureLevel,
         incompatibilities,
-        foodSafetyNote
+        foodSafetyNote,
+        legalBasisCodes: Array.isArray(rawDish.legalBasisCodes) && rawDish.legalBasisCodes.length > 0
+            ? rawDish.legalBasisCodes
+            : [
+                'VBHN_01_2021_BGDDT',
+                'TT_51_2020_BGDDT',
+                'BANG_TPTP_VN_2017_BYT',
+                'QD_1246_2017_BYT',
+                ...(tags.has('honey_botulism_risk') || tags.has('whole_nut_choking_risk') ? ['WHO_NIN_CHILD_SODIUM_SAFETY'] : [])
+            ],
+        legalCitationSummary:
+            rawDish.legalCitationSummary ||
+            'VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT), Bảng TPTP Việt Nam (Bộ Y tế 2017) & QĐ 1246/QĐ-BYT'
     };
+    Object.defineProperty(enrichedResult, '_scientificEnriched', {
+        value: true,
+        enumerable: false,
+        configurable: true
+    });
+    return enrichedResult;
 };
 
 /**
@@ -1107,6 +1197,8 @@ const generateSmartWeeklyMenu = ({
     ingredientsMaster = [],
     targetAgeGroup = 'preschool',
     dietaryRegime = 'balanced',
+    mealScheduleMode = 'full_boarding_breakfast',
+    region = 'all_regions',
     season = 'all_year',
     inventoryMode = 'ignore_inventory',
     strictStockOnly = false,
@@ -1115,9 +1207,11 @@ const generateSmartWeeklyMenu = ({
     schoolAllergies = [],
     seed = null
 } = {}) => {
+    const normalizedScheduleMode = MEAL_SCHEDULE_MODES[mealScheduleMode] ? mealScheduleMode : 'full_boarding_breakfast';
+    const legalStandard = resolveNutritionStandard(targetAgeGroup, normalizedScheduleMode);
     const ageProfile = AGE_NUTRITION_PROFILES[targetAgeGroup] || AGE_NUTRITION_PROFILES.preschool;
     const regimeProfile = DIETARY_REGIME_PROFILES[dietaryRegime] || DIETARY_REGIME_PROFILES.balanced;
-    const targetDailyKcal = Math.round(ageProfile.targetCalories * regimeProfile.calorieFactor);
+    const targetDailyKcal = Math.round((legalStandard.targetCalories || ageProfile.targetCalories) * regimeProfile.calorieFactor);
     const excludedAllergenSet = new Set((excludedAllergens || []).map((a) => String(a || '').toLowerCase()));
     const rng = createSeededRng(seed);
 
@@ -1137,18 +1231,31 @@ const generateSmartWeeklyMenu = ({
 
     const inventoryPool = buildAvailableInventoryPool(inventoryLots, ingredientsMaster);
 
-    const slotDefinitions = [
-        { key: 'breakfast', cats: ['main_course', 'snack', 'side_dish'], required: true },
-        { key: 'mainDishes', cats: ['main_course'], required: true },
-        { key: 'soupDishes', cats: ['soup'], required: true },
-        { key: 'stirFryDishes', cats: ['stir_fry', 'side_dish'], required: false },
-        { key: 'morningSnack', cats: ['beverage', 'snack', 'dessert'], required: true },
-        { key: 'desserts', cats: ['dessert'], required: false },
-        { key: 'afternoonSnack', cats: ['snack', 'beverage'], required: true }
-    ];
+    const slotDefinitions = normalizedScheduleMode === 'standard_moet'
+        ? [
+            // Chuẩn VBHN 01/VBHN-BGDĐT & TT 51/2020/TT-BGDĐT (trẻ ăn sáng tại nhà):
+            // Mẫu giáo: 1 bữa chính trưa + 1 bữa phụ chiều; Nhà trẻ: Phụ sáng nhẹ + 2 bữa chính trưa & chiều.
+            ...(targetAgeGroup === 'nursery' || targetAgeGroup === 'infant'
+                ? [{ key: 'morningSnack', cats: ['beverage', 'snack', 'dessert'], required: false }]
+                : []),
+            { key: 'mainDishes', cats: ['main_course'], required: true },
+            { key: 'soupDishes', cats: ['soup'], required: true },
+            { key: 'stirFryDishes', cats: ['stir_fry', 'side_dish'], required: false },
+            { key: 'desserts', cats: ['dessert'], required: false },
+            { key: 'afternoonSnack', cats: ['snack', 'beverage'], required: true }
+        ]
+        : [
+            { key: 'breakfast', cats: ['main_course', 'snack', 'side_dish'], required: true },
+            { key: 'mainDishes', cats: ['main_course'], required: true },
+            { key: 'soupDishes', cats: ['soup'], required: true },
+            { key: 'stirFryDishes', cats: ['stir_fry', 'side_dish'], required: false },
+            { key: 'morningSnack', cats: ['beverage', 'snack', 'dessert'], required: true },
+            { key: 'desserts', cats: ['dessert'], required: false },
+            { key: 'afternoonSnack', cats: ['snack', 'beverage'], required: true }
+        ];
 
     // Chạy tối ưu 18 phương án ngẫu nhiên độc lập, giữ lại phương án có điểm cân bằng Kcal + P:L:G + Đa dạng + Tồn kho cao nhất
-    const TRIAL_COUNT = 18;
+    const TRIAL_COUNT = 10;
     let bestCandidateResult = null;
 
     for (let trial = 0; trial < TRIAL_COUNT; trial += 1) {
@@ -1236,6 +1343,12 @@ const generateSmartWeeklyMenu = ({
                         stockInfo,
                         inventoryMode
                     });
+
+                    // Ưu tiên hương vị vùng miền nếu nhà trường chọn cụ thể Bắc / Trung / Nam
+                    if (region && region !== 'all_regions') {
+                        if (candidate.region === region) score += 26;
+                        else if (candidate.region === 'all_regions') score += 8;
+                    }
 
                     // Xoay vòng đạm giữa Thứ Hai -> Thứ Sáu
                     if (slot.key === 'mainDishes' && candidate.primaryProteinGroup && candidate.primaryProteinGroup === lastDayMainProtein) {
@@ -1391,11 +1504,18 @@ const generateSmartWeeklyMenu = ({
         );
         if (conflictingDishes.length > 0) {
             const targetCategory = conflictingDishes[0].category;
-            const safeAlternative = ageEligibleDishes.find(
-                (d) =>
-                    d.category === targetCategory &&
-                    !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
-            );
+            const safeAlternative =
+                ageEligibleDishes.find(
+                    (d) =>
+                        d.isAllergyAlternative &&
+                        d.category === targetCategory &&
+                        !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
+                ) ||
+                ageEligibleDishes.find(
+                    (d) =>
+                        d.category === targetCategory &&
+                        !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
+                );
             suggestedSubstitutions.push({
                 allergen: alCode,
                 dishIds: conflictingDishes.map((d) => d._id),
@@ -1514,8 +1634,14 @@ const generateSmartWeeklyMenu = ({
     return {
         meta: {
             targetAgeGroup: ageProfile.key,
-            ageLabel: ageProfile.label,
+            ageLabel: legalStandard.label || ageProfile.label,
             textureRequirement: ageProfile.textureRequirement,
+            mealScheduleMode: normalizedScheduleMode,
+            mealScheduleModeLabel: legalStandard.mealScheduleModeLabel,
+            legalCitation: legalStandard.legalCitation,
+            minCaloriesStandard: legalStandard.minCalories,
+            maxCaloriesStandard: legalStandard.maxCalories,
+            region: region || 'all_regions',
             dietaryRegime: regimeProfile.key,
             dietaryRegimeLabel: regimeProfile.label,
             dietaryDescription: regimeProfile.description,
@@ -1526,7 +1652,12 @@ const generateSmartWeeklyMenu = ({
             availableInventoryLots: inventoryPool.totalAvailableLots,
             totalSelectedMeals: totalMeals,
             stockMatchedMeals: stockMatched,
-            stockCoveragePercent: totalMeals > 0 ? Math.round((stockMatched / totalMeals) * 100) : 0
+            stockCoveragePercent: totalMeals > 0 ? Math.round((stockMatched / totalMeals) * 100) : 0,
+            legalBasisCodes: ['VBHN_01_2021_BGDDT', 'TT_51_2020_BGDDT', 'QD_2195_2022_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT'],
+            legalCitationSummary: legalStandard.legalCitation,
+            referencedLegalDocs: ['VBHN_01_2021_BGDDT', 'TT_51_2020_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT']
+                .map((c) => LEGAL_DOCUMENT_BY_CODE[c])
+                .filter(Boolean)
         },
         averageNutrition,
         planByIds: serializedPlanByIds,

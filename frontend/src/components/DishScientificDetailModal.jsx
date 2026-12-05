@@ -13,9 +13,12 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
+import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
 import {
   ALLERGEN_LABELS_VI,
-  DISH_CATEGORY_LABELS_VI
+  DISH_CATEGORY_LABELS_VI,
+  NUTRITION_LEGAL_DOCUMENTS_CLIENT,
+  REGION_LABELS_VI
 } from '../utils/nutritionAnalytics';
 import { formatUnitVi, useModalIsolation } from '../utils/nutritionHelpers';
 import {
@@ -30,8 +33,8 @@ import {
 const DETAIL_TABS = [
   { key: 'cooking', label: '👩‍🍳 Cách nấu & Độ thô theo tuổi' },
   { key: 'safety', label: '⚠️ Kỵ thực phẩm & Phòng ngộ độc' },
-  { key: 'science', label: '🧬 Dinh dưỡng & Chế độ ăn' },
-  { key: 'calculator', label: '🧮 Quy đổi đi chợ theo suất' }
+  { key: 'science', label: '🧬 Vi chất & Căn cứ Pháp lý' },
+  { key: 'calculator', label: '🧮 Quy đổi đi chợ & Thải bỏ' }
 ];
 
 const MODAL_TABLE_STYLE = {
@@ -74,6 +77,7 @@ export default function DishScientificDetailModal({
     activeTab: 'cooking',
     servingsText: String(defaultServings)
   });
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
 
   // Tự động đưa về Tab 1 ("Cách nấu") mỗi khi người dùng mở sang một món ăn mới mà không dùng useEffect setState
   const currentDishKey = dish?._id || dish?.code || null;
@@ -200,8 +204,41 @@ export default function DishScientificDetailModal({
                     color: '#21365A'
                   }}
                 >
-                  Khẩu phần chuẩn: {enriched.servingSizeGram || 150}g / trẻ
+                  Khẩu phần ăn được: {enriched.servingSizeGram || 150}g
+                  {enriched.grossPurchaseGram > (enriched.servingSizeGram || 0)
+                    ? ` (Mua chợ ~${enriched.grossPurchaseGram}g)`
+                    : ''}
                 </span>
+                {enriched.region && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: '#EFF6FF',
+                      border: '1px solid #BFDBFE',
+                      color: '#1D4ED8'
+                    }}
+                  >
+                    📍 {REGION_LABELS_VI[enriched.region] || enriched.region}
+                  </span>
+                )}
+                {enriched.isAllergyAlternative && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: '#DCFCE7',
+                      border: '1px solid #86EFAC',
+                      color: '#15803D'
+                    }}
+                  >
+                    🛡️ Khay An toàn Thay thế Dị ứng
+                  </span>
+                )}
                 <span
                   style={{
                     fontSize: 11,
@@ -554,6 +591,105 @@ export default function DishScientificDetailModal({
 
           {activeTab === 'science' && (
             <>
+              {/* BẢNG ĐỊNH LƯỢNG VI CHẤT THEO BẢNG THÀNH PHẦN THỰC PHẨM VIỆT NAM (BỘ Y TẾ 2017) */}
+              <div
+                style={{
+                  background: '#F4FBE8',
+                  border: '1px solid #CBE5AE',
+                  borderRadius: 14,
+                  padding: '14px 16px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#1E6A34', textTransform: 'uppercase' }}>
+                    🔬 Hàm lượng Vi chất &amp; Chất xơ trên 1 Suất Trẻ (Bảng TPTP Việt Nam — Bộ Y tế 2017)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalOpen(true)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      border: '1px solid #237B3D',
+                      background: '#FFFFFF',
+                      color: '#1E6A34',
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ⚖️ Xem Bảng Định mức Pháp lý
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))', gap: 8 }}>
+                  {[
+                    { label: '🦴 Canxi (Ca)', val: `${enriched.calciumMg || 0} mg`, sub: 'Xương & răng' },
+                    { label: '🩸 Sắt (Fe)', val: `${enriched.ironMg || 0} mg`, sub: 'Tạo máu' },
+                    { label: '🛡️ Kẽm (Zn)', val: `${enriched.zincMg || 0} mg`, sub: 'Vị giác & miễn dịch' },
+                    { label: '👁️ Vitamin A', val: `${enriched.vitaminAMcg || 0} mcg`, sub: 'Thị lực & niêm mạc' },
+                    { label: '🍊 Vitamin C', val: `${enriched.vitaminCMg || 0} mg`, sub: 'Tăng hấp thu Sắt' },
+                    { label: '☀️ Vitamin D', val: `${enriched.vitaminDMcg || 0} mcg`, sub: 'Hấp thu Canxi' },
+                    { label: '🥬 Chất xơ', val: `${enriched.fiber || 0} g`, sub: 'Ngừa táo bón' },
+                    { label: '🧂 Natri tự nhiên', val: `${enriched.sodiumMg || 0} mg`, sub: 'Kiểm soát nhạt' }
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      style={{
+                        background: '#FFFFFF',
+                        border: '1px solid #D9EBC5',
+                        borderRadius: 10,
+                        padding: '8px 10px'
+                      }}
+                    >
+                      <div style={{ fontSize: 11, color: '#4B5E47', fontWeight: 700 }}>{item.label}</div>
+                      <div style={{ fontSize: 15, fontWeight: 800, color: '#1E6A34', marginTop: 2 }}>{item.val}</div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>{item.sub}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* KHỐI CĂN CỨ VĂN BẢN PHÁP LÝ ÁP DỤNG CHO MÓN ĂN */}
+              <div
+                style={{
+                  background: '#FFFDF6',
+                  border: '1px solid #DFD1A7',
+                  borderRadius: 14,
+                  padding: '13px 16px'
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#21365A', textTransform: 'uppercase', marginBottom: 6 }}>
+                  ⚖️ Căn cứ Văn bản Quy phạm Pháp luật &amp; Tiêu chuẩn Áp dụng
+                </div>
+                <div style={{ fontSize: 12.5, color: '#1F3422', fontWeight: 700, marginBottom: 8 }}>
+                  📜 {enriched.legalCitationSummary || 'VBHN 01/VBHN-BGDĐT (TT 51/2020/TT-BGDĐT), Bảng TPTP Việt Nam (Bộ Y tế 2017) & QĐ 1246/QĐ-BYT'}
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {(Array.isArray(enriched.legalBasisCodes) && enriched.legalBasisCodes.length > 0
+                    ? enriched.legalBasisCodes
+                    : ['VBHN_01_2021_BGDDT', 'TT_51_2020_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT']
+                  ).map((code) => {
+                    const doc = NUTRITION_LEGAL_DOCUMENTS_CLIENT.find((d) => d.code === code);
+                    return (
+                      <span
+                        key={code}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          background: '#FAF3DF',
+                          border: '1px solid #DFD1A7',
+                          color: '#21365A',
+                          fontSize: 11.5,
+                          fontWeight: 700
+                        }}
+                      >
+                        {doc ? `${doc.documentNumber} (${doc.issuingAuthority})` : code}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
                 <div
                   style={{
@@ -680,12 +816,12 @@ export default function DishScientificDetailModal({
                   <table style={MODAL_TABLE_STYLE}>
                     <thead>
                       <tr>
-                        <th style={MODAL_TH_STYLE}>Nguyên liệu cấu thành</th>
-                        <th style={MODAL_TH_STYLE}>Định lượng / 1 trẻ</th>
+                        <th style={MODAL_TH_STYLE}>Nguyên liệu (Chuẩn Bộ Y tế)</th>
+                        <th style={MODAL_TH_STYLE}>Ăn được / 1 trẻ</th>
+                        <th style={MODAL_TH_STYLE}>% Thải bỏ</th>
                         <th style={MODAL_TH_STYLE}>Năng lượng</th>
-                        <th style={MODAL_TH_STYLE}>Đạm (P)</th>
-                        <th style={MODAL_TH_STYLE}>Béo (L)</th>
-                        <th style={MODAL_TH_STYLE}>Tinh bột (G)</th>
+                        <th style={MODAL_TH_STYLE}>Đạm · Béo · Bột</th>
+                        <th style={MODAL_TH_STYLE}>Canxi · Sắt</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -693,10 +829,10 @@ export default function DishScientificDetailModal({
                         <tr key={`${ing.ingredientId}-${idx}`}>
                           <td style={MODAL_TD_STYLE}><strong>{ing.ingredientName}</strong></td>
                           <td style={MODAL_TD_STYLE}>{ing.quantity} {formatUnitVi(ing.unit, ing.ingredientName)}</td>
+                          <td style={MODAL_TD_STYLE}>{ing.refusePct ? `${ing.refusePct}%` : '0%'}</td>
                           <td style={MODAL_TD_STYLE}><strong>{ing.calories || 0} Kcal</strong></td>
-                          <td style={MODAL_TD_STYLE}>{ing.protein || 0} g</td>
-                          <td style={MODAL_TD_STYLE}>{ing.fat || 0} g</td>
-                          <td style={MODAL_TD_STYLE}>{ing.carbs || 0} g</td>
+                          <td style={MODAL_TD_STYLE}>P {ing.protein || 0}g · L {ing.fat || 0}g · G {ing.carbs || 0}g</td>
+                          <td style={MODAL_TD_STYLE}>Ca {ing.calciumMg || 0}mg · Fe {ing.ironMg || 0}mg</td>
                         </tr>
                       ))}
                     </tbody>
@@ -788,9 +924,11 @@ export default function DishScientificDetailModal({
                       <thead>
                         <tr>
                           <th style={MODAL_TH_STYLE}>Nguyên liệu cần chuẩn bị</th>
-                          <th style={MODAL_TH_STYLE}>Định mức 1 trẻ</th>
-                          <th style={MODAL_TH_STYLE}>Tổng cần xuất cho {scaledCalculator.servingsCount} suất</th>
-                          <th style={MODAL_TH_STYLE}>Chi phí tham khảo</th>
+                          <th style={MODAL_TH_STYLE}>Ăn được / 1 trẻ</th>
+                          <th style={MODAL_TH_STYLE}>Sạch ăn được ({scaledCalculator.servingsCount} suất)</th>
+                          <th style={MODAL_TH_STYLE}>% Thải bỏ (Bộ Y tế)</th>
+                          <th style={MODAL_TH_STYLE}>Cần mua đi chợ (Gross)</th>
+                          <th style={MODAL_TH_STYLE}>Chi phí dự kiến</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -798,7 +936,9 @@ export default function DishScientificDetailModal({
                           <tr key={i}>
                             <td style={MODAL_TD_STYLE}><strong>{r.ingredientName}</strong></td>
                             <td style={MODAL_TD_STYLE}>{r.perChildQty} {formatUnitVi(r.unit, r.ingredientName)}</td>
-                            <td style={MODAL_TD_STYLE}><strong style={{ color: '#1E6A34' }}>{r.scaledDisplay}</strong></td>
+                            <td style={MODAL_TD_STYLE}>{r.scaledDisplay}</td>
+                            <td style={MODAL_TD_STYLE}>{r.refusePct > 0 ? `${r.refusePct}%` : '0%'}</td>
+                            <td style={MODAL_TD_STYLE}><strong style={{ color: '#1E6A34' }}>{r.grossPurchaseDisplay}</strong></td>
                             <td style={MODAL_TD_STYLE}>{r.estimatedCostVnd > 0 ? formatVnd(r.estimatedCostVnd) : 'Theo giá nhập kho'}</td>
                           </tr>
                         ))}
@@ -847,9 +987,16 @@ export default function DishScientificDetailModal({
           }}
         >
           <span style={{ fontSize: 12, color: '#465B43', fontWeight: 600 }}>
-            Chuẩn Dinh dưỡng Bán trú Mầm non Bộ GD&amp;ĐT · Viện Dinh dưỡng Quốc gia · QĐ 1246/QĐ-BYT
+            ⚖️ VBHN 01/VBHN-BGDĐT · TT 51/2020/TT-BGDĐT · Bảng TPTP Bộ Y tế 2017 · QĐ 1246/QĐ-BYT
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setLegalModalOpen(true)}
+            >
+              ⚖️ Căn cứ Pháp lý
+            </button>
             {onEditDish && (
               <button
                 type="button"
@@ -868,6 +1015,10 @@ export default function DishScientificDetailModal({
             </button>
           </div>
         </div>
+        <NutritionLegalReferenceModal
+          isOpen={legalModalOpen}
+          onClose={() => setLegalModalOpen(false)}
+        />
       </div>
     </div>,
     document.body

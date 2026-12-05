@@ -4,13 +4,13 @@ import Icon from './Icon';
 
 const LEGAL_TABS = [
   { id: 'terms', label: 'Điều khoản SaaS & Sở hữu' },
-  { id: 'privacy', label: 'Bảo vệ Dữ liệu & Trẻ em (NĐ 13/2023)' },
+  { id: 'privacy', label: 'Bảo vệ Dữ liệu & Trẻ em (NĐ 356/2025)' },
   { id: 'security', label: 'Lưu trữ Chứng từ & An toàn' }
 ];
 
 /**
  * Hộp thoại công bố minh bạch Điều khoản Sử dụng Dịch vụ Phần mềm (SaaS),
- * Thỏa thuận Xử lý Dữ liệu Cá nhân & Trẻ em (Nghị định 13/2023/NĐ-CP, Luật Trẻ em 2016)
+ * Thỏa thuận Xử lý Dữ liệu Cá nhân & Trẻ em (Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định 356/2025/NĐ-CP, Luật Trẻ em 2016)
  * và Chính sách Lưu trữ Chứng từ – An toàn Thông tin.
  *
  * @param {object} props
@@ -239,14 +239,14 @@ export default function LegalComplianceModal({
             <>
               <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#EFFBD9', border: '1px solid #C5E4B3' }}>
                 <strong style={{ color: '#1B6B32' }}>
-                  1. Phân định vai trò theo Nghị định 13/2023/NĐ-CP &amp; Luật Trẻ em 2016:
+                  1. Phân định vai trò theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định 356/2025/NĐ-CP &amp; Luật Trẻ em 2016:
                 </strong>
                 <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
                   <li>
                     <strong>Nhà trường (Bên Kiểm soát Dữ liệu cá nhân):</strong> Quyết định mục đích, phạm vi thu thập hồ sơ trẻ em,
-                    thông tin phụ huynh/người đón hộ và hồ sơ nhân sự; chịu trách nhiệm thông báo minh bạch và lưu giữ sự đồng ý hợp pháp
-                    của Cha, Mẹ hoặc Người giám hộ đối với trẻ em dưới 07 tuổi theo <strong>Điều 20 Nghị định 13/2023/NĐ-CP</strong> và{' '}
-                    <strong>Điều 21 Luật Trẻ em 2016</strong>.
+                    thông tin phụ huynh/người đón hộ và hồ sơ nhân sự; chịu trách nhiệm thông báo minh bạch và lưu giữ bằng chứng đồng ý hợp pháp
+                    của Cha, Mẹ hoặc Người giám hộ đối với trẻ em theo <strong>Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15</strong>,{' '}
+                    <strong>Nghị định 356/2025/NĐ-CP</strong> và <strong>Điều 21 Luật Trẻ em 2016</strong>.
                   </li>
                   <li>
                     <strong>Đơn vị vận hành nền tảng SaaS (Bên Xử lý Dữ liệu cá nhân):</strong> Chỉ lưu trữ và xử lý dữ liệu tự động
@@ -280,7 +280,7 @@ export default function LegalComplianceModal({
                 <p style={{ margin: '4px 0 0' }}>
                   Phụ huynh và nhân sự có quyền tra cứu hồ sơ của con/cá nhân, gửi yêu cầu đính chính thông tin trực tiếp trên Cổng Phụ huynh,
                   hoặc đề nghị Nhà trường rút lại sự đồng ý sử dụng ảnh sinh trắc học khuôn mặt (chuyển sang điểm danh thủ công/thẻ QR)
-                  theo quy định tại Điều 9 Nghị định 13/2023/NĐ-CP.
+                  theo quy định của Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
                 </p>
               </div>
             </>

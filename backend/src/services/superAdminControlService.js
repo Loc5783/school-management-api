@@ -240,13 +240,13 @@ const DEFAULT_SYSTEM_SETTINGS = {
     accountingCloseDay: 5,
     referenceCaloriesPerDay: 1250,
     foodSampleRetentionHours: 24,
-    defaultMaxCampusesPerSchool: 1,
+    defaultMaxCampusesPerSchool: 3,
     defaultMaxStudentsPerSchool: 800,
     defaultMaxStaffPerSchool: 200
   },
   securityPolicy: {
     sessionTimeoutHours: 8,
-    minPasswordLength: 6,
+    minPasswordLength: 8,
     antiBotShieldEnabled: true
   },
   saasPricing: {
@@ -696,15 +696,15 @@ const updateSystemSettings = async (payload = {}, actor) => {
         : null;
     const mergedCatalog = incomingList
       ? (() => {
-          const incomingMap = new Map(
-            incomingList
-              .filter((x) => x && x.moduleKey)
-              .map((x) => [String(x.moduleKey).trim(), x])
-          );
-          return saasPricingToSave.allModulePricing.map(
-            (existing) => incomingMap.get(existing.moduleKey) || existing
-          );
-        })()
+        const incomingMap = new Map(
+          incomingList
+            .filter((x) => x && x.moduleKey)
+            .map((x) => [String(x.moduleKey).trim(), x])
+        );
+        return saasPricingToSave.allModulePricing.map(
+          (existing) => incomingMap.get(existing.moduleKey) || existing
+        );
+      })()
       : saasPricingToSave.allModulePricing;
 
     saasPricingToSave = normalizeSaasPricingConfig({
@@ -1689,7 +1689,7 @@ const getSchoolDetailedReport = async (tenantId) => {
     recentPlatformLogs
   ] = await Promise.all([
     Classroom.find({ tenantId: tid, status: 'active' })
-      .select('name ageGroup schoolYear maxSize capacity campus homeroomTeacherId')
+      .select('name ageGroup schoolYear maxSize capacity campus homeroomTeacherId teachers')
       .populate('homeroomTeacherId', 'username profile.fullName')
       .sort({ campus: 1, name: 1 })
       .lean(),
@@ -1794,13 +1794,14 @@ const getSchoolDetailedReport = async (tenantId) => {
   const classroomReport = classrooms.map((cls) => {
     const stat = classStudentMap.get(String(cls._id)) || { studentCount: 0, allergyCount: 0 };
     const cap = cls.maxSize || cls.capacity || 25;
+    const embeddedHomeroomName = (cls.teachers || []).find((t) => t?.role === 'homeroom')?.teacherName;
     return {
       _id: cls._id,
       name: cls.name,
       ageGroup: cls.ageGroup || '—',
       schoolYear: cls.schoolYear || settings.preschoolStandards.defaultSchoolYear,
       campus: cls.campus || 'Cơ sở chính',
-      homeroomTeacher: cls.homeroomTeacherId?.profile?.fullName || cls.homeroomTeacherId?.username || 'Chưa phân công',
+      homeroomTeacher: cls.homeroomTeacherId?.profile?.fullName || cls.homeroomTeacherId?.username || embeddedHomeroomName || 'Chưa phân công',
       studentCount: stat.studentCount,
       allergyCount: stat.allergyCount,
       capacity: cap,
@@ -2042,16 +2043,16 @@ const listSchoolOperationalLogs = async (query = {}) => {
   const matchedSearchTenantIds =
     escapedSearch && typeof tenantFilter === 'object' && !(tenantFilter instanceof mongoose.Types.ObjectId)
       ? (
-          await Tenant.find({
-            $or: [
-              { code: { $regex: escapedSearch, $options: 'i' } },
-              { name: { $regex: escapedSearch, $options: 'i' } }
-            ]
-          })
-            .select('_id')
-            .limit(100)
-            .lean()
-        ).map((t) => t._id)
+        await Tenant.find({
+          $or: [
+            { code: { $regex: escapedSearch, $options: 'i' } },
+            { name: { $regex: escapedSearch, $options: 'i' } }
+          ]
+        })
+          .select('_id')
+          .limit(100)
+          .lean()
+      ).map((t) => t._id)
       : [];
 
   // Nhánh 1: Nhật ký gói tin Webhook máy chấm công & điểm danh học sinh của trường (`TimekeepingWebhookLog`)
@@ -2411,8 +2412,8 @@ const listSchoolAccountsForSuperAdmin = async (schoolId, query = {}) => {
   const userIds = users.map((u) => u._id);
   const linkedEmployees = userIds.length > 0
     ? await Employee.find({ tenantId: tenantObjId, userId: { $in: userIds } })
-        .select('userId employeeCode position status')
-        .lean()
+      .select('userId employeeCode position status')
+      .lean()
     : [];
   const empByUser = new Map(linkedEmployees.map((e) => [String(e.userId), e]));
 
