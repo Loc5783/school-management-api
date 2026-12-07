@@ -66,12 +66,51 @@ const getKitchenSafetyDay = async (req, res) => {
         const date = req.query.date || getWorkDate();
         if (!isValidWorkDate(date)) throw fail('Ngày không hợp lệ');
         const tenantFilter = buildTenantFilter(req);
-        const [inspections, samples, dishes] = await Promise.all([
+        const [inspections, samples, dishes, publishedMenusToday] = await Promise.all([
             FoodInspection.find({ mealDate: dateRange(date), ...tenantFilter }).sort({ mealType: 1 }).lean(),
             FoodSample.find({ mealDate: dateRange(date), ...tenantFilter }).sort({ mealType: 1, dishName: 1 }).lean(),
-            expectedDishes(date, req)
+            expectedDishes(date, req),
+            Menu.find({
+                ...tenantFilter,
+                status: 'published',
+                startDate: { $lt: dateRange(date).$lt },
+                endDate: { $gte: dateRange(date).$gte }
+            }).select('days allergySubstitutions allergyWarnings').lean()
         ]);
-        res.json({ success: true, data: { date, inspections, samples, ...dishes } });
+        const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${date}T00:00:00.000Z`).getUTCDay()];
+        const publishedByMeal = Object.fromEntries(MEALS.map((m) => [m, new Set(dishes.expected[m] || [])]));
+        const allergyTrayDishes = new Set();
+        publishedMenusToday.forEach((menu) => {
+            const day = menu.days?.find((item) => item.dayOfWeek === weekday);
+            if (!day) return;
+            MEALS.forEach((meal) => {
+                getMealItems(day, meal).forEach((it) => {
+                    if (it?.dishName?.trim()) publishedByMeal[meal].add(it.dishName.trim());
+                });
+            });
+            (menu.allergyWarnings || []).forEach((w) => {
+                if ((!w.dayOfWeek || w.dayOfWeek === weekday) && w.replacementDishName && w.dishId) {
+                    const baseMeal = String(w.mealType || 'lunch').split('.')[0];
+                    if (publishedByMeal[baseMeal] && !/khay ăn chế biến riêng|đổi sang|phục vụ suất|chuyển sang|múc riêng/i.test(w.replacementDishName)) {
+                        allergyTrayDishes.add(`${baseMeal}:${w.replacementDishName.trim()}`);
+                    }
+                }
+            });
+        });
+        const publishedExpected = Object.fromEntries(
+            MEALS.map((m) => [m, [...publishedByMeal[m]].sort((a, b) => a.localeCompare(b, 'vi'))])
+        );
+        res.json({
+            success: true,
+            data: {
+                date,
+                inspections,
+                samples,
+                ...dishes,
+                publishedExpected,
+                allergyTrayDishes: [...allergyTrayDishes]
+            }
+        });
     } catch (error) { sendError(res, error); }
 };
 

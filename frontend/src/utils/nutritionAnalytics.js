@@ -699,3 +699,59 @@ export const evaluateMacroBalanceClient = (
     statusLabel
   };
 };
+
+const readBuilderSlotDishIds = (day, slotKey) => {
+  if (!day) return [];
+  if (slotKey.startsWith('lunch.')) {
+    const subKey = slotKey.split('.')[1];
+    const legacyMap = {
+      mainDishes: 'mainDish',
+      stirFryDishes: 'stirFryDish',
+      soupDishes: 'soupDish',
+      desserts: 'dessert'
+    };
+    const arr =
+      Array.isArray(day.lunch?.[subKey]) && day.lunch[subKey].length
+        ? day.lunch[subKey]
+        : day.lunch?.[legacyMap[subKey]]?.dishId
+          ? [day.lunch[legacyMap[subKey]]]
+          : [];
+    return arr.map((x) => String(x.dishId)).filter(Boolean);
+  }
+  const arr =
+    Array.isArray(day[slotKey]?.items) && day[slotKey].items.length
+      ? day[slotKey].items
+      : day[slotKey]?.dishId
+        ? [day[slotKey]]
+        : [];
+  return arr.map((x) => String(x.dishId)).filter(Boolean);
+};
+
+/**
+ * Kiểm tra một ngày trong thực đơn tuần đã có đủ bữa bắt buộc theo khung bữa ăn pháp lý hay chưa
+ * (tự động nhận diện món chính dạng Bột / Cháo / Súp / Bún / Phở / Miến / Bánh canh không cần thêm bát canh phụ).
+ */
+export const isWeeklyDayCompleteForMode = (day, mealScheduleMode = 'full_boarding_breakfast', dishById = null) => {
+  if (!day) return false;
+  const mainIds = readBuilderSlotDishIds(day, 'lunch.mainDishes');
+  const soupIds = readBuilderSlotDishIds(day, 'lunch.soupDishes');
+  const mainIsLiquidOrSoupBowl =
+    dishById instanceof Map &&
+    mainIds.some((id) =>
+      /^(bột|cháo|súp|bún|phở|miến|hủ tiếu|bánh canh)/i.test(String(dishById.get(id)?.name || '').trim())
+    );
+  if (mealScheduleMode === 'standard_moet') {
+    return (
+      mainIds.length > 0 &&
+      (soupIds.length > 0 || mainIsLiquidOrSoupBowl) &&
+      readBuilderSlotDishIds(day, 'afternoonSnack').length > 0
+    );
+  }
+  return (
+    readBuilderSlotDishIds(day, 'breakfast').length > 0 &&
+    readBuilderSlotDishIds(day, 'morningSnack').length > 0 &&
+    mainIds.length > 0 &&
+    (soupIds.length > 0 || mainIsLiquidOrSoupBowl) &&
+    readBuilderSlotDishIds(day, 'afternoonSnack').length > 0
+  );
+};

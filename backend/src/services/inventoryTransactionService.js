@@ -7,6 +7,7 @@ const Classroom = require('../models/zone3_school/Classroom');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { DAY_MS, resolveIngredientStoragePolicy } = require('./foodStorageRegulationService');
 
 const getTodayStart = () => startOfWorkDate(getWorkDate(new Date()));
 
@@ -35,10 +36,23 @@ const calculateLotStatus = (quantity, expiryDate) => {
 };
 
 const importInventory = async (payload, user, createBatchNumber) => {
-    const { ingredientId, batchNumber, quantity, unit, costPerUnit, expiryDate, supplierId, supplierName, storageLocation } = payload;
+    const {
+        ingredientId,
+        batchNumber,
+        quantity,
+        unit,
+        costPerUnit,
+        expiryDate,
+        manufactureDate,
+        supplierId,
+        supplierName,
+        storageLocation,
+        storageMode,
+        enforceRegulationCap = false
+    } = payload || {};
     const importQuantity = Number(quantity);
     const unitCost = Number(costPerUnit || 0);
-    if (!ingredientId || quantity === undefined || quantity === null || !expiryDate || !String(supplierName || '').trim()) {
+    if (!ingredientId || quantity === undefined || quantity === null || !String(supplierName || '').trim()) {
         const error = new Error('Thiếu thông tin nhập kho nguyên liệu'); error.statusCode = 400; throw error;
     }
     assertObjectId(ingredientId, 'ID nguyên liệu');
@@ -48,13 +62,6 @@ const importInventory = async (payload, user, createBatchNumber) => {
     }
     if (!Number.isFinite(unitCost) || unitCost < 0) {
         const error = new Error('Đơn giá nhập không được âm'); error.statusCode = 400; throw error;
-    }
-    if (!String(storageLocation || '').trim()) {
-        const error = new Error('Vui lòng chọn vị trí bảo quản cho lô hàng'); error.statusCode = 400; throw error;
-    }
-    const parsedExpiryDate = new Date(expiryDate);
-    if (Number.isNaN(parsedExpiryDate.getTime())) {
-        const error = new Error('Hạn sử dụng không hợp lệ'); error.statusCode = 400; throw error;
     }
     const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
     const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
@@ -103,6 +110,55 @@ const importInventory = async (payload, user, createBatchNumber) => {
         error.statusCode = 422;
         throw error;
     }
+
+    // Xác định chính sách bảo quản pháp lý (Đồ tươi / Đồ mát / Cấp đông / Đồ khô)
+    const inferredMode = storageMode
+        || (/tủ đông|kho đông|cấp đông|-18/i.test(String(storageLocation || '')) ? 'frozen' : '');
+    const storagePolicy = resolveIngredientStoragePolicy(ingredient, inferredMode);
+    const resolvedStorageLocation = String(storageLocation || storagePolicy.defaultLocation || '').trim();
+    if (!resolvedStorageLocation) {
+        const error = new Error('Vui lòng chọn vị trí bảo quản cho lô hàng'); error.statusCode = 400; throw error;
+    }
+
+    const todayStart = getTodayStart();
+    const defaultExpiry = new Date(todayStart.getTime() + storagePolicy.maxStorageDays * DAY_MS);
+    const parsedExpiryDate = expiryDate ? new Date(expiryDate) : defaultExpiry;
+    if (Number.isNaN(parsedExpiryDate.getTime())) {
+        const error = new Error('Hạn sử dụng không hợp lệ'); error.statusCode = 400; throw error;
+    }
+
+    // Bắt buộc chặn nhập hàng đã quá hạn sử dụng theo Bước 1 Kiểm thực (Mẫu số 1 - QĐ 1246/QĐ-BYT)
+    if (parsedExpiryDate < todayStart) {
+        const error = new Error(
+            'Theo Mẫu số 1 Quyết định 1246/QĐ-BYT & Luật ATTP 55/2010/QH12: Nghiêm cấm nhập kho thực phẩm đã quá hạn sử dụng. Vui lòng lập biên bản từ chối nhận hàng từ nhà cung cấp.'
+        );
+        error.statusCode = 422;
+        error.code = 'EXPIRED_ON_IMPORT';
+        throw error;
+    }
+
+    const hardCapExpiryDate = new Date(todayStart.getTime() + (storagePolicy.hardCapDays || storagePolicy.maxStorageDays) * DAY_MS);
+    if (enforceRegulationCap && parsedExpiryDate > hardCapExpiryDate) {
+        const error = new Error(
+            `Nhóm "${storagePolicy.storageTypeLabelVi}" (${ingredient.name}) chỉ được phép lưu kho tối đa ${storagePolicy.maxStorageDays} ngày (trần tối đa ${storagePolicy.hardCapDays} ngày) theo quy định ATTP trường mầm non. Nếu nhập hàng trữ đông sâu ≤ -18°C, hãy chọn chế độ Cấp đông.`
+        );
+        error.statusCode = 422;
+        error.code = 'EXCEEDS_LEGAL_STORAGE_DAYS';
+        throw error;
+    }
+
+    const parsedMfgDate = manufactureDate ? new Date(manufactureDate) : null;
+    if (parsedMfgDate && Number.isNaN(parsedMfgDate.getTime())) {
+        const error = new Error('Ngày sản xuất không hợp lệ'); error.statusCode = 400; throw error;
+    }
+    if (parsedMfgDate && parsedMfgDate > parsedExpiryDate) {
+        const error = new Error('Ngày sản xuất không được lớn hơn hạn sử dụng'); error.statusCode = 422; throw error;
+    }
+
+    const mustDisposeDate = storagePolicy.storageType === 'fresh' && parsedExpiryDate > hardCapExpiryDate
+        ? hardCapExpiryDate
+        : parsedExpiryDate;
+
     let verifiedSupplierId = undefined;
     let resolvedSupplierName = String(supplierName).trim();
     if (supplierId) {
@@ -116,7 +172,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
         resolvedSupplierName = supplier.name;
     }
     const resolvedBatchNumber = String(batchNumber || createBatchNumber(resolvedIngredientId)).trim();
-    const resolvedStorageLocation = String(storageLocation).trim();
+    const importedNow = new Date();
 
     return runInTransaction(async (session) => {
         const status = calculateLotStatus(importQuantity, parsedExpiryDate);
@@ -129,12 +185,19 @@ const importInventory = async (payload, user, createBatchNumber) => {
                     supplierId: verifiedSupplierId,
                     supplierName: resolvedSupplierName,
                     storageLocation: resolvedStorageLocation,
+                    storageType: storagePolicy.storageType,
+                    storageGroup: storagePolicy.code,
+                    maxStorageDays: storagePolicy.maxStorageDays,
+                    mustDisposeDate,
+                    recommendedTemp: storagePolicy.recommendedTemp,
+                    ...(parsedMfgDate ? { manufactureDate: parsedMfgDate } : {}),
                     status
                 },
                 $setOnInsert: {
                     ...(tenantId ? { tenantId } : {}),
                     ingredientName: ingredient.name,
                     unit: ingredient.unit,
+                    importedAt: importedNow,
                     expiryDate: parsedExpiryDate
                 }
             },
@@ -145,12 +208,14 @@ const importInventory = async (payload, user, createBatchNumber) => {
             type: 'import', ingredientId: resolvedIngredientId, ingredientName: ingredient.name, batchNumber: resolvedBatchNumber,
             quantity: importQuantity, unit: ingredient.unit, costPerUnit: unitCost,
             totalAmount: importQuantity * unitCost, supplierId: verifiedSupplierId, supplierName: resolvedSupplierName,
-            storageLocation: resolvedStorageLocation, reason: 'Nhập kho từ nhà cung cấp', ...buildActor(user),
+            storageLocation: resolvedStorageLocation,
+            reason: `Nhập kho (${storagePolicy.storageTypeLabelVi} · Định mức lưu tối đa ${storagePolicy.maxStorageDays} ngày)`,
+            ...buildActor(user),
             lotAllocations: [{ inventoryId: inventory._id, batchNumber: resolvedBatchNumber, quantity: importQuantity,
                 unit: ingredient.unit, costPerUnit: unitCost, totalAmount: importQuantity * unitCost,
                 expiryDate: inventory.expiryDate, storageLocation: resolvedStorageLocation }]
         }], { session });
-        return { inventory, transaction: transaction[0] };
+        return { inventory, transaction: transaction[0], storagePolicy };
     });
 };
 
@@ -163,8 +228,8 @@ const exportInventoryFEFO = async (payload, user) => {
     assertObjectId(ingredientId, 'ID nguyên liệu');
     if (classroomId) assertObjectId(classroomId, 'ID lớp học');
 
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId;
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
 
     return runInTransaction(async (session) => {
         const ingredient = await IngredientMaster.findOne({ _id: ingredientId, ...tenantFilter }).session(session);
@@ -228,8 +293,8 @@ const returnUnusedInventory = async (lotId, payload, user) => {
     assertObjectId(lotId, 'ID lô hàng');
     assertObjectId(sourceExportTransactionId, 'ID phiếu xuất nguồn');
 
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId;
-    const tenantFilter = tenantId ? { tenantId } : {};
+    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
 
     return runInTransaction(async (session) => {
         // Không chạy truy vấn song song trong một MongoDB transaction: driver cần

@@ -30,10 +30,12 @@ export const createIngredient = (data) => api.post('/nutrition/ingredients', dat
 export const updateIngredient = (id, data) => api.put(`/nutrition/ingredients/${id}`, data);
 export const deleteIngredient = (id) => api.delete(`/nutrition/ingredients/${id}`);
 
+export const getStorageRegulations = () => api.get('/nutrition/storage-regulations');
 export const getInventory = () => api.get('/nutrition/inventory');
 export const importInventoryStock = (data) => api.post('/nutrition/inventory/import', data);
 export const exportInventoryStock = (data) => api.post('/nutrition/inventory/export', data);
 export const disposeInventoryLot = (id, data) => api.post(`/nutrition/inventory/${id}/dispose`, data);
+export const disposeExpiredInventoryBulk = (data = {}) => api.post('/nutrition/inventory/dispose-expired', data);
 export const returnUnusedFood = (id, data) => api.post(`/nutrition/inventory/${id}/return`, data);
 export const reconcileInventoryLot = (id, data) => api.post(`/nutrition/inventory/${id}/reconcile`, data);
 export const getInventoryReconciliations = () => api.get('/nutrition/inventory/reconciliations');
@@ -55,7 +57,9 @@ export const createKitchenStaff = (data) => api.post('/nutrition/staff', data);
 
 export const getFoodSamples = (params) => api.get('/nutrition/food-samples', { params });
 export const createFoodSample = (data) => api.post('/nutrition/food-samples', data);
+export const bulkCreateFoodSamples = (data) => api.post('/nutrition/food-samples/bulk-create', data);
 export const disposeFoodSample = (id, data) => api.put(`/nutrition/food-samples/${id}/dispose`, data);
+export const bulkDisposeFoodSamples = (data = {}) => api.post('/nutrition/food-samples/bulk-dispose', data);
 
 export const getFoodInspections = () => api.get('/nutrition/food-inspections');
 export const createFoodInspection = (data) => api.post('/nutrition/food-inspections', data);

@@ -252,7 +252,7 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
             expect(menuRes.body.conflicts).toEqual(expect.arrayContaining([
                 expect.objectContaining({
                     studentName: 'Bé Nguyễn Gia Bảo',
-                    allergenMatched: 'tôm',
+                    allergenCode: 'crustacean',
                     dishName: 'Tôm rim thịt'
                 })
             ]));

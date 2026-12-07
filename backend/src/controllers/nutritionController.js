@@ -64,6 +64,16 @@ const {
     evaluateWeekMenuCompatibility,
     generateSmartWeeklyMenu
 } = require('../services/pediatricNutritionScienceService');
+const {
+    DAY_MS,
+    STORAGE_GROUP_REGULATIONS,
+    STORAGE_TYPE_SUMMARY,
+    DISPOSAL_REASON_OPTIONS,
+    DISPOSAL_METHOD_OPTIONS,
+    FOOD_SAMPLE_REGULATION_1246,
+    resolveIngredientStoragePolicy,
+    evaluateLotShelfLifeCompliance
+} = require('../services/foodStorageRegulationService');
 
 const resolveReqTenantId = (req) => {
     const ctx = resolveTenantContext(req);
@@ -273,7 +283,9 @@ const validatePublishReadiness = (menu) => {
         const day = menu.days.find((entry) => entry.dayOfWeek === dayName);
         const mainItems = getLunchItems(day?.lunch, 'mainDishes', 'mainDish');
         const soupItems = getLunchItems(day?.lunch, 'soupDishes', 'soupDish');
-        const mainIsPorridgeOrSoup = mainItems.some((m) => /^(bột|cháo|súp)/i.test(String(m?.dishName || '').trim()));
+        const mainIsPorridgeOrSoup = mainItems.some((m) =>
+            /^(bột|cháo|súp|bún|phở|miến|hủ tiếu|bánh canh)/i.test(String(m?.dishName || '').trim())
+        );
         if (isStandardMoet) {
             return mainItems.length > 0
                 && (soupItems.length > 0 || mainIsPorridgeOrSoup)
@@ -1359,6 +1371,7 @@ const createBulkWeeklyMenus = async (req, res) => {
             days,
             classroomIds,
             applyToAll,
+            campus: rawCampus,
             menuScope: rawScope,
             overwriteDrafts = true,
             allergySubstitutions: rawSubstitutions = [],
@@ -1369,10 +1382,22 @@ const createBulkWeeklyMenus = async (req, res) => {
         if (!startDate || !isValidWorkDate(startDate) || !isMonday(startDate)) {
             return res.status(400).json({ message: 'Ngày bắt đầu tuần thực đơn phải là ngày Thứ Hai hợp lệ' });
         }
+        if (rawCampus !== undefined && typeof rawCampus !== 'string') {
+            return res.status(400).json({ message: 'Tham số phân hiệu không hợp lệ' });
+        }
 
         const tenantFilter = buildTenantFilter(req);
-        const allActiveClassrooms = await Classroom.find({ ...tenantFilter, status: 'active' })
-            .select('_id name ageGroup')
+        const cleanCampus = typeof rawCampus === 'string' && rawCampus.trim() && rawCampus.trim() !== 'all'
+            ? rawCampus.trim()
+            : '';
+        const campusQueryFilter = cleanCampus
+            ? (cleanCampus === 'Cơ sở chính'
+                ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
+                : { campus: cleanCampus })
+            : {};
+
+        const allActiveClassrooms = await Classroom.find({ ...tenantFilter, status: 'active', ...campusQueryFilter })
+            .select('_id name ageGroup campus')
             .sort({ name: 1 })
             .lean();
 
@@ -1411,8 +1436,12 @@ const createBulkWeeklyMenus = async (req, res) => {
                     ? resolveClassroomNutritionAgeKey(targetClassrooms[0])
                     : 'all';
         const compatibilityReport = await assertMenuFoodCompatibility(preparedDays, bulkTargetAge, req);
-        const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}`;
-        const scopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
+        const campusKeySuffix = cleanCampus
+            ? `:${cleanCampus.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`
+            : '';
+        const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}${campusKeySuffix}`;
+        const baseScopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
+        const scopeLabel = cleanCampus ? `${baseScopeLabel} — ${cleanCampus}` : baseScopeLabel;
 
         const resolvedMealScheduleMode = ['standard_moet', 'full_boarding_breakfast'].includes(req.body?.mealScheduleMode)
             ? req.body.mealScheduleMode
@@ -2288,7 +2317,23 @@ const getIngredients = async (req, res) => {
             : buildTenantFilter(req);
         const query = { status: 'active', ...scopeFilter };
         if (typeof category === 'string' && category.trim()) query.category = category.trim();
-        const ingredients = await IngredientMaster.find(query).sort({ isSystemStandard: -1, category: 1, name: 1 }).lean();
+        const rawIngredients = await IngredientMaster.find(query).sort({ isSystemStandard: -1, category: 1, name: 1 }).lean();
+        const ingredients = rawIngredients.map((ing) => {
+            const policy = resolveIngredientStoragePolicy(ing);
+            return {
+                ...ing,
+                storageType: ing.storageType || policy.storageType,
+                storageTypeLabelVi: policy.storageTypeLabelVi,
+                storageGroup: ing.storageGroup || policy.code,
+                storageGroupLabelVi: policy.labelVi,
+                maxStorageDays: ing.maxStorageDays || policy.maxStorageDays,
+                hardCapDays: policy.hardCapDays,
+                recommendedTemp: policy.recommendedTemp,
+                defaultStorageLocation: policy.defaultLocation,
+                shelfRuleVi: policy.shelfRuleVi,
+                legalBasisVi: policy.legalBasisVi
+            };
+        });
         res.json({ success: true, count: ingredients.length, data: ingredients });
     } catch (err) {
         res.status(500).json({ message: 'Không thể lấy danh sách nguyên liệu' });
@@ -2342,6 +2387,19 @@ const createIngredient = async (req, res) => {
             return res.status(422).json({ message: 'Ngưỡng cảnh báo tồn kho không được âm' });
         }
 
+        const requestedGroup = String(req.body?.storageGroup || '').trim();
+        const resolvedPolicy = resolveIngredientStoragePolicy({
+            name: cleanName,
+            category: cleanCategory,
+            storageGroup: STORAGE_GROUP_REGULATIONS[requestedGroup] ? requestedGroup : ''
+        });
+        const customMaxDays = req.body?.maxStorageDays !== undefined && req.body?.maxStorageDays !== ''
+            ? Number(req.body.maxStorageDays)
+            : resolvedPolicy.maxStorageDays;
+        const safeMaxDays = Number.isFinite(customMaxDays) && customMaxDays >= 1
+            ? Math.min(Math.round(customMaxDays), resolvedPolicy.hardCapDays || 365)
+            : resolvedPolicy.maxStorageDays;
+
         const ingredient = await IngredientMaster.create({
             tenantId: resolveReqTenantId(req),
             isSystemStandard: false,
@@ -2350,6 +2408,9 @@ const createIngredient = async (req, res) => {
             category: cleanCategory,
             unit: cleanUnit,
             minStockAlert: parsedAlert,
+            storageType: resolvedPolicy.storageType,
+            storageGroup: resolvedPolicy.code,
+            maxStorageDays: safeMaxDays,
             description: String(description || '').trim()
         });
         res.status(201).json({ success: true, message: 'Đã thêm nguyên liệu mới', data: ingredient });
@@ -2377,12 +2438,27 @@ const updateIngredient = async (req, res) => {
             });
         }
 
-        const allowedFields = ['name', 'category', 'unit', 'minStockAlert', 'description'];
+        const allowedFields = ['name', 'category', 'unit', 'minStockAlert', 'storageGroup', 'maxStorageDays', 'description'];
         const updates = Object.fromEntries(
             allowedFields
                 .filter((field) => req.body[field] !== undefined)
-                .map((field) => [field, field === 'minStockAlert' ? Number(req.body[field]) : req.body[field]])
+                .map((field) => [
+                    field,
+                    field === 'minStockAlert' || field === 'maxStorageDays' ? Number(req.body[field]) : req.body[field]
+                ])
         );
+        if (updates.storageGroup !== undefined) {
+            const sg = String(updates.storageGroup || '').trim();
+            if (sg && !STORAGE_GROUP_REGULATIONS[sg]) {
+                return res.status(422).json({ message: 'Nhóm quy chuẩn bảo quản kho không hợp lệ' });
+            }
+            if (sg && STORAGE_GROUP_REGULATIONS[sg]) {
+                updates.storageType = STORAGE_GROUP_REGULATIONS[sg].storageType;
+            }
+        }
+        if (updates.maxStorageDays !== undefined && (!Number.isFinite(updates.maxStorageDays) || updates.maxStorageDays < 1 || updates.maxStorageDays > 365)) {
+            return res.status(422).json({ message: 'Định mức ngày lưu kho tối đa phải từ 1 đến 365 ngày' });
+        }
 
         if (updates.name !== undefined) {
             updates.name = String(updates.name).trim();
@@ -2530,15 +2606,47 @@ const getInventoryList = async (req, res) => {
                 )
             ]);
         }
+        const todayStart = startOfWorkDate(getWorkDate(new Date()));
         const rawInventories = await Inventory.find(tenantFilter)
-            .populate('ingredientId', 'category minStockAlert standardPrice')
-            .sort({ createdAt: -1, _id: -1 })
+            .populate('ingredientId', 'category minStockAlert standardPrice storageType storageGroup maxStorageDays')
+            .sort({ expiryDate: 1, createdAt: -1, _id: -1 })
             .limit(500)
             .lean();
-        const inventories = rawInventories.map((lot) => ({
-            ...lot,
-            unitLabel: formatNutritionUnitVi(lot.unit, lot.ingredientName)
-        }));
+        const inventories = rawInventories.map((lot) => {
+            const ingRef = lot.ingredientId && typeof lot.ingredientId === 'object'
+                ? lot.ingredientId
+                : { name: lot.ingredientName };
+            const inferredFrozen = lot.storageType === 'frozen' || /tủ đông|kho đông|cấp đông|-18/i.test(String(lot.storageLocation || ''))
+                ? 'frozen'
+                : '';
+            const policy = resolveIngredientStoragePolicy(
+                { ...ingRef, name: lot.ingredientName, storageGroup: lot.storageGroup || ingRef.storageGroup, maxStorageDays: lot.maxStorageDays || ingRef.maxStorageDays },
+                inferredFrozen
+            );
+            const compliance = evaluateLotShelfLifeCompliance({
+                importedAt: lot.importedAt || lot.createdAt,
+                expiryDate: lot.expiryDate,
+                policy,
+                todayStart
+            });
+            return {
+                ...lot,
+                unitLabel: formatNutritionUnitVi(lot.unit, lot.ingredientName),
+                storageType: compliance.storageType,
+                storageTypeLabelVi: compliance.storageTypeLabelVi,
+                storageGroup: compliance.storageGroup,
+                storageGroupLabelVi: compliance.storageGroupLabelVi,
+                maxStorageDays: compliance.maxStorageDays,
+                hardCapDays: compliance.hardCapDays,
+                recommendedTemp: lot.recommendedTemp || compliance.recommendedTemp,
+                mustDisposeDate: lot.mustDisposeDate || compliance.mustDisposeDate,
+                daysRemaining: compliance.daysRemaining,
+                mustDisposeNow: lot.status !== 'disposed' && lot.quantity > 0 && compliance.mustDisposeNow,
+                disposeDueToday: lot.status !== 'disposed' && lot.quantity > 0 && compliance.disposeDueToday,
+                shelfRuleVi: compliance.shelfRuleVi,
+                legalBasisVi: compliance.legalBasisVi
+            };
+        });
         res.json({ success: true, count: inventories.length, data: inventories });
     } catch (err) {
         res.status(500).json({ message: 'Không thể tải tồn kho' });
@@ -2552,18 +2660,38 @@ const disposeInventoryLot = async (req, res) => {
         if (!isValidObjectId(req.params.id)) {
             return res.status(400).json({ message: 'ID lô hàng không hợp lệ' });
         }
-        const { reason } = req.body || {};
-        if (!String(reason || '').trim()) return res.status(400).json({ message: 'Vui lòng ghi lý do xử lý hàng hết hạn/hư hỏng' });
+        const {
+            reason,
+            disposalReasonCode = 'expired_shelf_life',
+            disposalMethod = 'Biến tính & bàn giao thu gom rác hữu cơ/sinh học theo quy định vệ sinh môi trường',
+            witnessName = ''
+        } = req.body || {};
+        if (!String(reason || '').trim()) {
+            return res.status(400).json({ message: 'Vui lòng ghi rõ lý do tiêu hủy thực phẩm quá hạn / hư hỏng' });
+        }
         const lot = await Inventory.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!lot) return res.status(404).json({ message: 'Không tìm thấy lô hàng' });
         if (lot.quantity <= 0 || ['depleted', 'disposed'].includes(lot.status)) {
-            return res.status(409).json({ message: 'Lô hàng này đã được xử lý hoặc không còn số lượng tồn' });
+            return res.status(409).json({ message: 'Lô hàng này đã được xử lý tiêu hủy hoặc không còn số lượng tồn' });
         }
+
+        const actorName = req.user.profile?.fullName || req.user.username;
+        const cleanReason = String(reason).trim();
+        const cleanWitness = String(witnessName || '').trim().slice(0, 120);
+        const cleanMethod = String(disposalMethod || '').trim().slice(0, 200);
+        const cleanReasonCode = String(disposalReasonCode || 'expired_shelf_life').trim().slice(0, 60);
 
         const disposedQuantity = lot.quantity;
         lot.quantity = 0;
         lot.status = 'disposed';
+        lot.disposedAt = new Date();
+        lot.disposedBy = req.user._id;
+        lot.disposedByName = actorName;
+        lot.disposalReasonCode = cleanReasonCode;
+        lot.disposalMethod = cleanMethod;
+        lot.disposalWitnessName = cleanWitness;
         await lot.save();
+
         await InventoryTransaction.create({
             tenantId: req.tenantId || req.user?.tenantId,
             type: 'spoilage',
@@ -2577,14 +2705,137 @@ const disposeInventoryLot = async (req, res) => {
             supplierId: lot.supplierId,
             supplierName: lot.supplierName,
             storageLocation: lot.storageLocation,
-            reason: String(reason).trim(),
+            reason: cleanReason,
+            disposalReasonCode: cleanReasonCode,
+            disposalMethod: cleanMethod,
+            witnessName: cleanWitness,
             performedBy: req.user._id,
-            performedByName: req.user.profile?.fullName || req.user.username
+            performedByName: actorName
         });
-        res.json({ success: true, message: 'Đã lập biên bản xử lý lô hàng và trừ khỏi tồn kho.', data: lot });
+        res.json({
+            success: true,
+            message: 'Đã lập Biên bản tiêu hủy thực phẩm đúng quy định ATTP và trừ khỏi tồn kho khả dụng.',
+            data: lot
+        });
     } catch (err) {
-        res.status(400).json({ message: err.message || 'Không thể xử lý lô hàng' });
+        res.status(400).json({ message: err.message || 'Không thể xử lý tiêu hủy lô hàng' });
     }
+};
+
+/**
+ * Tiêu hủy đồng loạt toàn bộ các lô thực phẩm đã quá hạn sử dụng / quá hạn lưu kho an toàn
+ * kèm Biên bản tiêu hủy và chữ ký người chứng kiến (`POST /api/nutrition/inventory/dispose-expired`).
+ */
+const disposeExpiredInventoryLotsBulk = async (req, res) => {
+    try {
+        const tenantFilter = buildTenantFilter(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const {
+            reason = 'Thực phẩm quá hạn sử dụng / quá định mức ngày lưu kho bếp mầm non',
+            disposalReasonCode = 'expired_shelf_life',
+            disposalMethod = 'Biến tính & bàn giao thu gom rác hữu cơ/sinh học theo quy định vệ sinh môi trường',
+            witnessName = ''
+        } = req.body || {};
+
+        const cleanReason = String(reason || '').trim();
+        if (!cleanReason) {
+            return res.status(400).json({ message: 'Vui lòng nhập nội dung biên bản tiêu hủy thực phẩm quá hạn' });
+        }
+
+        const todayStart = getTodayStart();
+        const expiredLots = await Inventory.find({
+            ...tenantFilter,
+            quantity: { $gt: 0 },
+            status: { $nin: ['disposed', 'depleted'] },
+            $or: [
+                { expiryDate: { $lt: todayStart } },
+                { mustDisposeDate: { $ne: null, $lt: todayStart } },
+                { status: 'expired' }
+            ]
+        });
+
+        if (!expiredLots.length) {
+            return res.status(400).json({ message: 'Hiện không có lô thực phẩm nào quá hạn cần tiêu hủy trong kho.' });
+        }
+
+        const actorName = req.user.profile?.fullName || req.user.username;
+        const cleanWitness = String(witnessName || '').trim().slice(0, 120);
+        const cleanMethod = String(disposalMethod || '').trim().slice(0, 200);
+        const cleanReasonCode = String(disposalReasonCode || 'expired_shelf_life').trim().slice(0, 60);
+        const now = new Date();
+
+        const invBulkOps = [];
+        const txDocs = [];
+        for (const lot of expiredLots) {
+            const qty = Number(lot.quantity) || 0;
+            if (qty <= 0) continue;
+            invBulkOps.push({
+                updateOne: {
+                    filter: { _id: lot._id, ...tenantFilter },
+                    update: {
+                        $set: {
+                            quantity: 0,
+                            status: 'disposed',
+                            disposedAt: now,
+                            disposedBy: req.user._id,
+                            disposedByName: actorName,
+                            disposalReasonCode: cleanReasonCode,
+                            disposalMethod: cleanMethod,
+                            disposalWitnessName: cleanWitness
+                        }
+                    }
+                }
+            });
+            txDocs.push({
+                ...(tenantId ? { tenantId } : {}),
+                type: 'spoilage',
+                ingredientId: lot.ingredientId,
+                ingredientName: lot.ingredientName,
+                batchNumber: lot.batchNumber,
+                quantity: -qty,
+                unit: lot.unit,
+                costPerUnit: lot.costPerUnit || 0,
+                totalAmount: -(qty * (lot.costPerUnit || 0)),
+                supplierId: lot.supplierId,
+                supplierName: lot.supplierName,
+                storageLocation: lot.storageLocation,
+                reason: cleanReason,
+                disposalReasonCode: cleanReasonCode,
+                disposalMethod: cleanMethod,
+                witnessName: cleanWitness,
+                performedBy: req.user._id,
+                performedByName: actorName
+            });
+        }
+
+        if (invBulkOps.length) {
+            await Inventory.bulkWrite(invBulkOps);
+        }
+        if (txDocs.length) {
+            await InventoryTransaction.insertMany(txDocs);
+        }
+
+        return res.json({
+            success: true,
+            disposedCount: invBulkOps.length,
+            message: `Đã lập biên bản tiêu hủy an toàn ${invBulkOps.length} lô thực phẩm quá hạn theo Luật ATTP & QĐ 1246/QĐ-BYT.`
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Không thể xử lý tiêu hủy đồng loạt các lô quá hạn' });
+    }
+};
+
+const getStorageRegulationsController = async (_req, res) => {
+    res.json({
+        success: true,
+        data: {
+            storageGroups: Object.values(STORAGE_GROUP_REGULATIONS),
+            storageTypes: Object.values(STORAGE_TYPE_SUMMARY),
+            disposalReasons: DISPOSAL_REASON_OPTIONS,
+            disposalMethods: DISPOSAL_METHOD_OPTIONS,
+            foodSampleRegulation: FOOD_SAMPLE_REGULATION_1246
+        }
+    });
 };
 
 const returnUnusedFood = async (req, res) => {
@@ -3119,12 +3370,30 @@ const getFoodSamples = async (req, res) => {
         if (req.query.status && ['stored', 'disposed_normal', 'sent_to_lab', 'investigating'].includes(req.query.status)) {
             query.status = req.query.status;
         }
-        const samples = await FoodSample.find(query).sort({ mealDate: -1, createdAt: -1 }).limit(150).lean();
-        res.json({ success: true, count: samples.length, data: samples });
+        const samples = await FoodSample.find(query).sort({ mealDate: -1, createdAt: -1 }).limit(200).lean();
+        const nowMs = Date.now();
+        let readyToDisposeCount = 0;
+        let overdueCount = 0;
+        samples.forEach((s) => {
+            if (s.status !== 'stored') return;
+            const ageHours = (nowMs - new Date(s.storedAt || s.createdAt).getTime()) / (3600 * 1000);
+            if (ageHours >= 24) readyToDisposeCount += 1;
+            if (ageHours >= 48) overdueCount += 1;
+        });
+        res.json({
+            success: true,
+            count: samples.length,
+            readyToDisposeCount,
+            overdueCount,
+            regulation: FOOD_SAMPLE_REGULATION_1246,
+            data: samples
+        });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể lấy sổ lưu mẫu thức ăn' });
     }
 };
+
+const LIQUID_SAMPLE_PATTERN = /\b(canh|súp|sup|cháo|chao|sữa|sua|nước|nuoc|chè|che|bún|phở|miến|bánh canh)\b/i;
 
 const createFoodSample = async (req, res) => {
     try {
@@ -3169,7 +3438,7 @@ const createFoodSample = async (req, res) => {
         const normalizedDishName = dishName.trim().toLocaleLowerCase('vi');
         let isPublishedDishToday = dishes.expected[mealType].some((name) => name.toLocaleLowerCase('vi') === normalizedDishName);
 
-        // Cho phép lấy mẫu trước giờ ăn sáng / trước khi giáo viên hoàn tất điểm danh nếu món nằm trong thực đơn đã công bố của ngày hôm nay
+        // Cho phép lấy mẫu trước giờ ăn sáng / trước khi giáo viên hoàn tất điểm danh nếu món nằm trong thực đơn đã công bố của ngày hôm nay (kể cả món thay thế khay dị ứng & cơm trắng ăn kèm)
         if (!isPublishedDishToday) {
             const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${mealDate}T00:00:00.000Z`).getUTCDay()];
             const publishedTodayMenus = await Menu.find({
@@ -3179,20 +3448,35 @@ const createFoodSample = async (req, res) => {
                 endDate: { $gte: startOfWorkDate(mealDate) }
             }).lean();
 
-            for (const m of publishedTodayMenus) {
-                const dayObj = (m.days || []).find((d) => d.dayOfWeek === weekday);
-                if (!dayObj) continue;
-                const dayItems = mealType === 'lunch'
-                    ? [
-                        ...getLunchItems(dayObj.lunch, 'mainDishes', 'mainDish'),
-                        ...getLunchItems(dayObj.lunch, 'stirFryDishes', 'stirFryDish'),
-                        ...getLunchItems(dayObj.lunch, 'soupDishes', 'soupDish'),
-                        ...getLunchItems(dayObj.lunch, 'desserts', 'dessert')
-                    ]
-                    : getMealItems(dayObj[mealType]);
-                if (dayItems.some((it) => String(it.dishName || '').trim().toLocaleLowerCase('vi') === normalizedDishName)) {
-                    isPublishedDishToday = true;
-                    break;
+            const isStapleAccompaniment = publishedTodayMenus.length > 0
+                && /^(cơm trắng|cơm mềm|cơm nát|cháo trắng)$/i.test(dishName.trim());
+
+            if (isStapleAccompaniment) {
+                isPublishedDishToday = true;
+            } else {
+                for (const m of publishedTodayMenus) {
+                    const dayObj = (m.days || []).find((d) => d.dayOfWeek === weekday);
+                    if (!dayObj) continue;
+                    const dayItems = mealType === 'lunch'
+                        ? [
+                            ...getLunchItems(dayObj.lunch, 'mainDishes', 'mainDish'),
+                            ...getLunchItems(dayObj.lunch, 'stirFryDishes', 'stirFryDish'),
+                            ...getLunchItems(dayObj.lunch, 'soupDishes', 'soupDish'),
+                            ...getLunchItems(dayObj.lunch, 'desserts', 'dessert')
+                        ]
+                        : getMealItems(dayObj[mealType]);
+                    const matchedDirect = dayItems.some(
+                        (it) => String(it.dishName || '').trim().toLocaleLowerCase('vi') === normalizedDishName
+                    );
+                    const matchedAllergyReplacement = (m.allergyWarnings || []).some(
+                        (w) => String(w.replacementDishName || '').trim().toLocaleLowerCase('vi') === normalizedDishName
+                    ) || (m.allergySubstitutions || []).some(
+                        (s) => String(s.replacementDishName || '').trim().toLocaleLowerCase('vi') === normalizedDishName
+                    );
+                    if (matchedDirect || matchedAllergyReplacement) {
+                        isPublishedDishToday = true;
+                        break;
+                    }
                 }
             }
         }
@@ -3209,6 +3493,7 @@ const createFoodSample = async (req, res) => {
         });
         if (existing) return res.status(409).json({ message: 'Món này đã được niêm phong lưu mẫu trong bữa hôm nay' });
 
+        const storedNow = new Date();
         const sample = await FoodSample.create({
             tenantId: req.tenantId || req.user?.tenantId,
             sampleCode: String(sampleCode).trim().toUpperCase(),
@@ -3220,6 +3505,8 @@ const createFoodSample = async (req, res) => {
             sampleUnit,
             storageTemperature: temperature,
             storageFridge: storageFridge.trim(),
+            storedAt: storedNow,
+            minDisposeAt: new Date(storedNow.getTime() + 24 * 60 * 60 * 1000),
             storedBy: req.user._id,
             storedByName: req.user.profile?.fullName || req.user.username,
             sealCode: typeof sealCode === 'string' ? sealCode.trim().slice(0, 80) : '',
@@ -3236,10 +3523,163 @@ const createFoodSample = async (req, res) => {
     }
 };
 
+/**
+ * Niêm phong & ghi sổ lưu mẫu 24h đồng loạt cho các món ăn của bữa / ngày hiện tại
+ * theo đúng Mẫu số 5 - Quyết định 1246/QĐ-BYT (`POST /api/nutrition/food-samples/bulk-create`).
+ */
+const bulkCreateFoodSamples = async (req, res) => {
+    try {
+        const {
+            items = [],
+            storageTemperature = 4,
+            storageFridge = 'Tủ lưu mẫu chuyên dụng 01',
+            witnessName = '',
+            servingsCount = 30,
+            isSterileContainer = true,
+            notes = ''
+        } = req.body || {};
+
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ message: 'Danh sách món cần niêm phong lưu mẫu không được để trống' });
+        }
+        const temperature = Number(storageTemperature);
+        if (!Number.isFinite(temperature) || temperature < 2 || temperature > 8) {
+            return res.status(400).json({ message: 'Nhiệt độ tủ lưu mẫu bắt buộc từ 2°C đến 8°C theo Quyết định 1246/QĐ-BYT' });
+        }
+        if (!String(storageFridge || '').trim()) {
+            return res.status(400).json({ message: 'Vui lòng chọn tên tủ lưu mẫu chuyên dụng' });
+        }
+        if (isSterileContainer === false) {
+            return res.status(400).json({ message: 'Dụng cụ chứa mẫu lưu bắt buộc phải có nắp kín tiệt trùng theo QĐ 1246/QĐ-BYT' });
+        }
+
+        const today = getWorkDate();
+        const tenantFilter = buildTenantFilter(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+
+        // Xác thực các món thuộc thực đơn đã công bố của hôm nay
+        const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${today}T00:00:00.000Z`).getUTCDay()];
+        const publishedTodayMenus = await Menu.find({
+            ...tenantFilter,
+            status: 'published',
+            startDate: { $lt: startOfWorkDate(addWorkDays(today, 1)) },
+            endDate: { $gte: startOfWorkDate(today) }
+        }).lean();
+
+        if (!publishedTodayMenus.length) {
+            return res.status(409).json({ message: 'Chưa có thực đơn đã phê duyệt & công bố cho ngày hôm nay để lưu mẫu.' });
+        }
+
+        const allowedKeys = new Set();
+        for (const m of publishedTodayMenus) {
+            const dayObj = (m.days || []).find((d) => d.dayOfWeek === weekday);
+            if (!dayObj) continue;
+            for (const meal of ['breakfast', 'morningSnack', 'lunch', 'afternoonSnack']) {
+                const dayItems = meal === 'lunch'
+                    ? [
+                        ...getLunchItems(dayObj.lunch, 'mainDishes', 'mainDish'),
+                        ...getLunchItems(dayObj.lunch, 'stirFryDishes', 'stirFryDish'),
+                        ...getLunchItems(dayObj.lunch, 'soupDishes', 'soupDish'),
+                        ...getLunchItems(dayObj.lunch, 'desserts', 'dessert')
+                    ]
+                    : getMealItems(dayObj[meal]);
+                dayItems.forEach((it) => {
+                    if (it?.dishName?.trim()) {
+                        allowedKeys.add(`${meal}:${it.dishName.trim().toLocaleLowerCase('vi')}`);
+                    }
+                });
+            }
+            (m.allergyWarnings || []).forEach((w) => {
+                const baseMeal = String(w.mealType || 'lunch').split('.')[0];
+                if (w.replacementDishName?.trim()) {
+                    allowedKeys.add(`${baseMeal}:${w.replacementDishName.trim().toLocaleLowerCase('vi')}`);
+                }
+            });
+        }
+
+        const existingSamples = await FoodSample.find({
+            ...tenantFilter,
+            mealDate: { $gte: startOfWorkDate(today), $lt: startOfWorkDate(addWorkDays(today, 1)) }
+        }).select('mealType dishName').lean();
+        const existingSet = new Set(
+            existingSamples.map((s) => `${s.mealType}:${String(s.dishName || '').trim().toLocaleLowerCase('vi')}`)
+        );
+
+        const storedNow = new Date();
+        const minDisposeAt = new Date(storedNow.getTime() + 24 * 60 * 60 * 1000);
+        const dateCompact = today.replaceAll('-', '');
+        const mealPrefix = { breakfast: 'BS', morningSnack: 'PS', lunch: 'BT', afternoonSnack: 'XC' };
+        const actorName = req.user.profile?.fullName || req.user.username;
+        const docsToInsert = [];
+
+        items.forEach((rawItem, idx) => {
+            const mealType = String(rawItem?.mealType || 'lunch').trim();
+            const dishName = String(rawItem?.dishName || '').trim();
+            if (!dishName || !['breakfast', 'morningSnack', 'lunch', 'afternoonSnack'].includes(mealType)) return;
+            const lookupKey = `${mealType}:${dishName.toLocaleLowerCase('vi')}`;
+            if (existingSet.has(lookupKey)) return;
+            const isStaple = /^(cơm trắng|cơm mềm|cơm nát|cháo trắng)$/i.test(dishName);
+            if (!allowedKeys.has(lookupKey) && !isStaple) return;
+
+            existingSet.add(lookupKey);
+            const isLiquid = rawItem.sampleUnit === 'ml' || (!rawItem.sampleUnit && LIQUID_SAMPLE_PATTERN.test(dishName));
+            const unit = isLiquid ? 'ml' : 'g';
+            const minReq = unit === 'ml' ? 150 : 100;
+            const weight = Math.max(minReq, Number(rawItem.sampleWeightGram) || minReq);
+            const seq = String(idx + 1).padStart(2, '0');
+            const stamp = `${String(Date.now()).slice(-4)}${seq}`;
+
+            docsToInsert.push({
+                ...(tenantId ? { tenantId } : {}),
+                sampleCode: `MAU-${dateCompact}-${mealPrefix[mealType] || 'BT'}-${stamp}`,
+                sealCode: `NP-${dateCompact}-${stamp}`,
+                mealDate: new Date(today),
+                mealType,
+                dishName,
+                dishCategory: rawItem.dishCategory || 'Món thực đơn bán trú',
+                sampleWeightGram: weight,
+                sampleUnit: unit,
+                storageTemperature: temperature,
+                storageFridge: String(storageFridge).trim().slice(0, 100),
+                storedAt: storedNow,
+                minDisposeAt,
+                storedBy: req.user._id,
+                storedByName: actorName,
+                witnessName: String(witnessName || '').trim().slice(0, 120),
+                servingsCount: Number.isFinite(Number(servingsCount)) && Number(servingsCount) >= 0 ? Number(servingsCount) : 30,
+                isSterileContainer: true,
+                sensoryEvaluation: { color: 'Đạt chuẩn', smell: 'Thơm tự nhiên, không mùi lạ', taste: 'Bình thường' },
+                notes: String(notes || '').trim()
+            });
+        });
+
+        if (!docsToInsert.length) {
+            return res.status(409).json({
+                message: 'Tất cả các món hợp lệ của ngày hôm nay đã được niêm phong lưu mẫu đủ.'
+            });
+        }
+
+        const created = await FoodSample.insertMany(docsToInsert);
+        return res.status(201).json({
+            success: true,
+            createdCount: created.length,
+            message: `Đã niêm phong & ghi Sổ Mẫu số 5 (QĐ 1246/QĐ-BYT) cho ${created.length} hộp mẫu thức ăn ở ${temperature}°C.`,
+            data: created
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Không thể lưu mẫu đồng loạt lúc này' });
+    }
+};
+
 const disposeFoodSample = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID mẫu lưu không hợp lệ' });
-        const { status = 'disposed_normal', notes } = req.body || {};
+        const {
+            status = 'disposed_normal',
+            notes,
+            disposeWitnessName = '',
+            disposalMethod = 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT'
+        } = req.body || {};
         const sample = await FoodSample.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!sample) return res.status(404).json({ message: 'Không tìm thấy mẫu lưu' });
 
@@ -3258,6 +3698,8 @@ const disposeFoodSample = async (req, res) => {
             sample.disposedAt = new Date();
             sample.disposedBy = req.user._id;
             sample.disposedByName = req.user.profile?.fullName || req.user.username;
+            sample.disposeWitnessName = String(disposeWitnessName || '').trim().slice(0, 120);
+            sample.disposalMethod = String(disposalMethod || '').trim().slice(0, 200);
         }
         if (notes) sample.notes = (sample.notes ? sample.notes + ' | ' : '') + String(notes).trim();
 
@@ -3270,6 +3712,64 @@ const disposeFoodSample = async (req, res) => {
         res.json({ success: true, message: statusMsg, data: sample });
     } catch (err) {
         res.status(400).json({ message: 'Không thể cập nhật trạng thái mẫu thức ăn' });
+    }
+};
+
+/**
+ * Hủy an toàn đồng loạt toàn bộ các mẫu thức ăn đã lưu đủ >= 24 giờ và không có sự cố ATTP
+ * (`POST /api/nutrition/food-samples/bulk-dispose`), cập nhật đầy đủ vào Sổ Mẫu số 5 - QĐ 1246/QĐ-BYT.
+ */
+const bulkDisposeReadyFoodSamples = async (req, res) => {
+    try {
+        const tenantFilter = buildTenantFilter(req);
+        const {
+            disposeWitnessName = '',
+            disposalMethod = 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
+            notes = 'Đã lưu đủ ≥ 24 giờ, không phát sinh sự cố ngộ độc thực phẩm; tiến hành hủy mẫu an toàn'
+        } = req.body || {};
+
+        const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const readySamples = await FoodSample.find({
+            ...tenantFilter,
+            status: 'stored',
+            storedAt: { $lte: cutoff24h }
+        }).select('_id notes').lean();
+
+        if (!readySamples.length) {
+            return res.status(400).json({ message: 'Hiện chưa có mẫu lưu nào đạt đủ ≥ 24 giờ để hủy đồng loạt.' });
+        }
+
+        const actorName = req.user.profile?.fullName || req.user.username;
+        const now = new Date();
+        const cleanWitness = String(disposeWitnessName || '').trim().slice(0, 120);
+        const cleanMethod = String(disposalMethod || '').trim().slice(0, 200);
+        const cleanNote = String(notes || '').trim();
+
+        const ops = readySamples.map((s) => ({
+            updateOne: {
+                filter: { _id: s._id, ...tenantFilter, status: 'stored' },
+                update: {
+                    $set: {
+                        status: 'disposed_normal',
+                        disposedAt: now,
+                        disposedBy: req.user._id,
+                        disposedByName: actorName,
+                        disposeWitnessName: cleanWitness,
+                        disposalMethod: cleanMethod,
+                        notes: s.notes ? `${s.notes} | ${cleanNote}` : cleanNote
+                    }
+                }
+            }
+        }));
+
+        await FoodSample.bulkWrite(ops);
+        return res.json({
+            success: true,
+            disposedCount: ops.length,
+            message: `Đã hủy an toàn ${ops.length} mẫu thức ăn đủ ≥ 24h và ghi Sổ Mẫu số 5 (QĐ 1246/QĐ-BYT).`
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Không thể hủy đồng loạt các mẫu lưu đã đủ 24 giờ' });
     }
 };
 
@@ -3652,10 +4152,12 @@ module.exports = {
     updateIngredient,
     deleteIngredient,
     // Inventory
+    getStorageRegulationsController,
     getInventoryList,
     importStock,
     exportStock,
     disposeInventoryLot,
+    disposeExpiredInventoryLotsBulk,
     returnUnusedFood,
     reconcileInventoryLot,
     getInventoryReconciliations,
@@ -3679,7 +4181,9 @@ module.exports = {
     // Safety & Samples
     getFoodSamples,
     createFoodSample,
+    bulkCreateFoodSamples,
     disposeFoodSample,
+    bulkDisposeReadyFoodSamples,
     getFoodInspections,
     createFoodInspection,
     // Finance & Requests

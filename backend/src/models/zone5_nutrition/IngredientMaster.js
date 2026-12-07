@@ -95,6 +95,23 @@ const IngredientMasterSchema = new mongoose.Schema({
         default: 5,
         min: 0
     },
+    // Quy chuẩn bảo quản kho (Đồ tươi / Đồ mát / Đông lạnh / Đồ khô) & số ngày lưu tối đa tại bếp bán trú
+    storageType: {
+        type: String,
+        enum: ['fresh', 'chilled', 'frozen', 'dry'],
+        default: undefined
+    },
+    storageGroup: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    maxStorageDays: {
+        type: Number,
+        min: 1,
+        max: 365,
+        default: undefined
+    },
     allergens: [{
         type: String,
         trim: true,

@@ -21,12 +21,14 @@ const currentStep = (inspection) => {
   return last === 'step3' ? 3 : last === 'step2' ? 2 : 1;
 };
 
+const isLiquidDish = (dishName = '') => /\b(canh|súp|sup|cháo|chao|sữa|sua|nước|nuoc|chè|che|bún|phở|miến|bánh canh)\b/i.test(String(dishName));
+
 export default function KitchenSafetyPanel({ date, role }) {
   const [data, setData] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [sampleDrafts, setSampleDrafts] = useState({});
   const [state, setState] = useState({ loading: true, saving: false, error: '', notice: '' });
-  const canWrite = role === 'chef' && date === today();
+  const canWrite = (role === 'chef' || role === 'admin') && date === today();
   const load = useCallback(async () => {
     const response = await getKitchenSafetyDay(date);
     setData(response.data.data);
@@ -50,21 +52,25 @@ export default function KitchenSafetyPanel({ date, role }) {
   const saveSample = (mealType, dishName) => {
     const key = `${mealType}:${dishName}`;
     const draft = sampleDrafts[key] || {};
-    const amount = Number(draft.amount);
-    const temperature = Number(draft.temperature);
-    if (draft.amount === undefined || draft.amount === '' || !Number.isFinite(amount) || amount < (draft.unit === 'ml' ? 150 : 100)
-      || draft.temperature === undefined || draft.temperature === '' || !Number.isFinite(temperature) || temperature < 2 || temperature > 8
-      || !String(draft.fridge || '').trim()) {
-      setState((old) => ({ ...old, error: 'Hãy nhập lượng mẫu đã cân (đặc ≥100 g, lỏng ≥150 ml), nhiệt độ đã đo 2–8°C và tên tủ lưu mẫu.', notice: '' }));
+    const defaultUnit = isLiquidDish(dishName) ? 'ml' : 'g';
+    const unit = draft.unit || defaultUnit;
+    const minReq = unit === 'ml' ? 150 : 100;
+    const amount = Number(draft.amount ?? minReq);
+    const temperature = Number(draft.temperature ?? 4);
+    const fridge = String(draft.fridge ?? 'Tủ lưu mẫu chuyên dụng 01').trim();
+    if (!Number.isFinite(amount) || amount < minReq
+      || !Number.isFinite(temperature) || temperature < 2 || temperature > 8
+      || !fridge) {
+      setState((old) => ({ ...old, error: 'Theo Quyết định 1246/QĐ-BYT: Lượng mẫu đặc ≥100 g, mẫu lỏng ≥150 ml, nhiệt độ tủ lưu mẫu 2–8°C và ghi rõ tên tủ lưu mẫu.', notice: '' }));
       return;
     }
     run(() => createFoodSample({ sampleCode: `SM-${date.replaceAll('-', '')}-${mealType.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`,
       mealDate: date, mealType, dishName, sampleWeightGram: amount,
-      sampleUnit: draft.unit || 'g', storageTemperature: temperature, storageFridge: draft.fridge.trim(), notes: draft.note || '' }), `Đã ghi mẫu lưu: ${dishName}.`);
+      sampleUnit: unit, storageTemperature: temperature, storageFridge: fridge, notes: draft.note || '' }), `Đã niêm phong mẫu lưu 24h: ${dishName}.`);
   };
 
   return <section className="content-card kitchen-safety-panel">
-    <div className="kitchen-safety-heading"><p className="card-kicker">AN TOÀN THỰC PHẨM</p><h2>Kiểm thực và lưu mẫu từng bữa</h2><p>Chỉ đánh dấu đạt sau khi đã kiểm tra thực tế. Mục không đạt phải ghi rõ để xử lý trước khi phục vụ.</p></div>
+    <div className="kitchen-safety-heading"><p className="card-kicker">KIỂM THỰC 3 BƯỚC &amp; LƯU MẪU 24H (QĐ 1246/QĐ-BYT)</p><h2>Kiểm thực và lưu mẫu từng bữa</h2><p>Chỉ đánh dấu đạt sau khi đã kiểm tra thực tế. Mọi món ăn đều phải lưu mẫu riêng (đặc ≥100g, lỏng ≥150ml, tủ 2–8°C) trước khi xác nhận Bước 3 phục vụ.</p></div>
     {state.error && <div className="form-error" role="alert">{state.error}</div>}
     {state.notice && <div className="timekeeping-notice success" role="status">{state.notice}</div>}
     {state.loading ? <p className="kitchen-safety-empty">Đang tải tình trạng kiểm thực...</p> : <div className="kitchen-safety-meals">
@@ -82,9 +88,13 @@ export default function KitchenSafetyPanel({ date, role }) {
           {data?.allergyConflicts?.[mealType] > 0 && <p className="kitchen-safety-alert" role="alert">Bữa này có {data.allergyConflicts[mealType]} xung đột dị ứng theo hồ sơ hiện tại. Không xác nhận phục vụ cho đến khi thực đơn được xử lý.</p>}
           {expected.length > 0 && <div className="kitchen-safety-samples">{expected.map((dishName) => {
             const sampleKey = `${mealType}:${dishName}`;
+            const defaultUnit = isLiquidDish(dishName) ? 'ml' : 'g';
+            const defaultMin = defaultUnit === 'ml' ? 150 : 100;
             const sample = sampleDrafts[sampleKey] || {};
+            const effectiveUnit = sample.unit || defaultUnit;
+            const effectiveMin = effectiveUnit === 'ml' ? 150 : 100;
             const stored = sampled.has(dishName.toLocaleLowerCase('vi'));
-            return <div key={dishName}><strong>{dishName}</strong>{stored ? <span className="is-stored">Đã lưu mẫu</span> : canWrite ? <div className="kitchen-safety-sample-form"><select value={sample.unit || 'g'} onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], unit: event.target.value, amount: '' } }))}><option value="g">Thức ăn đặc (g)</option><option value="ml">Thức ăn lỏng (ml)</option></select><input type="number" min={sample.unit === 'ml' ? 150 : 100} step="1" value={sample.amount ?? ''} placeholder="Lượng đã cân" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], amount: event.target.value } }))} aria-label={`Lượng mẫu ${dishName}`} /><input type="number" min="2" max="8" step="0.1" value={sample.temperature ?? ''} placeholder="°C đã đo" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], temperature: event.target.value } }))} aria-label={`Nhiệt độ lưu mẫu ${dishName}`} /><input type="text" maxLength="100" value={sample.fridge ?? ''} placeholder="Tên tủ lưu mẫu" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], fridge: event.target.value } }))} aria-label={`Tủ lưu mẫu ${dishName}`} /><button className="button button-secondary" type="button" disabled={state.saving} onClick={() => saveSample(mealType, dishName)}>Lưu mẫu</button></div> : <span>Chưa lưu mẫu</span>}</div>;
+            return <div key={dishName}><strong>{dishName}</strong>{stored ? <span className="is-stored">Đã lưu mẫu 24h</span> : canWrite ? <div className="kitchen-safety-sample-form"><select value={effectiveUnit} onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], unit: event.target.value, amount: event.target.value === 'ml' ? 150 : 100 } }))}><option value="g">Thức ăn đặc ≥100g</option><option value="ml">Thức ăn lỏng ≥150ml</option></select><input type="number" min={effectiveMin} step="5" value={sample.amount ?? defaultMin} placeholder="Lượng mẫu" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], amount: event.target.value } }))} aria-label={`Lượng mẫu ${dishName}`} /><input type="number" min="2" max="8" step="0.5" value={sample.temperature ?? 4} placeholder="°C (2–8°C)" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], temperature: event.target.value } }))} aria-label={`Nhiệt độ lưu mẫu ${dishName}`} /><input type="text" maxLength="100" value={sample.fridge ?? 'Tủ lưu mẫu chuyên dụng 01'} placeholder="Tên tủ lưu mẫu" onChange={(event) => setSampleDrafts((old) => ({ ...old, [sampleKey]: { ...old[sampleKey], fridge: event.target.value } }))} aria-label={`Tủ lưu mẫu ${dishName}`} /><button className="button button-secondary" type="button" disabled={state.saving} onClick={() => saveSample(mealType, dishName)}>Niêm phong mẫu</button></div> : <span>Chưa lưu mẫu</span>}</div>;
           })}</div>}
           {inspection?.stageHistory?.length > 0 && <details><summary>Lịch sử kiểm tra ({inspection.stageHistory.length})</summary><ul>{inspection.stageHistory.map((entry, index) => <li key={index}>Bước {entry.stage?.slice(-1)} · {entry.passed ? 'Đạt' : 'Không đạt'} · {new Date(entry.at).toLocaleString('vi-VN')}{entry.note ? ` · ${entry.note}` : ''}</li>)}</ul></details>}
           {canWrite && expected.length > 0 && step > 0 && <div className="kitchen-safety-checks"><strong>Bước {step}: {['', 'Nguyên liệu đầu vào', 'Trong khi chế biến', 'Trước khi phục vụ'][step]}</strong>{checklist[step].map(([field, text]) => <label key={field}><input type="checkbox" checked={Boolean(draft[field])} onChange={(event) => setDrafts((old) => ({ ...old, [key]: { ...old[key], [field]: event.target.checked } }))} />{text}</label>)}<textarea maxLength="500" value={draft.note || ''} onChange={(event) => setDrafts((old) => ({ ...old, [key]: { ...old[key], note: event.target.value } }))} placeholder="Ghi rõ mục không đạt hoặc việc đã xử lý" /><button type="button" className="button button-primary" disabled={state.saving} onClick={() => saveStep(mealType, step)}>Lưu kết quả bước {step}</button></div>}

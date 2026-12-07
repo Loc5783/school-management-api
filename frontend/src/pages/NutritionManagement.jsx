@@ -24,15 +24,24 @@ import {
   REGION_LABELS_VI,
   REGION_OPTIONS_VI,
   computeDishNutritionClient,
+  isWeeklyDayCompleteForMode,
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
 import {
+  DISPOSAL_METHOD_OPTIONS_VI,
+  DISPOSAL_REASON_OPTIONS_VI,
   STOCK_TIER_META,
+  STORAGE_GROUP_OPTIONS_VI,
+  STORAGE_TYPE_BADGE_META,
   cleanFoodLabel,
+  computeSuggestedExpiryYmd,
+  formatShelfCountdownVi,
   formatUnitVi,
+  inferClientIngredientStoragePolicy,
+  openPrintDisposalMinutesWindow,
   useModalIsolation
 } from '../utils/nutritionHelpers';
 import {
@@ -47,6 +56,7 @@ import {
   createKitchenRequest,
   deleteDish,
   deleteIngredient,
+  disposeExpiredInventoryBulk,
   disposeInventoryLot,
   exportInventoryStock,
   getClassroomDietaryAlerts,
@@ -321,10 +331,12 @@ export default function NutritionManagement() {
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
 
   const canManageMenuContent = ['admin', 'chef'].includes(sessionRole);
-  const canManageInventory = ['admin', 'chef'].includes(sessionRole);
+  const canManageInventory = ['admin', 'chef', 'accountant'].includes(sessionRole);
+  const canExportOrDisposeInventory = ['admin', 'chef'].includes(sessionRole);
   const canManageSamples = ['admin', 'chef'].includes(sessionRole);
   const canApproveMenus = ['admin', 'principal'].includes(sessionRole) || isSupervisor;
-  const canReconcileInventory = sessionRole === 'admin';
+  const canReconcileInventory = ['admin', 'principal', 'chef'].includes(sessionRole);
+  const canViewReconciliations = ['admin', 'principal', 'chef', 'accountant'].includes(sessionRole);
   const canApproveKitchenRequest = ['admin', 'principal', 'accountant'].includes(sessionRole);
   const canViewFinance = ['admin', 'principal'].includes(sessionRole);
 
@@ -351,6 +363,9 @@ export default function NutritionManagement() {
     searchParams.get('tab') === 'inventoryAudit' ? 'audit' : 'stockLevels'
   );
   const [selectedStockTier, setSelectedStockTier] = useState('all'); // 'all' | 'critical' | 'warning' | 'adequate' | 'abundant'
+  const [selectedStorageType, setSelectedStorageType] = useState('all'); // 'all' | 'fresh' | 'chilled_frozen' | 'dry' | 'must_dispose'
+  const [txTypeFilter, setTxTypeFilter] = useState('all'); // 'all' | 'import' | 'export' | 'spoilage' | 'return'
+  const [showStorageLawTable, setShowStorageLawTable] = useState(false);
   const [reportingShortage, setReportingShortage] = useState(false);
   const [menuDisplayMode, setMenuDisplayMode] = useState('shared'); // 'shared' | 'by_class'
   const [selectedSharedGroupIdx, setSelectedSharedGroupIdx] = useState(0);
@@ -462,14 +477,18 @@ export default function NutritionManagement() {
     quantity: '',
     costPerUnit: '',
     expiryDate: '',
-    storageLocation: 'Kho mát',
-    customStorageLocation: ''
+    storageMode: 'standard',
+    storageLocation: 'Kho mát thực phẩm tươi (0–4°C)',
+    customStorageLocation: '',
+    enforceRegulationCap: true
   });
   const [newIngredientForm, setNewIngredientForm] = useState({
     name: '',
     category: 'vegetable',
     unit: 'kg',
     minStockAlert: 5,
+    storageGroup: '',
+    maxStorageDays: '',
     description: ''
   });
   const [editingIngredient, setEditingIngredient] = useState(null);
@@ -480,7 +499,13 @@ export default function NutritionManagement() {
     reason: 'Xuất chế biến bữa trưa bán trú'
   });
   const [selectedInventoryLot, setSelectedInventoryLot] = useState(null);
-  const [disposeReason, setDisposeReason] = useState('Lô thực phẩm hết hạn sử dụng');
+  const [bulkDisposeExpiredMode, setBulkDisposeExpiredMode] = useState(false);
+  const [disposeReason, setDisposeReason] = useState('Lô thực phẩm quá hạn lưu kho quy định bếp ăn mầm non');
+  const [disposeMetaForm, setDisposeMetaForm] = useState({
+    disposalReasonCode: 'expired_shelf_life',
+    disposalMethod: DISPOSAL_METHOD_OPTIONS_VI[0],
+    witnessName: ''
+  });
   const [returnFoodForm, setReturnFoodForm] = useState({
     sourceExportTransactionId: '',
     inventoryId: '',
@@ -562,7 +587,7 @@ export default function NutritionManagement() {
           getInventoryAlerts(),
           getIngredients(),
           getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } })),
-          canReconcileInventory ? getInventoryReconciliations() : Promise.resolve({ data: { data: [] } }),
+          canViewReconciliations ? getInventoryReconciliations() : Promise.resolve({ data: { data: [] } }),
           getInventoryTransactions()
         ]);
         setInventories(invRes.data?.data || []);
@@ -617,7 +642,7 @@ export default function NutritionManagement() {
   }, [
     activeTab,
     selectedWeekStart,
-    canReconcileInventory,
+    canViewReconciliations,
     isExecutiveOrSupervisor,
     isParent,
     isRegularTeacher,
@@ -759,18 +784,69 @@ export default function NutritionManagement() {
     [inventoryAlerts]
   );
   const filteredStockLevels = useMemo(() => {
-    if (selectedStockTier === 'all') return stockLevels;
-    return stockLevels.filter((item) => item.tier === selectedStockTier);
-  }, [stockLevels, selectedStockTier]);
+    return stockLevels.filter((item) => {
+      if (selectedStockTier !== 'all' && item.tier !== selectedStockTier) return false;
+      const st = item.storageType || inferClientIngredientStoragePolicy(item).storageType;
+      if (selectedStorageType === 'fresh' && st !== 'fresh') return false;
+      if (selectedStorageType === 'chilled_frozen' && !['chilled', 'frozen'].includes(st)) return false;
+      if (selectedStorageType === 'dry' && st !== 'dry') return false;
+      if (selectedStorageType === 'must_dispose' && !(item.expiredLotsCount > 0 || item.nearExpiryLotsCount > 0)) {
+        return false;
+      }
+      return true;
+    });
+  }, [stockLevels, selectedStockTier, selectedStorageType]);
   const stockLevelsPagination = paginate(filteredStockLevels, stockSummaryPage);
 
   // Dữ liệu Kho & Lưu trữ đã lọc + phân trang
-  const visibleInventoryLots = useMemo(
+  const allActiveInventoryLots = useMemo(
     () => inventories.filter((lot) => Number(lot.quantity) > 0 && lot.status !== 'disposed'),
     [inventories]
   );
+  const storageLotCounts = useMemo(() => {
+    const counts = { fresh: 0, chilled_frozen: 0, dry: 0, must_dispose: 0, expiredOnly: 0 };
+    allActiveInventoryLots.forEach((lot) => {
+      const st = lot.storageType || inferClientIngredientStoragePolicy({ name: lot.ingredientName }).storageType;
+      if (st === 'fresh') counts.fresh += 1;
+      else if (st === 'chilled' || st === 'frozen') counts.chilled_frozen += 1;
+      else counts.dry += 1;
+      if (lot.mustDisposeNow || lot.status === 'expired') {
+        counts.must_dispose += 1;
+        counts.expiredOnly += 1;
+      } else if (lot.disposeDueToday || lot.status === 'near_expiry') {
+        counts.must_dispose += 1;
+      }
+    });
+    return counts;
+  }, [allActiveInventoryLots]);
+
+  const visibleInventoryLots = useMemo(
+    () =>
+      allActiveInventoryLots.filter((lot) => {
+        const st = lot.storageType || inferClientIngredientStoragePolicy({ name: lot.ingredientName }).storageType;
+        if (selectedStorageType === 'fresh') return st === 'fresh';
+        if (selectedStorageType === 'chilled_frozen') return st === 'chilled' || st === 'frozen';
+        if (selectedStorageType === 'dry') return st === 'dry';
+        if (selectedStorageType === 'must_dispose') {
+          return Boolean(lot.mustDisposeNow || lot.disposeDueToday || ['expired', 'near_expiry'].includes(lot.status));
+        }
+        return true;
+      }),
+    [allActiveInventoryLots, selectedStorageType]
+  );
+  const filteredTransactions = useMemo(
+    () =>
+      txTypeFilter === 'all'
+        ? inventoryTransactions
+        : inventoryTransactions.filter((tx) => tx.type === txTypeFilter),
+    [inventoryTransactions, txTypeFilter]
+  );
+  const spoilageTransactions = useMemo(
+    () => inventoryTransactions.filter((tx) => tx.type === 'spoilage'),
+    [inventoryTransactions]
+  );
   const inventoryPagination = paginate(visibleInventoryLots, inventoryPage);
-  const transactionPagination = paginate(inventoryTransactions, transactionPage);
+  const transactionPagination = paginate(filteredTransactions, transactionPage);
   const auditLotPagination = paginate(visibleInventoryLots, auditLotPage);
   const reconciliationPagination = paginate(reconciliations, reconciliationPage);
   const dishByIdMap = useMemo(
@@ -933,10 +1009,48 @@ export default function NutritionManagement() {
         setSchoolAllergies(overviewRes.data.data);
       }
       setTemplateMenuForBuilder(recentMenus[0] || null);
-      setNewMenuForm(createBlankMenu(selectedClassId || classrooms[0]?._id || '', targetStart));
+      setNewMenuForm({
+        ...createBlankMenu(selectedClassId || classrooms[0]?._id || '', targetStart),
+        _builderSessionKey: `new-${Date.now()}`
+      });
       setShowNewMenuModal(true);
     } catch (err) {
       showFeedback('error', err.response?.data?.message || 'Không thể tải danh mục món ăn.');
+    }
+  };
+
+  // Mở Modal Sửa trọn vẹn cả 5 ngày của Thực đơn Tuần hiện tại (thay vì phải sửa lẻ từng ngày)
+  const openEditFullWeekModal = async () => {
+    if (!currentMenu) return;
+    try {
+      const [dishResponse, tplResponse, overviewRes] = await Promise.all([
+        getDishes(),
+        getMenuTemplates().catch(() => ({ data: { data: [] } })),
+        getSchoolAllergiesOverview().catch(() => ({ data: { data: null } }))
+      ]);
+      setDishes(dishResponse.data?.data || []);
+      setMenuTemplates(tplResponse.data?.data || []);
+      if (overviewRes.data?.data) {
+        setSchoolAllergies(overviewRes.data.data);
+      }
+      const startIso = currentMenu.startDate
+        ? getMonday(String(currentMenu.startDate).slice(0, 10))
+        : selectedWeekStart;
+      setNewMenuForm({
+        classroomId: String(currentMenu.classroomId?._id || currentMenu.classroomId || selectedClassId || ''),
+        startDate: startIso,
+        dietaryType: currentMenu.dietaryType || 'standard',
+        menuScope: currentMenu.menuScope || 'school_wide',
+        mealScheduleMode: currentMenu.mealScheduleMode || 'full_boarding_breakfast',
+        sourceTemplateId: currentMenu.sourceTemplateId || null,
+        sourceTemplateName: currentMenu.sourceTemplateName || '',
+        initialSubstitutions: currentMenu.allergySubstitutions || [],
+        days: mapExistingDaysToForm(currentMenu.days || []),
+        _builderSessionKey: `edit-${currentMenu._id}-${Date.now()}`
+      });
+      setShowNewMenuModal(true);
+    } catch (err) {
+      showFeedback('error', err.response?.data?.message || 'Không thể mở chỉnh sửa thực đơn tuần.');
     }
   };
 
@@ -964,9 +1078,10 @@ export default function NutritionManagement() {
     showFeedback('success', 'Đã nạp các món từ thực đơn tuần gần nhất để chỉnh sửa nhanh.');
   };
 
-  // Lưu thực đơn tuần (mặc định lập Thực đơn Chung toàn trường / theo khối + gắn Món thay thế trẻ dị ứng + Khung pháp lý Kcal)
+  // Lưu thực đơn tuần (hỗ trợ lưu nháp linh hoạt kể cả khi chưa đủ 5 ngày, hoặc kiểm tra đủ 5 ngày khi Gửi trình duyệt ngay)
   const handleSubmitWeekMenu = async ({
     applyAllClasses = true,
+    campus,
     menuScope = 'school_wide',
     mealScheduleMode = 'full_boarding_breakfast',
     allergySubstitutions = [],
@@ -974,36 +1089,23 @@ export default function NutritionManagement() {
     sourceTemplateName = '',
     autoSubmit = false
   }) => {
-    if (submitting) return;
-    const isStandardMoet = mealScheduleMode === 'standard_moet';
-    const isInfantMenu = menuScope === 'infant';
-    const requiredMealFields = [
-      ...(!isStandardMoet
-        ? [
-            ['breakfast', 'Bữa sáng'],
-            ['morningSnack', 'Phụ sáng']
-          ]
-        : []),
-      ['lunch.mainDishes', 'Món chính trưa'],
-      ...(!isInfantMenu ? [['lunch.soupDishes', 'Canh / súp trưa']] : []),
-      ['afternoonSnack', 'Xế chiều']
-    ];
-    const incompleteDays = newMenuForm.days
-      .filter((day) =>
-        requiredMealFields.some(([field]) => {
-          const val = field.startsWith('lunch.') ? day.lunch?.[field.split('.')[1]] : day[field]?.items;
-          return !val?.length;
-        })
-      )
-      .map((day) => MENU_DAYS.find((entry) => entry.key === day.dayOfWeek)?.label || day.dayOfWeek);
+    if (submitting) return '';
+    const dishLookup = new Map(dishes.map((d) => [String(d._id), d]));
+    if (autoSubmit) {
+      const incompleteDays = newMenuForm.days
+        .filter((day) => !isWeeklyDayCompleteForMode(day, mealScheduleMode, dishLookup))
+        .map((day) => MENU_DAYS.find((entry) => entry.key === day.dayOfWeek)?.label || day.dayOfWeek);
 
-    if (incompleteDays.length > 0) {
-      showFeedback('error', `Vui lòng chọn đủ món cho các ngày: ${incompleteDays.join(', ')}.`);
-      return;
+      if (incompleteDays.length > 0) {
+        const msg = `Để gửi trình duyệt ngay, vui lòng hoàn thiện đủ bữa cho: ${incompleteDays.join(', ')}.`;
+        showFeedback('error', msg);
+        return msg;
+      }
     }
     if (!applyAllClasses && !newMenuForm.classroomId) {
-      showFeedback('error', 'Vui lòng chọn lớp áp dụng thực đơn.');
-      return;
+      const msg = 'Vui lòng chọn lớp áp dụng thực đơn.';
+      showFeedback('error', msg);
+      return msg;
     }
 
     setSubmitting(true);
@@ -1013,6 +1115,7 @@ export default function NutritionManagement() {
         dietaryType: newMenuForm.dietaryType,
         days: newMenuForm.days,
         applyToAll: applyAllClasses,
+        campus,
         menuScope,
         mealScheduleMode,
         classroomIds: applyAllClasses ? undefined : [newMenuForm.classroomId],
@@ -1026,8 +1129,11 @@ export default function NutritionManagement() {
       setShowNewMenuModal(false);
       setSelectedWeekStart(newMenuForm.startDate);
       await loadTabData();
+      return '';
     } catch (err) {
-      showFeedback('error', err.response?.data?.message || 'Không thể lưu thực đơn tuần.');
+      const errMsg = err.response?.data?.message || 'Không thể lưu thực đơn tuần.';
+      showFeedback('error', errMsg);
+      return errMsg;
     } finally {
       setSubmitting(false);
     }
@@ -1415,6 +1521,41 @@ export default function NutritionManagement() {
     }
   };
 
+  const selectedImportIngredient = useMemo(
+    () => availableRecipeIngredients.find((ing) => String(ing._id) === String(importStockForm.ingredientId)) || null,
+    [availableRecipeIngredients, importStockForm.ingredientId]
+  );
+
+  const selectedImportPolicy = useMemo(
+    () =>
+      selectedImportIngredient
+        ? inferClientIngredientStoragePolicy(
+            selectedImportIngredient,
+            importStockForm.storageMode === 'frozen' ? 'frozen' : ''
+          )
+        : null,
+    [selectedImportIngredient, importStockForm.storageMode]
+  );
+
+  const openImportModalForIngredient = (ingredientId = '') => {
+    const foundIng = ingredientId
+      ? availableRecipeIngredients.find((ing) => String(ing._id) === String(ingredientId))
+      : null;
+    const policy = foundIng ? inferClientIngredientStoragePolicy(foundIng) : null;
+    setImportStockForm({
+      ingredientId: ingredientId ? String(ingredientId) : '',
+      supplierName: '',
+      quantity: '',
+      costPerUnit: foundIng?.standardPrice || '',
+      expiryDate: policy ? computeSuggestedExpiryYmd(policy.maxStorageDays) : computeSuggestedExpiryYmd(7),
+      storageMode: 'standard',
+      storageLocation: policy?.defaultLocation || 'Kho mát thực phẩm tươi (0–4°C)',
+      customStorageLocation: '',
+      enforceRegulationCap: true
+    });
+    setShowImportStockModal(true);
+  };
+
   const handleImportStock = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -1433,8 +1574,13 @@ export default function NutritionManagement() {
     }
     setSubmitting(true);
     try {
-      await importInventoryStock({ ...importStockForm, storageLocation, quantity });
-      showFeedback('success', 'Đã nhập lô nguyên liệu mới vào kho.');
+      await importInventoryStock({
+        ...importStockForm,
+        storageMode: importStockForm.storageMode === 'frozen' ? 'frozen' : '',
+        storageLocation,
+        quantity
+      });
+      showFeedback('success', 'Đã nhập lô nguyên liệu mới vào kho đúng định mức bảo quản ATTP.');
       setShowImportStockModal(false);
       setImportStockForm({
         ingredientId: '',
@@ -1442,8 +1588,10 @@ export default function NutritionManagement() {
         quantity: '',
         costPerUnit: '',
         expiryDate: '',
-        storageLocation: 'Kho mát',
-        customStorageLocation: ''
+        storageMode: 'standard',
+        storageLocation: 'Kho mát thực phẩm tươi (0–4°C)',
+        customStorageLocation: '',
+        enforceRegulationCap: true
       });
       await loadTabData();
     } catch (err) {
@@ -1460,14 +1608,29 @@ export default function NutritionManagement() {
     try {
       const response = await createIngredient({
         ...newIngredientForm,
-        minStockAlert: Number(newIngredientForm.minStockAlert) || 0
+        minStockAlert: Number(newIngredientForm.minStockAlert) || 0,
+        maxStorageDays: newIngredientForm.maxStorageDays ? Number(newIngredientForm.maxStorageDays) : undefined
       });
       const ingredient = response.data?.data;
       if (ingredient) {
+        const policy = inferClientIngredientStoragePolicy(ingredient);
         setIngredients((cur) => [...cur, ingredient].sort((a, b) => a.name.localeCompare(b.name, 'vi')));
-        setImportStockForm((cur) => ({ ...cur, ingredientId: ingredient._id }));
+        setImportStockForm((cur) => ({
+          ...cur,
+          ingredientId: ingredient._id,
+          expiryDate: computeSuggestedExpiryYmd(policy.maxStorageDays),
+          storageLocation: policy.defaultLocation
+        }));
       }
-      setNewIngredientForm({ name: '', category: 'vegetable', unit: 'kg', minStockAlert: 5, description: '' });
+      setNewIngredientForm({
+        name: '',
+        category: 'vegetable',
+        unit: 'kg',
+        minStockAlert: 5,
+        storageGroup: '',
+        maxStorageDays: '',
+        description: ''
+      });
       setShowNewIngredientModal(false);
       showFeedback('success', `Đã thêm nguyên liệu "${ingredient?.name || ''}".`);
     } catch (err) {
@@ -1487,6 +1650,8 @@ export default function NutritionManagement() {
         category: editingIngredient.category,
         unit: editingIngredient.unit,
         minStockAlert: Number(editingIngredient.minStockAlert),
+        storageGroup: editingIngredient.storageGroup || undefined,
+        maxStorageDays: editingIngredient.maxStorageDays ? Number(editingIngredient.maxStorageDays) : undefined,
         description: editingIngredient.description || ''
       });
       setEditingIngredient(null);
@@ -1544,16 +1709,28 @@ export default function NutritionManagement() {
 
   const handleDisposeLot = async (e) => {
     e.preventDefault();
-    if (!selectedInventoryLot || submitting) return;
+    if ((!selectedInventoryLot && !bulkDisposeExpiredMode) || submitting) return;
     setSubmitting(true);
     try {
-      await disposeInventoryLot(selectedInventoryLot._id, { reason: disposeReason });
-      showFeedback('success', 'Đã lập biên bản hủy lô thực phẩm hết hạn.');
+      const payload = {
+        reason: disposeReason,
+        disposalReasonCode: disposeMetaForm.disposalReasonCode,
+        disposalMethod: disposeMetaForm.disposalMethod,
+        witnessName: disposeMetaForm.witnessName
+      };
+      if (bulkDisposeExpiredMode) {
+        const res = await disposeExpiredInventoryBulk(payload);
+        showFeedback('success', res.data?.message || 'Đã lập biên bản tiêu hủy toàn bộ các lô quá hạn.');
+      } else {
+        const res = await disposeInventoryLot(selectedInventoryLot._id, payload);
+        showFeedback('success', res.data?.message || 'Đã lập biên bản tiêu hủy lô thực phẩm.');
+      }
       setShowDisposeLotModal(false);
       setSelectedInventoryLot(null);
+      setBulkDisposeExpiredMode(false);
       await loadTabData();
     } catch (err) {
-      showFeedback('error', err.response?.data?.message || 'Không thể xử lý hủy lô hàng.');
+      showFeedback('error', err.response?.data?.message || 'Không thể xử lý tiêu hủy lô hàng.');
     } finally {
       setSubmitting(false);
     }
@@ -1747,9 +1924,9 @@ export default function NutritionManagement() {
             </button>
           )}
           {activeTab === 'inventory' && canManageInventory && (
-            <button type="button" className="button button-primary" onClick={() => setShowImportStockModal(true)}>
+            <button type="button" className="button button-primary" onClick={() => openImportModalForIngredient('')}>
               <Icon name="plus" size={16} />
-              Nhập kho
+              Nhập kho thực phẩm
             </button>
           )}
           <button
@@ -1916,19 +2093,31 @@ export default function NutritionManagement() {
                   </div>
                 </div>
 
-                {canApproveMenus && pendingWeekMenus.length > 1 && (
-                  <button
-                    type="button"
-                    className="button button-approve-solid"
-                    disabled={Boolean(workflowBusyAction)}
-                    onClick={handleApproveAllPendingInWeek}
-                  >
-                    <Icon name="check" size={16} />
-                    {workflowBusyAction === 'approve_all'
-                      ? 'Đang duyệt toàn trường...'
-                      : `Phê duyệt đồng loạt (${pendingWeekMenus.length} lớp chờ duyệt)`}
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {canManageMenuContent && (
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => openNewMenuModal(selectedWeekStart)}
+                    >
+                      <Icon name="plus" size={16} />
+                      Lập / Đổi thực đơn tuần
+                    </button>
+                  )}
+                  {canApproveMenus && pendingWeekMenus.length > 1 && (
+                    <button
+                      type="button"
+                      className="button button-approve-solid"
+                      disabled={Boolean(workflowBusyAction)}
+                      onClick={handleApproveAllPendingInWeek}
+                    >
+                      <Icon name="check" size={16} />
+                      {workflowBusyAction === 'approve_all'
+                        ? 'Đang duyệt toàn trường...'
+                        : `Phê duyệt đồng loạt (${pendingWeekMenus.length} lớp chờ duyệt)`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Lọc nhanh theo Phân hiệu cho trường nhiều cơ sở */}
@@ -2253,15 +2442,25 @@ export default function NutritionManagement() {
 
                   <div className="classroom-actions">
                     {currentMenu.status === 'draft' && canManageMenuContent && (
-                      <button
-                        type="button"
-                        className="button button-approve-solid"
-                        disabled={Boolean(workflowBusyAction)}
-                        onClick={() => handleMenuWorkflow('submit')}
-                      >
-                        <Icon name="check" size={16} />
-                        {workflowBusyAction === 'submit' ? 'Đang gửi...' : 'Gửi trình duyệt'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={Boolean(workflowBusyAction)}
+                          onClick={openEditFullWeekModal}
+                        >
+                          ✏️ Sửa cả tuần / Đổi mẫu
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-approve-solid"
+                          disabled={Boolean(workflowBusyAction)}
+                          onClick={() => handleMenuWorkflow('submit')}
+                        >
+                          <Icon name="check" size={16} />
+                          {workflowBusyAction === 'submit' ? 'Đang gửi...' : 'Gửi trình duyệt'}
+                        </button>
+                      </>
                     )}
 
                     {currentMenu.status === 'pending_approval' && canApproveMenus && (
@@ -2473,38 +2672,167 @@ export default function NutritionManagement() {
         )}
 
         {/* =====================================================================
-         * TAB KHO THỰC PHẨM & CẢNH BÁO 4 MỨC (DỒI DÀO / ĐỦ DÙNG / SẮP HẾT / ĐÃ CẠN)
+         * TAB KHO THỰC PHẨM (ĐỒ TƯƠI / ĐỒ KHÔ), HẠN TIÊU HỦY & CẢNH BÁO 4 MỨC
          * ===================================================================== */}
         {activeTab === 'inventory' && !loading && (
           <div className="nt-stack">
-            {/* Dải báo động & Nút 1 chạm Gửi cảnh báo + Đề xuất nhập kho khẩn cho Hiệu trưởng, Kế toán, Admin */}
-            {(tierCounts.critical > 0 || tierCounts.warning > 0 || canManageInventory) && (
+            {/* Khung Quy định Pháp luật Lưu kho Đồ tươi vs Đồ khô & Hạn bắt buộc Tiêu hủy */}
+            <section
+              style={{
+                padding: '14px 18px',
+                borderRadius: 14,
+                background: '#F8FCF3',
+                border: '1.5px solid #CFE8B4',
+                color: '#1E293B'
+              }}
+              aria-label="Quy định pháp luật bảo quản kho đồ tươi, đồ khô và tiêu hủy thực phẩm"
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <strong style={{ display: 'block', fontSize: 14.5, color: '#1E6A34' }}>
+                    ⚖️ QUY CHUẨN LƯU KHO ĐỒ TƯƠI – ĐỒ KHÔ &amp; TIÊU HỦY THỰC PHẨM (Luật ATTP 55/2010/QH12 · QĐ 1246/QĐ-BYT · NĐ 155/2018/NĐ-CP)
+                  </strong>
+                  <span style={{ fontSize: 12.8, color: '#334155' }}>
+                    • <strong>🥩 Đồ tươi sống (Thịt, cá, tôm, đậu phụ, bún):</strong> 0–4°C, dùng trong ngày (tối đa <strong>1 ngày</strong>) ·{' '}
+                    <strong>🥬 Rau lá:</strong> tối đa <strong>2 ngày</strong> · <strong>🥕 Củ quả:</strong> <strong>7 ngày</strong> ·{' '}
+                    <strong>🥚 Trứng:</strong> <strong>10 ngày</strong> · <strong>🌾 Đồ khô / Gạo:</strong> <strong>90–180 ngày</strong> (kệ cách sàn ≥15cm, xuất <strong>FEFO</strong>). Quá hạn <strong>bắt buộc biệt trữ &amp; lập biên bản tiêu hủy</strong>!
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ fontSize: 12.5, padding: '6px 12px' }}
+                  onClick={() => setShowStorageLawTable((prev) => !prev)}
+                >
+                  {showStorageLawTable ? 'Thu gọn bảng định mức ▲' : '📋 Xem bảng định mức ngày lưu & tiêu hủy ▼'}
+                </button>
+              </div>
+
+              {showStorageLawTable && (
+                <div style={{ marginTop: 12, overflowX: 'auto', background: '#FFFFFF', borderRadius: 10, border: '1px solid #D9E8C8' }}>
+                  <table className="finance-table" style={{ fontSize: 12.5 }}>
+                    <thead>
+                      <tr>
+                        <th>Phân nhóm thực phẩm kho</th>
+                        <th>Điều kiện &amp; Nhiệt độ chuẩn</th>
+                        <th>Định mức lưu tối đa</th>
+                        <th>Quy định kiểm soát &amp; Bắt buộc tiêu hủy</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {STORAGE_GROUP_OPTIONS_VI.map((grp) => (
+                        <tr key={grp.code}>
+                          <td><strong>{grp.label.split(' (')[0]}</strong></td>
+                          <td>{grp.temp}</td>
+                          <td>
+                            <strong style={{ color: grp.storageType === 'fresh' ? '#065F46' : '#92400E' }}>
+                              Tối đa {grp.maxStorageDays} ngày
+                            </strong>
+                            <span className="finance-subtext">Trần tuyệt đối: {grp.hardCapDays} ngày</span>
+                          </td>
+                          <td>{grp.rule}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Dải báo động & Nút 1 chạm Gửi cảnh báo + Tiêu hủy khẩn lô quá hạn */}
+            {(tierCounts.critical > 0 || tierCounts.warning > 0 || storageLotCounts.expiredOnly > 0 || canManageInventory) && (
               <section className="nt-urgent-alert-banner">
                 <div>
                   <strong style={{ display: 'block', fontSize: 15.5, color: '#7c2d12', fontWeight: 800 }}>
-                    {tierCounts.critical + tierCounts.warning > 0
-                      ? `🔔 Phát hiện ${tierCounts.critical} mặt hàng đã cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn!`
-                      : '✓ Tồn kho đang ổn định — Hệ thống tự động theo dõi định mức an toàn hàng ngày'}
+                    {storageLotCounts.expiredOnly > 0
+                      ? `🚨 CẢNH BÁO ĐỎ: Có ${storageLotCounts.expiredOnly} lô thực phẩm đã quá hạn sử dụng — Tuyệt đối không xuất nấu, phải lập biên bản tiêu hủy ngay!`
+                      : tierCounts.critical + tierCounts.warning > 0
+                        ? `🔔 Phát hiện ${tierCounts.critical} mặt hàng đã cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn!`
+                        : '✓ Tồn kho đang ổn định — Hệ thống tự động theo dõi hạn lưu Đồ tươi & Đồ khô hàng ngày'}
                   </strong>
                   <span style={{ fontSize: 13.5, color: '#334155', fontWeight: 600 }}>
-                    Hệ thống tự động bắn chuông cảnh báo tới <strong>Hiệu trưởng, Kế toán, Quản trị trường &amp; Bếp trưởng</strong>. Bạn cũng có thể bấm nút bên phải để lập ngay Phiếu đề xuất nhập bổ sung khẩn.
+                    Hệ thống tự động khóa xuất FEFO đối với mọi lô đã quá hạn và bắn chuông cảnh báo tới{' '}
+                    <strong>Hiệu trưởng, Kế toán, Quản trị trường &amp; Bếp trưởng</strong>.
                   </span>
                 </div>
-                {(tierCounts.critical > 0 || tierCounts.warning > 0) && (
-                  <button
-                    type="button"
-                    className="button button-amber"
-                    disabled={reportingShortage}
-                    onClick={() => handleReportUrgentShortage(null)}
-                  >
-                    <Icon name="bell" size={16} />
-                    {reportingShortage
-                      ? 'Đang gửi cảnh báo & lập phiếu...'
-                      : `Báo sắp hết & Đề xuất nhập kho khẩn (${tierCounts.critical + tierCounts.warning})`}
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {canExportOrDisposeInventory && storageLotCounts.expiredOnly > 0 && (
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      disabled={submitting}
+                      onClick={() => {
+                        setSelectedInventoryLot(null);
+                        setBulkDisposeExpiredMode(true);
+                        setDisposeReason('Tiêu hủy toàn bộ thực phẩm quá hạn sử dụng / quá định mức lưu kho bếp bán trú');
+                        setDisposeMetaForm({
+                          disposalReasonCode: 'expired_shelf_life',
+                          disposalMethod: DISPOSAL_METHOD_OPTIONS_VI[0],
+                          witnessName: ''
+                        });
+                        setShowDisposeLotModal(true);
+                      }}
+                    >
+                      🔥 Lập biên bản tiêu hủy {storageLotCounts.expiredOnly} lô quá hạn
+                    </button>
+                  )}
+                  {(tierCounts.critical > 0 || tierCounts.warning > 0) && (
+                    <button
+                      type="button"
+                      className="button button-amber"
+                      disabled={reportingShortage}
+                      onClick={() => handleReportUrgentShortage(null)}
+                    >
+                      <Icon name="bell" size={16} />
+                      {reportingShortage
+                        ? 'Đang gửi cảnh báo & lập phiếu...'
+                        : `Báo sắp hết & Đề xuất nhập kho khẩn (${tierCounts.critical + tierCounts.warning})`}
+                    </button>
+                  )}
+                </div>
               </section>
             )}
+
+            {/* Bộ lọc Phân khu Kho: Đồ tươi sống vs Đồ mát/Đông lạnh vs Đồ khô & Gia vị vs Đến hạn tiêu hủy */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                alignItems: 'center',
+                padding: '10px 14px',
+                background: '#FFFFFF',
+                borderRadius: 12,
+                border: '1px solid #E2E8F0'
+              }}
+              role="group"
+              aria-label="Lọc theo phân khu bảo quản Đồ tươi và Đồ khô"
+            >
+              <strong style={{ fontSize: 13, color: '#334155', marginRight: 4 }}>Phân khu kho:</strong>
+              {[
+                ['all', `📦 Tất cả kho (${allActiveInventoryLots.length} lô)`],
+                ['fresh', `🥩 Đồ tươi sống & Rau quả, Trứng (${storageLotCounts.fresh} lô · Lưu 1–10 ngày)`],
+                ['chilled_frozen', `❄️ Đồ mát & Đông lạnh (${storageLotCounts.chilled_frozen} lô)`],
+                ['dry', `🌾 Đồ khô & Gia vị (${storageLotCounts.dry} lô · Lưu 90–180 ngày)`],
+                ['must_dispose', `🚨 Cận hạn / Phải tiêu hủy (${storageLotCounts.must_dispose} lô)`]
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`finance-filter-pill ${selectedStorageType === key ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setSelectedStorageType(key);
+                    if (key === 'must_dispose' && inventorySubview !== 'lots') {
+                      setInventorySubview('lots');
+                    }
+                    setStockSummaryPage(1);
+                    setInventoryPage(1);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
             {/* 4 Thẻ phân loại Tồn kho 4 mức rõ ràng — bấm 1 chạm để lọc ngay */}
             <section className="nt-stock-tier-grid" aria-label="Phân tầng mức tồn kho">
@@ -2519,7 +2847,7 @@ export default function NutritionManagement() {
               >
                 <span className="nt-kpi-label">1. Đã cạn kho / Quá hạn</span>
                 <strong className="nt-kpi-val text-rose">{tierCounts.critical} mặt hàng</strong>
-                <small>Cần nhập bổ sung hoặc hủy lô quá hạn ngay</small>
+                <small>Cần nhập bổ sung hoặc tiêu hủy lô quá hạn ngay</small>
               </button>
 
               <button
@@ -2533,7 +2861,7 @@ export default function NutritionManagement() {
               >
                 <span className="nt-kpi-label">2. Sắp hết / Cận hạn (≤ 3 ngày)</span>
                 <strong className="nt-kpi-val text-amber">{tierCounts.warning} mặt hàng</strong>
-                <small>Đã chạm ngưỡng cảnh báo hoặc sắp hết hạn</small>
+                <small>Đã chạm ngưỡng cảnh báo hoặc sắp đến ngày hủy</small>
               </button>
 
               <button
@@ -2575,23 +2903,23 @@ export default function NutritionManagement() {
                   className={`finance-filter-pill ${inventorySubview === 'stockLevels' ? 'is-active' : ''}`}
                   onClick={() => setInventorySubview('stockLevels')}
                 >
-                  Định mức &amp; Cảnh báo Mặt hàng ({stockLevels.length})
+                  Định mức &amp; Cảnh báo Mặt hàng ({filteredStockLevels.length})
                 </button>
                 <button
                   type="button"
                   className={`finance-filter-pill ${inventorySubview === 'lots' ? 'is-active' : ''}`}
                   onClick={() => setInventorySubview('lots')}
                 >
-                  Chi tiết Lô &amp; Hạn dùng ({visibleInventoryLots.length})
+                  Chi tiết Lô, Ngày lưu &amp; Hạn tiêu hủy ({visibleInventoryLots.length})
                 </button>
                 <button
                   type="button"
                   className={`finance-filter-pill ${inventorySubview === 'transactions' ? 'is-active' : ''}`}
                   onClick={() => setInventorySubview('transactions')}
                 >
-                  Nhật ký Nhập – Xuất – Hủy ({inventoryTransactions.length})
+                  Nhật ký Nhập – Xuất – Biên bản Tiêu hủy ({inventoryTransactions.length})
                 </button>
-                {canReconcileInventory && (
+                {canViewReconciliations && (
                   <button
                     type="button"
                     className={`finance-filter-pill ${inventorySubview === 'audit' ? 'is-active' : ''}`}
@@ -2603,17 +2931,36 @@ export default function NutritionManagement() {
               </div>
 
               <div className="nt-subview-pills">
-                {selectedStockTier !== 'all' && inventorySubview === 'stockLevels' && (
+                {(selectedStockTier !== 'all' || selectedStorageType !== 'all') && (
                   <button
                     type="button"
                     className="button button-soft-amber"
-                    onClick={() => setSelectedStockTier('all')}
+                    onClick={() => {
+                      setSelectedStockTier('all');
+                      setSelectedStorageType('all');
+                    }}
                   >
-                    Xem tất cả mức tồn
+                    Xóa bộ lọc kho
+                  </button>
+                )}
+                {spoilageTransactions.length > 0 && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => openPrintDisposalMinutesWindow(spoilageTransactions)}
+                  >
+                    🖨️ In Biên bản Tiêu hủy ({spoilageTransactions.length})
                   </button>
                 )}
                 {canManageInventory && (
                   <>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => openImportModalForIngredient('')}
+                    >
+                      + Nhập kho thực phẩm
+                    </button>
                     <button
                       type="button"
                       className="button button-secondary"
@@ -2624,39 +2971,47 @@ export default function NutritionManagement() {
                     >
                       Danh mục nguyên liệu
                     </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => setShowExportStockModal(true)}
-                    >
-                      Xuất cho bếp
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => setShowReturnLotModal(true)}
-                    >
-                      Hoàn chưa dùng
-                    </button>
+                    {canExportOrDisposeInventory && (
+                      <>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => setShowExportStockModal(true)}
+                        >
+                          Xuất cho bếp (FEFO)
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => setShowReturnLotModal(true)}
+                        >
+                          Hoàn chưa dùng
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
             </div>
 
-            {/* Bảng 0 (Mặc định): Sức khỏe tồn kho 4 mức (Còn nhiều / Đủ dùng / Sắp hết / Đã cạn) */}
+            {/* Bảng 0 (Mặc định): Sức khỏe tồn kho 4 mức + Loại kho Đồ tươi / Đồ khô */}
             {inventorySubview === 'stockLevels' && (
               <section className="finance-card">
                 <div className="finance-card-header">
                   <div className="finance-card-title">
                     <h3>
-                      Theo dõi Định mức Tồn kho (Còn nhiều · Đủ dùng · Sắp hết · Đã cạn)
+                      Theo dõi Định mức Tồn kho &amp; Quy chuẩn Bảo quản (Đồ tươi · Đồ khô)
                     </h3>
                   </div>
                 </div>
                 {filteredStockLevels.length === 0 ? (
                   <div className="finance-empty-box">
-                    <strong>Không có mặt hàng nào ở nhóm mức tồn đang chọn</strong>
-                    <p>Hãy bấm &ldquo;Xem tất cả mức tồn&rdquo; để theo dõi toàn bộ danh mục thực phẩm trong kho.</p>
+                    <strong>Chưa có mặt hàng nào khớp bộ lọc đang chọn</strong>
+                    <p>
+                      {canManageInventory
+                        ? 'Bạn có thể bấm "+ Nhập kho thực phẩm" ở thanh trên để nhập lô thực phẩm đầu tiên từ Kho chuẩn 160 nguyên liệu.'
+                        : 'Hãy bấm "Xóa bộ lọc kho" để xem toàn bộ danh mục thực phẩm.'}
+                    </p>
                   </div>
                 ) : (
                   <>
@@ -2664,12 +3019,13 @@ export default function NutritionManagement() {
                       <table className="finance-table">
                         <thead>
                           <tr>
-                            <th>Nguyên liệu thực phẩm</th>
+                            <th>Nguyên liệu &amp; Phân khu kho</th>
+                            <th>Định mức lưu tối đa</th>
                             <th>Tồn thực tế khả dụng</th>
                             <th>Định mức tối thiểu</th>
                             <th>Mức đáp ứng</th>
-                            <th>Hạn dùng gần nhất</th>
-                            <th>Đánh giá tồn kho</th>
+                            <th>Hạn tiêu hủy gần nhất</th>
+                            <th>Đánh giá</th>
                             <th>Phương án xử lý</th>
                           </tr>
                         </thead>
@@ -2677,14 +3033,37 @@ export default function NutritionManagement() {
                           {stockLevelsPagination.rows.map((item) => {
                             const meta = STOCK_TIER_META[item.tier] || STOCK_TIER_META.abundant;
                             const unitText = formatUnitVi(item.unit, item.name);
+                            const fallbackPolicy = inferClientIngredientStoragePolicy(item);
+                            const stKey = item.storageType || fallbackPolicy.storageType;
+                            const stBadge = STORAGE_TYPE_BADGE_META[stKey] || STORAGE_TYPE_BADGE_META.dry;
+                            const maxDays = item.maxStorageDays || fallbackPolicy.maxStorageDays;
                             return (
                               <tr key={item.ingredientId}>
                                 <td>
+                                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 3 }}>
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 800,
+                                        padding: '2px 8px',
+                                        borderRadius: 999,
+                                        background: stBadge.bg,
+                                        color: stBadge.color,
+                                        border: `1px solid ${stBadge.border}`
+                                      }}
+                                    >
+                                      {stBadge.label}
+                                    </span>
+                                  </div>
                                   <strong>{cleanFoodLabel(item.name)}</strong>
                                   <span className="finance-subtext">
                                     {INGREDIENT_CATEGORY_LABELS[item.category] || item.category}
                                     {item.locations ? ` · ${item.locations}` : ''}
                                   </span>
+                                </td>
+                                <td>
+                                  <strong>Tối đa {maxDays} ngày</strong>
+                                  <span className="finance-subtext">{item.recommendedTemp || fallbackPolicy.temp}</span>
                                 </td>
                                 <td>
                                   <strong
@@ -2722,6 +3101,11 @@ export default function NutritionManagement() {
                                   {item.nearestExpiryDate
                                     ? new Date(item.nearestExpiryDate).toLocaleDateString('vi-VN')
                                     : '—'}
+                                  {item.expiredLotsCount > 0 && (
+                                    <span className="finance-subtext" style={{ color: '#b91c1c', fontWeight: 800 }}>
+                                      🚨 {item.expiredLotsCount} lô quá hạn chờ hủy!
+                                    </span>
+                                  )}
                                   {item.nearExpiryLotsCount > 0 && (
                                     <span className="finance-subtext" style={{ color: '#b45309', fontWeight: 700 }}>
                                       ⚠ {item.nearExpiryLotsCount} lô cận hạn ≤ 3 ngày
@@ -2747,13 +3131,7 @@ export default function NutritionManagement() {
                                       <button
                                         type="button"
                                         className="button button-soft-emerald"
-                                        onClick={() => {
-                                          setImportStockForm((prev) => ({
-                                            ...prev,
-                                            ingredientId: String(item.ingredientId)
-                                          }));
-                                          setShowImportStockModal(true);
-                                        }}
+                                        onClick={() => openImportModalForIngredient(item.ingredientId)}
                                       >
                                         + Nhập kho
                                       </button>
@@ -2783,18 +3161,21 @@ export default function NutritionManagement() {
               </section>
             )}
 
-            {/* Bảng 1: Chi tiết lô hàng & hạn sử dụng */}
+            {/* Bảng 1: Chi tiết lô hàng, quy định ngày lưu tối đa & ngày bắt buộc tiêu hủy */}
             {inventorySubview === 'lots' && (
               <section className="finance-card">
                 <div className="finance-card-header">
                   <div className="finance-card-title">
-                    <h3>Tồn kho theo từng Lô thực phẩm &amp; Hạn sử dụng</h3>
+                    <h3>Chi tiết Lô thực phẩm · Định mức ngày lưu &amp; Hạn bắt buộc tiêu hủy</h3>
+                    <span className="finance-subtext">
+                      Tự động sắp xếp lô hết hạn trước lên đầu (nguyên tắc FEFO — Hết hạn trước xuất trước).
+                    </span>
                   </div>
                 </div>
                 {visibleInventoryLots.length === 0 ? (
                   <div className="finance-empty-box">
-                    <strong>Chưa có lô thực phẩm nào đang tồn kho</strong>
-                    <p>Khi nhập kho thực phẩm mới, từng lô và hạn sử dụng sẽ hiển thị tại đây.</p>
+                    <strong>Chưa có lô thực phẩm nào khớp phân khu kho đang chọn</strong>
+                    <p>Khi nhập kho thực phẩm mới, hệ thống tự tính hạn lưu tối đa và mốc ngày phải tiêu hủy tại đây.</p>
                   </div>
                 ) : (
                   <>
@@ -2802,95 +3183,152 @@ export default function NutritionManagement() {
                       <table className="finance-table">
                         <thead>
                           <tr>
-                            <th>Nguyên liệu</th>
-                            <th>Mã lô</th>
+                            <th>Nguyên liệu &amp; Loại kho</th>
+                            <th>Mã lô &amp; Ngày nhập</th>
                             <th>Tồn hiện tại</th>
-                            <th>Đơn giá nhập</th>
-                            <th>Hạn sử dụng</th>
-                            <th>Nhà cung cấp / Vị trí</th>
+                            <th>Định mức lưu pháp lý</th>
+                            <th>Ngày bắt buộc tiêu hủy</th>
+                            <th>Nhà cung cấp / Khu bảo quản</th>
                             <th>Trạng thái</th>
-                            {canManageInventory && <th>Xử lý</th>}
+                            {canManageInventory && <th>Xử lý / Tiêu hủy</th>}
                           </tr>
                         </thead>
                         <tbody>
-                          {inventoryPagination.rows.map((inv) => (
-                            <tr key={inv._id}>
-                              <td>
-                                <strong>{cleanFoodLabel(inv.ingredientName)}</strong>
-                              </td>
-                              <td>
-                                <code>{inv.batchNumber}</code>
-                              </td>
-                              <td>
-                                <strong>
-                                  {inv.quantity} {formatUnitVi(inv.unit, inv.ingredientName)}
-                                </strong>
-                              </td>
-                              <td>{Number(inv.costPerUnit || 0).toLocaleString('vi-VN')} đ</td>
-                              <td>
-                                <strong>{new Date(inv.expiryDate).toLocaleDateString('vi-VN')}</strong>
-                              </td>
-                              <td>
-                                <div>{cleanFoodLabel(inv.supplierName) || '—'}</div>
-                                <small className="finance-subtext">{inv.storageLocation || '—'}</small>
-                              </td>
-                              <td>
-                                <span
-                                  className={`finance-status-pill ${
-                                    inv.status === 'available'
-                                      ? 'is-paid'
-                                      : inv.status === 'near_expiry'
-                                        ? 'is-partial'
-                                        : 'is-unpaid'
-                                  }`}
-                                >
-                                  {inv.status === 'available'
-                                    ? 'An toàn'
-                                    : inv.status === 'near_expiry'
-                                      ? 'Cận hạn'
-                                      : inv.status === 'expired'
-                                        ? 'Hết hạn'
-                                        : 'Đã hết'}
-                                </span>
-                              </td>
-                              {canManageInventory && (
+                          {inventoryPagination.rows.map((inv) => {
+                            const fallbackPolicy = inferClientIngredientStoragePolicy({ name: inv.ingredientName });
+                            const stKey = inv.storageType || fallbackPolicy.storageType;
+                            const stBadge = STORAGE_TYPE_BADGE_META[stKey] || STORAGE_TYPE_BADGE_META.dry;
+                            const countdown = formatShelfCountdownVi(inv);
+                            const disposeDeadline = inv.mustDisposeDate || inv.expiryDate;
+                            return (
+                              <tr key={inv._id} style={countdown.urgent ? { background: '#FFFBEB' } : undefined}>
                                 <td>
-                                  <div className="classroom-actions">
-                                    {inv.quantity > 0 && !['depleted', 'disposed'].includes(inv.status) && (
-                                      <button
-                                        type="button"
-                                        className="button button-danger"
-                                        disabled={submitting}
-                                        onClick={() => {
-                                          setSelectedInventoryLot(inv);
-                                          setDisposeReason(
-                                            inv.status === 'expired' ? 'Lô thực phẩm hết hạn sử dụng' : ''
-                                          );
-                                          setShowDisposeLotModal(true);
-                                        }}
-                                      >
-                                        Hủy lô
-                                      </button>
-                                    )}
-                                    {canReconcileInventory && (
-                                      <button
-                                        type="button"
-                                        className="button button-secondary"
-                                        onClick={() => {
-                                          setSelectedInventoryLot(inv);
-                                          setReconcileForm({ actualQuantity: inv.quantity, notes: '' });
-                                          setShowReconcileLotModal(true);
-                                        }}
-                                      >
-                                        Kiểm kê
-                                      </button>
-                                    )}
-                                    {!canReconcileInventory && inv.status !== 'expired' && <span>—</span>}
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      fontSize: 10.5,
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: 999,
+                                      background: stBadge.bg,
+                                      color: stBadge.color,
+                                      border: `1px solid ${stBadge.border}`,
+                                      marginBottom: 3
+                                    }}
+                                  >
+                                    {stBadge.label}
+                                  </span>
+                                  <div>
+                                    <strong>{cleanFoodLabel(inv.ingredientName)}</strong>
                                   </div>
                                 </td>
-                              )}
-                            </tr>
-                          ))}
+                                <td>
+                                  <code>{inv.batchNumber}</code>
+                                  <span className="finance-subtext">
+                                    Nhập: {new Date(inv.importedAt || inv.createdAt).toLocaleDateString('vi-VN')}
+                                  </span>
+                                </td>
+                                <td>
+                                  <strong>
+                                    {inv.quantity} {formatUnitVi(inv.unit, inv.ingredientName)}
+                                  </strong>
+                                  <span className="finance-subtext">
+                                    {Number(inv.costPerUnit || 0).toLocaleString('vi-VN')} đ
+                                  </span>
+                                </td>
+                                <td>
+                                  <strong>Tối đa {inv.maxStorageDays || fallbackPolicy.maxStorageDays} ngày</strong>
+                                  <span className="finance-subtext">{inv.recommendedTemp || fallbackPolicy.temp}</span>
+                                </td>
+                                <td>
+                                  <strong>{new Date(disposeDeadline).toLocaleDateString('vi-VN')}</strong>
+                                  <div
+                                    style={{
+                                      display: 'inline-block',
+                                      marginTop: 3,
+                                      padding: '2px 7px',
+                                      borderRadius: 6,
+                                      fontSize: 11.5,
+                                      fontWeight: 800,
+                                      background: countdown.bg,
+                                      color: countdown.color
+                                    }}
+                                  >
+                                    {countdown.text}
+                                  </div>
+                                </td>
+                                <td>
+                                  <div>{cleanFoodLabel(inv.supplierName) || '—'}</div>
+                                  <small className="finance-subtext">{inv.storageLocation || '—'}</small>
+                                </td>
+                                <td>
+                                  <span
+                                    className={`finance-status-pill ${
+                                      inv.status === 'available'
+                                        ? 'is-paid'
+                                        : inv.status === 'near_expiry'
+                                          ? 'is-partial'
+                                          : 'is-unpaid'
+                                    }`}
+                                  >
+                                    {inv.status === 'available'
+                                      ? 'Còn hạn'
+                                      : inv.status === 'near_expiry'
+                                        ? 'Cận hạn'
+                                        : inv.status === 'expired'
+                                          ? 'Phải hủy ngay'
+                                          : 'Đã hết'}
+                                  </span>
+                                </td>
+                                {canManageInventory && (
+                                  <td>
+                                    <div className="classroom-actions">
+                                      {canExportOrDisposeInventory &&
+                                        inv.quantity > 0 &&
+                                        !['depleted', 'disposed'].includes(inv.status) && (
+                                          <button
+                                            type="button"
+                                            className="button button-danger"
+                                            disabled={submitting}
+                                            onClick={() => {
+                                              setBulkDisposeExpiredMode(false);
+                                              setSelectedInventoryLot(inv);
+                                              setDisposeReason(
+                                                inv.status === 'expired' || inv.mustDisposeNow
+                                                  ? `Tiêu hủy lô ${cleanFoodLabel(inv.ingredientName)} đã đến/quá hạn lưu kho quy định`
+                                                  : ''
+                                              );
+                                              setDisposeMetaForm({
+                                                disposalReasonCode:
+                                                  inv.status === 'expired' ? 'expired_shelf_life' : 'sensory_spoilage',
+                                                disposalMethod: DISPOSAL_METHOD_OPTIONS_VI[0],
+                                                witnessName: ''
+                                              });
+                                              setShowDisposeLotModal(true);
+                                            }}
+                                          >
+                                            {inv.status === 'expired' || inv.mustDisposeNow ? '🔥 Tiêu hủy ngay' : 'Lập biên bản hủy'}
+                                          </button>
+                                        )}
+                                      {canReconcileInventory && inv.status !== 'expired' && !inv.mustDisposeNow && (
+                                        <button
+                                          type="button"
+                                          className="button button-secondary"
+                                          onClick={() => {
+                                            setSelectedInventoryLot(inv);
+                                            setReconcileForm({ actualQuantity: inv.quantity, notes: '' });
+                                            setShowReconcileLotModal(true);
+                                          }}
+                                        >
+                                          Kiểm kê
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -2904,17 +3342,38 @@ export default function NutritionManagement() {
               </section>
             )}
 
-            {/* Bảng 3: Nhật ký giao dịch kho */}
+            {/* Bảng 3: Nhật ký giao dịch kho & Sổ Biên bản Tiêu hủy */}
             {inventorySubview === 'transactions' && (
               <section className="finance-card">
-                <div className="finance-card-header">
+                <div className="finance-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
                   <div className="finance-card-title">
-                    <h3>Nhật ký Nhập – Xuất – Hoàn trả – Hủy kho</h3>
+                    <h3>Nhật ký Nhập – Xuất – Hoàn trả &amp; Sổ Biên bản Tiêu hủy Thực phẩm</h3>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      ['all', `Tất cả (${inventoryTransactions.length})`],
+                      ['import', 'Nhập kho'],
+                      ['export', 'Xuất nấu bếp'],
+                      ['spoilage', `🔥 Biên bản Tiêu hủy (${spoilageTransactions.length})`],
+                      ['return', 'Hoàn chưa dùng']
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`finance-filter-pill ${txTypeFilter === k ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setTxTypeFilter(k);
+                          setTransactionPage(1);
+                        }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                {inventoryTransactions.length === 0 ? (
+                {filteredTransactions.length === 0 ? (
                   <div className="finance-empty-box">
-                    <strong>Chưa phát sinh giao dịch kho</strong>
+                    <strong>Chưa phát sinh giao dịch kho ở mục đang chọn</strong>
                   </div>
                 ) : (
                   <>
@@ -2926,8 +3385,8 @@ export default function NutritionManagement() {
                             <th>Nghiệp vụ</th>
                             <th>Nguyên liệu / Mã lô</th>
                             <th>Số lượng</th>
-                            <th>Người thực hiện</th>
-                            <th>Ghi chú</th>
+                            <th>Người thực hiện / Chứng kiến</th>
+                            <th>Lý do &amp; Biện pháp xử lý</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2937,11 +3396,11 @@ export default function NutritionManagement() {
                               <td>
                                 <strong>
                                   {{
-                                    import: 'Nhập kho',
-                                    export: 'Xuất nấu bếp',
-                                    return: 'Hoàn chưa dùng',
-                                    spoilage: 'Hủy / Hao hụt',
-                                    adjustment: 'Điều chỉnh kiểm kê'
+                                    import: '📥 Nhập kho',
+                                    export: '🍳 Xuất nấu bếp',
+                                    return: '↩️ Hoàn chưa dùng',
+                                    spoilage: '🔥 Biên bản Tiêu hủy',
+                                    adjustment: '⚖️ Điều chỉnh kiểm kê'
                                   }[tx.type] || tx.type}
                                 </strong>
                               </td>
@@ -2949,7 +3408,10 @@ export default function NutritionManagement() {
                                 <div>
                                   <strong>{cleanFoodLabel(tx.ingredientName)}</strong>
                                 </div>
-                                <small className="finance-subtext">{tx.batchNumber || '—'}</small>
+                                <small className="finance-subtext">
+                                  {tx.batchNumber || '—'}
+                                  {tx.storageLocation ? ` · ${tx.storageLocation}` : ''}
+                                </small>
                               </td>
                               <td>
                                 <strong style={{ color: tx.quantity > 0 ? '#065f46' : '#9f1239' }}>
@@ -2957,8 +3419,18 @@ export default function NutritionManagement() {
                                   {tx.quantity} {formatUnitVi(tx.unit, tx.ingredientName)}
                                 </strong>
                               </td>
-                              <td>{tx.performedByName || '—'}</td>
-                              <td>{tx.reason || '—'}</td>
+                              <td>
+                                <div>{tx.performedByName || '—'}</div>
+                                {tx.witnessName && (
+                                  <small className="finance-subtext">Chứng kiến: {tx.witnessName}</small>
+                                )}
+                              </td>
+                              <td>
+                                <div>{tx.reason || '—'}</div>
+                                {tx.disposalMethod && (
+                                  <small className="finance-subtext">Biện pháp: {tx.disposalMethod}</small>
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -2966,7 +3438,7 @@ export default function NutritionManagement() {
                     </div>
                     <PaginationControls
                       pagination={transactionPagination}
-                      total={inventoryTransactions.length}
+                      total={filteredTransactions.length}
                       onPageChange={setTransactionPage}
                     />
                   </>
@@ -2974,8 +3446,8 @@ export default function NutritionManagement() {
               </section>
             )}
 
-            {/* Bảng 4: Kiểm kê kho (Admin) */}
-            {inventorySubview === 'audit' && canReconcileInventory && (
+            {/* Bảng 4: Kiểm kê kho */}
+            {inventorySubview === 'audit' && canViewReconciliations && (
               <section className="finance-card">
                 <div className="finance-card-header">
                   <div className="finance-card-title">
@@ -3801,6 +4273,7 @@ export default function NutritionManagement() {
 
       {/* 1. Modal Lập thực đơn tuần chung (1 chạm) */}
       <WeeklyMenuBuilderModal
+        key={newMenuForm._builderSessionKey || 'weekly-builder'}
         isOpen={showNewMenuModal}
         mode="week"
         menuForm={newMenuForm}
@@ -3817,6 +4290,7 @@ export default function NutritionManagement() {
         nextMonday={nextMonday}
         addCalendarDays={addCalendarDays}
         getMonday={getMonday}
+        initialCampus={menuCampusFilter}
         onChangeClassroom={changeMenuClassroom}
         onCopyTemplateMenu={handleCopyTemplateIntoBuilder}
         hasTemplateMenu={Boolean(templateMenuForBuilder?.days?.length)}
@@ -4304,7 +4778,7 @@ export default function NutritionManagement() {
           document.body
         )}
 
-      {/* 5. Modal Nhập kho thực phẩm */}
+      {/* 5. Modal Nhập kho thực phẩm & Kiểm soát Hạn tiêu hủy theo Luật ATTP */}
       {showImportStockModal &&
         createPortal(
           <div
@@ -4323,8 +4797,8 @@ export default function NutritionManagement() {
             >
               <div className="card-heading nt-modal-header">
                 <div>
-                  <p className="card-kicker">NHẬP LÔ THỰC PHẨM MỚI</p>
-                  <h2>Nhập kho &amp; Ghi nhận Hạn sử dụng</h2>
+                  <p className="card-kicker">BƯỚC 1 KIỂM THỰC ĐẦU VÀO · QUYẾT ĐỊNH 1246/QĐ-BYT</p>
+                  <h2>Nhập kho Đồ tươi / Đồ khô &amp; Hạn tiêu hủy</h2>
                 </div>
                 <button
                   type="button"
@@ -4341,7 +4815,7 @@ export default function NutritionManagement() {
                 <div className="form-grid">
                   <label className="full-width">
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span>Nguyên liệu nhập *</span>
+                      <span>Nguyên liệu nhập kho *</span>
                       <button
                         type="button"
                         className="button button-secondary"
@@ -4354,7 +4828,19 @@ export default function NutritionManagement() {
                     <select
                       required
                       value={importStockForm.ingredientId}
-                      onChange={(e) => setImportStockForm({ ...importStockForm, ingredientId: e.target.value })}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const found = availableRecipeIngredients.find((ing) => String(ing._id) === String(nextId));
+                        const pol = found ? inferClientIngredientStoragePolicy(found) : null;
+                        setImportStockForm((prev) => ({
+                          ...prev,
+                          ingredientId: nextId,
+                          storageMode: 'standard',
+                          costPerUnit: found?.standardPrice || prev.costPerUnit,
+                          expiryDate: pol ? computeSuggestedExpiryYmd(pol.maxStorageDays) : prev.expiryDate,
+                          storageLocation: pol?.defaultLocation || prev.storageLocation
+                        }));
+                      }}
                     >
                       <option value="">-- Chọn nguyên liệu --</option>
                       {availableRecipeIngredients.map((ing) => (
@@ -4365,6 +4851,68 @@ export default function NutritionManagement() {
                       ))}
                     </select>
                   </label>
+
+                  {/* Thẻ Quy chuẩn Bảo quản Pháp lý tự động hiện khi chọn nguyên liệu */}
+                  {selectedImportPolicy && (
+                    <div
+                      className="full-width"
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: selectedImportPolicy.storageType === 'fresh' ? '#ECFDF5' : '#FFFBEB',
+                        border:
+                          selectedImportPolicy.storageType === 'fresh'
+                            ? '1.5px solid #6EE7B7'
+                            : '1.5px solid #FDE68A',
+                        fontSize: 12.8,
+                        color: '#0F172A'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                        <strong style={{ color: selectedImportPolicy.storageType === 'fresh' ? '#065F46' : '#92400E' }}>
+                          {selectedImportPolicy.label}
+                        </strong>
+                        <span>Nhiệt độ chuẩn: <strong>{selectedImportPolicy.temp}</strong></span>
+                      </div>
+                      <div style={{ marginTop: 4, color: '#334155' }}>{selectedImportPolicy.rule}</div>
+
+                      {selectedImportIngredient &&
+                        ['meat', 'seafood'].includes(selectedImportIngredient.category) && (
+                          <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className={`finance-filter-pill ${importStockForm.storageMode !== 'frozen' ? 'is-active' : ''}`}
+                              onClick={() => {
+                                const freshPol = inferClientIngredientStoragePolicy(selectedImportIngredient, '');
+                                setImportStockForm((prev) => ({
+                                  ...prev,
+                                  storageMode: 'standard',
+                                  expiryDate: computeSuggestedExpiryYmd(freshPol.maxStorageDays),
+                                  storageLocation: freshPol.defaultLocation
+                                }));
+                              }}
+                            >
+                              🧊 Nhập tươi mát 0–4°C (Dùng trong ngày · Tối đa 1–2 ngày)
+                            </button>
+                            <button
+                              type="button"
+                              className={`finance-filter-pill ${importStockForm.storageMode === 'frozen' ? 'is-active' : ''}`}
+                              onClick={() => {
+                                const frozenPol = inferClientIngredientStoragePolicy(selectedImportIngredient, 'frozen');
+                                setImportStockForm((prev) => ({
+                                  ...prev,
+                                  storageMode: 'frozen',
+                                  expiryDate: computeSuggestedExpiryYmd(frozenPol.maxStorageDays),
+                                  storageLocation: frozenPol.defaultLocation
+                                }));
+                              }}
+                            >
+                              ❄️ Nhập cấp đông sâu ≤ -18°C (Tối đa 30 ngày)
+                            </button>
+                          </div>
+                        )}
+                    </div>
+                  )}
 
                   <label>
                     Số lượng nhập *
@@ -4389,38 +4937,53 @@ export default function NutritionManagement() {
                   </label>
 
                   <label>
-                    Hạn sử dụng *
+                    Hạn sử dụng / Ngày bắt buộc tiêu hủy *
                     <input
                       type="date"
                       required
+                      min={dateToInput(new Date())}
+                      max={
+                        selectedImportPolicy && importStockForm.enforceRegulationCap
+                          ? computeSuggestedExpiryYmd(selectedImportPolicy.hardCapDays)
+                          : undefined
+                      }
                       value={importStockForm.expiryDate}
                       onChange={(e) => setImportStockForm({ ...importStockForm, expiryDate: e.target.value })}
                     />
+                    {selectedImportPolicy && (
+                      <small style={{ color: '#047857', fontWeight: 700, fontSize: 11.5 }}>
+                        Đã tự tính theo định mức {selectedImportPolicy.maxStorageDays} ngày (trần {selectedImportPolicy.hardCapDays} ngày)
+                      </small>
+                    )}
                   </label>
 
                   <label>
-                    Nhà cung cấp *
+                    Nhà cung cấp (Kiểm thực Bước 1 đạt) *
                     <input
                       type="text"
                       required
                       value={importStockForm.supplierName}
                       onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
-                      placeholder="Tên đơn vị giao thực phẩm"
+                      placeholder="Tên đơn vị cung ứng thực phẩm sạch"
                     />
                   </label>
 
                   <label className="full-width">
-                    Khu vực bảo quản *
+                    Khu vực / Tủ bảo quản theo quy định *
                     <select
                       required
                       value={importStockForm.storageLocation}
                       onChange={(e) => setImportStockForm({ ...importStockForm, storageLocation: e.target.value })}
                     >
+                      <option value="Kho mát thực phẩm tươi (0–4°C)">Kho mát thực phẩm tươi (0–4°C)</option>
+                      <option value="Kho mát rau củ tươi (4–8°C)">Kho mát rau củ tươi (4–8°C)</option>
+                      <option value="Tủ mát sữa & chế phẩm (2–6°C)">Tủ mát sữa &amp; chế phẩm (2–6°C)</option>
+                      <option value="Tủ đông thực phẩm (-18°C)">Tủ đông thực phẩm (-18°C)</option>
+                      <option value="Kho khô thoáng mát (Kệ cách sàn ≥ 15cm)">Kho khô thoáng mát (Kệ cách sàn ≥ 15cm)</option>
+                      <option value="Kho khô gia vị (Kệ kín nắp)">Kho khô gia vị (Kệ kín nắp)</option>
                       <option value="Kho mát">Kho mát</option>
                       <option value="Kho lạnh 01">Kho lạnh 01</option>
-                      <option value="Kho lạnh 02">Kho lạnh 02</option>
                       <option value="Kho khô">Kho khô</option>
-                      <option value="Khu sơ chế">Khu sơ chế</option>
                       <option value="other">Vị trí khác...</option>
                     </select>
                   </label>
@@ -4452,7 +5015,7 @@ export default function NutritionManagement() {
                   Hủy
                 </button>
                 <button type="submit" className="button button-primary" disabled={submitting}>
-                  {submitting ? 'Đang nhập...' : 'Xác nhận nhập kho'}
+                  {submitting ? 'Đang nhập...' : 'Xác nhận kiểm thực & Nhập kho'}
                 </button>
               </div>
             </form>
@@ -4695,30 +5258,34 @@ export default function NutritionManagement() {
           document.body
         )}
 
-      {/* 8. Modal Xử lý hủy lô hết hạn */}
+      {/* 8. Modal Lập Biên bản Tiêu hủy Thực phẩm Quá hạn / Hư hỏng (Luật ATTP 55/2010/QH12 & QĐ 1246/QĐ-BYT) */}
       {showDisposeLotModal &&
-        selectedInventoryLot &&
+        (selectedInventoryLot || bulkDisposeExpiredMode) &&
         createPortal(
           <div
             className="modal-backdrop"
             role="presentation"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget && !submitting) setShowDisposeLotModal(false);
+              if (e.target === e.currentTarget && !submitting) {
+                setShowDisposeLotModal(false);
+                setBulkDisposeExpiredMode(false);
+              }
             }}
           >
             <form
               className="content-card student-form nt-compact-modal nt-modal-shell"
               role="dialog"
               aria-modal="true"
-              aria-label="Biên bản hủy lô thực phẩm"
+              aria-label="Biên bản tiêu hủy thực phẩm không bảo đảm ATTP"
               onSubmit={handleDisposeLot}
             >
               <div className="card-heading nt-modal-header">
                 <div>
-                  <p className="card-kicker">BIÊN BẢN HỦY LÔ THỰC PHẨM</p>
+                  <p className="card-kicker">BIÊN BẢN TIÊU HỦY THỰC PHẨM · LUẬT ATTP 55/2010/QH12 &amp; QĐ 1246/QĐ-BYT</p>
                   <h2>
-                    Hủy lô {cleanFoodLabel(selectedInventoryLot.ingredientName)} ({selectedInventoryLot.quantity}{' '}
-                    {formatUnitVi(selectedInventoryLot.unit, selectedInventoryLot.ingredientName)})
+                    {bulkDisposeExpiredMode
+                      ? `Tiêu hủy đồng loạt ${storageLotCounts.expiredOnly} lô thực phẩm đã quá hạn`
+                      : `Tiêu hủy lô ${cleanFoodLabel(selectedInventoryLot.ingredientName)} (${selectedInventoryLot.quantity} ${formatUnitVi(selectedInventoryLot.unit, selectedInventoryLot.ingredientName)})`}
                   </h2>
                 </div>
                 <button
@@ -4726,7 +5293,10 @@ export default function NutritionManagement() {
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng"
                   disabled={submitting}
-                  onClick={() => setShowDisposeLotModal(false)}
+                  onClick={() => {
+                    setShowDisposeLotModal(false);
+                    setBulkDisposeExpiredMode(false);
+                  }}
                 >
                   <Icon name="close" size={18} />
                 </button>
@@ -4734,12 +5304,54 @@ export default function NutritionManagement() {
               <div className="nt-modal-body">
                 <div className="form-grid">
                   <label className="full-width">
-                    Lý do hủy lô *
+                    Phân loại nguyên nhân bắt buộc tiêu hủy *
+                    <select
+                      value={disposeMetaForm.disposalReasonCode}
+                      onChange={(e) =>
+                        setDisposeMetaForm((prev) => ({ ...prev, disposalReasonCode: e.target.value }))
+                      }
+                    >
+                      {DISPOSAL_REASON_OPTIONS_VI.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="full-width">
+                    Biện pháp xử lý / tiêu hủy vệ sinh môi trường *
+                    <select
+                      value={disposeMetaForm.disposalMethod}
+                      onChange={(e) =>
+                        setDisposeMetaForm((prev) => ({ ...prev, disposalMethod: e.target.value }))
+                      }
+                    >
+                      {DISPOSAL_METHOD_OPTIONS_VI.map((method) => (
+                        <option key={method} value={method}>
+                          {method}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="full-width">
+                    Người chứng kiến tiêu hủy (Nhân viên Y tế / Ban Giám hiệu)
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: Cô Nguyễn Thị Mai (Nhân viên Y tế trường)"
+                      value={disposeMetaForm.witnessName}
+                      onChange={(e) =>
+                        setDisposeMetaForm((prev) => ({ ...prev, witnessName: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className="full-width">
+                    Chi tiết tình trạng thực phẩm &amp; nội dung biên bản *
                     <textarea
                       rows={2}
                       required
                       value={disposeReason}
                       onChange={(e) => setDisposeReason(e.target.value)}
+                      placeholder="Ghi rõ tình trạng cảm quan, hạn sử dụng để lưu hồ sơ thanh tra ATTP..."
                     />
                   </label>
                 </div>
@@ -4749,12 +5361,15 @@ export default function NutritionManagement() {
                   type="button"
                   className="button button-secondary"
                   disabled={submitting}
-                  onClick={() => setShowDisposeLotModal(false)}
+                  onClick={() => {
+                    setShowDisposeLotModal(false);
+                    setBulkDisposeExpiredMode(false);
+                  }}
                 >
                   Hủy
                 </button>
                 <button type="submit" className="button button-danger" disabled={submitting}>
-                  {submitting ? 'Đang xử lý...' : 'Xác nhận hủy lô'}
+                  {submitting ? 'Đang lập biên bản...' : '🔥 Xác nhận lập Biên bản Tiêu hủy'}
                 </button>
               </div>
             </form>
@@ -4920,6 +5535,27 @@ export default function NutritionManagement() {
                       value={newIngredientForm.minStockAlert}
                       onChange={(e) => setNewIngredientForm({ ...newIngredientForm, minStockAlert: e.target.value })}
                     />
+                  </label>
+                  <label className="full-width">
+                    Quy chuẩn bảo quản kho (Đồ tươi / Đồ khô)
+                    <select
+                      value={newIngredientForm.storageGroup || ''}
+                      onChange={(e) => {
+                        const grp = STORAGE_GROUP_OPTIONS_VI.find((g) => g.code === e.target.value);
+                        setNewIngredientForm({
+                          ...newIngredientForm,
+                          storageGroup: e.target.value,
+                          maxStorageDays: grp ? grp.maxStorageDays : ''
+                        });
+                      }}
+                    >
+                      <option value="">-- Tự động phân loại theo tên &amp; nhóm thực phẩm --</option>
+                      {STORAGE_GROUP_OPTIONS_VI.map((grp) => (
+                        <option key={grp.code} value={grp.code}>
+                          {grp.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                 </div>
               </div>

@@ -34,10 +34,12 @@ const {
     updateIngredient,
     deleteIngredient,
     // Inventory
+    getStorageRegulationsController,
     getInventoryList,
     importStock,
     exportStock,
     disposeInventoryLot,
+    disposeExpiredInventoryLotsBulk,
     returnUnusedFood,
     reconcileInventoryLot,
     getInventoryReconciliations,
@@ -61,7 +63,9 @@ const {
     // Safety & Samples
     getFoodSamples,
     createFoodSample,
+    bulkCreateFoodSamples,
     disposeFoodSample,
+    bulkDisposeReadyFoodSamples,
     getFoodInspections,
     createFoodInspection,
     // Finance & Requests
@@ -111,14 +115,16 @@ router.post('/ingredients', roleCheck(['admin', 'chef']), createIngredient);
 router.put('/ingredients/:id', roleCheck(['admin', 'chef']), updateIngredient);
 router.delete('/ingredients/:id', roleCheck(['admin', 'chef']), deleteIngredient);
 
-// ===== KHO THỰC PHẨM, CẢNH BÁO 4 MỨC & BÁO CÁO NHẬP KHẨN =====
+// ===== KHO THỰC PHẨM (ĐỒ TƯƠI / ĐỒ KHÔ), HẠN TIÊU HỦY & CẢNH BÁO 4 MỨC =====
+router.get('/storage-regulations', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getStorageRegulationsController);
 router.get('/inventory', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryList);
 router.post('/inventory/import', roleCheck(['admin', 'chef', 'accountant']), importStock);
 router.post('/inventory/export', roleCheck(['admin', 'chef']), exportStock);
+router.post('/inventory/dispose-expired', roleCheck(['admin', 'chef']), disposeExpiredInventoryLotsBulk);
 router.post('/inventory/:id/dispose', roleCheck(['admin', 'chef']), disposeInventoryLot);
 router.post('/inventory/:id/return', roleCheck(['admin', 'chef']), returnUnusedFood);
-router.post('/inventory/:id/reconcile', roleCheck(['admin']), reconcileInventoryLot);
-router.get('/inventory/reconciliations', roleCheck(['admin', 'principal']), getInventoryReconciliations);
+router.post('/inventory/:id/reconcile', roleCheck(['admin', 'principal', 'chef']), reconcileInventoryLot);
+router.get('/inventory/reconciliations', roleCheck(['admin', 'principal', 'chef', 'accountant']), getInventoryReconciliations);
 router.get('/inventory/alerts', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryAlertsController);
 router.post('/inventory/report-shortage', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), reportInventoryShortageController);
 router.get('/inventory/transactions', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getTransactions);
@@ -139,9 +145,11 @@ router.get('/staff', roleCheck(['admin', 'principal', 'chef']), getKitchenStaffL
 router.post('/staff', roleCheck(['admin', 'chef']), createKitchenStaff);
 router.put('/staff/:id', roleCheck(['admin', 'chef']), updateKitchenStaff);
 
-// ===== AN TOÀN THỰC PHẨM: LƯU MẪU 24H & KIỂM THỰC 3 BƯỚC =====
+// ===== AN TOÀN THỰC PHẨM: LƯU MẪU 24H (MẪU SỐ 5 - QĐ 1246/QĐ-BYT) & KIỂM THỰC 3 BƯỚC =====
 router.get('/food-samples', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodSamples);
 router.post('/food-samples', roleCheck(['admin', 'chef']), createFoodSample);
+router.post('/food-samples/bulk-create', roleCheck(['admin', 'chef']), bulkCreateFoodSamples);
+router.post('/food-samples/bulk-dispose', roleCheck(['admin', 'chef']), bulkDisposeReadyFoodSamples);
 router.put('/food-samples/:id/dispose', roleCheck(['admin', 'chef']), disposeFoodSample);
 
 router.get('/food-inspections', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodInspections);

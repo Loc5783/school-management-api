@@ -68,6 +68,25 @@ const FoodSampleSchema = new mongoose.Schema({
         ref: 'User'
     },
     disposedByName: String,
+    disposeWitnessName: {
+        type: String,
+        trim: true,
+        maxlength: 120,
+        default: ''
+    },
+    disposalMethod: {
+        type: String,
+        trim: true,
+        maxlength: 200,
+        default: ''
+    },
+    minDisposeAt: {
+        type: Date,
+        default: function () {
+            const base = this.storedAt ? new Date(this.storedAt).getTime() : Date.now();
+            return new Date(base + 24 * 60 * 60 * 1000);
+        }
+    },
     sensoryEvaluation: {
         color: { type: String, default: 'Đạt chuẩn' },
         smell: { type: String, default: 'Thơm tự nhiên, không mùi lạ' },

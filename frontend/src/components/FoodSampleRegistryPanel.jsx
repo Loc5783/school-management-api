@@ -1,15 +1,21 @@
 /**
- * Sổ Lưu mẫu Thực phẩm 24 giờ & Giám sát An toàn Thực phẩm theo Quyết định 1246/QĐ-BYT của Bộ Y tế Việt Nam.
- * - Quy chuẩn bắt buộc tại bếp ăn bán trú mầm non (>= 30 suất ăn):
- *   1. Thức ăn đặc >= 100g, thức ăn lỏng >= 150ml.
- *   2. Dụng cụ có nắp kín đã tiệt trùng, dán tem niêm phong, bảo quản riêng ở 2°C - 8°C.
- *   3. Lưu tối thiểu đủ 24 giờ kể từ khi lấy mẫu; chỉ được hủy mẫu thường khi đủ >= 24 giờ và không có sự cố.
+ * Sổ Theo dõi Lưu và Hủy mẫu Thức ăn 24 giờ theo Biểu mẫu số 5 — Phụ lục Quyết định 1246/QĐ-BYT (31/03/2017) của Bộ Y tế
+ * & Nghị định 115/2018/NĐ-CP (sửa đổi bởi Nghị định 124/2021/NĐ-CP).
+ *
+ * Quy chuẩn bắt buộc tại bếp ăn bán trú trường mầm non:
+ * 1. Lưu mẫu riêng từng món ăn của bữa (kể cả món mặn, xào, canh, cơm/cháo, tráng miệng, sữa/bữa phụ & khay thay thế dị ứng).
+ * 2. Định lượng tối thiểu: Thức ăn đặc/khô/rau/quả >= 100 gam (g); Thức ăn lỏng (canh, súp, cháo, sữa, nước) >= 150 ml.
+ * 3. Dụng cụ có nắp đậy kín đã tiệt trùng, dán nhãn niêm phong có chữ ký người lấy mẫu & người chứng kiến, bảo quản tủ riêng 2°C – 8°C.
+ * 4. Lưu tối thiểu đủ >= 24 giờ kể từ khi lấy mẫu xong; hết 24 giờ nếu không có nghi ngờ ngộ độc thực phẩm mới được hủy mẫu & ghi Sổ Mẫu số 5
+ *    (cảnh báo đỏ nếu để tồn đọng quá 48 giờ trong tủ lưu mẫu chưa hủy vệ sinh hộp).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import {
+  bulkCreateFoodSamples,
+  bulkDisposeFoodSamples,
   createFoodSample,
   disposeFoodSample,
   getFoodSamples,
@@ -31,7 +37,23 @@ const SAMPLE_STATUS_META = {
   sent_to_lab: { label: 'Đã gửi xét nghiệm ATTP', cls: 'is-partial' }
 };
 
-const LIQUID_DISH_KEYWORDS = ['canh', 'súp', 'sup', 'cháo', 'chao', 'sữa', 'sua', 'nước', 'nuoc', 'chè', 'che', 'bún', 'phở'];
+const LIQUID_DISH_KEYWORDS = [
+  'canh',
+  'súp',
+  'sup',
+  'cháo',
+  'chao',
+  'sữa',
+  'sua',
+  'nước',
+  'nuoc',
+  'chè',
+  'che',
+  'bún',
+  'phở',
+  'miến',
+  'bánh canh'
+];
 
 const guessUnitForDish = (dishName = '') => {
   const lower = String(dishName).toLowerCase();
@@ -87,17 +109,118 @@ const createInitialSampleForm = (preset = {}) => {
   };
 };
 
+/**
+ * Mở cửa sổ in Sổ Theo dõi Lưu và Hủy mẫu Thức ăn chuẩn Biểu mẫu số 5 — Phụ lục Quyết định 1246/QĐ-BYT.
+ */
+const openPrintForm5Window = (rows = []) => {
+  if (typeof window === 'undefined') return;
+  const win = window.open('', '_blank', 'width=1060,height=780');
+  if (!win) return;
+  const esc = (s) =>
+    String(s ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+
+  const trs = rows
+    .map(
+      (s, i) => `
+      <tr>
+        <td style="text-align:center">${i + 1}</td>
+        <td><strong>${esc(cleanFoodLabel(s.dishName))}</strong><br/><small>Mã: ${esc(s.sampleCode)}${s.sealCode ? ` · Tem: ${esc(s.sealCode)}` : ''}</small></td>
+        <td>${esc(MEAL_LABELS[s.mealType] || s.mealType)}<br/><small>${Number(s.servingsCount || 30)} suất</small></td>
+        <td style="text-align:center"><strong>${Number(s.sampleWeightGram)} ${esc(s.sampleUnit || 'g')}</strong></td>
+        <td style="text-align:center">${Number(s.storageTemperature)}°C<br/><small>${esc(s.storageFridge || 'Tủ lưu mẫu')}</small></td>
+        <td>${esc(formatDateTimeVN(s.storedAt))}</td>
+        <td>Bếp: ${esc(s.storedByName || '—')}${s.witnessName ? `<br/>CK: ${esc(s.witnessName)}` : ''}</td>
+        <td>${s.disposedAt ? esc(formatDateTimeVN(s.disposedAt)) : '<em>Đang bảo quản</em>'}</td>
+        <td>${s.disposedByName ? `Hủy: ${esc(s.disposedByName)}` : '—'}${s.disposeWitnessName ? `<br/>CK: ${esc(s.disposeWitnessName)}` : ''}</td>
+        <td>${esc(s.notes || SAMPLE_STATUS_META[s.status]?.label || '')}</td>
+      </tr>`
+    )
+    .join('');
+
+  win.document.write(`<!doctype html>
+  <html lang="vi">
+    <head>
+      <meta charset="utf-8" />
+      <title>Mẫu số 5 - Sổ Theo dõi Lưu và Hủy mẫu Thức ăn (QĐ 1246/QĐ-BYT)</title>
+      <style>
+        body { font-family: "Times New Roman", serif; padding: 20px 28px; color: #111; line-height: 1.4; }
+        .top { display: flex; justify-content: space-between; text-align: center; font-size: 13px; }
+        h1 { font-size: 17px; text-align: center; text-transform: uppercase; margin: 12px 0 4px; }
+        .sub { text-align: center; font-size: 12.5px; font-style: italic; margin-bottom: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { border: 1px solid #222; padding: 5px 6px; vertical-align: top; }
+        th { background: #f3f4f6; text-align: center; }
+        .sigs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: 26px; font-size: 13px; }
+      </style>
+    </head>
+    <body>
+      <div class="top">
+        <div><strong>TRƯỜNG MẦM NON BÁN TRÚ</strong><br/>BỘ PHẬN BẾP &amp; Y TẾ HỌC ĐƯỜNG</div>
+        <div><strong>MẪU SỐ 5</strong><br/><em>(Ban hành kèm theo Quyết định số 1246/QĐ-BYT ngày 31/03/2017 của Bộ Y tế)</em></div>
+      </div>
+      <h1>BIỂU MẪU THEO DÕI LƯU VÀ HỦY MẪU THỨC ĂN</h1>
+      <div class="sub">Quy định: Mẫu đặc ≥ 100g, mẫu lỏng ≥ 150ml · Bảo quản lạnh 2°C – 8°C · Thời gian lưu tối thiểu đủ 24 giờ</div>
+      <table>
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Tên mẫu thức ăn &amp; Mã niêm phong</th>
+            <th>Bữa ăn &amp; Số suất</th>
+            <th>Lượng mẫu (g/ml)</th>
+            <th>Nhiệt độ &amp; Tủ lưu</th>
+            <th>Thời gian lấy mẫu (Giờ, ngày)</th>
+            <th>Người lấy mẫu &amp; Chứng kiến</th>
+            <th>Thời gian hủy mẫu (Giờ, ngày)</th>
+            <th>Người hủy mẫu &amp; Chứng kiến</th>
+            <th>Ghi chú</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${trs || '<tr><td colspan="10" style="text-align:center">Chưa có bản ghi mẫu lưu trong kỳ lọc.</td></tr>'}
+        </tbody>
+      </table>
+      <div class="sigs">
+        <div><strong>NGƯỜI LẤY / HỦY MẪU (BẾP)</strong><br/><em>(Ký, ghi rõ họ tên)</em></div>
+        <div><strong>CÁN BỘ Y TẾ GIÁM SÁT</strong><br/><em>(Ký, ghi rõ họ tên)</em></div>
+        <div><strong>XÁC NHẬN BAN GIÁM HIỆU</strong><br/><em>(Ký tên, đóng dấu)</em></div>
+      </div>
+      <script>window.onload = function(){ window.print(); };</script>
+    </body>
+  </html>`);
+  win.document.close();
+};
+
 export default function FoodSampleRegistryPanel({ canManageSamples = false, onFeedback }) {
   const [samples, setSamples] = useState([]);
   const [safetyToday, setSafetyToday] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'stored' | 'ready_dispose' | 'disposed_normal'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'stored' | 'ready_dispose' | 'overdue' | 'disposed_normal'
   const [dateFilter, setDateFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [sampleForm, setSampleForm] = useState(() => createInitialSampleForm());
+
+  const [showBulkCreateModal, setShowBulkCreateModal] = useState(false);
+  const [bulkCreateForm, setBulkCreateForm] = useState({
+    storageTemperature: 4,
+    storageFridge: 'Tủ lưu mẫu chuyên dụng 01',
+    witnessName: '',
+    servingsCount: 35,
+    notes: 'Lấy mẫu trước khi chia suất ăn về các lớp theo QĐ 1246/QĐ-BYT'
+  });
+
   const [disposeTarget, setDisposeTarget] = useState(null);
-  const [disposeForm, setDisposeForm] = useState({ status: 'disposed_normal', notes: 'Đủ 24 giờ, cảm quan mẫu bình thường, không có sự cố ATTP' });
+  const [showBulkDisposeModal, setShowBulkDisposeModal] = useState(false);
+  const [disposeForm, setDisposeForm] = useState({
+    status: 'disposed_normal',
+    disposeWitnessName: '',
+    disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
+    notes: 'Đủ 24 giờ, cảm quan mẫu bình thường, không có sự cố ATTP'
+  });
   const [nowTs, setNowTs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -106,11 +229,13 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   }, []);
 
   useModalIsolation(
-    showCreateModal || Boolean(disposeTarget),
+    showCreateModal || showBulkCreateModal || Boolean(disposeTarget) || showBulkDisposeModal,
     () => {
       if (submitting) return;
       if (showCreateModal) setShowCreateModal(false);
-      if (disposeTarget) setDisposeTarget(null);
+      else if (showBulkCreateModal) setShowBulkCreateModal(false);
+      else if (disposeTarget) setDisposeTarget(null);
+      else if (showBulkDisposeModal) setShowBulkDisposeModal(false);
     },
     submitting
   );
@@ -139,9 +264,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
-  // Tính danh sách các món trong thực đơn hôm nay cần lưu mẫu và trạng thái đã lưu hay chưa
+  // Tính danh sách tất cả món trong thực đơn công bố hôm nay (kể cả trước giờ chốt điểm danh + món thay thế dị ứng)
   const todayExpectedSummary = useMemo(() => {
-    const expectedObj = safetyToday?.expected || {};
+    const expectedObj = safetyToday?.publishedExpected || safetyToday?.expected || {};
+    const allergyDishes = safetyToday?.allergyTrayDishes || [];
     const todaySamples = safetyToday?.samples || [];
     const storedKeySet = new Set(
       todaySamples
@@ -149,17 +275,36 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         .map((s) => `${s.mealType}:${String(s.dishName || '').trim().toLocaleLowerCase('vi')}`)
     );
 
+    const seenKeys = new Set();
     const items = [];
     for (const mealType of ['breakfast', 'morningSnack', 'lunch', 'afternoonSnack']) {
       for (const dishName of expectedObj[mealType] || []) {
         const key = `${mealType}:${String(dishName).trim().toLocaleLowerCase('vi')}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
         items.push({
           mealType,
           dishName,
+          isAllergyTray: false,
           isStored: storedKeySet.has(key)
         });
       }
     }
+    for (const rawPair of allergyDishes) {
+      const [mealType, ...rest] = String(rawPair).split(':');
+      const dishName = rest.join(':').trim();
+      if (!dishName) continue;
+      const key = `${mealType}:${dishName.toLocaleLowerCase('vi')}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      items.push({
+        mealType,
+        dishName,
+        isAllergyTray: true,
+        isStored: storedKeySet.has(key)
+      });
+    }
+
     return {
       all: items,
       missing: items.filter((i) => !i.isStored),
@@ -173,14 +318,17 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       samples.map((item) => {
         const storedTime = new Date(item.storedAt || item.createdAt).getTime();
         const unlockTime = storedTime + 24 * 60 * 60 * 1000;
+        const overdueTime = storedTime + 48 * 60 * 60 * 1000;
         const hoursElapsed = Math.max(0, (nowTs - storedTime) / (3600 * 1000));
         const isReadyToDispose = item.status === 'stored' && nowTs >= unlockTime;
+        const isOverdueDispose = item.status === 'stored' && nowTs >= overdueTime;
         const remainingHours = Math.max(0, Math.ceil((unlockTime - nowTs) / (3600 * 1000)));
         return {
           ...item,
           unlockTime,
           hoursElapsed,
           isReadyToDispose,
+          isOverdueDispose,
           remainingHours
         };
       }),
@@ -195,6 +343,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     () => enrichedSamples.filter((s) => s.isReadyToDispose).length,
     [enrichedSamples]
   );
+  const overdueDisposeCount = useMemo(
+    () => enrichedSamples.filter((s) => s.isOverdueDispose).length,
+    [enrichedSamples]
+  );
   const disposedNormalCount = useMemo(
     () => enrichedSamples.filter((s) => s.status === 'disposed_normal').length,
     [enrichedSamples]
@@ -203,6 +355,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   const visibleSamples = useMemo(() => {
     if (statusFilter === 'stored') return enrichedSamples.filter((s) => s.status === 'stored');
     if (statusFilter === 'ready_dispose') return enrichedSamples.filter((s) => s.isReadyToDispose);
+    if (statusFilter === 'overdue') return enrichedSamples.filter((s) => s.isOverdueDispose);
     if (statusFilter === 'disposed_normal') return enrichedSamples.filter((s) => s.status === 'disposed_normal');
     return enrichedSamples;
   }, [enrichedSamples, statusFilter]);
@@ -233,17 +386,59 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     }
   };
 
-  const handleConfirmDispose = async (event) => {
+  const handleBulkCreateSamples = async (event) => {
     event.preventDefault();
-    if (!disposeTarget || submitting) return;
+    if (submitting || todayExpectedSummary.missing.length === 0) return;
     setSubmitting(true);
     try {
-      const res = await disposeFoodSample(disposeTarget._id, disposeForm);
-      onFeedback?.('success', res.data?.message || 'Đã cập nhật trạng thái mẫu lưu.');
-      setDisposeTarget(null);
+      const itemsPayload = todayExpectedSummary.missing.map((it) => {
+        const guessed = guessUnitForDish(it.dishName);
+        return {
+          mealType: it.mealType,
+          dishName: it.dishName,
+          sampleUnit: guessed.unit,
+          sampleWeightGram: guessed.minWeight
+        };
+      });
+      const res = await bulkCreateFoodSamples({
+        items: itemsPayload,
+        storageTemperature: Number(bulkCreateForm.storageTemperature) || 4,
+        storageFridge: bulkCreateForm.storageFridge,
+        witnessName: bulkCreateForm.witnessName,
+        servingsCount: Number(bulkCreateForm.servingsCount) || 35,
+        notes: bulkCreateForm.notes
+      });
+      onFeedback?.('success', res.data?.message || 'Đã niêm phong lưu mẫu 24h đồng loạt thành công.');
+      setShowBulkCreateModal(false);
       await loadData();
     } catch (err) {
-      onFeedback?.('error', err.response?.data?.message || 'Không thể hủy mẫu lưu.');
+      onFeedback?.('error', err.response?.data?.message || 'Không thể lưu mẫu đồng loạt.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDispose = async (event) => {
+    event.preventDefault();
+    if ((!disposeTarget && !showBulkDisposeModal) || submitting) return;
+    setSubmitting(true);
+    try {
+      if (showBulkDisposeModal) {
+        const res = await bulkDisposeFoodSamples({
+          disposeWitnessName: disposeForm.disposeWitnessName,
+          disposalMethod: disposeForm.disposalMethod,
+          notes: disposeForm.notes
+        });
+        onFeedback?.('success', res.data?.message || 'Đã hủy đồng loạt các mẫu đủ ≥ 24 giờ.');
+        setShowBulkDisposeModal(false);
+      } else {
+        const res = await disposeFoodSample(disposeTarget._id, disposeForm);
+        onFeedback?.('success', res.data?.message || 'Đã cập nhật trạng thái mẫu lưu.');
+        setDisposeTarget(null);
+      }
+      await loadData();
+    } catch (err) {
+      onFeedback?.('error', err.response?.data?.message || 'Không thể xử lý hủy mẫu lưu.');
     } finally {
       setSubmitting(false);
     }
@@ -251,22 +446,68 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
   return (
     <div className="nt-stack">
-      {/* Khung Quy định Pháp luật Việt Nam (Quyết định 1246/QĐ-BYT) ngắn gọn, nhìn 2 giây hiểu ngay */}
+      {/* Khung Quy định Pháp luật Việt Nam (Biểu mẫu số 5 - Quyết định 1246/QĐ-BYT & NĐ 115/2018/NĐ-CP) */}
       <section className="nt-law-banner" aria-label="Quy chuẩn lưu mẫu thức ăn theo Quyết định 1246/QĐ-BYT">
         <div className="nt-law-title">
           <Icon name="shield" size={20} />
           <div>
-            <strong>Chuẩn Lưu mẫu Thực phẩm Bắt buộc — Quyết định 1246/QĐ-BYT (Bộ Y tế Việt Nam)</strong>
-            <span>Áp dụng cho mọi bữa ăn bán trú tại trường mầm non để truy xuất an toàn thực phẩm</span>
+            <strong>Chuẩn Lưu mẫu &amp; Hủy mẫu Thức ăn — Quyết định 1246/QĐ-BYT (Biểu mẫu số 5) &amp; NĐ 115/2018/NĐ-CP</strong>
+            <span>
+              Bắt buộc với mọi bữa ăn bán trú mầm non (≥ 30 suất): lưu riêng từng món ăn chín, canh, sữa, bữa phụ &amp; khay thay thế dị ứng trước khi chia ăn
+            </span>
           </div>
         </div>
         <div className="nt-law-rules">
           <span><strong>Định lượng:</strong> Đặc ≥ 100g · Lỏng ≥ 150ml</span>
           <span><strong>Bảo quản:</strong> Tủ riêng 2°C – 8°C</span>
           <span><strong>Thời gian lưu:</strong> Đủ ≥ 24 giờ</span>
-          <span><strong>Niêm phong:</strong> Hộp tiệt trùng + Tem ký nhận</span>
+          <span><strong>Hủy mẫu:</strong> Ghi Sổ Mẫu số 5 sau 24h (không để tồn &gt; 48h)</span>
         </div>
       </section>
+
+      {/* Cảnh báo nếu có mẫu đã quá 48 giờ vẫn tồn đọng trong tủ lưu mẫu chưa hủy vệ sinh hộp */}
+      {overdueDisposeCount > 0 && (
+        <section
+          style={{
+            padding: '12px 16px',
+            borderRadius: 12,
+            background: '#FEF2F2',
+            border: '1.5px solid #FCA5A5',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10
+          }}
+          role="alert"
+        >
+          <div>
+            <strong style={{ color: '#991B1B', display: 'block', fontSize: 14.5 }}>
+              🚨 CẢNH BÁO TỦ LƯU MẪU: Có {overdueDisposeCount} hộp mẫu đã quá 48 giờ chưa được hủy &amp; tiệt trùng lại hộp!
+            </strong>
+            <span style={{ fontSize: 13, color: '#7F1D1D' }}>
+              Theo QĐ 1246/QĐ-BYT, sau đủ 24 giờ nếu không có sự cố ngộ độc thực phẩm thì phải hủy mẫu, ghi Sổ Mẫu số 5 và rửa sạch tiệt trùng dụng cụ tránh nhiễm chéo.
+            </span>
+          </div>
+          {canManageSamples && (
+            <button
+              type="button"
+              className="button button-danger"
+              onClick={() => {
+                setDisposeForm({
+                  status: 'disposed_normal',
+                  disposeWitnessName: '',
+                  disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
+                  notes: 'Đã quá 24 giờ lưu không phát sinh sự cố ATTP; tiến hành hủy mẫu và tiệt trùng hộp'
+                });
+                setShowBulkDisposeModal(true);
+              }}
+            >
+              ✅ Hủy an toàn {readyDisposeCount} mẫu đã đủ ≥ 24h ngay
+            </button>
+          )}
+        </section>
+      )}
 
       {/* 4 Thẻ chỉ số trọng tâm */}
       <section className="nt-kpi-grid">
@@ -282,13 +523,14 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
         <button
           type="button"
-          className={`nt-kpi-card ${readyDisposeCount > 0 ? 'is-warning' : ''} ${statusFilter === 'ready_dispose' ? 'is-active' : ''
-            }`}
+          className={`nt-kpi-card ${readyDisposeCount > 0 ? 'is-warning' : ''} ${
+            statusFilter === 'ready_dispose' ? 'is-active' : ''
+          }`}
           onClick={() => setStatusFilter(statusFilter === 'ready_dispose' ? 'all' : 'ready_dispose')}
         >
-          <span className="nt-kpi-label">Đã đủ ≥ 24 giờ (Chờ hủy)</span>
+          <span className="nt-kpi-label">Đã đủ ≥ 24 giờ (Đến hạn hủy)</span>
           <strong className="nt-kpi-val text-amber">{readyDisposeCount} mẫu</strong>
-          <small>{readyDisposeCount > 0 ? 'Đã đủ thời gian hủy mẫu theo luật' : 'Chưa có mẫu đến hạn hủy'}</small>
+          <small>{readyDisposeCount > 0 ? 'Được phép hủy mẫu & ghi Sổ Mẫu số 5' : 'Chưa có mẫu đến hạn hủy'}</small>
         </button>
 
         <div className="nt-kpi-card" style={{ cursor: 'default' }}>
@@ -312,18 +554,28 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         >
           <span className="nt-kpi-label">Đã hủy an toàn sau 24h</span>
           <strong className="nt-kpi-val">{disposedNormalCount} mẫu</strong>
-          <small>Lưu vết đầy đủ giờ hủy & người hủy</small>
+          <small>Lưu vết đầy đủ giờ hủy, người hủy &amp; chứng kiến</small>
         </button>
       </section>
 
-      {/* Khối Gợi ý lấy mẫu nhanh 1 chạm cho Trưởng bếp / Phó bếp từ Thực đơn hôm nay */}
+      {/* Khối Gợi ý lấy mẫu nhanh 1 chạm + Nút Niêm phong đồng loạt cho Trưởng bếp / Phó bếp */}
       {canManageSamples && todayExpectedSummary.missing.length > 0 && (
         <section className="nt-quick-sample-box">
-          <div className="nt-quick-sample-head">
+          <div className="nt-quick-sample-head" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div>
               <strong>Món ăn hôm nay chưa lấy mẫu lưu ({todayExpectedSummary.missing.length} món)</strong>
-              <span>Bấm trực tiếp vào từng món bên dưới để mở phiếu niêm phong lưu mẫu 24h (lấy mẫu trước khi chia về lớp):</span>
+              <span>
+                Bấm từng món để ghi lẻ hoặc bấm nút bên phải để niêm phong đồng loạt đủ bộ hộp mẫu hôm nay (tự động nhận diện Đặc ≥100g / Lỏng ≥150ml):
+              </span>
             </div>
+            <button
+              type="button"
+              className="button button-approve-solid"
+              disabled={submitting}
+              onClick={() => setShowBulkCreateModal(true)}
+            >
+              ⚡ Niêm phong lưu mẫu đồng loạt ({todayExpectedSummary.missing.length} món)
+            </button>
           </div>
           <div className="nt-quick-sample-chips">
             {todayExpectedSummary.missing.map((item) => (
@@ -335,7 +587,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               >
                 <Icon name="plus" size={15} />
                 <span>
-                  <strong>{item.dishName}</strong>
+                  <strong>
+                    {item.dishName}
+                    {item.isAllergyTray ? ' [Khay dị ứng]' : ''}
+                  </strong>
                   <small>{MEAL_LABELS[item.mealType] || item.mealType}</small>
                 </span>
               </button>
@@ -344,14 +599,14 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         </section>
       )}
 
-      {/* Bảng Sổ Lưu mẫu Thực phẩm 24h chính thức */}
+      {/* Bảng Sổ Lưu mẫu Thực phẩm 24h chính thức (Mẫu số 5 - QĐ 1246/QĐ-BYT) */}
       <section className="finance-panel">
         <div className="finance-panel-header">
           <div className="finance-panel-title">
-            <p className="card-kicker">SỔ THEO DÕI LƯU MẪU & HỦY MẪU THỨC ĂN (MẪU PHỤ LỤC 2 - QĐ 1246/QĐ-BYT)</p>
-            <h2>Danh sách mẫu thực phẩm lưu trữ & đối chứng 24 giờ</h2>
+            <p className="card-kicker">BIỂU MẪU SỐ 5 — SỔ THEO DÕI LƯU VÀ HỦY MẪU THỨC ĂN (QUYẾT ĐỊNH 1246/QĐ-BYT)</p>
+            <h2>Danh sách mẫu thực phẩm lưu trữ &amp; đối chứng 24 giờ</h2>
           </div>
-          <div className="classroom-actions">
+          <div className="classroom-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
             <input
               type="date"
               aria-label="Lọc theo ngày bữa ăn"
@@ -364,10 +619,35 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 Xem tất cả ngày
               </button>
             )}
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => openPrintForm5Window(visibleSamples)}
+              title="In Sổ Theo dõi Lưu và Hủy mẫu thức ăn đúng chuẩn Mẫu số 5 - QĐ 1246/QĐ-BYT phục vụ thanh tra Y tế"
+            >
+              🖨️ In Sổ Mẫu số 5
+            </button>
             <button type="button" className="button button-secondary" onClick={loadData} disabled={loading}>
               <Icon name="refresh" size={16} />
               Làm mới
             </button>
+            {canManageSamples && readyDisposeCount > 0 && (
+              <button
+                type="button"
+                className="button button-approve-solid"
+                onClick={() => {
+                  setDisposeForm({
+                    status: 'disposed_normal',
+                    disposeWitnessName: '',
+                    disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
+                    notes: 'Đã lưu đủ ≥ 24 giờ, mẫu bình thường, không có sự cố ATTP; hủy mẫu an toàn'
+                  });
+                  setShowBulkDisposeModal(true);
+                }}
+              >
+                ✅ Hủy đồng loạt ({readyDisposeCount} mẫu đủ 24h)
+              </button>
+            )}
             {canManageSamples && (
               <button type="button" className="button button-primary" onClick={() => openQuickSampleModal()}>
                 <Icon name="plus" size={16} />
@@ -383,6 +663,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               ['all', `Tất cả mẫu (${enrichedSamples.length})`],
               ['stored', `Đang bảo quản (${storedCount})`],
               ['ready_dispose', `Đã đủ ≥ 24h chờ hủy (${readyDisposeCount})`],
+              ...(overdueDisposeCount > 0 ? [['overdue', `🚨 Quá 48h chưa hủy (${overdueDisposeCount})`]] : []),
               ['disposed_normal', `Đã hủy an toàn (${disposedNormalCount})`]
             ].map(([key, label]) => (
               <button
@@ -407,7 +688,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             <strong>Chưa có bản ghi mẫu lưu thực phẩm nào trong bộ lọc này</strong>
             <p>
               {canManageSamples
-                ? 'Hãy bấm "Ghi nhận mẫu lưu 24h" trước khi chia thức ăn về các lớp để đảm bảo tuân thủ Quyết định 1246/QĐ-BYT.'
+                ? 'Hãy bấm "Ghi nhận mẫu lưu 24h" hoặc "Niêm phong lưu mẫu đồng loạt" trước khi chia thức ăn về các lớp để tuân thủ Quyết định 1246/QĐ-BYT.'
                 : 'Khi bộ phận Bếp niêm phong và lưu mẫu thức ăn hàng ngày, toàn bộ thông tin nhiệt độ, định lượng và giờ hủy sẽ hiển thị tại đây.'}
             </p>
           </div>
@@ -416,11 +697,11 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             <table className="finance-table">
               <thead>
                 <tr>
-                  <th>Mã mẫu & Tem niêm phong</th>
-                  <th>Món ăn & Bữa ăn</th>
-                  <th>Định lượng & Tủ lạnh</th>
-                  <th>Giờ lấy mẫu & Mốc đủ 24h</th>
-                  <th>Người lưu / Chứng kiến</th>
+                  <th>Mã mẫu &amp; Tem niêm phong</th>
+                  <th>Món ăn &amp; Bữa ăn</th>
+                  <th>Định lượng &amp; Tủ lạnh</th>
+                  <th>Giờ lấy mẫu &amp; Hạn hủy 24h</th>
+                  <th>Người lưu / Hủy / Chứng kiến</th>
                   <th>Trạng thái pháp lý</th>
                   {canManageSamples && <th>Thao tác</th>}
                 </tr>
@@ -429,19 +710,19 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 {visibleSamples.map((sample) => {
                   const statusMeta = SAMPLE_STATUS_META[sample.status] || { label: sample.status, cls: 'is-cancelled' };
                   return (
-                    <tr key={sample._id}>
+                    <tr key={sample._id} style={sample.isOverdueDispose ? { background: '#FEF2F2' } : undefined}>
                       <td>
                         <div className="finance-student-cell">
                           <strong>{sample.sampleCode}</strong>
-                          <span>
-                            {sample.sealCode ? `Tem: ${sample.sealCode}` : 'Hộp tiệt trùng nắp kín'}
-                          </span>
+                          <span>{sample.sealCode ? `Tem: ${sample.sealCode}` : 'Hộp tiệt trùng nắp kín'}</span>
                         </div>
                       </td>
                       <td>
                         <div className="finance-student-cell">
                           <strong>{cleanFoodLabel(sample.dishName)}</strong>
-                          <span>{MEAL_LABELS[sample.mealType] || sample.mealType}</span>
+                          <span>
+                            {MEAL_LABELS[sample.mealType] || sample.mealType} · {sample.servingsCount || 30} suất
+                          </span>
                         </div>
                       </td>
                       <td>
@@ -458,30 +739,40 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                           <span>
                             {sample.status === 'disposed_normal' || sample.status === 'sent_to_lab'
                               ? `Hủy/Xử lý: ${formatDateTimeVN(sample.disposedAt)}`
-                              : sample.isReadyToDispose
-                                ? '✓ Đã lưu đủ ≥ 24 giờ'
-                                : `Mở hủy sau: ${formatDateTimeVN(sample.unlockTime)} (còn ~${sample.remainingHours}h)`}
+                              : sample.isOverdueDispose
+                                ? '🚨 Đã quá 48h — Cần hủy & tiệt trùng hộp ngay!'
+                                : sample.isReadyToDispose
+                                  ? '✓ Đã đủ ≥ 24 giờ — Đến hạn hủy mẫu'
+                                  : `Được hủy từ: ${formatDateTimeVN(sample.unlockTime)} (còn ~${sample.remainingHours}h)`}
                           </span>
                         </div>
                       </td>
                       <td>
                         <div className="finance-student-cell">
-                          <strong>Bếp: {sample.storedByName || '—'}</strong>
+                          <strong>Bếp lưu: {sample.storedByName || '—'}</strong>
                           <span>
-                            {sample.witnessName
-                              ? `Chứng kiến: ${sample.witnessName}`
-                              : sample.disposedByName
-                                ? `Người hủy: ${sample.disposedByName}`
-                                : 'Đã kiểm cảm quan đạt'}
+                            {sample.witnessName ? `CK lưu: ${sample.witnessName} · ` : ''}
+                            {sample.disposedByName
+                              ? `Người hủy: ${sample.disposedByName}${sample.disposeWitnessName ? ` (CK: ${sample.disposeWitnessName})` : ''}`
+                              : 'Đã kiểm cảm quan đạt'}
                           </span>
                         </div>
                       </td>
                       <td>
                         <span
-                          className={`finance-badge ${sample.isReadyToDispose ? 'is-partial' : statusMeta.cls
-                            }`}
+                          className={`finance-badge ${
+                            sample.isOverdueDispose
+                              ? 'is-unpaid'
+                              : sample.isReadyToDispose
+                                ? 'is-partial'
+                                : statusMeta.cls
+                          }`}
                         >
-                          {sample.isReadyToDispose ? 'Đủ 24h · Chờ hủy mẫu' : statusMeta.label}
+                          {sample.isOverdueDispose
+                            ? 'Quá 48h · Phải hủy ngay'
+                            : sample.isReadyToDispose
+                              ? 'Đủ 24h · Chờ hủy mẫu'
+                              : statusMeta.label}
                         </span>
                       </td>
                       {canManageSamples && (
@@ -494,18 +785,21 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                 disabled={!sample.isReadyToDispose}
                                 title={
                                   sample.isReadyToDispose
-                                    ? 'Đã đủ 24 giờ, bấm để ghi nhận hủy mẫu an toàn'
-                                    : 'Theo QĐ 1246/QĐ-BYT, chỉ được hủy mẫu bình thường sau đủ 24 giờ lưu'
+                                    ? 'Đã đủ 24 giờ, bấm để ghi nhận hủy mẫu an toàn vào Mẫu số 5'
+                                    : 'Theo QĐ 1246/QĐ-BYT, nghiêm cấm hủy mẫu bình thường khi chưa đủ 24 giờ lưu'
                                 }
                                 onClick={() => {
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'disposed_normal',
+                                    disposeWitnessName: sample.witnessName || '',
+                                    disposalMethod:
+                                      'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
                                     notes: 'Đủ 24 giờ, mẫu bình thường, hủy mẫu an toàn theo quy định'
                                   });
                                 }}
                               >
-                                {sample.isReadyToDispose ? 'Hủy mẫu (Đủ 24h)' : `Chờ đủ 24h (${sample.remainingHours}h)`}
+                                {sample.isReadyToDispose ? 'Hủy mẫu (Đủ 24h)' : `Khóa hủy (${sample.remainingHours}h)`}
                               </button>
                               <button
                                 type="button"
@@ -514,6 +808,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'investigating',
+                                    disposeWitnessName: '',
+                                    disposalMethod: '',
                                     notes: ''
                                   });
                                 }}
@@ -529,6 +825,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                 setDisposeTarget(sample);
                                 setDisposeForm({
                                   status: 'sent_to_lab',
+                                  disposeWitnessName: '',
+                                  disposalMethod: 'Bàn giao nguyên niêm phong cho cơ quan Y tế kiểm nghiệm',
                                   notes: 'Bàn giao mẫu niêm phong cho cơ quan y tế kiểm nghiệm'
                                 });
                               }}
@@ -549,7 +847,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         )}
       </section>
 
-      {/* MODAL GHI NHẬN LƯU MẪU 24H TINH GỌN, ĐÚNG PHÁP LUẬT */}
+      {/* MODAL 1: GHI NHẬN LƯU MẪU LẺ 24H ĐÚNG PHÁP LUẬT */}
       {showCreateModal &&
         createPortal(
           <div className="modal-backdrop" role="presentation">
@@ -563,7 +861,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             >
               <div className="card-heading" style={{ padding: '0 0 14px' }}>
                 <div>
-                  <p className="card-kicker">NIÊM PHONG MẪU THỨC ĂN · QUYẾT ĐỊNH 1246/QĐ-BYT</p>
+                  <p className="card-kicker">NIÊM PHONG MẪU THỨC ĂN · BIỂU MẪU SỐ 5 (QĐ 1246/QĐ-BYT)</p>
                   <h2>Ghi nhận Lưu mẫu Thực phẩm 24 giờ</h2>
                   <p>Lấy mẫu ngay trước khi ăn; hộp đựng tiệt trùng, dán tem niêm phong và lưu ở 2°C – 8°C.</p>
                 </div>
@@ -578,19 +876,19 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 </button>
               </div>
 
-              {/* Chọn nhanh món từ thực đơn đã duyệt hôm nay nếu có */}
               {todayExpectedSummary.missing.length > 0 && (
                 <div className="nt-modal-dish-picks">
-                  <span>Chọn nhanh món hôm nay:</span>
+                  <span>Chọn nhanh món hôm nay (kể cả cơm trắng đi kèm):</span>
                   <div>
-                    {todayExpectedSummary.missing.map((item) => (
+                    {[...todayExpectedSummary.missing, { mealType: 'lunch', dishName: 'Cơm trắng' }].map((item) => (
                       <button
                         key={`${item.mealType}-${item.dishName}`}
                         type="button"
-                        className={`nt-chip ${sampleForm.dishName === item.dishName && sampleForm.mealType === item.mealType
+                        className={`nt-chip ${
+                          sampleForm.dishName === item.dishName && sampleForm.mealType === item.mealType
                             ? 'is-selected'
                             : ''
-                          }`}
+                        }`}
                         onClick={() => {
                           const guessed = guessUnitForDish(item.dishName);
                           setSampleForm((prev) => ({
@@ -635,7 +933,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   <input
                     type="text"
                     required
-                    placeholder="VD: Cháo gà / Canh bí đỏ..."
+                    placeholder="VD: Cháo gà / Canh bí đỏ / Cơm trắng..."
                     value={sampleForm.dishName}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -662,12 +960,13 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                       setSampleForm((prev) => ({
                         ...prev,
                         sampleUnit: unit,
-                        sampleWeightGram: unit === 'ml' ? Math.max(150, prev.sampleWeightGram) : Math.max(100, prev.sampleWeightGram)
+                        sampleWeightGram:
+                          unit === 'ml' ? Math.max(150, prev.sampleWeightGram) : Math.max(100, prev.sampleWeightGram)
                       }));
                     }}
                   >
-                    <option value="g">Thức ăn đặc — Tối thiểu ≥ 100 gram (g)</option>
-                    <option value="ml">Thức ăn lỏng — Tối thiểu ≥ 150 mililit (ml)</option>
+                    <option value="g">Thức ăn đặc / khô / rau / quả — Tối thiểu ≥ 100 gram (g)</option>
+                    <option value="ml">Thức ăn lỏng (canh, súp, sữa...) — Tối thiểu ≥ 150 mililit (ml)</option>
                   </select>
                 </label>
 
@@ -719,10 +1018,21 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 </label>
 
                 <label>
-                  Người chứng kiến niêm phong (Y tế / BGH)
+                  Số suất ăn phục vụ của bữa *
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={sampleForm.servingsCount}
+                    onChange={(e) => setSampleForm((prev) => ({ ...prev, servingsCount: e.target.value }))}
+                  />
+                </label>
+
+                <label className="form-wide">
+                  Người chứng kiến niêm phong (Y tế học đường / Ban Giám hiệu)
                   <input
                     type="text"
-                    placeholder="VD: Cô Nguyễn Thị Hoa (Y tế trường)"
+                    placeholder="VD: Cô Nguyễn Thị Hoa (Nhân viên Y tế trường)"
                     value={sampleForm.witnessName}
                     onChange={(e) => setSampleForm((prev) => ({ ...prev, witnessName: e.target.value }))}
                   />
@@ -736,7 +1046,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                     required
                   />
                   <span>
-                    Xác nhận dụng cụ lưu mẫu có nắp đậy kín đã tiệt trùng, lấy mẫu trước khi ăn và dán tem niêm phong đầy đủ.
+                    Xác nhận dụng cụ lưu mẫu riêng biệt từng món có nắp đậy kín đã tiệt trùng, lấy mẫu trước khi ăn và dán tem niêm phong đầy đủ.
                   </span>
                 </label>
               </div>
@@ -751,7 +1061,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   Hủy bỏ
                 </button>
                 <button type="submit" className="button button-approve-solid" disabled={submitting}>
-                  {submitting ? 'Đang lưu...' : 'Niêm phong & Ghi sổ lưu mẫu 24h'}
+                  {submitting ? 'Đang lưu...' : 'Niêm phong & Ghi Sổ Mẫu số 5'}
                 </button>
               </div>
             </form>
@@ -759,13 +1069,131 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
           document.body
         )}
 
-      {/* MODAL HỦY MẪU SAU 24H HOẶC NIÊM PHONG SỰ CỐ */}
-      {disposeTarget &&
+      {/* MODAL 2: NIÊM PHONG LƯU MẪU ĐỒNG LOẠT TẤT CẢ MÓN CHƯA LẤY HÔM NAY */}
+      {showBulkCreateModal &&
         createPortal(
           <div className="modal-backdrop" role="presentation">
             <form
               className="content-card student-form"
-              style={{ width: 'min(520px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+              style={{ width: 'min(640px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleBulkCreateSamples}
+            >
+              <div className="card-heading" style={{ padding: '0 0 12px' }}>
+                <div>
+                  <p className="card-kicker">NIÊM PHONG ĐỒNG LOẠT · BIỂU MẪU SỐ 5 (QĐ 1246/QĐ-BYT)</p>
+                  <h2>Lưu mẫu 24h cho {todayExpectedSummary.missing.length} món ăn hôm nay</h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  disabled={submitting}
+                  onClick={() => setShowBulkCreateModal(false)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: '#F8FCF3',
+                  border: '1px solid #CFE8B4',
+                  marginBottom: 14,
+                  fontSize: 13
+                }}
+              >
+                <strong>Danh sách hộp mẫu sẽ cấp mã niêm phong riêng biệt:</strong>
+                <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+                  {todayExpectedSummary.missing.map((it) => {
+                    const g = guessUnitForDish(it.dishName);
+                    return (
+                      <li key={`${it.mealType}-${it.dishName}`}>
+                        <strong>{it.dishName}</strong> ({MEAL_LABELS[it.mealType]}) — Định lượng chuẩn:{' '}
+                        <strong>
+                          ≥ {g.minWeight} {g.unit}
+                        </strong>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <div className="student-form-grid">
+                <label>
+                  Nhiệt độ tủ lưu mẫu thực tế (2°C – 8°C) *
+                  <input
+                    type="number"
+                    min="2"
+                    max="8"
+                    step="0.5"
+                    required
+                    value={bulkCreateForm.storageTemperature}
+                    onChange={(e) =>
+                      setBulkCreateForm((prev) => ({ ...prev, storageTemperature: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Tủ lưu mẫu chuyên dụng *
+                  <select
+                    value={bulkCreateForm.storageFridge}
+                    onChange={(e) => setBulkCreateForm((prev) => ({ ...prev, storageFridge: e.target.value }))}
+                  >
+                    <option value="Tủ lưu mẫu chuyên dụng 01">Tủ lưu mẫu chuyên dụng 01</option>
+                    <option value="Tủ lưu mẫu chuyên dụng 02">Tủ lưu mẫu chuyên dụng 02</option>
+                    <option value="Ngăn mát tủ lưu mẫu Bếp chính">Ngăn mát tủ lưu mẫu Bếp chính</option>
+                  </select>
+                </label>
+                <label>
+                  Số suất ăn phục vụ *
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={bulkCreateForm.servingsCount}
+                    onChange={(e) => setBulkCreateForm((prev) => ({ ...prev, servingsCount: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Người chứng kiến niêm phong (Y tế / BGH)
+                  <input
+                    type="text"
+                    placeholder="VD: Cô Nguyễn Thị Hoa (Y tế trường)"
+                    value={bulkCreateForm.witnessName}
+                    onChange={(e) => setBulkCreateForm((prev) => ({ ...prev, witnessName: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={submitting}
+                  onClick={() => setShowBulkCreateModal(false)}
+                >
+                  Hủy
+                </button>
+                <button type="submit" className="button button-approve-solid" disabled={submitting}>
+                  {submitting ? 'Đang niêm phong...' : `⚡ Niêm phong đủ ${todayExpectedSummary.missing.length} hộp mẫu`}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* MODAL 3: HỦY MẪU SAU 24H (LẺ HOẶC ĐỒNG LOẠT) / NIÊM PHONG SỰ CỐ */}
+      {(disposeTarget || showBulkDisposeModal) &&
+        createPortal(
+          <div className="modal-backdrop" role="presentation">
+            <form
+              className="content-card student-form"
+              style={{ width: 'min(540px, 100%)', maxHeight: '90dvh', overflowY: 'auto' }}
               role="dialog"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
@@ -773,44 +1201,63 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
             >
               <div className="card-heading" style={{ padding: '0 0 14px' }}>
                 <div>
-                  <p className="card-kicker">XỬ LÝ MẪU THỰC PHẨM LƯU TRỮ</p>
+                  <p className="card-kicker">XỬ LÝ &amp; GHI SỔ MẪU SỐ 5 · QUYẾT ĐỊNH 1246/QĐ-BYT</p>
                   <h2>
-                    {disposeForm.status === 'disposed_normal'
-                      ? 'Xác nhận Hủy mẫu lưu sau 24 giờ'
-                      : 'Niêm phong / Gửi xét nghiệm ATTP'}
+                    {showBulkDisposeModal
+                      ? `Hủy an toàn đồng loạt ${readyDisposeCount} mẫu đã đủ ≥ 24 giờ`
+                      : disposeForm.status === 'disposed_normal'
+                        ? 'Xác nhận Hủy mẫu lưu sau 24 giờ'
+                        : 'Niêm phong / Gửi xét nghiệm ATTP'}
                   </h2>
-                  <p>
-                    Mẫu: <strong>{cleanFoodLabel(disposeTarget.dishName)}</strong> ({disposeTarget.sampleCode})
-                  </p>
+                  {disposeTarget && (
+                    <p>
+                      Mẫu: <strong>{cleanFoodLabel(disposeTarget.dishName)}</strong> ({disposeTarget.sampleCode})
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng cửa sổ xử lý mẫu"
                   disabled={submitting}
-                  onClick={() => setDisposeTarget(null)}
+                  onClick={() => {
+                    setDisposeTarget(null);
+                    setShowBulkDisposeModal(false);
+                  }}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
 
               <div className="student-form-grid">
+                {!showBulkDisposeModal && disposeTarget && (
+                  <label className="form-wide">
+                    Hình thức xử lý
+                    <select
+                      value={disposeForm.status}
+                      onChange={(e) => setDisposeForm((prev) => ({ ...prev, status: e.target.value }))}
+                    >
+                      {disposeTarget.isReadyToDispose && (
+                        <option value="disposed_normal">Hủy mẫu bình thường (Đã lưu đủ ≥ 24 giờ, an toàn)</option>
+                      )}
+                      <option value="investigating">Giữ niêm phong phục vụ kiểm tra nghi ngờ sự cố ATTP</option>
+                      <option value="sent_to_lab">Bàn giao mẫu đi kiểm nghiệm tại cơ quan Y tế</option>
+                    </select>
+                  </label>
+                )}
+
                 <label className="form-wide">
-                  Hình thức xử lý
-                  <select
-                    value={disposeForm.status}
-                    onChange={(e) => setDisposeForm((prev) => ({ ...prev, status: e.target.value }))}
-                  >
-                    {disposeTarget.isReadyToDispose && (
-                      <option value="disposed_normal">Hủy mẫu bình thường (Đã lưu đủ ≥ 24 giờ, an toàn)</option>
-                    )}
-                    <option value="investigating">Giữ niêm phong phục vụ kiểm tra nghi ngờ sự cố ATTP</option>
-                    <option value="sent_to_lab">Bàn giao mẫu đi kiểm nghiệm tại cơ quan Y tế</option>
-                  </select>
+                  Người chứng kiến hủy mẫu (Nhân viên Y tế / BGH)
+                  <input
+                    type="text"
+                    placeholder="VD: Cô Nguyễn Thị Hoa (Nhân viên Y tế trường)"
+                    value={disposeForm.disposeWitnessName}
+                    onChange={(e) => setDisposeForm((prev) => ({ ...prev, disposeWitnessName: e.target.value }))}
+                  />
                 </label>
 
                 <label className="form-wide">
-                  Ghi chú biên bản xử lý *
+                  Ghi chú tình trạng mẫu khi hủy / xử lý *
                   <textarea
                     required
                     rows={3}
@@ -826,16 +1273,23 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   type="button"
                   className="button button-secondary"
                   disabled={submitting}
-                  onClick={() => setDisposeTarget(null)}
+                  onClick={() => {
+                    setDisposeTarget(null);
+                    setShowBulkDisposeModal(false);
+                  }}
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className={`button ${disposeForm.status === 'disposed_normal' ? 'button-approve-solid' : 'button-danger'}`}
+                  className={`button ${
+                    showBulkDisposeModal || disposeForm.status === 'disposed_normal'
+                      ? 'button-approve-solid'
+                      : 'button-danger'
+                  }`}
                   disabled={submitting}
                 >
-                  {submitting ? 'Đang lưu...' : 'Xác nhận ghi vào sổ'}
+                  {submitting ? 'Đang ghi sổ...' : 'Xác nhận ghi vào Sổ Mẫu số 5'}
                 </button>
               </div>
             </form>
@@ -845,4 +1299,3 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     </div>
   );
 }
-

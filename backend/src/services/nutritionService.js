@@ -10,6 +10,7 @@ const Supplier = require('../models/zone5_nutrition/Supplier');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const { addWorkDays, getWorkDate, getWorkDateRange, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 const { enrichDishScientificProfile } = require('./pediatricNutritionScienceService');
+const { resolveIngredientStoragePolicy, evaluateLotShelfLifeCompliance } = require('./foodStorageRegulationService');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -19,7 +20,7 @@ const ALLERGEN_CODES = [
 
 const ALLERGEN_ALIASES = {
     gluten: ['gluten', 'wheat', 'lúa mì', 'lua mi', 'bot mi', 'bột mì', 'celiac'],
-    crustacean: ['crustacean', 'shrimp', 'crab', 'shellfish', 'tôm', 'tom', 'cua', 'ghẹ', 'giáp xác'],
+    crustacean: ['crustacean', 'shrimp', 'crab', 'shellfish', 'seafood', 'tôm', 'tom', 'cua', 'ghẹ', 'giáp xác'],
     fish: ['fish', 'cá', 'cá hồi', 'ca hoi', 'cá quả', 'cá lóc', 'cá thu', 'cá basa'],
     egg: ['egg', 'trứng', 'trung'],
     milk: ['milk', 'dairy', 'lactose', 'sữa', 'sua', 'sữa bò', 'sua bo'],
@@ -1149,13 +1150,41 @@ const getInventoryAlerts = async (tenantId = null) => {
             quantity: { $gt: 0 },
             status: { $nin: ['disposed', 'depleted'] }
         })
-            .select('ingredientId ingredientName quantity unit expiryDate storageLocation status costPerUnit')
+            .select('ingredientId ingredientName quantity unit expiryDate importedAt createdAt storageLocation storageType storageGroup maxStorageDays status costPerUnit')
             .lean()
     ]);
+
+    const masterMap = new Map(masterIngredients.map((m) => [String(m._id), m]));
+    const storageBreakdown = {
+        freshLotsCount: 0,
+        chilledLotsCount: 0,
+        frozenLotsCount: 0,
+        dryLotsCount: 0,
+        mustDisposeNowLotsCount: 0,
+        disposeDueTodayLotsCount: 0
+    };
 
     const lotSummaryByIngredient = new Map();
     for (const lot of activeLots) {
         const key = String(lot.ingredientId);
+        const masterDoc = masterMap.get(key) || { name: lot.ingredientName };
+        const inferredFrozen = lot.storageType === 'frozen' || /tủ đông|kho đông|cấp đông|-18/i.test(String(lot.storageLocation || '')) ? 'frozen' : '';
+        const policy = resolveIngredientStoragePolicy(masterDoc, inferredFrozen);
+        const compliance = evaluateLotShelfLifeCompliance({
+            importedAt: lot.importedAt || lot.createdAt,
+            expiryDate: lot.expiryDate,
+            policy,
+            todayStart
+        });
+
+        if (compliance.storageType === 'fresh') storageBreakdown.freshLotsCount += 1;
+        else if (compliance.storageType === 'chilled') storageBreakdown.chilledLotsCount += 1;
+        else if (compliance.storageType === 'frozen') storageBreakdown.frozenLotsCount += 1;
+        else storageBreakdown.dryLotsCount += 1;
+
+        if (compliance.mustDisposeNow) storageBreakdown.mustDisposeNowLotsCount += 1;
+        else if (compliance.disposeDueToday) storageBreakdown.disposeDueTodayLotsCount += 1;
+
         if (!lotSummaryByIngredient.has(key)) {
             lotSummaryByIngredient.set(key, {
                 validStock: 0,
@@ -1191,6 +1220,7 @@ const getInventoryAlerts = async (tenantId = null) => {
 
     for (const master of masterIngredients) {
         const key = String(master._id);
+        const masterPolicy = resolveIngredientStoragePolicy(master);
         const bucket = lotSummaryByIngredient.get(key) || {
             validStock: 0,
             expiredLotsCount: 0,
@@ -1251,6 +1281,13 @@ const getInventoryAlerts = async (tenantId = null) => {
             name: master.name,
             code: master.code,
             category: master.category,
+            storageType: masterPolicy.storageType,
+            storageTypeLabelVi: masterPolicy.storageTypeLabelVi,
+            storageGroup: masterPolicy.code,
+            storageGroupLabelVi: masterPolicy.labelVi,
+            maxStorageDays: masterPolicy.maxStorageDays,
+            recommendedTemp: masterPolicy.recommendedTemp,
+            shelfRuleVi: masterPolicy.shelfRuleVi,
             unit: master.unit,
             unitVi,
             standardPrice: master.standardPrice || 0,
@@ -1282,7 +1319,8 @@ const getInventoryAlerts = async (tenantId = null) => {
         lowStockAlerts,
         depletedAlerts,
         stockLevels,
-        tierCounts
+        tierCounts,
+        storageBreakdown
     };
 };
 

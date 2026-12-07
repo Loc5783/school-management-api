@@ -51,6 +51,66 @@ const InventorySchema = new mongoose.Schema({
         type: String,
         default: 'Kho thực phẩm chung'
     },
+    // Phân loại bảo quản theo quy định VSATTP bếp ăn mầm non (Đồ tươi / Đồ mát / Đông lạnh / Đồ khô)
+    storageType: {
+        type: String,
+        enum: ['fresh', 'chilled', 'frozen', 'dry'],
+        default: 'dry'
+    },
+    storageGroup: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    importedAt: {
+        type: Date,
+        default: Date.now
+    },
+    manufactureDate: {
+        type: Date,
+        default: null
+    },
+    maxStorageDays: {
+        type: Number,
+        min: 1,
+        max: 365,
+        default: 7
+    },
+    mustDisposeDate: {
+        type: Date,
+        default: null
+    },
+    recommendedTemp: {
+        type: String,
+        trim: true,
+        default: ''
+    },
+    // Lưu vết Biên bản tiêu hủy thực phẩm quá hạn / hư hỏng theo Luật ATTP 55/2010/QH12 & QĐ 1246/QĐ-BYT
+    disposedAt: {
+        type: Date,
+        default: null
+    },
+    disposedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+    },
+    disposedByName: {
+        type: String,
+        default: ''
+    },
+    disposalReasonCode: {
+        type: String,
+        default: ''
+    },
+    disposalMethod: {
+        type: String,
+        default: ''
+    },
+    disposalWitnessName: {
+        type: String,
+        default: ''
+    },
     status: {
         type: String,
         enum: ['available', 'near_expiry', 'expired', 'depleted', 'disposed'],

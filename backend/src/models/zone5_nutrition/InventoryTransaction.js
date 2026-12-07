@@ -75,6 +75,19 @@ const InventoryTransactionSchema = new mongoose.Schema({
         type: String,
         default: ''
     },
+    // Thông tin Biên bản Tiêu hủy Thực phẩm (áp dụng khi `type === 'spoilage'`)
+    disposalReasonCode: {
+        type: String,
+        default: ''
+    },
+    disposalMethod: {
+        type: String,
+        default: ''
+    },
+    witnessName: {
+        type: String,
+        default: ''
+    },
     // Phiếu hoàn trả chỉ được lập từ một phiếu xuất đã có và một lô FEFO cụ thể.
     sourceExportTransactionId: {
         type: mongoose.Schema.Types.ObjectId,
