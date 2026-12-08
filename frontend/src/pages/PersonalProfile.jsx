@@ -437,7 +437,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                 <span className="hn-profile-tag">Mã NV: {employee.employeeCode}</span>
               )}
               <span className="hn-profile-tag">
-                {tenant?.name || tenant?.code || 'Trường Mầm non Hoa Nắng'}
+                {tenant?.name || tenant?.code || 'Hệ thống Kindexa'}
                 {employee?.campus ? ` · ${employee.campus}` : ''}
               </span>
               {(profileData?.assignedClassrooms || []).map((cls) => (

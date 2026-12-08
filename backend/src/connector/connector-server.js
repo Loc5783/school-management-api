@@ -1800,7 +1800,7 @@ if (require.main === module) {
   const server = createConnectorHttpServer();
   server.listen(DEFAULT_CONNECTOR_PORT, DEFAULT_CONNECTOR_HOST, () => {
     console.log('================================================================');
-    console.log('  BO KET NOI MAY CHAM CONG NOI BO HOA NANG (LOCAL LAN CONNECTOR)');
+    console.log('  BO KET NOI MAY CHAM CONG NOI BO KINDEXA (LOCAL LAN CONNECTOR)');
     console.log(`  Trang thai : DANG HOAT DONG TAI http://${DEFAULT_CONNECTOR_HOST}:${DEFAULT_CONNECTOR_PORT}`);
     console.log(`  Mang LAN   : ${getLocalMachineLanIps().join(', ') || 'Chua ket noi mang'}`);
     console.log('  Ban co the thu nho cua so nay va thao tac tren trang Web!');

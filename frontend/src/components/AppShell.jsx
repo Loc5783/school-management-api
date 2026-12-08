@@ -38,7 +38,7 @@ const readStoredJson = (key) => {
 const allNavItems = [
   { to: '/dashboard', label: 'Tổng quan', icon: 'grid', roles: ['admin', 'principal', 'teacher'], theme: 'system' },
   { to: '/principal', label: 'Sổ điều hành', icon: 'chart', roles: ['admin', 'principal'], theme: 'system' },
-  { to: '/campuses', label: 'Hồ sơ & Cài đặt Trường', icon: 'classes', roles: ['admin', 'principal'], theme: 'system' },
+  { to: '/campuses', label: 'Cài đặt Vận hành Nhà trường', icon: 'settings', roles: ['admin', 'principal'], theme: 'system' },
   { to: '/accounts', label: 'Tài khoản & vai trò', icon: 'shield', roles: ['admin', 'hr'], theme: 'hr' },
   { to: '/students', label: 'Học sinh', icon: 'students', roles: ['admin', 'principal', 'teacher', 'hr'], theme: 'student' },
   { to: '/classrooms', label: 'Lớp học', icon: 'classes', roles: ['admin', 'principal'], theme: 'student' },
@@ -92,8 +92,7 @@ const adminNavSections = [
     icon: 'settings',
     theme: 'system',
     items: [
-      { to: '/campuses?tab=settings', label: 'Cài đặt Vận hành Nhà trường', icon: 'settings' },
-      { to: '/campuses', label: 'Hồ sơ Nhà trường & Gói Phần mềm', icon: 'classes' },
+      { to: '/campuses', label: 'Cài đặt Vận hành Nhà trường', icon: 'settings' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'grid' },
     ],
   },
@@ -581,7 +580,7 @@ const isNavItemActive = (itemTo, pathname, search) => {
     return true;
   }
 
-  if (targetPath === '/payroll' || targetPath === '/timekeeping') {
+  if (targetPath === '/payroll' || targetPath === '/timekeeping' || targetPath === '/campuses') {
     // Mỗi vai trò chỉ có duy nhất 1 mục trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
     return true;
   }
@@ -591,13 +590,6 @@ const isNavItemActive = (itemTo, pathname, search) => {
       return currentTab === targetTab;
     }
     return !currentTab || currentTab === 'employees';
-  }
-
-  if (targetPath === '/campuses') {
-    if (targetTab) {
-      return currentTab === targetTab;
-    }
-    return !currentTab || currentTab === 'campuses';
   }
 
   if (targetPath === '/accounts') {
@@ -1610,8 +1602,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} role="presentation">
           <aside className="sidebar mobile-sidebar" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-sidebar-header">
-              <NavLink to={homePath} className="brand" onClick={() => setMobileNavOpen(false)} aria-label="Hoa Nắng School – Mầm Non">
-                <HoaNangBrandMark title="Hoa Nắng School" subtitle="Mầm Non · Nuôi dưỡng" iconSize={42} />
+              <NavLink to={homePath} className="brand" onClick={() => setMobileNavOpen(false)} aria-label="Kindexa – Hệ thống Quản lý Mầm non">
+                <HoaNangBrandMark title="Kindexa" subtitle="Mầm Non · Nuôi dưỡng" iconSize={42} />
               </NavLink>
               <button type="button" className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
                 <Icon name="close" size={20} />
@@ -1648,8 +1640,8 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
       {/* Desktop Persistent Sidebar */}
       <aside className="sidebar desktop-sidebar">
-        <NavLink to={homePath} className="brand" aria-label="Hoa Nắng School – Mầm Non">
-          <HoaNangBrandMark title="Hoa Nắng School" subtitle="Mầm Non · Nuôi dưỡng" iconSize={44} />
+        <NavLink to={homePath} className="brand" aria-label="Kindexa – Hệ thống Quản lý Mầm non">
+          <HoaNangBrandMark title="Kindexa" subtitle="Mầm Non · Nuôi dưỡng" iconSize={44} />
         </NavLink>
         {tenant && (
           <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} (${tenant.code})`}>

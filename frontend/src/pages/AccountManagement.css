@@ -985,4 +985,38 @@
   }
 }
 
+/* Hiển thị phản hồi kiểm tra trùng lặp Username / Email trực tiếp với độ tương phản cao */
+.acc-input-conflict {
+  border-color: #DC2626 !important;
+  background-color: #FEF2F2 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+}
+
+.acc-input-valid {
+  border-color: #16A34A !important;
+}
+
+.acc-field-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.acc-field-status.checking {
+  color: #475569;
+}
+
+.acc-field-status.ok {
+  color: #166534;
+}
+
+.acc-field-status.error {
+  color: #B91C1C;
+}
+
+
 

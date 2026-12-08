@@ -223,13 +223,13 @@ export default function Dashboard() {
           <section className="hn-teacher-meadow-banner" aria-label="Chào mừng giáo viên lớp học">
             <div>
               <p className="card-kicker" style={{ marginBottom: 4 }}>
-                KHÔNG GIAN LỚP HỌC HOA NẮNG · {tenant?.name || 'MẦM NON'}
+                KHÔNG GIAN LỚP HỌC KINDEXA · {tenant?.name || 'MẦM NON'}
               </p>
               <h2 style={{ margin: '0 0 6px', fontSize: '20px', color: '#21365A' }}>
                 Chúc thầy cô một ngày đón trẻ thật vui &amp; ấm áp!
               </h2>
               <p style={{ margin: 0, fontSize: '13.5px', color: '#3E5263', fontWeight: 600 }}>
-                Mọi cập nhật điểm danh, thực đơn dị ứng và sổ chăm sóc lớp đều được đồng bộ tức thời tới ứng dụng Hoa Nắng của phụ huynh.
+                Mọi cập nhật điểm danh, thực đơn dị ứng và sổ chăm sóc lớp đều được đồng bộ tức thời tới ứng dụng Kindexa của phụ huynh.
               </p>
             </div>
             <img

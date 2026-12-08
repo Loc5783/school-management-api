@@ -81,7 +81,7 @@ const sanitizeCell = (value) => {
  */
 const createBaseWorkbook = ({ title, sheetName = 'Dữ liệu', periodText = 'Tất cả', filterText = 'Mặc định' }) => {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Hệ thống Quản lý Mầm Non Hoa Nắng';
+  workbook.creator = 'Hệ thống Quản lý Mầm non Kindexa';
   workbook.created = new Date();
 
   const worksheet = workbook.addWorksheet(sheetName, {
@@ -90,7 +90,7 @@ const createBaseWorkbook = ({ title, sheetName = 'Dữ liệu', periodText = 'T�
 
   // Dòng 1: Đơn vị trường học
   const r1 = worksheet.getRow(1);
-  r1.values = ['TRƯỜNG MẦM NON HOA NẮNG - BỘ PHẬN KẾ TOÁN & TÀI CHÍNH'];
+  r1.values = ['HỆ THỐNG QUẢN LÝ MẦM NON KINDEXA - BỘ PHẬN KẾ TOÁN & TÀI CHÍNH'];
   r1.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF475569' } };
 
   // Dòng 2: Tên báo cáo
@@ -934,7 +934,7 @@ const buildCashbookWorkbook = (cashbookData, periodLabel = '') => {
     });
 
     const txR1 = txSheet.getRow(1);
-    txR1.values = ['TRƯỜNG MẦM NON HOA NẮNG - BỘ PHẬN KẾ TOÁN & TÀI CHÍNH'];
+    txR1.values = ['HỆ THỐNG QUẢN LÝ MẦM NON KINDEXA - BỘ PHẬN KẾ TOÁN & TÀI CHÍNH'];
     txR1.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF475569' } };
 
     const txR2 = txSheet.getRow(2);

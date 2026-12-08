@@ -201,6 +201,9 @@ UserSchema.pre('validate', function() {
     );
   }
   if (this.profile) {
+    if (typeof this.profile.email === 'string') {
+      this.profile.email = this.profile.email.trim().toLowerCase();
+    }
     this.profile.ethnicity = normalizeEthnicity(this.profile.ethnicity);
     this.profile.idCardIssuePlace = normalizeIdCardIssuePlace(this.profile.idCardIssuePlace);
     if (this.profile.familyInfo) {
@@ -228,6 +231,19 @@ UserSchema.index(
     unique: true,
     partialFilterExpression: {
       'employeeInfo.employeeId': { $type: 'string', $gt: '' }
+    }
+  }
+);
+
+// Multi-tenant partial unique index cho Email tài khoản (chỉ áp dụng khi profile.email là chuỗi khác rỗng,
+// cho phép các tài khoản chưa khai báo email cùng tồn tại mà không xung đột):
+UserSchema.index(
+  { tenantId: 1, 'profile.email': 1 },
+  {
+    name: 'tenantId_1_profile.email_1',
+    unique: true,
+    partialFilterExpression: {
+      'profile.email': { $type: 'string', $gt: '' }
     }
   }
 );

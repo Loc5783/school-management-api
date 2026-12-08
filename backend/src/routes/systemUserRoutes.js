@@ -7,6 +7,7 @@ const {
   previewAutoSyncParentAccounts,
   autoSyncParentAccounts,
   listInternalAccounts,
+  checkAccountAvailability,
   createInternalAccount,
   updateInternalAccountRole,
   updateInternalAccount,
@@ -30,6 +31,7 @@ router.post('/parents', roleCheck(['admin']), createParentAccount);
 router.patch('/parents/:id/students', roleCheck(['admin']), linkParentStudents);
 router.patch('/parents/:id/status', roleCheck(['admin']), updateParentStatus);
 // HR được quản lý tài khoản nhân sự nhưng không được tạo/sửa tài khoản Hiệu trưởng.
+router.get('/accounts/check-availability', roleCheck(['admin', 'hr']), checkAccountAvailability);
 router.get('/accounts/handover-slips', roleCheck(['admin', 'hr']), listAccountHandoverSlips);
 router.patch('/accounts/handover-slips/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);
 router.patch('/accounts/handover-slips/:id/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);

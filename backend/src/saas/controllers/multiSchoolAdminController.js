@@ -47,9 +47,10 @@ const { simulateSchoolWebhookEvent } = require('../../services/timekeepingWebhoo
 const { generatePlatformAdminToken, generateSchoolUserToken } = require('../utils/saasJwt');
 const { runSafeTransaction } = require('../../utils/safeTransaction');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
+const { checkAccountIdentityConflict } = require('../../services/accountIdentityService');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
-const BCRYPT_SALT_ROUNDS = 10;
+const BCRYPT_SALT_ROUNDS = 12;
 
 const parseQuotasInput = (rawQuotas, defaultStandards = {}) => {
   const maxCampuses = rawQuotas?.maxCampuses != null
@@ -164,7 +165,7 @@ const getPublicSystemMeta = async (req, res) => {
     return res.status(200).json({
       success: true,
       data: {
-        branding: { systemName: 'Nền tảng Quản lý Mầm non Hoa Nắng SaaS' },
+        branding: { systemName: 'Nền tảng Quản lý Mầm non Kindexa' },
         systemBanner: { enabled: false, level: 'info', message: '' },
         maintenanceMode: { enabled: false, message: '' },
         preschoolStandards: { defaultSchoolYear: '2026-2027' }
@@ -1023,13 +1024,14 @@ const updateSchoolAndAdmin = async (req, res) => {
         const adminUser = await User.findOne({ tenantId: tenant._id, role: 'admin' }).sort({ createdAt: 1 }).session(session);
         if (adminUser) {
           if (cleanNextAdminUser && cleanNextAdminUser !== adminUser.username) {
-            const dup = await User.exists({
-              tenantId: tenant._id,
+            const dup = await checkAccountIdentityConflict({
+              tenantFilter: { tenantId: tenant._id },
               username: cleanNextAdminUser,
-              _id: { $ne: adminUser._id }
-            }).session(session);
-            if (dup) {
-              throw Object.assign(new Error(`Tên đăng nhập "@${cleanNextAdminUser}" đã được sử dụng trong trường này`), { statusCode: 409 });
+              excludeUserId: adminUser._id,
+              session
+            });
+            if (dup.hasConflict) {
+              throw Object.assign(new Error(dup.message), { statusCode: 409, code: dup.code, field: dup.field });
             }
             adminUser.username = cleanNextAdminUser;
           }

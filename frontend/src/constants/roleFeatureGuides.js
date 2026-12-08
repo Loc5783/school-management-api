@@ -105,7 +105,7 @@ export const FEATURE_GUIDES = [
     ],
     tips: [
       'Khi nền tảng có hàng trăm đến hàng nghìn trường, sử dụng ô Tìm kiếm tức thời hoặc nút Phân trang (Trang trước / Trang sau) trong mục "Quản lý Trường & Account".',
-      'Trong mục "Kho Món ăn & Thực đơn Mẫu" trên Sidebar, SuperAdmin có thể ban hành Món ăn Chuẩn Hoa Nắng (tự động tính Kcal – Đạm – Béo – Tinh bột từ bảng nguyên liệu 100g) và Bộ Thực đơn Tuần Mẫu Mặc định để Bếp trưởng các trường chọn nhanh 1 chạm.',
+      'Trong mục "Kho Món ăn & Thực đơn Mẫu" trên Sidebar, SuperAdmin có thể ban hành Món ăn Chuẩn Kindexa (tự động tính Kcal – Đạm – Béo – Tinh bột từ bảng nguyên liệu 100g) và Bộ Thực đơn Tuần Mẫu Mặc định để Bếp trưởng các trường chọn nhanh 1 chạm.',
       'Nút "Vào hỗ trợ trường" giúp SuperAdmin kiểm tra kỹ thuật trực tiếp trong không gian trường và quay lại Trung tâm bằng 1 chạm trên Sidebar.',
     ],
   },
@@ -122,7 +122,7 @@ export const FEATURE_GUIDES = [
       'Thiết lập giờ đón – trả trẻ chuẩn, giờ chốt suất ăn sáng cho Bếp, thông tin liên hệ trên phiếu thu và kết nối máy nhận diện khuôn mặt / vân tay.',
     howToAddTitle: 'Cách cập nhật cấu hình trường & thêm thiết bị chấm công',
     steps: [
-      'Vào menu "Cài đặt Nhà trường -> Hồ sơ Nhà trường & Gói Phần mềm", bấm nút "Chỉnh sửa cài đặt nhà trường".',
+      'Vào menu "Cài đặt Nhà trường -> Cài đặt Vận hành Nhà trường" (hoặc chuyển sang tab "Hồ sơ Nhà trường & Gói Phần mềm" ngay đầu trang để xem thông tin gói cước & phân hiệu).',
       'Cập nhật Địa chỉ, Hotline, Giờ đón trẻ (VD: 07:00), Giờ trả trẻ (VD: 16:30) và Giờ chốt suất ăn Bếp (VD: 08:00), sau đó bấm "Lưu cài đặt".',
       'Để thêm máy chấm công tại cổng: vào "Máy chấm công & Cầu nối nội bộ", bấm "+ Thêm thiết bị mới", nhập Tên thiết bị, Địa chỉ IP nội bộ và Mã máy (Device ID).',
     ],
@@ -243,7 +243,7 @@ export const FEATURE_GUIDES = [
       {
         name: 'Mật khẩu khởi tạo',
         required: true,
-        example: 'HoaNang@2026 (tối thiểu 8 ký tự)',
+        example: 'Kindexa@2026 (tối thiểu 8 ký tự)',
         meaning: 'Mật khẩu ban đầu bàn giao cho nhân sự; người dùng tự đổi mật khẩu riêng tại mục Hồ sơ cá nhân.',
       },
     ],

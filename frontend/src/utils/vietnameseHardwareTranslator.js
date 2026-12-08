@@ -93,7 +93,7 @@ export function toFriendlyVietnameseNotice(err, fallbackText = '') {
       apiCode !== 'DEVICE_TIMEOUT' &&
       (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('load failed')))
   ) {
-    return 'Máy tính này chưa bật "Bộ kết nối máy chấm công nội bộ". Bạn hãy mở phần mềm Kết nối Hoa Nắng trên máy tính (hoặc bấm nút "Tải bộ kết nối 1 chạm" ngay bên trên nếu cài lần đầu), sau đó bấm thử lại nhé.';
+    return 'Máy tính này chưa bật "Bộ kết nối máy chấm công nội bộ". Bạn hãy mở phần mềm Kết nối Kindexa trên máy tính (hoặc bấm nút "Tải bộ kết nối 1 chạm" ngay bên trên nếu cài lần đầu), sau đó bấm thử lại nhé.';
   }
 
   if (status === 413 || apiCode === 'PAYLOAD_TOO_LARGE' || lower.includes('entity too large') || lower.includes('payload too large')) {
@@ -173,7 +173,7 @@ export function playGentleAttendanceChime() {
     osc1.start(now);
     osc1.stop(now + 0.4);
     window.setTimeout(() => {
-      ctx.close().catch(() => {});
+      ctx.close().catch(() => { });
     }, 550);
   } catch {
     // Bỏ qua nếu trình duyệt chưa cho phép phát âm thanh tự động

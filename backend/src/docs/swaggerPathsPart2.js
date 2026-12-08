@@ -692,7 +692,7 @@ const swaggerPathsPart2 = {
   '/api/timekeeping/connector-package': {
     get: {
       tags: ['09. Chấm công Nhân sự & Máy Hikvision (Timekeeping)'],
-      summary: '[admin, principal, hr] Tải bộ cài Cầu nối Nội bộ Hoa Nắng Local Connector (.zip) để kết nối máy Hikvision LAN tới Cloud HTTPS',
+      summary: '[admin, principal, hr] Tải bộ cài Cầu nối Nội bộ Kindexa Local Connector (.zip) để kết nối máy Hikvision LAN tới Cloud HTTPS',
       responses: { 200: { description: 'Gói cài đặt Connector (.zip)', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } } }
     }
   },

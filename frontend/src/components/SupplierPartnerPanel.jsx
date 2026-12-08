@@ -304,7 +304,8 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
       <section className="ksc-legal-banner">
         <div>
           <strong>
-            🛡️ Kiểm soát Pháp lý Đối tác Cung ứng Thực phẩm (Điều 35 Luật ATTP 55/2010/QH12 · Điều 8 TTLT 13/2016 · QĐ 1246/QĐ-BYT)
+            <Icon name="shieldCheck" size={19} />
+            <span>Kiểm soát Pháp lý Đối tác Cung ứng Thực phẩm (Điều 35 Luật ATTP 55/2010/QH12 · Điều 8 TTLT 13/2016 · QĐ 1246/QĐ-BYT)</span>
           </strong>
           <p>
             Hệ thống tự động khóa nhập kho và khóa nghiệm thu thực phẩm đối với Nhà cung cấp chưa khai báo số Giấy chứng nhận VSATTP, GCN quá hạn, bị thu hồi hoặc đang tạm đình chỉ.
@@ -455,18 +456,18 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                     <tr key={sup._id}>
                       <td data-label="Mã & Tên Đối tác">
                         <div>
-                          <div style={{ fontWeight: 800, color: '#0F172A' }}>
+                          <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>
                             [{sup.code}] {sup.name}
                           </div>
-                          <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                          <div style={{ fontSize: 13.5, color: '#334155', marginTop: 3, fontWeight: 600 }}>
                             {sup.taxCode ? `MST: ${sup.taxCode} · ` : ''}
-                            {'★'.repeat(Math.max(1, Math.min(5, Number(sup.rating) || 5)))} ·{' '}
+                            Đánh giá: {Math.max(1, Math.min(5, Number(sup.rating) || 5))}/5 sao ·{' '}
                             <span>{STATUS_LABELS_VI[sup.status] || sup.status}</span>
                           </div>
                         </div>
                       </td>
                       <td data-label="Nhóm hàng cung ứng">
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxWidth: 240 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, maxWidth: 250 }}>
                           {(sup.categoryLabelsVi?.length
                             ? sup.categoryLabelsVi
                             : (sup.categories || []).map(
@@ -476,12 +477,13 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                             <span
                               key={label}
                               style={{
-                                fontSize: 11.5,
-                                padding: '2px 8px',
+                                fontSize: 13,
+                                padding: '3px 9px',
                                 borderRadius: 999,
                                 background: '#F1F5F9',
-                                color: '#334155',
-                                fontWeight: 600
+                                border: '1px solid #CBD5E1',
+                                color: '#0F172A',
+                                fontWeight: 700
                               }}
                             >
                               {label}
@@ -489,27 +491,27 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                           ))}
                         </div>
                       </td>
-                      <td data-label="Liên hệ & Địa chỉ" style={{ fontSize: 13 }}>
+                      <td data-label="Liên hệ & Địa chỉ" style={{ fontSize: 14.5, color: '#0F172A' }}>
                         <div>
                           <div>
                             <strong>{sup.phone}</strong>
                             {sup.contactPerson ? ` (${sup.contactPerson})` : ''}
                           </div>
                           {sup.address && (
-                            <div style={{ fontSize: 12, color: '#64748B', maxWidth: 220 }}>{sup.address}</div>
+                            <div style={{ fontSize: 13.5, color: '#334155', maxWidth: 230 }}>{sup.address}</div>
                           )}
                         </div>
                       </td>
-                      <td data-label="Hồ sơ GCN VSATTP" style={{ fontSize: 12.5 }}>
+                      <td data-label="Hồ sơ GCN VSATTP" style={{ fontSize: 14, color: '#0F172A' }}>
                         <div>
                           <div>
                             Số GCN: <strong>{sup.foodSafetyCert?.certNumber || 'Chưa khai báo'}</strong>
                           </div>
-                          <div style={{ color: '#475569' }}>
+                          <div style={{ color: '#1E293B' }}>
                             Hạn: <strong>{formatDateVi(sup.foodSafetyCert?.expiryDate)}</strong>
                           </div>
                           {sup.foodSafetyCert?.issuingAuthority && (
-                            <div style={{ color: '#64748B', fontSize: 11.5 }}>
+                            <div style={{ color: '#334155', fontSize: 13 }}>
                               Nơi cấp: {sup.foodSafetyCert.issuingAuthority}
                             </div>
                           )}
@@ -518,16 +520,18 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                       <td data-label="Trạng thái ATTP">
                         <span
                           style={{
-                            display: 'inline-block',
-                            padding: '4px 10px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '5px 11px',
                             borderRadius: 999,
-                            fontSize: 12,
+                            fontSize: 13.5,
                             fontWeight: 700,
                             ...badgeStyle
                           }}
                         >
-                          {comp.isEligibleForImport ? '✓ ' : '⛔ '}
-                          {comp.labelVi || 'Đang kiểm tra'}
+                          <Icon name={comp.isEligibleForImport ? 'check' : 'ban'} size={14} />
+                          <span>{comp.labelVi || 'Đang kiểm tra'}</span>
                         </span>
                       </td>
                       {canManage && (
@@ -616,7 +620,7 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                       required
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
-                      placeholder="VD: Công ty Thực phẩm Sạch Hoa Nắng"
+                      placeholder="VD: Công ty Thực phẩm Sạch An Tâm"
                     />
                   </label>
 
@@ -733,10 +737,11 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
                     }}
                   >
                     <div style={{ gridColumn: '1 / -1' }}>
-                      <div style={{ fontWeight: 800, color: '#0F172A', fontSize: 13.5 }}>
-                        📜 Hồ sơ Giấy chứng nhận Cơ sở Đủ điều kiện An toàn Thực phẩm (VSATTP)
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#0F172A', fontSize: 15 }}>
+                        <Icon name="fileText" size={18} />
+                        <span>Hồ sơ Giấy chứng nhận Cơ sở Đủ điều kiện An toàn Thực phẩm (VSATTP)</span>
                       </div>
-                      <small style={{ color: isEquipmentOnlyForm ? '#475569' : '#B45309', fontWeight: 600 }}>
+                      <small style={{ color: isEquipmentOnlyForm ? '#334155' : '#92400E', fontWeight: 700, fontSize: 13.5 }}>
                         {isEquipmentOnlyForm
                           ? 'Đối tác chỉ cung cấp dụng cụ/vật tư bếp: Không bắt buộc GCN VSATTP thực phẩm.'
                           : 'Theo Điều 35 & 37 Luật ATTP 55/2010/QH12: Bắt buộc nhập Số GCN VSATTP còn hiệu lực (thời hạn cấp chuẩn 3 năm) để mở khóa nhập thực phẩm.'}

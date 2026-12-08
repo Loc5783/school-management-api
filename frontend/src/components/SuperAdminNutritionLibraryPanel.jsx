@@ -36,6 +36,10 @@ import {
   evaluateClientDayCompatibility
 } from '../utils/nutritionScienceEngine';
 import { formatUnitVi, useModalIsolation } from '../utils/nutritionHelpers';
+import './NutritionAccessibleUI.css';
+
+const stripLeadingEmoji = (text = '') =>
+  String(text || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');
 
 const DAY_DEFS = [
   { key: 'monday', label: 'Thứ Hai' },
@@ -46,13 +50,13 @@ const DAY_DEFS = [
 ];
 
 const MEAL_SLOTS = [
-  { key: 'breakfast', label: '🌅 Bữa sáng', cats: ['main_course', 'snack', 'beverage'] },
-  { key: 'morningSnack', label: '🥛 Phụ sáng (9h)', cats: ['beverage', 'snack', 'dessert'] },
-  { key: 'mainDishes', label: '🍚 Trưa: Món chính & Cơm', cats: ['main_course'] },
-  { key: 'stirFryDishes', label: '🥦 Trưa: Rau củ xào / Luộc', cats: ['stir_fry', 'side_dish'] },
-  { key: 'soupDishes', label: '🍲 Trưa: Canh / Súp', cats: ['soup'] },
-  { key: 'desserts', label: '🍌 Trưa: Tráng miệng', cats: ['dessert', 'snack'] },
-  { key: 'afternoonSnack', label: '🍰 Bữa xế chiều', cats: ['snack', 'beverage', 'main_course'] }
+  { key: 'breakfast', label: 'Bữa sáng', cats: ['main_course', 'snack', 'beverage'] },
+  { key: 'morningSnack', label: 'Phụ sáng (9h)', cats: ['beverage', 'snack', 'dessert'] },
+  { key: 'mainDishes', label: 'Trưa: Món chính & Cơm', cats: ['main_course'] },
+  { key: 'stirFryDishes', label: 'Trưa: Rau củ xào / Luộc', cats: ['stir_fry', 'side_dish'] },
+  { key: 'soupDishes', label: 'Trưa: Canh / Súp', cats: ['soup'] },
+  { key: 'desserts', label: 'Trưa: Tráng miệng', cats: ['dessert', 'snack'] },
+  { key: 'afternoonSnack', label: 'Bữa xế chiều', cats: ['snack', 'beverage', 'main_course'] }
 ];
 
 const INGREDIENT_CATEGORIES_VI = {
@@ -71,13 +75,14 @@ const ING_PAGE_SIZE = 15;
 
 const INPUT_STYLE = {
   width: '100%',
-  minHeight: 38,
-  padding: '8px 11px',
+  minHeight: 42,
+  padding: '9px 12px',
   borderRadius: 10,
-  border: '1px solid #D8CA9E',
-  background: '#FFFDF9',
-  color: '#21365A',
-  fontSize: 13
+  border: '1.5px solid #94A3B8',
+  background: '#FFFFFF',
+  color: '#0F172A',
+  fontSize: 15,
+  fontWeight: 500
 };
 
 const SELECT_STYLE = {
@@ -476,7 +481,7 @@ export default function SuperAdminNutritionLibraryPanel() {
   };
 
   const handleDeleteDish = async (dish) => {
-    if (!window.confirm(`Xóa hoặc ngừng sử dụng món chuẩn "${dish.name}" khỏi Kho Hoa Nắng?`)) return;
+    if (!window.confirm(`Xóa hoặc ngừng sử dụng món chuẩn "${dish.name}" khỏi Kho Chuẩn Kindexa?`)) return;
     try {
       const res = await deletePlatformDish(dish._id);
       setBanner({ type: 'success', text: res.data?.message || 'Đã cập nhật trạng thái món ăn' });
@@ -737,7 +742,7 @@ export default function SuperAdminNutritionLibraryPanel() {
         <article>
           <span className="summary-badge green"><Icon name="utensils" size={21} /></span>
           <div>
-            <small>KHO MÓN ĂN CHUẨN HOA NẮNG</small>
+            <small>KHO MÓN ĂN CHUẨN KINDEXA</small>
             <strong>{dishes.length} món ăn dùng chung</strong>
           </div>
         </article>
@@ -764,70 +769,97 @@ export default function SuperAdminNutritionLibraryPanel() {
         </article>
       </div>
 
-      {/* THANH CHUYỂN TAB & THAO TÁC NHANH */}
-      <section className="content-card" style={{ padding: '18px 20px', marginBottom: 18 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {/* THANH HEADER MỚI: TÁCH BẠCH RÕ VÙNG CHUYỂN MỤC (TABS) VÀ CỤM NÚT THAO TÁC (ACTIONS) */}
+      <section className="na-header-shell" aria-label="Điều hướng và công cụ Kho Món ăn & Thực đơn Mẫu">
+        <div className="na-header-bar">
+          {/* Vùng 1: Thanh Tab Điều hướng Danh mục */}
+          <div className="na-tab-strip" role="tablist" aria-label="Các danh mục dinh dưỡng chuẩn">
             <button
               type="button"
-              className={`button ${subTab === 'dishes' ? 'button-primary' : 'button-secondary'}`}
+              role="tab"
+              aria-selected={subTab === 'dishes'}
+              className={`na-tab-btn ${subTab === 'dishes' ? 'is-active' : ''}`}
               onClick={() => setSubTab('dishes')}
             >
-              🍲 Kho Món ăn Chuẩn ({dishes.length})
+              <Icon name="utensils" size={18} />
+              <span>Kho Món ăn Chuẩn</span>
+              <span className="na-tab-count">{dishes.length}</span>
             </button>
             <button
               type="button"
-              className={`button ${subTab === 'templates' ? 'button-primary' : 'button-secondary'}`}
+              role="tab"
+              aria-selected={subTab === 'templates'}
+              className={`na-tab-btn ${subTab === 'templates' ? 'is-active' : ''}`}
               onClick={() => setSubTab('templates')}
             >
-              📅 Bộ Thực đơn Tuần Mẫu ({templates.length})
+              <Icon name="calendar" size={18} />
+              <span>Thực đơn Tuần Mẫu</span>
+              <span className="na-tab-count">{templates.length}</span>
             </button>
             <button
               type="button"
-              className={`button ${subTab === 'ingredients' ? 'button-primary' : 'button-secondary'}`}
+              role="tab"
+              aria-selected={subTab === 'ingredients'}
+              className={`na-tab-btn ${subTab === 'ingredients' ? 'is-active' : ''}`}
               onClick={() => setSubTab('ingredients')}
             >
-              🥬 Bảng Nguyên liệu 100g ({ingredients.length})
+              <Icon name="leaf" size={18} />
+              <span>Bảng Nguyên liệu 100g</span>
+              <span className="na-tab-count">{ingredients.length}</span>
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {/* Vùng 2: Cụm Công cụ Pháp lý, Đồng bộ & Thao tác Thêm mới */}
+          <div className="na-action-group">
             <button
               type="button"
-              className="button button-secondary"
+              className="na-btn na-btn-legal"
               onClick={() => setLegalModalOpen(true)}
-              style={{ borderColor: '#237B3D', color: '#1E6A34', fontWeight: 700 }}
             >
-              ⚖️ Căn cứ Pháp lý ({legalDocs.length || 8})
+              <Icon name="scale" size={17} />
+              <span>Căn cứ Pháp lý ({legalDocs.length || 8})</span>
             </button>
-            <button type="button" className="button button-secondary" onClick={handleReseed} disabled={loading}>
-              <Icon name="refresh" size={15} /> Đồng bộ Bộ mẫu chuẩn
+            <button
+              type="button"
+              className="na-btn na-btn-outline"
+              onClick={handleReseed}
+              disabled={loading}
+            >
+              <Icon name="refresh" size={17} />
+              <span>Đồng bộ mẫu</span>
             </button>
+
+            <span className="na-action-divider" aria-hidden="true" />
+
             {subTab === 'dishes' && (
               <>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="na-btn na-btn-outline"
                   onClick={() => {
                     setSubTab('templates');
                     openCreateTemplate();
                   }}
                 >
-                  🎲 Xếp Thực đơn Tự động
+                  <Icon name="sparkles" size={17} />
+                  <span>Xếp Thực đơn Tự động</span>
                 </button>
-                <button type="button" className="button button-primary" onClick={openCreateDish}>
-                  <Icon name="plus" size={15} /> Thêm Món ăn Chuẩn
+                <button type="button" className="na-btn na-btn-primary" onClick={openCreateDish}>
+                  <Icon name="plus" size={18} />
+                  <span>Thêm Món ăn Chuẩn</span>
                 </button>
               </>
             )}
             {subTab === 'templates' && (
-              <button type="button" className="button button-primary" onClick={openCreateTemplate}>
-                <Icon name="plus" size={15} /> Tạo Thực đơn Tuần Mẫu
+              <button type="button" className="na-btn na-btn-primary" onClick={openCreateTemplate}>
+                <Icon name="plus" size={18} />
+                <span>Tạo Thực đơn Tuần Mẫu</span>
               </button>
             )}
             {subTab === 'ingredients' && (
-              <button type="button" className="button button-primary" onClick={openCreateIng}>
-                <Icon name="plus" size={15} /> Thêm Nguyên liệu 100g
+              <button type="button" className="na-btn na-btn-primary" onClick={openCreateIng}>
+                <Icon name="plus" size={18} />
+                <span>Thêm Nguyên liệu 100g</span>
               </button>
             )}
           </div>
@@ -835,16 +867,16 @@ export default function SuperAdminNutritionLibraryPanel() {
       </section>
 
       {loading ? (
-        <section className="content-card" style={{ padding: 36, textAlign: 'center', color: '#5C6F56' }}>
+        <section className="content-card" style={{ padding: 36, textAlign: 'center', color: '#0F172A', fontSize: 16, fontWeight: 700 }}>
           Đang tải Kho Món ăn &amp; Thực đơn Mẫu chuẩn toàn hệ thống...
         </section>
       ) : subTab === 'dishes' ? (
         /* ==============================================================
            TAB 1: KHO MÓN ĂN CHUẨN TOÀN HỆ THỐNG (PHÂN TRANG 12 MÓN / TRANG)
            ============================================================== */
-        <section className="content-card" style={{ padding: '20px 22px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <section className="content-card" style={{ padding: '20px 22px', background: '#FFFFFF', border: '1.5px solid #CBD5E1' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[
                 ['all', 'Tất cả nhóm'],
                 ['main_course', 'Món chính / Sáng / Trưa'],
@@ -862,13 +894,14 @@ export default function SuperAdminNutritionLibraryPanel() {
                     setDishPage(1);
                   }}
                   style={{
-                    padding: '6px 12px',
+                    minHeight: 40,
+                    padding: '7px 14px',
                     borderRadius: 999,
-                    border: dishCategoryFilter === key ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
-                    background: dishCategoryFilter === key ? '#E6F5D0' : '#FFFDF6',
-                    color: dishCategoryFilter === key ? '#1E6A34' : '#21365A',
-                    fontWeight: dishCategoryFilter === key ? 700 : 600,
-                    fontSize: 12.5,
+                    border: dishCategoryFilter === key ? '2px solid #15803D' : '1.5px solid #94A3B8',
+                    background: dishCategoryFilter === key ? '#15803D' : '#FFFFFF',
+                    color: dishCategoryFilter === key ? '#FFFFFF' : '#0F172A',
+                    fontWeight: 700,
+                    fontSize: 14,
                     cursor: 'pointer'
                   }}
                 >
@@ -877,7 +910,7 @@ export default function SuperAdminNutritionLibraryPanel() {
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <select
                 aria-label="Lọc theo vùng miền ẩm thực"
                 value={dishRegionFilter}
@@ -886,13 +919,13 @@ export default function SuperAdminNutritionLibraryPanel() {
                   setDishPage(1);
                 }}
                 style={{
-                  minHeight: 36,
-                  padding: '6px 28px 6px 10px',
+                  minHeight: 42,
+                  padding: '7px 30px 7px 12px',
                   borderRadius: 10,
-                  border: '1px solid #D8CA9E',
-                  background: '#FFFDF8',
-                  color: '#21365A',
-                  fontSize: 12.5,
+                  border: '1.5px solid #94A3B8',
+                  background: '#FFFFFF',
+                  color: '#0F172A',
+                  fontSize: 14.5,
                   fontWeight: 700
                 }}
               >
@@ -908,17 +941,22 @@ export default function SuperAdminNutritionLibraryPanel() {
                   setDishPage(1);
                 }}
                 style={{
-                  padding: '7px 11px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 42,
+                  padding: '8px 13px',
                   borderRadius: 10,
-                  border: dishAllergySafeOnly ? '1.5px solid #15803D' : '1px solid #D8CA9E',
-                  background: dishAllergySafeOnly ? '#DCFCE7' : '#FFFDF8',
-                  color: dishAllergySafeOnly ? '#15803D' : '#21365A',
+                  border: dishAllergySafeOnly ? '2px solid #15803D' : '1.5px solid #94A3B8',
+                  background: dishAllergySafeOnly ? '#DCFCE7' : '#FFFFFF',
+                  color: dishAllergySafeOnly ? '#14532D' : '#0F172A',
                   fontWeight: 700,
-                  fontSize: 12.5,
+                  fontSize: 14.5,
                   cursor: 'pointer'
                 }}
               >
-                🛡️ Khay thay thế dị ứng
+                <Icon name="shieldCheck" size={17} />
+                <span>Khay thay thế dị ứng</span>
               </button>
 
               <input
@@ -930,13 +968,14 @@ export default function SuperAdminNutritionLibraryPanel() {
                   setDishPage(1);
                 }}
                 style={{
-                  minWidth: 230,
-                  padding: '8px 12px',
+                  minWidth: 250,
+                  minHeight: 42,
+                  padding: '8px 13px',
                   borderRadius: 10,
-                  border: '1px solid #D8CA9E',
-                  background: '#FFFDF8',
-                  color: '#21365A',
-                  fontSize: 13
+                  border: '1.5px solid #94A3B8',
+                  background: '#FFFFFF',
+                  color: '#0F172A',
+                  fontSize: 15
                 }}
               />
             </div>
@@ -944,123 +983,91 @@ export default function SuperAdminNutritionLibraryPanel() {
 
           {filteredDishes.length === 0 ? (
             <div className="finance-empty-box" style={{ padding: '28px 20px', textAlign: 'center' }}>
-              <strong>Không tìm thấy món ăn chuẩn phù hợp bộ lọc</strong>
-              <p style={{ margin: '6px 0 0', color: '#58677E' }}>Hãy thử đổi nhóm bữa ăn hoặc xóa từ khóa tìm kiếm.</p>
+              <strong style={{ fontSize: 16, color: '#0F172A' }}>Không tìm thấy món ăn chuẩn phù hợp bộ lọc</strong>
+              <p style={{ margin: '6px 0 0', color: '#334155', fontSize: 14.5 }}>Hãy thử đổi nhóm bữa ăn hoặc xóa từ khóa tìm kiếm.</p>
             </div>
           ) : (
             <>
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-                  gap: 14
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+                  gap: 16
                 }}
               >
                 {pagedDishes.map((dish) => (
-                  <article
-                    key={dish._id}
-                    style={{
-                      background: 'linear-gradient(180deg, #FFFDF8 0%, #FAF3E0 100%)',
-                      border: '1px solid #E2D5B0',
-                      borderRadius: 14,
-                      padding: '14px 16px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <article key={dish._id} className="na-dish-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
-                          <span
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 800,
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                              background: '#E6F5D0',
-                              color: '#1E6A34'
-                            }}
-                          >
-                            ★ {dish.code || 'KHO CHUẨN'}
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
+                          <span className="na-badge na-badge-green">
+                            {dish.code || 'KHO CHUẨN'}
                           </span>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                              background: '#FFF2CC',
-                              color: '#8A5300'
-                            }}
-                          >
+                          <span className="na-badge na-badge-amber">
                             {DISH_CATEGORY_LABELS_VI[dish.category] || dish.category}
                           </span>
-                          <span style={{ fontSize: 11, color: '#58677E' }}>{dish.servingSizeGram || 150}g/suất</span>
+                          <span className="na-badge na-badge-slate">
+                            {dish.servingSizeGram || 150}g/suất
+                          </span>
                           {dish.region && dish.region !== 'all_regions' && (
-                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#EFF6FF', color: '#1D4ED8' }}>
+                            <span className="na-badge na-badge-blue">
                               {REGION_LABELS_VI[dish.region] || dish.region}
                             </span>
                           )}
                           {dish.isAllergyAlternative && (
-                            <span style={{ fontSize: 10.5, fontWeight: 800, padding: '2px 7px', borderRadius: 999, background: '#DCFCE7', color: '#15803D' }}>
-                              🛡️ Khay Dị ứng
+                            <span className="na-badge na-badge-green">
+                              <Icon name="shieldCheck" size={14} /> Khay Dị ứng
                             </span>
                           )}
                         </div>
-                        <h3 style={{ margin: 0, fontSize: 15, color: '#21365A', lineHeight: 1.35 }}>{dish.name}</h3>
+                        <h3 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: '#0F172A', lineHeight: 1.35 }}>
+                          {dish.name}
+                        </h3>
                       </div>
 
-                      {/* NÚT (i) XEM CHI TIẾT CÁCH NẤU, ĐỘ TUỔI & TƯƠNG KỴ THỰC PHẨM */}
                       <button
                         type="button"
                         onClick={() => setDetailDish(dish)}
                         title="Xem chi tiết cách nấu chuẩn mầm non, độ tuổi & các món kỵ kết hợp"
                         aria-label={`Xem chi tiết món ${dish.name}`}
                         style={{
-                          width: 30,
-                          height: 30,
-                          borderRadius: 999,
-                          border: '1.5px solid #237B3D',
-                          background: '#F4FBE8',
-                          color: '#1E6A34',
-                          fontWeight: 900,
-                          fontFamily: 'Georgia, serif',
-                          fontStyle: 'italic',
-                          fontSize: 15,
-                          lineHeight: 1,
+                          width: 38,
+                          height: 38,
+                          borderRadius: 10,
+                          border: '1.5px solid #15803D',
+                          background: '#F0FDF4',
+                          color: '#14532D',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           cursor: 'pointer',
-                          flexShrink: 0,
-                          boxShadow: '0 2px 6px rgba(35, 123, 61, 0.14)'
+                          flexShrink: 0
                         }}
                       >
-                        i
+                        <Icon name="info" size={20} />
                       </button>
                     </div>
 
                     <NutritionBalanceWidget variant="compact" mode="dish" nutrition={dish} />
 
                     {dish.nutritionQualityNote && (
-                      <p style={{ margin: 0, fontSize: 12, color: '#465B43', lineHeight: 1.45 }}>
-                        💡 {dish.nutritionQualityNote}
+                      <p style={{ margin: 0, fontSize: 14, color: '#1E293B', lineHeight: 1.5, fontWeight: 500 }}>
+                        {stripLeadingEmoji(dish.nutritionQualityNote)}
                       </p>
                     )}
 
                     {dish.ingredients?.length > 0 && (
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {dish.ingredients.map((ing, idx) => (
                           <span
                             key={`${ing.ingredientId}-${idx}`}
                             style={{
-                              fontSize: 11,
-                              padding: '2px 7px',
-                              borderRadius: 6,
-                              background: '#FFFDF6',
-                              border: '1px solid #E5D9B6',
-                              color: '#3E4C5E'
+                              fontSize: 13.5,
+                              padding: '4px 9px',
+                              borderRadius: 8,
+                              background: '#F8FAFC',
+                              border: '1px solid #CBD5E1',
+                              color: '#0F172A'
                             }}
                           >
                             {ing.ingredientName}: <strong>{ing.quantity}{formatUnitVi(ing.unit, ing.ingredientName)}</strong>
@@ -1070,54 +1077,41 @@ export default function SuperAdminNutritionLibraryPanel() {
                     )}
 
                     {dish.allergens?.length > 0 && (
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: '#B45309' }}>⚠ Lưu ý dị ứng:</span>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 800, color: '#991B1B' }}>Lưu ý dị ứng:</span>
                         {dish.allergens.map((al) => (
-                          <span
-                            key={al}
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: 999,
-                              background: '#FEE2E2',
-                              color: '#991B1B'
-                            }}
-                          >
+                          <span key={al} className="na-badge na-badge-red">
                             {ALLERGEN_LABELS_VI[al] || al}
                           </span>
                         ))}
                       </div>
                     )}
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 4, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 6, flexWrap: 'wrap' }}>
                       <button
                         type="button"
+                        className="na-btn na-btn-legal"
+                        style={{ minHeight: 38, padding: '6px 12px', fontSize: 13.5 }}
                         onClick={() => setDetailDish(dish)}
-                        style={{
-                          padding: '5px 10px',
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          borderRadius: 8,
-                          border: '1px solid #CBE5AE',
-                          background: '#F4FBE8',
-                          color: '#1E6A34',
-                          cursor: 'pointer'
-                        }}
                       >
-                        ⓘ Cách nấu &amp; Kỵ món
+                        <Icon name="info" size={16} /> Cách nấu &amp; Kỵ món
                       </button>
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <button type="button" className="button button-secondary" style={{ padding: '5px 11px', fontSize: 12 }} onClick={() => openEditDish(dish)}>
-                          <Icon name="edit" size={13} /> Chỉnh sửa
+                        <button
+                          type="button"
+                          className="na-btn na-btn-outline"
+                          style={{ minHeight: 38, padding: '6px 12px', fontSize: 13.5 }}
+                          onClick={() => openEditDish(dish)}
+                        >
+                          <Icon name="edit" size={15} /> Chỉnh sửa
                         </button>
                         <button
                           type="button"
-                          className="button button-secondary"
-                          style={{ padding: '5px 11px', fontSize: 12, color: '#B91C1C', borderColor: '#FECACA' }}
+                          className="na-btn na-btn-danger-outline"
+                          style={{ minHeight: 38, padding: '6px 12px', fontSize: 13.5 }}
                           onClick={() => handleDeleteDish(dish)}
                         >
-                          <Icon name="trash" size={13} /> Gỡ
+                          <Icon name="trash" size={15} /> Gỡ
                         </button>
                       </div>
                     </div>
@@ -1126,29 +1120,29 @@ export default function SuperAdminNutritionLibraryPanel() {
               </div>
 
               {totalDishPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 18, paddingTop: 14, borderTop: '1px solid #E6D9B8' }}>
-                  <span style={{ fontSize: 12.5, color: '#58677E', fontWeight: 600 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 20, paddingTop: 14, borderTop: '1px solid #CBD5E1' }}>
+                  <span style={{ fontSize: 14.5, color: '#1E293B', fontWeight: 700 }}>
                     Hiển thị {(safeDishPage - 1) * DISH_PAGE_SIZE + 1}–{Math.min(safeDishPage * DISH_PAGE_SIZE, filteredDishes.length)} trên tổng {filteredDishes.length} món chuẩn
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="na-btn na-btn-outline"
                       disabled={safeDishPage <= 1}
                       onClick={() => setDishPage((p) => Math.max(1, p - 1))}
                     >
-                      ← Trang trước
+                      <Icon name="chevronLeft" size={16} /> Trang trước
                     </button>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#21365A', padding: '0 6px' }}>
+                    <span style={{ fontSize: 14.5, fontWeight: 800, color: '#0F172A', padding: '0 8px' }}>
                       Trang {safeDishPage} / {totalDishPages}
                     </span>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="na-btn na-btn-outline"
                       disabled={safeDishPage >= totalDishPages}
                       onClick={() => setDishPage((p) => Math.min(totalDishPages, p + 1))}
                     >
-                      Trang sau →
+                      Trang sau <Icon name="chevronRight" size={16} />
                     </button>
                   </div>
                 </div>
@@ -1174,13 +1168,14 @@ export default function SuperAdminNutritionLibraryPanel() {
                   type="button"
                   onClick={() => setTplAgeFilter(key)}
                   style={{
-                    padding: '6px 13px',
+                    minHeight: 40,
+                    padding: '7px 14px',
                     borderRadius: 999,
-                    border: tplAgeFilter === key ? '1.5px solid #237B3D' : '1px solid #DFD1A7',
-                    background: tplAgeFilter === key ? '#E6F5D0' : '#FFFDF6',
-                    color: tplAgeFilter === key ? '#1E6A34' : '#21365A',
+                    border: tplAgeFilter === key ? '2px solid #15803D' : '1.5px solid #94A3B8',
+                    background: tplAgeFilter === key ? '#15803D' : '#FFFFFF',
+                    color: tplAgeFilter === key ? '#FFFFFF' : '#0F172A',
                     fontWeight: 700,
-                    fontSize: 12.5,
+                    fontSize: 14,
                     cursor: 'pointer'
                   }}
                 >
@@ -1189,7 +1184,7 @@ export default function SuperAdminNutritionLibraryPanel() {
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[
                 ['all', 'Tất cả Khung Pháp lý'],
                 ['full_boarding_breakfast', 'Bán trú cả ngày (Có ăn sáng)'],
@@ -1200,80 +1195,86 @@ export default function SuperAdminNutritionLibraryPanel() {
                   type="button"
                   onClick={() => setTplScheduleFilter(key)}
                   style={{
-                    padding: '5px 11px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    minHeight: 40,
+                    padding: '7px 13px',
                     borderRadius: 999,
-                    border: tplScheduleFilter === key ? '1.5px solid #21365A' : '1px solid #DFD1A7',
-                    background: tplScheduleFilter === key ? '#21365A' : '#FFFDF6',
-                    color: tplScheduleFilter === key ? '#FFFFFF' : '#21365A',
+                    border: tplScheduleFilter === key ? '2px solid #0F172A' : '1.5px solid #94A3B8',
+                    background: tplScheduleFilter === key ? '#0F172A' : '#FFFFFF',
+                    color: tplScheduleFilter === key ? '#FFFFFF' : '#0F172A',
                     fontWeight: 700,
-                    fontSize: 12,
+                    fontSize: 13.5,
                     cursor: 'pointer'
                   }}
                 >
-                  ⚖️ {label}
+                  <Icon name="scale" size={15} /> {label}
                 </button>
               ))}
             </div>
           </div>
 
           {filteredTemplates.length === 0 ? (
-            <section className="content-card" style={{ padding: 28, textAlign: 'center', color: '#58677E' }}>
+            <section className="content-card" style={{ padding: 28, textAlign: 'center', color: '#1E293B', fontSize: 15 }}>
               Chưa có Bộ Thực đơn Tuần Mẫu nào thuộc nhóm độ tuổi đang chọn.
             </section>
           ) : (
             filteredTemplates.map((tpl) => (
-              <section key={tpl._id} className="content-card" style={{ padding: '20px 22px' }}>
+              <section key={tpl._id} className="content-card" style={{ padding: '20px 22px', background: '#FFFFFF', border: '1.5px solid #CBD5E1' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap', marginBottom: 14 }}>
                   <div style={{ flex: '1 1 480px' }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                      <span style={{ padding: '3px 10px', borderRadius: 999, background: '#E6F5D0', color: '#1E6A34', fontSize: 11.5, fontWeight: 800 }}>
-                        ★ MẪU MẶC ĐỊNH · {tpl.code}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                      <span className="na-badge na-badge-green">
+                        MẪU MẶC ĐỊNH · {tpl.code}
                       </span>
-                      <span style={{ padding: '3px 10px', borderRadius: 999, background: '#FFF2CC', color: '#8A5300', fontSize: 11.5, fontWeight: 700 }}>
+                      <span className="na-badge na-badge-amber">
                         {TARGET_AGE_LABELS_VI[tpl.targetAgeGroup] || tpl.targetAgeGroup}
                       </span>
-                      <span style={{ padding: '3px 10px', borderRadius: 999, background: '#FAF2DD', border: '1px solid #DFD1A7', color: '#21365A', fontSize: 11.5, fontWeight: 600 }}>
+                      <span className="na-badge na-badge-slate">
                         {SEASON_LABELS_VI[tpl.season] || tpl.season}
                       </span>
                       {tpl.dietaryRegime && (
-                        <span style={{ padding: '3px 10px', borderRadius: 999, background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534', fontSize: 11.5, fontWeight: 700 }}>
-                          🥗 {DIETARY_REGIME_SHORT_LABELS_VI[tpl.dietaryRegime] || tpl.dietaryRegime}
+                        <span className="na-badge na-badge-green">
+                          {stripLeadingEmoji(DIETARY_REGIME_SHORT_LABELS_VI[tpl.dietaryRegime] || tpl.dietaryRegime)}
                         </span>
                       )}
                       {tpl.region && tpl.region !== 'all_regions' && (
-                        <span style={{ padding: '3px 10px', borderRadius: 999, background: '#EFF6FF', border: '1px solid #BFDBFE', color: '#1D4ED8', fontSize: 11.5, fontWeight: 700 }}>
-                          📍 {REGION_LABELS_VI[tpl.region] || tpl.region}
+                        <span className="na-badge na-badge-blue">
+                          <Icon name="mapPin" size={14} /> {REGION_LABELS_VI[tpl.region] || tpl.region}
                         </span>
                       )}
-                      <span style={{ padding: '3px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E', fontSize: 11.5, fontWeight: 800 }}>
-                        ⚖️ {tpl.mealScheduleMode === 'standard_moet' ? 'Chuẩn 01/VBHN-BGDĐT (Trưa + Phụ)' : 'Bán trú Cả ngày (Có ăn sáng)'}
+                      <span className="na-badge na-badge-amber">
+                        <Icon name="scale" size={14} />{' '}
+                        {tpl.mealScheduleMode === 'standard_moet'
+                          ? 'Chuẩn 01/VBHN-BGDĐT (Trưa + Phụ)'
+                          : 'Bán trú Cả ngày (Có ăn sáng)'}
                       </span>
                     </div>
-                    <h2 style={{ margin: '0 0 6px', fontSize: 18, color: '#21365A' }}>{tpl.name}</h2>
-                    <p style={{ margin: 0, fontSize: 13, color: '#4A5A6A', lineHeight: 1.5 }}>{tpl.description}</p>
+                    <h2 style={{ margin: '0 0 6px', fontSize: 20, fontWeight: 800, color: '#0F172A' }}>{tpl.name}</h2>
+                    <p style={{ margin: 0, fontSize: 15, color: '#1E293B', lineHeight: 1.55 }}>{tpl.description}</p>
                     {tpl.nutritionGoalNote && (
-                      <p style={{ margin: '6px 0 0', fontSize: 12.5, color: '#1E6A34', fontWeight: 600 }}>
-                        🎯 {tpl.nutritionGoalNote}
+                      <p style={{ margin: '6px 0 0', fontSize: 14.5, color: '#14532D', fontWeight: 700 }}>
+                        Mục tiêu: {stripLeadingEmoji(tpl.nutritionGoalNote)}
                       </p>
                     )}
                     {tpl.legalCitationSummary && (
-                      <p style={{ margin: '4px 0 0', fontSize: 12, color: '#21365A', fontWeight: 700 }}>
-                        📜 Căn cứ pháp lý: {tpl.legalCitationSummary}
+                      <p style={{ margin: '4px 0 0', fontSize: 14, color: '#0F172A', fontWeight: 700 }}>
+                        Căn cứ pháp lý: {tpl.legalCitationSummary}
                       </p>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button type="button" className="button button-secondary" onClick={() => openEditTemplate(tpl)}>
-                      <Icon name="edit" size={14} /> Chỉnh sửa Thực đơn Mẫu
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button type="button" className="na-btn na-btn-outline" onClick={() => openEditTemplate(tpl)}>
+                      <Icon name="edit" size={16} /> Chỉnh sửa Thực đơn Mẫu
                     </button>
                     <button
                       type="button"
-                      className="button button-secondary"
-                      style={{ color: '#B91C1C', borderColor: '#FECACA' }}
+                      className="na-btn na-btn-danger-outline"
                       onClick={() => handleDeleteTemplate(tpl)}
                     >
-                      <Icon name="trash" size={14} /> Ngừng áp dụng
+                      <Icon name="trash" size={16} /> Ngừng áp dụng
                     </button>
                   </div>
                 </div>
@@ -1291,8 +1292,8 @@ export default function SuperAdminNutritionLibraryPanel() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))',
-                    gap: 10
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
+                    gap: 12
                   }}
                 >
                   {DAY_DEFS.map(({ key, label }) => {
@@ -1302,18 +1303,18 @@ export default function SuperAdminNutritionLibraryPanel() {
                       <div
                         key={key}
                         style={{
-                          background: '#FFFDF8',
-                          border: '1px solid #E4D8B4',
+                          background: '#F8FAFC',
+                          border: '1.5px solid #CBD5E1',
                           borderRadius: 12,
-                          padding: '10px 12px',
-                          fontSize: 12
+                          padding: '12px 14px',
+                          fontSize: 14
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, paddingBottom: 5, borderBottom: '1px dashed #E4D8B4' }}>
-                          <strong style={{ color: '#21365A', fontSize: 13 }}>{label}</strong>
-                          <span style={{ fontWeight: 800, color: '#1E6A34' }}>{day.totalCalories || 0} Kcal</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid #CBD5E1' }}>
+                          <strong style={{ color: '#0F172A', fontSize: 15 }}>{label}</strong>
+                          <span style={{ fontWeight: 800, color: '#14532D', fontSize: 14.5 }}>{day.totalCalories || 0} Kcal</span>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, color: '#334155', lineHeight: 1.4 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, color: '#0F172A', lineHeight: 1.5 }}>
                           <div><strong>Sáng:</strong> {joinNames(day.breakfast?.items)}</div>
                           <div><strong>Phụ 9h:</strong> {joinNames(day.morningSnack?.items)}</div>
                           <div>
@@ -1327,7 +1328,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                           </div>
                           <div><strong>Xế:</strong> {joinNames(day.afternoonSnack?.items)}</div>
                         </div>
-                        <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dashed #EDE2C4', fontSize: 11, color: '#5C6F56', fontWeight: 700 }}>
+                        <div style={{ marginTop: 10, paddingTop: 7, borderTop: '1px dashed #CBD5E1', fontSize: 13, color: '#1E293B', fontWeight: 700 }}>
                           Đạm {day.totalProtein || 0}g · Béo {day.totalFat || 0}g · Bột {day.totalCarbs || 0}g
                         </div>
                       </div>
@@ -1342,15 +1343,16 @@ export default function SuperAdminNutritionLibraryPanel() {
         /* ==============================================================
            TAB 3: BẢNG NGUYÊN LIỆU DINH DƯỠNG CHUẨN (TRÊN 100G) — PHÂN TRANG 15 DÒNG
            ============================================================== */
-        <section className="content-card" style={{ padding: '20px 22px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <section className="content-card" style={{ padding: '20px 22px', background: '#FFFFFF', border: '1.5px solid #CBD5E1' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 17, color: '#21365A' }}>
+              <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: '#0F172A' }}>
                 Bảng Thành phần Thực phẩm Việt Nam Chuẩn (trên 100g phần ăn được — Bộ Y tế 2017)
               </h2>
-              <small style={{ color: '#1E6A34', fontWeight: 600 }}>
-                ⚖️ Căn cứ: Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng Quốc gia, Bộ Y tế (NXB Y học 2007 &amp; cập nhật 2017). Có tính Tỷ lệ thải bỏ (%) khi đi chợ.
-              </small>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 14, color: '#14532D', fontWeight: 700 }}>
+                <Icon name="scale" size={16} />
+                <span>Căn cứ: Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng Quốc gia, Bộ Y tế (cập nhật 2017). Có tính Tỷ lệ thải bỏ (%) khi đi chợ.</span>
+              </div>
             </div>
             <input
               type="search"
@@ -1361,25 +1363,26 @@ export default function SuperAdminNutritionLibraryPanel() {
                 setIngPage(1);
               }}
               style={{
-                minWidth: 250,
-                padding: '8px 12px',
+                minWidth: 260,
+                minHeight: 42,
+                padding: '8px 13px',
                 borderRadius: 10,
-                border: '1px solid #D8CA9E',
-                background: '#FFFDF8',
-                color: '#21365A',
-                fontSize: 13
+                border: '1.5px solid #94A3B8',
+                background: '#FFFFFF',
+                color: '#0F172A',
+                fontSize: 15
               }}
             />
           </div>
 
           {filteredIngredients.length === 0 ? (
             <div className="finance-empty-box" style={{ padding: '26px 20px', textAlign: 'center' }}>
-              <strong>Không tìm thấy nguyên liệu chuẩn phù hợp</strong>
+              <strong style={{ fontSize: 16, color: '#0F172A' }}>Không tìm thấy nguyên liệu chuẩn phù hợp</strong>
             </div>
           ) : (
             <>
               <div style={{ overflowX: 'auto' }}>
-                <table className="data-table" style={{ width: '100%' }}>
+                <table className="data-table" style={{ width: '100%', fontSize: 14.5 }}>
                   <thead>
                     <tr>
                       <th>Mã chuẩn</th>
@@ -1396,36 +1399,41 @@ export default function SuperAdminNutritionLibraryPanel() {
                   <tbody>
                     {pagedIngredients.map((ing) => (
                       <tr key={ing._id}>
-                        <td><code>{ing.code}</code></td>
+                        <td><code style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>{ing.code}</code></td>
                         <td>
-                          <strong>{ing.name}</strong>
-                          <div style={{ fontSize: 11, color: '#64748B' }}>
+                          <strong style={{ fontSize: 15, color: '#0F172A' }}>{ing.name}</strong>
+                          <div style={{ fontSize: 13, color: '#334155', fontWeight: 600 }}>
                             ĐVT: {formatUnitVi(ing.unit, ing.name)} · {ing.legalSourceCode ? 'Bộ Y tế 2017' : 'Chuẩn'}
                           </div>
                         </td>
-                        <td>{INGREDIENT_CATEGORIES_VI[ing.category] || ing.category}</td>
-                        <td><strong>{ing.refusePct ? `${ing.refusePct}%` : '0%'}</strong></td>
-                        <td><strong style={{ color: '#1E6A34' }}>{ing.caloriesPer100g || 0} Kcal</strong></td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
+                        <td style={{ color: '#0F172A', fontWeight: 600 }}>{INGREDIENT_CATEGORIES_VI[ing.category] || ing.category}</td>
+                        <td><strong style={{ color: '#0F172A' }}>{ing.refusePct ? `${ing.refusePct}%` : '0%'}</strong></td>
+                        <td><strong style={{ color: '#14532D', fontSize: 15 }}>{ing.caloriesPer100g || 0} Kcal</strong></td>
+                        <td style={{ whiteSpace: 'nowrap', color: '#0F172A', fontWeight: 600 }}>
                           P {ing.proteinPer100g || 0}g · L {ing.fatPer100g || 0}g · G {ing.carbsPer100g || 0}g
                         </td>
-                        <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
+                        <td style={{ whiteSpace: 'nowrap', fontSize: 14, color: '#1E293B' }}>
                           Ca {ing.calciumMgPer100g || 0}mg · Fe {ing.ironMgPer100g || 0}mg · Xơ {ing.fiberPer100g || 0}g
                         </td>
-                        <td>
+                        <td style={{ fontWeight: 600, color: (ing.allergens || []).length > 0 ? '#991B1B' : '#14532D' }}>
                           {(ing.allergens || []).length > 0
                             ? ing.allergens.map((al) => ALLERGEN_LABELS_VI[al] || al).join(', ')
                             : 'An toàn'}
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" className="button button-secondary" style={{ padding: '4px 9px', fontSize: 12 }} onClick={() => openEditIng(ing)}>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button
+                              type="button"
+                              className="na-btn na-btn-outline"
+                              style={{ minHeight: 36, padding: '5px 11px', fontSize: 13.5 }}
+                              onClick={() => openEditIng(ing)}
+                            >
                               Sửa
                             </button>
                             <button
                               type="button"
-                              className="button button-secondary"
-                              style={{ padding: '4px 9px', fontSize: 12, color: '#B91C1C' }}
+                              className="na-btn na-btn-danger-outline"
+                              style={{ minHeight: 36, padding: '5px 11px', fontSize: 13.5 }}
                               onClick={() => handleDeleteIng(ing)}
                             >
                               Xóa
@@ -1439,29 +1447,29 @@ export default function SuperAdminNutritionLibraryPanel() {
               </div>
 
               {totalIngPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 16, paddingTop: 12, borderTop: '1px solid #E6D9B8' }}>
-                  <span style={{ fontSize: 12.5, color: '#58677E', fontWeight: 600 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 18, paddingTop: 14, borderTop: '1px solid #CBD5E1' }}>
+                  <span style={{ fontSize: 14.5, color: '#1E293B', fontWeight: 700 }}>
                     Hiển thị {(safeIngPage - 1) * ING_PAGE_SIZE + 1}–{Math.min(safeIngPage * ING_PAGE_SIZE, filteredIngredients.length)} / {filteredIngredients.length} nguyên liệu chuẩn
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="na-btn na-btn-outline"
                       disabled={safeIngPage <= 1}
                       onClick={() => setIngPage((p) => Math.max(1, p - 1))}
                     >
-                      ← Trang trước
+                      <Icon name="chevronLeft" size={16} /> Trang trước
                     </button>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#21365A', padding: '0 6px' }}>
+                    <span style={{ fontSize: 14.5, fontWeight: 800, color: '#0F172A', padding: '0 8px' }}>
                       Trang {safeIngPage} / {totalIngPages}
                     </span>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="na-btn na-btn-outline"
                       disabled={safeIngPage >= totalIngPages}
                       onClick={() => setIngPage((p) => Math.min(totalIngPages, p + 1))}
                     >
-                      Trang sau →
+                      Trang sau <Icon name="chevronRight" size={16} />
                     </button>
                   </div>
                 </div>
@@ -1520,7 +1528,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                     KHO MÓN ĂN CHUẨN TOÀN HỆ THỐNG
                   </span>
                   <h2 style={{ margin: '2px 0 0', color: '#21365A', fontSize: 19 }}>
-                    {editingDish ? `Chỉnh sửa món chuẩn: ${editingDish.name}` : 'Thêm Món ăn Chuẩn mới vào Kho Hoa Nắng'}
+                    {editingDish ? `Chỉnh sửa món chuẩn: ${editingDish.name}` : 'Thêm Món ăn Chuẩn mới vào Kho Kindexa'}
                   </h2>
                 </div>
                 <button
@@ -1613,7 +1621,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                           cursor: 'pointer'
                         }}
                       >
-                        ⚡ Tự động tính từ định lượng nguyên liệu
+                        Tự động tính từ định lượng nguyên liệu
                       </button>
                       <button
                         type="button"
@@ -1638,7 +1646,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                           cursor: 'pointer'
                         }}
                       >
-                        ✍️ Nhập / Chỉnh tay Kcal – P – L – G
+                        Nhập / Chỉnh tay Kcal – P – L – G
                       </button>
                     </div>
                   </div>
@@ -2059,20 +2067,22 @@ export default function SuperAdminNutritionLibraryPanel() {
                   }}
                 >
                   <div style={{ flex: '1 1 420px' }}>
-                    <strong style={{ fontSize: 13.5, color: '#1E6A34', display: 'block' }}>
-                      🎲 Tự động xếp thực đơn ngẫu nhiên hợp lý (Chuẩn Dinh dưỡng Nhi khoa &amp; 0 Tương kỵ)
+                    <strong style={{ fontSize: 15, color: '#14532D', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <Icon name="sparkles" size={17} />
+                      <span>Tự động xếp thực đơn ngẫu nhiên hợp lý (Chuẩn Dinh dưỡng Nhi khoa &amp; 0 Tương kỵ)</span>
                     </strong>
-                    <span style={{ fontSize: 12, color: '#3E563B' }}>
+                    <span style={{ fontSize: 14, color: '#1E293B', lineHeight: 1.5, display: 'block', marginTop: 3 }}>
                       Tự động chọn món 5 ngày theo đúng <strong>Độ tuổi + Chế độ dinh dưỡng + Mùa</strong> đang chọn ở trên, xoay vòng đạm không trùng lặp và loại trừ 100% cặp món kỵ nhau.
                     </span>
                   </div>
                   <button
                     type="button"
-                    className="button button-primary"
+                    className="na-btn na-btn-primary"
                     disabled={autoGeneratingTpl || savingTpl}
                     onClick={handleAutoGenerateTemplatePlan}
                   >
-                    {autoGeneratingTpl ? 'Đang tính toán...' : '🎲 Tự động chọn món hợp lý (Đổi phương án)'}
+                    <Icon name="sparkles" size={17} />
+                    <span>{autoGeneratingTpl ? 'Đang tính toán...' : 'Tự động chọn món hợp lý (Đổi phương án)'}</span>
                   </button>
                 </div>
 

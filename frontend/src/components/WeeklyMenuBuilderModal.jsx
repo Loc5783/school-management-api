@@ -638,7 +638,7 @@ export default function WeeklyMenuBuilderModal({
     >
       <button
         type="button"
-        title={`${dish.isSystemTemplate ? '[Kho chuẩn Hoa Nắng]' : '[Món riêng trường]'} ${dish.calories || 0} Kcal · Đạm ${dish.protein || 0}g · Béo ${dish.fat || 0}g · Tinh bột ${dish.carbs || 0}g`}
+        title={`${dish.isSystemTemplate ? '[Kho chuẩn Kindexa]' : '[Món riêng trường]'} ${dish.calories || 0} Kcal · Đạm ${dish.protein || 0}g · Béo ${dish.fat || 0}g · Tinh bột ${dish.carbs || 0}g`}
         onClick={onClick}
         style={{
           padding: '6px 9px 6px 11px',

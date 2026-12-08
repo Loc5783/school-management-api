@@ -9,6 +9,11 @@ const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
 const Classroom = require('../models/zone3_school/Classroom');
 const { hashPassword } = require('../utils/passwordHash');
 const { encryptHandoverPassword, decryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
+const {
+  normalizeLoginUsername,
+  normalizeAccountEmail,
+  checkAccountIdentityConflict
+} = require('../services/accountIdentityService');
 const { assertPersonCodeAvailable, generateNextPersonCode } = require('../services/personCodeService');
 const {
   DEFAULT_PARENT_PASSWORD,
@@ -313,6 +318,23 @@ const createParentAccount = async (req, res) => {
     }
     const studentMap = new Map(validStudents.map((s) => [String(s._id), s]));
 
+    // Chặn trường hợp Email của phụ huynh trùng với Email hoặc Username của tài khoản nhân sự/quản trị nội bộ trong cùng trường
+    if (normEmail) {
+      const staffEmailConflict = await checkAccountIdentityConflict({
+        tenantFilter,
+        email: normEmail,
+        ignoreParentEmailMatch: true
+      });
+      if (staffEmailConflict.hasConflict) {
+        return res.status(409).json({
+          success: false,
+          code: staffEmailConflict.code,
+          field: 'email',
+          message: `Địa chỉ Email "${normEmail}" đã thuộc về tài khoản nhân sự/quản trị (@${staffEmailConflict.conflictAccount?.username || ''}) trong trường. Vui lòng dùng Email riêng hoặc Số điện thoại của phụ huynh.`
+        });
+      }
+    }
+
     // Đối chiếu xem Phụ huynh này đã có tài khoản trong trường theo username, SĐT hoặc Email chưa
     const duplicateParentOr = [{ username: resolvedUsername }];
     if (normPhone) {
@@ -383,12 +405,27 @@ const createParentAccount = async (req, res) => {
       });
     }
 
-    // Kiểm tra xem username có bị trùng với tài khoản nhân sự nội bộ trong trường không
+    // Kiểm tra xem username có bị trùng (không phân biệt hoa/thường) với tài khoản nhân sự nội bộ trong trường không
     let finalUsername = resolvedUsername;
-    if (await User.exists({ username: finalUsername, ...tenantFilter })) {
+    const parentUserConflict = await checkAccountIdentityConflict({
+      tenantFilter,
+      username: finalUsername,
+      ignoreParentEmailMatch: true
+    });
+    if (parentUserConflict.hasConflict) {
       const altCandidate = normEmail && normEmail !== finalUsername ? normEmail : `ph.${finalUsername}`;
-      if (await User.exists({ username: altCandidate, ...tenantFilter })) {
-        return res.status(409).json({ message: 'Tên đăng nhập đã tồn tại trong trường' });
+      const altConflict = await checkAccountIdentityConflict({
+        tenantFilter,
+        username: altCandidate,
+        ignoreParentEmailMatch: true
+      });
+      if (altConflict.hasConflict) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_USERNAME',
+          field: 'username',
+          message: 'Tên đăng nhập đã tồn tại trong trường'
+        });
       }
       finalUsername = altCandidate;
     }
@@ -898,14 +935,40 @@ const createInternalAccount = async (req, res) => {
       return res.status(400).json({ success: false, message: 'ID hồ sơ nhân sự liên kết không hợp lệ' });
     }
 
-    const normalizedUsername = username.trim();
-    if (await User.exists({ username: normalizedUsername, ...tenantFilter })) {
-      return res.status(409).json({ success: false, message: 'Tên đăng nhập đã tồn tại' });
+    const normalizedUsername = normalizeLoginUsername(username);
+    const normalizedEmail = normalizeAccountEmail(profile.email);
+    const identityConflict = await checkAccountIdentityConflict({
+      tenantFilter,
+      username: normalizedUsername,
+      email: normalizedEmail
+    });
+    if (identityConflict.hasConflict) {
+      return res.status(409).json({
+        success: false,
+        code: identityConflict.code,
+        field: identityConflict.field,
+        message: identityConflict.message
+      });
     }
 
     const passwordHash = await hashPassword(password);
     const txOpts = (session) => (session ? { session } : {});
     const { account, employee, linkedExisting } = await runLinkedAccountTransaction(async (session) => {
+      // Kiểm tra lại lần 2 ngay bên trong Transaction để triệt tiêu race-condition khi nhiều quản trị tạo tài khoản đồng thời
+      const txIdentityConflict = await checkAccountIdentityConflict({
+        tenantFilter,
+        username: normalizedUsername,
+        email: normalizedEmail,
+        session
+      });
+      if (txIdentityConflict.hasConflict) {
+        const dupErr = new Error(txIdentityConflict.message);
+        dupErr.statusCode = 409;
+        dupErr.code = txIdentityConflict.code;
+        dupErr.field = txIdentityConflict.field;
+        throw dupErr;
+      }
+
       const [createdAccount] = await User.create([{
         username: normalizedUsername,
         passwordHash,
@@ -916,7 +979,7 @@ const createInternalAccount = async (req, res) => {
         profile: {
           fullName: profile.fullName.trim(),
           phone: String(profile.phone || '').trim(),
-          email: String(profile.email || '').trim().toLowerCase(),
+          email: normalizedEmail,
           address: String(profile.address || '').trim()
         },
         handoverSlip: {
@@ -1104,7 +1167,20 @@ const createInternalAccount = async (req, res) => {
     if (error?.code === 11000) {
       const keyPattern = error?.keyPattern || {};
       if (keyPattern.username) {
-        return res.status(409).json({ success: false, message: 'Tên đăng nhập đã tồn tại' });
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_USERNAME',
+          field: 'username',
+          message: 'Tên đăng nhập đã tồn tại'
+        });
+      }
+      if (keyPattern['profile.email'] || keyPattern.email) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_EMAIL',
+          field: 'email',
+          message: 'Địa chỉ Email đã tồn tại trên hệ thống'
+        });
       }
       if (keyPattern.employeeCode) {
         return res.status(409).json({ success: false, message: 'Mã nhân viên đã tồn tại trên hệ thống' });
@@ -1117,6 +1193,8 @@ const createInternalAccount = async (req, res) => {
     console.error('Create internal account failed:', error.message);
     return res.status(error.statusCode || 500).json({
       success: false,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.field ? { field: error.field } : {}),
       message: error.statusCode ? error.message : 'Không thể tạo tài khoản nội bộ'
     });
   }
@@ -1214,13 +1292,24 @@ const updateInternalAccount = async (req, res) => {
       return res.status(422).json({ success: false, message: 'Trạng thái tài khoản không hợp lệ' });
     }
 
-    const nextUsername = username === undefined ? account.username : String(username).trim();
-    if (nextUsername !== account.username && await User.exists({
+    const nextUsername = username === undefined ? account.username : normalizeLoginUsername(username);
+    const nextEmail = profile.email === undefined
+      ? normalizeAccountEmail(account.profile?.email)
+      : normalizeAccountEmail(profile.email);
+
+    const preUpdateConflict = await checkAccountIdentityConflict({
+      tenantFilter,
       username: nextUsername,
-      _id: { $ne: account._id },
-      ...tenantFilter
-    })) {
-      return res.status(409).json({ success: false, message: 'Tên đăng nhập đã tồn tại' });
+      email: nextEmail,
+      excludeUserId: account._id
+    });
+    if (preUpdateConflict.hasConflict) {
+      return res.status(409).json({
+        success: false,
+        code: preUpdateConflict.code,
+        field: preUpdateConflict.field,
+        message: preUpdateConflict.message
+      });
     }
 
     // 1. Initial minimal metadata check to detect alien linkage across the collection (only _id and tenantId)
@@ -1345,15 +1434,23 @@ const updateInternalAccount = async (req, res) => {
         throw error;
       }
 
-      // 6. Re-check username uniqueness within tenant if username is changed
-      const effectiveNextUsername = username === undefined ? target.username : String(username).trim();
-      if (effectiveNextUsername !== target.username && await User.exists({
+      // 6. Re-check username & email uniqueness within tenant inside transaction
+      const effectiveNextUsername = username === undefined ? target.username : normalizeLoginUsername(username);
+      const effectiveNextEmail = profile.email === undefined
+        ? normalizeAccountEmail(target.profile?.email)
+        : normalizeAccountEmail(profile.email);
+      const txUpdateConflict = await checkAccountIdentityConflict({
+        tenantFilter,
         username: effectiveNextUsername,
-        _id: { $ne: target._id },
-        ...tenantFilter
-      }).session(session)) {
-        const error = new Error('Tên đăng nhập đã tồn tại');
+        email: effectiveNextEmail,
+        excludeUserId: target._id,
+        session
+      });
+      if (txUpdateConflict.hasConflict) {
+        const error = new Error(txUpdateConflict.message);
         error.statusCode = 409;
+        error.code = txUpdateConflict.code;
+        error.field = txUpdateConflict.field;
         throw error;
       }
 
@@ -1537,7 +1634,20 @@ const updateInternalAccount = async (req, res) => {
     if (error?.code === 11000) {
       const keyPattern = error?.keyPattern || {};
       if (keyPattern.username) {
-        return res.status(409).json({ success: false, message: 'Tên đăng nhập đã tồn tại' });
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_USERNAME',
+          field: 'username',
+          message: 'Tên đăng nhập đã tồn tại'
+        });
+      }
+      if (keyPattern['profile.email'] || keyPattern.email) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_EMAIL',
+          field: 'email',
+          message: 'Địa chỉ Email đã tồn tại trên hệ thống'
+        });
       }
       if (keyPattern.employeeCode) {
         return res.status(409).json({ success: false, message: 'Mã nhân viên đã tồn tại trên hệ thống' });
@@ -2006,6 +2116,73 @@ const reissueHandoverPassword = async (req, res) => {
   }
 };
 
+/**
+ * Kiểm tra nhanh tính khả dụng của `username` và `email` theo thời gian thực khi Quản trị/HR đang gõ trên biểu mẫu.
+ * Chỉ trả về trạng thái `available` + thông báo gợi ý an toàn trong phạm vi `tenantId` của chính trường đó.
+ */
+const checkAccountAvailability = async (req, res) => {
+  try {
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
+    const rawEmail = typeof req.query.email === 'string' ? req.query.email : '';
+    const excludeId = typeof req.query.excludeId === 'string' && mongoose.isValidObjectId(req.query.excludeId)
+      ? req.query.excludeId
+      : null;
+
+    const cleanUsername = normalizeLoginUsername(rawUsername);
+    const cleanEmail = normalizeAccountEmail(rawEmail);
+
+    const usernameFormatValid = !cleanUsername || usernamePattern.test(cleanUsername);
+    const emailFormatValid = !cleanEmail || (cleanEmail.length <= 254 && emailPattern.test(cleanEmail));
+
+    const [usernameCheck, emailCheck] = await Promise.all([
+      cleanUsername && usernameFormatValid
+        ? checkAccountIdentityConflict({ tenantFilter, username: cleanUsername, excludeUserId: excludeId })
+        : Promise.resolve({ hasConflict: false, message: '' }),
+      cleanEmail && emailFormatValid
+        ? checkAccountIdentityConflict({ tenantFilter, email: cleanEmail, excludeUserId: excludeId })
+        : Promise.resolve({ hasConflict: false, message: '' })
+    ]);
+
+    return res.json({
+      success: true,
+      data: {
+        username: {
+          value: cleanUsername,
+          checked: Boolean(cleanUsername),
+          validFormat: usernameFormatValid,
+          available: usernameFormatValid && !usernameCheck.hasConflict,
+          message: !cleanUsername
+            ? ''
+            : !usernameFormatValid
+              ? 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới/ngang (3–50 ký tự)'
+              : usernameCheck.hasConflict
+                ? usernameCheck.message
+                : 'Tên tài khoản hợp lệ, chưa có trên hệ thống'
+        },
+        email: {
+          value: cleanEmail,
+          checked: Boolean(cleanEmail),
+          validFormat: emailFormatValid,
+          available: emailFormatValid && !emailCheck.hasConflict,
+          message: !cleanEmail
+            ? ''
+            : !emailFormatValid
+              ? 'Địa chỉ Email chưa đúng định dạng (VD: giaovien@truong.edu.vn)'
+              : emailCheck.hasConflict
+                ? emailCheck.message
+                : 'Email hợp lệ, có thể dùng để đăng nhập'
+        }
+      }
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: 'Không thể kiểm tra trạng thái trùng tài khoản' });
+  }
+};
+
 module.exports = {
   createParentAccount,
   linkParentStudents,
@@ -2014,6 +2191,7 @@ module.exports = {
   previewAutoSyncParentAccounts,
   autoSyncParentAccounts,
   listInternalAccounts,
+  checkAccountAvailability,
   createInternalAccount,
   updateInternalAccountRole,
   updateInternalAccount,

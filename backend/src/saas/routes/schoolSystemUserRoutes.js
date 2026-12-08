@@ -11,6 +11,7 @@ const {
   previewAutoSyncParentAccounts,
   autoSyncParentAccounts,
   listInternalAccounts,
+  checkAccountAvailability,
   createInternalAccount,
   updateInternalAccountRole,
   updateInternalAccount,
@@ -70,6 +71,7 @@ router.patch('/parents/:id/status', roleCheck(['admin']), updateParentStatus);
 
 // 5 Approved Internal Account Endpoints from Phase 1D.2
 // Admin and HR roles only (HR cannot modify principal/admin hierarchy as enforced in controller)
+router.get('/accounts/check-availability', roleCheck(['admin', 'hr']), checkAccountAvailability);
 router.get('/accounts/handover-slips', roleCheck(['admin', 'hr']), listAccountHandoverSlips);
 router.patch('/accounts/handover-slips/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);
 router.patch('/accounts/handover-slips/:id/delivered', roleCheck(['admin', 'hr']), markHandoverSlipsDelivered);

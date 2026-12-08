@@ -232,7 +232,7 @@ const listCampuses = async (req, res) => {
           : {
               _id: null,
               code: 'DEFAULT',
-              name: 'Trường Mầm non Hoa Nắng',
+              name: 'Hệ thống Kindexa',
               organizationCode: '',
               contactEmail: '',
               status: 'active',

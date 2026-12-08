@@ -128,7 +128,7 @@ function translateHardwareErrorToVietnamese(errOrInput, context = {}) {
       friendlyMessage:
         'Máy tính này chưa bật "Bộ kết nối máy chấm công nội bộ" nên trình duyệt chưa nhìn thấy các máy chấm công trong mạng của trường.',
       nextStepHint:
-        'Bạn hãy mở biểu tượng "Kết nối Máy chấm công Hoa Nắng" trên màn hình máy tính (hoặc bấm nút "Tải bộ kết nối 1 chạm" ngay trên trang này nếu máy tính mới cài lần đầu), sau đó bấm thử lại nhé.'
+        'Bạn hãy mở biểu tượng "Kết nối Máy chấm công Kindexa" trên màn hình máy tính (hoặc bấm nút "Tải bộ kết nối 1 chạm" ngay trên trang này nếu máy tính mới cài lần đầu), sau đó bấm thử lại nhé.'
     };
   }
 

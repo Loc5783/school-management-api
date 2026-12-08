@@ -739,7 +739,7 @@ const generateFeeScheduleTemplateWorkbook = async (context) => {
   const classrooms = await Classroom.find({ status: 'active', ...tenantFilter }).select('name').sort({ name: 1 }).lean();
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Hệ thống Quản lý Mầm Non Hoa Nắng';
+  workbook.creator = 'Hệ thống Quản lý Mầm non Kindexa';
   workbook.created = new Date();
 
   // Sheet 1: Mức thu
@@ -852,7 +852,7 @@ const generateInvoiceTemplateWorkbook = async (context) => {
     .lean();
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Hệ thống Quản lý Mầm Non Hoa Nắng';
+  workbook.creator = 'Hệ thống Quản lý Mầm non Kindexa';
   workbook.created = new Date();
 
   // Sheet 1: Hóa đơn học phí

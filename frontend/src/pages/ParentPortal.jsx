@@ -470,7 +470,7 @@ export default function ParentPortal() {
               {child.fullName?.charAt(0) || "B"}
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <p className="card-kicker">{child.studentCode} · {tenant?.name || "Hoa Nắng School"}</p>
+              <p className="card-kicker">{child.studentCode} · {tenant?.name || "Kindexa"}</p>
               <h2>{child.fullName}</h2>
               <p>
                 {child.currentClassName || "Chưa xếp lớp"} ·{" "}

@@ -20,8 +20,8 @@ export default function Login() {
   const [mfaOtpCode, setMfaOtpCode] = useState('');
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [publicMeta, setPublicMeta] = useState({
-    systemName: 'Hoa Nắng School',
-    supportEmail: 'support@hoanang.edu.vn'
+    systemName: 'Kindexa',
+    supportEmail: 'support@kindexa.edu.vn'
   });
   const schoolCodeInputRef = useRef(null);
   const navigate = useNavigate();
@@ -142,23 +142,23 @@ export default function Login() {
 
   return (
     <main className="login-page login-page-refresh hn-login-meadow">
-      <section className="login-presentation" aria-label="Giới thiệu hệ thống Hoa Nắng School – Mầm Non">
+      <section className="login-presentation" aria-label="Giới thiệu hệ thống Kindexa – Quản lý Mầm non">
         <div className="hn-login-top-lockup">
           <img
             src={HOA_NANG_ASSETS.logos.appIconRounded}
-            alt="Biểu tượng Hoa Nắng School"
+            alt="Biểu tượng Kindexa"
             width={42}
             height={42}
           />
           <div>
-            <strong>Hoa Nắng School</strong>
+            <strong>Kindexa</strong>
             <small>Mầm Non · Phát triển &amp; Nuôi dưỡng</small>
           </div>
         </div>
 
         <div className="hn-login-hero-stage">
           <div className="presentation-copy">
-            <span className="login-story-label">ĐỒNG BỘ WEB &amp; MOBILE APP HOA NẮNG</span>
+            <span className="login-story-label">ĐỒNG BỘ WEB &amp; MOBILE APP KINDEXA</span>
             <h1>
               Mọi việc của trường,<br />
               <em>ấm áp trong một nơi.</em>
@@ -182,7 +182,7 @@ export default function Login() {
 
         <div className="login-platform-preview" aria-hidden="true">
           <div className="preview-heading">
-            <span>Hôm nay tại Hoa Nắng School</span>
+            <span>Hôm nay trên Kindexa</span>
             <span className="preview-live-badge"><i />Đồng bộ thời gian thực</span>
           </div>
           <div className="preview-main-row">
@@ -226,13 +226,13 @@ export default function Login() {
           <div className="mobile-brand login-brand" style={{ marginBottom: 18 }}>
             <img
               src={HOA_NANG_ASSETS.logos.appIconRounded}
-              alt="Hoa Nắng School"
+              alt="Kindexa"
               width={40}
               height={40}
               style={{ borderRadius: 12 }}
             />
             <span>
-              <strong style={{ color: '#1B6B32' }}>Hoa Nắng School</strong>
+              <strong style={{ color: '#1B6B32' }}>Kindexa</strong>
               <small style={{ color: '#52616E', textTransform: 'none' }}>Mầm Non · Nuôi dưỡng</small>
             </span>
           </div>
@@ -246,9 +246,9 @@ export default function Login() {
             />
           </div>
           <p className="eyebrow">CHÀO MỪNG TRỞ LẠI</p>
-          <h2>Đăng nhập Hoa Nắng</h2>
+          <h2>Đăng nhập Kindexa</h2>
           <p className="login-intro">
-            Nhập tài khoản và mật khẩu — hệ thống tự động nhận diện vai trò và mở đúng không gian làm việc của trường bạn.
+            Nhập <strong>tên tài khoản</strong> hoặc <strong>Email</strong> kèm mật khẩu — hệ thống tự động nhận diện vai trò và mở đúng không gian làm việc của trường bạn.
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
@@ -268,7 +268,7 @@ export default function Login() {
             </div>
 
             <label className="login-field">
-              <span>Tên đăng nhập</span>
+              <span>Tên tài khoản hoặc Email</span>
               <span className="login-input-wrap">
                 <Icon name="users" size={18} />
                 <input
@@ -280,7 +280,7 @@ export default function Login() {
                     setUsername(event.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Tên đăng nhập, email hoặc SĐT phụ huynh"
+                  placeholder="Nhập tên tài khoản, Email (hoặc SĐT phụ huynh)"
                   required
                 />
               </span>

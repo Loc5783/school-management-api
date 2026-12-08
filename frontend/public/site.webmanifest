@@ -1,7 +1,7 @@
 {
-  "name": "Hoa Nắng School – Hệ thống Quản lý Mầm non",
-  "short_name": "Hoa Nắng School",
-  "description": "Nền tảng Quản lý Trường Mầm non Đa Trường đồng bộ Web & Mobile App Hoa Nắng",
+  "name": "Kindexa – Hệ thống Quản lý Mầm non",
+  "short_name": "Kindexa",
+  "description": "Nền tảng Quản lý Trường Mầm non Đa Trường đồng bộ Web & Mobile App Kindexa",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFEF6",

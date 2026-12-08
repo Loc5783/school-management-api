@@ -2142,7 +2142,7 @@ const updateDish = async (req, res) => {
         const sysDish = await Dish.exists({ _id: req.params.id, tenantId: null, isSystemTemplate: true });
         if (sysDish) {
             return res.status(403).json({
-                message: 'Món ăn thuộc Kho Chuẩn Hoa Nắng dùng chung toàn hệ thống. Vui lòng bấm "Nhân bản & Tùy chỉnh riêng" để tạo phiên bản riêng cho trường.'
+                message: 'Món ăn thuộc Kho Chuẩn Kindexa dùng chung toàn hệ thống. Vui lòng bấm "Nhân bản & Tùy chỉnh riêng" để tạo phiên bản riêng cho trường.'
             });
         }
 
@@ -2368,7 +2368,7 @@ const deleteDish = async (req, res) => {
         const sysDish = await Dish.exists({ _id: req.params.id, tenantId: null, isSystemTemplate: true });
         if (sysDish) {
             return res.status(403).json({
-                message: 'Không thể xóa món ăn thuộc Kho Chuẩn Hoa Nắng dùng chung cho toàn hệ thống.'
+                message: 'Không thể xóa món ăn thuộc Kho Chuẩn Kindexa dùng chung cho toàn hệ thống.'
             });
         }
         const tenantFilter = buildTenantFilter(req);

@@ -1989,9 +1989,9 @@ export default function NutritionManagement() {
             className="button button-secondary"
             onClick={() => setLegalModalOpen(true)}
             title="Tra cứu 8 Văn bản quy phạm pháp luật Bộ GD&ĐT, Bộ Y tế & Viện Dinh dưỡng"
-            style={{ borderColor: '#237B3D', color: '#1E6A34', background: '#F4FBE8', fontWeight: 800 }}
+            style={{ borderColor: '#15803D', color: '#14532D', background: '#F0FDF4', fontWeight: 800 }}
           >
-            ⚖️ Căn cứ Pháp lý
+            <Icon name="scale" size={16} /> Căn cứ Pháp lý
           </button>
           {activeTab === 'menus' && currentMenu && (
             <button
@@ -2000,7 +2000,7 @@ export default function NutritionManagement() {
               onClick={() => window.print()}
               title="In bảng thực đơn tuần kèm căn cứ pháp lý để niêm yết bảng tin phụ huynh / hồ sơ thanh tra"
             >
-              🖨️ In niêm yết
+              <Icon name="print" size={16} /> In niêm yết
             </button>
           )}
           <button type="button" className="button button-secondary" onClick={() => void loadTabData()}>
@@ -3067,7 +3067,7 @@ export default function NutritionManagement() {
                   className={`finance-filter-pill ${inventorySubview === 'dailyProcurement' ? 'is-active' : ''}`}
                   onClick={() => setInventorySubview('dailyProcurement')}
                 >
-                  🛒 Đi chợ theo ngày &amp; Trữ đông (Đồ tươi / Đồ khô)
+                  <Icon name="package" size={15} /> Đi chợ theo ngày &amp; Trữ đông (Đồ tươi / Đồ khô)
                 </button>
                 <button
                   type="button"
@@ -3698,14 +3698,14 @@ export default function NutritionManagement() {
               <div className="finance-card-title">
                 <h3>Danh mục Món ăn Bán trú ({filteredDishes.length} / {dishes.length} món)</h3>
                 <span className="finance-subtext">
-                  Kết hợp <strong>★ Kho chuẩn Hoa Nắng</strong> (do SuperAdmin ban hành sẵn hàm lượng dinh dưỡng) và <strong>🏠 Món riêng của trường</strong>.
+                  Kết hợp <strong>Kho chuẩn Kindexa</strong> (do SuperAdmin ban hành sẵn hàm lượng dinh dưỡng) và <strong>Món riêng của trường</strong>.
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {[
                   ['all', `Tất cả (${dishes.length})`],
-                  ['platform', `★ Kho chuẩn Hoa Nắng (${platformDishesCount})`],
-                  ['school', `🏠 Món riêng trường (${schoolCustomDishesCount})`]
+                  ['platform', `Kho chuẩn Kindexa (${platformDishesCount})`],
+                  ['school', `Món riêng trường (${schoolCustomDishesCount})`]
                 ].map(([key, label]) => (
                   <button
                     key={key}
@@ -3749,7 +3749,7 @@ export default function NutritionManagement() {
                     setDishPage(1);
                   }}
                 >
-                  🛡️ Món thay thế dị ứng
+                  <Icon name="shieldCheck" size={15} /> Món thay thế dị ứng
                 </button>
                 <input
                   type="search"
@@ -4601,7 +4601,7 @@ export default function NutritionManagement() {
                 <div>
                   <p className="card-kicker">
                     {cloningDishSourceId
-                      ? 'NHÂN BẢN TỪ KHO CHUẨN HOA NẮNG SANG MÓN RIÊNG CỦA TRƯỜNG'
+                      ? 'NHÂN BẢN TỪ KHO CHUẨN KINDEXA SANG MÓN RIÊNG CỦA TRƯỜNG'
                       : 'DANH MỤC MÓN ĂN RIÊNG CỦA TRƯỜNG'}
                   </p>
                   <h2>

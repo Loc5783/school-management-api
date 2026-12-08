@@ -30,35 +30,18 @@ const {
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
-  normalizeParentPhoneUsername,
-  normalizeParentEmailUsername
-} = require('../../services/parentAutoAccountService');
+  normalizeLoginUsername,
+  buildFlexibleUserLoginOr,
+  scoreUserIdentifierMatch
+} = require('../../services/accountIdentityService');
 
 /**
- * Tạo điều kiện đối chiếu đăng nhập linh hoạt:
- * - Khớp trực tiếp `username` (hỗ trợ cả chữ thường cho email/SĐT).
- * - Với tài khoản Phụ huynh (`role: 'parent'`), cho phép đăng nhập bằng cả **Số điện thoại** hoặc **Email** lưu trong hồ sơ.
+ * Tạo điều kiện đối chiếu đăng nhập linh hoạt cho TẤT CẢ vai trò trong trường:
+ * - Khớp `username` (hoặc `@username`, không phân biệt chữ hoa/thường).
+ * - Khớp `profile.email` (không phân biệt chữ hoa/thường) cho cả Admin, BGH, Giáo viên, Kế toán, HR, Bếp, Bảo vệ và Phụ huynh.
+ * - Với tài khoản Phụ huynh (`role: 'parent'`), tiếp tục hỗ trợ đăng nhập bằng cả Số điện thoại.
  */
-const buildSchoolUserLookupOr = (rawUsername) => {
-  const clean = String(rawUsername || '').trim();
-  const lower = clean.toLowerCase();
-  const normPhone = normalizeParentPhoneUsername(clean);
-  const normEmail = normalizeParentEmailUsername(clean);
-
-  const orList = [{ username: clean }];
-  if (lower !== clean) {
-    orList.push({ username: lower });
-  }
-  if (normPhone) {
-    if (normPhone !== clean) orList.push({ username: normPhone });
-    orList.push({ role: 'parent', 'profile.phone': normPhone });
-  }
-  if (normEmail) {
-    if (normEmail !== clean && normEmail !== lower) orList.push({ username: normEmail });
-    orList.push({ role: 'parent', 'profile.email': normEmail });
-  }
-  return orList;
-};
+const buildSchoolUserLookupOr = (rawUsername) => buildFlexibleUserLoginOr(rawUsername);
 
 const buildSuperAdminPayload = (platformAdmin) => ({
   success: true,
@@ -178,10 +161,12 @@ const login = async (req, res) => {
       });
     }
 
-    const cleanUsername = username.trim();
-    const candidateAdminNames = cleanUsername === cleanUsername.toLowerCase()
-      ? [cleanUsername]
-      : [cleanUsername, cleanUsername.toLowerCase()];
+    const cleanUsername = normalizeLoginUsername(username, { stripLeadingAt: true });
+    const candidateAdminNames = [...new Set([
+      username.trim(),
+      cleanUsername,
+      cleanUsername.toLowerCase()
+    ].filter(Boolean))];
     const hasSchoolCode = typeof schoolCode === 'string' && schoolCode.trim().length > 0;
     const now = new Date();
 
@@ -211,12 +196,13 @@ const login = async (req, res) => {
         }
       }
 
-      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username / SĐT / Email + password
-      const userLookupOr = buildSchoolUserLookupOr(cleanUsername);
+      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username / Email / SĐT + password
+      const userLookupOr = buildSchoolUserLookupOr(username);
       const candidateUsers = await User.find({
         tenantId: { $ne: null },
         $or: userLookupOr
       }).limit(30);
+      candidateUsers.sort((a, b) => scoreUserIdentifierMatch(b, username) - scoreUserIdentifierMatch(a, username));
 
       if (candidateUsers.length > 0) {
         const tenantIds = [...new Set(candidateUsers.map((u) => String(u.tenantId)))];
@@ -270,6 +256,7 @@ const login = async (req, res) => {
         tenantId: { $in: [null, undefined] },
         $or: userLookupOr
       }).limit(10);
+      legacyCandidates.sort((a, b) => scoreUserIdentifierMatch(b, username) - scoreUserIdentifierMatch(a, username));
 
       for (const legacyUser of legacyCandidates) {
         const isLegacyMatch = await bcrypt.compare(password, legacyUser.passwordHash);
@@ -318,15 +305,11 @@ const login = async (req, res) => {
     if (tenant) {
       const schoolCandidates = await User.find({
         tenantId: tenant._id,
-        $or: buildSchoolUserLookupOr(cleanUsername)
+        $or: buildSchoolUserLookupOr(username)
       }).limit(10);
 
-      // Ưu tiên khớp chính xác username trước, sau đó mới khớp SĐT/Email phụ huynh
-      schoolCandidates.sort((a, b) => {
-        const aExact = a.username.toLowerCase() === cleanUsername.toLowerCase() ? 1 : 0;
-        const bExact = b.username.toLowerCase() === cleanUsername.toLowerCase() ? 1 : 0;
-        return bExact - aExact;
-      });
+      // Ưu tiên khớp chính xác username trước, sau đó tới Email, cuối cùng mới tới SĐT phụ huynh
+      schoolCandidates.sort((a, b) => scoreUserIdentifierMatch(b, username) - scoreUserIdentifierMatch(a, username));
 
       for (const candidate of schoolCandidates) {
         const isSchoolMatch = await bcrypt.compare(password, candidate.passwordHash);

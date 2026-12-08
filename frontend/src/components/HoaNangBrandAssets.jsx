@@ -14,7 +14,7 @@ import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
  * @param {number} [props.iconSize=42]
  */
 export function HoaNangBrandMark({
-  title = 'Hoa Nắng School',
+  title = 'Kindexa',
   subtitle = 'Mầm Non · Nuôi dưỡng',
   iconSize = 42,
 }) {
@@ -23,7 +23,7 @@ export function HoaNangBrandMark({
       <span className="brand-mark hn-brand-sprout-mark" style={{ width: iconSize, height: iconSize }}>
         <img
           src={HOA_NANG_ASSETS.logos.appIconRounded}
-          alt="Biểu tượng Mầm Xanh Hoa Nắng School"
+          alt="Biểu tượng Kindexa"
           width={iconSize}
           height={iconSize}
           loading="eager"

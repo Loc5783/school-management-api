@@ -23,15 +23,17 @@
 
 .ksc-legal-banner strong {
   color: #14532d;
-  font-size: 15px;
-  display: block;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .ksc-legal-banner p {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #166534;
-  line-height: 1.45;
+  margin: 5px 0 0;
+  font-size: 14.5px;
+  color: #0f172a;
+  line-height: 1.5;
 }
 
 /* Lưới 4 thẻ KPI tự co giãn mượt từ Desktop -> Tablet -> Mobile */
@@ -77,14 +79,14 @@
 
 .ksc-kpi-label {
   display: block;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 
 .ksc-kpi-value {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 800;
   margin: 4px 0;
   line-height: 1.2;
@@ -108,13 +110,13 @@
 
 .ksc-input,
 .ksc-select {
-  min-height: 40px;
-  padding: 7px 11px;
+  min-height: 42px;
+  padding: 8px 12px;
   border-radius: 9px;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #94a3b8;
   background: #ffffff;
   color: #0f172a;
-  font-size: 13.5px;
+  font-size: 14.5px;
 }
 
 .ksc-input:focus,
@@ -191,14 +193,15 @@
 .ksc-check-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
+  gap: 8px;
+  font-size: 14px;
   font-weight: 700;
-  color: #065f46;
+  color: #14532d;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: #f0fdf4;
+  border: 1px solid #86efac;
 }
 
 .ksc-check-pill input[type='checkbox'] {
@@ -223,12 +226,12 @@
 }
 
 .ksc-preset-chip {
-  padding: 4px 9px;
+  padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid #94a3b8;
+  border: 1.5px solid #64748b;
   background: #ffffff;
-  color: #1e293b;
-  font-size: 11.5px;
+  color: #0f172a;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }

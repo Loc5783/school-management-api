@@ -1531,7 +1531,7 @@ async function downloadConnectorPackage(req, res) {
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
       'Content-Disposition',
-      'attachment; filename="HoaNang-BoKetNoiMayChamCong-1Cham.zip"'
+      'attachment; filename="Kindexa-BoKetNoiMayChamCong-1Cham.zip"'
     );
     res.setHeader('Content-Length', zipBuffer.length);
     return res.end(zipBuffer);

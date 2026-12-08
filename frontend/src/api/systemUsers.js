@@ -17,6 +17,8 @@ export const autoSyncParentAccounts = (classroomId = '') =>
   api.post('/system/parents/auto-sync', classroomId ? { classroomId } : {});
 
 export const getInternalAccounts = (params = {}) => api.get('/system/accounts', { params });
+export const checkAccountAvailability = (params = {}) =>
+  api.get('/system/accounts/check-availability', { params });
 export const createInternalAccount = (data) => api.post('/system/accounts', data);
 export const updateInternalAccountRole = (id, role) => api.patch(`/system/accounts/${id}/role`, { role });
 export const updateInternalAccount = (id, data) => api.patch(`/system/accounts/${id}`, data);

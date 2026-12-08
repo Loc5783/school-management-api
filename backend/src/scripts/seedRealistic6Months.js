@@ -2317,8 +2317,8 @@ const runRealisticSeed = async () => {
   await SystemSetting.create({
     key: 'GLOBAL_CONFIG',
     branding: {
-      systemName: 'Hệ thống Quản lý Mầm non Hoa Nắng SaaS',
-      supportEmail: 'support@hoanang-saas.vn',
+      systemName: 'Nền tảng Quản lý Mầm non Kindexa',
+      supportEmail: 'support@kindexa.edu.vn',
       supportHotline: '1900 6868'
     },
     security: {

@@ -15,6 +15,8 @@
 const os = require('os');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+const { hashPassword } = require('../utils/passwordHash');
+const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
@@ -219,8 +221,8 @@ let cachedDashboardAt = 0;
 const DEFAULT_SYSTEM_SETTINGS = {
   key: 'GLOBAL_CONFIG',
   branding: {
-    systemName: 'Nền tảng Quản lý Mầm non Hoa Nắng SaaS',
-    supportEmail: 'support@hoanang.edu.vn',
+    systemName: 'Nền tảng Quản lý Mầm non Kindexa',
+    supportEmail: 'support@kindexa.edu.vn',
     supportHotline: '1900 6868'
   },
   systemBanner: {
@@ -482,10 +484,31 @@ const getSystemSettings = async ({ bypassCache = false } = {}) => {
       saasPricing: normalizeSaasPricingConfig(DEFAULT_SYSTEM_SETTINGS.saasPricing)
     };
   } else {
+    const mergedBranding = { ...DEFAULT_SYSTEM_SETTINGS.branding, ...(doc.branding || {}) };
+    const hasLegacySystemName = /(hoa\s*nắng|hoa\s*nang|hoanang)/i.test(String(mergedBranding.systemName || ''));
+    const hasLegacySupportEmail = /@hoanang([.-]|$)/i.test(String(mergedBranding.supportEmail || ''));
+    if (hasLegacySystemName || hasLegacySupportEmail) {
+      if (hasLegacySystemName) {
+        mergedBranding.systemName = DEFAULT_SYSTEM_SETTINGS.branding.systemName;
+      }
+      if (hasLegacySupportEmail) {
+        mergedBranding.supportEmail = DEFAULT_SYSTEM_SETTINGS.branding.supportEmail;
+      }
+      SystemSetting.updateOne(
+        { key: 'GLOBAL_CONFIG' },
+        {
+          $set: {
+            'branding.systemName': mergedBranding.systemName,
+            'branding.supportEmail': mergedBranding.supportEmail
+          }
+        }
+      ).catch(() => {});
+    }
+
     doc = {
       ...DEFAULT_SYSTEM_SETTINGS,
       ...doc,
-      branding: { ...DEFAULT_SYSTEM_SETTINGS.branding, ...(doc.branding || {}) },
+      branding: mergedBranding,
       systemBanner: { ...DEFAULT_SYSTEM_SETTINGS.systemBanner, ...(doc.systemBanner || {}) },
       maintenanceMode: { ...DEFAULT_SYSTEM_SETTINGS.maintenanceMode, ...(doc.maintenanceMode || {}) },
       preschoolStandards: { ...DEFAULT_SYSTEM_SETTINGS.preschoolStandards, ...(doc.preschoolStandards || {}) },
@@ -2523,7 +2546,7 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
   }
 
   const permissionIds = cleanRole === 'admin' ? await ensureAllPermissions() : [];
-  const passwordHash = await bcrypt.hash(rawPassword, 10);
+  const passwordHash = await hashPassword(rawPassword);
 
   const createdResult = await runSafeTransaction(async (session) => {
     const sessionOpt = session ? { session } : undefined;
@@ -2532,12 +2555,18 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
       throw Object.assign(new Error('Không tìm thấy đơn vị trường học'), { statusCode: 404 });
     }
 
-    const exists = await User.exists({ tenantId: tenant._id, username: cleanUsername }).session(session);
-    if (exists) {
-      throw Object.assign(
-        new Error(`Tên đăng nhập "@${cleanUsername}" đã tồn tại trong trường ${tenant.code}`),
-        { statusCode: 409 }
-      );
+    const identityConflict = await checkAccountIdentityConflict({
+      tenantFilter: { tenantId: tenant._id },
+      username: cleanUsername,
+      email: cleanEmail,
+      session
+    });
+    if (identityConflict.hasConflict) {
+      throw Object.assign(new Error(identityConflict.message), {
+        statusCode: 409,
+        code: identityConflict.code,
+        field: identityConflict.field
+      });
     }
 
     const [createdUser] = await User.create(
@@ -2674,16 +2703,18 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
         );
       }
       if (nextUsername !== targetUser.username) {
-        const dup = await User.exists({
-          tenantId: tenant._id,
+        const dup = await checkAccountIdentityConflict({
+          tenantFilter: { tenantId: tenant._id },
           username: nextUsername,
-          _id: { $ne: targetUser._id }
-        }).session(session);
-        if (dup) {
-          throw Object.assign(
-            new Error(`Tên đăng nhập "@${nextUsername}" đã thuộc về tài khoản khác trong trường ${tenant.code}`),
-            { statusCode: 409 }
-          );
+          excludeUserId: targetUser._id,
+          session
+        });
+        if (dup.hasConflict) {
+          throw Object.assign(new Error(dup.message), {
+            statusCode: 409,
+            code: dup.code,
+            field: dup.field
+          });
         }
         targetUser.username = nextUsername;
         bumpedAuth = true;
@@ -2708,6 +2739,21 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       const cleanMail = String(nextEmail).trim().toLowerCase();
       if (cleanMail && !EMAIL_REGEX.test(cleanMail)) {
         throw Object.assign(new Error('Địa chỉ email không đúng định dạng'), { statusCode: 422 });
+      }
+      if (cleanMail && cleanMail !== String(targetUser.profile?.email || '').trim().toLowerCase()) {
+        const mailConflict = await checkAccountIdentityConflict({
+          tenantFilter: { tenantId: tenant._id },
+          email: cleanMail,
+          excludeUserId: targetUser._id,
+          session
+        });
+        if (mailConflict.hasConflict) {
+          throw Object.assign(new Error(mailConflict.message), {
+            statusCode: 409,
+            code: mailConflict.code,
+            field: mailConflict.field
+          });
+        }
       }
       targetUser.profile.email = cleanMail;
     }
@@ -2771,7 +2817,7 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
           { statusCode: 422 }
         );
       }
-      targetUser.passwordHash = await bcrypt.hash(rawNewPass, 10);
+      targetUser.passwordHash = await hashPassword(rawNewPass);
       if (payload.status == null && targetUser.status !== 'active') {
         targetUser.status = 'active';
       }

@@ -65,10 +65,11 @@ export default function SchoolCampusManagement() {
   const isAdmin = userRole === 'admin';
   const isVendorSupport = Boolean(storedUser.isVendorSupport || localStorage.getItem('superadmin_token'));
 
-  const activeTab = searchParams.get('tab') === 'settings' ? 'settings' : 'overview';
+  // Mặc định mở thẳng tab đầu tiên "Cài đặt Vận hành Nhà trường"; chuyển sang tab "Hồ sơ Nhà trường & Gói Phần mềm" qua ?tab=overview
+  const activeTab = searchParams.get('tab') === 'overview' ? 'overview' : 'settings';
   const switchTab = (nextTab) => {
     const next = new URLSearchParams(searchParams);
-    if (nextTab === 'overview') next.delete('tab');
+    if (nextTab === 'settings') next.delete('tab');
     else next.set('tab', nextTab);
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });

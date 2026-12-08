@@ -663,7 +663,7 @@ const runPlatformNutritionSeed = async ({ force = false } = {}) => {
                         status: 'active'
                     },
                     $setOnInsert: {
-                        createdByName: 'SuperAdmin Hệ thống Hoa Nắng'
+                        createdByName: 'SuperAdmin Hệ thống Kindexa'
                     }
                 },
                 upsert: true

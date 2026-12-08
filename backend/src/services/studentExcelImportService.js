@@ -107,7 +107,7 @@ const normalizeRelationship = (rawValue, fallback = 'guardian') => {
  */
 const generateTemplateWorkbook = async (classrooms = []) => {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Hệ thống Quản lý Trường Mầm non Hoa Nắng';
+  workbook.creator = 'Hệ thống Quản lý Trường Mầm non Kindexa';
   workbook.created = new Date();
 
   // Sheet 1: Danh sách học sinh

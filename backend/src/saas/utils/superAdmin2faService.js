@@ -174,7 +174,7 @@ const verifySuperAdminMfaLoginHandler = async (req, res) => {
 };
 
 const buildOtpAuthUri = (username, secretBase32) => {
-  const issuer = 'HoaNang SaaS';
+  const issuer = 'Kindexa';
   const label = encodeURIComponent(`${issuer}:${username}`);
   return `otpauth://totp/${label}?secret=${encodeURIComponent(secretBase32)}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 };
@@ -187,7 +187,7 @@ const prepareAdminPending2faSecret = async (admin) => {
   return {
     secret: freshSecret,
     otpauthUri: buildOtpAuthUri(admin.username, freshSecret),
-    issuer: 'HoaNang SaaS',
+    issuer: 'Kindexa',
     accountName: admin.username
   };
 };

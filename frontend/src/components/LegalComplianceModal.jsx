@@ -24,8 +24,8 @@ export default function LegalComplianceModal({
   isOpen,
   onClose,
   initialTab = 'privacy',
-  systemName = 'Nền tảng Quản lý Mầm non Đa cơ sở',
-  supportEmail = 'support@hoanang.edu.vn'
+  systemName = 'Kindexa – Nền tảng Quản lý Mầm non Đa cơ sở',
+  supportEmail = 'support@kindexa.edu.vn'
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'privacy');
 

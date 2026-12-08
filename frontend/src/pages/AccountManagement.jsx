@@ -7,6 +7,7 @@ import AccountHandoverTab from '../components/AccountHandoverTab';
 import ParentAccountPanel from '../components/ParentAccountPanel';
 import StudentProfileChangeRequests from './StudentProfileChangeRequests';
 import {
+  checkAccountAvailability,
   createInternalAccount,
   deactivateInternalAccount,
   getInternalAccounts,
@@ -59,6 +60,12 @@ const evaluatePasswordStrength = (pwd) => {
     return { level: 'strong', text: 'Mật khẩu mạnh, an toàn bàn giao' };
   }
   return { level: 'medium', text: 'Hợp lệ (nên có thêm chữ hoa & ký tự đặc biệt)' };
+};
+
+const EMPTY_AVAILABILITY_STATE = {
+  checking: false,
+  username: { checked: false, available: true, validFormat: true, message: '' },
+  email: { checked: false, available: true, validFormat: true, message: '' }
 };
 
 const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
@@ -162,9 +169,13 @@ export default function AccountManagement() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
   const [highlightedAccountId, setHighlightedAccountId] = useState(null);
+  const [availability, setAvailability] = useState(EMPTY_AVAILABILITY_STATE);
 
   const modalRef = useRef(null);
   const triggerRef = useRef(null);
+  const usernameInputRef = useRef(null);
+  const emailInputRef = useRef(null);
+  const availabilityReqRef = useRef(0);
   const accountRequestRef = useRef(0);
   const savingRef = useRef(false);
 
@@ -242,6 +253,7 @@ export default function AccountManagement() {
     setForm(createInitialForm(defaultCampusName));
     setCandidateSearch('');
     setModalError('');
+    setAvailability(EMPTY_AVAILABILITY_STATE);
   }, [defaultCampusName]);
 
   const closeModal = useCallback(() => {
@@ -259,6 +271,7 @@ export default function AccountManagement() {
     setForm(nextForm);
     setCandidateSearch('');
     setModalError('');
+    setAvailability(EMPTY_AVAILABILITY_STATE);
     setShowModal(true);
   };
 
@@ -366,8 +379,47 @@ export default function AccountManagement() {
       releaseClassroomAssignments: true
     });
     setModalError('');
+    setAvailability(EMPTY_AVAILABILITY_STATE);
     setShowModal(true);
   };
+
+  // Kiểm tra trực tiếp trùng Tên tài khoản & Email theo thời gian thực (debounce 320ms) khi Modal mở
+  useEffect(() => {
+    if (!showModal) return undefined;
+    const rawUser = form.username.trim().replace(/^@+/, '');
+    const rawMail = form.email.trim().toLowerCase();
+
+    if (!rawUser && !rawMail) {
+      const resetTimer = window.setTimeout(() => {
+        setAvailability(EMPTY_AVAILABILITY_STATE);
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
+    }
+
+    const reqId = ++availabilityReqRef.current;
+    const debounceTimer = window.setTimeout(async () => {
+      setAvailability((prev) => ({ ...prev, checking: true }));
+      try {
+        const res = await checkAccountAvailability({
+          ...(rawUser ? { username: rawUser } : {}),
+          ...(rawMail ? { email: rawMail } : {}),
+          ...(editingAccount?._id ? { excludeId: editingAccount._id } : {})
+        });
+        if (reqId !== availabilityReqRef.current) return;
+        const payload = res.data?.data || {};
+        setAvailability({
+          checking: false,
+          username: payload.username || EMPTY_AVAILABILITY_STATE.username,
+          email: payload.email || EMPTY_AVAILABILITY_STATE.email
+        });
+      } catch {
+        if (reqId !== availabilityReqRef.current) return;
+        setAvailability((prev) => ({ ...prev, checking: false }));
+      }
+    }, 320);
+
+    return () => window.clearTimeout(debounceTimer);
+  }, [showModal, form.username, form.email, editingAccount?._id]);
 
   useEffect(() => {
     if (!showModal) return undefined;
@@ -408,7 +460,7 @@ export default function AccountManagement() {
 
   const generateQuickPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    let pass = 'Hn@';
+    let pass = 'Kd@';
     for (let i = 0; i < 6; i += 1) {
       pass += chars.charAt(Math.floor(Math.random() * chars.length));
     }
@@ -453,10 +505,21 @@ export default function AccountManagement() {
     event.preventDefault();
     if (saving) return;
 
+    const cleanUsername = form.username.trim().replace(/^@+/, '');
     const cleanPhone = form.phone.trim();
-    const cleanEmail = form.email.trim();
+    const cleanEmail = form.email.trim().toLowerCase();
     if (!editingAccount && !cleanPhone) {
       setModalError('Vui lòng nhập Số điện thoại liên hệ của nhân sự để phục vụ liên lạc nội bộ và hỗ trợ tài khoản.');
+      return;
+    }
+    if (availability.username.checked && !availability.username.available) {
+      setModalError(availability.username.message || 'Tên tài khoản này đã tồn tại trên hệ thống.');
+      usernameInputRef.current?.focus();
+      return;
+    }
+    if (cleanEmail && availability.email.checked && !availability.email.available) {
+      setModalError(availability.email.message || 'Địa chỉ Email này đã tồn tại trên hệ thống.');
+      emailInputRef.current?.focus();
       return;
     }
 
@@ -467,7 +530,7 @@ export default function AccountManagement() {
     try {
       if (editingAccount) {
         const payload = {
-          username: form.username.trim(),
+          username: cleanUsername,
           role: form.role,
           position: form.position,
           campus: form.campus.trim(),
@@ -492,13 +555,13 @@ export default function AccountManagement() {
         setNotice({
           type: 'success',
           text: form.password
-            ? `Đã cập nhật tài khoản & mật khẩu bàn giao mới cho @${form.username.trim()} (${positionLabel}).`
-            : `Đã cập nhật tài khoản @${form.username.trim()} (${positionLabel}).`,
+            ? `Đã cập nhật tài khoản & mật khẩu bàn giao mới cho @${cleanUsername} (${positionLabel}).`
+            : `Đã cập nhật tài khoản @${cleanUsername} (${positionLabel}).`,
           showHandoverCta: Boolean(form.password)
         });
       } else {
         const createPayload = {
-          username: form.username.trim(),
+          username: cleanUsername,
           password: form.password,
           role: form.role,
           position: form.position,
@@ -528,8 +591,8 @@ export default function AccountManagement() {
           type: 'success',
           text:
             form.sourceMode === 'link_existing' && form.existingEmployeeId
-              ? `Đã cấp tài khoản @${form.username.trim()} (${positionLabel}) và liên kết với hồ sơ nhân sự ${createdAccount?.employeeId || ''}.`
-              : `Đã cấp tài khoản @${form.username.trim()} (${positionLabel}) kèm hồ sơ nhân sự mới.`,
+              ? `Đã cấp tài khoản @${cleanUsername} (${positionLabel}) và liên kết với hồ sơ nhân sự ${createdAccount?.employeeId || ''}.`
+              : `Đã cấp tài khoản @${cleanUsername} (${positionLabel}) kèm hồ sơ nhân sự mới.`,
           showHandoverCta: true
         });
       }
@@ -538,9 +601,23 @@ export default function AccountManagement() {
       if (page !== 1) setPage(1);
       else await load();
     } catch (error) {
-      setModalError(
-        error.response?.data?.message || 'Không thể lưu tài khoản. Vui lòng kiểm tra lại thông tin vừa nhập.'
-      );
+      const serverField = error.response?.data?.field;
+      const serverMessage =
+        error.response?.data?.message || 'Không thể lưu tài khoản. Vui lòng kiểm tra lại thông tin vừa nhập.';
+      setModalError(serverMessage);
+      if (serverField === 'username') {
+        setAvailability((prev) => ({
+          ...prev,
+          username: { checked: true, validFormat: true, available: false, message: serverMessage }
+        }));
+        usernameInputRef.current?.focus();
+      } else if (serverField === 'email') {
+        setAvailability((prev) => ({
+          ...prev,
+          email: { checked: true, validFormat: true, available: false, message: serverMessage }
+        }));
+        emailInputRef.current?.focus();
+      }
     } finally {
       setSaving(false);
     }
@@ -1317,14 +1394,35 @@ export default function AccountManagement() {
                     </label>
 
                     <label>
-                      Email công việc / cá nhân
+                      Email đăng nhập &amp; liên hệ
                       <input
+                        ref={emailInputRef}
                         type="email"
                         autoComplete="off"
+                        className={
+                          form.email.trim() && availability.email.checked
+                            ? availability.email.available
+                              ? 'acc-input-valid'
+                              : 'acc-input-conflict'
+                            : ''
+                        }
                         value={form.email}
-                        onChange={(e) => setForm((c) => ({ ...c, email: e.target.value }))}
+                        onChange={(e) => {
+                          setForm((c) => ({ ...c, email: e.target.value }));
+                          if (modalError) setModalError('');
+                        }}
                         placeholder="Ví dụ: phuongthao@truong.edu.vn"
                       />
+                      {form.email.trim() && (
+                        availability.checking ? (
+                          <span className="acc-field-status checking">Đang kiểm tra Email trên hệ thống...</span>
+                        ) : availability.email.checked ? (
+                          <span className={`acc-field-status ${availability.email.available ? 'ok' : 'error'}`}>
+                            <Icon name={availability.email.available ? 'check' : 'alertCircle'} size={14} />
+                            <span>{availability.email.message}</span>
+                          </span>
+                        ) : null
+                      )}
                     </label>
                   </div>
 
@@ -1380,15 +1478,24 @@ export default function AccountManagement() {
                       Tên đăng nhập (@username) *
                       <div className="acc-inline-input-btn">
                         <input
+                          ref={usernameInputRef}
                           autoComplete="off"
+                          className={
+                            form.username.trim() && availability.username.checked
+                              ? availability.username.available
+                                ? 'acc-input-valid'
+                                : 'acc-input-conflict'
+                              : ''
+                          }
                           value={form.username}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setForm((c) => ({
                               ...c,
                               username: e.target.value,
                               usernameManuallyEdited: true
-                            }))
-                          }
+                            }));
+                            if (modalError) setModalError('');
+                          }}
                           placeholder="Ví dụ: gv.phuongthao"
                           minLength="3"
                           maxLength="50"
@@ -1411,6 +1518,16 @@ export default function AccountManagement() {
                           </button>
                         )}
                       </div>
+                      {form.username.trim() && (
+                        availability.checking ? (
+                          <span className="acc-field-status checking">Đang kiểm tra tên tài khoản...</span>
+                        ) : availability.username.checked ? (
+                          <span className={`acc-field-status ${availability.username.available ? 'ok' : 'error'}`}>
+                            <Icon name={availability.username.available ? 'check' : 'alertCircle'} size={14} />
+                            <span>{availability.username.message}</span>
+                          </span>
+                        ) : null
+                      )}
                     </label>
 
                     {editingAccount ? (
@@ -1434,12 +1551,14 @@ export default function AccountManagement() {
                           borderRadius: 11,
                           background: '#FAF3DF',
                           border: '1px solid #DFD3B6',
-                          fontSize: 12,
-                          color: '#475569',
-                          alignSelf: 'end'
+                          fontSize: 12.5,
+                          color: '#334155',
+                          alignSelf: 'start',
+                          lineHeight: 1.5
                         }}
                       >
-                        Nhân viên chỉ cần nhập <strong>@{form.username || 'username'}</strong> và mật khẩu tại trang đăng nhập; hệ thống tự động mở đúng màn hình <strong>{selectedPositionMeta.label}</strong>.
+                        Nhân sự có thể đăng nhập bằng <strong>@{form.username.trim().replace(/^@+/, '') || 'username'}</strong>
+                        {form.email.trim() ? <> hoặc Email <strong>{form.email.trim().toLowerCase()}</strong></> : <> hoặc <strong>Email cá nhân</strong></>}; hệ thống tự mở đúng màn hình <strong>{selectedPositionMeta.label}</strong>.
                       </div>
                     )}
                   </div>
@@ -1480,14 +1599,20 @@ export default function AccountManagement() {
                       </button>
                     </div>
                     {(form.password || !editingAccount) && (
-                      <div className="acc-pwd-meter">
-                        <span className={`acc-pwd-bars ${pwdStrength.level}`}>
-                          <i />
-                          <i />
-                          <i />
+                      <div className="acc-pwd-meter" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <span className={`acc-pwd-bars ${pwdStrength.level}`}>
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                          <span style={{ color: pwdStrength.level === 'weak' ? '#dc2626' : '#475569' }}>
+                            {pwdStrength.text}
+                          </span>
                         </span>
-                        <span style={{ color: pwdStrength.level === 'weak' ? '#dc2626' : '#475569' }}>
-                          {pwdStrength.text}
+                        <span style={{ fontSize: 12, color: '#166534', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Icon name="shield" size={13} />
+                          Mã hóa băm một chiều bcrypt (12 vòng)
                         </span>
                       </div>
                     )}

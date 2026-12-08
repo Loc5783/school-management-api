@@ -19,6 +19,7 @@ const Payroll = require('../models/zone2_hr/Payroll');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const { buildTenantFilter } = require('./tenantFilterService');
+const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const {
   getDepartmentLabel,
@@ -313,6 +314,18 @@ const updateMyPersonalProfile = async (req, payload = {}) => {
     const user = await User.findOne({ _id: userId, ...tenantFilter }).session(session);
     if (!user || user.status !== 'active') {
       throw httpError('Tài khoản không tồn tại hoặc đã tạm ngưng hoạt động', 403);
+    }
+
+    if (cleanEmail) {
+      const selfEmailConflict = await checkAccountIdentityConflict({
+        tenantFilter,
+        email: cleanEmail,
+        excludeUserId: user._id,
+        session
+      });
+      if (selfEmailConflict.hasConflict) {
+        throw httpError(selfEmailConflict.message, 409);
+      }
     }
 
     const employee =

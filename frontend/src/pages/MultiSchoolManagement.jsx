@@ -1077,7 +1077,7 @@ export default function MultiSchoolManagement() {
       {isMobile ? (
         <div className="mobile-sidebar-header">
           <div className="brand">
-            <HoaNangBrandMark title="Hoa Nắng School" subtitle="Trung tâm Đa Trường" iconSize={42} />
+            <HoaNangBrandMark title="Kindexa" subtitle="Trung tâm Đa Trường" iconSize={42} />
           </div>
           <button type="button" className="mobile-nav-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
             <Icon name="close" size={20} />
@@ -1085,7 +1085,7 @@ export default function MultiSchoolManagement() {
         </div>
       ) : (
         <div className="brand">
-          <HoaNangBrandMark title="Hoa Nắng School" subtitle="Trung tâm Đa Trường" iconSize={44} />
+          <HoaNangBrandMark title="Kindexa" subtitle="Trung tâm Đa Trường" iconSize={44} />
         </div>
       )}
 
@@ -2381,7 +2381,7 @@ export default function MultiSchoolManagement() {
                     required
                     autoComplete="off"
                     maxLength={160}
-                    placeholder="VD: Trường Mầm non Hoa Nắng"
+                    placeholder="VD: Trường Mầm non Bình Minh"
                     value={createForm.name}
                     onChange={(e) => {
                       const nextName = e.target.value;

@@ -287,10 +287,10 @@ async function generateDownloadableConnectorZipBuffer() {
   const startAndAutoInstallBat = [
     '@echo off',
     'chcp 65001 >nul',
-    'title Bo Ket Noi May Cham Cong Noi Bo - Hoa Nang (v2.3.0)',
+    'title Bo Ket Noi May Cham Cong Noi Bo - Kindexa (v2.3.0)',
     'cd /d "%~dp0"',
     'echo ================================================================',
-    'echo   BO KET NOI MAY CHAM CONG NOI BO HOA NẮNG (127.0.0.1:18686)',
+    'echo   BO KET NOI MAY CHAM CONG NOI BO KINDEXA (127.0.0.1:18686)',
     'echo   Phien ban: v2.3.0 - Dong Bo Ho So 500 Slot + Luot Quet On Dinh',
     'echo ================================================================',
     'where node >nul 2>nul',
@@ -326,13 +326,13 @@ async function generateDownloadableConnectorZipBuffer() {
   ].join('\r\n');
 
   const readmeTxt = [
-    'HƯỚNG DẪN CÀI ĐẶT 1 CHẠM — BỘ KẾT NỐI MÁY CHẤM CÔNG NỘI BỘ HOA NẮNG',
+    'HƯỚNG DẪN CÀI ĐẶT 1 CHẠM — BỘ KẾT NỐI MÁY CHẤM CÔNG NỘI BỘ KINDEXA',
     '====================================================================',
     '',
-    '1. Giải nén thư mục này ra ổ đĩa trên máy tính đặt tại văn phòng trường (ví dụ: D:\\HoaNangConnector).',
+    '1. Giải nén thư mục này ra ổ đĩa trên máy tính đặt tại văn phòng trường (ví dụ: D:\\KindexaConnector).',
     '2. Nhấp đúp chuột vào tệp: "1-Bat-Ket-Noi-1-Cham.bat".',
     '   -> Phần mềm sẽ tự động chạy ngầm ở cổng nội bộ 127.0.0.1:18686 và tự bật lại mỗi khi mở máy tính Windows.',
-    '3. Quay lại trang Web Quản lý Trường Mầm non Hoa Nắng -> vào mục "Máy chấm công & Cầu nối LAN":',
+    '3. Quay lại trang Web Quản lý Trường Mầm non Kindexa -> vào mục "Máy chấm công & Cầu nối LAN":',
     '   -> Đèn trạng thái sẽ chuyển sang màu XANH ("Máy tính này đã sẵn sàng kết nối máy chấm công nội bộ").',
     '   -> Bạn có thể Quét tìm máy, Kéo dữ liệu từ máy về Web, Đẩy khuôn mặt học sinh xuống máy và Cập nhật địa chỉ tên miền mới chỉ với 1 cú nhấp chuột!',
     '',

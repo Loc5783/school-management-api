@@ -425,27 +425,28 @@ export default function DailyIngredientProcurementPanel({
                     )}
                     <td data-label="Nguyên liệu & Món">
                       <div>
-                        <div style={{ fontWeight: 800, color: '#0F172A' }}>{item.ingredientName}</div>
-                        <div style={{ fontSize: 11.5, color: '#64748B' }}>
+                        <div style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>{item.ingredientName}</div>
+                        <div style={{ fontSize: 13.5, color: '#334155', fontWeight: 500 }}>
                           {item.storageTypeLabelVi} (Lưu ≤ {item.maxStorageDays} ngày) · Món:{' '}
                           {(item.usedInDishes || []).slice(0, 3).join(', ')}
                         </div>
                       </div>
                     </td>
-                    <td data-label="Định lượng cần nấu" style={{ fontWeight: 700 }}>
+                    <td data-label="Định lượng cần nấu" style={{ fontWeight: 800, fontSize: 14.5, color: '#0F172A' }}>
                       {item.requiredQuantity} {item.unitVi}
                     </td>
-                    <td data-label="Tồn kho còn hạn">
+                    <td data-label="Tồn kho còn hạn" style={{ fontSize: 14.5, color: '#0F172A', fontWeight: 600 }}>
                       {item.availableStockQuantity} {item.unitVi}
                     </td>
                     <td
                       data-label="Trạng thái thiếu/đủ"
                       style={{
                         fontWeight: 800,
-                        color: isShort ? '#DC2626' : '#059669'
+                        fontSize: 14.5,
+                        color: isShort ? '#B91C1C' : '#14532D'
                       }}
                     >
-                      {isShort ? `Thiếu ${item.shortageQuantity} ${item.unitVi}` : '✓ Đủ kho'}
+                      {isShort ? `Thiếu ${item.shortageQuantity} ${item.unitVi}` : 'Đủ kho'}
                     </td>
 
                     {canReceiveForDate && (
@@ -500,7 +501,7 @@ export default function DailyIngredientProcurementPanel({
                               const eligible = sup.vsattpCompliance?.isEligibleForImport !== false;
                               return (
                                 <option key={sup._id} value={sup._id} disabled={!eligible}>
-                                  {eligible ? '✓' : '⛔'} [{sup.code}] {sup.name}
+                                  {eligible ? '[Đạt VSATTP]' : '[Khóa]'} [{sup.code}] {sup.name}
                                 </option>
                               );
                             })}
@@ -548,21 +549,21 @@ export default function DailyIngredientProcurementPanel({
                         >
                           {activeDate === todayKey && (
                             <option value="direct_kitchen">
-                              🍳 Đồ tươi → Đưa thẳng vào Bếp nấu hôm nay
+                              Đồ tươi → Đưa thẳng vào Bếp nấu hôm nay
                             </option>
                           )}
                           <option value="warehouse_standard">
-                            🏬 Nhập Kho Mát / Kho Khô (Xuất FEFO)
+                            Nhập Kho Mát / Kho Khô (Xuất FEFO)
                           </option>
                           <option value="warehouse_frozen">
-                            ❄️ Cấp đông trữ lạnh (-18°C · Kho Lạnh)
+                            Cấp đông trữ lạnh (-18°C · Kho Lạnh)
                           </option>
                         </select>
                       ) : (
-                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: '#0F172A' }}>
                           {item.defaultDestination === 'direct_kitchen_use' && activeDate === todayKey
-                            ? '🍳 Đưa thẳng vào Bếp'
-                            : '🏬 Nhập Kho Lạnh / Khô'}
+                            ? 'Đưa thẳng vào Bếp'
+                            : 'Nhập Kho Lạnh / Khô'}
                         </span>
                       )}
                     </td>
@@ -617,7 +618,7 @@ export default function DailyIngredientProcurementPanel({
             </>
           )}
           <Link className="button button-secondary" to="/nutrition?tab=suppliers">
-            🛡️ Đối tác VSATTP
+            <Icon name="shieldCheck" size={16} /> Đối tác VSATTP
           </Link>
           <button
             type="button"
@@ -636,13 +637,13 @@ export default function DailyIngredientProcurementPanel({
             padding: '10px 14px',
             borderRadius: 10,
             background: '#F1F5F9',
-            border: '1px solid #CBD5E1',
-            color: '#334155',
-            fontSize: 13,
-            fontWeight: 600
+            border: '1px solid #94A3B8',
+            color: '#0F172A',
+            fontSize: 14.5,
+            fontWeight: 700
           }}
         >
-          🔒 Ngày phục vụ {formatDateVi(activeDate)} đã qua — Đang ở chế độ tra cứu &amp; in phiếu đối chiếu (không cho phép nghiệm thu lùi ngày).
+          Ngày phục vụ {formatDateVi(activeDate)} đã qua — Đang ở chế độ tra cứu &amp; in phiếu đối chiếu (không cho phép nghiệm thu lùi ngày).
         </div>
       )}
 
@@ -699,14 +700,14 @@ export default function DailyIngredientProcurementPanel({
                 className={`finance-filter-pill ${channelTab === 'fresh_daily' ? 'is-active' : ''}`}
                 onClick={() => setChannelTab('fresh_daily')}
               >
-                🥩🥬 Nhánh 1: Đồ tươi theo ngày → Vào Bếp ({plan.freshDailyItems?.length || 0})
+                <Icon name="leaf" size={15} /> Nhánh 1: Đồ tươi theo ngày → Vào Bếp ({plan.freshDailyItems?.length || 0})
               </button>
               <button
                 type="button"
                 className={`finance-filter-pill ${channelTab === 'cold_and_dry_storage' ? 'is-active' : ''}`}
                 onClick={() => setChannelTab('cold_and_dry_storage')}
               >
-                🧊🌾 Nhánh 2: Đồ lạnh trữ đông &amp; Đồ khô → Vào Kho ({plan.coldAndDryStorageItems?.length || 0})
+                <Icon name="snowflake" size={15} /> Nhánh 2: Đồ lạnh trữ đông &amp; Đồ khô → Vào Kho ({plan.coldAndDryStorageItems?.length || 0})
               </button>
             </div>
 
@@ -722,7 +723,7 @@ export default function DailyIngredientProcurementPanel({
                   className="button button-secondary"
                   onClick={handlePrintSupplierOrderSheet}
                 >
-                  🖨️ In Phiếu đặt hàng &amp; Mẫu số 1
+                  <Icon name="print" size={16} /> In Phiếu đặt hàng &amp; Mẫu số 1
                 </button>
               )}
             </div>
@@ -731,15 +732,15 @@ export default function DailyIngredientProcurementPanel({
           {plan.missingMenus?.length > 0 && (
             <div
               style={{
-                padding: '10px 14px',
+                padding: '12px 15px',
                 borderRadius: 10,
-                background: '#FFFBEB',
-                border: '1px solid #FCD34D',
-                color: '#92400E',
-                fontSize: 13
+                background: '#FEF3C7',
+                border: '1.5px solid #F59E0B',
+                color: '#78350F',
+                fontSize: 14.5
               }}
             >
-              ⚠️ Chưa có thực đơn tuần đã công bố cho lớp: <strong>{plan.missingMenus.join(', ')}</strong>. Hãy phê duyệt thực đơn tuần để tính đủ 100% nguyên liệu toàn trường.
+              Chưa có thực đơn tuần đã công bố cho lớp: <strong>{plan.missingMenus.join(', ')}</strong>. Hãy phê duyệt thực đơn tuần để tính đủ 100% nguyên liệu toàn trường.
             </div>
           )}
 
@@ -754,7 +755,7 @@ export default function DailyIngredientProcurementPanel({
             <div className="ksc-stack">
               {renderChannelTable(
                 'fresh',
-                '🥩🥬 NHÁNH 1: ĐỒ TƯƠI ĐI CHỢ THEO NGÀY (Thịt, cá, tôm, đậu phụ, rau lá...) → ĐƯA THẲNG VÀO BẾP',
+                'NHÁNH 1: ĐỒ TƯƠI ĐI CHỢ THEO NGÀY (Thịt, cá, tôm, đậu phụ, rau lá...) → ĐƯA THẲNG VÀO BẾP',
                 activeDate === todayKey
                   ? 'Nghiệm thu sáng sớm (Mẫu số 1 QĐ 1246/QĐ-BYT): Hệ thống ghi lô truy xuất, ghi Sổ Kiểm thực Bước 1 và tự động xuất thẳng lượng nấu hôm nay vào ca Bếp.'
                   : 'Chuẩn bị trước cho ca bếp tới: Hệ thống nhập lô bảo quản tủ mát (0–4°C) hoặc cấp đông (-18°C) chờ xuất chế biến.',
@@ -764,9 +765,9 @@ export default function DailyIngredientProcurementPanel({
 
               {renderChannelTable(
                 'storage',
-                '🧊🌾 NHÁNH 2: ĐỒ LẠNH TRỮ ĐÔNG & ĐỒ KHÔ (Sữa, mì, gạo, củ quả, thịt cấp đông...) → NHẬP KHO LẠNH / KHÔ',
+                'NHÁNH 2: ĐỒ LẠNH TRỮ ĐÔNG & ĐỒ KHÔ (Sữa, mì, gạo, củ quả, thịt cấp đông...) → NHẬP KHO LẠNH / KHÔ',
                 'Nhập lưu trữ vào Kho Đồ lạnh / Kho Đồ khô theo đúng hạn bảo quản pháp lý để xuất dần theo nguyên tắc FEFO.',
-                '#1E40AF',
+                '#1E3A8A',
                 visibleStorageItems
               )}
             </div>
@@ -776,8 +777,9 @@ export default function DailyIngredientProcurementPanel({
           {canReceiveForDate && allItems.length > 0 && (
             <div className="ksc-receipt-footer">
               <div className="ksc-step1-checks">
-                <strong style={{ fontSize: 12.5, color: '#14532D' }}>
-                  📋 Kiểm thực Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT):
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, color: '#14532D' }}>
+                  <Icon name="clipboardCheck" size={17} />
+                  <span>Kiểm thực Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT):</span>
                 </strong>
                 <label className="ksc-check-pill">
                   <input

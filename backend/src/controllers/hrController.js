@@ -1,5 +1,12 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../utils/passwordHash');
+const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
+const {
+    normalizeLoginUsername,
+    normalizeAccountEmail,
+    checkAccountIdentityConflict
+} = require('../services/accountIdentityService');
 const Employee = require('../models/zone2_hr/Employee');
 const StaffHandover = require('../models/zone2_hr/StaffHandover');
 const Department = require('../models/zone2_hr/Department');
@@ -297,6 +304,18 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}, option
     const code = String(employee.employeeCode).trim().toUpperCase();
     const duplicateCode = await User.exists({ 'employeeInfo.employeeId': code, _id: { $ne: user._id }, ...tenantFilter }).session(session);
     if (duplicateCode) throw httpError('Mã nhân viên đang được dùng bởi một tài khoản khác', 409);
+    const cleanSyncEmail = normalizeAccountEmail(employee.email);
+    if (cleanSyncEmail) {
+        const emailConflict = await checkAccountIdentityConflict({
+            tenantFilter,
+            email: cleanSyncEmail,
+            excludeUserId: user._id,
+            session
+        });
+        if (emailConflict.hasConflict) {
+            throw httpError(emailConflict.message, 409);
+        }
+    }
     const empFamily = employee.familyInfo?.toObject ? employee.familyInfo.toObject() : (employee.familyInfo || {});
     const nextRole =
         options.nextAccountRole && user.role !== 'admin' && STAFF_ACCOUNT_ROLES.includes(options.nextAccountRole)
@@ -1058,16 +1077,23 @@ const createEmployee = async (req, res) => {
                     throw httpError('Chỉ Quản trị trường mới có quyền bổ nhiệm chức vụ Hiệu trưởng', 403);
                 }
 
-                const dupUser = await User.exists({ username: cleanUsername, ...tenantFilter }).session(session);
-                if (dupUser) {
-                    throw httpError(`Tên đăng nhập "@${cleanUsername}" đã tồn tại trong trường`, 409);
+                const cleanAccEmail = normalizeAccountEmail(data.email);
+                const accConflict = await checkAccountIdentityConflict({
+                    tenantFilter,
+                    username: cleanUsername,
+                    email: cleanAccEmail,
+                    session
+                });
+                if (accConflict.hasConflict) {
+                    throw httpError(accConflict.message, 409);
                 }
 
-                const passwordHash = await bcrypt.hash(cleanPassword, 10);
+                const passwordHash = await hashPassword(cleanPassword);
+                const targetTenantId = tenantContext.tenantId || null;
                 [linkedUser] = await User.create(
                     [
                         {
-                            tenantId: tenantContext.tenantId || null,
+                            tenantId: targetTenantId,
                             username: cleanUsername,
                             passwordHash,
                             role: requestedAccountRole,
@@ -1075,7 +1101,17 @@ const createEmployee = async (req, res) => {
                             profile: {
                                 fullName: String(data.fullName || cleanUsername).trim(),
                                 phone: String(data.phone || '').trim(),
-                                email: String(data.email || '').trim().toLowerCase()
+                                email: cleanAccEmail
+                            },
+                            handoverSlip: {
+                                issuedAt: new Date(),
+                                issuedBy: currentActor._id,
+                                issuedByName: currentActor.profile?.fullName || currentActor.username || 'Nhân sự',
+                                issueType: 'new_account',
+                                encryptedPassword: encryptHandoverPassword(targetTenantId, cleanPassword),
+                                deliveredAt: null,
+                                deliveredByName: '',
+                                passwordChangedByUser: false
                             },
                             status: 'active',
                             authVersion: 0

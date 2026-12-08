@@ -24,14 +24,14 @@ const SystemSettingSchema = new mongoose.Schema(
         type: String,
         trim: true,
         maxlength: 160,
-        default: 'Hệ thống Giáo dục Mầm non Hoa Nắng'
+        default: 'Nền tảng Quản lý Mầm non Kindexa'
       },
       supportEmail: {
         type: String,
         trim: true,
         lowercase: true,
         maxlength: 160,
-        default: 'admin@hoanang.edu.vn'
+        default: 'support@kindexa.edu.vn'
       },
       supportHotline: {
         type: String,

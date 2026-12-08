@@ -296,7 +296,7 @@ const createPlatformIngredientHandler = async (req, res) => {
             legalSourceCitation: String(
                 req.body?.legalSourceCitation || 'Bảng Thành phần Thực phẩm Việt Nam — Viện Dinh dưỡng (Bộ Y tế, 2017)'
             ).trim(),
-            description: String(description || 'Nguyên liệu chuẩn dinh dưỡng Hoa Nắng').trim(),
+            description: String(description || 'Nguyên liệu chuẩn dinh dưỡng Kindexa').trim(),
             status: 'active'
         });
 
@@ -654,12 +654,12 @@ const createPlatformDishHandler = async (req, res) => {
 
         return res.status(201).json({
             success: true,
-            message: `Đã thêm món chuẩn "${created.name}" (${created.calories} Kcal) vào Kho Hoa Nắng`,
+            message: `Đã thêm món chuẩn "${created.name}" (${created.calories} Kcal) vào Kho Kindexa`,
             data: created
         });
     } catch (error) {
         if (error?.code === 11000) {
-            return res.status(409).json({ message: 'Tên món ăn chuẩn này đã tồn tại trong Kho Hoa Nắng' });
+            return res.status(409).json({ message: 'Tên món ăn chuẩn này đã tồn tại trong Kho Kindexa' });
         }
         return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể tạo món ăn chuẩn' });
     }
@@ -676,7 +676,7 @@ const updatePlatformDishHandler = async (req, res) => {
             isSystemTemplate: true
         });
         if (!existing) {
-            return res.status(404).json({ message: 'Không tìm thấy món ăn trong Kho Chuẩn Hoa Nắng' });
+            return res.status(404).json({ message: 'Không tìm thấy món ăn trong Kho Chuẩn Kindexa' });
         }
 
         const payload = await buildPlatformDishPayload(req.body || {}, existing);
@@ -691,7 +691,7 @@ const updatePlatformDishHandler = async (req, res) => {
         });
     } catch (error) {
         if (error?.code === 11000) {
-            return res.status(409).json({ message: 'Tên món ăn chuẩn bị trùng lặp trong Kho Hoa Nắng' });
+            return res.status(409).json({ message: 'Tên món ăn chuẩn bị trùng lặp trong Kho Kindexa' });
         }
         return res.status(error.statusCode || 400).json({ message: error.message || 'Không thể cập nhật món ăn chuẩn' });
     }

@@ -1,9 +1,10 @@
 import { memo, useMemo } from 'react';
+import Icon from './Icon';
 import { evaluateMacroBalanceClient } from '../utils/nutritionAnalytics';
 
 /**
  * Biểu đồ & Thẻ hiển thị hàm lượng dinh dưỡng (Kcal · Đạm P · Béo L · Tinh bột G · Vi chất)
- * kèm thanh cân đối tỷ lệ sinh năng lượng P:L:G và trích dẫn Văn bản Pháp lý Nhà nước.
+ * Thiết kế độ tương phản cao (WCAG AAA) & cỡ chữ rõ nét cho người lớn tuổi / cận thị.
  */
 const NutritionBalanceWidget = ({
   nutrition = {},
@@ -52,33 +53,33 @@ const NutritionBalanceWidget = ({
   } = evalData;
 
   const badgeTone = status === 'balanced'
-    ? { bg: '#E6F5D0', color: '#1E6A34', border: '#AEDD7A' }
+    ? { bg: '#DCFCE7', color: '#14532D', border: '#86EFAC' }
     : status === 'empty'
-      ? { bg: '#FAF2DD', color: '#6E7A67', border: '#E4D8B4' }
-      : { bg: '#FFF2CC', color: '#9A5B00', border: '#F5CA69' };
+      ? { bg: '#F1F5F9', color: '#334155', border: '#CBD5E1' }
+      : { bg: '#FEF3C7', color: '#78350F', border: '#FCD34D' };
 
   if (variant === 'compact') {
     return (
       <div
         style={{
-          background: 'linear-gradient(180deg, #FFFDF6 0%, #FAF2DD 100%)',
-          border: '1px solid #E4D8B4',
+          background: '#F8FAFC',
+          border: '1.5px solid #CBD5E1',
           borderRadius: 10,
-          padding: '8px 10px',
+          padding: '10px 12px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 6
+          gap: 7
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 800, fontSize: 12.5, color: '#1E6A34' }}>
-            ⚡ {calories} Kcal
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 800, fontSize: 15, color: '#14532D' }}>
+            <Icon name="zap" size={16} /> {calories} Kcal
           </span>
-          <div style={{ display: 'flex', gap: 6, fontSize: 11.5, color: '#21365A', fontWeight: 600 }}>
+          <div style={{ display: 'flex', gap: 8, fontSize: 13.5, color: '#0F172A', fontWeight: 700 }}>
             <span title="Chất đạm (Protein)">Đạm {protein}g</span>
-            <span style={{ color: '#C5B78F' }}>•</span>
+            <span style={{ color: '#64748B' }}>•</span>
             <span title="Chất béo (Lipid)">Béo {fat}g</span>
-            <span style={{ color: '#C5B78F' }}>•</span>
+            <span style={{ color: '#64748B' }}>•</span>
             <span title="Tinh bột (Glucid)">Bột {carbs}g</span>
           </div>
         </div>
@@ -86,33 +87,33 @@ const NutritionBalanceWidget = ({
         <div
           title={`Tỷ lệ năng lượng — Đạm ${proteinPct}% : Béo ${fatPct}% : Tinh bột ${carbsPct}%`}
           style={{
-            height: 7,
+            height: 9,
             borderRadius: 999,
-            background: '#EFE5C8',
+            background: '#E2E8F0',
             overflow: 'hidden',
             display: 'flex'
           }}
         >
           {calories > 0 && (
             <>
-              <div style={{ width: `${proteinPct}%`, background: '#237B3D', transition: 'width 0.25s ease' }} />
-              <div style={{ width: `${fatPct}%`, background: '#F59E0B', transition: 'width 0.25s ease' }} />
-              <div style={{ width: `${carbsPct}%`, background: '#74CC2B', transition: 'width 0.25s ease' }} />
+              <div style={{ width: `${proteinPct}%`, background: '#15803D', transition: 'width 0.25s ease' }} />
+              <div style={{ width: `${fatPct}%`, background: '#D97706', transition: 'width 0.25s ease' }} />
+              <div style={{ width: `${carbsPct}%`, background: '#2563EB', transition: 'width 0.25s ease' }} />
             </>
           )}
         </div>
 
         {calories > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#58677E', gap: 6, flexWrap: 'wrap' }}>
-            <span>P {proteinPct}% · L {fatPct}% · G {carbsPct}%</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#334155', fontWeight: 600, gap: 6, flexWrap: 'wrap' }}>
+            <span>Tỷ lệ P {proteinPct}% · L {fatPct}% · G {carbsPct}%</span>
             {hasMicros && mode === 'dish' && (
-              <span style={{ color: '#1E6A34', fontWeight: 700 }}>
-                Ca {calciumMg}mg · Fe {ironMg}mg
+              <span style={{ color: '#14532D', fontWeight: 800 }}>
+                Canxi {calciumMg}mg · Sắt {ironMg}mg
               </span>
             )}
             {mode === 'daily' && (
-              <span style={{ color: status === 'balanced' ? '#1E6A34' : '#9A5B00', fontWeight: 700 }}>
-                {status === 'balanced' ? '✓ Chuẩn Pháp lý' : `Mục tiêu ${standard.minCalories}–${standard.maxCalories} Kcal`}
+              <span style={{ color: status === 'balanced' ? '#14532D' : '#92400E', fontWeight: 800 }}>
+                {status === 'balanced' ? 'Đạt chuẩn Pháp lý' : `Mục tiêu ${standard.minCalories}–${standard.maxCalories} Kcal`}
               </span>
             )}
           </div>
@@ -124,26 +125,26 @@ const NutritionBalanceWidget = ({
   return (
     <div
       style={{
-        background: 'linear-gradient(180deg, #FFFDF6 0%, #FBF3DF 100%)',
-        border: '1px solid #DFD1A7',
+        background: '#FFFFFF',
+        border: '1.5px solid #CBD5E1',
         borderRadius: 14,
-        padding: '12px 14px',
-        boxShadow: '0 2px 8px rgba(33, 54, 90, 0.04)'
+        padding: '14px 16px',
+        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)'
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
           {title && (
-            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', color: '#5C6F56', marginBottom: 2 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.02em', color: '#334155', marginBottom: 3 }}>
               {title}
             </div>
           )}
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 20, fontWeight: 800, color: '#1E6A34' }}>
-              {calories} <span style={{ fontSize: 13, fontWeight: 700 }}>Kcal</span>
+            <span style={{ fontSize: 22, fontWeight: 800, color: '#14532D' }}>
+              {calories} <span style={{ fontSize: 15, fontWeight: 700 }}>Kcal</span>
             </span>
             {mode === 'daily' && (
-              <span style={{ fontSize: 12, color: '#58677E' }}>
+              <span style={{ fontSize: 14, color: '#1E293B', fontWeight: 600 }}>
                 / ngày ({standard.shortLabel}: {standard.minCalories}–{standard.maxCalories} Kcal)
               </span>
             )}
@@ -152,13 +153,13 @@ const NutritionBalanceWidget = ({
 
         <span
           style={{
-            padding: '4px 10px',
+            padding: '5px 12px',
             borderRadius: 999,
-            fontSize: 11.5,
-            fontWeight: 700,
+            fontSize: 13.5,
+            fontWeight: 800,
             background: badgeTone.bg,
             color: badgeTone.color,
-            border: `1px solid ${badgeTone.border}`
+            border: `1.5px solid ${badgeTone.border}`
           }}
         >
           {statusLabel}
@@ -168,61 +169,61 @@ const NutritionBalanceWidget = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))',
-          gap: 8,
-          marginBottom: 10
+          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+          gap: 10,
+          marginBottom: 12
         }}
       >
-        <div style={{ background: '#FFFDF8', border: '1px solid #E3D7B6', borderRadius: 10, padding: '7px 10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#58677E', fontWeight: 600 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#237B3D', display: 'inline-block' }} />
+        <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: 10, padding: '9px 12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, color: '#1E293B', fontWeight: 700 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 99, background: '#15803D', display: 'inline-block' }} />
             Chất đạm (P)
           </div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: '#21365A', marginTop: 2 }}>
-            {protein}g <span style={{ fontSize: 11.5, fontWeight: 600, color: '#237B3D' }}>({proteinPct}%)</span>
+          <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A', marginTop: 3 }}>
+            {protein}g <span style={{ fontSize: 13.5, fontWeight: 700, color: '#14532D' }}>({proteinPct}%)</span>
           </div>
         </div>
 
-        <div style={{ background: '#FFFDF8', border: '1px solid #E3D7B6', borderRadius: 10, padding: '7px 10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#58677E', fontWeight: 600 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#F59E0B', display: 'inline-block' }} />
+        <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: 10, padding: '9px 12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, color: '#1E293B', fontWeight: 700 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 99, background: '#D97706', display: 'inline-block' }} />
             Chất béo (L)
           </div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: '#21365A', marginTop: 2 }}>
-            {fat}g <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B45309' }}>({fatPct}%)</span>
+          <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A', marginTop: 3 }}>
+            {fat}g <span style={{ fontSize: 13.5, fontWeight: 700, color: '#92400E' }}>({fatPct}%)</span>
           </div>
         </div>
 
-        <div style={{ background: '#FFFDF8', border: '1px solid #E3D7B6', borderRadius: 10, padding: '7px 10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#58677E', fontWeight: 600 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#74CC2B', display: 'inline-block' }} />
+        <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: 10, padding: '9px 12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, color: '#1E293B', fontWeight: 700 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 99, background: '#2563EB', display: 'inline-block' }} />
             Tinh bột (G)
           </div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: '#21365A', marginTop: 2 }}>
-            {carbs}g <span style={{ fontSize: 11.5, fontWeight: 600, color: '#3F8618' }}>({carbsPct}%)</span>
+          <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A', marginTop: 3 }}>
+            {carbs}g <span style={{ fontSize: 13.5, fontWeight: 700, color: '#1E40AF' }}>({carbsPct}%)</span>
           </div>
         </div>
       </div>
 
       {hasMicros && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534' }}>
-            🦴 Canxi: {calciumMg} mg
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#DCFCE7', border: '1px solid #86EFAC', color: '#14532D' }}>
+            Canxi: {calciumMg} mg
           </span>
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B' }}>
-            🩸 Sắt: {ironMg} mg
+          <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D' }}>
+            Sắt: {ironMg} mg
           </span>
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46' }}>
-            🥬 Chất xơ: {fiber} g
+          <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#E0F2FE', border: '1px solid #7DD3FC', color: '#0C4A6E' }}>
+            Chất xơ: {fiber} g
           </span>
           {vitaminAMcg > 0 && (
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' }}>
-              👁️ Vit A: {vitaminAMcg} mcg
+            <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', color: '#78350F' }}>
+              Vitamin A: {vitaminAMcg} mcg
             </span>
           )}
           {vitaminCMg > 0 && (
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#FFF7ED', border: '1px solid #FED7AA', color: '#9A3412' }}>
-              🍊 Vit C: {vitaminCMg} mg
+            <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#FFEDD5', border: '1px solid #FDBA74', color: '#7C2D12' }}>
+              Vitamin C: {vitaminCMg} mg
             </span>
           )}
         </div>
@@ -231,25 +232,25 @@ const NutritionBalanceWidget = ({
       <div>
         <div
           style={{
-            height: 10,
+            height: 11,
             borderRadius: 999,
-            background: '#EDE2C2',
+            background: '#E2E8F0',
             overflow: 'hidden',
             display: 'flex'
           }}
         >
           {calories > 0 && (
             <>
-              <div style={{ width: `${proteinPct}%`, background: '#237B3D', transition: 'width 0.25s ease' }} title={`Đạm: ${proteinPct}%`} />
-              <div style={{ width: `${fatPct}%`, background: '#F59E0B', transition: 'width 0.25s ease' }} title={`Béo: ${fatPct}%`} />
-              <div style={{ width: `${carbsPct}%`, background: '#74CC2B', transition: 'width 0.25s ease' }} title={`Tinh bột: ${carbsPct}%`} />
+              <div style={{ width: `${proteinPct}%`, background: '#15803D', transition: 'width 0.25s ease' }} title={`Đạm: ${proteinPct}%`} />
+              <div style={{ width: `${fatPct}%`, background: '#D97706', transition: 'width 0.25s ease' }} title={`Béo: ${fatPct}%`} />
+              <div style={{ width: `${carbsPct}%`, background: '#2563EB', transition: 'width 0.25s ease' }} title={`Tinh bột: ${carbsPct}%`} />
             </>
           )}
         </div>
         {mode === 'daily' && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#6A7686', marginTop: 6, flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5, color: '#1E293B', fontWeight: 600, marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
             <span>
-              Chuẩn P:L:G: Đạm {standard.proteinPctRange[0]}–{standard.proteinPctRange[1]}% · Béo {standard.fatPctRange[0]}–{standard.fatPctRange[1]}% · Bột {standard.carbsPctRange[0]}–{standard.carbsPctRange[1]}%
+              Chuẩn P:L:G — Đạm {standard.proteinPctRange[0]}–{standard.proteinPctRange[1]}% · Béo {standard.fatPctRange[0]}–{standard.fatPctRange[1]}% · Bột {standard.carbsPctRange[0]}–{standard.carbsPctRange[1]}%
             </span>
             {showLegalFooter && (
               onOpenLegalReference ? (
@@ -257,21 +258,24 @@ const NutritionBalanceWidget = ({
                   type="button"
                   onClick={onOpenLegalReference}
                   style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
                     background: 'none',
                     border: 'none',
                     padding: 0,
-                    color: '#1E6A34',
-                    fontWeight: 700,
-                    fontSize: 11,
+                    color: '#14532D',
+                    fontWeight: 800,
+                    fontSize: 13.5,
                     cursor: 'pointer',
                     textDecoration: 'underline'
                   }}
                 >
-                  ⚖️ {legalCitation}
+                  <Icon name="scale" size={15} /> {legalCitation}
                 </button>
               ) : (
-                <span style={{ color: '#1E6A34', fontWeight: 700 }}>
-                  ⚖️ {legalCitation}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#14532D', fontWeight: 800 }}>
+                  <Icon name="scale" size={15} /> {legalCitation}
                 </span>
               )
             )}

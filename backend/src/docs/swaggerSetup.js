@@ -60,7 +60,7 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary, totalOperations) => 
     .join('');
 
   return [
-    '<div class="hn-overview-subtitle">Tài liệu kỹ thuật chính thức dành cho lập trình viên <strong>Backend, Frontend &amp; Mobile</strong> tích hợp hệ thống <strong>Quản lý Trường Mầm non Đa Trường &amp; Đa Phân hiệu (Hoa Nắng SaaS v3.0)</strong>.</div>',
+    '<div class="hn-overview-subtitle">Tài liệu kỹ thuật chính thức dành cho lập trình viên <strong>Backend, Frontend &amp; Mobile</strong> tích hợp hệ thống <strong>Quản lý Trường Mầm non Đa Trường &amp; Đa Phân hiệu (Kindexa v3.0)</strong>.</div>',
     '',
     '<div class="hn-stat-strip">',
     '  <div class="hn-stat-chip"><span class="hn-stat-num">15</span><span class="hn-stat-lbl">Phân hệ API Nghiệp vụ</span></div>',
@@ -125,11 +125,11 @@ const getOpenApiSpecAndDictionary = () => {
   cachedSpec = {
     openapi: '3.0.3',
     info: {
-      title: 'Tài liệu API & Cơ sở dữ liệu — Hệ thống Quản lý Trường Mầm non Hoa Nắng',
+      title: 'Tài liệu API & Cơ sở dữ liệu — Hệ thống Quản lý Trường Mầm non Kindexa',
       version: '3.0.0',
       description: buildDeveloperOverviewMarkdown(databaseDictionary, totalOperations),
       contact: {
-        name: 'Đội ngũ Phát triển Hệ thống Quản lý Mầm non Hoa Nắng'
+        name: 'Đội ngũ Phát triển Hệ thống Quản lý Mầm non Kindexa'
       }
     },
     servers: [
@@ -243,7 +243,7 @@ const CUSTOM_SWAGGER_JS = `
         '<div class="hn-nav-inner">' +
           '<div class="hn-nav-brand">' +
             '<span class="hn-brand-dot">🌱</span>' +
-            '<span><strong>Hoa Nắng School SaaS v3.0</strong> · Cổng Tài liệu API &amp; Từ điển Database</span>' +
+            '<span><strong>Kindexa v3.0</strong> · Cổng Tài liệu API &amp; Từ điển Database</span>' +
           '</div>' +
           '<div class="hn-nav-actions">' +
             '<a href="#/" onclick="window.scrollTo({top:0,behavior:\\'smooth\\'});return false;">Danh sách API</a>' +
@@ -773,7 +773,7 @@ const CUSTOM_SWAGGER_CSS = `
 `;
 
 const SWAGGER_UI_OPTIONS = {
-  customSiteTitle: 'Tài liệu API & Database v3.0 — Hoa Nắng School Management',
+  customSiteTitle: 'Tài liệu API & Database v3.0 — Kindexa School Management',
   customCss: CUSTOM_SWAGGER_CSS,
   customJsStr: CUSTOM_SWAGGER_JS,
   swaggerOptions: {
