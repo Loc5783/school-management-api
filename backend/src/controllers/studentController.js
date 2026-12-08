@@ -30,11 +30,12 @@ const VALID_DIETARY_RESTRICTIONS = new Set([
     'g6pd_deficiency'
 ]);
 const VALID_FOOD_TEXTURES = new Set(['regular', 'soft_rice', 'porridge_pureed']);
+const VALID_MEAL_PROVISION_MODES = new Set(['school_kitchen', 'bring_own_meal']);
 
-const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact', 'admissionDate'];
-const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact'];
-const TEACHER_MUTABLE = ['nickname', 'avatar', 'notes', 'healthInsuranceCode', 'bloodType', 'dietaryNote', 'foodTexture'];
-const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'parentalConsent', 'disease', 'emergencyContact', 'authorizedPickers'];
+const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact', 'admissionDate'];
+const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact'];
+const TEACHER_MUTABLE = ['nickname', 'avatar', 'notes', 'healthInsuranceCode', 'bloodType', 'dietaryNote', 'foodTexture', 'mealProvisionMode'];
+const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact', 'authorizedPickers'];
 const VALID_BLOOD_TYPES = new Set(['', 'A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
 const SORTS = new Set(['fullName', 'studentCode', 'birthDate', 'admissionDate', 'createdAt', 'updatedAt']);
 const mutableFieldsFor = (role, creating = false) => role === 'teacher'
@@ -199,6 +200,11 @@ const validatePayload = (data, creating = false) => {
         const cleanTex = String(data.foodTexture || '').trim();
         if (!VALID_FOOD_TEXTURES.has(cleanTex)) throw httpError('Độ mềm thức ăn không hợp lệ', 422);
         data.foodTexture = cleanTex;
+    }
+    if (data.mealProvisionMode != null) {
+        const cleanMode = String(data.mealProvisionMode || '').trim();
+        if (!VALID_MEAL_PROVISION_MODES.has(cleanMode)) throw httpError('Chế độ chuẩn bị suất ăn không hợp lệ', 422);
+        data.mealProvisionMode = cleanMode;
     }
 };
 

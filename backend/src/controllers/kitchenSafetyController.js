@@ -21,6 +21,7 @@ const expectedDishes = async (date, req = null) => {
     const tenantFilter = req ? buildTenantFilter(req) : {};
     const tenantId = req?.tenantId || req?.user?.tenantId || null;
     const plan = await calculateDailyServingPlan(date, null, tenantId);
+    const planByClass = new Map(plan.classBreakdown.map((item) => [String(item.classroomId), item]));
     const cooked = await MealServing.find({ dateKey: date, ...tenantFilter, cookedCount: { $gt: 0 } }).select('classroomId').lean();
     const activeClassIds = [...new Set([...plan.classBreakdown.filter((item) => item.recommendedServings > 0).map((item) => String(item.classroomId)), ...cooked.map((item) => String(item.classroomId))])];
     const menus = await Menu.find({ classroomId: { $in: activeClassIds }, ...tenantFilter, status: 'published', startDate: { $lt: dateRange(date).$lt }, endDate: { $gte: dateRange(date).$gte } }).lean();
@@ -30,9 +31,17 @@ const expectedDishes = async (date, req = null) => {
     menus.forEach((menu) => {
         const day = menu.days?.find((item) => item.dayOfWeek === weekday);
         if (!day) return;
-        MEALS.forEach((meal) => getMealItems(day, meal).forEach((item) => {
-            if (item.dishName?.trim()) names[meal].add(item.dishName.trim());
-        }));
+        const clsPlan = planByClass.get(String(menu.classroomId));
+        MEALS.forEach((meal) => {
+            const mealInfo = clsPlan?.mealBreakdown?.[meal];
+            // Nếu lớp đã báo cắt suất 100% bữa này (0 suất Bếp nấu do sự kiện/liên hoan), không bắt buộc kiểm thực & lưu mẫu bữa không nấu đó
+            if (mealInfo && mealInfo.kitchenServings === 0 && (mealInfo.isEntireClassCancelled || mealInfo.cancelledByEventCount > 0)) {
+                return;
+            }
+            getMealItems(day, meal).forEach((item) => {
+                if (item.dishName?.trim()) names[meal].add(item.dishName.trim());
+            });
+        });
     });
     const conflicts = await Promise.all(menus.map(async (menu) => {
         const day = menu.days?.find((item) => item.dayOfWeek === weekday);

@@ -8,6 +8,7 @@ const User = require('../models/zone1_system/User');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancellation');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const FeeSchedule = require('../models/zone4_finance/FeeSchedule');
@@ -105,38 +106,104 @@ const computePriorMonthMealCredits = async (studentIds, period, baseMealFee, ten
         ? Math.round(customRate)
         : Math.round(baseMealFee / STANDARD_MEAL_DAYS_PER_MONTH);
 
-    const rows = await StudentAttendance.aggregate([
-        {
-            $match: {
-                ...tenantFilter,
-                studentId: { $in: studentIds },
-                status: 'absent_permission',
-                $or: [
-                    { attendanceDateKey: { $gte: prevStartKey, $lt: prevEndKey } },
-                    { attendDate: { $gte: prevStart, $lt: prevEnd } }
-                ]
-            }
-        },
-        {
-            $group: {
-                _id: '$studentId',
-                dates: {
-                    $addToSet: {
-                        $ifNull: [
-                            '$attendanceDateKey',
-                            { $dateToString: { format: '%Y-%m-%d', date: '$attendDate', timezone: 'Asia/Ho_Chi_Minh' } }
-                        ]
+    const [rows, studentDocs, approvedCancellations] = await Promise.all([
+        StudentAttendance.aggregate([
+            {
+                $match: {
+                    ...tenantFilter,
+                    studentId: { $in: studentIds },
+                    status: 'absent_permission',
+                    $or: [
+                        { attendanceDateKey: { $gte: prevStartKey, $lt: prevEndKey } },
+                        { attendDate: { $gte: prevStart, $lt: prevEnd } }
+                    ]
+                }
+            },
+            {
+                $group: {
+                    _id: '$studentId',
+                    dates: {
+                        $addToSet: {
+                            $ifNull: [
+                                '$attendanceDateKey',
+                                { $dateToString: { format: '%Y-%m-%d', date: '$attendDate', timezone: 'Asia/Ho_Chi_Minh' } }
+                            ]
+                        }
                     }
                 }
             }
-        }
+        ]),
+        Student.find({ ...tenantFilter, _id: { $in: studentIds } })
+            .select('_id classroomId mealProvisionMode')
+            .lean(),
+        ClassMealCancellation.find({
+            ...tenantFilter,
+            status: 'approved',
+            billingPolicy: 'refund_to_parent',
+            mealCreditWeight: { $gt: 0 },
+            targetDateKey: { $gte: prevStartKey, $lt: prevEndKey }
+        })
+            .select('classroomId targetDateKey scope studentIds mealCreditWeight')
+            .lean()
     ]);
 
+    // Bản đồ trọng số khấu trừ theo từng học sinh & từng ngày (chặn trần tối đa 1.0 ngày ăn/ngày để chống trừ trùng với ngày nghỉ có phép)
+    const dateWeightsByStudent = new Map();
+    const pureAbsentCountByStudent = new Map();
+
     for (const row of rows) {
-        const absentDays = Array.isArray(row.dates) ? row.dates.length : 0;
-        if (absentDays > 0) {
-            const deduction = Math.min(baseMealFee, absentDays * dailyMealRate);
-            byStudentId.set(String(row._id), { absentDays, deduction });
+        const sid = String(row._id);
+        const dates = Array.isArray(row.dates) ? row.dates : [];
+        if (!dates.length) continue;
+        const dateMap = new Map();
+        dates.forEach((dKey) => dateMap.set(dKey, 1));
+        dateWeightsByStudent.set(sid, dateMap);
+        pureAbsentCountByStudent.set(sid, dates.length);
+    }
+
+    if (approvedCancellations.length > 0 && studentDocs.length > 0) {
+        const studentsByClass = new Map();
+        const eligibleStudentSet = new Set();
+        studentDocs.forEach((s) => {
+            // Trẻ tự mang đồ ăn gia đình (`bring_own_meal`) không dùng suất bếp nên không hoàn tiền ăn cắt suất bếp
+            if (s.mealProvisionMode === 'bring_own_meal') return;
+            const sid = String(s._id);
+            eligibleStudentSet.add(sid);
+            const cid = String(s.classroomId);
+            if (!studentsByClass.has(cid)) studentsByClass.set(cid, []);
+            studentsByClass.get(cid).push(sid);
+        });
+
+        approvedCancellations.forEach((cancelDoc) => {
+            const weight = Math.min(1, Math.max(0, Number(cancelDoc.mealCreditWeight) || 0));
+            if (!(weight > 0)) return;
+            const affectedSids = cancelDoc.scope === 'entire_class'
+                ? (studentsByClass.get(String(cancelDoc.classroomId)) || [])
+                : (cancelDoc.studentIds || []).map(String).filter((sid) => eligibleStudentSet.has(sid));
+
+            affectedSids.forEach((sid) => {
+                if (!dateWeightsByStudent.has(sid)) dateWeightsByStudent.set(sid, new Map());
+                const dateMap = dateWeightsByStudent.get(sid);
+                const prevWeight = dateMap.get(cancelDoc.targetDateKey) || 0;
+                dateMap.set(cancelDoc.targetDateKey, Math.min(1, Math.round((prevWeight + weight) * 100) / 100));
+            });
+        });
+    }
+
+    for (const [sid, dateMap] of dateWeightsByStudent.entries()) {
+        const totalWeightedDays = Math.round(
+            [...dateMap.values()].reduce((sum, w) => sum + w, 0) * 100
+        ) / 100;
+        if (totalWeightedDays > 0) {
+            const pureAbsentDays = pureAbsentCountByStudent.get(sid) || 0;
+            const cancelledMealDays = Math.max(0, Math.round((totalWeightedDays - pureAbsentDays) * 100) / 100);
+            const deduction = Math.min(baseMealFee, Math.round(totalWeightedDays * dailyMealRate));
+            byStudentId.set(sid, {
+                absentDays: totalWeightedDays,
+                pureAbsentDays,
+                cancelledMealDays,
+                deduction
+            });
         }
     }
 
@@ -171,9 +238,13 @@ const applyStudentMealCreditToInput = (input, baseNote, creditInfo, prevPeriodLa
     }
     const adjustedDiscount = input.discount + appliedDeduction;
     const adjustedTotal = Math.max(0, input.totalAmount - appliedDeduction);
-    const creditNote = creditInfo.absentDays > 0
-        ? `Khấu trừ ${creditInfo.absentDays} ngày ăn nghỉ có phép kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`
-        : `Khấu trừ tiền ăn điều chỉnh kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`;
+    const creditNote = creditInfo.cancelledMealDays > 0 && creditInfo.pureAbsentDays > 0
+        ? `Khấu trừ ${creditInfo.absentDays} ngày ăn (${creditInfo.pureAbsentDays} ngày nghỉ có phép & ${creditInfo.cancelledMealDays} ngày cắt suất lớp) kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`
+        : creditInfo.cancelledMealDays > 0
+            ? `Khấu trừ ${creditInfo.absentDays} ngày ăn cắt suất liên hoan/ngoại khóa kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`
+            : creditInfo.absentDays > 0
+                ? `Khấu trừ ${creditInfo.absentDays} ngày ăn nghỉ có phép kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`
+                : `Khấu trừ tiền ăn điều chỉnh kỳ ${prevPeriodLabel} (-${appliedDeduction.toLocaleString('vi-VN')}đ)`;
     return {
         ...input,
         discount: adjustedDiscount,
@@ -310,7 +381,7 @@ const dispatchTuitionPeriodNotifications = async ({
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: parent._id,
                 title: `Thông báo học phí kỳ ${period}`,
-                message: `Nhà trường gửi phiếu báo học phí kỳ ${period} của bé ${inv.studentName}: Cần đóng ${remaining.toLocaleString('vi-VN')}đ${hasMealCredit ? ' (đã đối soát khấu trừ tiền ăn ngày nghỉ phép)' : ''}${dueStr ? `, hạn nộp ${dueStr}` : ''}.`,
+                message: `Nhà trường gửi phiếu báo học phí kỳ ${period} của bé ${inv.studentName}: Cần đóng ${remaining.toLocaleString('vi-VN')}đ${hasMealCredit ? ' (đã đối soát khấu trừ tiền ăn kỳ trước)' : ''}${dueStr ? `, hạn nộp ${dueStr}` : ''}.`,
                 type: 'finance',
                 link: '/parent-portal?tab=finance',
                 createdBy: actorUser?._id,
@@ -752,8 +823,9 @@ const createBulkTuitionFees = async (req, res) => {
                         ? Math.round(Number(dailyMealCreditRate))
                         : Math.round(studentBaseInput.mealFee / 22);
                     adjustedCreditMap.set(String(student._id), {
+                        ...rawCredit,
                         absentDays: rawCredit.absentDays,
-                        deduction: Math.min(studentBaseInput.mealFee, rawCredit.absentDays * classRate)
+                        deduction: Math.min(studentBaseInput.mealFee, Math.round(rawCredit.absentDays * classRate))
                     });
                 } else if (rawCredit) {
                     adjustedCreditMap.set(String(student._id), rawCredit);
@@ -900,8 +972,9 @@ const previewBulkTuitionFees = async (req, res) => {
                     ? Math.round(Number(dailyMealCreditRate))
                     : Math.round(studentBaseInput.mealFee / 22);
                 adjustedCreditMap.set(String(student._id), {
+                    ...autoCredit,
                     absentDays: autoCredit.absentDays,
-                    deduction: Math.min(studentBaseInput.mealFee, autoCredit.absentDays * classRate)
+                    deduction: Math.min(studentBaseInput.mealFee, Math.round(autoCredit.absentDays * classRate))
                 });
             } else if (autoCredit) {
                 adjustedCreditMap.set(String(student._id), autoCredit);

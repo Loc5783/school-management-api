@@ -52,8 +52,8 @@ const importInventory = async (payload, user, createBatchNumber) => {
     } = payload || {};
     const importQuantity = Number(quantity);
     const unitCost = Number(costPerUnit || 0);
-    if (!ingredientId || quantity === undefined || quantity === null || !String(supplierName || '').trim()) {
-        const error = new Error('Thiếu thông tin nhập kho nguyên liệu'); error.statusCode = 400; throw error;
+    if (!ingredientId || quantity === undefined || quantity === null || (!supplierId && !String(supplierName || '').trim())) {
+        const error = new Error('Thiếu thông tin nhập kho nguyên liệu (cần mã nguyên liệu, số lượng và nhà cung cấp)'); error.statusCode = 400; throw error;
     }
     assertObjectId(ingredientId, 'ID nguyên liệu');
     if (supplierId) assertObjectId(supplierId, 'ID nhà cung cấp');
@@ -160,13 +160,67 @@ const importInventory = async (payload, user, createBatchNumber) => {
         : parsedExpiryDate;
 
     let verifiedSupplierId = undefined;
-    let resolvedSupplierName = String(supplierName).trim();
+    let resolvedSupplierName = String(supplierName || '').trim();
     if (supplierId) {
-        const supplier = await Supplier.findOne({ _id: supplierId, status: 'active', ...tenantFilter }).select('_id name').lean();
+        const supplier = await Supplier.findOne({ _id: supplierId, ...tenantFilter })
+            .select('_id name code status categories foodSafetyCert')
+            .lean();
         if (!supplier) {
-            const error = new Error('Nhà cung cấp không tồn tại hoặc đang ngừng hợp tác trong phạm vi trường');
+            const error = new Error('Nhà cung cấp không tồn tại trong phạm vi trường');
             error.statusCode = 422;
             throw error;
+        }
+        if (supplier.status !== 'active') {
+            const error = new Error(
+                `Đối tác "${supplier.name}" (${supplier.code}) đang ở trạng thái "${supplier.status === 'suspended' ? 'Tạm đình chỉ VSATTP' : 'Ngừng hợp tác'}". Nghiêm cấm nhập thực phẩm từ nhà cung cấp này.`
+            );
+            error.statusCode = 422;
+            error.code = 'SUPPLIER_VSATTP_BLOCKED';
+            throw error;
+        }
+        const isEquipmentOnly =
+            Array.isArray(supplier.categories) &&
+            supplier.categories.length > 0 &&
+            supplier.categories.every((c) => c === 'equipment');
+        if (isEquipmentOnly) {
+            const error = new Error(
+                `Đối tác "${supplier.name}" (${supplier.code}) chỉ đăng ký cung cấp dụng cụ/thiết bị bếp, không đủ tư cách cung ứng nguyên liệu thực phẩm.`
+            );
+            error.statusCode = 422;
+            error.code = 'SUPPLIER_VSATTP_BLOCKED';
+            throw error;
+        }
+        const cert = supplier.foodSafetyCert || {};
+        if (!String(cert.certNumber || '').trim()) {
+            const error = new Error(
+                `Đối tác "${supplier.name}" (${supplier.code}) chưa khai báo số Giấy chứng nhận cơ sở đủ điều kiện VSATTP theo Điều 35 Luật ATTP 55/2010/QH12 & Điều 8 TTLT 13/2016/TTLT-BYT-BGDĐT. Vui lòng cập nhật hồ sơ GCN trước khi nhập thực phẩm.`
+            );
+            error.statusCode = 422;
+            error.code = 'SUPPLIER_VSATTP_BLOCKED';
+            throw error;
+        }
+        if (cert.isValid === false) {
+            const error = new Error(
+                `Giấy chứng nhận VSATTP của đối tác "${supplier.name}" (${supplier.code}) đã bị thu hồi hoặc không hợp lệ theo Bước 1 QĐ 1246/QĐ-BYT.`
+            );
+            error.statusCode = 422;
+            error.code = 'SUPPLIER_VSATTP_BLOCKED';
+            throw error;
+        }
+        if (cert.expiryDate) {
+            const certExpDate = new Date(cert.expiryDate);
+            if (!Number.isNaN(certExpDate.getTime())) {
+                const certExpDayStart = startOfWorkDate(getWorkDate(certExpDate));
+                if (certExpDayStart < todayStart) {
+                    const expText = getWorkDate(certExpDate).split('-').reverse().join('/');
+                    const error = new Error(
+                        `Giấy chứng nhận VSATTP của đối tác "${supplier.name}" (${supplier.code}) đã hết hạn từ ngày ${expText} (Luật ATTP 55/2010/QH12). Vui lòng yêu cầu đối tác cập nhật GCN mới trước khi nhập hàng.`
+                    );
+                    error.statusCode = 422;
+                    error.code = 'SUPPLIER_VSATTP_BLOCKED';
+                    throw error;
+                }
+            }
         }
         verifiedSupplierId = supplier._id;
         resolvedSupplierName = supplier.name;

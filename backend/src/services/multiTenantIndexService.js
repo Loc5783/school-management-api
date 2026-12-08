@@ -231,6 +231,14 @@ const MULTI_TENANT_INDEX_GROUPS = [
     ]
   },
   {
+    col: 'classmealcancellations',
+    legacyGlobalIndex: 'cancellationCode_1',
+    specs: [
+      { name: 'tenantId_1_cancellationCode_1_unique', keys: { tenantId: 1, cancellationCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_cancellationCode_1_unique', keys: { cancellationCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+    ]
+  },
+  {
     col: 'studentcodecounters',
     legacyGlobalIndex: 'year_1',
     specs: [

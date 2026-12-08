@@ -14,6 +14,7 @@ const KitchenStaff = require('../models/zone5_nutrition/KitchenStaff');
 const KitchenEquipment = require('../models/zone5_nutrition/KitchenEquipment');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
+const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancellation');
 const { expectedDishes } = require('./kitchenSafetyController');
 const KitchenRequest = require('../models/zone5_nutrition/KitchenRequest');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -46,6 +47,10 @@ const {
     exportInventoryFEFO,
     returnUnusedInventory
 } = require('../services/inventoryTransactionService');
+const {
+    SUPPLIER_CATEGORY_LABELS_VI,
+    evaluateSupplierFoodSafetyCompliance
+} = require('../services/kitchenSupplyChainService');
 const { buildTenantFilter, resolveTenantContext, FAIL_CLOSED_FILTER } = require('../services/tenantFilterService');
 const {
     NUTRITION_LEGAL_DOCUMENTS,
@@ -510,7 +515,64 @@ const getMenus = async (req, res) => {
         }
 
         const menus = await Menu.find(query).sort({ weekNumber: -1, classroomId: 1 }).lean();
-        const data = req.user.role === 'parent' ? menus.map(serializeMenuForParent) : menus;
+
+        // Đính kèm lịch báo cắt suất liên hoan/ngoại khóa đã hiệu lực trong phạm vi tuần thực đơn (1 truy vấn gộp, không N+1)
+        let cancellationsByClass = new Map();
+        if (menus.length > 0) {
+            const classIds = [...new Set(menus.map((m) => String(m.classroomId)).filter(Boolean))];
+            const dateKeys = menus.flatMap((m) => [
+                m.startDate ? getWorkDate(m.startDate) : null,
+                m.endDate ? getWorkDate(m.endDate) : null
+            ]).filter(Boolean).sort();
+            const minDateKey = dateKeys[0];
+            const maxDateKey = dateKeys[dateKeys.length - 1];
+            const parentStudentSet = req.user.role === 'parent'
+                ? new Set(getLinkedStudentIds(req.user).map(String))
+                : null;
+
+            if (classIds.length && minDateKey && maxDateKey) {
+                const cancelDocs = await ClassMealCancellation.find({
+                    ...buildTenantFilter(req),
+                    classroomId: { $in: classIds },
+                    status: 'approved',
+                    targetDateKey: { $gte: minDateKey, $lte: maxDateKey }
+                })
+                    .select('classroomId targetDateKey cancelledMeals scope studentIds title eventType billingPolicy')
+                    .lean();
+
+                cancelDocs.forEach((doc) => {
+                    if (
+                        parentStudentSet &&
+                        doc.scope === 'selected_students' &&
+                        !(doc.studentIds || []).some((sid) => parentStudentSet.has(String(sid)))
+                    ) {
+                        return;
+                    }
+                    const cid = String(doc.classroomId);
+                    if (!cancellationsByClass.has(cid)) cancellationsByClass.set(cid, []);
+                    cancellationsByClass.get(cid).push({
+                        _id: doc._id,
+                        targetDateKey: doc.targetDateKey,
+                        cancelledMeals: doc.cancelledMeals,
+                        scope: doc.scope,
+                        title: doc.title,
+                        eventType: doc.eventType,
+                        billingPolicy: doc.billingPolicy
+                    });
+                });
+            }
+        }
+
+        const hydratedMenus = menus.map((m) => {
+            const startKey = m.startDate ? getWorkDate(m.startDate) : '';
+            const endKey = m.endDate ? getWorkDate(m.endDate) : '';
+            const activeMealCancellations = (cancellationsByClass.get(String(m.classroomId)) || []).filter(
+                (c) => (!startKey || c.targetDateKey >= startKey) && (!endKey || c.targetDateKey <= endKey)
+            );
+            return { ...m, activeMealCancellations };
+        });
+
+        const data = req.user.role === 'parent' ? hydratedMenus.map(serializeMenuForParent) : hydratedMenus;
         res.json({ success: true, count: data.length, data });
     } catch (err) {
         console.error('Lỗi getMenus:', err);
@@ -521,10 +583,37 @@ const getMenus = async (req, res) => {
 const getMenuById = async (req, res) => {
     try {
         assertValidObjectId(req.params.id, 'ID thực đơn');
-        const menu = await Menu.findOne({ _id: req.params.id, ...buildTenantFilter(req) }).lean();
+        const tenantFilter = buildTenantFilter(req);
+        const menu = await Menu.findOne({ _id: req.params.id, ...tenantFilter }).lean();
         if (!menu) return res.status(404).json({ message: 'Không tìm thấy thực đơn' });
         await assertReadableMenu(req.user, menu, req);
-        res.json({ success: true, data: req.user.role === 'parent' ? serializeMenuForParent(menu) : menu });
+
+        const startKey = menu.startDate ? getWorkDate(menu.startDate) : '';
+        const endKey = menu.endDate ? getWorkDate(menu.endDate) : '';
+        let activeMealCancellations = [];
+        if (menu.classroomId && startKey && endKey) {
+            const parentStudentSet = req.user.role === 'parent'
+                ? new Set(getLinkedStudentIds(req.user).map(String))
+                : null;
+            const cancelDocs = await ClassMealCancellation.find({
+                ...tenantFilter,
+                classroomId: menu.classroomId,
+                status: 'approved',
+                targetDateKey: { $gte: startKey, $lte: endKey }
+            })
+                .select('targetDateKey cancelledMeals scope studentIds title eventType billingPolicy')
+                .lean();
+            activeMealCancellations = cancelDocs
+                .filter((doc) =>
+                    !parentStudentSet ||
+                    doc.scope === 'entire_class' ||
+                    (doc.studentIds || []).some((sid) => parentStudentSet.has(String(sid)))
+                )
+                .map(({ studentIds: _sids, ...safeDoc }) => safeDoc);
+        }
+
+        const hydrated = { ...menu, activeMealCancellations };
+        res.json({ success: true, data: req.user.role === 'parent' ? serializeMenuForParent(hydrated) : hydrated });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Lỗi server khi lấy chi tiết thực đơn' });
     }
@@ -554,15 +643,17 @@ const getClassroomDietaryAlerts = async (req, res) => {
                 { 'dietaryRestrictions.0': { $exists: true } },
                 { dietaryNote: { $exists: true, $ne: '' } },
                 { foodTexture: { $in: ['soft_rice', 'porridge_pureed'] } },
+                { mealProvisionMode: 'bring_own_meal' },
                 { 'disease.name': { $exists: true, $ne: '' } }
             ]
-        }).select('fullName allergies dietaryRestrictions dietaryNote foodTexture disease').lean();
+        }).select('fullName allergies dietaryRestrictions dietaryNote foodTexture mealProvisionMode disease').lean();
 
         const alerts = students.map((student) => {
             const profile = extractStudentDietaryProfile(student);
             return {
                 studentId: student._id,
                 studentName: student.fullName,
+                mealProvisionMode: student.mealProvisionMode || 'school_kitchen',
                 allergies: profile.trueAllergies.map((al) => ({
                     allergen: al.allergenCode !== 'other' ? al.allergenCode : al.allergen,
                     allergenLabel: al.allergenLabel,
@@ -695,6 +786,11 @@ const updateMenu = async (req, res) => {
             menu.sharedGroupKey
             || (menu.menuScope && menu.menuScope !== 'single_class')
             || Array.isArray(req.body?.allergySubstitutions)
+            || (Array.isArray(menu.allergySubstitutions) && menu.allergySubstitutions.length > 0)
+        );
+        const shouldDetachSingleClass = Boolean(
+            req.body?.detachFromSharedGroup === true
+            || (menu.sharedGroupKey && req.body?.syncSharedGroup === false)
         );
 
         if (Array.isArray(req.body?.allergySubstitutions)) {
@@ -734,8 +830,12 @@ const updateMenu = async (req, res) => {
                     menu.dietaryType = 'allergy_adjusted';
                 }
 
-                // Đồng bộ cập nhật sang tất cả các lớp dùng chung Thực đơn Chung đang ở trạng thái nháp bằng 1 truy vấn gộp + bulkWrite
-                if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
+                // Nếu sửa riêng 1 lớp (tách khỏi Thực đơn Chung toàn trường), gỡ sharedGroupKey của lớp đó để các lớp còn lại giữ nguyên bản chung
+                if (shouldDetachSingleClass) {
+                    menu.sharedGroupKey = null;
+                    menu.menuScope = 'single_class';
+                    menu.scopeLabel = `Thực đơn riêng Lớp ${menu.className || ''}`.trim();
+                } else if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
                     const siblingMenus = await Menu.find({
                         ...buildTenantFilter(req),
                         sharedGroupKey: menu.sharedGroupKey,
@@ -1439,7 +1539,10 @@ const createBulkWeeklyMenus = async (req, res) => {
         const campusKeySuffix = cleanCampus
             ? `:${cleanCampus.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`
             : '';
-        const sharedGroupKey = `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}${campusKeySuffix}`;
+        const isSingleClassScope = resolvedScope === 'single_class';
+        const sharedGroupKey = isSingleClassScope
+            ? null
+            : `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}${campusKeySuffix}`;
         const baseScopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
         const scopeLabel = cleanCampus ? `${baseScopeLabel} — ${cleanCampus}` : baseScopeLabel;
 
@@ -1510,6 +1613,7 @@ const createBulkWeeklyMenus = async (req, res) => {
             const classWarnings = conflictsByClass.get(String(cls._id)) || [];
             const effectiveDietaryType = classWarnings.length > 0 ? 'allergy_adjusted' : dietaryType;
             const targetStatus = autoSubmit ? 'pending_approval' : 'draft';
+            const clsScopeLabel = isSingleClassScope ? `Thực đơn riêng Lớp ${cls.name}` : scopeLabel;
 
             if (classWarnings.length > 0) {
                 allergyClassesSummary.push({
@@ -1535,7 +1639,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                                 days: preparedDays,
                                 menuScope: resolvedScope,
                                 sharedGroupKey,
-                                scopeLabel,
+                                scopeLabel: clsScopeLabel,
                                 sourceTemplateId: resolvedTemplateId || existing.sourceTemplateId || null,
                                 sourceTemplateName: resolvedTemplateName !== undefined ? resolvedTemplateName : (existing.sourceTemplateName || ''),
                                 mealScheduleMode: resolvedMealScheduleMode,
@@ -1551,7 +1655,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                                     actorName,
                                     fromStatus: prevStatus,
                                     toStatus: targetStatus,
-                                    reason: autoSubmit ? 'Cập nhật & gửi trình duyệt Thực đơn Chung' : 'Cập nhật Thực đơn Chung'
+                                    reason: autoSubmit ? 'Cập nhật & gửi trình duyệt thực đơn' : `Cập nhật ${clsScopeLabel}`
                                 }
                             }
                         }
@@ -1565,7 +1669,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                 actorId: req.user._id,
                 actorName,
                 toStatus: 'draft',
-                reason: scopeLabel
+                reason: clsScopeLabel
             }];
             if (autoSubmit) {
                 auditEntries.push({
@@ -1574,7 +1678,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                     actorName,
                     fromStatus: 'draft',
                     toStatus: 'pending_approval',
-                    reason: 'Lập trước Thực đơn Chung 1 tuần & trình duyệt'
+                    reason: 'Lập trước thực đơn 1 tuần & trình duyệt'
                 });
             }
 
@@ -1590,7 +1694,7 @@ const createBulkWeeklyMenus = async (req, res) => {
                 dietaryType: effectiveDietaryType,
                 menuScope: resolvedScope,
                 sharedGroupKey,
-                scopeLabel,
+                scopeLabel: clsScopeLabel,
                 sourceTemplateId: resolvedTemplateId,
                 sourceTemplateName: resolvedTemplateName || '',
                 mealScheduleMode: resolvedMealScheduleMode,
@@ -2909,10 +3013,18 @@ const getInventoryReconciliations = async (req, res) => {
 
 const importStock = async (req, res) => {
     try {
-        const result = await importInventory(req.body, req.user, createImportBatchNumber);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const result = await importInventory(
+            { ...(req.body || {}), tenantId },
+            req.user,
+            createImportBatchNumber
+        );
         res.status(201).json({ success: true, message: 'Đã nhập kho thành công', data: result.inventory, transaction: result.transaction });
     } catch (err) {
-        res.status(err.statusCode || 400).json({ message: err.message || 'Lỗi nhập kho' });
+        res.status(err.statusCode || 400).json({
+            message: err.message || 'Lỗi nhập kho',
+            ...(err.code ? { code: err.code } : {})
+        });
     }
 };
 
@@ -2937,7 +3049,7 @@ const dispatchAutoInventoryNotifications = async (alerts, req) => {
             ...tenantFilter,
             status: 'active',
             role: { $in: ['admin', 'principal', 'accountant', 'chef'] }
-        }).select('_id').lean();
+        }).select('_id role').lean();
         if (!recipients.length) return;
 
         const lowNames = [
@@ -2960,7 +3072,7 @@ const dispatchAutoInventoryNotifications = async (alerts, req) => {
             title: `⚠ Cảnh báo Kho Bếp bán trú (${urgentCount} mặt hàng cần xử lý)`,
             message: `${detailParts.join(' · ')}. Vui lòng kiểm tra kho và lên phương án nhập bổ sung kịp thời.`,
             type: 'nutrition',
-            link: '/nutrition?tab=inventory',
+            link: u.role === 'accountant' ? '/accounting/expenses' : '/nutrition?tab=inventory',
             deduplicationKey: `inv-auto:${String(tenantId || 'default')}:${todayKey}:${String(u._id)}`
         }));
 
@@ -3067,7 +3179,7 @@ const reportInventoryShortageController = async (req, res) => {
             ...tenantFilter,
             status: 'active',
             role: { $in: ['admin', 'principal', 'accountant', 'chef'] }
-        }).select('_id').lean();
+        }).select('_id role').lean();
 
         const itemBrief = targetItems
             .slice(0, 5)
@@ -3083,7 +3195,7 @@ const reportInventoryShortageController = async (req, res) => {
                     title: `🚨 Đề xuất nhập kho thực phẩm khẩn (${requestCode})`,
                     message: `${actorName} vừa gửi cảnh báo thực phẩm sắp hết / cạn kho (${itemBrief}) và lập phiếu đề xuất mua bổ sung để Ban Giám hiệu & Kế toán phê duyệt ngay.`,
                     type: 'nutrition',
-                    link: '/nutrition?tab=inventory'
+                    link: u.role === 'accountant' ? '/accounting/expenses' : '/nutrition?tab=inventory'
                 })),
                 { ordered: false }
             ).catch(() => {});
@@ -3142,10 +3254,79 @@ const getTransactions = async (req, res) => {
 // 4. NHÀ CUNG CẤP (SUPPLIERS)
 // ==========================================
 
+const sanitizeSupplierPayload = (rawBody = {}, isCreate = false) => {
+    const { tenantId: _ignoredTenant, _id: _ignoredId, vsattpCompliance: _ignoredCalc, categoryLabelsVi: _ignoredLabels, ...safeBody } = rawBody || {};
+    if (safeBody.code !== undefined) {
+        safeBody.code = String(safeBody.code || '').trim().toUpperCase();
+    }
+    if (safeBody.name !== undefined) {
+        safeBody.name = String(safeBody.name || '').trim();
+    }
+    if (safeBody.phone !== undefined) {
+        safeBody.phone = String(safeBody.phone || '').trim();
+    }
+    if (isCreate && (!safeBody.name || !safeBody.code || !safeBody.phone)) {
+        const err = new Error('Vui lòng nhập đủ Mã đối tác, Tên nhà cung cấp và Số điện thoại liên hệ');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (safeBody.categories !== undefined) {
+        const validCats = Object.keys(SUPPLIER_CATEGORY_LABELS_VI);
+        safeBody.categories = Array.isArray(safeBody.categories)
+            ? [...new Set(safeBody.categories.filter((c) => validCats.includes(c)))]
+            : [];
+    }
+    if (safeBody.foodSafetyCert && typeof safeBody.foodSafetyCert === 'object') {
+        const cert = { ...safeBody.foodSafetyCert };
+        cert.certNumber = String(cert.certNumber || '').trim();
+        cert.issuingAuthority = String(cert.issuingAuthority || '').trim();
+        cert.issuedDate = cert.issuedDate ? new Date(cert.issuedDate) : null;
+        cert.expiryDate = cert.expiryDate ? new Date(cert.expiryDate) : null;
+        if (cert.issuedDate && Number.isNaN(cert.issuedDate.getTime())) {
+            const err = new Error('Ngày cấp Giấy chứng nhận VSATTP không hợp lệ');
+            err.statusCode = 400;
+            throw err;
+        }
+        if (cert.expiryDate && Number.isNaN(cert.expiryDate.getTime())) {
+            const err = new Error('Ngày hết hạn Giấy chứng nhận VSATTP không hợp lệ');
+            err.statusCode = 400;
+            throw err;
+        }
+        if (cert.issuedDate && cert.expiryDate && cert.issuedDate > cert.expiryDate) {
+            const err = new Error('Ngày cấp Giấy chứng nhận VSATTP không được lớn hơn ngày hết hạn');
+            err.statusCode = 422;
+            throw err;
+        }
+        cert.isValid = cert.isValid !== false;
+        safeBody.foodSafetyCert = cert;
+    }
+    return safeBody;
+};
+
+const enrichSupplierRecord = (sup) => ({
+    ...sup,
+    categoryLabelsVi: (sup.categories || []).map((c) => SUPPLIER_CATEGORY_LABELS_VI[c] || c),
+    vsattpCompliance: evaluateSupplierFoodSafetyCompliance(sup)
+});
+
 const getSuppliers = async (req, res) => {
     try {
-        const suppliers = await Supplier.find(buildTenantFilter(req)).sort({ name: 1 }).lean();
-        res.json({ success: true, count: suppliers.length, data: suppliers });
+        const suppliers = await Supplier.find(buildTenantFilter(req)).sort({ status: 1, name: 1 }).lean();
+        const enriched = suppliers.map(enrichSupplierRecord);
+        const summary = {
+            total: enriched.length,
+            validCount: enriched.filter((s) => s.vsattpCompliance.complianceStatus === 'valid').length,
+            expiringSoonCount: enriched.filter((s) => s.vsattpCompliance.complianceStatus === 'expiring_soon').length,
+            blockedCount: enriched.filter((s) => !s.vsattpCompliance.isEligibleForImport).length,
+            missingCertCount: enriched.filter((s) => s.vsattpCompliance.complianceStatus === 'missing_cert_info').length
+        };
+        res.json({
+            success: true,
+            count: enriched.length,
+            summary,
+            categoryOptions: SUPPLIER_CATEGORY_LABELS_VI,
+            data: enriched
+        });
     } catch (err) {
         res.status(500).json({ message: 'Không thể lấy danh sách nhà cung cấp' });
     }
@@ -3153,14 +3334,25 @@ const getSuppliers = async (req, res) => {
 
 const createSupplier = async (req, res) => {
     try {
-        const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        const tenantFilter = buildTenantFilter(req);
+        const safeBody = sanitizeSupplierPayload(req.body, true);
+        if (await Supplier.exists({ ...tenantFilter, code: safeBody.code })) {
+            return res.status(409).json({ message: 'Mã đối tác nhà cung cấp đã tồn tại trong phạm vi trường' });
+        }
         const supplier = await Supplier.create({
             ...safeBody,
             tenantId: req.tenantId || req.user?.tenantId
         });
-        res.status(201).json({ success: true, message: 'Đã thêm nhà cung cấp mới', data: supplier });
+        res.status(201).json({
+            success: true,
+            message: 'Đã thêm đối tác nhà cung cấp thực phẩm mới',
+            data: enrichSupplierRecord(supplier.toObject())
+        });
     } catch (err) {
-        res.status(400).json({ message: err.message || 'Không thể tạo nhà cung cấp' });
+        if (err?.code === 11000) {
+            return res.status(409).json({ message: 'Mã đối tác nhà cung cấp đã tồn tại trong phạm vi trường' });
+        }
+        res.status(err.statusCode || 400).json({ message: err.message || 'Không thể tạo nhà cung cấp' });
     }
 };
 
@@ -3171,11 +3363,18 @@ const updateSupplier = async (req, res) => {
         const currentSupplier = await Supplier.findOne({ _id: req.params.id, ...tenantFilter });
         if (!currentSupplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
 
-        const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        const safeBody = sanitizeSupplierPayload(req.body, false);
+        if (
+            safeBody.code &&
+            safeBody.code !== currentSupplier.code &&
+            (await Supplier.exists({ ...tenantFilter, code: safeBody.code, _id: { $ne: currentSupplier._id } }))
+        ) {
+            return res.status(409).json({ message: 'Mã đối tác nhà cung cấp đã tồn tại trong phạm vi trường' });
+        }
         const supplier = await Supplier.findOneAndUpdate(
             { _id: currentSupplier._id, ...tenantFilter },
             { $set: safeBody },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!supplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
 
@@ -3192,9 +3391,16 @@ const updateSupplier = async (req, res) => {
             ]);
         }
 
-        res.json({ success: true, message: 'Cập nhật nhà cung cấp thành công', data: supplier });
+        res.json({
+            success: true,
+            message: 'Cập nhật đối tác nhà cung cấp thành công',
+            data: enrichSupplierRecord(supplier.toObject())
+        });
     } catch (err) {
-        res.status(400).json({ message: 'Không thể cập nhật nhà cung cấp' });
+        if (err?.code === 11000) {
+            return res.status(409).json({ message: 'Mã đối tác nhà cung cấp đã tồn tại trong phạm vi trường' });
+        }
+        res.status(err.statusCode || 400).json({ message: err.message || 'Không thể cập nhật nhà cung cấp' });
     }
 };
 

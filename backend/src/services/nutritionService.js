@@ -1,8 +1,11 @@
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
 const Classroom = require('../models/zone3_school/Classroom');
 const Dish = require('../models/zone5_nutrition/Dish');
 const Menu = require('../models/zone5_nutrition/Menu');
+const MealServing = require('../models/zone5_nutrition/MealServing');
+const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancellation');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
@@ -11,6 +14,7 @@ const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const { addWorkDays, getWorkDate, getWorkDateRange, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 const { enrichDishScientificProfile } = require('./pediatricNutritionScienceService');
 const { resolveIngredientStoragePolicy, evaluateLotShelfLifeCompliance } = require('./foodStorageRegulationService');
+const { MORNING_REPORT_CUTOFF_MINUTES_VN, getVietnamClockParts } = require('./mealReportingService');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -715,10 +719,11 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
             { 'dietaryRestrictions.0': { $exists: true } },
             { dietaryNote: { $exists: true, $ne: '' } },
             { foodTexture: { $in: ['soft_rice', 'porridge_pureed'] } },
+            { mealProvisionMode: 'bring_own_meal' },
             { 'disease.name': { $exists: true, $ne: '' } }
         ]
     })
-        .select('_id fullName classroomId className allergies dietaryRestrictions dietaryNote foodTexture disease')
+        .select('_id fullName classroomId className allergies dietaryRestrictions dietaryNote foodTexture mealProvisionMode disease')
         .sort({ className: 1, fullName: 1 })
         .lean();
 
@@ -805,6 +810,7 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
             studentName: st.fullName,
             classroomId: st.classroomId,
             className,
+            mealProvisionMode: st.mealProvisionMode || 'school_kitchen',
             hasTrueAllergy: profile.trueAllergies.length > 0,
             requiresMedicalReview: profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity)),
             allergies: profile.trueAllergies,
@@ -843,27 +849,142 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
 };
 
 /**
- * Lập kế hoạch suất ăn theo lớp từ sĩ số và điểm danh (kèm thống kê số khay dị ứng riêng của từng lớp).
+ * Đánh giá xung đột thực đơn trong ngày cho danh sách học sinh cụ thể của 1 lớp (in-memory, không sinh N+1 query).
  */
-const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = null) => {
+const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitutions = [], dishLookupMap = {}) => {
+    if (!dayObj || !students.length) return new Map();
+
+    const subByDishId = new Map();
+    const subByAllergen = new Map();
+    (substitutions || []).forEach((sub) => {
+        if (!sub) return;
+        const repDoc = sub.replacementDishId ? dishLookupMap[String(sub.replacementDishId)] : null;
+        const repName = repDoc?.name || String(sub.replacementDishName || '').trim();
+        const normalizedSub = {
+            replacementDishId: repDoc?._id || sub.replacementDishId || null,
+            replacementDishName: repName
+        };
+        if (sub.dishId) subByDishId.set(String(sub.dishId), normalizedSub);
+        const subKey = sub.allergen || sub.allergenCode;
+        if (subKey) subByAllergen.set(normalizeAllergen(subKey), normalizedSub);
+    });
+
+    const mealEntries = [
+        ...toMealItems(dayObj.breakfast).map((item) => ({ baseMeal: 'breakfast', slotType: 'breakfast', item })),
+        ...toMealItems(dayObj.morningSnack).map((item) => ({ baseMeal: 'morningSnack', slotType: 'morningSnack', item })),
+        ...toLunchItems(dayObj.lunch, 'mainDishes', 'mainDish').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.mainDish', item })),
+        ...toLunchItems(dayObj.lunch, 'stirFryDishes', 'stirFryDish').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.stirFryDish', item })),
+        ...toLunchItems(dayObj.lunch, 'soupDishes', 'soupDish').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.soupDish', item })),
+        ...toLunchItems(dayObj.lunch, 'desserts', 'dessert').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.dessert', item })),
+        ...toMealItems(dayObj.afternoonSnack).map((item) => ({ baseMeal: 'afternoonSnack', slotType: 'afternoonSnack', item }))
+    ];
+
+    const conflictsByStudent = new Map();
+    const profiles = students.map((st) => ({ student: st, profile: extractStudentDietaryProfile(st) }));
+
+    mealEntries.forEach(({ baseMeal, slotType, item }) => {
+        if (!item || (!item.dishName && !item.dishId)) return;
+        const dishDoc = item.dishId
+            ? dishLookupMap[String(item.dishId)] || enrichDishScientificProfile({ name: item.dishName || '', allergens: item.allergens || [] })
+            : enrichDishScientificProfile({ name: item.dishName || '', allergens: item.allergens || [] });
+        const dishName = item.dishName || dishDoc?.name || '';
+        const dishAllergens = [...new Set((dishDoc?.allergens || item.allergens || []).map(normalizeAllergen).filter(Boolean))];
+        const dishFlags = new Set(dishDoc?.dietaryFlags || []);
+        const dishTexture = dishDoc?.servingTextureLevel || 'regular';
+        const dishFullText = normalizeText(`${dishName} ${(dishDoc?.ingredients || []).map((i) => i.ingredientName || '').join(' ')}`);
+
+        profiles.forEach(({ student, profile }) => {
+            const sid = String(student._id);
+            const recordHit = (code, label, severity, warningType, defaultAction) => {
+                const matchedSub = (item.dishId && subByDishId.get(String(item.dishId))) || subByAllergen.get(code) || null;
+                const replacementDishName = matchedSub?.replacementDishName || defaultAction || 'Khay chế biến riêng không chứa dị nguyên';
+                if (!conflictsByStudent.has(sid)) conflictsByStudent.set(sid, []);
+                conflictsByStudent.get(sid).push({
+                    baseMeal,
+                    mealType: slotType,
+                    dishId: item.dishId || dishDoc?._id || null,
+                    dishName,
+                    code,
+                    label,
+                    severity,
+                    warningType,
+                    replacementDishId: matchedSub?.replacementDishId || null,
+                    replacementDishName
+                });
+            };
+
+            for (const al of profile.trueAllergies) {
+                const code = al.allergenCode;
+                const isHit =
+                    (code !== 'other' && dishAllergens.includes(code)) ||
+                    (code === 'other' && al.note && dishFullText.includes(normalizeText(al.note)));
+                if (isHit) {
+                    recordHit(code, al.allergenLabel || ALLERGEN_LABELS_VI[code] || al.allergen, al.severity || 'moderate', 'allergy', '');
+                }
+            }
+
+            for (const rule of profile.dietaryRestrictions) {
+                if (rule === 'vegetarian' && (dishFlags.has('contains_animal_meat') || dishAllergens.includes('egg'))) {
+                    recordHit('vegetarian', DIETARY_RESTRICTION_LABELS_VI.vegetarian, 'moderate', 'dietary', 'Khay ăn chay riêng');
+                } else if (rule === 'no_pork' && dishFlags.has('contains_pork')) {
+                    recordHit('no_pork', DIETARY_RESTRICTION_LABELS_VI.no_pork, 'moderate', 'dietary', 'Đổi sang khay đạm gà / cá / bò');
+                } else if (rule === 'no_beef' && dishFlags.has('contains_beef')) {
+                    recordHit('no_beef', DIETARY_RESTRICTION_LABELS_VI.no_beef, 'moderate', 'dietary', 'Đổi sang khay đạm gà / heo / cá');
+                } else if (rule === 'no_seafood' && (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish'))) {
+                    recordHit('no_seafood', DIETARY_RESTRICTION_LABELS_VI.no_seafood, 'severe', 'dietary', 'Đổi sang khay thịt gà / heo');
+                } else if (rule === 'no_allium' && dishFlags.has('contains_allium')) {
+                    recordHit('no_allium', DIETARY_RESTRICTION_LABELS_VI.no_allium, 'mild', 'dietary', 'Múc riêng trước khi nêm hành tỏi');
+                } else if (rule === 'low_sugar_no_spicy' && dishFlags.has('high_sugar_or_spicy')) {
+                    recordHit('low_sugar_no_spicy', DIETARY_RESTRICTION_LABELS_VI.low_sugar_no_spicy, 'mild', 'dietary', 'Suất giảm đường, không cay');
+                } else if (rule === 'g6pd_deficiency' && dishFlags.has('contains_fava_bean')) {
+                    recordHit('g6pd_deficiency', DIETARY_RESTRICTION_LABELS_VI.g6pd_deficiency, 'severe', 'medical_diet', 'Thay món an toàn G6PD');
+                }
+            }
+
+            if (profile.foodTexture === 'porridge_pureed' && dishTexture === 'regular' && ['breakfast', 'lunch.mainDish', 'lunch.stirFryDish'].includes(slotType)) {
+                recordHit('texture_porridge_pureed', FOOD_TEXTURE_LABELS_VI.porridge_pureed, 'moderate', 'texture', 'Khay cháo mềm / xay nhuyễn riêng');
+            } else if (profile.foodTexture === 'soft_rice' && dishTexture === 'regular' && slotType === 'lunch.mainDish' && /^cơm /i.test(dishName)) {
+                recordHit('texture_soft_rice', FOOD_TEXTURE_LABELS_VI.soft_rice, 'mild', 'texture', 'Suất cơm nát hầm mềm');
+            }
+        });
+    });
+
+    return conflictsByStudent;
+};
+
+/**
+ * Lập kế hoạch suất ăn theo lớp từ sĩ số, điểm danh, đơn xin nghỉ phép, phiếu báo cắt suất liên hoan
+ * và tách chính xác Suất thường vs Khay thay thế dị ứng (chỉ tách khi trúng món) vs Tự mang đồ ăn riêng (`bring_own_meal`).
+ */
+const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = null, options = {}) => {
     const targetDate = date ? new Date(date) : new Date();
     if (Number.isNaN(targetDate.getTime())) {
         throw Object.assign(new Error('Ngày tra cứu kế hoạch suất ăn không hợp lệ'), { statusCode: 400 });
     }
+    const nowRef = options.nowDate ? new Date(options.nowDate) : new Date();
+    const vnClock = getVietnamClockParts(nowRef);
     const dateKey = getWorkDate(targetDate, DEFAULT_SCHOOL_TIMEZONE);
     const { start: dayStart, end: dayEnd } = getWorkDateRange(dateKey, DEFAULT_SCHOOL_TIMEZONE);
+    const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
+        new Date(`${dateKey}T00:00:00.000Z`).getUTCDay()
+    ];
+
     const tenantFilter = buildServiceTenantFilter(tenantId);
     const classroomQuery = { ...tenantFilter, status: 'active' };
     if (Array.isArray(classroomIds)) classroomQuery._id = { $in: classroomIds };
 
-    const classrooms = await Classroom.find(classroomQuery).select('name fullName').lean();
+    const classrooms = await Classroom.find(classroomQuery).select('name fullName campus').lean();
     const activeClassroomIds = classrooms.map((item) => item._id);
-    const [students, attendances] = await Promise.all([
+
+    // Bước 1: Truy vấn song song toàn bộ dữ liệu liên quan trong 1 vòng I/O (không N+1)
+    const [students, attendances, approvedLeaves, mealCancellations, publishedMenus, mealServings] = await Promise.all([
         Student.find({
             ...tenantFilter,
             classroomId: { $in: activeClassroomIds },
             status: 'enrolled'
-        }).select('_id fullName classroomId allergies disease').lean(),
+        })
+            .select('_id fullName classroomId allergies dietaryRestrictions dietaryNote foodTexture mealProvisionMode disease')
+            .lean(),
         StudentAttendance.find({
             ...tenantFilter,
             classroomId: { $in: activeClassroomIds },
@@ -871,10 +992,86 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 { attendanceDateKey: dateKey },
                 { attendDate: { $gte: dayStart, $lt: dayEnd } }
             ]
-        }).select('studentId classroomId status').lean()
+        })
+            .select('studentId classroomId status checkInTime updatedAt createdAt')
+            .lean(),
+        StudentLeaveRequest.find({
+            ...tenantFilter,
+            classroomId: { $in: activeClassroomIds },
+            status: 'approved',
+            startDate: { $lte: dateKey },
+            endDate: { $gte: dateKey }
+        })
+            .select('studentId classroomId reason')
+            .lean(),
+        ClassMealCancellation.find({
+            ...tenantFilter,
+            classroomId: { $in: activeClassroomIds },
+            targetDateKey: dateKey,
+            status: { $in: ['approved', 'pending_approval'] }
+        }).lean(),
+        Menu.find({
+            ...tenantFilter,
+            classroomId: { $in: activeClassroomIds },
+            status: 'published',
+            startDate: { $lt: dayEnd },
+            endDate: { $gte: dayStart }
+        })
+            .select('classroomId days allergySubstitutions allergyWarnings mealScheduleMode')
+            .lean(),
+        MealServing.find({
+            ...tenantFilter,
+            classroomId: { $in: activeClassroomIds },
+            dateKey
+        }).lean()
     ]);
 
+    // Bước 2: Nạp 1 lần danh mục món ăn của ngày đang tra cứu để đối chiếu dị ứng chính xác từng bữa
+    const menuByClassroom = new Map(publishedMenus.map((m) => [String(m.classroomId), m]));
+    const dishIdSet = new Set();
+    publishedMenus.forEach((menu) => {
+        const dayObj = (menu.days || []).find((d) => d.dayOfWeek === weekday);
+        if (!dayObj) return;
+        ['breakfast', 'morningSnack', 'afternoonSnack'].forEach((meal) => {
+            toMealItems(dayObj[meal]).forEach((it) => { if (it?.dishId) dishIdSet.add(String(it.dishId)); });
+        });
+        [
+            ['mainDishes', 'mainDish'],
+            ['stirFryDishes', 'stirFryDish'],
+            ['soupDishes', 'soupDish'],
+            ['desserts', 'dessert']
+        ].forEach(([cKey, lKey]) => {
+            toLunchItems(dayObj.lunch, cKey, lKey).forEach((it) => { if (it?.dishId) dishIdSet.add(String(it.dishId)); });
+        });
+        (menu.allergySubstitutions || []).forEach((sub) => {
+            if (sub?.replacementDishId) dishIdSet.add(String(sub.replacementDishId));
+        });
+    });
+
+    const dishLookupMap = {};
+    if (dishIdSet.size > 0) {
+        const sharedOrTenantFilter = tenantId
+            ? { $or: [{ tenantId }, { tenantId: null, isSystemTemplate: true }] }
+            : { tenantId: null };
+        const dishDocs = await Dish.find({ ...sharedOrTenantFilter, _id: { $in: [...dishIdSet] } })
+            .select('name category allergens ingredients dietaryFlags servingTextureLevel')
+            .lean();
+        dishDocs.forEach((d) => {
+            dishLookupMap[String(d._id)] = enrichDishScientificProfile(d);
+        });
+    }
+
     const attendanceByStudent = new Map(attendances.map((item) => [String(item.studentId), item]));
+    const leaveByStudent = new Map(approvedLeaves.map((item) => [String(item.studentId), item]));
+    const servingByClassroom = new Map(mealServings.map((item) => [String(item.classroomId), item]));
+
+    const cancellationsByClassroom = new Map();
+    mealCancellations.forEach((c) => {
+        const key = String(c.classroomId);
+        if (!cancellationsByClassroom.has(key)) cancellationsByClassroom.set(key, []);
+        cancellationsByClassroom.get(key).push(c);
+    });
+
     const studentsByClassroom = students.reduce((result, student) => {
         const key = String(student.classroomId);
         if (!result[key]) result[key] = [];
@@ -882,29 +1079,83 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         return result;
     }, {});
 
+    const MEAL_SLOTS = ['breakfast', 'morningSnack', 'lunch', 'afternoonSnack'];
+
+    // Bước 3: Tính toán số suất Bếp cho từng lớp (Suất thường | Khay thay thế dị ứng | Đã cắt / Tự mang đồ riêng)
     const classBreakdown = classrooms.map((classroom) => {
-        const classStudents = studentsByClassroom[String(classroom._id)] || [];
+        const cid = String(classroom._id);
+        const classStudents = studentsByClassroom[cid] || [];
+        const classMenu = menuByClassroom.get(cid) || null;
+        const todayMenuDay = classMenu ? (classMenu.days || []).find((d) => d.dayOfWeek === weekday) : null;
+        const classCancellations = cancellationsByClassroom.get(cid) || [];
+        const approvedCancellations = classCancellations.filter((c) => c.status === 'approved');
+        const pendingCancellations = classCancellations.filter((c) => c.status === 'pending_approval');
+        const servingDoc = servingByClassroom.get(cid) || null;
+
+        const conflictsByStudent = evaluateDayStudentMealConflicts(
+            classStudents,
+            todayMenuDay,
+            classMenu?.allergySubstitutions || [],
+            dishLookupMap
+        );
+
         const presentStudents = [];
         const absentStudents = [];
         const unmarkedStudents = [];
         const presentAllergyStudents = [];
+        const bringOwnMealPresentStudents = [];
+        const approvedLeaveStudents = [];
         let lateStudents = 0;
 
         classStudents.forEach((student) => {
-            const attendance = attendanceByStudent.get(String(student._id));
+            const sid = String(student._id);
+            const attendance = attendanceByStudent.get(sid);
+            const approvedLeave = leaveByStudent.get(sid);
             const compactStudent = { studentId: student._id, studentName: student.fullName };
-            const hasAllergy = Array.isArray(student.allergies) && student.allergies.length > 0;
+            const isBringOwnMeal = student.mealProvisionMode === 'bring_own_meal';
+            const profile = extractStudentDietaryProfile(student);
+            const hasDeclaredSpecialDiet =
+                profile.trueAllergies.length > 0 ||
+                profile.dietaryRestrictions.length > 0 ||
+                profile.foodTexture !== 'regular';
+
+            if (approvedLeave) {
+                approvedLeaveStudents.push({ ...compactStudent, reason: approvedLeave.reason });
+            }
 
             if (!attendance) {
-                unmarkedStudents.push(compactStudent);
+                unmarkedStudents.push({
+                    ...compactStudent,
+                    hasApprovedLeave: Boolean(approvedLeave)
+                });
             } else if (['present', 'late'].includes(attendance.status)) {
-                presentStudents.push({ ...compactStudent, status: attendance.status });
+                const checkInAt = attendance.checkInTime || attendance.updatedAt || attendance.createdAt || null;
+                presentStudents.push({
+                    ...compactStudent,
+                    status: attendance.status,
+                    checkInAt,
+                    mealProvisionMode: student.mealProvisionMode || 'school_kitchen'
+                });
                 if (attendance.status === 'late') lateStudents += 1;
-                if (hasAllergy) {
+
+                if (isBringOwnMeal) {
+                    bringOwnMealPresentStudents.push({
+                        studentId: student._id,
+                        studentName: student.fullName,
+                        dietaryNote: profile.dietaryNote || 'Phụ huynh chuẩn bị hộp đồ ăn riêng'
+                    });
+                } else if (hasDeclaredSpecialDiet) {
+                    const todayHits = conflictsByStudent.get(sid) || [];
                     presentAllergyStudents.push({
                         studentId: student._id,
                         studentName: student.fullName,
-                        allergens: student.allergies.map((a) => ALLERGEN_LABELS_VI[normalizeAllergen(a.allergen)] || a.allergen)
+                        allergens: profile.trueAllergies.map((a) => a.allergenLabel),
+                        dietaryLabels: [
+                            ...profile.dietaryRestrictions.map((c) => DIETARY_RESTRICTION_LABELS_VI[c] || c),
+                            ...(profile.foodTexture !== 'regular' ? [FOOD_TEXTURE_LABELS_VI[profile.foodTexture]] : [])
+                        ],
+                        hasTodayMenuConflict: todayHits.length > 0,
+                        todayConflicts: todayHits
                     });
                 }
             } else {
@@ -912,18 +1163,244 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
             }
         });
 
+        const presentIdSet = new Set(presentStudents.map((s) => String(s.studentId)));
+        const bringOwnMealPresentSet = new Set(bringOwnMealPresentStudents.map((s) => String(s.studentId)));
+        const baseProjectedExcludedSet = new Set();
+        classStudents.forEach((st) => {
+            const sid = String(st._id);
+            if (leaveByStudent.has(sid) || st.mealProvisionMode === 'bring_own_meal') {
+                baseProjectedExcludedSet.add(sid);
+            }
+        });
+
+        // Tính chi tiết cho từng bữa trong ngày (Sáng, Phụ sáng, Trưa, Xế chiều)
+        const mealBreakdown = {};
+        MEAL_SLOTS.forEach((mealKey) => {
+            const cancelledEventStudentIds = new Set();
+            const projectedMealExcludedSet = new Set(baseProjectedExcludedSet);
+            const mealCancelReasons = [];
+
+            approvedCancellations.forEach((cancelDoc) => {
+                if (!(cancelDoc.cancelledMeals || []).includes(mealKey)) return;
+                mealCancelReasons.push(cancelDoc.title);
+                if (cancelDoc.scope === 'entire_class') {
+                    presentIdSet.forEach((sid) => cancelledEventStudentIds.add(sid));
+                    classStudents.forEach((st) => projectedMealExcludedSet.add(String(st._id)));
+                } else {
+                    (cancelDoc.studentIds || []).forEach((rawId) => {
+                        const sid = String(rawId);
+                        if (presentIdSet.has(sid)) cancelledEventStudentIds.add(sid);
+                        projectedMealExcludedSet.add(sid);
+                    });
+                }
+            });
+
+            const excludedSet = new Set([...bringOwnMealPresentSet, ...cancelledEventStudentIds]);
+            const kitchenServings = Math.max(0, presentStudents.length - excludedSet.size);
+            const projectedMealServings = Math.max(0, classStudents.length - projectedMealExcludedSet.size);
+
+            // Chỉ tách khay riêng cho những trẻ có mặt, KHÔNG bị cắt suất bữa này, VÀ trúng món dị ứng/chế độ ăn của bữa này
+            const mealAllergyTrays = [];
+            presentAllergyStudents.forEach((alSt) => {
+                const sid = String(alSt.studentId);
+                if (excludedSet.has(sid)) return;
+                const mealHits = (alSt.todayConflicts || []).filter((h) => h.baseMeal === mealKey);
+                if (mealHits.length > 0) {
+                    const uniqueReplacements = [...new Set(mealHits.map((h) => h.replacementDishName).filter(Boolean))];
+                    const uniqueTriggers = [...new Set(mealHits.map((h) => `${h.dishName} (${h.label})`))];
+                    mealAllergyTrays.push({
+                        studentId: alSt.studentId,
+                        studentName: alSt.studentName,
+                        triggersText: uniqueTriggers.join('; '),
+                        replacementSummary: uniqueReplacements.join(' / ') || 'Khay chế biến riêng an toàn',
+                        conflicts: mealHits
+                    });
+                }
+            });
+
+            // Dự kiến khay riêng cho ngày tương lai / sáng sớm chưa điểm danh (dựa trên sĩ số trừ đơn nghỉ phép, cắt suất và tự mang đồ)
+            const projectedAllergyTrays = [];
+            classStudents.forEach((st) => {
+                const sid = String(st._id);
+                if (projectedMealExcludedSet.has(sid) || st.mealProvisionMode === 'bring_own_meal') return;
+                const stHits = (conflictsByStudent.get(sid) || []).filter((h) => h.baseMeal === mealKey);
+                if (stHits.length > 0) {
+                    projectedAllergyTrays.push({
+                        studentId: st._id,
+                        studentName: st.fullName,
+                        conflicts: stHits
+                    });
+                }
+            });
+
+            const standardServingsCount = Math.max(0, kitchenServings - mealAllergyTrays.length);
+            mealBreakdown[mealKey] = {
+                mealType: mealKey,
+                presentCount: presentStudents.length,
+                kitchenServings,
+                projectedServings: projectedMealServings,
+                standardServingsCount,
+                allergyTraysCount: mealAllergyTrays.length,
+                allergyTrays: mealAllergyTrays,
+                projectedAllergyTraysCount: projectedAllergyTrays.length,
+                projectedAllergyTrays,
+                excludedTotalCount: excludedSet.size,
+                cancelledByEventCount: cancelledEventStudentIds.size,
+                bringOwnMealCount: [...bringOwnMealPresentSet].filter((id) => !cancelledEventStudentIds.has(id)).length,
+                isEntireClassCancelled: approvedCancellations.some(
+                    (c) => c.scope === 'entire_class' && (c.cancelledMeals || []).includes(mealKey)
+                ),
+                cancellationTitles: [...new Set(mealCancelReasons)]
+            };
+        });
+
+        // Tổng hợp khay ăn riêng trong toàn bộ các bữa hôm nay (để hiển thị rõ trên thẻ Bếp của lớp)
+        const activeAllergyTraysToday = [];
+        presentAllergyStudents.forEach((alSt) => {
+            const sid = String(alSt.studentId);
+            const activeHits = (alSt.todayConflicts || []).filter((hit) => {
+                const mealInfo = mealBreakdown[hit.baseMeal];
+                if (!mealInfo) return false;
+                const isCancelledForMeal = approvedCancellations.some(
+                    (c) =>
+                        (c.cancelledMeals || []).includes(hit.baseMeal) &&
+                        (c.scope === 'entire_class' || (c.studentIds || []).some((id) => String(id) === sid))
+                );
+                return !isCancelledForMeal && !bringOwnMealPresentSet.has(sid);
+            });
+            if (activeHits.length > 0) {
+                activeAllergyTraysToday.push({
+                    studentId: alSt.studentId,
+                    studentName: alSt.studentName,
+                    conflicts: activeHits,
+                    summaryText: activeHits
+                        .map((h) => `${h.dishName} [${h.label} → ${h.replacementDishName}]`)
+                        .join('; ')
+                });
+            }
+        });
+
+        // Số suất chuẩn bị đại diện cho lớp:
+        // - Mặc định lấy Bữa trưa chính bán trú (`lunch`).
+        // - Trường hợp lớp CHỈ cắt riêng Bữa trưa (VD: liên hoan trưa) nhưng vẫn ăn Bữa sáng / Bữa xế từ Bếp,
+        //   tự động lấy bữa còn phục vụ có số suất cao nhất để Bếp vẫn theo dõi nấu & giao nhận đúng,
+        //   đồng thời giữ bất biến toán học `standardServingsCount + allergyTraysCount === recommendedServings`.
+        const activeScheduleMeals = classMenu?.mealScheduleMode === 'standard_moet'
+            ? ['lunch', 'afternoonSnack']
+            : ['lunch', 'afternoonSnack', 'breakfast', 'morningSnack'];
+        let representativeMealKey = 'lunch';
+        if (mealBreakdown.lunch.kitchenServings === 0) {
+            const fallbackMeal = activeScheduleMeals.find((m) => (mealBreakdown[m]?.kitchenServings || 0) > 0);
+            if (fallbackMeal) representativeMealKey = fallbackMeal;
+        }
+        const primaryMeal = mealBreakdown[representativeMealKey];
+        const recommendedServings = primaryMeal.kitchenServings;
+        const allergyTraysCount = Math.min(recommendedServings, activeAllergyTraysToday.length);
+        const standardServingsCount = Math.max(0, recommendedServings - allergyTraysCount);
+        const excludedServingsCount = primaryMeal.excludedTotalCount;
+
+        // Dự kiến suất ăn cho ngày tương lai (hoặc sáng sớm chưa điểm danh xong): Sĩ số - Đơn nghỉ phép đã duyệt - Cắt suất - Tự mang đồ
+        const projectedServings = mealBreakdown.lunch.projectedServings > 0
+            ? mealBreakdown.lunch.projectedServings
+            : Math.max(0, ...activeScheduleMeals.map((m) => mealBreakdown[m]?.projectedServings || 0));
+
+        // Xác định trạng thái Chốt báo Bếp buổi sáng (mốc 08:30) & Trẻ đi muộn phát sinh sau khi chốt
+        let morningReportStatus = 'awaiting_teacher_confirm';
+        if (servingDoc?.teacherReportedAt) {
+            morningReportStatus = 'teacher_confirmed';
+        } else if (dateKey > vnClock.dateKey) {
+            morningReportStatus = 'future_date';
+        } else if (dateKey < vnClock.dateKey) {
+            morningReportStatus = 'past_date';
+        } else if (vnClock.minutesOfDay >= MORNING_REPORT_CUTOFF_MINUTES_VN) {
+            morningReportStatus = 'auto_locked_0830';
+        }
+
+        let lateAdditionsCount = 0;
+        let lateAdditionStudents = [];
+        if (servingDoc?.teacherReportedAt) {
+            const reportedAtMs = new Date(servingDoc.teacherReportedAt).getTime();
+            const reportedKitchenCount =
+                (Number(servingDoc.reportedStandardCount) || 0) + (Number(servingDoc.reportedAllergyTrayCount) || 0);
+            lateAdditionStudents = presentStudents.filter((st) => {
+                if (bringOwnMealPresentSet.has(String(st.studentId))) return false;
+                const isCancelledRepMeal = approvedCancellations.some(
+                    (c) =>
+                        (c.cancelledMeals || []).includes(representativeMealKey) &&
+                        (c.scope === 'entire_class' || (c.studentIds || []).some((id) => String(id) === String(st.studentId)))
+                );
+                if (isCancelledRepMeal) return false;
+                return st.checkInAt && new Date(st.checkInAt).getTime() > reportedAtMs + 1000;
+            });
+            lateAdditionsCount = Math.max(
+                lateAdditionStudents.length,
+                Math.max(0, recommendedServings - reportedKitchenCount)
+            );
+        }
+
         return {
             classroomId: classroom._id,
             className: classroom.name || classroom.fullName || 'Chưa rõ',
+            campus: classroom.campus || 'Cơ sở chính',
+            hasPublishedMenuToday: Boolean(todayMenuDay),
+            representativeMealKey,
             totalEnrolledStudents: classStudents.length,
             actualPresentStudents: presentStudents.length,
             lateStudents,
             absentCount: absentStudents.length,
+            approvedLeaveCount: approvedLeaveStudents.length,
             unmarkedCount: unmarkedStudents.length,
-            recommendedServings: presentStudents.length,
-            standardServingsCount: Math.max(0, presentStudents.length - presentAllergyStudents.length),
-            allergyTraysCount: presentAllergyStudents.length,
+            recommendedServings,
+            projectedServings,
+            standardServingsCount,
+            allergyTraysCount,
+            activeAllergyTraysToday,
+            excludedServingsCount,
+            cancelledByEventCount: primaryMeal.cancelledByEventCount,
+            bringOwnMealCount: bringOwnMealPresentStudents.length,
+            bringOwnMealStudents: bringOwnMealPresentStudents,
             presentAllergyStudents,
+            mealBreakdown,
+            activeCancellations: approvedCancellations.map((c) => ({
+                _id: c._id,
+                cancellationCode: c.cancellationCode,
+                title: c.title,
+                eventType: c.eventType,
+                cancelledMeals: c.cancelledMeals,
+                scope: c.scope,
+                studentCount: c.scope === 'entire_class' ? classStudents.length : (c.studentIds || []).length,
+                studentNames: c.studentNames || [],
+                billingPolicy: c.billingPolicy,
+                mealCreditWeight: c.mealCreditWeight,
+                createdByName: c.createdByName
+            })),
+            pendingCancellations: pendingCancellations.map((c) => ({
+                _id: c._id,
+                cancellationCode: c.cancellationCode,
+                title: c.title,
+                cancelledMeals: c.cancelledMeals,
+                scope: c.scope,
+                studentCount: c.scope === 'entire_class' ? classStudents.length : (c.studentIds || []).length,
+                billingPolicy: c.billingPolicy,
+                createdByName: c.createdByName,
+                createdAt: c.createdAt
+            })),
+            morningReport: {
+                status: morningReportStatus,
+                reportedAt: servingDoc?.teacherReportedAt || null,
+                reportedByName: servingDoc?.teacherReportedByName || '',
+                reportedKitchenServings:
+                    servingDoc?.teacherReportedAt != null
+                        ? (Number(servingDoc.reportedStandardCount) || 0) + (Number(servingDoc.reportedAllergyTrayCount) || 0)
+                        : null,
+                note: servingDoc?.teacherReportNote || '',
+                lateAdditionsCount,
+                lateAdditionStudents: lateAdditionStudents.map((s) => ({
+                    studentId: s.studentId,
+                    studentName: s.studentName,
+                    checkInAt: s.checkInAt
+                }))
+            },
             attendanceComplete: unmarkedStudents.length === 0,
             presentStudentIds: presentStudents.map((student) => student.studentId),
             absentStudents,
@@ -934,12 +1411,21 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
     return {
         date: targetDate,
         dateKey,
+        morningCutoffTime: '08:30',
+        cancelCutoffTime: '16:00',
         totalEnrolledStudents: classBreakdown.reduce((sum, item) => sum + item.totalEnrolledStudents, 0),
         totalStudentsPresent: classBreakdown.reduce((sum, item) => sum + item.actualPresentStudents, 0),
         totalAbsentStudents: classBreakdown.reduce((sum, item) => sum + item.absentCount, 0),
         totalUnmarkedStudents: classBreakdown.reduce((sum, item) => sum + item.unmarkedCount, 0),
         totalRecommendedServings: classBreakdown.reduce((sum, item) => sum + item.recommendedServings, 0),
+        totalProjectedServings: classBreakdown.reduce((sum, item) => sum + item.projectedServings, 0),
+        totalStandardServings: classBreakdown.reduce((sum, item) => sum + item.standardServingsCount, 0),
         totalAllergyTrays: classBreakdown.reduce((sum, item) => sum + item.allergyTraysCount, 0),
+        totalExcludedServings: classBreakdown.reduce((sum, item) => sum + item.excludedServingsCount, 0),
+        totalBringOwnMealStudents: classBreakdown.reduce((sum, item) => sum + item.bringOwnMealCount, 0),
+        totalLateAdditions: classBreakdown.reduce((sum, item) => sum + (item.morningReport?.lateAdditionsCount || 0), 0),
+        confirmedClassesCount: classBreakdown.filter((item) => item.morningReport?.status === 'teacher_confirmed').length,
+        pendingLateCancellationsCount: classBreakdown.reduce((sum, item) => sum + (item.pendingCancellations?.length || 0), 0),
         classBreakdown
     };
 };

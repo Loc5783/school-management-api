@@ -200,6 +200,14 @@ const StudentSchema = new mongoose.Schema({
         enum: ['regular', 'soft_rice', 'porridge_pureed'],
         default: 'regular'
     },
+    // Cơ chế phục vụ suất ăn cho trẻ tại trường:
+    // - 'school_kitchen': Ăn suất của Bếp trường (tự tách khay thay thế riêng nếu ngày đó trùng món dị ứng/kiêng khem)
+    // - 'bring_own_meal': Phụ huynh gửi đồ ăn riêng mang theo -> Loại trừ khỏi tổng suất Bếp nấu của lớp
+    mealProvisionMode: {
+        type: String,
+        enum: ['school_kitchen', 'bring_own_meal'],
+        default: 'school_kitchen'
+    },
     // Xác nhận đồng thuận xử lý dữ liệu trẻ em của Cha/Mẹ/Người giám hộ (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP)
     parentalConsent: {
         consented: { type: Boolean, default: false },

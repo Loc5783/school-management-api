@@ -102,7 +102,9 @@ const recordDelivered = async (req, res) => {
         await ensureClassroom(req.params.classroomId, req);
         const { count, note } = readServingInput(req.body);
         const record = await MealServing.findOne({ dateKey: date, classroomId: req.params.classroomId, ...buildTenantFilter(req) });
-        if (!record) throw fail('Cần ghi nhận số suất thực nấu trước khi giao lớp', 409);
+        if (!record || record.cookedCount === null || record.cookedCount === undefined) {
+            throw fail('Cần ghi nhận số suất thực nấu trước khi giao lớp', 409);
+        }
         if (record.receivedAt) throw fail('Lớp đã xác nhận nhận suất; không thể sửa lần giao', 409);
         if (count > record.cookedCount) throw fail('Số suất giao không thể lớn hơn số suất đã nấu', 409);
         if (count !== record.cookedCount && !note) throw fail('Số suất giao khác số suất đã nấu; cần nhập lý do', 409);

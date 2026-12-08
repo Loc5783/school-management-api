@@ -80,6 +80,8 @@ const {
 const servingOperations = require('../../controllers/mealServingController');
 const kitchenSafety = require('../../controllers/kitchenSafetyController');
 const kitchenReconciliation = require('../../controllers/kitchenReconciliationController');
+const mealCancellation = require('../../controllers/mealCancellationController');
+const kitchenSupplyChain = require('../../controllers/kitchenSupplyChainController');
 
 // All SaaS Nutrition endpoints require school authentication and tenant binding
 router.use(schoolAuthMiddleware);
@@ -132,11 +134,13 @@ router.get('/inventory/alerts', roleCheck(['admin', 'principal', 'chef', 'accoun
 router.post('/inventory/report-shortage', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), reportInventoryShortageController);
 router.get('/inventory/transactions', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getTransactions);
 
-// ===== NHÀ CUNG CẤP =====
+// ===== NHÀ CUNG CẤP & ĐI CHỢ THEO NGÀY / TRỮ ĐÔNG (UC-08 & UC-09) =====
 router.get('/suppliers', roleCheck(['admin', 'principal', 'chef', 'accountant']), getSuppliers);
 router.post('/suppliers', roleCheck(['admin', 'chef']), createSupplier);
 router.put('/suppliers/:id', roleCheck(['admin', 'chef']), updateSupplier);
 router.delete('/suppliers/:id', roleCheck(['admin', 'chef']), deleteSupplier);
+router.get('/procurement/daily-plan', roleCheck(['admin', 'principal', 'chef', 'accountant']), kitchenSupplyChain.getDailyProcurementPlanController);
+router.post('/procurement/receive-batch', roleCheck(['admin', 'chef', 'accountant']), kitchenSupplyChain.receiveDailyProcurementBatchController);
 
 // ===== THIẾT BỊ BẾP CHUNG =====
 router.get('/equipment', roleCheck(['admin', 'principal', 'chef']), getEquipments);
@@ -160,9 +164,15 @@ router.post('/food-inspections', roleCheck(['admin', 'chef']), createFoodInspect
 router.get('/safety/day', roleCheck(['admin', 'principal', 'chef', 'teacher']), kitchenSafety.getKitchenSafetyDay);
 router.put('/safety/:mealType/steps/:step', roleCheck(['chef']), kitchenSafety.recordKitchenSafetyStep);
 
-// ===== TÀI CHÍNH NHÀ ĂN & ĐỀ XUẤT MUA SẮM =====
+// ===== BÁO BẾP BUỔI SÁNG, CẮT SUẤT TRƯỚC 1 NGÀY, TÀI CHÍNH NHÀ ĂN & ĐỀ XUẤT MUA SẮM =====
+router.get('/meal-cancellations', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher', 'parent']), mealCancellation.getClassMealCancellations);
+router.post('/meal-cancellations', roleCheck(['admin', 'principal', 'chef', 'teacher']), mealCancellation.createMealCancellation);
+router.put('/meal-cancellations/:id/review', roleCheck(['admin', 'principal', 'chef']), mealCancellation.reviewMealCancellation);
+router.delete('/meal-cancellations/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), mealCancellation.cancelMealCancellation);
+
 router.get('/servings/daily', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDailyServingPlan);
 router.get('/servings/operations', roleCheck(['admin', 'principal', 'chef', 'teacher']), servingOperations.getMealServings);
+router.post('/servings/operations/:classroomId/report-morning', roleCheck(['admin', 'principal', 'teacher']), mealCancellation.confirmMorningClassMealReport);
 router.get('/servings/reconciliation', roleCheck(['admin', 'principal', 'chef']), kitchenReconciliation.getReconciliation);
 router.post('/servings/reconciliation/close', roleCheck(['chef']), kitchenReconciliation.closeReconciliation);
 router.put('/servings/operations/:classroomId/cooked', roleCheck(['chef']), servingOperations.recordCooked);
