@@ -29,6 +29,7 @@ import {
 } from '../components/AttendanceKanbanComponents';
 import { QUICK_HEALTH_CHIPS } from '../utils/attendanceKanbanHelpers';
 import PickupManagement from './PickupManagement';
+import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import '../styles/attendanceKanban.css';
@@ -1090,6 +1091,18 @@ export default function AttendanceDetail() {
             <div className={`timekeeping-notice ${notice.type === 'success' ? 'success' : 'error'}`}>
               {notice.text}
             </div>
+          )}
+
+          {hasNutrition && activeTab === 'arrival' && ['admin', 'principal', 'teacher'].includes(role) && (
+            <ClassKitchenReportBar
+              classroomId={classroomId}
+              className={currentClassMeta?.name || ''}
+              dateKey={attendDate}
+              students={students}
+              userRole={role}
+              refreshSignal={arrivedCount * 1000 + unmarkedCount}
+              onFeedback={(type, text) => setNotice({ type: type === 'error' ? 'error' : 'success', text })}
+            />
           )}
 
           {/* Cảnh báo nhanh Đơn xin nghỉ phép Phụ huynh gửi trong ngày */}

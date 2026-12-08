@@ -1,0 +1,373 @@
+/* ==========================================================================
+ * KitchenSupplyChain.css
+ * Giao diện Chuỗi cung ứng Bếp Bán trú (UC-08 Đối tác VSATTP & UC-09 Đi chợ theo ngày)
+ * Tối ưu đa thiết bị: Desktop · Tablet cảm ứng nhà bếp (768-1024px) · Mobile (360-640px) · In ấn (@media print)
+ * ========================================================================== */
+
+.ksc-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.ksc-legal-banner {
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+  border: 1px solid #86efac;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ksc-legal-banner strong {
+  color: #14532d;
+  font-size: 15px;
+  display: block;
+}
+
+.ksc-legal-banner p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #166534;
+  line-height: 1.45;
+}
+
+/* Lưới 4 thẻ KPI tự co giãn mượt từ Desktop -> Tablet -> Mobile */
+.ksc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ksc-kpi-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  text-align: left;
+  cursor: pointer;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.ksc-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.ksc-kpi-card.is-active {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+.ksc-kpi-card--valid {
+  background: #f0fdf4;
+  border-color: #a7f3d0;
+}
+
+.ksc-kpi-card--warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.ksc-kpi-card--danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.ksc-kpi-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ksc-kpi-value {
+  font-size: 24px;
+  font-weight: 800;
+  margin: 4px 0;
+  line-height: 1.2;
+}
+
+.ksc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ksc-toolbar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 1;
+  min-width: 260px;
+}
+
+.ksc-input,
+.ksc-select {
+  min-height: 40px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+}
+
+.ksc-input:focus,
+.ksc-select:focus {
+  outline: 2px solid #059669;
+  outline-offset: 1px;
+  border-color: #059669;
+}
+
+.ksc-search-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+/* Khối kênh điều phối (Nhánh 1 Đồ tươi vs Nhánh 2 Đồ lạnh/Khô) */
+.ksc-channel-card {
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.ksc-channel-card--fresh {
+  border: 1.5px solid #fdba74;
+}
+
+.ksc-channel-card--storage {
+  border: 1.5px solid #93c5fd;
+}
+
+.ksc-channel-header {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ksc-channel-card--fresh .ksc-channel-header {
+  background: #fff7ed;
+  border-bottom: 1px solid #fdba74;
+}
+
+.ksc-channel-card--storage .ksc-channel-header {
+  background: #eff6ff;
+  border-bottom: 1px solid #93c5fd;
+}
+
+/* Thanh chốt Nghiệm thu Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT) */
+.ksc-receipt-footer {
+  position: sticky;
+  bottom: 8px;
+  z-index: 8;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+  border: 1.5px solid #6ee7b7;
+  box-shadow: 0 10px 24px rgba(6, 95, 70, 0.1);
+  display: grid;
+  gap: 12px;
+}
+
+.ksc-step1-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #a7f3d0;
+}
+
+.ksc-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #065f46;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f0fdf4;
+}
+
+.ksc-check-pill input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #059669;
+}
+
+.ksc-receipt-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ksc-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ksc-preset-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #94a3b8;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ksc-preset-chip:hover {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+/* ==========================================================================
+ * TABLET & MOBILE RESPONSIVE (Chuyển Bảng nhiều cột thành Thẻ cảm ứng rõ ràng)
+ * ========================================================================== */
+@media (max-width: 1024px) {
+  .ksc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 920px) {
+  .ksc-responsive-table,
+  .ksc-responsive-table tbody,
+  .ksc-responsive-table tr,
+  .ksc-responsive-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .ksc-responsive-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
+
+  .ksc-responsive-table tbody {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    background: #f8fafc;
+  }
+
+  .ksc-responsive-table tbody tr {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+
+  .ksc-responsive-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 4px;
+    border-bottom: 1px dashed #e2e8f0;
+    text-align: right;
+  }
+
+  .ksc-responsive-table tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+
+  .ksc-responsive-table tbody td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    font-size: 12px;
+    color: #475569;
+    text-align: left;
+    flex-shrink: 0;
+    max-width: 44%;
+  }
+
+  /* Chống tự động phóng to (auto-zoom) trên iOS Safari / Android Chrome khi chạm vào ô nhập số */
+  .ksc-input,
+  .ksc-select,
+  .ksc-responsive-table input,
+  .ksc-responsive-table select {
+    font-size: 16px;
+    min-height: 42px;
+  }
+
+  .ksc-receipt-footer {
+    position: static;
+  }
+
+  .ksc-receipt-main .button-primary {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 540px) {
+  .ksc-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ksc-toolbar-filters {
+    min-width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ksc-search-input {
+    min-width: 100%;
+  }
+
+  .ksc-responsive-table tbody td {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    gap: 6px;
+  }
+
+  .ksc-responsive-table tbody td::before {
+    max-width: 100%;
+  }
+}
+
+/* ==========================================================================
+ * PRINT MEDIA (Hồ sơ lưu trữ & Thanh tra VSATTP trên giấy A4)
+ * ========================================================================== */
+@media print {
+  .ksc-no-print,
+  .ksc-receipt-footer,
+  .ksc-toolbar {
+    display: none !important;
+  }
+
+  .ksc-channel-card,
+  .ksc-kpi-card {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

@@ -48,6 +48,11 @@ export const createSupplier = (data) => api.post('/nutrition/suppliers', data);
 export const updateSupplier = (id, data) => api.put(`/nutrition/suppliers/${id}`, data);
 export const deleteSupplier = (id) => api.delete(`/nutrition/suppliers/${id}`);
 
+export const getDailyProcurementPlan = (date) =>
+  api.get('/nutrition/procurement/daily-plan', { params: { date } });
+export const receiveDailyProcurementBatch = (data) =>
+  api.post('/nutrition/procurement/receive-batch', data);
+
 export const getEquipments = () => api.get('/nutrition/equipment');
 export const createEquipment = (data) => api.post('/nutrition/equipment', data);
 export const logEquipmentMaintenance = (id, data) => api.post(`/nutrition/equipment/${id}/maintenance`, data);
@@ -74,6 +79,14 @@ export const closeKitchenReconciliation = (data) => api.post('/nutrition/serving
 export const recordCookedServings = (classroomId, data) => api.put(`/nutrition/servings/operations/${classroomId}/cooked`, data);
 export const recordDeliveredServings = (classroomId, data) => api.put(`/nutrition/servings/operations/${classroomId}/delivered`, data);
 export const confirmReceivedServings = (classroomId, data) => api.put(`/nutrition/servings/operations/${classroomId}/received`, data);
+export const confirmMorningClassMealReport = (classroomId, data = {}) =>
+  api.post(`/nutrition/servings/operations/${classroomId}/report-morning`, data);
+
+export const getMealCancellations = (params) => api.get('/nutrition/meal-cancellations', { params });
+export const createMealCancellation = (data) => api.post('/nutrition/meal-cancellations', data);
+export const reviewMealCancellation = (id, data) => api.put(`/nutrition/meal-cancellations/${id}/review`, data);
+export const cancelMealCancellation = (id) => api.delete(`/nutrition/meal-cancellations/${id}`);
+
 export const getKitchenRequests = (params) => api.get('/nutrition/requests', { params });
 export const createKitchenRequest = (data) => api.post('/nutrition/requests', data);
 export const approveKitchenRequest = (id, data) => api.put(`/nutrition/requests/${id}/approve`, data);

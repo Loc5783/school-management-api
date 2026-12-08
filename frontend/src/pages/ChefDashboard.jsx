@@ -4,12 +4,15 @@ import AppShell from '../components/AppShell';
 import MealServingOperations from '../components/MealServingOperations';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
+import DailyIngredientProcurementPanel from '../components/DailyIngredientProcurementPanel';
 import {
   getDailyServingPlan,
   getDishes,
   getInventory,
+  getMealCancellations,
   getSchoolAllergiesOverview,
-  getWeeklyMenus
+  getWeeklyMenus,
+  reviewMealCancellation
 } from '../api/nutrition';
 import { buildKitchenIngredientPlan, displayIngredientQuantity } from '../utils/kitchenIngredientPlan';
 import { ALLERGEN_LABELS_VI } from '../utils/nutritionAnalytics';
@@ -64,6 +67,8 @@ export default function ChefDashboard() {
   const [menuConflicts, setMenuConflicts] = useState({});
   const [dishes, setDishes] = useState([]);
   const [inventory, setInventory] = useState([]);
+  const [pendingLateCancels, setPendingLateCancels] = useState([]);
+  const [reviewingCancelId, setReviewingCancelId] = useState('');
   const [state, setState] = useState({ loading: true, error: '', updatedAt: '' });
   const requestId = useRef(0);
   const userRole = getStoredUser()?.role || 'chef';
@@ -71,13 +76,14 @@ export default function ChefDashboard() {
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
-      // NOTE: Gom toàn bộ dữ liệu vận hành bếp trong đúng 5 request song song thay vì N+1 theo từng lớp
-      const [response, menuResponse, dishResponse, inventoryResponse, allergiesResponse] = await Promise.all([
+      // NOTE: Gom toàn bộ dữ liệu vận hành bếp trong đúng 6 request song song thay vì N+1 theo từng lớp
+      const [response, menuResponse, dishResponse, inventoryResponse, allergiesResponse, pendingCancelRes] = await Promise.all([
         getDailyServingPlan(date),
         getWeeklyMenus({ startDate: weekStart(date) }),
         getDishes(),
         getInventory(),
-        getSchoolAllergiesOverview().catch(() => ({ data: { data: { students: [] } } }))
+        getSchoolAllergiesOverview().catch(() => ({ data: { data: { students: [] } } })),
+        getMealCancellations({ status: 'pending_approval' }).catch(() => ({ data: { data: [] } }))
       ]);
       if (currentRequest !== requestId.current) return;
 
@@ -118,6 +124,7 @@ export default function ChefDashboard() {
       setMenuConflicts(conflictMap);
       setDishes(dishResponse.data.data || []);
       setInventory(inventoryResponse.data.data || []);
+      setPendingLateCancels(pendingCancelRes?.data?.data || []);
       setState({
         loading: false,
         error: '',
@@ -153,6 +160,22 @@ export default function ChefDashboard() {
     setRefreshKey((value) => value + 1);
   };
 
+  const handleReviewLateCancel = async (cancelId, decision) => {
+    if (reviewingCancelId) return;
+    setReviewingCancelId(cancelId);
+    try {
+      await reviewMealCancellation(cancelId, {
+        status: decision,
+        reviewNote: decision === 'approved' ? 'Bếp trưởng xác nhận điều chỉnh giảm suất nấu' : 'Bếp đã chốt đơn thực phẩm tươi'
+      });
+      refresh();
+    } catch (err) {
+      setState((old) => ({ ...old, error: kitchenErrorMessage(err, 'Không thể xử lý phiếu cắt suất muộn.') }));
+    } finally {
+      setReviewingCancelId('');
+    }
+  };
+
   const menuByClass = useMemo(() => {
     const map = new Map();
     menus.forEach((menu) => {
@@ -182,11 +205,106 @@ export default function ChefDashboard() {
       {state.loading && <div className="content-card chef-loading">Đang đối chiếu điểm danh và hồ sơ ăn uống...</div>}
       {!state.loading && plan && <>
         <div className="chef-metrics">
-          <article className="chef-metric chef-metric-main"><small>TỔNG SUẤT CẦN NẤU</small><strong>{plan.totalRecommendedServings}</strong><span>Trẻ đã có mặt hoặc đi muộn</span></article>
-          <article className="chef-metric"><small>CHƯA ĐIỂM DANH</small><strong>{plan.totalUnmarkedStudents}</strong><span>Có thể làm thay đổi số suất</span></article>
-          <article className="chef-metric"><small>ĐÃ BÁO NGHỈ</small><strong>{plan.totalAbsentStudents}</strong><span>Không tính vào suất nấu</span></article>
-          <article className="chef-metric chef-metric-alert"><small>TRẺ CÓ LƯU Ý ĂN UỐNG</small><strong>{warnings.length}</strong><span>Đang có mặt hôm nay</span></article>
+          <article className="chef-metric chef-metric-main">
+            <small>{date > today() ? 'DỰ KIẾN ĐI CHỢ' : 'TỔNG SUẤT BẾP NẤU'}</small>
+            <strong>{date > today() ? plan.totalProjectedServings : plan.totalRecommendedServings}</strong>
+            <span>
+              {date > today()
+                ? `Theo sĩ số ${plan.totalEnrolledStudents} trừ đơn nghỉ & cắt suất`
+                : `${plan.totalStandardServings ?? plan.totalRecommendedServings} suất thường · ${plan.totalAllergyTrays || 0} khay riêng`}
+            </span>
+          </article>
+          <article className="chef-metric">
+            <small>LỚP ĐÃ CHỐT BÁO BẾP</small>
+            <strong>
+              {plan.confirmedClassesCount || 0}/{(plan.classBreakdown || []).length}
+            </strong>
+            <span>
+              {(plan.totalLateAdditions || 0) > 0
+                ? `🔔 +${plan.totalLateAdditions} bé đi muộn bổ sung!`
+                : plan.totalUnmarkedStudents > 0
+                  ? `Còn ${plan.totalUnmarkedStudents} trẻ chưa điểm danh`
+                  : 'Tất cả lớp đã điểm danh đủ'}
+            </span>
+          </article>
+          <article className="chef-metric">
+            <small>CẮT SUẤT / MANG ĐỒ RIÊNG</small>
+            <strong>{plan.totalExcludedServings || 0}</strong>
+            <span>Nghỉ học hôm nay: {plan.totalAbsentStudents} trẻ</span>
+          </article>
+          <article className="chef-metric chef-metric-alert">
+            <small>KHAY THAY THẾ DỊ ỨNG HÔM NAY</small>
+            <strong>{plan.totalAllergyTrays || 0}</strong>
+            <span>Chỉ tính trẻ đi học &amp; trúng món ({warnings.length} trẻ lưu ý)</span>
+          </article>
         </div>
+
+        {/* Khung duyệt nhanh các phiếu báo cắt suất liên hoan gửi muộn sau 16:00 */}
+        {pendingLateCancels.length > 0 && (
+          <section
+            className="content-card"
+            style={{
+              padding: '14px 18px',
+              background: '#FFFBEB',
+              border: '1.5px solid #F59E0B',
+              display: 'grid',
+              gap: 10
+            }}
+          >
+            <strong style={{ color: '#92400E', fontSize: 15 }}>
+              ⏳ Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
+            </strong>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {pendingLateCancels.map((c) => (
+                <div
+                  key={c._id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    padding: '9px 12px',
+                    borderRadius: 10,
+                    background: '#FFFFFF',
+                    border: '1px solid #FCD34D'
+                  }}
+                >
+                  <div style={{ fontSize: 13.5 }}>
+                    <strong>
+                      Lớp {c.className} — Ngày {c.targetDateKey.split('-').reverse().join('/')}: {c.title}
+                    </strong>
+                    <div style={{ color: '#475569', fontSize: 12.5 }}>
+                      Người gửi: {c.createdByName} · Phạm vi:{' '}
+                      {c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentIds?.length || 0} học sinh`} · Bữa cắt:{' '}
+                      {(c.cancelledMeals || [])
+                        .map((m) => ({ breakfast: 'Sáng', morningSnack: 'Phụ sáng', lunch: 'Trưa', afternoonSnack: 'Xế' }[m] || m))
+                        .join(', ')}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      disabled={Boolean(reviewingCancelId)}
+                      onClick={() => handleReviewLateCancel(c._id, 'approved')}
+                    >
+                      ✓ Duyệt cắt suất
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={Boolean(reviewingCancelId)}
+                      onClick={() => handleReviewLateCancel(c._id, 'rejected')}
+                    >
+                      Từ chối
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {plan.totalUnmarkedStudents > 0 && <div className="chef-attendance-note" role="status"><strong>Điểm danh chưa hoàn tất.</strong> Số suất hiện chỉ tính trẻ đã xác nhận có mặt hoặc đi muộn. Cập nhật lại trước khi chốt lượng nấu.</div>}
 
@@ -242,16 +360,52 @@ export default function ChefDashboard() {
           <p className="chef-safety-note">Không tự thay đổi chế độ ăn theo ghi chú bệnh lý; cần xác nhận với y tế trường và người phụ trách.</p>
         </section>
 
+        <DailyIngredientProcurementPanel
+          key={`procurement-${date}-${refreshKey}`}
+          date={date}
+          canManage={['admin', 'chef', 'accountant'].includes(userRole)}
+          onReceived={refresh}
+        />
+
         <section className="content-card chef-ingredients">
-          <div className="chef-section-heading"><div><p className="card-kicker">CHUẨN BỊ NGUYÊN LIỆU</p><h2>Định lượng và tồn kho</h2></div><Link className="button button-secondary" to="/nutrition?tab=inventory">Mở kho thực phẩm</Link></div>
-          <p className="chef-ingredient-hint">Nhu cầu = định lượng của món cho một trẻ × số suất theo điểm danh. Tồn kho là số lượng hiện tại ở các lô còn hạn vào ngày phục vụ; số liệu chưa thay thế bước kiểm tra thực tế.</p>
-          {(ingredientPlan.missingMenus.length > 0 || ingredientPlan.missingRecipes.length > 0 || ingredientPlan.incompatibleStockUnits.length > 0) && <div className="chef-ingredient-warning" role="status"><strong>Chưa thể đối chiếu đầy đủ nguyên liệu:</strong>{ingredientPlan.missingMenus.length > 0 && <p>Thiếu thực đơn đã công bố: {ingredientPlan.missingMenus.join(', ')}.</p>}{ingredientPlan.missingRecipes.length > 0 && <p>Món chưa có công thức/định lượng hợp lệ: {ingredientPlan.missingRecipes.join(', ')}. Cập nhật trong “Món ăn & Dinh dưỡng”.</p>}{ingredientPlan.incompatibleStockUnits.length > 0 && <p>Đơn vị công thức và kho không tương thích: {ingredientPlan.incompatibleStockUnits.join('; ')}. Cần đối chiếu thủ công.</p>}</div>}
+          <div className="chef-section-heading"><div><p className="card-kicker">ĐỐI CHIẾU NHANH CÔNG THỨC &amp; ĐƠN VỊ</p><h2>Kiểm tra định lượng món ăn</h2></div><Link className="button button-secondary" to="/nutrition?tab=inventory">Mở kho thực phẩm</Link></div>
+          <p className="chef-ingredient-hint">Nhu cầu = định lượng của món cho một trẻ × số suất từng bữa theo điểm danh &amp; cắt suất. Bảng đi chợ phía trên tự động tách Đồ tươi vào Bếp và Đồ lạnh/Đồ khô vào Kho.</p>
+          {(ingredientPlan.missingMenus.length > 0 || ingredientPlan.missingRecipes.length > 0 || ingredientPlan.incompatibleStockUnits.length > 0) && <div className="chef-ingredient-warning" role="status"><strong>Chưa thể đối chiếu đầy đủ nguyên liệu:</strong>{ingredientPlan.missingMenus.length > 0 && <p>Thiếu thực đơn đã công bố: {ingredientPlan.missingMenus.join(', ')}.</p>}{ingredientPlan.missingRecipes.length > 0 && <p>Món chưa có công thức/định lượng hợp lệ: {ingredientPlan.missingRecipes.join(', ')}. Cập nhật trong “Món ăn &amp; Dinh dưỡng”.</p>}{ingredientPlan.incompatibleStockUnits.length > 0 && <p>Đơn vị công thức và kho không tương thích: {ingredientPlan.incompatibleStockUnits.join('; ')}. Cần đối chiếu thủ công.</p>}</div>}
           <div className="chef-ingredient-table-wrap"><table className="chef-ingredient-table"><thead><tr><th>Nguyên liệu</th><th>Cần chuẩn bị</th><th>Tồn khả dụng</th><th>Còn thiếu</th></tr></thead><tbody>{ingredientPlan.rows.map((row) => <tr key={row.key || `${row.ingredientId || row.nameKey}:${row.unit}`}><td>{row.ingredientName}</td><td>{displayIngredientQuantity(row.required, row.unit, row.ingredientName)}</td><td>{displayIngredientQuantity(row.available, row.unit, row.ingredientName)}</td><td className={row.shortage > 0 ? 'is-short' : 'is-enough'}>{row.shortage > 0 ? displayIngredientQuantity(row.shortage, row.unit, row.ingredientName) : 'Đủ theo sổ kho'}</td></tr>)}</tbody></table>{!ingredientPlan.rows.length && <p className="chef-empty">Chưa có định lượng nguyên liệu để đối chiếu. Hãy thêm công thức cho món ăn trong thực đơn.</p>}</div>
         </section>
 
         <section className="content-card chef-classes">
           <div className="chef-section-heading"><div><p className="card-kicker">THEO TỪNG LỚP</p><h2>Suất cần chuẩn bị</h2></div><small>Cập nhật lúc {state.updatedAt}</small></div>
-          <div className="chef-class-list">{plan.classBreakdown?.map((item) => <article key={item.classroomId}><div><strong>{item.className}</strong><small>{item.attendanceComplete ? 'Đã điểm danh đủ' : `Còn ${item.unmarkedCount} trẻ chưa điểm danh`}</small></div><div className="chef-class-count"><strong>{item.recommendedServings}</strong><span>/ {item.totalEnrolledStudents} trẻ</span></div></article>)}</div>
+          <div className="chef-class-list">
+            {plan.classBreakdown?.map((item) => (
+              <article key={item.classroomId}>
+                <div>
+                  <strong>{item.className}</strong>
+                  <small style={{ display: 'block' }}>
+                    {item.morningReport?.status === 'teacher_confirmed'
+                      ? `✓ Đã chốt Bếp · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
+                      : item.attendanceComplete
+                        ? `Đã điểm danh đủ · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
+                        : `Còn ${item.unmarkedCount} trẻ chưa điểm danh`}
+                  </small>
+                  {(item.excludedServingsCount || 0) > 0 && (
+                    <small style={{ color: '#9D174D', fontWeight: 700, display: 'block' }}>
+                      ✂️ Trừ {item.excludedServingsCount} suất cắt/mang đồ riêng
+                    </small>
+                  )}
+                  {(item.morningReport?.lateAdditionsCount || 0) > 0 && (
+                    <small style={{ color: '#C2410C', fontWeight: 800, display: 'block' }}>
+                      🔔 +{item.morningReport.lateAdditionsCount} suất đi muộn bổ sung
+                    </small>
+                  )}
+                </div>
+                <div className="chef-class-count">
+                  <strong>{date > today() ? item.projectedServings : item.recommendedServings}</strong>
+                  <span>/ {item.totalEnrolledStudents} trẻ</span>
+                </div>
+              </article>
+            ))}
+          </div>
           {!plan.classBreakdown?.length && <p className="chef-empty">Chưa có lớp đang hoạt động.</p>}
         </section>
 

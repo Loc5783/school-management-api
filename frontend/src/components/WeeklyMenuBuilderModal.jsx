@@ -143,6 +143,7 @@ export default function WeeklyMenuBuilderModal({
   onChangeClassroom,
   onCopyTemplateMenu,
   hasTemplateMenu = false,
+  isDetachingSingleClass = false,
   onSubmitWeek,
   onClose,
   submitting = false
@@ -867,7 +868,11 @@ export default function WeeklyMenuBuilderModal({
                 }}
               >
                 <div>
-                  <p className="card-kicker">CHỈNH SỬA MÓN ĂN TRONG NGÀY (ĐỒNG BỘ THỰC ĐƠN CHUNG)</p>
+                  <p className="card-kicker">
+                    {isDetachingSingleClass
+                      ? 'CHỈNH SỬA MÓN ĂN TRONG NGÀY (TÁCH RIÊNG CHO LỚP ĐANG CHỌN)'
+                      : 'CHỈNH SỬA MÓN ĂN TRONG NGÀY (ĐỒNG BỘ THỰC ĐƠN CHUNG)'}
+                  </p>
                   <h2>{dayMeta?.label || singleDayForm.dayOfWeek} — Bấm chọn hoặc đổi món phục vụ</h2>
                 </div>
                 <button

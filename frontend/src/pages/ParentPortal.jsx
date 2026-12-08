@@ -1255,7 +1255,22 @@ export default function ParentPortal() {
                     title="HÀM LƯỢNG DINH DƯỠNG TRUNG BÌNH / NGÀY CỦA BÉ TẠI TRƯỜNG"
                   />
                 </div>
-                {child.allergies?.length > 0 && (
+                {child.mealProvisionMode === "bring_own_meal" ? (
+                  <div
+                    style={{
+                      margin: "0 22px 14px",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      background: "#E0F2FE",
+                      border: "1px solid #7DD3FC",
+                      color: "#075985",
+                      fontSize: 13,
+                      fontWeight: 700
+                    }}
+                  >
+                    🥡 Nhà trường đã ghi nhận bé sử dụng hộp đồ ăn riêng do gia đình chuẩn bị và tự động loại trừ khỏi suất nấu của Bếp bán trú.
+                  </div>
+                ) : child.allergies?.length > 0 ? (
                   <div
                     style={{
                       margin: "0 22px 14px",
@@ -1268,17 +1283,41 @@ export default function ParentPortal() {
                       fontWeight: 600
                     }}
                   >
-                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({child.allergies.map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng khi trùng món.
+                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({child.allergies.map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng vào những ngày có món trùng dị nguyên.
                   </div>
-                )}
+                ) : null}
                 <div className="parent-menu-days">
                   {(latestMenu.days || []).slice(0, 5).map((day) => {
                     const isStandardMoet = latestMenu.mealScheduleMode === "standard_moet";
                     const breakfastText = dishes(day.breakfast);
                     const morningSnackText = dishes(day.morningSnack);
+                    const dayDateKey = day?.date ? vnDateFormatter.format(new Date(day.date)) : "";
+                    const dayCancellations = (latestMenu.activeMealCancellations || []).filter(
+                      (c) => dayDateKey && c.targetDateKey === dayDateKey
+                    );
                     return (
                       <article key={day.dayOfWeek} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                         <strong>{formatMenuDayTitle(day)}</strong>
+                        {dayCancellations.map((c) => (
+                          <div
+                            key={c._id}
+                            style={{
+                              padding: "6px 9px",
+                              borderRadius: 8,
+                              background: "#FDF2F8",
+                              border: "1px solid #F9A8D4",
+                              color: "#9D174D",
+                              fontSize: 12,
+                              fontWeight: 700
+                            }}
+                          >
+                            🎉 {c.title}: Tạm cắt{" "}
+                            {(c.cancelledMeals || [])
+                              .map((m) => ({ breakfast: "Bữa sáng", morningSnack: "Phụ sáng", lunch: "Bữa trưa", afternoonSnack: "Bữa xế" }[m] || m))
+                              .join(", ")}{" "}
+                            ({c.billingPolicy === "refund_to_parent" ? "Khấu trừ tiền ăn kỳ sau" : "Chuyển sang liên hoan lớp"})
+                          </div>
+                        ))}
                         {(!isStandardMoet || breakfastText) && (
                           <p>
                             <b>Sáng:</b> {breakfastText || "—"}

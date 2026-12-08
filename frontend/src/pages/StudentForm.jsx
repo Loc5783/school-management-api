@@ -86,6 +86,7 @@ const empty = {
   dietaryRestrictions: [],
   dietaryNote: "",
   foodTexture: "regular",
+  mealProvisionMode: "school_kitchen",
   diseaseName: "",
   diseaseDescription: "",
   parent1Name: "",
@@ -220,6 +221,7 @@ export default function StudentForm() {
           dietaryRestrictions: Array.isArray(data.dietaryRestrictions) ? data.dietaryRestrictions : [],
           dietaryNote: data.dietaryNote || "",
           foodTexture: data.foodTexture || "regular",
+          mealProvisionMode: data.mealProvisionMode || "school_kitchen",
           diseaseName: data.disease?.name || "",
           diseaseDescription: data.disease?.description || "",
           parent1Name: p1.fullName || "",
@@ -292,7 +294,16 @@ export default function StudentForm() {
         "notes",
         "classroomId",
       ];
-      const teacherUpdateFields = ["avatar", "notes", "healthInsuranceCode", "bloodType", "nickname"];
+      const teacherUpdateFields = [
+        "avatar",
+        "notes",
+        "healthInsuranceCode",
+        "bloodType",
+        "nickname",
+        "foodTexture",
+        "dietaryNote",
+        "mealProvisionMode",
+      ];
       const managerFields = [...teacherCreateFields, "admissionDate", "schoolYear"];
       const fields = manager
         ? managerFields
@@ -340,6 +351,7 @@ export default function StudentForm() {
         data.dietaryRestrictions = Array.isArray(form.dietaryRestrictions) ? form.dietaryRestrictions : [];
         data.dietaryNote = String(form.dietaryNote || "").trim();
         data.foodTexture = form.foodTexture || "regular";
+        data.mealProvisionMode = form.mealProvisionMode || "school_kitchen";
         data.disease = {
           name: form.diseaseName.trim(),
           description: form.diseaseDescription.trim(),
@@ -746,6 +758,16 @@ export default function StudentForm() {
                             {tx.label}
                           </option>
                         ))}
+                      </select>
+                    </label>
+                    <label>
+                      Nguồn chuẩn bị suất ăn (Báo Bếp)
+                      <select
+                        value={form.mealProvisionMode || "school_kitchen"}
+                        onChange={(e) => set("mealProvisionMode", e.target.value)}
+                      >
+                        <option value="school_kitchen">🍲 Ăn suất Bếp bán trú (Tách khay riêng khi trúng dị ứng)</option>
+                        <option value="bring_own_meal">🥡 Bé tự mang đồ ăn gia đình — Cắt khỏi suất Bếp nấu</option>
                       </select>
                     </label>
                     <label>

@@ -34,27 +34,34 @@ const baseQuantity = (quantity, unit) => {
   return { amount, unit: rawUnit || unit };
 };
 
-const menuItems = (day) => {
+const menuItemsByMeal = (day) => {
   const meal = (value) => (value?.items?.length ? value.items : value?.dishId ? [value] : []);
   const lunch = (list, legacy) => (
     day.lunch?.[list]?.length ? day.lunch[list] : day.lunch?.[legacy]?.dishId ? [day.lunch[legacy]] : []
   );
   return [
-    ...meal(day.breakfast),
-    ...meal(day.morningSnack),
-    ...lunch('mainDishes', 'mainDish'),
-    ...lunch('stirFryDishes', 'stirFryDish'),
-    ...lunch('soupDishes', 'soupDish'),
-    ...lunch('desserts', 'dessert'),
-    ...meal(day.afternoonSnack)
+    { mealKey: 'breakfast', items: meal(day.breakfast) },
+    { mealKey: 'morningSnack', items: meal(day.morningSnack) },
+    {
+      mealKey: 'lunch',
+      items: [
+        ...lunch('mainDishes', 'mainDish'),
+        ...lunch('stirFryDishes', 'stirFryDish'),
+        ...lunch('soupDishes', 'soupDish'),
+        ...lunch('desserts', 'dessert')
+      ]
+    },
+    { mealKey: 'afternoonSnack', items: meal(day.afternoonSnack) }
   ];
 };
 
 /**
- * Tính tổng định lượng nguyên liệu cần dùng cho sĩ số có mặt thực tế trong ngày và đối chiếu tồn kho.
+ * Tính tổng định lượng nguyên liệu cần dùng theo đúng số suất của TỪNG BỮA (hỗ trợ cả cắt suất lẻ từng bữa & dự trù đi chợ ngày tương lai).
  * Hỗ trợ khớp linh hoạt cả `ingredientId` riêng của trường LẪN tên nguyên liệu chuẩn từ Kho Món ăn Hoa Nắng.
  */
 export const buildKitchenIngredientPlan = ({ classes = [], menus = [], dishes = [], inventory = [], date, dayOfWeek }) => {
+  const todayKey = vnDateFormatter.format(new Date());
+  const isFutureDate = Boolean(date && date > todayKey);
   const menuByClass = new Map(
     menus.filter((menu) => menu.status === 'published').map((menu) => [normalizedId(menu.classroomId), menu])
   );
@@ -67,41 +74,59 @@ export const buildKitchenIngredientPlan = ({ classes = [], menus = [], dishes = 
   const missingMenus = [];
 
   classes.forEach((classroom) => {
-    if (!classroom.recommendedServings) return;
+    const fallbackClassServings = isFutureDate
+      ? (classroom.projectedServings ?? classroom.recommendedServings ?? 0)
+      : (classroom.recommendedServings ?? 0);
+    const hasAnyMealServings = classroom.mealBreakdown
+      ? Object.values(classroom.mealBreakdown).some(
+          (m) => ((isFutureDate ? m?.projectedServings : m?.kitchenServings) || 0) > 0
+        )
+      : fallbackClassServings > 0;
+    if (!hasAnyMealServings) return;
+
     const menu = menuByClass.get(normalizedId(classroom.classroomId));
     const day = menu?.days?.find((entry) => entry.dayOfWeek === dayOfWeek);
     if (!day) {
       missingMenus.push(classroom.className);
       return;
     }
-    menuItems(day).forEach((item) => {
-      const dish = dishById.get(normalizedId(item.dishId))
-        || dishByName.get(String(item.dishName || '').trim().toLocaleLowerCase('vi-VN'));
-      const name = item.dishName || dish?.name || 'Món chưa xác định';
-      if (!dish?.ingredients?.length) {
-        missingRecipes.add(name);
-        return;
-      }
-      dish.ingredients.forEach((ingredient) => {
-        const ingredientId = normalizedId(ingredient.ingredientId);
-        const nameKey = normalizeIngredientNameKey(ingredient.ingredientName);
-        const converted = baseQuantity(ingredient.quantity, ingredient.unit);
-        if ((!ingredientId && !nameKey) || !converted || converted.amount <= 0 || !converted.unit) {
-          missingRecipes.add(`${name} — nguyên liệu chưa có mã/định lượng`);
+
+    menuItemsByMeal(day).forEach(({ mealKey, items }) => {
+      const mealInfo = classroom.mealBreakdown?.[mealKey];
+      const mealServings = mealInfo
+        ? Number((isFutureDate ? mealInfo.projectedServings : mealInfo.kitchenServings) ?? 0)
+        : Number(fallbackClassServings || 0);
+      if (!(mealServings > 0)) return;
+
+      items.forEach((item) => {
+        const dish = dishById.get(normalizedId(item.dishId))
+          || dishByName.get(String(item.dishName || '').trim().toLocaleLowerCase('vi-VN'));
+        const name = item.dishName || dish?.name || 'Món chưa xác định';
+        if (!dish?.ingredients?.length) {
+          missingRecipes.add(name);
           return;
         }
-        // Gom nhóm theo mã hoặc tên chuẩn hóa để không tách đôi nguyên liệu kho chuẩn và kho trường
-        const groupKey = `${nameKey || ingredientId}:${converted.unit}`;
-        const current = required.get(groupKey) || {
-          key: groupKey,
-          ingredientId,
-          nameKey,
-          ingredientName: ingredient.ingredientName || 'Nguyên liệu',
-          unit: converted.unit,
-          required: 0
-        };
-        current.required += converted.amount * classroom.recommendedServings;
-        required.set(groupKey, current);
+        dish.ingredients.forEach((ingredient) => {
+          const ingredientId = normalizedId(ingredient.ingredientId);
+          const nameKey = normalizeIngredientNameKey(ingredient.ingredientName);
+          const converted = baseQuantity(ingredient.quantity, ingredient.unit);
+          if ((!ingredientId && !nameKey) || !converted || converted.amount <= 0 || !converted.unit) {
+            missingRecipes.add(`${name} — nguyên liệu chưa có mã/định lượng`);
+            return;
+          }
+          // Gom nhóm theo mã hoặc tên chuẩn hóa để không tách đôi nguyên liệu kho chuẩn và kho trường
+          const groupKey = `${nameKey || ingredientId}:${converted.unit}`;
+          const current = required.get(groupKey) || {
+            key: groupKey,
+            ingredientId,
+            nameKey,
+            ingredientName: ingredient.ingredientName || 'Nguyên liệu',
+            unit: converted.unit,
+            required: 0
+          };
+          current.required += converted.amount * mealServings;
+          required.set(groupKey, current);
+        });
       });
     });
   });

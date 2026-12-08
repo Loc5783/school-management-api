@@ -142,11 +142,12 @@ export default function MealServingOperations({ role, date: providedDate, classe
           {classes.map((classroom) => {
             const id = String(classroom.classroomId);
             const record = records.find((item) => String(item.classroomId) === id);
+            const hasCooked = record && record.cookedCount !== null && record.cookedCount !== undefined;
             const action =
               role === 'chef'
                 ? record?.deliveredAt
                   ? ''
-                  : drafts[id]?.mode || (record ? 'delivered' : 'cooked')
+                  : drafts[id]?.mode || (hasCooked ? 'delivered' : 'cooked')
                 : role === 'teacher' && record?.deliveredAt && !record?.receivedAt
                   ? 'received'
                   : '';
@@ -154,19 +155,28 @@ export default function MealServingOperations({ role, date: providedDate, classe
               action === 'cooked'
                 ? classroom.recommendedServings
                 : action === 'delivered'
-                  ? record.cookedCount
+                  ? record?.cookedCount
                   : record?.deliveredCount;
             const draft = drafts[id] || {};
+            const reportInfo = classroom.morningReport || {};
+            const lateAdditionsCount = reportInfo.lateAdditionsCount || 0;
+            const allergyTrays = classroom.activeAllergyTraysToday || [];
+            const bringOwnList = classroom.bringOwnMealStudents || [];
+            const activeCancels = classroom.activeCancellations || [];
 
             return (
               <article key={id} style={{ border: '1.5px solid #DFD3B6', borderRadius: '14px' }}>
                 <div className="meal-serving-class">
                   <div>
                     <strong style={{ fontSize: '17px', color: '#0f172a' }}>Lớp {classroom.className}</strong>
-                    <small style={{ fontSize: '13.5px', color: '#334155', fontWeight: 600 }}>
-                      {classroom.unmarkedCount > 0
-                        ? `⚠ Còn ${classroom.unmarkedCount} trẻ chưa điểm danh sáng`
-                        : '✓ Đã điểm danh buổi sáng đầy đủ'}
+                    <small style={{ fontSize: '13.5px', color: '#334155', fontWeight: 600, display: 'block' }}>
+                      {reportInfo.status === 'teacher_confirmed'
+                        ? `✓ Cô ${reportInfo.reportedByName || 'chủ nhiệm'} đã chốt báo Bếp`
+                        : reportInfo.status === 'auto_locked_0830'
+                          ? '⏰ Đã qua 08:30 (Tự động lấy số điểm danh hiện tại)'
+                          : classroom.unmarkedCount > 0
+                            ? `⚠ Còn ${classroom.unmarkedCount} trẻ chưa điểm danh sáng`
+                            : '✓ Đã điểm danh buổi sáng đầy đủ'}
                     </small>
                   </div>
                   <span
@@ -186,15 +196,114 @@ export default function MealServingOperations({ role, date: providedDate, classe
                       ? '✓ Lớp đã nhận suất'
                       : record?.deliveredAt
                         ? 'Chờ Giáo viên xác nhận'
-                        : record
+                        : hasCooked
                           ? 'Bếp đã nấu, chờ giao'
                           : 'Bếp chưa ghi nấu'}
                   </span>
                 </div>
 
+                {/* Dải phân tách rõ Suất thường vs Khay thay thế dị ứng vs Đã trừ cắt suất / tự mang đồ ăn */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    marginTop: 8,
+                    marginBottom: 4,
+                    fontSize: '12.8px'
+                  }}
+                >
+                  <span
+                    style={{
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: '#ECFDF5',
+                      color: '#065F46',
+                      fontWeight: 800
+                    }}
+                  >
+                    🍲 Suất thường: {classroom.standardServingsCount ?? classroom.recommendedServings}
+                  </span>
+                  {(classroom.allergyTraysCount || 0) > 0 && (
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: '#FEF3C7',
+                        color: '#92400E',
+                        fontWeight: 800
+                      }}
+                    >
+                      🍱 Khay thay thế dị ứng: {classroom.allergyTraysCount}
+                    </span>
+                  )}
+                  {(classroom.excludedServingsCount || 0) > 0 && (
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: '#FCE7F3',
+                        color: '#9D174D',
+                        fontWeight: 800
+                      }}
+                    >
+                      ✂️ Đã cắt / Mang đồ riêng: {classroom.excludedServingsCount}
+                    </span>
+                  )}
+                  {lateAdditionsCount > 0 && (
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: '#FFEDD5',
+                        color: '#9A3412',
+                        border: '1px solid #FB923C',
+                        fontWeight: 800
+                      }}
+                    >
+                      🔔 +{lateAdditionsCount} bé đi muộn bổ sung sau khi chốt (
+                      {(reportInfo.lateAdditionStudents || []).map((s) => s.studentName).join(', ')})
+                    </span>
+                  )}
+                </div>
+
+                {(allergyTrays.length > 0 || bringOwnList.length > 0 || activeCancels.length > 0) && (
+                  <div
+                    style={{
+                      padding: '8px 11px',
+                      borderRadius: 9,
+                      background: '#FFFDF7',
+                      border: '1px dashed #D97706',
+                      fontSize: '12.8px',
+                      color: '#334155',
+                      marginBottom: 8,
+                      display: 'grid',
+                      gap: 4
+                    }}
+                  >
+                    {allergyTrays.length > 0 && (
+                      <div>
+                        <strong style={{ color: '#92400E' }}>🍱 Khay làm riêng cho lớp:</strong>{' '}
+                        {allergyTrays.map((t) => `${t.studentName} (${t.summaryText})`).join(' · ')}
+                      </div>
+                    )}
+                    {bringOwnList.length > 0 && (
+                      <div>
+                        <strong style={{ color: '#075985' }}>🥡 Tự mang đồ ăn gia đình (đã trừ khỏi suất Bếp):</strong>{' '}
+                        {bringOwnList.map((b) => b.studentName).join(', ')}
+                      </div>
+                    )}
+                    {activeCancels.map((c) => (
+                      <div key={c._id} style={{ color: '#9D174D', fontWeight: 700 }}>
+                        🎉 Phiếu báo cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="meal-serving-counts">
                   <div>
-                    <small style={{ color: '#334155', fontWeight: 700 }}>Có mặt điểm danh</small>
+                    <small style={{ color: '#334155', fontWeight: 700 }}>Bếp cần nấu</small>
                     <strong style={{ fontSize: '20px', color: '#1B6B32' }}>{classroom.recommendedServings}</strong>
                   </div>
                   <div>
@@ -211,14 +320,16 @@ export default function MealServingOperations({ role, date: providedDate, classe
                   </div>
                 </div>
 
-                {record?.plannedAtCook !== undefined && record.plannedAtCook !== classroom.recommendedServings && (
-                  <p className="meal-serving-change" style={{ fontSize: '14px', fontWeight: 600 }}>
-                    Lưu ý: Sĩ số điểm danh thay đổi từ {record.plannedAtCook} suất (lúc nấu) sang{' '}
-                    {classroom.recommendedServings} suất hiện tại.
-                  </p>
-                )}
+                {record?.plannedAtCook !== null &&
+                  record?.plannedAtCook !== undefined &&
+                  record.plannedAtCook !== classroom.recommendedServings && (
+                    <p className="meal-serving-change" style={{ fontSize: '14px', fontWeight: 600 }}>
+                      Lưu ý: Số suất báo Bếp thay đổi từ {record.plannedAtCook} suất (lúc nấu) sang{' '}
+                      {classroom.recommendedServings} suất hiện tại.
+                    </p>
+                  )}
 
-                {role === 'chef' && canEdit && record && !record.deliveredAt && (
+                {role === 'chef' && canEdit && hasCooked && !record.deliveredAt && (
                   <button
                     type="button"
                     className="button button-soft-blue"

@@ -15,7 +15,10 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/HoaNangBrandAssets';
 import Icon from '../components/Icon';
 import MealServingOperations from '../components/MealServingOperations';
+import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
+import SupplierPartnerPanel from '../components/SupplierPartnerPanel';
+import DailyIngredientProcurementPanel from '../components/DailyIngredientProcurementPanel';
 import WeeklyMenuBuilderModal from '../components/WeeklyMenuBuilderModal';
 import NutritionBalanceWidget from '../components/NutritionBalanceWidget';
 import DishScientificDetailModal from '../components/DishScientificDetailModal';
@@ -71,14 +74,17 @@ import {
   getInventoryTransactions,
   getKitchenClassrooms,
   getKitchenRequests,
+  getMealCancellations,
   getMenuTemplates,
   getSchoolAllergiesOverview,
+  getSuppliers,
   getWeeklyMenus,
   importInventoryStock,
   reconcileInventoryLot,
   reportInventoryShortage,
   returnMenuForRevision,
   returnUnusedFood,
+  reviewMealCancellation,
   submitMenuForApproval,
   updateDish,
   updateIngredient,
@@ -351,8 +357,8 @@ export default function NutritionManagement() {
       if (['dailyKitchenReport', 'finance', 'equipment'].includes(rawTab)) return 'menuArchive';
       if (rawTab === 'inventoryAudit') return 'inventory';
       const allowed = isExecutiveOrSupervisor
-        ? ['menus', 'samples', 'inventory', 'menuArchive']
-        : ['menus', 'samples', 'inventory', 'dishes', 'menuArchive'];
+        ? ['menus', 'samples', 'inventory', 'suppliers', 'menuArchive']
+        : ['menus', 'samples', 'inventory', 'suppliers', 'dishes', 'menuArchive'];
       return allowed.includes(rawTab) ? rawTab : 'menus';
     },
     [isParent, isRegularTeacher, isExecutiveOrSupervisor]
@@ -422,6 +428,7 @@ export default function NutritionManagement() {
   const [scientificDetailDish, setScientificDetailDish] = useState(null);
   const [cloningDishSourceId, setCloningDishSourceId] = useState(null);
   const [inventories, setInventories] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
   const [inventoryAlerts, setInventoryAlerts] = useState({ expiredItems: [], expiringItems: [], lowStockAlerts: [] });
   const [reconciliations, setReconciliations] = useState([]);
   const [inventoryTransactions, setInventoryTransactions] = useState([]);
@@ -437,7 +444,6 @@ export default function NutritionManagement() {
   const [inventoryPage, setInventoryPage] = useState(1);
   const [stockSummaryPage, setStockSummaryPage] = useState(1);
   const [transactionPage, setTransactionPage] = useState(1);
-  const [auditLotPage, setAuditLotPage] = useState(1);
   const [reconciliationPage, setReconciliationPage] = useState(1);
   const [dishPage, setDishPage] = useState(1);
   const [equipmentPage, setEquipmentPage] = useState(1);
@@ -473,6 +479,7 @@ export default function NutritionManagement() {
   const [newMenuForm, setNewMenuForm] = useState(() => createBlankMenu('', nextMonday));
   const [importStockForm, setImportStockForm] = useState({
     ingredientId: '',
+    supplierId: '',
     supplierName: '',
     quantity: '',
     costPerUnit: '',
@@ -514,6 +521,8 @@ export default function NutritionManagement() {
     rawAndSafe: false
   });
   const [reconcileForm, setReconcileForm] = useState({ actualQuantity: '', notes: '' });
+  const [pendingLateCancels, setPendingLateCancels] = useState([]);
+  const [reviewingCancelId, setReviewingCancelId] = useState('');
   const [newRequestForm, setNewRequestForm] = useState(() => ({
     requestCode: `YC-${Date.now().toString().slice(-6)}`,
     requestType: 'equipment_new',
@@ -547,14 +556,15 @@ export default function NutritionManagement() {
 
   // 2. Tải dữ liệu theo từng Tab
   const loadTabData = useCallback(async () => {
-    if (activeTab === 'samples' || activeTab === 'servings') {
+    if (activeTab === 'samples' || activeTab === 'servings' || activeTab === 'suppliers') {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       if (activeTab === 'menus') {
-        const [res, allergyOverviewRes, dishRes, tplRes, stdIngRes] = await Promise.all([
+        const canReviewLateCancels = ['admin', 'principal', 'chef'].includes(sessionRole);
+        const [res, allergyOverviewRes, dishRes, tplRes, stdIngRes, pendingCancelRes] = await Promise.all([
           getWeeklyMenus({ startDate: selectedWeekStart }),
           !isRegularTeacher && !isParent
             ? getSchoolAllergiesOverview().catch(() => ({ data: { data: null } }))
@@ -565,9 +575,13 @@ export default function NutritionManagement() {
             : Promise.resolve({ data: { data: [] } }),
           !isParent
             ? getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } }))
+            : Promise.resolve({ data: { data: [] } }),
+          canReviewLateCancels
+            ? getMealCancellations({ status: 'pending_approval' }).catch(() => ({ data: { data: [] } }))
             : Promise.resolve({ data: { data: [] } })
         ]);
         setWeekMenus(res.data?.data || []);
+        setPendingLateCancels(pendingCancelRes.data?.data || []);
         setSelectedSharedGroupIdx(0);
         if (allergyOverviewRes.data?.data) {
           setSchoolAllergies(allergyOverviewRes.data.data);
@@ -582,13 +596,14 @@ export default function NutritionManagement() {
           setRecipeIngredients(stdIngRes.data.data);
         }
       } else if (activeTab === 'inventory') {
-        const [invRes, alertRes, ingRes, stdIngRes, recRes, txRes] = await Promise.all([
+        const [invRes, alertRes, ingRes, stdIngRes, recRes, txRes, supRes] = await Promise.all([
           getInventory(),
           getInventoryAlerts(),
           getIngredients(),
           getIngredients({ includeStandard: 'true' }).catch(() => ({ data: { data: [] } })),
           canViewReconciliations ? getInventoryReconciliations() : Promise.resolve({ data: { data: [] } }),
-          getInventoryTransactions()
+          getInventoryTransactions(),
+          getSuppliers().catch(() => ({ data: { data: [] } }))
         ]);
         setInventories(invRes.data?.data || []);
         setInventoryAlerts(alertRes.data?.data || { expiredItems: [], expiringItems: [], lowStockAlerts: [] });
@@ -596,6 +611,7 @@ export default function NutritionManagement() {
         setRecipeIngredients(stdIngRes.data?.data?.length ? stdIngRes.data.data : (ingRes.data?.data || []));
         setReconciliations(recRes.data?.data || []);
         setInventoryTransactions(txRes.data?.data || []);
+        setSuppliers(supRes.data?.data || []);
       } else if (activeTab === 'dishes') {
         const [dRes, iRes, stdIngRes] = await Promise.all([
           getDishes(),
@@ -847,7 +863,6 @@ export default function NutritionManagement() {
   );
   const inventoryPagination = paginate(visibleInventoryLots, inventoryPage);
   const transactionPagination = paginate(filteredTransactions, transactionPage);
-  const auditLotPagination = paginate(visibleInventoryLots, auditLotPage);
   const reconciliationPagination = paginate(reconciliations, reconciliationPage);
   const dishByIdMap = useMemo(
     () => new Map(dishes.map((d) => [String(d._id), d])),
@@ -967,6 +982,7 @@ export default function NutritionManagement() {
           icon: 'grid',
           badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
         },
+        { key: 'suppliers', label: 'Đối tác NCC (VSATTP)', icon: 'shieldCheck' },
         { key: 'menuArchive', label: 'Lưu trữ Thực đơn & Suất ăn', icon: 'calendar' }
       ];
     }
@@ -984,6 +1000,7 @@ export default function NutritionManagement() {
         icon: 'grid',
         badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
       },
+      { key: 'suppliers', label: 'Đối tác NCC (VSATTP)', icon: 'shieldCheck' },
       { key: 'dishes', label: 'Danh mục Món ăn', icon: 'menu' },
       { key: 'menuArchive', label: 'Lưu trữ Thực đơn & Thiết bị', icon: 'calendar' }
     ];
@@ -1036,11 +1053,12 @@ export default function NutritionManagement() {
       const startIso = currentMenu.startDate
         ? getMonday(String(currentMenu.startDate).slice(0, 10))
         : selectedWeekStart;
+      const isByClassEdit = !isRegularTeacher && !isParent && menuDisplayMode === 'by_class';
       setNewMenuForm({
         classroomId: String(currentMenu.classroomId?._id || currentMenu.classroomId || selectedClassId || ''),
         startDate: startIso,
         dietaryType: currentMenu.dietaryType || 'standard',
-        menuScope: currentMenu.menuScope || 'school_wide',
+        menuScope: isByClassEdit ? 'single_class' : (currentMenu.menuScope || 'school_wide'),
         mealScheduleMode: currentMenu.mealScheduleMode || 'full_boarding_breakfast',
         sourceTemplateId: currentMenu.sourceTemplateId || null,
         sourceTemplateName: currentMenu.sourceTemplateName || '',
@@ -1139,6 +1157,26 @@ export default function NutritionManagement() {
     }
   };
 
+  const handleReviewLateCancellation = async (cancelId, decision) => {
+    if (reviewingCancelId) return;
+    setReviewingCancelId(cancelId);
+    try {
+      const res = await reviewMealCancellation(cancelId, {
+        status: decision,
+        reviewNote:
+          decision === 'approved'
+            ? 'Ban Giám hiệu phê duyệt ngoại lệ giảm suất nấu'
+            : 'Đã quá giờ chốt đơn thực phẩm tươi của Bếp'
+      });
+      showFeedback('success', res.data?.message || 'Đã xử lý phiếu báo cắt suất.');
+      await loadTabData();
+    } catch (err) {
+      showFeedback('error', err.response?.data?.message || 'Không thể xử lý phiếu báo cắt suất muộn.');
+    } finally {
+      setReviewingCancelId('');
+    }
+  };
+
   // Mở sửa nhanh 1 ngày
   const openDailyMenuEditor = async (dayIndex) => {
     if (!currentMenu?.days?.[dayIndex]) return;
@@ -1193,6 +1231,7 @@ export default function NutritionManagement() {
       const res = await updateMenu(currentMenu._id, {
         days,
         syncSharedGroup: isSharedView,
+        detachFromSharedGroup: !isSharedView && Boolean(currentMenu.sharedGroupKey),
         allergySubstitutions: currentMenu.allergySubstitutions || []
       });
       setShowEditDayModal(false);
@@ -1542,9 +1581,15 @@ export default function NutritionManagement() {
       ? availableRecipeIngredients.find((ing) => String(ing._id) === String(ingredientId))
       : null;
     const policy = foundIng ? inferClientIngredientStoragePolicy(foundIng) : null;
+    const matchedSupplier = suppliers.find(
+      (s) =>
+        s.vsattpCompliance?.isEligibleForImport !== false &&
+        (!foundIng?.category || (s.categories || []).includes(foundIng.category))
+    );
     setImportStockForm({
       ingredientId: ingredientId ? String(ingredientId) : '',
-      supplierName: '',
+      supplierId: matchedSupplier?._id || '',
+      supplierName: matchedSupplier?.name || '',
       quantity: '',
       costPerUnit: foundIng?.standardPrice || '',
       expiryDate: policy ? computeSuggestedExpiryYmd(policy.maxStorageDays) : computeSuggestedExpiryYmd(7),
@@ -1564,6 +1609,14 @@ export default function NutritionManagement() {
       showFeedback('error', 'Số lượng nhập phải lớn hơn 0.');
       return;
     }
+    const cleanSupplierId =
+      importStockForm.supplierId && importStockForm.supplierId !== '__manual__'
+        ? importStockForm.supplierId
+        : undefined;
+    if (!cleanSupplierId && !String(importStockForm.supplierName || '').trim()) {
+      showFeedback('error', 'Vui lòng chọn Đối tác Nhà cung cấp đạt chuẩn VSATTP hoặc nhập tên đơn vị giao hàng.');
+      return;
+    }
     const storageLocation =
       importStockForm.storageLocation === 'other'
         ? importStockForm.customStorageLocation.trim()
@@ -1576,6 +1629,7 @@ export default function NutritionManagement() {
     try {
       await importInventoryStock({
         ...importStockForm,
+        supplierId: cleanSupplierId,
         storageMode: importStockForm.storageMode === 'frozen' ? 'frozen' : '',
         storageLocation,
         quantity
@@ -1584,6 +1638,7 @@ export default function NutritionManagement() {
       setShowImportStockModal(false);
       setImportStockForm({
         ingredientId: '',
+        supplierId: '',
         supplierName: '',
         quantity: '',
         costPerUnit: '',
@@ -2260,6 +2315,87 @@ export default function NutritionManagement() {
               )}
             </section>
 
+            {/* Khung duyệt ngoại lệ phiếu Cô giáo báo cắt suất gửi sau 16:00 dành cho Ban Giám hiệu / Admin / Bếp trưởng */}
+            {['admin', 'principal', 'chef'].includes(sessionRole) && pendingLateCancels.length > 0 && (
+              <section
+                className="content-card"
+                style={{
+                  padding: '14px 18px',
+                  background: '#FFFBEB',
+                  border: '1.5px solid #F59E0B',
+                  borderRadius: 14,
+                  display: 'grid',
+                  gap: 10
+                }}
+              >
+                <strong style={{ color: '#92400E', fontSize: 14.5 }}>
+                  ⏳ Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
+                </strong>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {pendingLateCancels.map((c) => (
+                    <div
+                      key={c._id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        padding: '9px 12px',
+                        borderRadius: 10,
+                        background: '#FFFFFF',
+                        border: '1px solid #FCD34D'
+                      }}
+                    >
+                      <div style={{ fontSize: 13.3 }}>
+                        <strong>
+                          Lớp {c.className} — Ngày {String(c.targetDateKey || '').split('-').reverse().join('/')}: {c.title}
+                        </strong>
+                        <div style={{ color: '#475569', fontSize: 12.5 }}>
+                          Người gửi: {c.createdByName} · Phạm vi:{' '}
+                          {c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentIds?.length || 0} học sinh`} · Bữa cắt:{' '}
+                          {(c.cancelledMeals || [])
+                            .map((m) => ({ breakfast: 'Sáng', morningSnack: 'Phụ sáng', lunch: 'Trưa', afternoonSnack: 'Xế' }[m] || m))
+                            .join(', ')}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="button button-primary"
+                          disabled={Boolean(reviewingCancelId)}
+                          onClick={() => void handleReviewLateCancellation(c._id, 'approved')}
+                        >
+                          ✓ Duyệt cắt suất
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={Boolean(reviewingCancelId)}
+                          onClick={() => void handleReviewLateCancellation(c._id, 'rejected')}
+                        >
+                          Từ chối
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Thanh Chốt Báo Bếp sáng nay & Báo cắt suất trước 1 ngày đồng bộ cho Giáo viên đứng lớp */}
+            {isRegularTeacher && selectedClassId && classrooms.length > 0 && (
+              <ClassKitchenReportBar
+                classroomId={selectedClassId}
+                className={classrooms.find((c) => String(c._id) === String(selectedClassId))?.name || ''}
+                userRole={sessionRole}
+                onFeedback={showFeedback}
+                onCancellationChanged={() => {
+                  void loadTabData();
+                }}
+              />
+            )}
+
             {/* Khung lưu ý dị ứng & bệnh lý nổi bật dành riêng cho Giáo viên đứng lớp */}
             {isRegularTeacher && selectedClassId && classrooms.length > 0 && (
               <section
@@ -2515,15 +2651,43 @@ export default function NutritionManagement() {
                     const isStandardMoetMenu = currentMenu.mealScheduleMode === 'standard_moet';
                     const hasBreakfastItems = Boolean(day.breakfast?.items?.length || day.breakfast?.dishName);
                     const hasMorningSnackItems = Boolean(day.morningSnack?.items?.length || day.morningSnack?.dishName);
+                    const dayYmd = addCalendarDays(selectedWeekStart, index);
+                    const dayCancellations = (currentMenu.activeMealCancellations || []).filter(
+                      (c) => c.targetDateKey === dayYmd
+                    );
                     return (
                       <article key={day.dayOfWeek} className="nt-day-card">
                         <header className="nt-day-card-head">
                           <div>
                             <strong>{dayMeta?.label || day.dayOfWeek}</strong>
-                            <small>{formatShortDateVN(addCalendarDays(selectedWeekStart, index))}</small>
+                            <small>{formatShortDateVN(dayYmd)}</small>
                           </div>
                           <span className="nt-kcal-pill">{dayNut.calories || getDayCalories(day)} Kcal</span>
                         </header>
+
+                        {dayCancellations.length > 0 && (
+                          <div
+                            style={{
+                              margin: '8px 12px 0',
+                              padding: '6px 10px',
+                              borderRadius: 8,
+                              background: '#FDF2F8',
+                              border: '1px solid #F9A8D4',
+                              color: '#9D174D',
+                              fontSize: 12,
+                              fontWeight: 800
+                            }}
+                          >
+                            {dayCancellations.map((c) => (
+                              <div key={c._id}>
+                                🎉 Cắt suất Bếp ({c.title}):{' '}
+                                {(c.cancelledMeals || [])
+                                  .map((m) => ({ breakfast: 'Sáng', morningSnack: 'Phụ sáng', lunch: 'Trưa', afternoonSnack: 'Xế' }[m] || m))
+                                  .join(', ')}
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                         <div className="nt-day-card-body">
                           {(!isStandardMoetMenu || hasBreakfastItems) && (
@@ -2898,6 +3062,13 @@ export default function NutritionManagement() {
             {/* Thanh chọn chế độ xem bảng Kho */}
             <div className="nt-subview-bar">
               <div className="nt-subview-pills">
+                <button
+                  type="button"
+                  className={`finance-filter-pill ${inventorySubview === 'dailyProcurement' ? 'is-active' : ''}`}
+                  onClick={() => setInventorySubview('dailyProcurement')}
+                >
+                  🛒 Đi chợ theo ngày &amp; Trữ đông (Đồ tươi / Đồ khô)
+                </button>
                 <button
                   type="button"
                   className={`finance-filter-pill ${inventorySubview === 'stockLevels' ? 'is-active' : ''}`}
@@ -3504,14 +3675,16 @@ export default function NutritionManagement() {
                   total={reconciliations.length}
                   onPageChange={setReconciliationPage}
                 />
-                {visibleInventoryLots.length > 0 && (
-                  <PaginationControls
-                    pagination={auditLotPagination}
-                    total={visibleInventoryLots.length}
-                    onPageChange={setAuditLotPage}
-                  />
-                )}
               </section>
+            )}
+
+            {/* Bảng Đi chợ theo ngày & Nghiệm thu 1 chạm (UC-09) */}
+            {inventorySubview === 'dailyProcurement' && (
+              <DailyIngredientProcurementPanel
+                canManage={canManageInventory}
+                onFeedback={showFeedback}
+                onReceived={() => void loadTabData()}
+              />
             )}
           </div>
         )}
@@ -4265,6 +4438,15 @@ export default function NutritionManagement() {
             )}
           </div>
         )}
+
+        {/* TAB MỚI (UC-08): QUẢN LÝ ĐỐI TÁC NHÀ CUNG CẤP THỰC PHẨM & KIỂM SOÁT PHÁP LÝ VSATTP */}
+        {activeTab === 'suppliers' && (
+          <SupplierPartnerPanel
+            canManage={canManageMenuContent}
+            onFeedback={showFeedback}
+            onSuppliersChanged={setSuppliers}
+          />
+        )}
       </div>
 
       {/* =====================================================================
@@ -4317,6 +4499,7 @@ export default function NutritionManagement() {
         singleDayForm={dailyMenuForm}
         onChangeSingleDaySlot={updateDailyMenuMeal}
         onSaveSingleDay={handleSaveDailyMenu}
+        isDetachingSingleClass={!isRegularTeacher && !isParent && menuDisplayMode !== 'shared' && Boolean(currentMenu?.sharedGroupKey)}
         classrooms={classrooms}
         dishes={dishes}
         ingredients={availableRecipeIngredients}
@@ -4957,16 +5140,69 @@ export default function NutritionManagement() {
                     )}
                   </label>
 
-                  <label>
-                    Nhà cung cấp (Kiểm thực Bước 1 đạt) *
-                    <input
-                      type="text"
-                      required
-                      value={importStockForm.supplierName}
-                      onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
-                      placeholder="Tên đơn vị cung ứng thực phẩm sạch"
-                    />
+                  <label className="full-width">
+                    <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Đối tác Nhà cung cấp (Kiểm thực VSATTP Bước 1) *</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowImportStockModal(false);
+                          switchTab('suppliers');
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#059669',
+                          fontWeight: 700,
+                          fontSize: 12,
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        Quản lý Đối tác VSATTP →
+                      </button>
+                    </span>
+                    <select
+                      value={importStockForm.supplierId || (suppliers.length === 0 ? '__manual__' : '')}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__manual__') {
+                          setImportStockForm({ ...importStockForm, supplierId: '__manual__', supplierName: '' });
+                          return;
+                        }
+                        const chosen = suppliers.find((s) => String(s._id) === String(val));
+                        setImportStockForm({
+                          ...importStockForm,
+                          supplierId: val,
+                          supplierName: chosen?.name || ''
+                        });
+                      }}
+                    >
+                      <option value="">-- Chọn Đối tác NCC đã thẩm định VSATTP --</option>
+                      {suppliers.map((sup) => {
+                        const eligible = sup.vsattpCompliance?.isEligibleForImport !== false;
+                        return (
+                          <option key={sup._id} value={sup._id} disabled={!eligible}>
+                            {eligible ? '✓' : '⛔'} [{sup.code}] {sup.name} — {sup.vsattpCompliance?.labelVi || 'Đạt'}
+                          </option>
+                        );
+                      })}
+                      <option value="__manual__">+ Nhập tên nhà cung cấp lẻ khác...</option>
+                    </select>
                   </label>
+
+                  {(suppliers.length === 0 || importStockForm.supplierId === '__manual__') && (
+                    <label className="full-width">
+                      Tên đơn vị cung cấp thực phẩm (Kiểm thực Bước 1 đạt) *
+                      <input
+                        type="text"
+                        required
+                        value={importStockForm.supplierName}
+                        onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
+                        placeholder="Tên đơn vị cung ứng thực phẩm sạch"
+                      />
+                    </label>
+                  )}
 
                   <label className="full-width">
                     Khu vực / Tủ bảo quản theo quy định *
