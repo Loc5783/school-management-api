@@ -102,10 +102,7 @@ const adminNavSections = [
     icon: 'shield',
     theme: 'hr',
     items: [
-      { to: '/accounts', label: 'Cấp Tài khoản Nhân sự (GĐ, GV, Bếp...)', icon: 'users' },
-      { to: '/accounts?tab=parents', label: 'Tài khoản Phụ huynh & Gộp con', icon: 'shield' },
-      { to: '/accounts?tab=handover', label: 'Phiếu bàn giao Tài khoản', icon: 'fileText' },
-      { to: '/accounts?tab=profile-requests', label: 'Duyệt Cập nhật Hồ sơ', icon: 'card' },
+      { to: '/accounts', label: 'Cấp Tài khoản & Phân quyền', icon: 'shield' },
     ],
   },
   {
@@ -315,8 +312,7 @@ const hrNavSections = [
     theme: 'hr',
     items: [
       { to: '/hr', label: 'Hồ sơ Nhân sự & Hợp đồng', icon: 'users' },
-      { to: '/accounts', label: 'Cấp Tài khoản Nhân viên', icon: 'shield' },
-      { to: '/accounts?tab=handover', label: 'Phiếu bàn giao Tài khoản', icon: 'fileText' },
+      { to: '/accounts', label: 'Cấp Tài khoản & Bàn giao', icon: 'shield' },
       { to: '/hr?tab=staffing', label: 'Phân công Giáo viên & Ca', icon: 'calendar' },
       { to: '/hr?tab=timekeeping', label: 'Chấm công toàn trường', icon: 'clock' },
       { to: '/hr?tab=devices', label: 'Ánh xạ Máy chấm công', icon: 'settings' },
@@ -580,7 +576,7 @@ const isNavItemActive = (itemTo, pathname, search) => {
     return true;
   }
 
-  if (targetPath === '/payroll' || targetPath === '/timekeeping' || targetPath === '/campuses') {
+  if (targetPath === '/payroll' || targetPath === '/timekeeping' || targetPath === '/campuses' || targetPath === '/accounts') {
     // Mỗi vai trò chỉ có duy nhất 1 mục trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
     return true;
   }
@@ -590,13 +586,6 @@ const isNavItemActive = (itemTo, pathname, search) => {
       return currentTab === targetTab;
     }
     return !currentTab || currentTab === 'employees';
-  }
-
-  if (targetPath === '/accounts') {
-    if (targetTab) {
-      return currentTab === targetTab;
-    }
-    return !currentTab || currentTab === 'internal';
   }
 
   if (targetPath === '/profile') {

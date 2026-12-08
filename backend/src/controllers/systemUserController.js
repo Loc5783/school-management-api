@@ -1730,7 +1730,7 @@ const deactivateInternalAccount = async (req, res) => {
 
 const generateRandomReadablePassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let pass = 'Hn@';
+  let pass = 'Kd@';
   for (let i = 0; i < 6; i += 1) {
     pass += chars.charAt(crypto.randomInt(0, chars.length));
   }

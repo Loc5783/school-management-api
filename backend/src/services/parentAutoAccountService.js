@@ -26,7 +26,7 @@ const Student = require('../models/zone3_school/Student');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 
 const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '123456';
-const BCRYPT_SALT_ROUNDS = 10;
+const BCRYPT_SALT_ROUNDS = 12;
 const PHONE_ACCOUNT_REGEX = /^0\d{9,10}$/;
 const EMAIL_ACCOUNT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -253,7 +253,8 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
     orClauses.push({ role: 'parent', 'profile.phone': { $in: [...candidatePhones] } });
   }
   if (candidateEmails.size > 0) {
-    orClauses.push({ role: 'parent', 'profile.email': { $in: [...candidateEmails] } });
+    // Lấy cả tài khoản nhân sự nội bộ lẫn phụ huynh để tránh ghi trùng profile.email gây lỗi E11000 unique index
+    orClauses.push({ 'profile.email': { $in: [...candidateEmails] } });
   }
 
   const existingUsers = orClauses.length > 0
@@ -270,15 +271,24 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
   const parentByPhone = new Map();
   const parentByEmail = new Map();
   const occupiedUsernamesLower = new Set();
+  const occupiedEmailsLower = new Set();
 
   for (const u of existingUsers) {
     const unameLower = String(u.username || '').trim().toLowerCase();
-    if (unameLower) occupiedUsernamesLower.add(unameLower);
+    const uMailLower = normalizeParentEmailUsername(u.profile?.email);
+    if (unameLower) {
+      occupiedUsernamesLower.add(unameLower);
+      if (EMAIL_ACCOUNT_REGEX.test(unameLower)) occupiedEmailsLower.add(unameLower);
+    }
+    if (uMailLower) {
+      occupiedEmailsLower.add(uMailLower);
+      occupiedUsernamesLower.add(uMailLower);
+    }
     if (u.role !== 'parent') continue;
 
     if (unameLower) parentByUsername.set(unameLower, u);
     const uPhone = normalizeParentPhoneUsername(u.profile?.phone) || normalizeParentPhoneUsername(u.username);
-    const uEmail = normalizeParentEmailUsername(u.profile?.email) || normalizeParentEmailUsername(u.username);
+    const uEmail = uMailLower || normalizeParentEmailUsername(u.username);
     if (uPhone && !parentByPhone.has(uPhone)) parentByPhone.set(uPhone, u);
     if (uEmail && !parentByEmail.has(uEmail)) parentByEmail.set(uEmail, u);
   }
@@ -333,7 +343,15 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
       }
     }
     if (enrichPhone && !existingUser.profile?.phone) bucket.enrichPhone = enrichPhone;
-    if (enrichEmail && !existingUser.profile?.email) bucket.enrichEmail = enrichEmail;
+    if (
+      enrichEmail &&
+      !existingUser.profile?.email &&
+      !occupiedEmailsLower.has(enrichEmail.toLowerCase())
+    ) {
+      bucket.enrichEmail = enrichEmail.toLowerCase();
+      occupiedEmailsLower.add(enrichEmail.toLowerCase());
+      occupiedUsernamesLower.add(enrichEmail.toLowerCase());
+    }
   };
 
   for (const group of primaryGroups) {
@@ -343,10 +361,10 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
     if (existingParent) {
       queueAttachToExistingParent(existingParent, studentObjectIds, group.phone, group.email);
     } else {
-      // Chọn username không va chạm với tài khoản nhân sự nội bộ (trường hợp giáo viên có con học tại trường)
+      // Chọn username và email không va chạm với tài khoản nhân sự nội bộ (trường hợp giáo viên có con học tại trường)
       const candidates = [
         group.phone,
-        group.email,
+        group.email && !occupiedEmailsLower.has(group.email.toLowerCase()) ? group.email : '',
         group.phone ? `ph.${group.phone}` : '',
         group.email ? `ph.${group.email}` : ''
       ].filter(Boolean);
@@ -354,7 +372,16 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
       const finalUsername = candidates.find((c) => !occupiedUsernamesLower.has(c.toLowerCase()));
       if (!finalUsername) continue;
 
+      const safeProfileEmail =
+        group.email && !occupiedEmailsLower.has(group.email.toLowerCase())
+          ? group.email.toLowerCase()
+          : '';
+
       occupiedUsernamesLower.add(finalUsername.toLowerCase());
+      if (safeProfileEmail) {
+        occupiedEmailsLower.add(safeProfileEmail);
+        occupiedUsernamesLower.add(safeProfileEmail);
+      }
       const now = new Date();
       inserts.push({
         insertOne: {
@@ -367,7 +394,7 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
             profile: {
               fullName: group.fullName,
               phone: group.phone || '',
-              email: group.email || ''
+              email: safeProfileEmail
             },
             parentInfo: {
               studentIds: studentObjectIds,

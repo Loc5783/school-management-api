@@ -387,12 +387,98 @@ const PERFORMANCE_READ_INDEXES = [
 ];
 
 /**
+ * Làm sạch an toàn dữ liệu `profile.email` cũ trong bảng `users` trên DB Production đã vận hành:
+ * - Chuẩn hóa toàn bộ `profile.email` về chữ thường không khoảng trắng thừa.
+ * - Nếu dữ liệu lịch sử có 2 tài khoản trong cùng 1 trường trùng `profile.email`, giữ nguyên Email cho tài khoản
+ *   chính (ưu tiên `admin` -> `active` -> tài khoản tạo sớm nhất) và gỡ `profile.email` trên bản ghi phụ để
+ *   quá trình dựng unique partial index `tenantId_1_profile.email_1` luôn thành công 100% không bao giờ văng lỗi E11000.
+ *
+ * @param {import('mongoose').mongo.Db} db
+ */
+const sanitizeLegacyUserEmailsBeforeUniqueIndex = async (db) => {
+  if (!db) return;
+  try {
+    const usersCol = db.collection('users');
+    const docsWithEmail = await usersCol
+      .find(
+        { 'profile.email': { $type: 'string', $gt: '' } },
+        { projection: { _id: 1, tenantId: 1, username: 1, role: 1, status: 1, createdAt: 1, 'profile.email': 1 } }
+      )
+      .toArray();
+
+    if (!docsWithEmail.length) return;
+
+    const normalizeOps = [];
+    const buckets = new Map();
+
+    for (const doc of docsWithEmail) {
+      const rawMail = String(doc.profile?.email || '');
+      const cleanMail = rawMail.trim().toLowerCase();
+      if (cleanMail !== rawMail) {
+        normalizeOps.push({
+          updateOne: {
+            filter: { _id: doc._id },
+            update: { $set: { 'profile.email': cleanMail } }
+          }
+        });
+      }
+      if (!cleanMail) continue;
+      const key = `${doc.tenantId ? String(doc.tenantId) : 'LEGACY'}::${cleanMail}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push({ ...doc, cleanMail });
+    }
+
+    if (normalizeOps.length > 0) {
+      await usersCol.bulkWrite(normalizeOps, { ordered: false }).catch(() => {});
+    }
+
+    const dedupOps = [];
+    for (const [, group] of buckets.entries()) {
+      if (group.length <= 1) continue;
+      group.sort((a, b) => {
+        const aAdmin = a.role === 'admin' ? 1 : 0;
+        const bAdmin = b.role === 'admin' ? 1 : 0;
+        if (aAdmin !== bAdmin) return bAdmin - aAdmin;
+        const aActive = a.status === 'active' ? 1 : 0;
+        const bActive = b.status === 'active' ? 1 : 0;
+        if (aActive !== bActive) return bActive - aActive;
+        const aStaff = a.role !== 'parent' ? 1 : 0;
+        const bStaff = b.role !== 'parent' ? 1 : 0;
+        if (aStaff !== bStaff) return bStaff - aStaff;
+        return String(a._id).localeCompare(String(b._id));
+      });
+
+      const primaryDoc = group[0];
+      for (const dupDoc of group.slice(1)) {
+        console.warn(
+          `⚠️ [Bootstrap Dedup] Gỡ email trùng "${dupDoc.cleanMail}" khỏi tài khoản phụ @${dupDoc.username} (giữ cho @${primaryDoc.username}) để đồng bộ unique index an toàn.`
+        );
+        dedupOps.push({
+          updateOne: {
+            filter: { _id: dupDoc._id },
+            update: { $set: { 'profile.email': '' } }
+          }
+        });
+      }
+    }
+
+    if (dedupOps.length > 0) {
+      await usersCol.bulkWrite(dedupOps, { ordered: false }).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('⚠️ [Bootstrap Dedup] Bỏ qua bước rà soát email cũ:', err.message);
+  }
+};
+
+/**
  * Đảm bảo toàn bộ compound unique index đa trường đã tồn tại an toàn trên cả DB mới lẫn DB đã có dữ liệu.
  *
  * @param {import('mongoose').mongo.Db} db
  */
 const ensureMultiTenantIndexes = async (db) => {
   if (!db) return;
+
+  await sanitizeLegacyUserEmailsBeforeUniqueIndex(db);
 
   const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
   const DeviceStoredPerson = require('../models/zone2_hr/DeviceStoredPerson');

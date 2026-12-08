@@ -457,7 +457,10 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
       .send({ clientOrigin: 'https://domain-cu-2026.vn' });
 
     expect(grantDomain1.status).toBe(200);
-    expect(grantDomain1.body.data.webhookUrl).toBe('https://domain-cu-2026.vn/api/attendance/webhook/HOANANG-CA');
+    expect(grantDomain1.body.data.webhookSecret).toMatch(/^[a-f0-9]{48}$/);
+    expect(grantDomain1.body.data.webhookUrl).toBe(
+      `https://domain-cu-2026.vn/api/attendance/webhook/token/${grantDomain1.body.data.webhookSecret}/HOANANG-CA`
+    );
 
     const inspectDomain1 = await callLocalConnector(connectorPort, {
       method: 'POST',
@@ -481,7 +484,7 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
 
     expect(grantDomain2.status).toBe(200);
     expect(grantDomain2.body.data.webhookUrl).toBe(
-      'https://mamnon-hoanang-cloud.edu.vn/api/attendance/webhook/HOANANG-CA'
+      `https://mamnon-hoanang-cloud.edu.vn/api/attendance/webhook/token/${grantDomain1.body.data.webhookSecret}/HOANANG-CA`
     );
 
     const inspectDomain2 = await callLocalConnector(connectorPort, {
@@ -741,7 +744,8 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
       .send({ operation: 'configure-webhook', clientOrigin: newDomainOrigin });
 
     expect(prepWebhook.status).toBe(200);
-    expect(prepWebhook.body.data.webhookUrl).toBe('https://hethong-mamnon-2027.vn/api/attendance/webhook/HOANANG-CA');
+    const expectedTokenPath = `/api/attendance/webhook/token/${prepWebhook.body.data.webhookSecret}/HOANANG-CA`;
+    expect(prepWebhook.body.data.webhookUrl).toBe(`https://hethong-mamnon-2027.vn${expectedTokenPath}`);
 
     const connectorWebhook = await callLocalConnector(connectorPort, {
       method: 'POST',
@@ -757,7 +761,7 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
     });
     expect(connectorWebhook.status).toBe(200);
     expect(lastConfiguredHttpHostXml).toContain('<hostName>hethong-mamnon-2027.vn</hostName>');
-    expect(lastConfiguredHttpHostXml).toContain('<url>/api/attendance/webhook/HOANANG-CA</url>');
+    expect(lastConfiguredHttpHostXml).toContain(`<url>${expectedTokenPath}</url>`);
     expect(lastConfiguredHttpHostXml).toContain('<protocolType>HTTPS</protocolType>');
 
     const saveWebhook = await request(app)
@@ -771,10 +775,10 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
       });
 
     expect(saveWebhook.status).toBe(200);
-    expect(saveWebhook.body.data.webhookUrl).toBe('https://hethong-mamnon-2027.vn/api/attendance/webhook/HOANANG-CA');
+    expect(saveWebhook.body.data.webhookUrl).toBe(`https://hethong-mamnon-2027.vn${expectedTokenPath}`);
 
     const updatedDev = await TimekeepingDevice.findById(lockedDeviceAId).lean();
-    expect(updatedDev.webhookConfiguredUrl).toBe('https://hethong-mamnon-2027.vn/api/attendance/webhook/HOANANG-CA');
+    expect(updatedDev.webhookConfiguredUrl).toBe(`https://hethong-mamnon-2027.vn${expectedTokenPath}`);
   });
 
   test('4. Phân quyền mở khóa Serial (chỉ Kỹ thuật Nhà cung cấp), Dịch tiếng Việt 100% & Luồng thời gian thực cách ly theo trường', async () => {
@@ -807,8 +811,17 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
       serialNumber: 'DS-K1T320MFWX-CAMPUS-B-888'
     });
 
-    const foreignWebhookAttempt = await request(app)
+    const freshTenantA = await Tenant.findById(tenantA._id).select('webhookSecret').lean();
+    const tenantASecuredWebhookPath = `/api/attendance/webhook/token/${freshTenantA.webhookSecret}/HOANANG-CA`;
+
+    // Gọi thiếu secret token phải bị chặn 401 ngay lập tức
+    const unauthWebhookAttempt = await request(app)
       .post('/api/attendance/webhook/HOANANG-CA')
+      .send({ AccessControllerEvent: { shortSerialNumber: 'DS-K1T320MFWX-CAMPUS-A-001' } });
+    expect(unauthWebhookAttempt.status).toBe(401);
+
+    const foreignWebhookAttempt = await request(app)
+      .post(tenantASecuredWebhookPath)
       .send({
         AccessControllerEvent: {
           deviceName: 'May la',
@@ -828,7 +841,7 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
 
     // 2) Máy đúng của Phân hiệu A quét mặt bé -> phát thông báo tiếng Việt tự nhiên CHỈ cho Phân hiệu A
     const validGateScan = await request(app)
-      .post('/api/attendance/webhook/HOANANG-CA')
+      .post(tenantASecuredWebhookPath)
       .send({
         AccessControllerEvent: {
           deviceName: 'Cong Chinh Phan hieu A',

@@ -489,5 +489,51 @@ describe('Account Identity (Unique Username & Email), Bcrypt Encryption, Flexibl
     expect(loginRevokedByUsername.status).toBe(401);
     expect(loginRevokedByUsername.body.code).toBe('ACCOUNT_LOCKED');
   });
+
+  test('6. Ca biên Production: Tự động đồng bộ Phụ huynh khi Giáo viên có con học tại trường không gây lỗi E11000 unique email, và Bootstrap Index tự khử trùng dữ liệu lịch sử an toàn', async () => {
+    const { ensureMultiTenantIndexes } = require('../src/services/multiTenantIndexService');
+
+    // Học sinh là con ruột của Cô giáo Phương Thảo (khai báo trùng Email phuongthao.gv@kindexa.edu.vn nhưng có SĐT riêng)
+    const teacherChild = await Student.create({
+      tenantId: tenantA._id,
+      studentCode: 'HS-KD-003',
+      fullName: 'Bé Trần Thảo Nhi (Con cô Phương Thảo)',
+      birthDate: new Date('2021-11-20'),
+      gender: 'female',
+      classroomId: classroomA._id,
+      className: classroomA.name,
+      status: 'enrolled',
+      parents: [
+        {
+          fullName: 'Cô Ngô Thị Phương Thảo',
+          relationship: 'mother',
+          phone: '0912345678',
+          email: 'phuongthao.gv@kindexa.edu.vn',
+          isPrimary: true
+        }
+      ]
+    });
+
+    const autoSyncRes = await request(app)
+      .post('/api/system/parents/auto-sync')
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({});
+
+    expect(autoSyncRes.status).toBe(200);
+    expect(autoSyncRes.body.data.createdCount).toBeGreaterThanOrEqual(1);
+
+    // Tài khoản Phụ huynh mới vẫn được tạo bằng SĐT 0912345678, không va chạm unique email của tài khoản Giáo viên
+    const autoParent = await User.findOne({
+      tenantId: tenantA._id,
+      role: 'parent',
+      username: '0912345678'
+    }).lean();
+    expect(autoParent).not.toBeNull();
+    expect(autoParent.profile.email).toBe('');
+    expect(autoParent.parentInfo.studentIds.map(String)).toContain(String(teacherChild._id));
+
+    // Kiểm chứng ensureMultiTenantIndexes chạy lặp lại an toàn 100% trên DB đang hoạt động
+    await expect(ensureMultiTenantIndexes(bootstrapInstance.connection.db)).resolves.toBeUndefined();
+  });
 });
 

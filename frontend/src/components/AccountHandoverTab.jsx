@@ -71,18 +71,19 @@ const buildHandoverCopyText = (item, loginUrl) => {
       : '• Mật khẩu: (Liên hệ quản trị trường nếu cần cấp lại)';
 
   return [
-    `PHIẾU BÀN GIAO TÀI KHOẢN — ${(item.schoolName || 'NHÀ TRƯỜNG').toUpperCase()}`,
+    `PHIẾU BÀN GIAO TÀI KHOẢN KINDEXA — ${(item.schoolName || 'NHÀ TRƯỜNG').toUpperCase()}`,
     `--------------------------------------------`,
     `• Người nhận: ${item.fullName}`,
     `• Vai trò: ${roleDesc}`,
     ...(item.schoolCode ? [`• Mã trường / Phân hiệu: ${item.schoolCode}`] : []),
-    `• Tên đăng nhập: ${item.username}`,
+    `• Tên tài khoản: ${item.username}`,
+    ...(item.email ? [`• Email đăng nhập: ${item.email}`] : []),
     pwdLine,
     `• Đường dẫn đăng nhập: ${loginUrl}`,
     `--------------------------------------------`,
     `HƯỚNG DẪN ĐĂNG NHẬP & SỬ DỤNG (3 BƯỚC):`,
     `1. Mở trình duyệt điện thoại/máy tính truy cập: ${loginUrl}`,
-    `2. Nhập Mã trường${item.schoolCode ? ` (${item.schoolCode})` : ''}, Tên đăng nhập (${item.username}) và Mật khẩu khởi tạo ở trên.`,
+    `2. Nhập Tên tài khoản (${item.username})${item.email ? ` hoặc Email (${item.email})` : ''} và Mật khẩu khởi tạo ở trên${item.schoolCode ? ` (Mã trường ${item.schoolCode} nếu hệ thống yêu cầu)` : ''}.`,
     `3. Sau khi vào hệ thống, bấm vào tên tài khoản góc phải trên -> chọn "Hồ sơ cá nhân" -> "Đổi mật khẩu" để đặt mật khẩu riêng.`
   ].join('\n');
 };
@@ -249,7 +250,7 @@ export default function AccountHandoverTab({
 
   const generateReadableRandomPwd = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    let pass = 'Hn@';
+    let pass = 'Kd@';
     for (let i = 0; i < 6; i += 1) {
       pass += chars.charAt(Math.floor(Math.random() * chars.length));
     }
@@ -598,8 +599,8 @@ export default function AccountHandoverTab({
                       <ol>
                         <li>Quét mã QR góc phải hoặc mở trình duyệt vào đường dẫn đăng nhập ở trên.</li>
                         <li>
-                          Nhập {item.schoolCode ? <>Mã trường <b>{item.schoolCode}</b>, </> : null}
-                          Tên đăng nhập <b>{item.username}</b> và Mật khẩu khởi tạo.
+                          Nhập Tên tài khoản <b>{item.username}</b>
+                          {item.email ? <> (hoặc Email <b>{item.email}</b>)</> : null} và Mật khẩu khởi tạo.
                         </li>
                         <li>
                           Vào mục <b>Hồ sơ cá nhân → Đổi mật khẩu</b> ngay sau lần đầu đăng nhập để bảo mật.
@@ -686,7 +687,8 @@ export default function AccountHandoverTab({
               <div style={{ display: 'grid', gap: '5px', fontSize: '13.5px' }}>
                 <div>• Đường dẫn đăng nhập: <strong>{loginUrl}</strong></div>
                 {item.schoolCode && <div>• Mã trường / Phân hiệu: <strong>{item.schoolCode}</strong></div>}
-                <div>• Tên đăng nhập: <strong>{item.username}</strong></div>
+                <div>• Tên tài khoản: <strong>{item.username}</strong></div>
+                {item.email && <div>• Email đăng nhập: <strong>{item.email}</strong></div>}
                 <div>
                   • Mật khẩu khởi tạo:{' '}
                   <strong>
@@ -708,7 +710,7 @@ export default function AccountHandoverTab({
               <strong>Hướng dẫn 3 bước thực hiện dành cho người nhận:</strong>
               <ol style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
                 <li>Quét mã QR bên trên bằng điện thoại hoặc truy cập đường dẫn <strong>{loginUrl}</strong>.</li>
-                <li>Nhập đúng Mã trường (nếu có), Tên đăng nhập và Mật khẩu khởi tạo được in trên phiếu này.</li>
+                <li>Nhập Tên tài khoản (hoặc Email đăng nhập) và Mật khẩu khởi tạo được in trên phiếu này.</li>
                 <li>Sau khi đăng nhập thành công, vào mục <strong>Hồ sơ cá nhân → Đổi mật khẩu</strong> để đặt mật khẩu riêng bảo mật.</li>
               </ol>
             </div>
@@ -782,7 +784,7 @@ export default function AccountHandoverTab({
                     placeholder={
                       reissueTarget.role === 'parent'
                         ? 'Để trống đặt về mặc định 123456 hoặc nhập từ 6 ký tự'
-                        : 'Để trống tự tạo dạng Hn@xxxxxx hoặc nhập >= 8 ký tự'
+                        : 'Để trống tự tạo dạng Kd@xxxxxx hoặc nhập >= 8 ký tự'
                     }
                   />
                 </label>
