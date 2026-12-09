@@ -2184,7 +2184,7 @@ export default function FinanceManagement() {
                   gap: 8
                 }}
               >
-                <strong style={{ fontSize: 13, color: '#1B6B32' }}>⚡ Chọn nhanh biểu phí đã lưu kỳ {form.period}:</strong>
+                <strong style={{ fontSize: 13, color: '#1B6B32' }}>Chọn nhanh biểu phí đã lưu kỳ {form.period}:</strong>
                 {savedFormSchedules.map((sch) => (
                   <button
                     key={sch._id}

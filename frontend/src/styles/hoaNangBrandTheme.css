@@ -2565,12 +2565,54 @@ html body .hn-switch-card.is-on .hn-switch-pill {
 
 html body .asset-tabs,
 html body .guard-tabs,
+html body .report-tabs,
+html body .account-tabs,
 html body .attendance-workflow-tabs,
 html body .filter-tabs,
-html body .hik-workspace-tabs,
+html body .hik-workspace-tabs {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 6px !important;
+  border-radius: 16px !important;
+  background: #F4ECD6 !important;
+  border: 1px solid #DFD3B6 !important;
+}
+
 html body .status-controls {
   background: #F4ECD6 !important;
   border-color: #DFD3B6 !important;
+}
+
+html body .asset-tabs button,
+html body .guard-tabs button,
+html body .report-tabs button,
+html body .account-tabs button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 1 auto !important;
+  gap: 7px !important;
+  min-height: 41px !important;
+  padding: 7px 14px !important;
+  border-radius: 11px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #1E293B !important;
+  font-size: 13.8px !important;
+  font-weight: 800 !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+}
+
+html body .asset-tabs button:hover:not(.active),
+html body .guard-tabs button:hover:not(.active),
+html body .report-tabs button:hover:not(.active),
+html body .account-tabs button:hover:not(.active) {
+  background: #E8F6D5 !important;
+  border-color: #BCE784 !important;
+  color: #18622D !important;
 }
 
 html body .asset-tabs button.active,
@@ -2790,23 +2832,32 @@ html body .tk-self-banner-notice {
 /* Bố cục khung Hub & Đồng bộ hoàn toàn Thanh Tab chính + Tab con */
 html body .timekeeping-hub {
   display: grid;
-  gap: 18px;
-  margin-bottom: 18px;
+  gap: 16px;
+  margin-bottom: 16px;
   padding: 0 !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
 }
 
+html body .hr-workspace > .timekeeping-hub {
+  margin-bottom: 0 !important;
+}
+
 html body .timekeeping-hub-tabs {
-  display: grid !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
   gap: 6px !important;
   padding: 6px !important;
   border-radius: 16px !important;
   background: #F4ECD6 !important;
   border: 1px solid #DFD3B6 !important;
   box-shadow: 0 3px 10px rgba(92, 70, 28, 0.04) !important;
-  overflow-x: auto;
+}
+
+html body .timekeeping-hub--equal > .timekeeping-hub-tabs > button {
+  flex: 1 1 190px !important;
 }
 
 html body .method-tabs {
@@ -2822,16 +2873,26 @@ html body .method-tabs {
 
 html body .timekeeping-hub-tabs button,
 html body .method-tabs button {
-  min-height: 44px !important;
-  padding: 8px 16px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 1 auto !important;
+  width: auto !important;
+  gap: 8px !important;
+  min-height: 42px !important;
+  padding: 8px 15px !important;
   border-radius: 12px !important;
   border: 1px solid transparent !important;
   background: transparent !important;
-  color: var(--hn-navy) !important;
+  color: #1E293B !important;
   font-family: var(--hn-font-body) !important;
-  font-size: 13.5px !important;
+  font-size: 13.8px !important;
   font-weight: 800 !important;
+  line-height: 1.3 !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
   box-shadow: none !important;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease !important;
 }
 
 html body .timekeeping-hub-tabs button:hover:not(.active),
@@ -3289,7 +3350,11 @@ html body .history-empty {
 
 @media (max-width: 820px) {
   html body .timekeeping-hub-tabs {
-    grid-template-columns: 1fr !important;
+    overflow-x: auto !important;
+  }
+
+  html body .timekeeping-hub--equal > .timekeeping-hub-tabs > button {
+    flex: 1 1 150px !important;
   }
 
   html body .tk-form-row-3,
@@ -4310,7 +4375,7 @@ html body .student-row .status-controls .status-option {
   white-space: nowrap !important;
 }
 
-@media (max-width: 1180px) {
+  @media (max-width: 1180px) {
   html body .student-row {
     grid-template-columns: 30px 42px minmax(0, 1fr) !important;
   }
@@ -4320,3 +4385,466 @@ html body .student-row .status-controls .status-option {
     grid-column: 2 / -1 !important;
   }
 }
+
+/* --- 16.7. Chuẩn hóa trang Nhân sự (/hr) độ tương phản cao, chữ rõ nét & bảng thoáng ổn định --- */
+html body .hr-workspace {
+  gap: 16px !important;
+}
+
+html body .hr-summary {
+  gap: 14px !important;
+}
+
+html body .hr-summary article {
+  padding: 18px 20px !important;
+  border-radius: 16px !important;
+  border: 1px solid #DFD3B6 !important;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+  box-shadow: 0 4px 14px rgba(92, 70, 28, 0.04) !important;
+}
+
+html body .hr-summary article > span {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 12px !important;
+  background: #E8F8D1 !important;
+  color: #1B6B32 !important;
+  flex-shrink: 0;
+}
+
+html body .hr-summary small {
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.03em !important;
+  color: #334155 !important;
+  line-height: 1.35 !important;
+}
+
+html body .hr-summary strong {
+  margin-top: 4px !important;
+  font-size: 21px !important;
+  font-weight: 800 !important;
+  color: #0F172A !important;
+  line-height: 1.2 !important;
+}
+
+html body .hr-workspace .student-filters {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 14px 22px 4px !important;
+}
+
+html body .hr-workspace .student-filters .search-box {
+  flex: 1 1 290px !important;
+  min-width: 240px !important;
+}
+
+html body .hr-workspace .student-filters select {
+  flex: 0 1 190px !important;
+  min-height: 42px !important;
+  font-size: 13.8px !important;
+  font-weight: 700 !important;
+  color: #1E293B !important;
+}
+
+html body .hr-workspace .data-table th {
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  color: #1E293B !important;
+  padding: 12px 14px !important;
+  white-space: nowrap !important;
+}
+
+html body .hr-workspace .data-table td {
+  font-size: 13.8px !important;
+  color: #0F172A !important;
+  padding: 13px 14px !important;
+  vertical-align: middle !important;
+}
+
+html body .hr-workspace .data-table td small {
+  font-size: 12.8px !important;
+  color: #334155 !important;
+  line-height: 1.45 !important;
+}
+
+/* ============================================================================
+ * 16.8. CHUẨN HÓA TOÀN DIỆN MARGIN, PADDING, THẲNG LỀ 22PX & HỘP THOẠI MODAL
+ *       (Triệt tiêu 100% lỗi khối con sát viền 0px, dính sát 2 thẻ & chật dòng Modal)
+ * ============================================================================ */
+
+/* --- A. Nhịp thở dọc (Vertical Rhythm 18px–20px) giữa mọi khối thẻ liên tiếp --- */
+html body .timekeeping-management-container,
+html body .staffing-page,
+html body .internal-comm-workspace {
+  display: grid !important;
+  gap: 18px !important;
+  align-content: start !important;
+}
+
+/* Bảo vệ an toàn: Hai thẻ .content-card đứng liền nhau trong luồng block thông thường
+   luôn có khoảng thở tối thiểu 18px, không bao giờ dính sát viền nhau */
+html body :not(.hr-summary):not(.cashbook-totals):not(.staffing-metrics):not(.classroom-summary-grid)
+  > .content-card + .content-card {
+  margin-top: 0;
+}
+
+html body .page-content > .content-card + .content-card,
+html body .classroom-page > .content-card + .content-card,
+html body .campus-settings-workspace > .content-card + .content-card {
+  margin-top: 18px !important;
+}
+
+/* --- B. Thẳng hàng trục dọc 22px cho toàn bộ thẻ padding: 0 (.hr-workspace, .staffing-section, .account-list-card) --- */
+html body .hr-workspace .student-list-card > .table-wrap,
+html body .account-list-card > .table-wrap {
+  padding: 12px 22px 20px !important;
+}
+
+html body .hr-workspace .student-list-card > :is(.student-pagination, .table-pagination),
+html body .account-list-card > :is(.student-pagination, .table-pagination),
+html body .staffing-section > :is(.student-pagination, .table-pagination) {
+  margin: 0 !important;
+  padding: 14px 22px 20px !important;
+  border-top: 1px solid #EAE0C8 !important;
+}
+
+html body .hr-workspace .student-list-card > .staff-account-panel {
+  margin: 4px 22px 22px !important;
+  padding: 18px 20px !important;
+  border-radius: 16px !important;
+  border: 1px solid #D8E6C3 !important;
+  background: linear-gradient(135deg, #F6FDE9 0%, #FFFDF7 100%) !important;
+}
+
+html body .hr-workspace .student-list-card > :is(.empty-state, .inline-loader, .history-empty),
+html body .staffing-section > :is(.empty-state, .inline-loader, .history-empty),
+html body .account-list-card > :is(.empty-state, .inline-loader, .history-empty) {
+  margin: 18px 22px 22px !important;
+}
+
+html body .hr-workspace .student-list-card > :is(.form-error, .timekeeping-notice, .notice, .form-success),
+html body .staffing-section > :is(.form-error, .timekeeping-notice, .notice, .form-success),
+html body .account-list-card > :is(.form-error, .timekeeping-notice, .notice, .form-success) {
+  margin: 14px 22px 0 !important;
+}
+
+html body .staffing-section > .staffing-shift-list {
+  padding: 16px 22px 20px !important;
+  display: grid !important;
+  gap: 10px !important;
+}
+
+/* --- C. Khối Bảng công nhân sự theo ngày (DailyTimekeeping) — Không bao giờ chạm viền Card --- */
+html body .dtk-kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)) !important;
+  gap: 12px !important;
+  margin: 16px 0 14px !important;
+}
+
+html body .dtk-kpi-card {
+  text-align: left !important;
+  padding: 13px 15px !important;
+  border-radius: 14px !important;
+  cursor: pointer !important;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease !important;
+}
+
+html body .dtk-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+html body .dtk-kpi-label {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: #334155 !important;
+  line-height: 1.35 !important;
+}
+
+html body .dtk-kpi-value {
+  font-size: 22px !important;
+  font-weight: 800 !important;
+  margin-top: 4px !important;
+  line-height: 1.15 !important;
+}
+
+html body .dtk-filter-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+}
+
+html body .dtk-filter-bar .search-box {
+  flex: 1 1 260px !important;
+  min-height: 42px !important;
+}
+
+html body .dtk-filter-bar select {
+  flex: 0 1 220px !important;
+  min-width: 200px !important;
+  min-height: 42px !important;
+  padding: 0 34px 0 14px !important;
+  border-radius: 11px !important;
+  border: 1.5px solid #CBD5E1 !important;
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+/* Khi DailyTimekeeping nằm trong .hr-workspace (.student-list-card có padding: 0),
+   tự động cấp lề ngang 22px chuẩn để thẳng tắp với .card-heading và .table-wrap */
+html body .hr-workspace .daily-timekeeping-card > .dtk-kpi-grid {
+  margin: 16px 22px 14px !important;
+}
+
+html body .hr-workspace .daily-timekeeping-card > .dtk-filter-bar {
+  margin: 0 22px 4px !important;
+}
+
+/* --- D. Bố cục Điều chuyển lớp học sinh (StudentTransferManagement) thoáng & responsive --- */
+html body .student-transfer-grid {
+  display: grid !important;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr) !important;
+  gap: 22px !important;
+  padding: 18px 22px 22px !important;
+  align-items: start !important;
+}
+
+html body :not(.hr-workspace) > .student-list-card > .student-transfer-grid {
+  padding: 4px 0 0 !important;
+}
+
+html body .student-transfer-sidebar {
+  border-right: 1px solid #E5DCC4 !important;
+  padding-right: 20px !important;
+}
+
+@media (max-width: 960px) {
+  html body .student-transfer-grid {
+    grid-template-columns: 1fr !important;
+    gap: 18px !important;
+  }
+
+  html body .student-transfer-sidebar {
+    border-right: 0 !important;
+    border-bottom: 1px solid #E5DCC4 !important;
+    padding-right: 0 !important;
+    padding-bottom: 18px !important;
+  }
+}
+
+/* --- E. Chuẩn hóa toàn bộ Hộp thoại Modal (.modal-backdrop, .account-modal-backdrop, .hik-modal-backdrop) --- */
+html body :is(.modal-backdrop, .account-modal-backdrop, .hik-modal-backdrop) {
+  padding: 20px !important;
+  overflow-y: auto !important;
+}
+
+/* Triệt tiêu lỗi âm margin (-25px) của .classroom-modal làm chữ thò sát viền hộp thoại */
+html body .classroom-modal {
+  padding: 24px !important;
+  border-radius: 20px !important;
+}
+
+html body .classroom-modal > .card-heading {
+  margin: 0 0 18px !important;
+  padding: 0 0 16px !important;
+  border-bottom: 1px solid #EAE0C8 !important;
+}
+
+/* Mở rộng khoảng cách dòng trong .classroom-form-fields (sửa lỗi gap dọc 2px làm dính sát chữ & ô nhập) */
+html body .classroom-form-fields {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 16px 18px !important;
+  margin-top: 4px !important;
+}
+
+html body .classroom-form-fields label:not(.button):not([class*='checkbox']):not([class*='verify-check']):not([class*='switch']),
+html body :is(.modal-backdrop, .account-modal-backdrop) .student-form-grid label:not(.button):not([class*='checkbox']):not([class*='verify-check']):not([class*='switch']) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 7px !important;
+  font-size: 13.8px !important;
+  font-weight: 700 !important;
+  color: #1E293B !important;
+  line-height: 1.4 !important;
+}
+
+html body .classroom-form-fields :is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']):not([type='range']), select, textarea),
+html body :is(.modal-backdrop, .account-modal-backdrop) .student-form-grid :is(input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']):not([type='range']), select, textarea) {
+  min-height: 43px !important;
+  padding: 9px 13px !important;
+  font-size: 14.5px !important;
+  color: #0F172A !important;
+  border-radius: 11px !important;
+}
+
+html body .modal-backdrop > :is(.student-form, .hr-modal, .cashbook-modal) {
+  padding: 24px !important;
+  border-radius: 20px !important;
+}
+
+html body .modal-backdrop > :is(.student-form, .hr-modal, .cashbook-modal) > .card-heading {
+  margin: 0 0 18px !important;
+  padding: 0 0 16px !important;
+  border-bottom: 1px solid #EAE0C8 !important;
+}
+
+html body .modal-backdrop > :is(.student-form, .hr-modal, .cashbook-modal, .classroom-modal) > :is(.form-error, .timekeeping-notice, .form-success) {
+  margin: 0 0 16px !important;
+}
+
+html body :is(.modal-backdrop, .account-modal-backdrop) .student-form-grid {
+  gap: 16px 18px !important;
+}
+
+html body .acc-fields-grid-3,
+html body .acc-fields-grid-2 {
+  gap: 15px 16px !important;
+}
+
+html body .acc-role-card strong {
+  font-size: 13.5px !important;
+  color: #0F172A !important;
+}
+
+html body .acc-role-card small {
+  font-size: 12.2px !important;
+  color: #334155 !important;
+  line-height: 1.4 !important;
+}
+
+html body .modal-backdrop > :is(.student-form, .hr-modal, .cashbook-modal, .classroom-modal) .form-actions {
+  margin-top: 22px !important;
+  padding-top: 16px !important;
+  border-top: 1px solid #EAE0C8 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex-wrap: wrap !important;
+  gap: 10px !important;
+}
+
+html body .pickup-verify-check {
+  font-size: 13.8px !important;
+  color: #1E293B !important;
+  font-weight: 600 !important;
+  gap: 10px !important;
+  margin: 11px 0 !important;
+}
+
+/* --- F. Nâng cỡ chữ & độ tương phản dễ đọc cho Phân hệ Bảo vệ (/guard) & Quản lý Lớp học (/classrooms) --- */
+html body .classroom-name-cell strong {
+  font-size: 14.5px !important;
+  color: #0F172A !important;
+}
+
+html body .classroom-name-cell small,
+html body .classroom-muted,
+html body .classroom-capacity {
+  font-size: 12.8px !important;
+  color: #334155 !important;
+}
+
+html body .classroom-subject {
+  font-size: 12.5px !important;
+  padding: 5px 10px !important;
+}
+
+html body .guard-metrics small,
+html body .guard-report-metrics small,
+html body .guard-handover-snapshot small,
+html body .guard-date-filter {
+  font-size: 11.8px !important;
+  color: #334155 !important;
+  letter-spacing: 0.03em !important;
+}
+
+html body .guard-metrics em,
+html body .guard-compact-list small,
+html body .guard-alert-list small,
+html body .guard-student-results small,
+html body .guard-log-list small,
+html body .guard-visitor-list small,
+html body .guard-delivery-list small,
+html body .guard-handover-list article > small,
+html body .guard-empty-note small {
+  font-size: 12.5px !important;
+  color: #334155 !important;
+  line-height: 1.45 !important;
+}
+
+html body .guard-compact-list strong,
+html body .guard-alert-list strong,
+html body .guard-student-results strong,
+html body .guard-log-list strong,
+html body .guard-visitor-list strong,
+html body .guard-incident-list header strong,
+html body .guard-delivery-list strong,
+html body .guard-empty-note strong,
+html body .guard-priority-list article strong {
+  font-size: 14px !important;
+  color: #0F172A !important;
+}
+
+html body .guard-quick-actions button,
+html body .guard-quick-actions a,
+html body .guard-student-results .button,
+html body .guard-visitor-list .button {
+  font-size: 13px !important;
+}
+
+html body .guard-visitor-list p,
+html body .guard-incident-list > article > p,
+html body .guard-delivery-list p,
+html body .guard-handover-list p,
+html body .guard-form-help {
+  font-size: 13.5px !important;
+  color: #1E293B !important;
+  line-height: 1.55 !important;
+}
+
+@media (max-width: 720px) {
+  html body :is(.modal-backdrop, .account-modal-backdrop, .hik-modal-backdrop) {
+    padding: 12px !important;
+  }
+
+  html body .classroom-form-fields,
+  html body .modal-backdrop .student-form-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+
+  html body .hr-workspace .student-list-card > .table-wrap,
+  html body .account-list-card > .table-wrap {
+    padding: 10px 14px 16px !important;
+  }
+
+  html body .hr-workspace .daily-timekeeping-card > .dtk-kpi-grid {
+    margin: 14px 14px 12px !important;
+  }
+
+  html body .hr-workspace .daily-timekeeping-card > .dtk-filter-bar {
+    margin: 0 14px 4px !important;
+  }
+
+  html body .hr-workspace .student-list-card > :is(.student-pagination, .table-pagination),
+  html body .account-list-card > :is(.student-pagination, .table-pagination),
+  html body .staffing-section > :is(.student-pagination, .table-pagination) {
+    padding: 12px 14px 16px !important;
+  }
+
+  html body .hr-workspace .student-list-card > .staff-account-panel,
+  html body .hr-workspace .student-list-card > :is(.empty-state, .inline-loader, .history-empty) {
+    margin-inline: 14px !important;
+  }
+}
+
+

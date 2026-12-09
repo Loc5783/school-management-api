@@ -1055,7 +1055,7 @@ const receiveDailyProcurementBatch = async ({
                         ...(tenantId ? { tenantId } : {}),
                         recipientId: u._id,
                         createdBy: actorUser._id,
-                        title: `🧾 Chứng từ nghiệm thu thực phẩm Bếp (${orderCodesText})`,
+                        title: `Chứng từ nghiệm thu thực phẩm Bếp (${orderCodesText})`,
                         message: `${actorName} vừa nghiệm thu ${importedResults.length} mặt hàng thực phẩm (Tổng: ${totalPoValue.toLocaleString('vi-VN')}đ). Đã đồng bộ sang Sổ chi mua sắm để Kế toán thanh toán NCC.`,
                         type: 'finance',
                         link: '/accounting/expenses'

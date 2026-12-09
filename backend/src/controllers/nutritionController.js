@@ -1024,7 +1024,7 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
                 addNotif(
                     chef._id,
                     hasAllergyTrays
-                        ? `⚠ Thực đơn đã duyệt & Lưu ý khay dị ứng: ${menu.className} (Tuần ${menu.weekNumber})`
+                        ? `Thực đơn đã duyệt & Lưu ý khay dị ứng: ${menu.className} (Tuần ${menu.weekNumber})`
                         : `Thực đơn đã duyệt: ${menu.className} (Tuần ${menu.weekNumber})`,
                     hasAllergyTrays
                         ? `${actorName} đã duyệt thực đơn Tuần ${menu.weekNumber} lớp ${menu.className}. Bếp lưu ý chuẩn bị KHAY ĂN RIÊNG cho: ${allergyDigest}.`
@@ -1051,7 +1051,7 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
                 addNotif(
                     u._id,
                     hasAllergyTrays
-                        ? `⚠ CẢNH BÁO DỊ ỨNG & Thực đơn lớp ${menu.className} (Tuần ${menu.weekNumber})`
+                        ? `CẢNH BÁO DỊ ỨNG & Thực đơn lớp ${menu.className} (Tuần ${menu.weekNumber})`
                         : `Thực đơn mới lớp ${menu.className} (Tuần ${menu.weekNumber})`,
                     hasAllergyTrays
                         ? `Thực đơn Tuần ${menu.weekNumber} đã công bố. LƯU Ý KHI CHIA SUẤT ĂN LỚP ${menu.className}: ${allergyDigest}.`
@@ -3069,7 +3069,7 @@ const dispatchAutoInventoryNotifications = async (alerts, req) => {
         const docs = recipients.map((u) => ({
             ...(tenantId ? { tenantId } : {}),
             recipientId: u._id,
-            title: `⚠ Cảnh báo Kho Bếp bán trú (${urgentCount} mặt hàng cần xử lý)`,
+            title: `Cảnh báo Kho Bếp bán trú (${urgentCount} mặt hàng cần xử lý)`,
             message: `${detailParts.join(' · ')}. Vui lòng kiểm tra kho và lên phương án nhập bổ sung kịp thời.`,
             type: 'nutrition',
             link: u.role === 'accountant' ? '/accounting/expenses' : '/nutrition?tab=inventory',
@@ -3192,7 +3192,7 @@ const reportInventoryShortageController = async (req, res) => {
                     ...(tenantId ? { tenantId } : {}),
                     recipientId: u._id,
                     createdBy: req.user._id,
-                    title: `🚨 Đề xuất nhập kho thực phẩm khẩn (${requestCode})`,
+                    title: `Đề xuất nhập kho thực phẩm khẩn (${requestCode})`,
                     message: `${actorName} vừa gửi cảnh báo thực phẩm sắp hết / cạn kho (${itemBrief}) và lập phiếu đề xuất mua bổ sung để Ban Giám hiệu & Kế toán phê duyệt ngay.`,
                     type: 'nutrition',
                     link: u.role === 'accountant' ? '/accounting/expenses' : '/nutrition?tab=inventory'

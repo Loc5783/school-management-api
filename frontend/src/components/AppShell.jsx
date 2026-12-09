@@ -311,12 +311,8 @@ const hrNavSections = [
     icon: 'users',
     theme: 'hr',
     items: [
-      { to: '/hr', label: 'Hồ sơ Nhân sự & Hợp đồng', icon: 'users' },
+      { to: '/hr', label: 'Hồ sơ, Phân ca & Chấm công', icon: 'users' },
       { to: '/accounts', label: 'Cấp Tài khoản & Bàn giao', icon: 'shield' },
-      { to: '/hr?tab=staffing', label: 'Phân công Giáo viên & Ca', icon: 'calendar' },
-      { to: '/hr?tab=timekeeping', label: 'Chấm công toàn trường', icon: 'clock' },
-      { to: '/hr?tab=devices', label: 'Ánh xạ Máy chấm công', icon: 'settings' },
-      { to: '/hr?tab=leave', label: 'Quản lý Đơn nghỉ phép', icon: 'fileText' },
       { to: '/payroll', label: 'Lập Bảng lương tháng', icon: 'money' },
     ],
   },
@@ -360,11 +356,7 @@ const accountantNavSections = [
     icon: 'money',
     theme: 'student',
     items: [
-      { to: '/finance?tab=invoices', label: 'Hóa đơn học phí', icon: 'card' },
-      { to: '/finance?tab=schedules', label: 'Thiết lập mức thu', icon: 'settings' },
-      { to: '/finance?tab=create', label: 'Lập học phí theo lớp', icon: 'users' },
-      { to: '/finance?tab=debts', label: 'Công nợ', icon: 'chart' },
-      { to: '/finance?tab=refunds', label: 'Hoàn học phí', icon: 'money' },
+      { to: '/finance', label: 'Học phí, Công nợ & Hoàn phí', icon: 'card' },
     ],
   },
   {
@@ -386,7 +378,6 @@ const accountantNavSections = [
     items: [
       { to: '/accounting/cashbook', label: 'Sổ thu – chi / Đối soát', icon: 'chart' },
       { to: '/accounting/report', label: 'Báo cáo kế toán', icon: 'chart' },
-      { to: '/finance?tab=report', label: 'Báo cáo kỳ thu', icon: 'chart' },
       { to: '/reports', label: 'Báo cáo tổng hợp', icon: 'chart' },
     ],
   },
@@ -486,31 +477,25 @@ const GUARD_SIDEBAR_STORAGE_KEY = 'guard_sidebar_open_groups';
 
 const guardNavSections = [
   {
-    id: 'guard-overview',
-    label: 'CA TRỰC & CHẤM CÔNG',
-    icon: 'grid',
-    theme: 'hr',
-    items: [
-      { to: '/guard?tab=overview', label: 'Tổng quan ca trực', icon: 'grid' },
-      { to: '/guard?tab=gate', label: 'Quét QR Học sinh & Cổng', icon: 'attendance' },
-      { to: '/pickups', label: 'Đối chiếu Đón trả trẻ & OTP', icon: 'card' },
-      { to: '/timekeeping', label: 'Chấm công vào/ra ca', icon: 'clock' },
-      { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
-      { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
-      { to: '/guard?tab=handover', label: 'Bàn giao ca trực', icon: 'clock' },
-      { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
-    ],
-  },
-  {
     id: 'guard-security',
     label: 'AN NINH & TRỰC CỔNG',
     icon: 'shield',
     theme: 'ops',
     items: [
-      { to: '/guard?tab=visitors', label: 'Khách ra/vào', icon: 'users' },
-      { to: '/guard?tab=deliveries', label: 'Giao nhận hàng & Thực phẩm', icon: 'utensils' },
-      { to: '/guard?tab=incidents', label: 'Sự cố an ninh', icon: 'alertCircle' },
-      { to: '/guard?tab=emergency', label: 'Xử lý khẩn cấp', icon: 'shield' },
+      { to: '/guard', label: 'Trực cổng, Khách & An ninh', icon: 'shield' },
+      { to: '/pickups', label: 'Đối chiếu Đón trả trẻ & OTP', icon: 'card' },
+    ],
+  },
+  {
+    id: 'guard-overview',
+    label: 'CA TRỰC & CHẤM CÔNG',
+    icon: 'clock',
+    theme: 'hr',
+    items: [
+      { to: '/timekeeping', label: 'Chấm công vào/ra ca', icon: 'clock' },
+      { to: '/my-staffing', label: 'Lịch phân công của tôi', icon: 'calendar' },
+      { to: '/my-leave-requests', label: 'Nghỉ phép cá nhân', icon: 'calendar' },
+      { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
   },
 ];
@@ -555,29 +540,15 @@ const isNavItemActive = (itemTo, pathname, search) => {
   }
 
   // Exact pathname match
-  if (targetPath === '/guard') {
-    if (targetTab) {
-      if (targetTab === 'overview') {
-        return !currentTab || currentTab === 'overview';
-      }
-      return currentTab === targetTab;
-    }
-    return !currentTab || currentTab === 'overview';
-  }
-
-  if (targetPath === '/finance') {
-    if (targetTab) {
-      if (targetTab === 'invoices') {
-        return !currentTab || currentTab === 'invoices' || !['invoices', 'refunds', 'schedules', 'create', 'debts', 'report'].includes(currentTab);
-      }
-      return currentTab === targetTab;
-    }
-    // Menu tổng hợp của Hiệu trưởng (/finance không gắn ?tab=) luôn sáng ở mọi tab con (Hóa đơn, Công nợ, Duyệt hoàn phí, Báo cáo)
-    return true;
-  }
-
-  if (targetPath === '/payroll' || targetPath === '/timekeeping' || targetPath === '/campuses' || targetPath === '/accounts') {
-    // Mỗi vai trò chỉ có duy nhất 1 mục trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con
+  if (
+    targetPath === '/payroll' ||
+    targetPath === '/timekeeping' ||
+    targetPath === '/campuses' ||
+    targetPath === '/accounts' ||
+    targetPath === '/guard' ||
+    targetPath === '/finance'
+  ) {
+    // Mỗi vai trò chỉ có duy nhất 1 mục tổng hợp trên Sidebar, giữ sáng xuyên suốt khi chuyển giữa các tab con trên trang
     return true;
   }
 
@@ -585,7 +556,8 @@ const isNavItemActive = (itemTo, pathname, search) => {
     if (targetTab) {
       return currentTab === targetTab;
     }
-    return !currentTab || currentTab === 'employees';
+    // Menu tổng hợp của HR/Hiệu trưởng (/hr không gắn ?tab=) luôn giữ sáng ở mọi tab con trên trang Nhân sự
+    return true;
   }
 
   if (targetPath === '/profile') {

@@ -1638,8 +1638,8 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                           }}
                         >
                           {pwdForm.newPassword === pwdForm.confirmPassword
-                            ? '✓ Mật khẩu xác nhận đã trùng khớp'
-                            : '⚠ Mật khẩu xác nhận chưa trùng khớp'}
+                            ? 'Mật khẩu xác nhận đã trùng khớp'
+                            : 'Mật khẩu xác nhận chưa trùng khớp'}
                         </span>
                       )}
                     </div>

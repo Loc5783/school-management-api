@@ -1805,7 +1805,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                             cursor: isAuto ? 'default' : 'pointer'
                           }}
                         >
-                          {isChecked ? '⚠ ' : ''}{label}{isAuto ? ' (tự động)' : ''}
+                          {isChecked ? '✓ ' : ''}{label}{isAuto ? ' (tự động)' : ''}
                         </button>
                       );
                     })}
@@ -2101,8 +2101,8 @@ export default function SuperAdminNutritionLibraryPanel() {
                   >
                     <strong style={{ fontSize: 12.8, color: liveTemplateCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
                       {liveTemplateCompatibility.hardBlocks.length > 0
-                        ? `⛔ Phát hiện ${liveTemplateCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / độ tuổi cần đổi món trước khi lưu:`
-                        : `⚠️ Lưu ý cân chỉnh tiêu hóa & hấp thu vi chất (${liveTemplateCompatibility.cautions.length} mục):`}
+                        ? `Phát hiện ${liveTemplateCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / độ tuổi cần đổi món trước khi lưu:`
+                        : `Lưu ý cân chỉnh tiêu hóa & hấp thu vi chất (${liveTemplateCompatibility.cautions.length} mục):`}
                     </strong>
                     {liveTemplateCompatibility.hardBlocks.map((item, idx) => (
                       <div key={`hb-${idx}`} style={{ fontSize: 12.2, color: '#991B1B', fontWeight: 600 }}>
@@ -2466,7 +2466,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                             cursor: 'pointer'
                           }}
                         >
-                          {checked ? '⚠ ' : ''}{label}
+                          {checked ? '✓ ' : ''}{label}
                         </button>
                       );
                     })}

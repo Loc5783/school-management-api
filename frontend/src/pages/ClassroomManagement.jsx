@@ -313,16 +313,19 @@ export default function ClassroomManagement() {
                       <td>
                         <span
                           style={{
-                            display: 'inline-block',
-                            padding: '3px 9px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '4px 10px',
                             borderRadius: 999,
                             background: '#EBF8DA',
-                            color: '#1B6B32',
-                            fontSize: 12,
+                            color: '#14532D',
+                            fontSize: 12.5,
                             fontWeight: 700
                           }}
                         >
-                          📍 {item.campus || DEFAULT_CAMPUS}
+                          <Icon name="mapPin" size={13} />
+                          <span>{item.campus || DEFAULT_CAMPUS}</span>
                         </span>
                       </td>
                       <td>{formatAgeGroupLabel(item.ageGroup)}</td>

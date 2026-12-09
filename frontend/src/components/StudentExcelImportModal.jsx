@@ -744,7 +744,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                                 <div className="row-error-list">
                                   {(row.errors || []).map((err, errIdx) => (
                                     <span key={errIdx} className="badge badge-danger">
-                                      ⚠ {err}
+                                      {err}
                                     </span>
                                   ))}
                                 </div>

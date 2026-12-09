@@ -221,7 +221,7 @@ export default function ChefDashboard() {
             </strong>
             <span>
               {(plan.totalLateAdditions || 0) > 0
-                ? `🔔 +${plan.totalLateAdditions} bé đi muộn bổ sung!`
+                ? `+${plan.totalLateAdditions} bé đi muộn bổ sung!`
                 : plan.totalUnmarkedStudents > 0
                   ? `Còn ${plan.totalUnmarkedStudents} trẻ chưa điểm danh`
                   : 'Tất cả lớp đã điểm danh đủ'}
@@ -252,7 +252,7 @@ export default function ChefDashboard() {
             }}
           >
             <strong style={{ color: '#92400E', fontSize: 15 }}>
-              ⏳ Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
+              Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
             </strong>
             <div style={{ display: 'grid', gap: 8 }}>
               {pendingLateCancels.map((c) => (
@@ -323,7 +323,7 @@ export default function ChefDashboard() {
                   <div className="chef-meal-list">{todayMeals(day).map(([label, mealDishes]) => <div key={label}><small>{label}</small><strong>{mealDishes}</strong></div>)}</div>
                   {traySubstitutions.length > 0 && (
                     <p className="chef-menu-tray-note" role="status">
-                      🍱 <strong>Khay ăn riêng ({traySubstitutions.length} lưu ý):</strong>{' '}
+                      <strong>Khay ăn riêng ({traySubstitutions.length} lưu ý):</strong>{' '}
                       {traySubstitutions.map((w) => `${w.studentName} (${formatAllergenLabelVi(w.allergenCode || w.allergenMatched)} → ${w.replacementDishName || 'Khay chế biến riêng'})`).join('; ')}.
                     </p>
                   )}
@@ -390,12 +390,12 @@ export default function ChefDashboard() {
                   </small>
                   {(item.excludedServingsCount || 0) > 0 && (
                     <small style={{ color: '#9D174D', fontWeight: 700, display: 'block' }}>
-                      ✂️ Trừ {item.excludedServingsCount} suất cắt/mang đồ riêng
+                      Trừ {item.excludedServingsCount} suất cắt/mang đồ riêng
                     </small>
                   )}
                   {(item.morningReport?.lateAdditionsCount || 0) > 0 && (
                     <small style={{ color: '#C2410C', fontWeight: 800, display: 'block' }}>
-                      🔔 +{item.morningReport.lateAdditionsCount} suất đi muộn bổ sung
+                      +{item.morningReport.lateAdditionsCount} suất đi muộn bổ sung
                     </small>
                   )}
                 </div>

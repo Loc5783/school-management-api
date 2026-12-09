@@ -592,7 +592,7 @@ export default function WeeklyMenuBuilderModal({
     const totalDishes = countTotalSelectedDishesInWeek(menuForm?.days);
     if (totalDishes === 0) {
       setInlineSubmitError(
-        'Thực đơn tuần chưa có món ăn nào. Bạn hãy bấm "🎲 Xếp tự động 5 ngày", chọn 1 Bộ mẫu chuẩn hoặc bấm chọn món cho ít nhất 1 ngày nhé.'
+        'Thực đơn tuần chưa có món ăn nào. Bạn hãy bấm "Xếp tự động 5 ngày", chọn 1 Bộ mẫu chuẩn hoặc bấm chọn món cho ít nhất 1 ngày nhé.'
       );
       return;
     }
@@ -784,8 +784,8 @@ export default function WeeklyMenuBuilderModal({
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {[
           ['all', `Tất cả (${dishes.length})`],
-          ['platform', '★ Kho chuẩn Quốc gia'],
-          ['school', '🏠 Món riêng trường']
+          ['platform', 'Kho chuẩn Quốc gia'],
+          ['school', 'Món riêng trường']
         ].map(([srcKey, srcLabel]) => (
           <button
             key={srcKey}
@@ -819,7 +819,7 @@ export default function WeeklyMenuBuilderModal({
           type="search"
           value={dishQuery}
           onChange={(e) => setDishQuery(e.target.value)}
-          placeholder="🔍 Gõ tên món để tìm nhanh trong 220 món..."
+          placeholder="Gõ tên món để tìm nhanh trong kho..."
           style={{
             minHeight: 34,
             padding: '5px 12px',
@@ -908,8 +908,8 @@ export default function WeeklyMenuBuilderModal({
                   >
                     <strong style={{ fontSize: 12.5, color: liveCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
                       {liveCompatibility.hardBlocks.length > 0
-                        ? '⛔ Phát hiện món ăn kỵ nhau / sai độ tuổi cần đổi:'
-                        : '⚠️ Lưu ý kết hợp thực phẩm & hấp thu vi chất:'}
+                        ? 'Phát hiện món ăn kỵ nhau / sai độ tuổi cần đổi:'
+                        : 'Lưu ý kết hợp thực phẩm & hấp thu vi chất:'}
                     </strong>
                     {liveCompatibility.hardBlocks.map((b, i) => (
                       <div key={`sd-hb-${i}`} style={{ fontSize: 12.2, color: '#991B1B', marginTop: 3, fontWeight: 600 }}>• {b.message}</div>
@@ -1018,7 +1018,8 @@ export default function WeeklyMenuBuilderModal({
                   onClick={() => setShowNutritionChart((v) => !v)}
                   style={{ fontSize: 12.2, fontWeight: 700 }}
                 >
-                  📊 {showNutritionChart ? 'Ẩn biểu đồ P-L-G' : `Biểu đồ Kcal (${liveWeekNutrition.calories} Kcal/ngày)`}
+                  <Icon name="chart" size={14} />
+                  {showNutritionChart ? 'Ẩn biểu đồ P-L-G' : `Biểu đồ Kcal (${liveWeekNutrition.calories} Kcal/ngày)`}
                 </button>
                 <button
                   type="button"
@@ -1026,7 +1027,7 @@ export default function WeeklyMenuBuilderModal({
                   onClick={() => setLegalModalOpen(true)}
                   style={{ borderColor: '#237B3D', color: '#1E6A34', fontWeight: 700, fontSize: 12.2 }}
                 >
-                  ⚖️ Căn cứ Pháp lý
+                  <Icon name="scale" size={14} /> Căn cứ Pháp lý
                 </button>
                 <button
                   type="button"
@@ -1132,10 +1133,10 @@ export default function WeeklyMenuBuilderModal({
                         fontSize: 12.2
                       }}
                     >
-                      <option value="all">📍 Tất cả phân hiệu ({classrooms.length} lớp)</option>
+                      <option value="all">Tất cả phân hiệu ({classrooms.length} lớp)</option>
                       {distinctCampuses.map((cp) => (
                         <option key={cp} value={cp}>
-                          📍 {cp}
+                          {cp}
                         </option>
                       ))}
                     </select>
@@ -1216,9 +1217,9 @@ export default function WeeklyMenuBuilderModal({
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     <strong style={{ fontSize: 12.5, color: '#1E6A34', marginRight: 4 }}>3. Cách lên thực đơn:</strong>
                     {[
-                      ['auto', '🎲 Xếp tự động thông minh (1 chạm)'],
-                      ['templates', `📚 Chọn Bộ mẫu chuẩn (${menuTemplates.length})`],
-                      ['manual', '✍️ Tự chọn món / Thu gọn']
+                      ['auto', 'Xếp tự động thông minh (1 chạm)'],
+                      ['templates', `Chọn Bộ mẫu chuẩn (${menuTemplates.length})`],
+                      ['manual', 'Tự chọn món / Thu gọn']
                     ].map(([key, label]) => (
                       <button
                         key={key}
@@ -1258,14 +1259,14 @@ export default function WeeklyMenuBuilderModal({
                           onClick={() => setAutoInventoryMode('use_inventory')}
                           className={`finance-filter-pill ${autoInventoryMode === 'use_inventory' ? 'is-active' : ''}`}
                         >
-                          📦 Ưu tiên theo Tồn kho (FEFO)
+                          Ưu tiên theo Tồn kho (FEFO)
                         </button>
                         <button
                           type="button"
                           onClick={() => setAutoInventoryMode('ignore_inventory')}
                           className={`finance-filter-pill ${autoInventoryMode === 'ignore_inventory' ? 'is-active' : ''}`}
                         >
-                          ✨ Không phụ thuộc Kho (Tối ưu Dinh dưỡng)
+                          Không phụ thuộc Kho (Tối ưu Dinh dưỡng)
                         </button>
                       </div>
                     </div>
@@ -1352,7 +1353,8 @@ export default function WeeklyMenuBuilderModal({
                           onClick={handleAutoGenerateMenu}
                           style={{ width: '100%', justifyContent: 'center', minHeight: 35 }}
                         >
-                          {autoGenerating ? 'Đang xếp 5 ngày...' : '🎲 Xếp tự động 5 ngày'}
+                          <Icon name="sparkles" size={14} />
+                          {autoGenerating ? 'Đang xếp 5 ngày...' : 'Xếp tự động 5 ngày'}
                         </button>
                       </div>
                     </div>
@@ -1375,7 +1377,7 @@ export default function WeeklyMenuBuilderModal({
                               onClick={() => setShowShortagesPanel((v) => !v)}
                               style={{ padding: '3px 9px', borderRadius: 999, border: '1px solid #D8CA9E', background: '#FAF3DF', color: '#8A5300', fontWeight: 700, fontSize: 11.3, cursor: 'pointer' }}
                             >
-                              {showShortagesPanel ? 'Ẩn dự trù mua thêm' : `📋 ${autoGenSummary.shoppingShortages.length} nguyên liệu cần mua thêm`}
+                              {showShortagesPanel ? 'Ẩn dự trù mua thêm' : `${autoGenSummary.shoppingShortages.length} nguyên liệu cần mua thêm`}
                             </button>
                           )}
                         </div>
@@ -1437,7 +1439,7 @@ export default function WeeklyMenuBuilderModal({
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontSize: 10.5, fontWeight: 700, color: '#8A5300' }}>
                               <span>{TARGET_AGE_LABELS_VI[tpl.targetAgeGroup] || 'Toàn trường'}</span>
                               <span>
-                                {tpl.mealScheduleMode === 'standard_moet' ? '⚖️ Bộ GD&ĐT' : '🍱 Cả ngày'}
+                                {tpl.mealScheduleMode === 'standard_moet' ? 'Chuẩn Bộ GD&ĐT' : 'Bán trú cả ngày'}
                                 {tpl.region && tpl.region !== 'all_regions' ? ` · ${REGION_LABELS_VI[tpl.region]}` : ''}
                               </span>
                             </div>
@@ -1483,8 +1485,8 @@ export default function WeeklyMenuBuilderModal({
                 >
                   <strong style={{ fontSize: 12.5, color: liveCompatibility.hardBlocks.length > 0 ? '#991B1B' : '#92400E' }}>
                     {liveCompatibility.hardBlocks.length > 0
-                      ? `⛔ Phát hiện ${liveCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / sai độ tuổi bắt buộc đổi món:`
-                      : `⚠️ Gợi ý tối ưu tiêu hóa & hấp thu vi chất (${liveCompatibility.cautions.length} lưu ý):`}
+                      ? `Phát hiện ${liveCompatibility.hardBlocks.length} xung đột kỵ thực phẩm / sai độ tuổi bắt buộc đổi món:`
+                      : `Gợi ý tối ưu tiêu hóa & hấp thu vi chất (${liveCompatibility.cautions.length} lưu ý):`}
                   </strong>
                   {liveCompatibility.hardBlocks.map((b, idx) => (
                     <div key={`wk-hb-${idx}`} style={{ fontSize: 12, color: '#991B1B', fontWeight: 600 }}>
@@ -1504,7 +1506,7 @@ export default function WeeklyMenuBuilderModal({
                 <div className="nt-allergy-tray-panel" style={{ marginBottom: 12 }}>
                   <div className="nt-allergy-tray-head">
                     <strong>
-                      ⚠ Lưu ý Khay ăn riêng cho Học sinh Đặc biệt trong phạm vi đã chọn (Thực đơn chung toàn trường vẫn giữ nguyên):
+                      Lưu ý Khay ăn riêng cho Học sinh Đặc biệt trong phạm vi đã chọn (Thực đơn chung toàn trường vẫn giữ nguyên):
                     </strong>
                   </div>
                   <div style={{ display: 'grid', gap: 8 }}>
@@ -1560,7 +1562,7 @@ export default function WeeklyMenuBuilderModal({
 
                     {scopedDietaryStudents.length > 0 && (
                       <div style={{ padding: '7px 12px', borderRadius: 9, background: '#F8FAFC', border: '1px solid #CBD5E1', fontSize: 12.2, color: '#334155' }}>
-                        🥣 <strong>Chế độ ăn kiêng / Độ mềm riêng ({scopedDietaryStudents.length} trẻ — hệ thống tự gắn hướng dẫn xuống Bếp &amp; Lớp):</strong>{' '}
+                        <strong>Chế độ ăn kiêng / Độ mềm riêng ({scopedDietaryStudents.length} trẻ — hệ thống tự gắn hướng dẫn xuống Bếp &amp; Lớp):</strong>{' '}
                         {scopedDietaryStudents
                           .slice(0, 8)
                           .map((st) => `${st.studentName} (${st.className}: ${[...(st.dietaryRestrictions || []).map((r) => r.label), st.foodTexture !== 'regular' ? st.foodTextureLabel : ''].filter(Boolean).join(', ')})`)
@@ -1596,21 +1598,21 @@ export default function WeeklyMenuBuilderModal({
                         className={`finance-filter-pill ${weekViewMode === 'overview' ? 'is-active' : ''}`}
                         onClick={() => setWeekViewMode('overview')}
                       >
-                        📅 Xem bảng tổng quan 5 ngày
+                        Xem bảng tổng quan 5 ngày
                       </button>
                       <button
                         type="button"
                         className={`finance-filter-pill ${weekViewMode === 'day_editor' ? 'is-active' : ''}`}
                         onClick={() => setWeekViewMode('day_editor')}
                       >
-                        🍽️ Chọn &amp; đổi món từng ngày
+                        Chọn &amp; đổi món từng ngày
                       </button>
                     </div>
 
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {hasTemplateMenu && (
                         <button type="button" className="button button-secondary" style={{ fontSize: 12 }} onClick={onCopyTemplateMenu}>
-                          📋 Sao chép từ tuần gần nhất
+                          <Icon name="copy" size={13} /> Sao chép từ tuần gần nhất
                         </button>
                       )}
                       {weekViewMode === 'day_editor' && isDayDone(activeDay) && completedDaysCount < 5 && (
@@ -1703,7 +1705,7 @@ export default function WeeklyMenuBuilderModal({
                                 setWeekViewMode('day_editor');
                               }}
                             >
-                              ✏️ {done ? 'Đổi món ngày này' : '+ Chọn món ngày này'}
+                              <Icon name="edit" size={13} /> {done ? 'Đổi món ngày này' : 'Chọn món ngày này'}
                             </button>
                           </div>
                         );
@@ -1774,7 +1776,7 @@ export default function WeeklyMenuBuilderModal({
                   flexShrink: 0
                 }}
               >
-                <span>⚠️ {inlineSubmitError}</span>
+                <span>{inlineSubmitError}</span>
                 <button
                   type="button"
                   onClick={() => setInlineSubmitError('')}
@@ -1810,7 +1812,8 @@ export default function WeeklyMenuBuilderModal({
                   disabled={submitting || !dishes.length || liveCompatibility.hardBlocks.length > 0}
                   onClick={() => handleTriggerSubmit(false)}
                 >
-                  {submitting ? 'Đang lưu...' : '💾 Lưu bản nháp'}
+                  <Icon name="save" size={15} />
+                  {submitting ? 'Đang lưu...' : 'Lưu bản nháp'}
                 </button>
                 <button
                   type="button"

@@ -205,13 +205,12 @@ export default function TimekeepingHub() {
         )}
       </section>
 
-      {/* Thanh chuyển Tab đồng bộ chuẩn Hoa Nắng, không lồng viền hộp thừa */}
-      <div className="timekeeping-hub">
+      {/* Thanh chuyển Tab ngang ổn định chuẩn Kindexa, không lồng viền hộp thừa */}
+      <div className="timekeeping-hub timekeeping-hub--equal">
         <div
           className="timekeeping-hub-tabs"
           role="tablist"
           aria-label="Chức năng chấm công"
-          style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(200px, 1fr))` }}
         >
           {visibleTabs.map((tab) => (
             <button

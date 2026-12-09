@@ -90,7 +90,7 @@ export const STOCK_TIER_META = {
 export const STORAGE_TYPE_BADGE_META = {
   fresh: {
     key: 'fresh',
-    label: '🥩 Đồ tươi sống',
+    label: 'Đồ tươi sống',
     shortLabel: 'Đồ tươi',
     bg: '#ECFDF5',
     color: '#065F46',
@@ -98,7 +98,7 @@ export const STORAGE_TYPE_BADGE_META = {
   },
   chilled: {
     key: 'chilled',
-    label: '🥛 Đồ bảo quản mát',
+    label: 'Đồ bảo quản mát',
     shortLabel: 'Đồ mát',
     bg: '#E0F2FE',
     color: '#075985',
@@ -106,7 +106,7 @@ export const STORAGE_TYPE_BADGE_META = {
   },
   frozen: {
     key: 'frozen',
-    label: '❄️ Đồ cấp đông (-18°C)',
+    label: 'Đồ cấp đông (-18°C)',
     shortLabel: 'Đông lạnh',
     bg: '#EEF2FF',
     color: '#3730A3',
@@ -114,7 +114,7 @@ export const STORAGE_TYPE_BADGE_META = {
   },
   dry: {
     key: 'dry',
-    label: '🌾 Đồ khô & Gia vị',
+    label: 'Đồ khô & Gia vị',
     shortLabel: 'Đồ khô',
     bg: '#FEF3C7',
     color: '#92400E',
@@ -126,7 +126,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'fresh_meat_seafood',
     storageType: 'fresh',
-    label: '🥩 Thịt, Cá, Tôm, Hải sản, Đậu phụ & Bún tươi (Lưu tối đa 1 ngày)',
+    label: 'Thịt, Cá, Tôm, Hải sản, Đậu phụ & Bún tươi (Lưu tối đa 1 ngày)',
     maxStorageDays: 1,
     hardCapDays: 2,
     temp: '0°C – 4°C (Nhập sáng dùng trong ngày)',
@@ -136,7 +136,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'fresh_leafy_veg',
     storageType: 'fresh',
-    label: '🥬 Rau ăn lá, Rau thơm, Giá đỗ & Nấm tươi (Lưu tối đa 2 ngày)',
+    label: 'Rau ăn lá, Rau thơm, Giá đỗ & Nấm tươi (Lưu tối đa 2 ngày)',
     maxStorageDays: 2,
     hardCapDays: 3,
     temp: '4°C – 8°C (Ngăn mát rau tươi)',
@@ -146,7 +146,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'fresh_root_fruit',
     storageType: 'fresh',
-    label: '🥕 Củ quả vỏ cứng & Trái cây tươi (Lưu tối đa 7 ngày)',
+    label: 'Củ quả vỏ cứng & Trái cây tươi (Lưu tối đa 7 ngày)',
     maxStorageDays: 7,
     hardCapDays: 14,
     temp: '6°C – 12°C hoặc giá thoáng cách sàn ≥ 15cm',
@@ -156,7 +156,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'fresh_egg',
     storageType: 'fresh',
-    label: '🥚 Trứng gia cầm tươi (Lưu tối đa 10 ngày ở tủ mát)',
+    label: 'Trứng gia cầm tươi (Lưu tối đa 10 ngày ở tủ mát)',
     maxStorageDays: 10,
     hardCapDays: 15,
     temp: '4°C – 8°C (Khay riêng chống nhiễm chéo)',
@@ -166,7 +166,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'chilled_dairy',
     storageType: 'chilled',
-    label: '🥛 Sữa thanh trùng, Sữa chua, Phô mai (Lưu tối đa 14 ngày lạnh)',
+    label: 'Sữa thanh trùng, Sữa chua, Phô mai (Lưu tối đa 14 ngày lạnh)',
     maxStorageDays: 14,
     hardCapDays: 45,
     temp: '2°C – 6°C (Tủ mát sữa chuyên dụng)',
@@ -176,7 +176,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'frozen_food',
     storageType: 'frozen',
-    label: '❄️ Thực phẩm cấp đông sâu ≤ -18°C (Lưu tại bếp tối đa 30 ngày)',
+    label: 'Thực phẩm cấp đông sâu ≤ -18°C (Lưu tại bếp tối đa 30 ngày)',
     maxStorageDays: 30,
     hardCapDays: 90,
     temp: '≤ -18°C (Tủ đông chuyên dụng)',
@@ -186,7 +186,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'dry_grain_packaging',
     storageType: 'dry',
-    label: '🌾 Đồ khô: Gạo, Đậu hạt, Bún/Miến khô, Sữa bột/UHT (Lưu tối đa 90 ngày)',
+    label: 'Đồ khô: Gạo, Đậu hạt, Bún/Miến khô, Sữa bột/UHT (Lưu tối đa 90 ngày)',
     maxStorageDays: 90,
     hardCapDays: 365,
     temp: '15°C – 25°C · Độ ẩm < 70% · Kệ cách sàn ≥ 15cm',
@@ -196,7 +196,7 @@ export const STORAGE_GROUP_OPTIONS_VI = [
   {
     code: 'dry_spice_oil',
     storageType: 'dry',
-    label: '🧂 Gia vị, Dầu ăn, Nước mắm đóng chai (Lưu tối đa 180 ngày)',
+    label: 'Gia vị, Dầu ăn, Nước mắm đóng chai (Lưu tối đa 180 ngày)',
     maxStorageDays: 180,
     hardCapDays: 365,
     temp: '15°C – 25°C · Đậy kín nắp, tránh nắng',
@@ -282,7 +282,7 @@ export const formatShelfCountdownVi = (lot = {}) => {
 
   if (days < 0 || lot.status === 'expired' || lot.mustDisposeNow) {
     return {
-      text: `🚨 Quá hạn ${Math.abs(days) || 1} ngày — BẮT BUỘC TIÊU HỦY NGAY`,
+      text: `Quá hạn ${Math.abs(days) || 1} ngày — BẮT BUỘC TIÊU HỦY NGAY`,
       color: '#991B1B',
       bg: '#FEE2E2',
       urgent: true
@@ -290,7 +290,7 @@ export const formatShelfCountdownVi = (lot = {}) => {
   }
   if (days === 0 || lot.disposeDueToday) {
     return {
-      text: '⚠ Hết hạn cuối hôm nay — Dùng trong ngày hoặc tiêu hủy',
+      text: 'Hết hạn cuối hôm nay — Dùng trong ngày hoặc tiêu hủy',
       color: '#9A3412',
       bg: '#FFEDD5',
       urgent: true
@@ -298,13 +298,13 @@ export const formatShelfCountdownVi = (lot = {}) => {
   }
   if (days <= 3) {
     return {
-      text: `⏳ Còn ${days} ngày (Ưu tiên xuất trước FEFO)`,
+      text: `Còn ${days} ngày (Ưu tiên xuất trước FEFO)`,
       color: '#92400E',
       bg: '#FEF3C7'
     };
   }
   return {
-    text: `✓ Còn ${days} ngày an toàn`,
+    text: `Còn ${days} ngày an toàn`,
     color: '#065F46',
     bg: '#ECFDF5'
   };

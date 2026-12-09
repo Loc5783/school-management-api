@@ -1111,8 +1111,8 @@ export default function SuperAdminSettingsPanel({
                     }}
                   >
                     {secForm.newPassword === secForm.confirmPassword
-                      ? '✓ Mật khẩu xác nhận đã khớp'
-                      : '⚠ Mật khẩu xác nhận chưa trùng khớp'}
+                      ? 'Mật khẩu xác nhận đã khớp'
+                      : 'Mật khẩu xác nhận chưa trùng khớp'}
                   </span>
                 )}
               </div>
@@ -1181,7 +1181,7 @@ export default function SuperAdminSettingsPanel({
                         }
                       }}
                     >
-                      🔐 Khởi tạo khóa 2FA (Authenticator)
+                      <Icon name="lock" size={15} /> Khởi tạo khóa 2FA (Authenticator)
                     </button>
                   </div>
                 </div>

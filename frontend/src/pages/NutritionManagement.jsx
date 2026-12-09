@@ -2329,7 +2329,7 @@ export default function NutritionManagement() {
                 }}
               >
                 <strong style={{ color: '#92400E', fontSize: 14.5 }}>
-                  ⏳ Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
+                  Có {pendingLateCancels.length} phiếu Cô giáo báo cắt suất liên hoan gửi sau 16:00 chờ duyệt ngoại lệ:
                 </strong>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {pendingLateCancels.map((c) => (
@@ -2410,7 +2410,7 @@ export default function NutritionManagement() {
                 {teacherClassAlerts.length > 0 ? (
                   <>
                     <strong style={{ display: 'block', fontSize: 15, color: '#92400e', marginBottom: 8 }}>
-                      ⚠ LƯU Ý KHI CHIA SUẤT ĂN — Lớp có {teacherClassAlerts.length} học sinh dị ứng / bệnh lý cần chú ý:
+                      LƯU Ý KHI CHIA SUẤT ĂN — Lớp có {teacherClassAlerts.length} học sinh dị ứng / bệnh lý cần chú ý:
                     </strong>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                       {teacherClassAlerts.map((al) => {
@@ -2467,16 +2467,16 @@ export default function NutritionManagement() {
                   fontSize: 13
                 }}
               >
-                <strong style={{ color: '#1E293B' }}>📋 Tổng hợp Chế độ đặc biệt toàn trường:</strong>
+                <strong style={{ color: '#1E293B' }}>Tổng hợp Chế độ đặc biệt toàn trường:</strong>
                 <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B', fontWeight: 800 }}>
-                  ⚠ Dị ứng thực phẩm: {schoolAllergies.totalAllergicStudents ?? 0} trẻ
+                  Dị ứng thực phẩm: {schoolAllergies.totalAllergicStudents ?? 0} trẻ
                 </span>
                 <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', color: '#92400E', fontWeight: 800 }}>
-                  🥣 Chế độ ăn kiêng / Độ mềm riêng: {schoolAllergies.totalDietaryStudents ?? 0} trẻ
+                  Chế độ ăn kiêng / Độ mềm riêng: {schoolAllergies.totalDietaryStudents ?? 0} trẻ
                 </span>
                 {(schoolAllergies.totalMedicalNoteStudents ?? 0) > 0 && (
                   <span style={{ padding: '4px 10px', borderRadius: 999, background: '#E0F2FE', color: '#075985', fontWeight: 800 }}>
-                    🩺 Lưu ý bệnh lý y tế: {schoolAllergies.totalMedicalNoteStudents} trẻ
+                    Lưu ý bệnh lý y tế: {schoolAllergies.totalMedicalNoteStudents} trẻ
                   </span>
                 )}
               </section>
@@ -2487,7 +2487,7 @@ export default function NutritionManagement() {
               <section className="nt-allergy-tray-panel" role="region" aria-label="Danh sách khay ăn riêng trẻ dị ứng và kiêng khem">
                 <div className="nt-allergy-tray-head">
                   <strong>
-                    ⚠ DANH SÁCH KHAY ĂN RIÊNG DỊ ỨNG &amp; CHẾ ĐỘ KIÊNG KHEM TRONG TUẦN ({activeMenuAllergyTrays.length} lưu ý — Thực đơn chung toàn trường vẫn giữ nguyên)
+                    DANH SÁCH KHAY ĂN RIÊNG DỊ ỨNG &amp; CHẾ ĐỘ KIÊNG KHEM TRONG TUẦN ({activeMenuAllergyTrays.length} lưu ý — Thực đơn chung toàn trường vẫn giữ nguyên)
                   </strong>
                 </div>
                 <div className="nt-allergy-tray-grid">
@@ -2562,8 +2562,8 @@ export default function NutritionManagement() {
                       }}
                     >
                       {currentMenu.mealScheduleMode === 'standard_moet'
-                        ? '🏛️ Chuẩn Công lập Bộ GD&ĐT (01/VBHN · Không ăn sáng)'
-                        : '🍽️ Bán trú cả ngày có Bữa sáng (70–80% Kcal)'}
+                        ? 'Chuẩn Công lập Bộ GD&ĐT (01/VBHN · Không ăn sáng)'
+                        : 'Bán trú cả ngày có Bữa sáng (70–80% Kcal)'}
                     </span>
                     {currentMenu.approvedByName && <span>Người duyệt: {currentMenu.approvedByName}</span>}
                     {currentMenu.status === 'published' && (
@@ -2585,7 +2585,7 @@ export default function NutritionManagement() {
                           disabled={Boolean(workflowBusyAction)}
                           onClick={openEditFullWeekModal}
                         >
-                          ✏️ Sửa cả tuần / Đổi mẫu
+                          <Icon name="edit" size={15} /> Sửa cả tuần / Đổi mẫu
                         </button>
                         <button
                           type="button"
@@ -2680,7 +2680,7 @@ export default function NutritionManagement() {
                           >
                             {dayCancellations.map((c) => (
                               <div key={c._id}>
-                                🎉 Cắt suất Bếp ({c.title}):{' '}
+                                Cắt suất Bếp ({c.title}):{' '}
                                 {(c.cancelledMeals || [])
                                   .map((m) => ({ breakfast: 'Sáng', morningSnack: 'Phụ sáng', lunch: 'Trưa', afternoonSnack: 'Xế' }[m] || m))
                                   .join(', ')}
@@ -2783,7 +2783,7 @@ export default function NutritionManagement() {
                   }}
                 >
                   <div>
-                    <strong style={{ color: '#1E6A34' }}>⚖️ CĂN CỨ PHÁP LÝ ĐỊNH LƯỢNG &amp; AN TOÀN THỰC PHẨM:</strong>{' '}
+                    <strong style={{ color: '#1E6A34' }}>CĂN CỨ PHÁP LÝ ĐỊNH LƯỢNG &amp; AN TOÀN THỰC PHẨM:</strong>{' '}
                     {currentMenu.legalCitationSummary ||
                       'Áp dụng Văn bản hợp nhất 01/VBHN-BGDĐT (13/04/2021), Thông tư 51/2020/TT-BGDĐT, Quyết định 2195/QĐ-BGDĐT, Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017), Thông tư 43/2014/TT-BYT & Quy trình kiểm thực 3 bước – Lưu mẫu 24h theo Quyết định 1246/QĐ-BYT.'}
                   </div>
@@ -2854,12 +2854,12 @@ export default function NutritionManagement() {
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                 <div>
                   <strong style={{ display: 'block', fontSize: 14.5, color: '#1E6A34' }}>
-                    ⚖️ QUY CHUẨN LƯU KHO ĐỒ TƯƠI – ĐỒ KHÔ &amp; TIÊU HỦY THỰC PHẨM (Luật ATTP 55/2010/QH12 · QĐ 1246/QĐ-BYT · NĐ 155/2018/NĐ-CP)
+                    QUY CHUẨN LƯU KHO ĐỒ TƯƠI – ĐỒ KHÔ &amp; TIÊU HỦY THỰC PHẨM (Luật ATTP 55/2010/QH12 · QĐ 1246/QĐ-BYT · NĐ 155/2018/NĐ-CP)
                   </strong>
                   <span style={{ fontSize: 12.8, color: '#334155' }}>
-                    • <strong>🥩 Đồ tươi sống (Thịt, cá, tôm, đậu phụ, bún):</strong> 0–4°C, dùng trong ngày (tối đa <strong>1 ngày</strong>) ·{' '}
-                    <strong>🥬 Rau lá:</strong> tối đa <strong>2 ngày</strong> · <strong>🥕 Củ quả:</strong> <strong>7 ngày</strong> ·{' '}
-                    <strong>🥚 Trứng:</strong> <strong>10 ngày</strong> · <strong>🌾 Đồ khô / Gạo:</strong> <strong>90–180 ngày</strong> (kệ cách sàn ≥15cm, xuất <strong>FEFO</strong>). Quá hạn <strong>bắt buộc biệt trữ &amp; lập biên bản tiêu hủy</strong>!
+                    • <strong>Đồ tươi sống (Thịt, cá, tôm, đậu phụ, bún):</strong> 0–4°C, dùng trong ngày (tối đa <strong>1 ngày</strong>) ·{' '}
+                    <strong>Rau lá:</strong> tối đa <strong>2 ngày</strong> · <strong>Củ quả:</strong> <strong>7 ngày</strong> ·{' '}
+                    <strong>Trứng:</strong> <strong>10 ngày</strong> · <strong>Đồ khô / Gạo:</strong> <strong>90–180 ngày</strong> (kệ cách sàn ≥15cm, xuất <strong>FEFO</strong>). Quá hạn <strong>bắt buộc biệt trữ &amp; lập biên bản tiêu hủy</strong>!
                   </span>
                 </div>
                 <button
@@ -2868,7 +2868,7 @@ export default function NutritionManagement() {
                   style={{ fontSize: 12.5, padding: '6px 12px' }}
                   onClick={() => setShowStorageLawTable((prev) => !prev)}
                 >
-                  {showStorageLawTable ? 'Thu gọn bảng định mức ▲' : '📋 Xem bảng định mức ngày lưu & tiêu hủy ▼'}
+                  {showStorageLawTable ? 'Thu gọn bảng định mức' : 'Xem bảng định mức ngày lưu & tiêu hủy'}
                 </button>
               </div>
 
@@ -2909,10 +2909,10 @@ export default function NutritionManagement() {
                 <div>
                   <strong style={{ display: 'block', fontSize: 15.5, color: '#7c2d12', fontWeight: 800 }}>
                     {storageLotCounts.expiredOnly > 0
-                      ? `🚨 CẢNH BÁO ĐỎ: Có ${storageLotCounts.expiredOnly} lô thực phẩm đã quá hạn sử dụng — Tuyệt đối không xuất nấu, phải lập biên bản tiêu hủy ngay!`
+                      ? `CẢNH BÁO ĐỎ: Có ${storageLotCounts.expiredOnly} lô thực phẩm đã quá hạn sử dụng — Tuyệt đối không xuất nấu, phải lập biên bản tiêu hủy ngay!`
                       : tierCounts.critical + tierCounts.warning > 0
-                        ? `🔔 Phát hiện ${tierCounts.critical} mặt hàng đã cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn!`
-                        : '✓ Tồn kho đang ổn định — Hệ thống tự động theo dõi hạn lưu Đồ tươi & Đồ khô hàng ngày'}
+                        ? `Phát hiện ${tierCounts.critical} mặt hàng đã cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn!`
+                        : 'Tồn kho đang ổn định — Hệ thống tự động theo dõi hạn lưu Đồ tươi & Đồ khô hàng ngày'}
                   </strong>
                   <span style={{ fontSize: 13.5, color: '#334155', fontWeight: 600 }}>
                     Hệ thống tự động khóa xuất FEFO đối với mọi lô đã quá hạn và bắn chuông cảnh báo tới{' '}
@@ -2937,7 +2937,7 @@ export default function NutritionManagement() {
                         setShowDisposeLotModal(true);
                       }}
                     >
-                      🔥 Lập biên bản tiêu hủy {storageLotCounts.expiredOnly} lô quá hạn
+                      <Icon name="alertTriangle" size={15} /> Lập biên bản tiêu hủy {storageLotCounts.expiredOnly} lô quá hạn
                     </button>
                   )}
                   {(tierCounts.critical > 0 || tierCounts.warning > 0) && (
@@ -2974,11 +2974,11 @@ export default function NutritionManagement() {
             >
               <strong style={{ fontSize: 13, color: '#334155', marginRight: 4 }}>Phân khu kho:</strong>
               {[
-                ['all', `📦 Tất cả kho (${allActiveInventoryLots.length} lô)`],
-                ['fresh', `🥩 Đồ tươi sống & Rau quả, Trứng (${storageLotCounts.fresh} lô · Lưu 1–10 ngày)`],
-                ['chilled_frozen', `❄️ Đồ mát & Đông lạnh (${storageLotCounts.chilled_frozen} lô)`],
-                ['dry', `🌾 Đồ khô & Gia vị (${storageLotCounts.dry} lô · Lưu 90–180 ngày)`],
-                ['must_dispose', `🚨 Cận hạn / Phải tiêu hủy (${storageLotCounts.must_dispose} lô)`]
+                ['all', `Tất cả kho (${allActiveInventoryLots.length} lô)`],
+                ['fresh', `Đồ tươi sống & Rau quả, Trứng (${storageLotCounts.fresh} lô · Lưu 1–10 ngày)`],
+                ['chilled_frozen', `Đồ mát & Đông lạnh (${storageLotCounts.chilled_frozen} lô)`],
+                ['dry', `Đồ khô & Gia vị (${storageLotCounts.dry} lô · Lưu 90–180 ngày)`],
+                ['must_dispose', `Cận hạn / Phải tiêu hủy (${storageLotCounts.must_dispose} lô)`]
               ].map(([key, label]) => (
                 <button
                   key={key}
@@ -3120,7 +3120,7 @@ export default function NutritionManagement() {
                     className="button button-secondary"
                     onClick={() => openPrintDisposalMinutesWindow(spoilageTransactions)}
                   >
-                    🖨️ In Biên bản Tiêu hủy ({spoilageTransactions.length})
+                    <Icon name="print" size={15} /> In Biên bản Tiêu hủy ({spoilageTransactions.length})
                   </button>
                 )}
                 {canManageInventory && (
@@ -3274,12 +3274,12 @@ export default function NutritionManagement() {
                                     : '—'}
                                   {item.expiredLotsCount > 0 && (
                                     <span className="finance-subtext" style={{ color: '#b91c1c', fontWeight: 800 }}>
-                                      🚨 {item.expiredLotsCount} lô quá hạn chờ hủy!
+                                      {item.expiredLotsCount} lô quá hạn chờ hủy!
                                     </span>
                                   )}
                                   {item.nearExpiryLotsCount > 0 && (
                                     <span className="finance-subtext" style={{ color: '#b45309', fontWeight: 700 }}>
-                                      ⚠ {item.nearExpiryLotsCount} lô cận hạn ≤ 3 ngày
+                                      {item.nearExpiryLotsCount} lô cận hạn ≤ 3 ngày
                                     </span>
                                   )}
                                 </td>
@@ -3478,7 +3478,7 @@ export default function NutritionManagement() {
                                               setShowDisposeLotModal(true);
                                             }}
                                           >
-                                            {inv.status === 'expired' || inv.mustDisposeNow ? '🔥 Tiêu hủy ngay' : 'Lập biên bản hủy'}
+                                            {inv.status === 'expired' || inv.mustDisposeNow ? 'Tiêu hủy ngay' : 'Lập biên bản hủy'}
                                           </button>
                                         )}
                                       {canReconcileInventory && inv.status !== 'expired' && !inv.mustDisposeNow && (
@@ -3525,7 +3525,7 @@ export default function NutritionManagement() {
                       ['all', `Tất cả (${inventoryTransactions.length})`],
                       ['import', 'Nhập kho'],
                       ['export', 'Xuất nấu bếp'],
-                      ['spoilage', `🔥 Biên bản Tiêu hủy (${spoilageTransactions.length})`],
+                      ['spoilage', `Biên bản Tiêu hủy (${spoilageTransactions.length})`],
                       ['return', 'Hoàn chưa dùng']
                     ].map(([k, lbl]) => (
                       <button
@@ -3567,11 +3567,11 @@ export default function NutritionManagement() {
                               <td>
                                 <strong>
                                   {{
-                                    import: '📥 Nhập kho',
-                                    export: '🍳 Xuất nấu bếp',
-                                    return: '↩️ Hoàn chưa dùng',
-                                    spoilage: '🔥 Biên bản Tiêu hủy',
-                                    adjustment: '⚖️ Điều chỉnh kiểm kê'
+                                    import: 'Nhập kho',
+                                    export: 'Xuất nấu bếp',
+                                    return: 'Hoàn chưa dùng',
+                                    spoilage: 'Biên bản Tiêu hủy',
+                                    adjustment: 'Điều chỉnh kiểm kê'
                                   }[tx.type] || tx.type}
                                 </strong>
                               </td>
@@ -3818,7 +3818,7 @@ export default function NutritionManagement() {
                                     color: '#8A5300'
                                   }}
                                 >
-                                  🏠 Món riêng trường
+                                  Món riêng trường
                                 </span>
                               )}
                               {dish.region && dish.region !== 'all_regions' && (
@@ -3846,7 +3846,7 @@ export default function NutritionManagement() {
                                     color: '#92400E'
                                   }}
                                 >
-                                  🛡️ Khay dị ứng
+                                  Khay dị ứng
                                 </span>
                               )}
                             </div>
@@ -3881,7 +3881,7 @@ export default function NutritionManagement() {
                             </div>
                             {dish.nutritionQualityNote && (
                               <div className="finance-subtext" style={{ marginTop: 2 }}>
-                                💡 {dish.nutritionQualityNote}
+                                {dish.nutritionQualityNote}
                               </div>
                             )}
                           </td>
@@ -4692,7 +4692,7 @@ export default function NutritionManagement() {
                         className={`finance-filter-pill ${newDishForm.nutritionSourceMode === 'auto_from_ingredients' ? 'is-active' : ''}`}
                         onClick={() => setNewDishForm((prev) => ({ ...prev, nutritionSourceMode: 'auto_from_ingredients' }))}
                       >
-                        ⚡ Tự động tính từ nguyên liệu (chuẩn 100g)
+                        Tự động tính từ nguyên liệu (chuẩn 100g)
                       </button>
                       <button
                         type="button"
@@ -4708,7 +4708,7 @@ export default function NutritionManagement() {
                           }))
                         }
                       >
-                        ✍️ Nhập / chỉnh tay Kcal – P – L – G
+                        Nhập / chỉnh tay Kcal – P – L – G
                       </button>
                     </div>
                   </div>
@@ -5075,7 +5075,7 @@ export default function NutritionManagement() {
                                 }));
                               }}
                             >
-                              🧊 Nhập tươi mát 0–4°C (Dùng trong ngày · Tối đa 1–2 ngày)
+                              Nhập tươi mát 0–4°C (Dùng trong ngày · Tối đa 1–2 ngày)
                             </button>
                             <button
                               type="button"
@@ -5090,7 +5090,7 @@ export default function NutritionManagement() {
                                 }));
                               }}
                             >
-                              ❄️ Nhập cấp đông sâu ≤ -18°C (Tối đa 30 ngày)
+                              Nhập cấp đông sâu ≤ -18°C (Tối đa 30 ngày)
                             </button>
                           </div>
                         )}
@@ -5183,7 +5183,7 @@ export default function NutritionManagement() {
                         const eligible = sup.vsattpCompliance?.isEligibleForImport !== false;
                         return (
                           <option key={sup._id} value={sup._id} disabled={!eligible}>
-                            {eligible ? '✓' : '⛔'} [{sup.code}] {sup.name} — {sup.vsattpCompliance?.labelVi || 'Đạt'}
+                            {eligible ? '[Đạt]' : '[Chưa đạt]'} [{sup.code}] {sup.name} — {sup.vsattpCompliance?.labelVi || 'Đạt'}
                           </option>
                         );
                       })}
@@ -5605,7 +5605,7 @@ export default function NutritionManagement() {
                   Hủy
                 </button>
                 <button type="submit" className="button button-danger" disabled={submitting}>
-                  {submitting ? 'Đang lập biên bản...' : '🔥 Xác nhận lập Biên bản Tiêu hủy'}
+                  {submitting ? 'Đang lập biên bản...' : 'Xác nhận lập Biên bản Tiêu hủy'}
                 </button>
               </div>
             </form>

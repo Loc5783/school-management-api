@@ -107,16 +107,16 @@ export default function DailyTimekeeping() {
   };
 
   return (
-    <section className="content-card student-list-card" style={{ marginBottom: 20 }}>
+    <section className="content-card student-list-card daily-timekeeping-card">
       <div className="card-heading" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <p className="card-kicker">ĐỐI CHIẾU CA & CHẤM CÔNG TOÀN TRƯỜNG</p>
           <h2>Bảng công nhân sự theo ngày ({kpi.total} nhân sự)</h2>
           <p>Tổng hợp đồng thời chấm công máy khuôn mặt Hikvision, Kiosk, Web và đơn nghỉ phép đã duyệt.</p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 10 }}>
-          <label style={{ fontSize: 13, fontWeight: 600 }}>
-            Ngày công{' '}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, color: '#1E293B' }}>
+            <span>Ngày công</span>
             <input
               type="date"
               value={date}
@@ -141,44 +141,34 @@ export default function DailyTimekeeping() {
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
-          gap: 10,
-          margin: '12px 0 16px'
-        }}
-      >
+      <div className="dtk-kpi-grid" role="group" aria-label="Bộ lọc nhanh theo trạng thái chấm công">
         {[
-          { key: 'all', label: 'Tổng nhân sự', value: kpi.total, color: '#1F3325', bg: '#FAF2DD' },
-          { key: 'checked_in', label: 'Đã vào ca', value: kpi.checkedIn, color: '#166534', bg: '#DCFCE7' },
+          { key: 'all', label: 'Tổng nhân sự', value: kpi.total, color: '#0F172A', bg: '#FAF2DD' },
+          { key: 'checked_in', label: 'Đã vào ca', value: kpi.checkedIn, color: '#14532D', bg: '#DCFCE7' },
           { key: 'completed', label: 'Đủ giờ vào/ra', value: kpi.completed, color: '#0F766E', bg: '#E6F7F2' },
           { key: 'late', label: 'Đi muộn', value: kpi.late, color: '#92400E', bg: '#FEF3C7' },
-          { key: 'leave', label: 'Nghỉ có phép', value: kpi.onLeave, color: '#1B6B32', bg: '#EFFBD9' },
-          { key: 'unmarked', label: 'Chưa chấm công', value: kpi.unmarked, color: '#52616E', bg: '#F5EDD8' }
+          { key: 'leave', label: 'Nghỉ có phép', value: kpi.onLeave, color: '#166534', bg: '#EFFBD9' },
+          { key: 'unmarked', label: 'Chưa chấm công', value: kpi.unmarked, color: '#334155', bg: '#F5EDD8' }
         ].map((box) => (
           <button
             type="button"
             key={box.key}
+            className="dtk-kpi-card"
             onClick={() => setStatusFilter(box.key)}
             style={{
-              textAlign: 'left',
-              padding: '10px 12px',
-              borderRadius: 12,
-              border: statusFilter === box.key ? `2px solid ${box.color}` : '1px solid #E5D9BE',
-              background: box.bg,
-              cursor: 'pointer'
+              border: statusFilter === box.key ? `2px solid ${box.color}` : '1px solid #DFD3B6',
+              background: box.bg
             }}
           >
-            <div style={{ fontSize: 12, color: '#4B5E51', fontWeight: 600 }}>{box.label}</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: box.color, marginTop: 2 }}>{box.value}</div>
+            <div className="dtk-kpi-label">{box.label}</div>
+            <div className="dtk-kpi-value" style={{ color: box.color }}>{box.value}</div>
           </button>
         ))}
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <label className="search-box" style={{ flex: '1 1 240px' }}>
-          <Icon name="search" size={16} />
+      <div className="dtk-filter-bar">
+        <label className="search-box">
+          <Icon name="search" size={17} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -186,9 +176,9 @@ export default function DailyTimekeeping() {
           />
         </label>
         <select
+          aria-label="Lọc theo trạng thái chấm công"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{ minWidth: 190, borderRadius: 10, padding: '8px 12px', border: '1px solid #D9CEB4', background: '#FFFDF6' }}
         >
           <option value="all">Tất cả trạng thái ({kpi.total})</option>
           <option value="checked_in">Đã có giờ vào ({kpi.checkedIn})</option>
@@ -201,7 +191,7 @@ export default function DailyTimekeeping() {
 
       {error && <p className="form-error">{error}</p>}
       {notice && (
-        <div className="timekeeping-notice success" style={{ marginBottom: 12 }}>
+        <div className="timekeeping-notice success">
           <Icon name="check" size={16} />
           {notice}
         </div>

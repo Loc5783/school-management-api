@@ -410,8 +410,8 @@ const dispatchCancellationNotifications = async ({
                 recipientId: u._id,
                 createdBy: actorUser?._id,
                 title: cancellation.status === 'pending_approval'
-                    ? `⏳ Duyệt ngoại lệ cắt suất quá 16:00 — Lớp ${classroom.name} (${vnDate})`
-                    : `🎉 Báo cắt suất Bếp: ${scopeText} ngày ${vnDate}`,
+                    ? `Duyệt ngoại lệ cắt suất quá 16:00 — Lớp ${classroom.name} (${vnDate})`
+                    : `Báo cắt suất Bếp: ${scopeText} ngày ${vnDate}`,
                 message: cancellation.status === 'pending_approval'
                     ? `${cancellation.createdByName} gửi phiếu cắt ${mealsText} ngày ${vnDate} (${cancellation.title}) sau 16:00 khóa sổ. Vui lòng kiểm tra nguyên liệu và phê duyệt.`
                     : `${scopeText} báo cắt ${mealsText} ngày ${vnDate} (${cancellation.title}). Bếp tự động giảm suất nấu tương ứng.`,
@@ -458,7 +458,7 @@ const dispatchCancellationNotifications = async ({
                     ...(tenantId ? { tenantId } : {}),
                     recipientId: pu._id,
                     createdBy: actorUser?._id,
-                    title: `🎉 Thông báo lịch ăn lớp ${classroom.name} ngày ${vnDate}`,
+                    title: `Thông báo lịch ăn lớp ${classroom.name} ngày ${vnDate}`,
                     message: `Lớp ${classroom.name} tổ chức "${cancellation.title}" nên tạm cắt ${mealsText} của Bếp bán trú ngày ${vnDate}. ${billingText}`,
                     type: 'nutrition',
                     link: '/parent-portal'
@@ -549,8 +549,8 @@ const reviewClassMealCancellation = async ({
             recipientId: doc.createdBy,
             createdBy: actorUser._id,
             title: decision === 'approved'
-                ? `✅ Đã duyệt cắt suất lớp ${doc.className} (${doc.targetDateKey})`
-                : `❌ Từ chối cắt suất muộn lớp ${doc.className} (${doc.targetDateKey})`,
+                ? `Đã duyệt cắt suất lớp ${doc.className} (${doc.targetDateKey})`
+                : `Từ chối cắt suất muộn lớp ${doc.className} (${doc.targetDateKey})`,
             message: decision === 'approved'
                 ? `${actorName} đã phê duyệt ngoại lệ phiếu cắt suất "${doc.title}". Bếp đã cập nhật giảm suất nấu.`
                 : `${actorName} chưa thể duyệt phiếu cắt suất muộn "${doc.title}"${doc.reviewNote ? `: ${doc.reviewNote}` : ' do Bếp đã chốt đơn thực phẩm tươi.'}`,
@@ -641,7 +641,7 @@ const cancelClassMealCancellation = async ({
                 ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
                 recipientId: u._id,
                 createdBy: actorUser?._id,
-                title: `🔄 Khôi phục suất ăn Bếp: Lớp ${doc.className} (${vnDate})`,
+                title: `Khôi phục suất ăn Bếp: Lớp ${doc.className} (${vnDate})`,
                 message: `${actorName} đã hủy phiếu báo cắt suất "${doc.title}" (${mealsText}) ngày ${vnDate}. Bếp khôi phục lại số suất nấu bình thường cho lớp ${doc.className}.`,
                 type: 'nutrition',
                 link: u.role === 'accountant' ? '/finance' : '/kitchen'
@@ -734,7 +734,7 @@ const confirmClassroomMorningMealReport = async ({
                 ...(tenantId ? { tenantId } : {}),
                 recipientId: chef._id,
                 createdBy: actorUser._id,
-                title: `🍲 Lớp ${classPlanItem.className} đã chốt báo Bếp (${classPlanItem.recommendedServings} suất)`,
+                title: `Lớp ${classPlanItem.className} đã chốt báo Bếp (${classPlanItem.recommendedServings} suất)`,
                 message: `${actorName} vừa chốt sĩ số ăn hôm nay: ${classPlanItem.standardServingsCount} suất thường${classPlanItem.allergyTraysCount > 0 ? ` + ${classPlanItem.allergyTraysCount} khay dị ứng/chế độ riêng` : ''}${classPlanItem.excludedServingsCount > 0 ? ` (Đã trừ ${classPlanItem.excludedServingsCount} suất cắt/mang đồ riêng)` : ''}.`,
                 type: 'nutrition',
                 link: '/kitchen',

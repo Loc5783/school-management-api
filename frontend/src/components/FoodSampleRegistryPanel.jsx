@@ -482,8 +482,9 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
           role="alert"
         >
           <div>
-            <strong style={{ color: '#991B1B', display: 'block', fontSize: 14.5 }}>
-              🚨 CẢNH BÁO TỦ LƯU MẪU: Có {overdueDisposeCount} hộp mẫu đã quá 48 giờ chưa được hủy &amp; tiệt trùng lại hộp!
+            <strong style={{ color: '#991B1B', display: 'flex', alignItems: 'center', gap: 6, fontSize: 14.5 }}>
+              <Icon name="alertTriangle" size={17} />
+              <span>CẢNH BÁO TỦ LƯU MẪU: Có {overdueDisposeCount} hộp mẫu đã quá 48 giờ chưa được hủy &amp; tiệt trùng lại hộp!</span>
             </strong>
             <span style={{ fontSize: 13, color: '#7F1D1D' }}>
               Theo QĐ 1246/QĐ-BYT, sau đủ 24 giờ nếu không có sự cố ngộ độc thực phẩm thì phải hủy mẫu, ghi Sổ Mẫu số 5 và rửa sạch tiệt trùng dụng cụ tránh nhiễm chéo.
@@ -503,7 +504,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 setShowBulkDisposeModal(true);
               }}
             >
-              ✅ Hủy an toàn {readyDisposeCount} mẫu đã đủ ≥ 24h ngay
+              <Icon name="check" size={15} />
+              Hủy an toàn {readyDisposeCount} mẫu đã đủ ≥ 24h ngay
             </button>
           )}
         </section>
@@ -574,7 +576,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               disabled={submitting}
               onClick={() => setShowBulkCreateModal(true)}
             >
-              ⚡ Niêm phong lưu mẫu đồng loạt ({todayExpectedSummary.missing.length} món)
+              <Icon name="clipboardCheck" size={15} />
+              Niêm phong lưu mẫu đồng loạt ({todayExpectedSummary.missing.length} món)
             </button>
           </div>
           <div className="nt-quick-sample-chips">
@@ -625,7 +628,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               onClick={() => openPrintForm5Window(visibleSamples)}
               title="In Sổ Theo dõi Lưu và Hủy mẫu thức ăn đúng chuẩn Mẫu số 5 - QĐ 1246/QĐ-BYT phục vụ thanh tra Y tế"
             >
-              🖨️ In Sổ Mẫu số 5
+              <Icon name="print" size={15} /> In Sổ Mẫu số 5
             </button>
             <button type="button" className="button button-secondary" onClick={loadData} disabled={loading}>
               <Icon name="refresh" size={16} />
@@ -645,7 +648,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   setShowBulkDisposeModal(true);
                 }}
               >
-                ✅ Hủy đồng loạt ({readyDisposeCount} mẫu đủ 24h)
+                <Icon name="check" size={15} /> Hủy đồng loạt ({readyDisposeCount} mẫu đủ 24h)
               </button>
             )}
             {canManageSamples && (
@@ -663,7 +666,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               ['all', `Tất cả mẫu (${enrichedSamples.length})`],
               ['stored', `Đang bảo quản (${storedCount})`],
               ['ready_dispose', `Đã đủ ≥ 24h chờ hủy (${readyDisposeCount})`],
-              ...(overdueDisposeCount > 0 ? [['overdue', `🚨 Quá 48h chưa hủy (${overdueDisposeCount})`]] : []),
+              ...(overdueDisposeCount > 0 ? [['overdue', `Quá 48h chưa hủy (${overdueDisposeCount})`]] : []),
               ['disposed_normal', `Đã hủy an toàn (${disposedNormalCount})`]
             ].map(([key, label]) => (
               <button
@@ -740,7 +743,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                             {sample.status === 'disposed_normal' || sample.status === 'sent_to_lab'
                               ? `Hủy/Xử lý: ${formatDateTimeVN(sample.disposedAt)}`
                               : sample.isOverdueDispose
-                                ? '🚨 Đã quá 48h — Cần hủy & tiệt trùng hộp ngay!'
+                                ? 'Đã quá 48h — Cần hủy & tiệt trùng hộp ngay!'
                                 : sample.isReadyToDispose
                                   ? '✓ Đã đủ ≥ 24 giờ — Đến hạn hủy mẫu'
                                   : `Được hủy từ: ${formatDateTimeVN(sample.unlockTime)} (còn ~${sample.remainingHours}h)`}
@@ -1179,7 +1182,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   Hủy
                 </button>
                 <button type="submit" className="button button-approve-solid" disabled={submitting}>
-                  {submitting ? 'Đang niêm phong...' : `⚡ Niêm phong đủ ${todayExpectedSummary.missing.length} hộp mẫu`}
+                  <Icon name="clipboardCheck" size={15} />
+                  {submitting ? 'Đang niêm phong...' : `Niêm phong đủ ${todayExpectedSummary.missing.length} hộp mẫu`}
                 </button>
               </div>
             </form>

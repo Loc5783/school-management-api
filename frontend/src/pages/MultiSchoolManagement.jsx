@@ -1532,8 +1532,8 @@ export default function MultiSchoolManagement() {
                         <strong>RSS {systemHealth.memory?.processRssMb} MB · Heap {systemHealth.memory?.heapUsedMb} MB</strong>
                         <small style={{ marginTop: '4px', color: systemHealth.antiBotShieldEnabled ? '#15803d' : '#b45309' }}>
                           {systemHealth.antiBotShieldEnabled
-                            ? '✓ Lá chắn Anti-Bot & Chống Scanner đang bật'
-                            : '⚠ Lá chắn Anti-Bot đang tắt'}
+                            ? 'Lá chắn Anti-Bot & Chống Scanner đang bật'
+                            : 'Lá chắn Anti-Bot đang tắt'}
                         </small>
                       </div>
                     </div>
@@ -2306,7 +2306,7 @@ export default function MultiSchoolManagement() {
                   fontSize: 13
                 }}
               >
-                <strong>{webhookTestResult.error ? '⚠ Kết quả:' : `✓ Đã xử lý tại ${webhookTestResult.endpointPath}:`}</strong>
+                <strong>{webhookTestResult.error ? 'Kết quả:' : `Đã xử lý tại ${webhookTestResult.endpointPath}:`}</strong>
                 <div style={{ marginTop: 4 }}>{webhookTestResult.processingNote}</div>
               </div>
             )}
@@ -2678,7 +2678,7 @@ export default function MultiSchoolManagement() {
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    ⚙ Bảng giá Add-on chuẩn
+                    Bảng giá Add-on chuẩn
                   </button>
                 </div>
               </div>
@@ -3058,7 +3058,7 @@ export default function MultiSchoolManagement() {
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    ⚙ Bảng giá Add-on chuẩn
+                    Bảng giá Add-on chuẩn
                   </button>
                 </div>
               </div>

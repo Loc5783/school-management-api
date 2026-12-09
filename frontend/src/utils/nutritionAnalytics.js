@@ -250,10 +250,10 @@ export const REGION_LABELS_VI = {
 };
 
 export const REGION_OPTIONS_VI = [
-  { value: 'all_regions', label: '🇻🇳 Tất cả 3 Miền (Toàn quốc)' },
-  { value: 'north', label: '🌸 Ẩm thực Miền Bắc' },
-  { value: 'central', label: '🌊 Ẩm thực Miền Trung' },
-  { value: 'south', label: '🌴 Ẩm thực Miền Nam' }
+  { value: 'all_regions', label: 'Tất cả 3 Miền (Toàn quốc)' },
+  { value: 'north', label: 'Ẩm thực Miền Bắc' },
+  { value: 'central', label: 'Ẩm thực Miền Trung' },
+  { value: 'south', label: 'Ẩm thực Miền Nam' }
 ];
 
 export const DISH_CATEGORY_LABELS_VI = {

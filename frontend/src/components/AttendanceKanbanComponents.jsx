@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Icon from './Icon';
 import {
   QUICK_HEALTH_CHIPS,
   formatClockHHhMM,
@@ -13,93 +14,50 @@ import {
 } from '../utils/attendanceKanbanHelpers';
 
 /**
- * Minh họa SVG Thỏ con vui vẻ & Củ cà rốt khi lớp đã điểm danh 100% học sinh.
+ * Biểu tượng trạng thái rỗng tối giản, chuyên nghiệp khi cột đã xử lý xong.
  */
 export function BunnyCarrotEmptyIllustration() {
   return (
-    <svg viewBox="0 0 180 140" fill="none" aria-hidden="true">
-      <ellipse cx="90" cy="122" rx="58" ry="9" fill="#F3EAD3" />
-      {/* Thân và tai thỏ hồng kem ấm áp */}
-      <path
-        d="M52 52C44 30 50 16 58 18C66 20 68 38 66 54"
-        fill="#FADADD"
-        stroke="#F2A7B3"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M68 50C68 27 78 14 85 18C92 22 86 41 80 55"
-        fill="#FADADD"
-        stroke="#F2A7B3"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
-      <ellipse cx="57" cy="36" rx="3.5" ry="11" fill="#F59FB0" transform="rotate(-14 57 36)" />
-      <ellipse cx="78" cy="35" rx="3.5" ry="11" fill="#F59FB0" transform="rotate(12 78 35)" />
-      {/* Chân sau & đuôi bông */}
-      <circle cx="40" cy="92" r="8" fill="#FFF5F7" stroke="#F2A7B3" strokeWidth="2" />
-      <ellipse cx="66" cy="88" rx="26" ry="20" fill="#FFE4E8" stroke="#F2A7B3" strokeWidth="2.5" />
-      {/* Đầu thỏ */}
-      <circle cx="76" cy="68" r="21" fill="#FFE9EC" stroke="#F2A7B3" strokeWidth="2.5" />
-      {/* Đôi mắt cười híp */}
-      <path d="M68 65L73 68L68 71" stroke="#5B3A42" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M86 65L81 68L86 71" stroke="#5B3A42" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="65" cy="74" r="3.5" fill="#F7A1B5" opacity="0.7" />
-      <circle cx="88" cy="74" r="3.5" fill="#F7A1B5" opacity="0.7" />
-      <path d="M74 74Q77 77 80 74" stroke="#5B3A42" strokeWidth="2" strokeLinecap="round" />
-      {/* Tay vươn tới củ cà rốt */}
-      <ellipse cx="96" cy="83" rx="9" ry="5" fill="#FFE4E8" stroke="#F2A7B3" strokeWidth="2" transform="rotate(-15 96 83)" />
-      {/* Củ cà rốt tươi */}
-      <g transform="translate(116, 62) rotate(18)">
-        <path d="M12 0C10 -10 4 -14 2 -10C0 -6 6 -2 10 2" fill="#237B3D" />
-        <path d="M14 0C16 -11 22 -13 23 -8C24 -4 18 0 14 2" fill="#34A853" />
-        <path
-          d="M5 4C5 1 21 1 21 4L16 36C15 40 11 40 10 36L5 4Z"
-          fill="#FB923C"
-          stroke="#EA580C"
-          strokeWidth="2"
-        />
-        <path d="M9 12H16M10 20H15M11 28H15" stroke="#FED7AA" strokeWidth="1.8" strokeLinecap="round" />
-      </g>
-    </svg>
+    <div
+      aria-hidden="true"
+      style={{
+        width: 52,
+        height: 52,
+        margin: '0 auto 10px',
+        borderRadius: 16,
+        background: '#EFFBD9',
+        border: '1px solid #C5E898',
+        color: '#1B6B32',
+        display: 'grid',
+        placeItems: 'center'
+      }}
+    >
+      <Icon name="clipboardCheck" size={24} />
+    </div>
   );
 }
 
 /**
- * Minh họa SVG Em bé thả diều rạng rỡ khi lớp không có bé nào nghỉ học.
+ * Biểu tượng trạng thái rỗng tối giản khi lớp không có học sinh nghỉ học.
  */
 export function KiteChildEmptyIllustration() {
   return (
-    <svg viewBox="0 0 180 140" fill="none" aria-hidden="true">
-      <ellipse cx="86" cy="124" rx="54" ry="8" fill="#F3EAD3" />
-      {/* Dây diều uốn lượn */}
-      <path
-        d="M96 76C112 68 118 54 130 44"
-        stroke="#94A3B8"
-        strokeWidth="1.8"
-        strokeDasharray="3 3"
-        strokeLinecap="round"
-      />
-      {/* Cánh diều sắc màu */}
-      <g transform="translate(122, 16)">
-        <polygon points="18,0 34,18 18,38 2,18" fill="#F97316" />
-        <polygon points="18,0 34,18 18,18" fill="#38BDF8" />
-        <polygon points="2,18 18,18 18,38" fill="#FACC15" />
-        <path d="M18 38C15 45 22 49 18 55" stroke="#F43F5E" strokeWidth="2" strokeLinecap="round" />
-      </g>
-      {/* Em bé mầm non vui tươi */}
-      <circle cx="74" cy="52" r="16" fill="#FDE2C8" stroke="#E5B895" strokeWidth="2" />
-      <path d="M58 49C58 36 88 35 90 49C84 44 66 44 58 49Z" fill="#3B82F6" />
-      <circle cx="69" cy="53" r="2" fill="#1E293B" />
-      <circle cx="80" cy="53" r="2" fill="#1E293B" />
-      <path d="M70 59Q74.5 63 79 59" stroke="#DC2626" strokeWidth="2.2" strokeLinecap="round" />
-      {/* Áo xanh Hoa Nắng & tay vẫy cao */}
-      <path d="M62 68H86L90 95H58L62 68Z" fill="#237B3D" />
-      <path d="M60 72L48 60" stroke="#FDE2C8" strokeWidth="5.5" strokeLinecap="round" />
-      <path d="M88 72L100 62" stroke="#FDE2C8" strokeWidth="5.5" strokeLinecap="round" />
-      <path d="M66 95L62 115" stroke="#334155" strokeWidth="5.5" strokeLinecap="round" />
-      <path d="M82 95L88 113" stroke="#334155" strokeWidth="5.5" strokeLinecap="round" />
-    </svg>
+    <div
+      aria-hidden="true"
+      style={{
+        width: 52,
+        height: 52,
+        margin: '0 auto 10px',
+        borderRadius: 16,
+        background: '#EFFBD9',
+        border: '1px solid #C5E898',
+        color: '#1B6B32',
+        display: 'grid',
+        placeItems: 'center'
+      }}
+    >
+      <Icon name="checkCircle" size={24} />
+    </div>
   );
 }
 
@@ -155,10 +113,10 @@ export function UnmarkedStudentCard({ student, leaveReq, busy, onQuickMark, onOp
 
       {(allergyText || leaveReq) && (
         <div className="akb-tag-row">
-          {allergyText && <span className="akb-mini-tag allergy">⚠️ Dị ứng: {allergyText}</span>}
+          {allergyText && <span className="akb-mini-tag allergy">Dị ứng: {allergyText}</span>}
           {leaveReq && (
             <span className="akb-mini-tag leave">
-              📩 PH xin nghỉ ({leaveReq.status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt'}): {leaveReq.reason}
+              PH xin nghỉ ({leaveReq.status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt'}): {leaveReq.reason}
             </span>
           )}
         </div>
@@ -170,14 +128,14 @@ export function UnmarkedStudentCard({ student, leaveReq, busy, onQuickMark, onOp
           className="akb-qbtn present"
           onClick={() => onQuickMark(student, 'present')}
         >
-          ✓ Đi học
+          Đi học
         </button>
         <button
           type="button"
           className="akb-qbtn late"
           onClick={() => onQuickMark(student, 'late')}
         >
-          ⏰ Muộn
+          Đi muộn
         </button>
         <button
           type="button"
@@ -299,11 +257,11 @@ export function PresentStudentCard({
 
   const gateMethodLabel =
     record?.attendanceMethod === 'face'
-      ? '📷 Khuôn mặt'
+      ? 'Nhận diện khuôn mặt'
       : record?.attendanceMethod === 'card'
-        ? '💳 Thẻ từ'
+        ? 'Thẻ từ'
         : record?.attendanceMethod === 'qr'
-          ? '📱 Mã QR'
+          ? 'Mã QR'
           : '';
 
   const submitHandover = async () => {
@@ -365,7 +323,7 @@ export function PresentStudentCard({
                       onQuickMark(student, 'late', record?.note);
                     }}
                   >
-                    ⏰ Đánh dấu Đi muộn
+                    Đánh dấu Đi muộn
                   </button>
                 )}
                 <button
@@ -376,7 +334,7 @@ export function PresentStudentCard({
                     onQuickMark(student, 'absent_permission', record?.note);
                   }}
                 >
-                  📄 Chuyển sang Nghỉ có phép
+                  Chuyển sang Nghỉ có phép
                 </button>
                 <button
                   type="button"
@@ -386,7 +344,7 @@ export function PresentStudentCard({
                     onQuickMark(student, 'absent', record?.note);
                   }}
                 >
-                  ✕ Chuyển sang Vắng không phép
+                  Chuyển sang Vắng không phép
                 </button>
                 <button
                   type="button"
@@ -396,7 +354,7 @@ export function PresentStudentCard({
                     onOpenHistory(student);
                   }}
                 >
-                  📅 Xem lịch sử chuyên cần
+                  Xem lịch sử chuyên cần
                 </button>
                 {canMessageParent && (
                   <button
@@ -407,7 +365,7 @@ export function PresentStudentCard({
                       onNavigateMessages(student);
                     }}
                   >
-                    💬 Nhắn tin Phụ huynh
+                    Nhắn tin Phụ huynh
                   </button>
                 )}
                 {record?._id && !isDeparted && (
@@ -430,12 +388,12 @@ export function PresentStudentCard({
 
       {(record?.status === 'late' || gateMethodLabel || allergyText || scheduledPickup) && (
         <div className="akb-tag-row">
-          {record?.status === 'late' && <span className="akb-mini-tag late">⏰ Đi muộn</span>}
+          {record?.status === 'late' && <span className="akb-mini-tag late">Đi muộn</span>}
           {gateMethodLabel && <span className="akb-mini-tag gate">{gateMethodLabel}</span>}
-          {allergyText && <span className="akb-mini-tag allergy">⚠️ Dị ứng: {allergyText}</span>}
+          {allergyText && <span className="akb-mini-tag allergy">Dị ứng: {allergyText}</span>}
           {scheduledPickup && !isDeparted && (
             <span className="akb-mini-tag leave">
-              📅 PH hẹn đón: {scheduledPickup.picker?.fullName || 'Phụ huynh'}
+              PH hẹn đón: {scheduledPickup.picker?.fullName || 'Phụ huynh'}
             </span>
           )}
         </div>
@@ -515,7 +473,7 @@ export function PresentStudentCard({
               setHandoverOpen((v) => !v);
             }}
           >
-            <span style={{ color: '#D97706' }}>➡</span> Ra về
+            <Icon name="arrowRight" size={14} /> Ra về
           </button>
         )}
       </div>
@@ -676,7 +634,7 @@ export function AbsentStudentCard({
 
       <div className="akb-tag-row">
         <span className={`akb-mini-tag ${isExcused ? 'leave' : 'allergy'}`}>
-          {isExcused ? '📄 Nghỉ có phép' : '⚠️ Vắng không phép'}
+          {isExcused ? 'Nghỉ có phép' : 'Vắng không phép'}
         </span>
         <button
           type="button"
@@ -711,7 +669,7 @@ export function AbsentStudentCard({
               className="akb-picker-chip"
               onClick={() => onNavigateMessages(student)}
             >
-              💬 Hỏi thăm PH
+              Hỏi thăm PH
             </button>
           )}
           {record?._id && (

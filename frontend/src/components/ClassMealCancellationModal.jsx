@@ -25,11 +25,11 @@ const MEAL_OPTIONS = [
 ];
 
 const EVENT_TYPE_OPTIONS = [
-  { value: 'class_party', label: '🎉 Liên hoan lớp' },
-  { value: 'birthday_event', label: '🎂 Sinh nhật tháng của lớp' },
-  { value: 'field_trip', label: '🚌 Dã ngoại / Ngoại khóa ngoài trường' },
-  { value: 'school_event', label: '🎪 Sự kiện chung nhà trường' },
-  { value: 'other', label: '📋 Hoạt động riêng khác' }
+  { value: 'class_party', label: 'Liên hoan lớp' },
+  { value: 'birthday_event', label: 'Sinh nhật tháng của lớp' },
+  { value: 'field_trip', label: 'Dã ngoại / Ngoại khóa ngoài trường' },
+  { value: 'school_event', label: 'Sự kiện chung nhà trường' },
+  { value: 'other', label: 'Hoạt động riêng khác' }
 ];
 
 const getVietnamNowInfo = () => {
@@ -252,7 +252,7 @@ export default function ClassMealCancellationModal({
         <div className="card-heading nt-modal-header">
           <div>
             <p className="card-kicker">PHỐI HỢP LỚP HỌC &amp; BẾP BÁN TRÚ · KHÓA SỔ 16:00 HÔM TRƯỚC</p>
-            <h2>🎉 Báo cắt suất ăn trước 1 ngày — {className || 'Lớp học'}</h2>
+            <h2>Báo cắt suất ăn trước 1 ngày — {className || 'Lớp học'}</h2>
           </div>
           <button
             type="button"
@@ -294,7 +294,7 @@ export default function ClassMealCancellationModal({
               </strong>
             ) : (
               <strong style={{ color: '#92400E' }}>
-                ⏳ Đã qua mốc 16:00 ngày hôm trước: Phiếu vẫn gửi được nhưng sẽ ở trạng thái &ldquo;Chờ BGH / Bếp trưởng duyệt ngoại lệ&rdquo; (để kiểm tra Bếp đã đặt thực phẩm tươi chưa).
+                Đã qua mốc 16:00 ngày hôm trước: Phiếu vẫn gửi được nhưng sẽ ở trạng thái &ldquo;Chờ BGH / Bếp trưởng duyệt ngoại lệ&rdquo; (để kiểm tra Bếp đã đặt thực phẩm tươi chưa).
               </strong>
             )}
           </div>
@@ -320,7 +320,7 @@ export default function ClassMealCancellationModal({
                   setEventType(nextType);
                   const preset = EVENT_TYPE_OPTIONS.find((o) => o.value === nextType);
                   if (preset) {
-                    setTitle(preset.label.replace(/^[^\s]+\s/, ''));
+                    setTitle(preset.label);
                   }
                 }}
               >
@@ -529,7 +529,8 @@ export default function ClassMealCancellationModal({
               Đóng
             </button>
             <button type="submit" className="button button-primary" disabled={submitting}>
-              {submitting ? 'Đang gửi phiếu...' : '📤 Xác nhận gửi phiếu báo cắt suất'}
+              <Icon name="send" size={15} />
+              {submitting ? 'Đang gửi phiếu...' : 'Xác nhận gửi phiếu báo cắt suất'}
             </button>
           </div>
 

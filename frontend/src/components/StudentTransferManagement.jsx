@@ -351,13 +351,13 @@ export default function StudentTransferManagement() {
         </div>
       </div>
 
-      {error && <div className="form-error" role="alert" style={{ margin: '0 20px 14px' }}>{error}</div>}
-      {success && <div className="timekeeping-notice success" role="status" style={{ margin: '0 20px 14px' }}>{success}</div>}
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {success && <div className="timekeeping-notice success" role="status">{success}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) 2fr', gap: '20px', padding: '0 20px 20px' }}>
+      <div className="student-transfer-grid">
         {/* Left: Search & Select Student */}
-        <div style={{ borderRight: '1px solid #e2e8f0', paddingRight: '20px' }}>
-          <label style={{ display: 'block', fontWeight: 700, fontSize: '13px', marginBottom: '6px' }}>
+        <div className="student-transfer-sidebar">
+          <label style={{ display: 'block', fontWeight: 700, fontSize: '13.8px', color: '#1E293B', marginBottom: '8px' }}>
             Tìm học sinh (đang học):
           </label>
           <input
@@ -368,18 +368,20 @@ export default function StudentTransferManagement() {
             onChange={(e) => setSearch(e.target.value)}
             style={{
               width: '100%',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              border: '1px solid #DFD3B6',
+              minHeight: '42px',
+              padding: '9px 13px',
+              borderRadius: '10px',
+              border: '1.5px solid #CBD5E1',
+              fontSize: '14px',
               marginBottom: '12px',
               opacity: (saving || refreshing || !!indeterminateOp) ? 0.7 : 1,
               cursor: (saving || refreshing || !!indeterminateOp) ? 'not-allowed' : 'text'
             }}
           />
 
-          <div style={{ maxHeight: '400px', overflowY: 'auto', display: 'grid', gap: '6px' }}>
+          <div style={{ maxHeight: '400px', overflowY: 'auto', display: 'grid', gap: '8px' }}>
             {students.length === 0 ? (
-              <div style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic', padding: '10px' }}>
+              <div style={{ fontSize: '13.5px', color: '#475569', padding: '12px' }}>
                 Không tìm thấy học sinh phù hợp.
               </div>
             ) : (
@@ -391,16 +393,16 @@ export default function StudentTransferManagement() {
                   onClick={() => handleSelectStudent(s)}
                   style={{
                     textAlign: 'left',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: selectedStudent?._id === s._id ? '2px solid #4EB33A' : '1px solid #DFD3B6',
-                    background: selectedStudent?._id === s._id ? '#F2FCE2' : '#FFFDF8',
+                    padding: '10px 13px',
+                    borderRadius: '10px',
+                    border: selectedStudent?._id === s._id ? '2px solid #237B3D' : '1px solid #DFD3B6',
+                    background: selectedStudent?._id === s._id ? '#EFFBD9' : '#FFFDF8',
                     cursor: (saving || refreshing || !!indeterminateOp) ? 'not-allowed' : 'pointer',
                     opacity: (saving || refreshing || !!indeterminateOp) ? 0.6 : 1
                   }}
                 >
-                  <strong style={{ display: 'block', color: '#1e293b', fontSize: '13px' }}>{s.fullName}</strong>
-                  <small style={{ color: '#64748b' }}>{s.studentCode || 'Chưa có mã'} · Lớp: {s.className || 'Chưa xếp'}</small>
+                  <strong style={{ display: 'block', color: '#0F172A', fontSize: '14px' }}>{s.fullName}</strong>
+                  <small style={{ color: '#334155', fontSize: '12.8px' }}>{s.studentCode || 'Chưa có mã'} · Lớp: {s.className || 'Chưa xếp'}</small>
                 </button>
               ))
             )}

@@ -229,22 +229,20 @@ export default function StudentList() {
       }
     >
       <section className="content-card student-list-card">
-        <div style={{ padding: '14px 22px 0' }}>
-          <CampusFilterBar
-            campuses={campusesList}
-            selectedCampus={filters.campus || 'all'}
-            onSelectCampus={(nextCampus) =>
-              setFilters((old) => ({
-                ...old,
-                campus: nextCampus,
-                classroomId: '',
-                page: 1
-              }))
-            }
-            canManageCampuses={role === 'admin'}
-            compact
-          />
-        </div>
+        <CampusFilterBar
+          campuses={campusesList}
+          selectedCampus={filters.campus || 'all'}
+          onSelectCampus={(nextCampus) =>
+            setFilters((old) => ({
+              ...old,
+              campus: nextCampus,
+              classroomId: '',
+              page: 1
+            }))
+          }
+          canManageCampuses={role === 'admin'}
+          compact
+        />
         <div className="student-filter-grid">
           <label className="search-box">
             <Icon name="search" size={18} />
@@ -344,15 +342,15 @@ export default function StudentList() {
                           {student.nickname ? ` • Biệt danh: ${student.nickname}` : ''}
                         </small>
                         {(student.hasAllergyAlert || student.hasDietaryAlert) && (
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
                             {student.hasAllergyAlert && (
-                              <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 7px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B' }}>
-                                ⚠ Lưu ý dị ứng
+                              <span style={{ fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B' }}>
+                                Lưu ý dị ứng
                               </span>
                             )}
                             {student.hasDietaryAlert && (
-                              <span style={{ fontSize: 10.5, fontWeight: 800, padding: '1px 7px', borderRadius: 999, background: '#FEF3C7', color: '#92400E' }}>
-                                🥣 Chế độ ăn riêng
+                              <span style={{ fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: '#FEF3C7', color: '#92400E' }}>
+                                Chế độ ăn riêng
                               </span>
                             )}
                           </div>
@@ -362,8 +360,9 @@ export default function StudentList() {
                       <td>
                         <strong>{student.currentClassName || '—'}</strong>
                         {campusesList.length > 1 && student.classroomId && (
-                          <small style={{ display: 'block', color: '#1B6B32', fontWeight: 600 }}>
-                            📍 {classCampusMap.get(String(student.classroomId)) || 'Cơ sở chính'}
+                          <small style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2, color: '#1B6B32', fontWeight: 700 }}>
+                            <Icon name="mapPin" size={12} />
+                            <span>{classCampusMap.get(String(student.classroomId)) || 'Cơ sở chính'}</span>
                           </small>
                         )}
                       </td>

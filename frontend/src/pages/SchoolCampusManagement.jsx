@@ -561,42 +561,43 @@ export default function SchoolCampusManagement() {
                           {cp.isActive === false ? 'Tạm ngưng' : 'Đang hoạt động'}
                         </span>
                       </div>
-                      <strong style={{ display: 'block', marginTop: 6, fontSize: 15.5, color: '#0F172A' }}>
-                        📍 {cp.name}
+                      <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 16, color: '#0F172A' }}>
+                        <Icon name="mapPin" size={16} />
+                        <span>{cp.name}</span>
                       </strong>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
-                    <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', fontWeight: 700, color: '#1E293B' }}>
-                      🏫 {cp.classCount || 0} lớp
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                      <Icon name="building" size={14} /> {cp.classCount || 0} lớp
                     </span>
-                    <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', fontWeight: 700, color: '#1E293B' }}>
-                      👶 {cp.studentCount || 0} trẻ
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                      <Icon name="graduationCap" size={14} /> {cp.studentCount || 0} trẻ
                     </span>
-                    <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', fontWeight: 700, color: '#1E293B' }}>
-                      👩‍🏫 {cp.staffCount || 0} nhân sự
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                      <Icon name="users" size={14} /> {cp.staffCount || 0} nhân sự
                     </span>
                   </div>
 
-                  <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
-                    <div>• Địa chỉ: <strong>{cp.address || 'Chưa cập nhật'}</strong></div>
+                  <div style={{ fontSize: 13.5, color: '#334155', lineHeight: 1.6 }}>
+                    <div>• Địa chỉ: <strong style={{ color: '#0F172A' }}>{cp.address || 'Chưa cập nhật'}</strong></div>
                     <div>
-                      • Phụ trách: <strong>{cp.managerName || '—'}</strong>
+                      • Phụ trách: <strong style={{ color: '#0F172A' }}>{cp.managerName || '—'}</strong>
                       {cp.phone ? ` · SĐT: ${cp.phone}` : ''}
                     </div>
-                    <div>• Giờ mở – đóng cửa: <strong>{cp.openTime || '07:00'} – {cp.closeTime || '16:30'}</strong></div>
+                    <div>• Giờ mở – đóng cửa: <strong style={{ color: '#0F172A' }}>{cp.openTime || '07:00'} – {cp.closeTime || '16:30'}</strong></div>
                   </div>
 
                   {isAdmin && (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 6, borderTop: '1px solid #EEF2F6' }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #EAE0C8' }}>
                       <button
                         type="button"
                         className="button button-secondary"
-                        style={{ padding: '5px 11px', fontSize: 12 }}
+                        style={{ padding: '6px 13px', fontSize: 13 }}
                         onClick={() => openEditCampusModal(cp)}
                       >
-                        ✏️ Sửa thông tin
+                        <Icon name="edit" size={14} /> Sửa thông tin
                       </button>
                       {cp.code !== 'CS-CHINH' && (
                         <button
@@ -606,7 +607,7 @@ export default function SchoolCampusManagement() {
                           disabled={Boolean(busyCampusCode)}
                           onClick={() => handleToggleCampusActive(cp)}
                         >
-                          {cp.isActive === false ? '▶ Kích hoạt lại' : '⏸ Tạm ngưng'}
+                          {cp.isActive === false ? 'Kích hoạt lại' : 'Tạm ngưng'}
                         </button>
                       )}
                       {cp.code !== 'CS-CHINH' && (cp.classCount || 0) === 0 && (cp.staffCount || 0) === 0 && (

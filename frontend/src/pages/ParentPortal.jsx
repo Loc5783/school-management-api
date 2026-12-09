@@ -585,7 +585,7 @@ export default function ParentPortal() {
                             const todayNut = summarizeDayNutrition(menuForToday);
                             return todayNut.calories > 0 ? (
                               <small style={{ display: "block", color: "#1E6A34", fontWeight: 700, marginTop: 2 }}>
-                                ⚡ {todayNut.calories} Kcal · Đạm {todayNut.protein}g · Béo {todayNut.fat}g · Bột {todayNut.carbs}g
+                                {todayNut.calories} Kcal · Đạm {todayNut.protein}g · Béo {todayNut.fat}g · Bột {todayNut.carbs}g
                               </small>
                             ) : null;
                           })()}
@@ -1035,7 +1035,7 @@ export default function ParentPortal() {
 
                         {item.note && (
                           <p style={{ margin: 0, fontSize: 12, color: "#14532D", background: "#EFFBD9", padding: "7px 10px", borderRadius: 8 }}>
-                            📝 {item.note}
+                            Ghi chú: {item.note}
                           </p>
                         )}
                       </article>
@@ -1218,7 +1218,7 @@ export default function ParentPortal() {
                   }}
                   onClick={() => setLegalModalOpen(true)}
                 >
-                  ⚖️ Căn cứ Pháp lý Bộ GD&amp;ĐT · Bộ Y tế
+                  <Icon name="scale" size={14} /> Căn cứ Pháp lý Bộ GD&amp;ĐT · Bộ Y tế
                 </button>
                 {publishedMenus.length > 1 ? (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1268,7 +1268,7 @@ export default function ParentPortal() {
                       fontWeight: 700
                     }}
                   >
-                    🥡 Nhà trường đã ghi nhận bé sử dụng hộp đồ ăn riêng do gia đình chuẩn bị và tự động loại trừ khỏi suất nấu của Bếp bán trú.
+                    Nhà trường đã ghi nhận bé sử dụng hộp đồ ăn riêng do gia đình chuẩn bị và tự động loại trừ khỏi suất nấu của Bếp bán trú.
                   </div>
                 ) : child.allergies?.length > 0 ? (
                   <div
@@ -1311,7 +1311,7 @@ export default function ParentPortal() {
                               fontWeight: 700
                             }}
                           >
-                            🎉 {c.title}: Tạm cắt{" "}
+                            {c.title}: Tạm cắt{" "}
                             {(c.cancelledMeals || [])
                               .map((m) => ({ breakfast: "Bữa sáng", morningSnack: "Phụ sáng", lunch: "Bữa trưa", afternoonSnack: "Bữa xế" }[m] || m))
                               .join(", ")}{" "}
@@ -1362,7 +1362,7 @@ export default function ParentPortal() {
                     color: "#1E3A2F",
                   }}
                 >
-                  <strong style={{ color: "#1E6A34" }}>⚖️ Cam kết chuẩn pháp lý:</strong> Thực đơn của bé được cân đối năng lượng &amp; vi chất theo{" "}
+                  <strong style={{ color: "#1E6A34" }}>Cam kết chuẩn pháp lý:</strong> Thực đơn của bé được cân đối năng lượng &amp; vi chất theo{" "}
                   <strong>Văn bản hợp nhất 01/VBHN-BGDĐT</strong>, <strong>Thông tư 51/2020/TT-BGDĐT</strong>,{" "}
                   <strong>Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017)</strong> và lưu mẫu kiểm thực 24 giờ theo{" "}
                   <strong>Quyết định 1246/QĐ-BYT</strong>.

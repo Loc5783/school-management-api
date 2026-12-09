@@ -131,15 +131,15 @@ export default function InternalNotices() {
 
   return (
     <AppShell title="Thông báo nội bộ" subtitle="Lịch họp, ca trực, giấy tờ và bảng công chỉ dành cho nhân viên liên quan.">
-      <section className="content-card internal-panel">
-        <div className="timekeeping-hub-tabs">
-          <button type="button" className={tab === 'announcements' ? 'active' : ''} onClick={() => changeTab('announcements')}>Thông báo</button>
+      <nav className="timekeeping-hub" aria-label="Danh mục thông báo nội bộ">
+        <div className="timekeeping-hub-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'announcements'} className={tab === 'announcements' ? 'active' : ''} onClick={() => changeTab('announcements')}>Thông báo</button>
           {canShowTimesheets && (
-            <button type="button" className={tab === 'timesheets' ? 'active' : ''} onClick={() => changeTab('timesheets')}>Bảng công của tôi</button>
+            <button type="button" role="tab" aria-selected={tab === 'timesheets'} className={tab === 'timesheets' ? 'active' : ''} onClick={() => changeTab('timesheets')}>Bảng công của tôi</button>
           )}
-          <button type="button" className={tab === 'reminders' ? 'active' : ''} onClick={() => changeTab('reminders')}>Nhắc việc & giấy tờ</button>
+          <button type="button" role="tab" aria-selected={tab === 'reminders'} className={tab === 'reminders' ? 'active' : ''} onClick={() => changeTab('reminders')}>Nhắc việc &amp; giấy tờ</button>
         </div>
-      </section>
+      </nav>
 
       {error && (
         <div className="form-error" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

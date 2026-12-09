@@ -1017,7 +1017,7 @@ export default function AttendanceDetail() {
             className="akb-metric-chip"
             title="Số suất ăn thực tế đồng bộ sang phân hệ Bếp dinh dưỡng (Có mặt + Đi muộn)"
           >
-            🍲 Báo bếp: <b>{arrivedCount}/{totalCount}</b> suất
+            <Icon name="utensils" size={14} /> Báo bếp: <b>{arrivedCount}/{totalCount}</b> suất
           </span>
 
           {presentAllergyCount > 0 && (
@@ -1025,7 +1025,7 @@ export default function AttendanceDetail() {
               className="akb-metric-chip allergy"
               title="Số học sinh có cơ địa dị ứng thực phẩm đang có mặt tại lớp hôm nay"
             >
-              ⚠️ {presentAllergyCount} bé dị ứng đi học
+              <Icon name="alertTriangle" size={14} /> {presentAllergyCount} bé dị ứng đi học
             </span>
           )}
         </div>
@@ -1063,7 +1063,7 @@ export default function AttendanceDetail() {
                 onClick={() => changeViewMode('board')}
                 title="Chế độ Bảng 3 cột trực quan"
               >
-                ⊞ Bảng 3 cột
+                <Icon name="grid" size={14} /> Bảng 3 cột
               </button>
               <button
                 type="button"
@@ -1071,7 +1071,7 @@ export default function AttendanceDetail() {
                 onClick={() => changeViewMode('list')}
                 title="Chế độ Bảng danh sách truyền thống"
               >
-                ☰ Danh sách
+                <Icon name="menu" size={14} /> Danh sách
               </button>
             </div>
           </div>
@@ -1109,8 +1109,9 @@ export default function AttendanceDetail() {
           {activeTab === 'arrival' && pendingLeavesForBanner.length > 0 && (
             <div className="akb-leave-banner">
               <div className="akb-leave-banner-head">
-                <span>
-                  📩 Có {pendingLeavesForBanner.length} đơn xin nghỉ phép hôm nay đang chờ ghi nhận
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Icon name="mail" size={15} />
+                  <span>Có {pendingLeavesForBanner.length} đơn xin nghỉ phép hôm nay đang chờ ghi nhận</span>
                 </span>
                 <Link to="/attendance/leave-requests" style={{ color: '#1B6B32', fontSize: 12.5 }}>
                   Xem tất cả đơn nghỉ →
@@ -1176,7 +1177,7 @@ export default function AttendanceDetail() {
               >
                 <header className="akb-col-header unmarked">
                   <div className="akb-col-title">
-                    <span className="akb-col-icon">🎒</span>
+                    <span className="akb-col-icon"><Icon name="clock" size={16} /></span>
                     <span>Chưa điểm danh</span>
                   </div>
                   <span className="akb-col-count">
@@ -1215,7 +1216,7 @@ export default function AttendanceDetail() {
               >
                 <header className="akb-col-header present">
                   <div className="akb-col-title">
-                    <span className="akb-col-icon">🧒</span>
+                    <span className="akb-col-icon"><Icon name="checkCircle" size={16} /></span>
                     <span>Đi học</span>
                   </div>
                   <span className="akb-col-count">
@@ -1294,7 +1295,7 @@ export default function AttendanceDetail() {
               >
                 <header className="akb-col-header absent">
                   <div className="akb-col-title">
-                    <span className="akb-col-icon">📕</span>
+                    <span className="akb-col-icon"><Icon name="fileText" size={16} /></span>
                     <span>Nghỉ học</span>
                   </div>
                   <span className="akb-col-count">

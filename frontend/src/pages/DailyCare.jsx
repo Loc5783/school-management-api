@@ -833,7 +833,7 @@ export default function DailyCare() {
                     {activeCareClass && activeCareClass.studentCount === 0 && !loadingStudents && classStudents.length === 0 && (
                       <div className="dc-inline-alert is-warning">
                         <span>
-                          <strong>⚠ Lưu ý sĩ số lớp:</strong> Lớp <strong>{activeCareClass.name}</strong> hiện chưa có học sinh đang theo học. Bạn vẫn có thể lưu sổ nháp cho lớp, nhưng sẽ chưa có Phụ huynh nhận thông báo.
+                          <strong>Lưu ý sĩ số lớp:</strong> Lớp <strong>{activeCareClass.name}</strong> hiện chưa có học sinh đang theo học. Bạn vẫn có thể lưu sổ nháp cho lớp, nhưng sẽ chưa có Phụ huynh nhận thông báo.
                         </span>
                       </div>
                     )}
@@ -1096,7 +1096,7 @@ export default function DailyCare() {
                     {announcementSummary.count === 0 ? (
                       <div className="dc-inline-alert is-error">
                         <span>
-                          <strong>⚠ Chưa chọn lớp nhận tin:</strong> Hãy bấm chọn ít nhất 1 lớp ở trên để mở nút Gửi thông báo.
+                          <strong>Chưa chọn lớp nhận tin:</strong> Hãy bấm chọn ít nhất 1 lớp ở trên để mở nút Gửi thông báo.
                         </span>
                       </div>
                     ) : (

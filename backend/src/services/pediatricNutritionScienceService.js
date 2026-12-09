@@ -395,9 +395,9 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
     };
     if (!textureByAge.infant) {
         if (tags.has('honey_botulism_risk')) {
-            textureByAge.infant = '⛔ CHỐNG CHỈ ĐỊNH cho trẻ dưới 12 tháng tuổi (có thành phần mật ong — nguy cơ ngộ độc Botulism nhũ nhi).';
+            textureByAge.infant = 'CHỐNG CHỈ ĐỊNH cho trẻ dưới 12 tháng tuổi (có thành phần mật ong — nguy cơ ngộ độc Botulism nhũ nhi).';
         } else if (tags.has('whole_nut_choking_risk') || tags.has('chewy_solid_texture')) {
-            textureByAge.infant = '⚠ Không phục vụ nguyên dạng cho trẻ < 15 tháng; cần đổi sang cháo/súp mịn tương đương để phòng hóc nghẹn.';
+            textureByAge.infant = 'Không phục vụ nguyên dạng cho trẻ < 15 tháng; cần đổi sang cháo/súp mịn tương đương để phòng hóc nghẹn.';
         } else if (cat === 'beverage') {
             textureByAge.infant = 'Dùng muỗng nhỏ hoặc cốc tập uống có nắp cho trẻ từ 12–18 tháng (sữa bò tươi chỉ dùng cho trẻ >= 12 tháng).';
         } else {

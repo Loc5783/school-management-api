@@ -766,8 +766,8 @@ export default function StudentForm() {
                         value={form.mealProvisionMode || "school_kitchen"}
                         onChange={(e) => set("mealProvisionMode", e.target.value)}
                       >
-                        <option value="school_kitchen">🍲 Ăn suất Bếp bán trú (Tách khay riêng khi trúng dị ứng)</option>
-                        <option value="bring_own_meal">🥡 Bé tự mang đồ ăn gia đình — Cắt khỏi suất Bếp nấu</option>
+                        <option value="school_kitchen">Ăn suất Bếp bán trú (Tách khay riêng khi trúng dị ứng)</option>
+                        <option value="bring_own_meal">Bé tự mang đồ ăn gia đình — Cắt khỏi suất Bếp nấu</option>
                       </select>
                     </label>
                     <label>

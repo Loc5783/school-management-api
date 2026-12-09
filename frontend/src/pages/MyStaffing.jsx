@@ -190,7 +190,7 @@ export default function MyStaffing() {
               )}
               {item.uncovered && (
                 <p className="staffing-uncovered" style={{ marginTop: '6px', color: '#b91c1c', fontWeight: 700 }}>
-                  ⚠ Ca này hiện chưa có người trực.
+                  Ca này hiện chưa có người trực.
                 </p>
               )}
             </article>

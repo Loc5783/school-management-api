@@ -9,6 +9,7 @@
  * - Nút mở hộp thoại "Báo cắt suất ngày tới (Liên hoan / Dã ngoại)"
  */
 import { useCallback, useEffect, useState } from 'react';
+import Icon from './Icon';
 import ClassMealCancellationModal from './ClassMealCancellationModal';
 import { confirmMorningClassMealReport, getDailyServingPlan } from '../api/nutrition';
 
@@ -123,8 +124,9 @@ export default function ClassKitchenReportBar({
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: 14, color: '#14532D' }}>
-              🍲 Báo Bếp {classPlan?.className || className || 'Lớp'}:
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, color: '#14532D' }}>
+              <Icon name="utensils" size={15} />
+              <span>Báo Bếp {classPlan?.className || className || 'Lớp'}:</span>
             </strong>
 
             {loading && !classPlan ? (
@@ -169,7 +171,7 @@ export default function ClassKitchenReportBar({
                     }}
                     title={allergyTrays.map((t) => `${t.studentName}: ${t.summaryText}`).join(' | ')}
                   >
-                    🍱 {classPlan.allergyTraysCount} khay thay thế dị ứng
+                    {classPlan.allergyTraysCount} khay thay thế dị ứng
                   </span>
                 )}
                 {classPlan.excludedServingsCount > 0 && (
@@ -184,7 +186,7 @@ export default function ClassKitchenReportBar({
                       fontSize: 12.5
                     }}
                   >
-                    ✂️ Đã trừ {classPlan.excludedServingsCount} suất (
+                    Đã trừ {classPlan.excludedServingsCount} suất (
                     {classPlan.cancelledByEventCount > 0 ? `${classPlan.cancelledByEventCount} cắt liên hoan` : ''}
                     {classPlan.cancelledByEventCount > 0 && classPlan.bringOwnMealCount > 0 ? ' · ' : ''}
                     {classPlan.bringOwnMealCount > 0 ? `${classPlan.bringOwnMealCount} tự mang đồ ăn` : ''})
@@ -211,10 +213,10 @@ export default function ClassKitchenReportBar({
                 {reporting
                   ? 'Đang gửi Bếp...'
                   : isConfirmed && lateAdditions > 0
-                    ? `🔔 Báo bổ sung +${lateAdditions} bé đi muộn`
+                    ? `Báo bổ sung +${lateAdditions} bé đi muộn`
                     : isConfirmed
-                      ? `✓ Đã chốt Bếp (${formatTimeVN(report.reportedAt)}) — Cập nhật lại`
-                      : '📤 Chốt sĩ số báo Bếp sáng nay'}
+                      ? `Đã chốt Bếp (${formatTimeVN(report.reportedAt)}) — Cập nhật lại`
+                      : 'Chốt sĩ số báo Bếp sáng nay'}
               </button>
             )}
 
@@ -233,7 +235,7 @@ export default function ClassKitchenReportBar({
                 }}
                 onClick={() => setCancelModalOpen(true)}
               >
-                🎉 Báo cắt suất ngày tới (Liên hoan)
+                <Icon name="calendar" size={14} /> Báo cắt suất ngày tới (Liên hoan)
               </button>
             )}
           </div>
@@ -244,24 +246,24 @@ export default function ClassKitchenReportBar({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5, color: '#334155' }}>
             {isAutoLocked && !isConfirmed && (
               <span style={{ color: '#B45309', fontWeight: 700 }}>
-                ⏰ Đã qua 08:30 sáng: Bếp đang tạm lấy tự động theo số trẻ đã điểm danh ({classPlan?.recommendedServings || 0} suất). Hãy bấm &ldquo;Chốt sĩ số báo Bếp&rdquo; để xác nhận chính thức.
+                Đã qua 08:30 sáng: Bếp đang tạm lấy tự động theo số trẻ đã điểm danh ({classPlan?.recommendedServings || 0} suất). Hãy bấm &ldquo;Chốt sĩ số báo Bếp&rdquo; để xác nhận chính thức.
               </span>
             )}
             {lateAdditions > 0 && (
               <span style={{ color: '#C2410C', fontWeight: 800 }}>
-                ⚠ Phát sinh +{lateAdditions} trẻ đến muộn sau lúc chốt Bếp (
+                Phát sinh +{lateAdditions} trẻ đến muộn sau lúc chốt Bếp (
                 {(report.lateAdditionStudents || []).map((s) => s.studentName).join(', ')}) — Bấm nút cam ở trên để báo bổ sung suất!
               </span>
             )}
             {allergyTrays.length > 0 && (
               <span>
-                <strong>🍱 Khay thay thế Bếp làm riêng hôm nay:</strong>{' '}
+                <strong>Khay thay thế Bếp làm riêng hôm nay:</strong>{' '}
                 {allergyTrays.map((t) => `${t.studentName} (${t.summaryText})`).join(' · ')}
               </span>
             )}
             {bringOwnStudents.length > 0 && (
               <span>
-                <strong>🥡 Bé tự mang đồ ăn gia đình (đã cắt suất Bếp):</strong>{' '}
+                <strong>Bé tự mang đồ ăn gia đình (đã cắt suất Bếp):</strong>{' '}
                 {bringOwnStudents.map((b) => b.studentName).join(', ')}
               </span>
             )}
@@ -276,7 +278,7 @@ export default function ClassKitchenReportBar({
                   fontWeight: 700
                 }}
               >
-                🎉 Đang áp dụng cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
+                Đang áp dụng cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
               </span>
             ))}
             {pendingCancellations.map((c) => (
@@ -290,7 +292,7 @@ export default function ClassKitchenReportBar({
                   fontWeight: 700
                 }}
               >
-                ⏳ Phiếu cắt suất &ldquo;{c.title}&rdquo; gửi sau 16:00 đang chờ BGH / Bếp duyệt
+                Phiếu cắt suất &ldquo;{c.title}&rdquo; gửi sau 16:00 đang chờ BGH / Bếp duyệt
               </span>
             ))}
           </div>

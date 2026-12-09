@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import Icon from './Icon';
 
 /**
  * Thanh lọc nhanh theo Phân hiệu / Cơ sở trực thuộc (`CampusFilterBar`).
@@ -56,9 +57,10 @@ export default function CampusFilterBar({
         border: '1px solid #CFE8B4'
       }}
     >
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 800, color: '#1B6B32', marginRight: 2 }}>
-          🏫 Phân hiệu:
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 800, color: '#14532D', marginRight: 2 }}>
+          <Icon name="building" size={15} />
+          <span>Phân hiệu:</span>
         </span>
         {uniqueNames.length > 1 && (
           <button
@@ -66,14 +68,14 @@ export default function CampusFilterBar({
             data-no-progress="true"
             onClick={() => onSelectCampus?.('all')}
             style={{
-              padding: '5px 12px',
+              padding: '6px 13px',
               borderRadius: 999,
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: 700,
               cursor: 'pointer',
-              border: selectedCampus === 'all' ? '1.5px solid #1B6B32' : '1px solid #D5DFC8',
+              border: selectedCampus === 'all' ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
               background: selectedCampus === 'all' ? '#237B3D' : '#FFFFFF',
-              color: selectedCampus === 'all' ? '#FFFFFF' : '#334155'
+              color: selectedCampus === 'all' ? '#FFFFFF' : '#1E293B'
             }}
           >
             Tất cả cơ sở{totalCount !== null ? ` (${totalCount})` : ''}
@@ -100,20 +102,26 @@ export default function CampusFilterBar({
                 }
               }}
               style={{
-                padding: '5px 12px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '6px 13px',
                 borderRadius: 999,
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: 700,
                 cursor: uniqueNames.length > 1 ? 'pointer' : 'default',
-                border: isSelected ? '1.5px solid #1B6B32' : '1px solid #D5DFC8',
+                border: isSelected ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
                 background: isSelected ? (uniqueNames.length === 1 ? '#EBF8DA' : '#237B3D') : '#FFFFFF',
-                color: isSelected ? (uniqueNames.length === 1 ? '#1B6B32' : '#FFFFFF') : '#1E293B',
-                opacity: cp.isActive === false ? 0.65 : 1
+                color: isSelected ? (uniqueNames.length === 1 ? '#14532D' : '#FFFFFF') : '#1E293B',
+                opacity: cp.isActive === false ? 0.68 : 1
               }}
             >
-              📍 {cp.name}
-              {countVal !== undefined ? ` (${countVal})` : ''}
-              {cp.isActive === false ? ' · Tạm ngưng' : ''}
+              <Icon name="mapPin" size={13} />
+              <span>
+                {cp.name}
+                {countVal !== undefined ? ` (${countVal})` : ''}
+                {cp.isActive === false ? ' · Tạm ngưng' : ''}
+              </span>
             </button>
           );
         })}
@@ -123,18 +131,22 @@ export default function CampusFilterBar({
         <Link
           to="/campuses"
           style={{
-            fontSize: 12,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 13,
             fontWeight: 800,
-            color: '#1B6B32',
+            color: '#14532D',
             textDecoration: 'none',
-            padding: '4px 10px',
-            borderRadius: 8,
+            padding: '6px 12px',
+            borderRadius: 9,
             background: '#EBF8DA',
-            border: '1px solid #BCE784',
+            border: '1px solid #A8DB6A',
             whiteSpace: 'nowrap'
           }}
         >
-          ⚙️ Quản lý Phân hiệu ({uniqueNames.length})
+          <Icon name="settings" size={14} />
+          <span>Quản lý Phân hiệu ({uniqueNames.length})</span>
         </Link>
       )}
     </div>

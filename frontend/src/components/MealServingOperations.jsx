@@ -171,12 +171,12 @@ export default function MealServingOperations({ role, date: providedDate, classe
                     <strong style={{ fontSize: '17px', color: '#0f172a' }}>Lớp {classroom.className}</strong>
                     <small style={{ fontSize: '13.5px', color: '#334155', fontWeight: 600, display: 'block' }}>
                       {reportInfo.status === 'teacher_confirmed'
-                        ? `✓ Cô ${reportInfo.reportedByName || 'chủ nhiệm'} đã chốt báo Bếp`
+                        ? `Cô ${reportInfo.reportedByName || 'chủ nhiệm'} đã chốt báo Bếp`
                         : reportInfo.status === 'auto_locked_0830'
-                          ? '⏰ Đã qua 08:30 (Tự động lấy số điểm danh hiện tại)'
+                          ? 'Đã qua 08:30 (Tự động lấy số điểm danh hiện tại)'
                           : classroom.unmarkedCount > 0
-                            ? `⚠ Còn ${classroom.unmarkedCount} trẻ chưa điểm danh sáng`
-                            : '✓ Đã điểm danh buổi sáng đầy đủ'}
+                            ? `Còn ${classroom.unmarkedCount} trẻ chưa điểm danh sáng`
+                            : 'Đã điểm danh buổi sáng đầy đủ'}
                     </small>
                   </div>
                   <span
@@ -222,7 +222,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
                       fontWeight: 800
                     }}
                   >
-                    🍲 Suất thường: {classroom.standardServingsCount ?? classroom.recommendedServings}
+                    Suất thường: {classroom.standardServingsCount ?? classroom.recommendedServings}
                   </span>
                   {(classroom.allergyTraysCount || 0) > 0 && (
                     <span
@@ -234,7 +234,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
                         fontWeight: 800
                       }}
                     >
-                      🍱 Khay thay thế dị ứng: {classroom.allergyTraysCount}
+                      Khay thay thế dị ứng: {classroom.allergyTraysCount}
                     </span>
                   )}
                   {(classroom.excludedServingsCount || 0) > 0 && (
@@ -247,7 +247,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
                         fontWeight: 800
                       }}
                     >
-                      ✂️ Đã cắt / Mang đồ riêng: {classroom.excludedServingsCount}
+                      Đã cắt / Mang đồ riêng: {classroom.excludedServingsCount}
                     </span>
                   )}
                   {lateAdditionsCount > 0 && (
@@ -261,7 +261,7 @@ export default function MealServingOperations({ role, date: providedDate, classe
                         fontWeight: 800
                       }}
                     >
-                      🔔 +{lateAdditionsCount} bé đi muộn bổ sung sau khi chốt (
+                      +{lateAdditionsCount} bé đi muộn bổ sung sau khi chốt (
                       {(reportInfo.lateAdditionStudents || []).map((s) => s.studentName).join(', ')})
                     </span>
                   )}
@@ -283,19 +283,19 @@ export default function MealServingOperations({ role, date: providedDate, classe
                   >
                     {allergyTrays.length > 0 && (
                       <div>
-                        <strong style={{ color: '#92400E' }}>🍱 Khay làm riêng cho lớp:</strong>{' '}
+                        <strong style={{ color: '#92400E' }}>Khay làm riêng cho lớp:</strong>{' '}
                         {allergyTrays.map((t) => `${t.studentName} (${t.summaryText})`).join(' · ')}
                       </div>
                     )}
                     {bringOwnList.length > 0 && (
                       <div>
-                        <strong style={{ color: '#075985' }}>🥡 Tự mang đồ ăn gia đình (đã trừ khỏi suất Bếp):</strong>{' '}
+                        <strong style={{ color: '#075985' }}>Tự mang đồ ăn gia đình (đã trừ khỏi suất Bếp):</strong>{' '}
                         {bringOwnList.map((b) => b.studentName).join(', ')}
                       </div>
                     )}
                     {activeCancels.map((c) => (
                       <div key={c._id} style={{ color: '#9D174D', fontWeight: 700 }}>
-                        🎉 Phiếu báo cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
+                        Phiếu báo cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
                       </div>
                     ))}
                   </div>

@@ -38,7 +38,7 @@ export default function Login() {
           }));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -64,10 +64,10 @@ export default function Login() {
 
       const res = mfaChallengeToken
         ? await api.post(
-            '/auth/verify-mfa',
-            { totpCode: mfaOtpCode.trim() },
-            { headers: { Authorization: `Bearer ${mfaChallengeToken}` } }
-          )
+          '/auth/verify-mfa',
+          { totpCode: mfaOtpCode.trim() },
+          { headers: { Authorization: `Bearer ${mfaChallengeToken}` } }
+        )
         : await api.post('/auth/login', payload);
 
       if (res.data?.mfaRequired && res.data?.challengeToken) {
@@ -376,7 +376,7 @@ export default function Login() {
                 }}
               >
                 <div style={{ fontSize: '13px', fontWeight: 800, color: '#1B6B32', marginBottom: '6px' }}>
-                  🔐 Xác thực 2 lớp Quản trị Tổng (2FA Authenticator)
+                  Xác thực 2 lớp Quản trị Tổng (2FA Authenticator)
                 </div>
                 <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#334155' }}>
                   Mở ứng dụng Google Authenticator / Microsoft Authenticator và nhập mã 6 chữ số hiện tại:

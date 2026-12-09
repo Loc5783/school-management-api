@@ -215,7 +215,7 @@ function RoleFeatureGuideModalContent({
 
             {activeGuide.tips?.length > 0 && (
               <div className="hn-guide-tips-box">
-                <strong>💡 Lưu ý vận hành ổn định &amp; tránh nhầm lẫn:</strong>
+                <strong>Lưu ý vận hành ổn định &amp; tránh nhầm lẫn:</strong>
                 <ul>
                   {activeGuide.tips.map((tip, idx) => (
                     <li key={idx}>{tip}</li>

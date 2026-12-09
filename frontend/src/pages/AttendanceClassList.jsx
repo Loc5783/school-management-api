@@ -339,15 +339,19 @@ export default function AttendanceClassList() {
                       {ov?.pendingLeaveCount > 0 && (
                         <span
                           style={{
-                            fontSize: '11px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: '12px',
                             fontWeight: 800,
-                            padding: '2px 8px',
+                            padding: '3px 9px',
                             borderRadius: 999,
                             background: '#FEF3C7',
                             color: '#92400E'
                           }}
                         >
-                          📩 {ov.pendingLeaveCount} đơn nghỉ
+                          <Icon name="mail" size={13} />
+                          <span>{ov.pendingLeaveCount} đơn nghỉ</span>
                         </span>
                       )}
                     </div>

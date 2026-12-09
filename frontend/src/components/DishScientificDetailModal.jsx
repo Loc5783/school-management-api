@@ -406,7 +406,7 @@ export default function DishScientificDetailModal({
                     ['Khối Nhà trẻ (18–36 tháng)', enriched.textureByAge?.nursery],
                     ['Khối Mẫu giáo (3–6 tuổi)', enriched.textureByAge?.preschool]
                   ].map(([title, desc]) => {
-                    const isRestricted = /^⛔/.test(desc || '');
+                    const isRestricted = /^CHỐNG CHỈ ĐỊNH/i.test(stripLeadingEmoji(desc || ''));
                     const cleanDesc = stripLeadingEmoji(
                       desc || 'Chế biến chín mềm, cắt vừa miệng trẻ theo độ tuổi.'
                     );

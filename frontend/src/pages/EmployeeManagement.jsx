@@ -1004,8 +1004,8 @@ export default function EmployeeManagement() {
           </article>
         </div>
 
-        <section className="content-card timekeeping-hub">
-          <div className="timekeeping-hub-tabs">
+        <nav className="timekeeping-hub" aria-label="Các phân hệ quản trị nhân sự">
+          <div className="timekeeping-hub-tabs" role="tablist">
             {[
               ['employees', 'Hồ sơ nhân sự', 'users'],
               ...(canReviewHr ? [['staffing', 'Phân công công việc', 'classes']] : []),
@@ -1013,15 +1013,23 @@ export default function EmployeeManagement() {
               ...(hasTimekeeping ? [['timekeeping', canApproveTimekeeping ? 'Quản lý & duyệt chấm công' : 'Theo dõi chấm công', 'clock']] : []),
               ...(canReviewHr && hasTimekeeping ? [['devices', 'Máy chấm công (ISAPI)', 'shield']] : []),
               ...(canReviewHr ? [['leave', 'Nghỉ phép nhân viên', 'calendar']] : []),
-              ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'calendar']] : []),
-              ...(role === 'admin' ? [['audit', 'Nhật ký & Quyền dữ liệu', 'clock']] : [])
+              ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
+              ...(role === 'admin' ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
             ].map(([key, label, icon]) => (
-              <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => changeTab(key)}>
-                <Icon name={icon} size={16} />{label}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                key={key}
+                className={tab === key ? 'active' : ''}
+                onClick={() => changeTab(key)}
+              >
+                <Icon name={icon} size={16} />
+                <span>{label}</span>
               </button>
             ))}
           </div>
-        </section>
+        </nav>
 
         {tab === 'employees' && (
           <section className="content-card student-list-card">
@@ -1223,9 +1231,13 @@ export default function EmployeeManagement() {
                             </td>
                             <td>
                               <strong>{resolveDisplayPosition(item)}</strong>
-                              <small style={{ display: 'block', color: '#64748b' }}>
-                                {deptLabel || payrollRoleText[effectiveRole] || payrollRoleText.teacher}
-                                {item.campus ? ` · 📍 ${item.campus}` : ''}
+                              <small style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', color: '#334155', marginTop: 2 }}>
+                                <span>{deptLabel || payrollRoleText[effectiveRole] || payrollRoleText.teacher}</span>
+                                {item.campus ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                    · <Icon name="mapPin" size={13} /> {item.campus}
+                                  </span>
+                                ) : null}
                               </small>
                             </td>
                             <td>
