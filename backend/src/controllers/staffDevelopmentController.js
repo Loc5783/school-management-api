@@ -125,8 +125,8 @@ const saveReview = handle(async (req, res) => {
     let reviewer = null;
     if (teacher) {
       reviewer = await requireEmployee(req.body.professionalReviewerId, session, tenantFilter);
-      if (!['head_teacher', 'principal', 'vice_principal'].includes(reviewer.position) || String(reviewer._id) === String(employee._id)) throw fail('Cần tổ trưởng chuyên môn hoặc ban giám hiệu khác chính người được đánh giá');
-      const supervisorAccount = await require('../models/zone1_system/User').findOne({ _id: reviewer.userId, role: reviewer.position === 'head_teacher' ? 'teacher' : { $in: ['principal', 'admin'] }, status: 'active', ...tenantFilter }).session(session);
+      if (!['head_teacher', 'youth_leader', 'principal', 'vice_principal'].includes(reviewer.position) || String(reviewer._id) === String(employee._id)) throw fail('Cần tổ trưởng chuyên môn, tổng phụ trách hoặc ban giám hiệu khác chính người được đánh giá');
+      const supervisorAccount = await require('../models/zone1_system/User').findOne({ _id: reviewer.userId, role: ['head_teacher', 'youth_leader'].includes(reviewer.position) ? 'teacher' : { $in: ['principal', 'admin'] }, status: 'active', ...tenantFilter }).session(session);
       if (!supervisorAccount) throw fail('Người xác nhận chuyên môn cần tài khoản đúng vai trò đang hoạt động');
     }
     const fields = { employeeId: employee._id, period: req.body.period, generalAssessment: text(req.body.generalAssessment, 2000, 'Đánh giá chung', true),
@@ -153,7 +153,7 @@ const assignedReviews = handle(async (req, res) => {
   const tenantFilter = buildTenantFilter(req, { failClosed: true });
   const page = Math.max(1, Number(req.query.page) || 1);
   if (!Number.isInteger(page)) throw fail('Số trang không hợp lệ');
-  const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).lean();
+  const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'youth_leader', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).lean();
   if (!supervisor) return res.json({ data: [], pagination: { page, total: 0, totalPages: 1 } });
   const filter = { professionalReviewerId: supervisor._id, professionalStatus: { $in: ['pending', 'approved', 'changes_requested'] }, ...tenantFilter };
   const [data, total] = await Promise.all([
@@ -168,7 +168,7 @@ const reviewProfessional = handle(async (req, res) => {
   if (!['approved', 'changes_requested'].includes(req.body.decision)) throw fail('Quyết định chuyên môn không hợp lệ');
   const assessment = text(req.body.assessment, 2000, 'Nhận xét chuyên môn', true);
   const data = await inTransaction(async (session) => {
-    const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).session(session);
+    const supervisor = await Employee.findOne({ userId: req.user._id, position: { $in: ['head_teacher', 'youth_leader', 'principal', 'vice_principal'] }, status: 'active', ...tenantFilter }).session(session);
     const review = await Review.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
     if (!supervisor || !review || String(review.professionalReviewerId) !== String(supervisor._id)) throw fail('Bạn không được phân công đánh giá hồ sơ này', 403);
     versionOf(review, req.body.version);
