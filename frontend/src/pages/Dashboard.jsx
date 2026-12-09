@@ -504,12 +504,12 @@ export default function Dashboard() {
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/my-staffing', tenant) && (
-                <Link to="/my-staffing" className="quick-action">
+              {isRouteAllowedByTenant('/profile?tab=schedule', tenant) && (
+                <Link to="/profile?tab=schedule" className="quick-action">
                   <span className="quick-icon blue"><Icon name="calendar" /></span>
                   <span>
                     <strong style={{ fontSize: '15px', color: '#0f172a' }}>Lịch phân công &amp; Dạy thay</strong>
-                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Kiểm tra ca đứng lớp trong ngày</small>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Kiểm tra ca đứng lớp trong Hồ sơ cá nhân</small>
                   </span>
                   <Icon name="chevronRight" size={18} />
                 </Link>
@@ -524,12 +524,12 @@ export default function Dashboard() {
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/my-leave-requests', tenant) && (
-                <Link to="/my-leave-requests" className="quick-action">
+              {isRouteAllowedByTenant('/profile?tab=leave', tenant) && (
+                <Link to="/profile?tab=leave" className="quick-action">
                   <span className="quick-icon violet"><Icon name="clock" /></span>
                   <span>
-                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Xin nghỉ phép cá nhân</strong>
-                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Gửi đơn nghỉ phép lên Ban Giám hiệu</small>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Chấm công &amp; Nghỉ phép cá nhân</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Chấm công, gửi đơn nghỉ phép trong Hồ sơ cá nhân</small>
                   </span>
                   <Icon name="chevronRight" size={18} />
                 </Link>

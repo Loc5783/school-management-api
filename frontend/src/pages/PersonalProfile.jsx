@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
+import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
+import MyStaffing from './MyStaffing';
 import {
   changeMyAccountPassword,
   getMyPersonalProfile,
   updateMyPersonalProfile
 } from '../api/profile';
 import { getMyPayroll } from '../api/hr';
+import { getMyTimekeeping, manualCheckIn, manualCheckOut } from '../api/timekeeping';
 import { clearAuthSession, getStoredTenant, getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import { getUserRoleBadgeLabel, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
@@ -52,9 +56,18 @@ const PAYROLL_STATUS_LABELS = {
   paid: 'Đã chi trả'
 };
 
-import { toVietnamDateInput } from '../utils/dateHelpers';
+import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
 
-const VALID_TABS = ['overview', 'family', 'payroll', 'security'];
+const VALID_TABS = ['overview', 'timekeeping', 'leave', 'schedule', 'family', 'payroll', 'security'];
+
+const formatClockVN = (val) =>
+  val
+    ? new Date(val).toLocaleTimeString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : '—';
 
 const formatMoney = (val) => `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0))} đ`;
 
@@ -95,7 +108,12 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   const storedUser = getStoredUser() || {};
   const tenant = getStoredTenant() || {};
   const hasHrModule = isTenantModuleEnabled('hr', tenant);
-  const availableTabs = hasHrModule ? VALID_TABS : VALID_TABS.filter((t) => t !== 'payroll');
+  const hasTimekeepingModule = isTenantModuleEnabled('timekeeping', tenant);
+  const availableTabs = VALID_TABS.filter((t) => {
+    if ((t === 'payroll' || t === 'leave' || t === 'schedule') && !hasHrModule) return false;
+    if (t === 'timekeeping' && !hasTimekeepingModule) return false;
+    return true;
+  });
 
   const rawTab = searchParams.get('tab');
   const activeTab = availableTabs.includes(rawTab)
@@ -158,6 +176,77 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   const [savingPwd, setSavingPwd] = useState(false);
   const savingPwdLockRef = useRef(false);
   const [pwdError, setPwdError] = useState('');
+
+  // Tiện ích Chấm công cá nhân trong ngày (Vào ca / Ra ca Web 1 chạm)
+  const [todayRecord, setTodayRecord] = useState(null);
+  const [myTimekeepingCode, setMyTimekeepingCode] = useState('');
+  const [punching, setPunching] = useState(false);
+  const [selfPunchNotice, setSelfPunchNotice] = useState(null);
+  const [timekeepingRefreshTick, setTimekeepingRefreshTick] = useState(0);
+
+  const loadMyTodayTimekeeping = useCallback(async () => {
+    if (!hasTimekeepingModule) return;
+    try {
+      const res = await getMyTimekeeping();
+      const records = res.data?.data?.records || [];
+      const code = res.data?.data?.employeeCode || getStoredUser()?.employeeInfo?.employeeId || '';
+      setMyTimekeepingCode(code);
+      const todayKey = getVietnamToday();
+      const found = records.find((r) => toVietnamDateInput(r.workDate) === todayKey) || null;
+      setTodayRecord(found);
+    } catch {
+      // Giữ im lặng nếu tài khoản chưa có hồ sơ công
+    }
+  }, [hasTimekeepingModule]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadMyTodayTimekeeping();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadMyTodayTimekeeping, timekeepingRefreshTick]);
+
+  const handlePersonalCheckIn = async () => {
+    setPunching(true);
+    setSelfPunchNotice(null);
+    try {
+      const res = await manualCheckIn('Chấm công vào ca từ Hồ sơ cá nhân');
+      setSelfPunchNotice({
+        type: res.data?.alreadyCheckedIn ? 'info' : 'success',
+        text: res.data?.message || 'Đã ghi nhận giờ vào ca hôm nay.'
+      });
+      await loadMyTodayTimekeeping();
+      setTimekeepingRefreshTick((n) => n + 1);
+    } catch (err) {
+      setSelfPunchNotice({
+        type: 'error',
+        text: err.response?.data?.message || 'Không thể chấm công vào ca lúc này.'
+      });
+    } finally {
+      setPunching(false);
+    }
+  };
+
+  const handlePersonalCheckOut = async () => {
+    setPunching(true);
+    setSelfPunchNotice(null);
+    try {
+      const res = await manualCheckOut('Chấm công ra ca từ Hồ sơ cá nhân');
+      setSelfPunchNotice({
+        type: 'success',
+        text: res.data?.message || 'Đã ghi nhận giờ ra ca và chốt công hôm nay.'
+      });
+      await loadMyTodayTimekeeping();
+      setTimekeepingRefreshTick((n) => n + 1);
+    } catch (err) {
+      setSelfPunchNotice({
+        type: 'error',
+        text: err.response?.data?.message || 'Không thể chấm công ra ca lúc này.'
+      });
+    } finally {
+      setPunching(false);
+    }
+  };
 
   const hydrateFormFromData = useCallback((payload) => {
     const p = payload?.personal || {};
@@ -385,11 +474,13 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   }, [form]);
 
   const computedAge = calculateAge(form.birthDate);
+  const hasCheckedInToday = Boolean(todayRecord?.checkInTime);
+  const hasCheckedOutToday = Boolean(todayRecord?.checkOutTime);
 
   return (
     <AppShell
-      title="Hồ sơ Cá nhân & Tài khoản"
-      subtitle="Thông tin định danh, liên hệ gia đình, chế độ lương tháng và bảo mật tài khoản."
+      title="Hồ sơ & Tiện ích Cá nhân"
+      subtitle="Quản lý hồ sơ định danh, chấm công & đơn công bù, nghỉ phép, lịch phân công, lương tháng và bảo mật tài khoản."
       actions={
         <div className="toolbar-buttons">
           <button
@@ -449,19 +540,44 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
           </div>
         </div>
 
-        <div className="hn-profile-completeness-box">
-          <div className="hn-profile-completeness-head">
-            <span>Mức độ hoàn thiện hồ sơ</span>
-            <strong>{completenessPercent}%</strong>
-          </div>
-          <div className="hn-profile-progress-track">
-            <div className="hn-profile-progress-fill" style={{ width: `${completenessPercent}%` }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {hasTimekeepingModule && (
+            <button
+              type="button"
+              data-no-progress="true"
+              className="hn-profile-shift-quick-pill"
+              onClick={() => switchTab('timekeeping')}
+              title="Mở tiện ích Chấm công Vào ca / Ra ca & Lịch sử công của bạn"
+            >
+              <span className={`hn-profile-shift-dot ${hasCheckedInToday ? (hasCheckedOutToday ? 'done' : 'working') : 'idle'}`} />
+              <div>
+                <small>CA LÀM VIỆC HÔM NAY</small>
+                <strong>
+                  {hasCheckedInToday && hasCheckedOutToday
+                    ? `Đã chốt ca (${formatClockVN(todayRecord?.checkInTime)} – ${formatClockVN(todayRecord?.checkOutTime)})`
+                    : hasCheckedInToday
+                      ? `Đang trong ca (Vào ${formatClockVN(todayRecord?.checkInTime)})`
+                      : 'Chưa chấm công · Bấm để Vào ca'}
+                </strong>
+              </div>
+              <Icon name="chevronRight" size={15} />
+            </button>
+          )}
+
+          <div className="hn-profile-completeness-box">
+            <div className="hn-profile-completeness-head">
+              <span>Mức độ hoàn thiện hồ sơ</span>
+              <strong>{completenessPercent}%</strong>
+            </div>
+            <div className="hn-profile-progress-track">
+              <div className="hn-profile-progress-fill" style={{ width: `${completenessPercent}%` }} />
+            </div>
           </div>
         </div>
       </section>
 
-      {/* THANH CHUYỂN TAB 4 MỤC RÕ RÀNG */}
-      <nav className="hn-profile-tabs-bar" aria-label="Các mục trong hồ sơ cá nhân">
+      {/* THANH CHUYỂN TAB RÕ RÀNG GỒM ĐẦY ĐỦ TIỆN ÍCH CÁ NHÂN */}
+      <nav className="hn-profile-tabs-bar" aria-label="Các mục hồ sơ và tiện ích cá nhân">
         <button
           type="button"
           data-no-progress="true"
@@ -471,13 +587,46 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
           <Icon name="users" size={16} />
           <span>Thông tin &amp; CCCD</span>
         </button>
+        {hasTimekeepingModule && (
+          <button
+            type="button"
+            data-no-progress="true"
+            className={`hn-profile-tab-btn ${activeTab === 'timekeeping' ? 'active' : ''}`}
+            onClick={() => switchTab('timekeeping')}
+          >
+            <Icon name="clock" size={16} />
+            <span>Chấm công &amp; Bù công</span>
+          </button>
+        )}
+        {hasHrModule && (
+          <button
+            type="button"
+            data-no-progress="true"
+            className={`hn-profile-tab-btn ${activeTab === 'leave' ? 'active' : ''}`}
+            onClick={() => switchTab('leave')}
+          >
+            <Icon name="calendar" size={16} />
+            <span>Nghỉ phép cá nhân</span>
+          </button>
+        )}
+        {hasHrModule && (
+          <button
+            type="button"
+            data-no-progress="true"
+            className={`hn-profile-tab-btn ${activeTab === 'schedule' ? 'active' : ''}`}
+            onClick={() => switchTab('schedule')}
+          >
+            <Icon name="attendance" size={16} />
+            <span>Lịch phân công</span>
+          </button>
+        )}
         <button
           type="button"
           data-no-progress="true"
           className={`hn-profile-tab-btn ${activeTab === 'family' ? 'active' : ''}`}
           onClick={() => switchTab('family')}
         >
-          <Icon name="students" size={16} />
+          <Icon name="heart" size={16} />
           <span>Gia đình &amp; Khẩn cấp</span>
         </button>
         {hasHrModule && (
@@ -488,7 +637,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
             onClick={() => switchTab('payroll')}
           >
             <Icon name="money" size={16} />
-            <span>Lương của tôi &amp; Hợp đồng</span>
+            <span>Lương &amp; Hợp đồng</span>
           </button>
         )}
         <button
@@ -1679,6 +1828,105 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                 </div>
               </aside>
             </div>
+          )}
+
+          {/* =================================================================
+              TAB TIỆN ÍCH 1: CHẤM CÔNG CÁ NHÂN HÔM NAY, LỊCH SỬ BẢNG CÔNG & ĐƠN CÔNG BÙ
+             ================================================================= */}
+          {activeTab === 'timekeeping' && hasTimekeepingModule && (
+            <div style={{ display: 'grid', gap: 18 }}>
+              <section className="tk-self-banner" aria-label="Ca làm việc cá nhân hôm nay">
+                <div className="tk-self-banner-main">
+                  <span className="tk-self-banner-icon" aria-hidden="true">
+                    <Icon name={hasCheckedInToday && hasCheckedOutToday ? 'check' : 'clock'} size={24} />
+                  </span>
+                  <div className="tk-self-banner-copy">
+                    <div className="tk-self-kicker-row">
+                      <p className="card-kicker">CHẤM CÔNG TRỰC TUYẾN CÁ NHÂN HÔM NAY</p>
+                      {(employee?.employeeCode || myTimekeepingCode) && (
+                        <span className="tk-self-code-pill">
+                          Mã NS: {employee?.employeeCode || myTimekeepingCode}
+                        </span>
+                      )}
+                    </div>
+                    <h2>
+                      {hasCheckedInToday && hasCheckedOutToday
+                        ? 'Đã hoàn tất vào ca & ra ca hôm nay'
+                        : hasCheckedInToday
+                          ? `Đang trong ca làm việc (Vào lúc ${formatClockVN(todayRecord?.checkInTime)})`
+                          : 'Bạn chưa chấm công vào ca hôm nay'}
+                    </h2>
+                    <div className="tk-self-meta-row">
+                      <span className="tk-self-meta-chip">
+                        Giờ vào: <strong>{formatClockVN(todayRecord?.checkInTime)}</strong>
+                      </span>
+                      <span className="tk-self-meta-chip">
+                        Giờ ra: <strong>{formatClockVN(todayRecord?.checkOutTime)}</strong>
+                      </span>
+                      {todayRecord?.shift && (
+                        <span className="tk-self-meta-chip">
+                          Ca: <strong>{todayRecord.shift.name} ({todayRecord.shift.startTime}–{todayRecord.shift.endTime})</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="tk-self-banner-actions">
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={punching || hasCheckedInToday}
+                    onClick={handlePersonalCheckIn}
+                  >
+                    <Icon name="check" size={16} />
+                    {hasCheckedInToday
+                      ? `Đã vào ca (${formatClockVN(todayRecord?.checkInTime)})`
+                      : punching
+                        ? 'Đang xử lý...'
+                        : 'Chấm Vào ca'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`button ${hasCheckedInToday && !hasCheckedOutToday ? 'button-primary' : 'button-secondary'}`}
+                    disabled={punching || !hasCheckedInToday || hasCheckedOutToday}
+                    onClick={handlePersonalCheckOut}
+                  >
+                    <Icon name="clock" size={16} />
+                    {hasCheckedOutToday
+                      ? `Đã ra ca (${formatClockVN(todayRecord?.checkOutTime)})`
+                      : punching
+                        ? 'Đang xử lý...'
+                        : 'Chấm Ra ca & Chốt công'}
+                  </button>
+                </div>
+
+                {selfPunchNotice && (
+                  <div className={`timekeeping-notice ${selfPunchNotice.type} tk-self-banner-notice`}>
+                    <Icon name={selfPunchNotice.type === 'success' ? 'check' : 'shield'} size={17} />
+                    <span>{selfPunchNotice.text}</span>
+                  </div>
+                )}
+              </section>
+
+              <ManualTimekeepingPanel
+                key={`my-tk-${timekeepingRefreshTick}`}
+                embedded
+                allowCorrectionForm={currentUser?.role !== 'guard'}
+              />
+            </div>
+          )}
+
+          {/* =================================================================
+              TAB TIỆN ÍCH 2: ĐƠN XIN NGHỈ PHÉP CÁ NHÂN
+             ================================================================= */}
+          {activeTab === 'leave' && hasHrModule && <StaffLeaveRequestPanel />}
+
+          {/* =================================================================
+              TAB TIỆN ÍCH 3: LỊCH PHÂN CÔNG LỚP & CA TRỰC CÁ NHÂN
+             ================================================================= */}
+          {activeTab === 'schedule' && hasHrModule && (
+            <MyStaffing embedded onOpenLeave={() => switchTab('leave')} />
           )}
         </>
       )}

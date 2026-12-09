@@ -1,234 +1,177 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import KioskAttendancePanel from '../components/KioskAttendancePanel';
-import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
-import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
-import { getMyTimekeeping, manualCheckIn, manualCheckOut } from '../api/timekeeping';
+import DailyTimekeeping from '../components/DailyTimekeeping';
 import { getStoredUser } from '../utils/storage';
-import { isTenantModuleEnabled } from '../utils/tenantModules';
+import { isNonSecuritySupportStaff } from '../utils/roleWorkspaceConfig';
+import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
-const tabs = [
-  { id: 'kiosk', label: 'Chấm công bằng mã / Thẻ', icon: 'clock', roles: ['admin', 'principal', 'teacher', 'guard', 'accountant', 'chef', 'hr'], Component: KioskAttendancePanel },
-  { id: 'corrections', label: 'Đơn chấm công bù & Lịch sử', icon: 'attendance', roles: ['admin', 'principal', 'teacher', 'accountant', 'chef', 'hr'], Component: ManualTimekeepingPanel },
-  { id: 'leave', label: 'Nghỉ phép cá nhân', icon: 'calendar', roles: null, moduleKey: 'hr', Component: StaffLeaveRequestPanel }
-];
+const STATION_OPERATOR_ROLES = ['admin', 'principal', 'hr', 'guard'];
 
-const getVietnamToday = () =>
-  new Intl.DateTimeFormat('en-CA', {
+const formatLiveVietnamClock = (now) => ({
+  time: now.toLocaleTimeString('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
-
-const toYmdVN = (val) => {
-  if (!val) return '';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-CA', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }),
+  date: now.toLocaleDateString('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
+    weekday: 'long',
+    day: '2-digit',
     month: '2-digit',
-    day: '2-digit'
-  }).format(d);
-};
+    year: 'numeric'
+  })
+});
 
-const formatClockVN = (val) =>
-  val
-    ? new Date(val).toLocaleTimeString('vi-VN', {
-        timeZone: 'Asia/Ho_Chi_Minh',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-    : '—';
-
+/**
+ * Trang điều hành Trạm Check-in Mã định danh & Điểm danh Thẻ từ (`/timekeeping`)
+ * dành cho bộ phận Nhân sự (`hr`), Quản trị trường (`admin`), Ban Giám hiệu (`principal`) và Bảo vệ trực cổng (`guard`).
+ *
+ * NOTE: Các tiện ích cá nhân của từng nhân sự (Chấm công cá nhân của tôi, Đơn chấm công bù, Nghỉ phép cá nhân)
+ * đã được gom gọn vào trang Hồ sơ & Tiện ích Cá nhân (`/profile`). Nếu giáo viên / kế toán / bếp truy cập
+ * đường dẫn cũ `/timekeeping`, hệ thống tự động chuyển tiếp mượt mà sang đúng tab trong `/profile`.
+ */
 export default function TimekeepingHub() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const role = getStoredUser().role;
-  const hasHr = isTenantModuleEnabled('hr');
+  const storedUser = getStoredUser() || {};
+  const role = storedUser.role;
+  const requestedTab = searchParams.get('tab');
 
-  const [todayRecord, setTodayRecord] = useState(null);
-  const [myCode, setMyCode] = useState('');
-  const [punching, setPunching] = useState(false);
-  const [selfNotice, setSelfNotice] = useState(null);
-  const [refreshTick, setRefreshTick] = useState(0);
-
-  const loadSelfSummary = useCallback(async () => {
-    try {
-      const res = await getMyTimekeeping();
-      const records = res.data?.data?.records || [];
-      const code = res.data?.data?.employeeCode || getStoredUser()?.employeeInfo?.employeeId || '';
-      setMyCode(code);
-      const todayKey = getVietnamToday();
-      const found = records.find((r) => toYmdVN(r.workDate) === todayKey) || null;
-      setTodayRecord(found);
-    } catch {
-      // Giữ im lặng nếu chưa có hồ sơ công
-    }
-  }, []);
+  const [nowClock, setNowClock] = useState(() => formatLiveVietnamClock(new Date()));
+  const [sessionStats, setSessionStats] = useState({ total: 0, staff: 0, students: 0 });
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadSelfSummary();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadSelfSummary, refreshTick]);
+    const timer = window.setInterval(() => {
+      setNowClock(formatLiveVietnamClock(new Date()));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  const handleSelfCheckIn = async () => {
-    setPunching(true);
-    setSelfNotice(null);
-    try {
-      const res = await manualCheckIn('Chấm công vào ca trên Web');
-      setSelfNotice({
-        type: res.data?.alreadyCheckedIn ? 'info' : 'success',
-        text: res.data?.message || 'Đã ghi nhận giờ vào ca hôm nay.'
-      });
-      await loadSelfSummary();
-      setRefreshTick((n) => n + 1);
-    } catch (err) {
-      setSelfNotice({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể chấm công vào ca lúc này.'
-      });
-    } finally {
-      setPunching(false);
-    }
-  };
+  const isSupportNonGuard = role === 'guard' && isNonSecuritySupportStaff(storedUser);
+  const isStationOperator = STATION_OPERATOR_ROLES.includes(role) && !isSupportNonGuard;
 
-  const handleSelfCheckOut = async () => {
-    setPunching(true);
-    setSelfNotice(null);
-    try {
-      const res = await manualCheckOut('Chấm công ra ca trên Web');
-      setSelfNotice({
-        type: 'success',
-        text: res.data?.message || 'Đã ghi nhận giờ ra ca và chốt công hôm nay.'
-      });
-      await loadSelfSummary();
-      setRefreshTick((n) => n + 1);
-    } catch (err) {
-      setSelfNotice({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể chấm công ra ca lúc này.'
-      });
-    } finally {
-      setPunching(false);
-    }
-  };
+  // Nhân sự không vận hành trạm cổng (GV, Kế toán, Bếp...) hoặc mở link cũ ?tab=leave / ?tab=corrections
+  // được điều hướng thẳng vào đúng tab tiện ích trong Hồ sơ Cá nhân (/profile)
+  if (!isStationOperator || requestedTab === 'leave' || requestedTab === 'corrections') {
+    const targetProfileTab = requestedTab === 'leave' ? 'leave' : 'timekeeping';
+    return <Navigate to={`/profile?tab=${targetProfileTab}`} replace />;
+  }
 
-  const visibleTabs = tabs.filter(
-    (tab) =>
-      (role !== 'guard' || tab.id !== 'corrections') &&
-      (!tab.roles || tab.roles.includes(role)) &&
-      (!tab.moduleKey || (tab.moduleKey === 'hr' && hasHr))
-  );
-  const requested = searchParams.get('tab');
-  const active = visibleTabs.some((tab) => tab.id === requested) ? requested : visibleTabs[0]?.id;
-  const activeTab = visibleTabs.find((tab) => tab.id === active);
-  const Content = activeTab?.Component;
+  const canMonitorSchoolBoard = ['admin', 'principal', 'hr'].includes(role) && isTenantModuleEnabled('hr');
+  const canOpenDevices = ['admin', 'principal', 'hr'].includes(role) && isRouteAllowedByTenant('/devices');
+  const canOpenHrApprovals = ['admin', 'principal', 'hr'].includes(role) && isRouteAllowedByTenant('/hr');
 
-  const hasCheckedIn = Boolean(todayRecord?.checkInTime);
-  const hasCheckedOut = Boolean(todayRecord?.checkOutTime);
-
-  const subtitleText = role === 'guard'
-    ? 'Chấm công ca trực và gửi đơn xin nghỉ phép cá nhân.'
-    : 'Ghi nhận chấm công hàng ngày, lập đơn chấm công bổ sung và gửi đơn xin nghỉ phép cá nhân.';
+  const activeTab = canMonitorSchoolBoard && requestedTab === 'daily' ? 'daily' : 'kiosk';
 
   return (
-    <AppShell title="Chấm công nhân sự" subtitle={subtitleText}>
-      {/* Banner trạng thái ca làm việc cá nhân hôm nay — chống cắt chữ & hiển thị rõ giờ vào/ra */}
-      <section className="tk-self-banner" aria-label="Ca làm việc cá nhân hôm nay">
-        <div className="tk-self-banner-main">
-          <span className="tk-self-banner-icon" aria-hidden="true">
-            <Icon name={hasCheckedIn && hasCheckedOut ? 'check' : 'clock'} size={24} />
-          </span>
-          <div className="tk-self-banner-copy">
-            <div className="tk-self-kicker-row">
-              <p className="card-kicker">CA LÀM VIỆC CÁ NHÂN HÔM NAY</p>
-              {myCode && <span className="tk-self-code-pill">Mã NS: {myCode}</span>}
-            </div>
-            <h2>
-              {hasCheckedIn && hasCheckedOut
-                ? 'Đã hoàn tất vào ca & ra ca hôm nay'
-                : hasCheckedIn
-                  ? `Đang trong ca làm việc (Vào lúc ${formatClockVN(todayRecord.checkInTime)})`
-                  : 'Bạn chưa chấm công vào ca hôm nay'}
-            </h2>
-            <div className="tk-self-meta-row">
-              <span className="tk-self-meta-chip">
-                Giờ vào: <strong>{formatClockVN(todayRecord?.checkInTime)}</strong>
-              </span>
-              <span className="tk-self-meta-chip">
-                Giờ ra: <strong>{formatClockVN(todayRecord?.checkOutTime)}</strong>
-              </span>
-              {todayRecord?.shift && (
-                <span className="tk-self-meta-chip">
-                  Ca: <strong>{todayRecord.shift.name} ({todayRecord.shift.startTime}–{todayRecord.shift.endTime})</strong>
-                </span>
-              )}
-            </div>
-          </div>
+    <AppShell
+      title="Trạm Check-in & Điểm danh Thẻ từ"
+      subtitle={
+        canMonitorSchoolBoard
+          ? 'Ghi nhận trực tiếp giờ vào/ra ca bằng mã nhân sự, điểm danh thẻ từ RFID học sinh và giám sát bảng công toàn trường.'
+          : 'Trạm trực cổng ghi nhận giờ vào/ra ca nhân sự bằng mã định danh và điểm danh thẻ từ RFID học sinh.'
+      }
+      actions={
+        <div className="toolbar-buttons">
+          {canOpenDevices && (
+            <Link className="button button-secondary" to="/devices">
+              <Icon name="server" size={15} /> Máy chấm công (ISAPI)
+            </Link>
+          )}
+          {canOpenHrApprovals && (
+            <Link className="button button-secondary" to="/hr?tab=timekeeping">
+              <Icon name="clipboardCheck" size={15} /> Duyệt đơn công bù
+            </Link>
+          )}
+          <Link className="button button-primary" to="/profile?tab=timekeeping">
+            <Icon name="clock" size={15} /> Chấm công cá nhân của tôi
+          </Link>
         </div>
+      }
+    >
+      <div className="hr-workspace">
+        {/* 3 Thẻ Trạng thái Vận hành Trạm Check-in */}
+        <section className="hr-summary" aria-label="Thông số trạm check-in trực tiếp">
+          <article>
+            <span>
+              <Icon name="clock" size={20} />
+            </span>
+            <div>
+              <small>GIỜ CHUẨN NHÀ TRƯỜNG</small>
+              <strong>{nowClock.time}</strong>
+              <div style={{ fontSize: 12.8, color: '#334155', marginTop: 2, fontWeight: 600 }}>
+                {nowClock.date}
+              </div>
+            </div>
+          </article>
 
-        <div className="tk-self-banner-actions">
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={punching || hasCheckedIn}
-            onClick={handleSelfCheckIn}
-          >
-            <Icon name="check" size={16} />
-            {hasCheckedIn ? `Đã vào ca (${formatClockVN(todayRecord?.checkInTime)})` : punching ? 'Đang xử lý...' : 'Chấm Vào ca'}
-          </button>
-          <button
-            type="button"
-            className={`button ${hasCheckedIn && !hasCheckedOut ? 'button-primary' : 'button-secondary'}`}
-            disabled={punching || !hasCheckedIn || hasCheckedOut}
-            onClick={handleSelfCheckOut}
-          >
-            <Icon name="clock" size={16} />
-            {hasCheckedOut
-              ? `Đã ra ca (${formatClockVN(todayRecord?.checkOutTime)})`
-              : punching
-                ? 'Đang xử lý...'
-                : 'Chấm Ra ca & Chốt công'}
-          </button>
-        </div>
+          <article>
+            <span>
+              <Icon name="card" size={20} />
+            </span>
+            <div>
+              <small>PHƯƠNG THỨC TRẠM HỖ TRỢ</small>
+              <strong>Mã NS &amp; Thẻ từ RFID</strong>
+              <div style={{ fontSize: 12.8, color: '#166534', marginTop: 2, fontWeight: 700 }}>
+                Liên thông Máy khuôn mặt Hikvision
+              </div>
+            </div>
+          </article>
 
-        {selfNotice && (
-          <div className={`timekeeping-notice ${selfNotice.type} tk-self-banner-notice`}>
-            <Icon name={selfNotice.type === 'success' ? 'check' : 'shield'} size={17} />
-            <span>{selfNotice.text}</span>
-          </div>
+          <article>
+            <span>
+              <Icon name="clipboardCheck" size={20} />
+            </span>
+            <div>
+              <small>GHI NHẬN TRONG PHIÊN NÀY</small>
+              <strong>{sessionStats.total} lượt quẹt</strong>
+              <div style={{ fontSize: 12.8, color: '#334155', marginTop: 2, fontWeight: 600 }}>
+                {sessionStats.staff} nhân sự · {sessionStats.students} học sinh
+              </div>
+            </div>
+          </article>
+        </section>
+
+        {/* HR / Admin / Hiệu trưởng có thêm Tab chuyển nhanh sang Bảng công toàn trường hôm nay */}
+        {canMonitorSchoolBoard ? (
+          <>
+            <nav className="timekeeping-hub" aria-label="Chế độ vận hành trạm chấm công">
+              <div className="timekeeping-hub-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'kiosk'}
+                  className={activeTab === 'kiosk' ? 'active' : ''}
+                  onClick={() => setSearchParams({ tab: 'kiosk' })}
+                >
+                  <Icon name="card" size={17} />
+                  <span>Bàn Check-in Mã &amp; Thẻ từ</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'daily'}
+                  className={activeTab === 'daily' ? 'active' : ''}
+                  onClick={() => setSearchParams({ tab: 'daily' })}
+                >
+                  <Icon name="users" size={17} />
+                  <span>Bảng công nhân sự hôm nay</span>
+                </button>
+              </div>
+            </nav>
+
+            {activeTab === 'daily' ? (
+              <DailyTimekeeping />
+            ) : (
+              <KioskAttendancePanel embedded onStatsChange={setSessionStats} />
+            )}
+          </>
+        ) : (
+          <KioskAttendancePanel embedded onStatsChange={setSessionStats} />
         )}
-      </section>
-
-      {/* Thanh chuyển Tab ngang ổn định chuẩn Kindexa, không lồng viền hộp thừa */}
-      <div className="timekeeping-hub timekeeping-hub--equal">
-        <div
-          className="timekeeping-hub-tabs"
-          role="tablist"
-          aria-label="Chức năng chấm công"
-        >
-          {visibleTabs.map((tab) => (
-            <button
-              type="button"
-              key={tab.id}
-              role="tab"
-              aria-selected={active === tab.id}
-              className={active === tab.id ? 'active' : ''}
-              onClick={() => setSearchParams({ tab: tab.id })}
-            >
-              <Icon name={tab.icon} size={17} />
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="timekeeping-hub-body">
-          {Content && <Content key={`${active}-${refreshTick}`} embedded defaultEmployeeCode={myCode} onSwitchTab={(nextTab) => setSearchParams({ tab: nextTab })} />}
-        </div>
       </div>
     </AppShell>
   );

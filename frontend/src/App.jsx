@@ -54,7 +54,6 @@ const AssetManagement = lazy(() => import('./pages/AssetManagement'));
 const Reports = lazy(() => import('./pages/Reports'));
 const PickupManagement = lazy(() => import('./pages/PickupManagement'));
 const GuardOperations = lazy(() => import('./pages/GuardOperations'));
-const MyStaffing = lazy(() => import('./pages/MyStaffing'));
 const InternalNotices = lazy(() => import('./pages/InternalNotices'));
 const StaffLeaveRequests = lazy(() => import('./pages/StaffLeaveRequests'));
 
@@ -391,7 +390,7 @@ function App() {
             <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><TimekeepingHub /></ModuleGateRoute></SalariedStaffRoute>} />
             <Route path="/my-leave-requests" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><StaffLeaveRequests /></ModuleGateRoute></SalariedStaffRoute>} />
             <Route path="/my-payroll" element={<InternalAccountRoute><Navigate to="/profile?tab=payroll" replace /></InternalAccountRoute>} />
-            <Route path="/my-staffing" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><MyStaffing /></ModuleGateRoute></SalariedStaffRoute>} />
+            <Route path="/my-staffing" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><Navigate to="/profile?tab=schedule" replace /></ModuleGateRoute></SalariedStaffRoute>} />
 
             {/* 7. Thông báo nội bộ, Hồ sơ cá nhân & Cài đặt tài khoản */}
             <Route path="/internal-notices" element={<InternalAccountRoute><ModuleGateRoute moduleKey="notifications"><InternalNotices /></ModuleGateRoute></InternalAccountRoute>} />

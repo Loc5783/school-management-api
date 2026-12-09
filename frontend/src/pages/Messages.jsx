@@ -1297,7 +1297,7 @@ export default function Messages() {
                         <Icon name="students" size={16} />
                         <span>Mở Danh sách Học sinh lớp tôi</span>
                       </Link>
-                      <Link to="/my-staffing" className="button button-secondary">
+                      <Link to="/profile?tab=schedule" className="button button-secondary">
                         <Icon name="classes" size={16} />
                         <span>Xem Lịch phân công lớp</span>
                       </Link>

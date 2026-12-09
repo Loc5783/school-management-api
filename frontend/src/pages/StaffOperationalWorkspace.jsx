@@ -97,7 +97,7 @@ export default function StaffOperationalWorkspace() {
   const today = useMemo(() => todayIso(), []);
   const hasHr = isTenantModuleEnabled('hr', tenant);
   const hasNotifications = isTenantModuleEnabled('notifications', tenant);
-  const canOpenTimekeeping = isRouteAllowedByTenant('/timekeeping', tenant);
+  const canOpenTimekeeping = isRouteAllowedByTenant('/profile?tab=timekeeping', tenant);
   const canOpenNotices = isRouteAllowedByTenant('/internal-notices', tenant);
 
   const [staffing, setStaffing] = useState({ classrooms: [], duties: [] });
@@ -198,21 +198,21 @@ export default function StaffOperationalWorkspace() {
           icon: 'users',
           tone: '#0f766e',
           bg: '#f0fdfa',
-          title: 'Hồ sơ cá nhân & Bảo mật',
-          desc: 'Xem và cập nhật thông tin cá nhân, liên hệ khẩn cấp và đổi mật khẩu'
+          title: 'Hồ sơ & Tiện ích cá nhân',
+          desc: 'Chấm công vào/ra ca, lịch phân công, nghỉ phép, phiếu lương và bảo mật tài khoản'
         }
       ]
     : [
         {
-          to: '/timekeeping',
+          to: '/profile?tab=timekeeping',
           icon: 'clock',
           tone: '#237B3D',
           bg: '#F2FCE2',
           title: 'Chấm công Vào / Ra ca',
-          desc: 'Ghi nhận giờ đến làm việc và giờ tan ca hằng ngày nhanh chóng'
+          desc: 'Ghi nhận giờ đến làm việc và giờ tan ca hằng ngày trong Hồ sơ cá nhân'
         },
         {
-          to: '/my-staffing',
+          to: '/profile?tab=schedule',
           icon: 'calendar',
           tone: '#059669',
           bg: '#ecfdf5',
@@ -220,7 +220,7 @@ export default function StaffOperationalWorkspace() {
           desc: 'Xem ca làm việc, khu vực phụ trách hoặc lịch trực thay trong tuần'
         },
         {
-          to: '/my-leave-requests',
+          to: '/profile?tab=leave',
           icon: 'fileText',
           tone: '#d97706',
           bg: '#fffbeb',
@@ -311,7 +311,7 @@ export default function StaffOperationalWorkspace() {
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {canOpenTimekeeping ? (
-              <Link to="/timekeeping" className="button button-primary">
+              <Link to="/profile?tab=timekeeping" className="button button-primary">
                 <Icon name="clock" size={16} /> Chấm công hôm nay
               </Link>
             ) : (
@@ -391,7 +391,7 @@ export default function StaffOperationalWorkspace() {
                 <h3 style={{ margin: '4px 0 0', fontSize: 16 }}>Ca trực & Phân công của bạn</h3>
               </div>
               {hasHr && (
-                <Link to="/my-staffing" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
+                <Link to="/profile?tab=schedule" className="button button-secondary" style={{ minHeight: 34, padding: '0 12px' }}>
                   Xem theo ngày
                 </Link>
               )}

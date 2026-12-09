@@ -4847,4 +4847,49 @@ html body .guard-form-help {
   }
 }
 
+@media (max-width: 1024px) {
+  html body .kiosk-station-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Lối tắt Hồ sơ & Tiện ích cá nhân cố định cuối Sidebar cho nhân sự nội bộ */
+.sidebar-personal-shortcut {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1.5px solid #BFE58E;
+  background: linear-gradient(135deg, #F3FCE3 0%, #FFFDF5 100%);
+  color: #165928;
+  font-size: 12.8px;
+  font-weight: 800;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: all 0.16s ease;
+}
+
+.sidebar-personal-shortcut:hover {
+  background: linear-gradient(135deg, #E3F8C0 0%, #FFF8DC 100%);
+  border-color: #8AD73E;
+  color: #124A20;
+}
+
+.sidebar-personal-shortcut.active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1E7034 100%);
+  border-color: #1E7034;
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22);
+}
+
+.sidebar-personal-shortcut-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
 

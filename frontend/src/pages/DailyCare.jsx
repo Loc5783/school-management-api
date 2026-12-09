@@ -691,7 +691,7 @@ export default function DailyCare() {
                   Mở Quản lý Lớp học
                 </Link>
               ) : (
-                <Link to="/my-staffing" className="button button-primary">
+                <Link to="/profile?tab=schedule" className="button button-primary">
                   <Icon name="calendar" size={16} />
                   Xem Lịch phân công của tôi
                 </Link>

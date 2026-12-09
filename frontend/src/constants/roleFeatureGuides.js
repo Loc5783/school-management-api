@@ -308,11 +308,11 @@ export const FEATURE_GUIDES = [
 
   {
     id: 'hr-payroll-timekeeping',
-    roles: ['admin', 'principal', 'hr', 'accountant'],
-    routePrefixes: ['/hr', '/payroll', '/timekeeping'],
-    title: 'Hồ sơ Nhân sự, Bảng công & Tính – Duyệt Bảng lương Tháng',
+    roles: ['admin', 'principal', 'hr', 'accountant', 'guard'],
+    routePrefixes: ['/hr', '/payroll', '/timekeeping', '/profile'],
+    title: 'Hồ sơ Nhân sự, Trạm Check-in Thẻ từ & Tính – Duyệt Bảng lương Tháng',
     purpose:
-      'Quản lý hợp đồng, lương cơ bản, phụ cấp chức vụ/đứng lớp, theo dõi chấm công – đơn nghỉ phép và tự động tính bảng lương tháng trình Hiệu trưởng phê duyệt.',
+      'Quản lý hợp đồng, lương cơ bản, phụ cấp chức vụ/đứng lớp, vận hành Trạm Check-in Mã/Thẻ từ tại cổng và tích hợp tiện ích tự phục vụ (Chấm công, Nghỉ phép, Lịch phân công, Phiếu lương) ngay trong Hồ sơ cá nhân.',
     howToAddTitle: 'Cách thêm hồ sơ nhân sự mới & lập bảng lương tháng',
     steps: [
       'Vào menu "Nhân sự", bấm "+ Thêm nhân sự", chọn chế độ "Tạo mới kèm tài khoản đăng nhập" hoặc liên kết tài khoản có sẵn.',

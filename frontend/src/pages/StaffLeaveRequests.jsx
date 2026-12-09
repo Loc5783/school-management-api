@@ -1,15 +1,9 @@
-import AppShell from '../components/AppShell';
-import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
+import PersonalProfile from './PersonalProfile';
 
+/**
+ * Giữ tương thích ngược cho đường dẫn `/my-leave-requests`:
+ * mở trực tiếp Hồ sơ Cá nhân tại tab Nghỉ phép cá nhân (`?tab=leave`).
+ */
 export default function StaffLeaveRequests() {
-  return (
-    <AppShell
-      title="Nghỉ phép cá nhân"
-      subtitle="Gửi đơn xin nghỉ phép cá nhân và theo dõi trạng thái phê duyệt từ Ban Giám Hiệu."
-    >
-      <div className="teacher-leave-page">
-        <StaffLeaveRequestPanel />
-      </div>
-    </AppShell>
-  );
+  return <PersonalProfile defaultTab="leave" />;
 }

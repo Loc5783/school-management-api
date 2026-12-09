@@ -18,7 +18,7 @@ const formatDateVN = (ymd) => {
   return `${d}/${m}/${y}`;
 };
 
-export default function MyStaffing() {
+export default function MyStaffing({ embedded = false, onOpenLeave = null }) {
   const [date, setDate] = useState(getTodayYmd);
   const [data, setData] = useState({ classrooms: [], duties: [] });
   const [state, setState] = useState({ loading: true, error: '' });
@@ -52,29 +52,26 @@ export default function MyStaffing() {
   const duties = data?.duties || [];
   const todayStr = getTodayYmd();
 
-  return (
-    <AppShell
-      title="Lịch Phân Công Của Tôi"
-      subtitle="Xem rõ lớp phụ trách chính, lịch dạy thay và ca trực theo từng ngày."
-      actions={
-        <Link className="button button-soft-amber" to="/my-leave-requests">
-          <Icon name="calendar" size={17} />
-          Xin nghỉ phép cá nhân
-        </Link>
-      }
-    >
+  const content = (
+    <div style={{ display: 'grid', gap: 18 }}>
       <section className="content-card staffing-heading">
         <div>
           <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
-            LỊCH TRỰC &amp; ĐỨNG LỚP
+            LỊCH TRỰC &amp; ĐỨNG LỚP CÁ NHÂN
           </p>
           <h2 style={{ fontSize: '20px', color: '#0f172a' }}>Phân công ngày {formatDateVN(date)}</h2>
           <p style={{ fontSize: '14.5px', color: '#334155' }}>
-            Lịch đứng lớp và người dạy thay được cập nhật trực tiếp từ Ban Giám hiệu / Nhân sự.
+            Lịch đứng lớp, ca trực và người dạy thay được cập nhật trực tiếp từ Ban Giám hiệu / Nhân sự.
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+          {embedded && onOpenLeave && (
+            <button type="button" className="button button-secondary" onClick={onOpenLeave}>
+              <Icon name="calendar" size={16} />
+              Xin nghỉ phép cá nhân
+            </button>
+          )}
           <button
             type="button"
             className={`button ${date === todayStr ? 'button-primary' : 'button-secondary'}`}
@@ -207,6 +204,23 @@ export default function MyStaffing() {
           )}
         </div>
       )}
+    </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <AppShell
+      title="Lịch Phân Công Của Tôi"
+      subtitle="Xem rõ lớp phụ trách chính, lịch dạy thay và ca trực theo từng ngày."
+      actions={
+        <Link className="button button-soft-amber" to="/profile?tab=leave">
+          <Icon name="calendar" size={17} />
+          Xin nghỉ phép cá nhân
+        </Link>
+      }
+    >
+      {content}
     </AppShell>
   );
 }

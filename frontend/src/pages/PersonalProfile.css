@@ -97,6 +97,61 @@
   border-color: #fecaca;
 }
 
+.hn-profile-shift-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  background: rgba(255, 253, 246, 0.96);
+  border: 1.5px solid #B7E47D;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.hn-profile-shift-quick-pill:hover {
+  transform: translateY(-1px);
+  background: #EFFBD9;
+  border-color: #237B3D;
+}
+
+.hn-profile-shift-quick-pill small {
+  display: block;
+  font-size: 10.8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #1B6B32;
+}
+
+.hn-profile-shift-quick-pill strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.hn-profile-shift-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #D97706;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18);
+}
+
+.hn-profile-shift-dot.working {
+  background: #16A34A;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+
+.hn-profile-shift-dot.done {
+  background: #0F766E;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.2);
+}
+
 .hn-profile-completeness-box {
   min-width: 215px;
   padding: 11px 15px;
@@ -298,6 +353,11 @@
 @media (max-width: 768px) {
   .hn-profile-hero-card {
     padding: 16px 18px;
+  }
+
+  .hn-profile-shift-quick-pill {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .hn-profile-completeness-box {
