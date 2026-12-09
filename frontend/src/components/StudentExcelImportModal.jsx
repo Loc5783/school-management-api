@@ -187,7 +187,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', 'Mau_Nhap_Hoc_Sinh_Hoa_Nang.xlsx');
+      link.setAttribute('download', 'Mau_Nhap_Hoc_Sinh_Kindexa.xlsx');
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -578,7 +578,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                       {downloading ? 'Đang tải mẫu...' : 'Tải file Excel mẫu (.xlsx)'}
                     </button>
                     <small className="field-hint">
-                      Có sẵn dropdown Lớp, cột Mã ID máy chấm công (để trống tự sinh {yearCodeMeta.exampleCode}) và cột Mã định danh cá nhân 12 số riêng biệt.
+                      Đã điền sẵn <strong>1 dòng bé mẫu minh họa ở dòng 2</strong>, dropdown Lớp, cột Mã ID máy chấm công (để trống tự sinh {yearCodeMeta.exampleCode}) và cột Mã định danh cá nhân 12 số riêng biệt.
                     </small>
                   </div>
                 </div>

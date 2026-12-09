@@ -145,6 +145,54 @@ const generateTemplateWorkbook = async (classrooms = []) => {
     if (col) col.numFmt = '@';
   });
 
+  // Dòng 2: Chèn sẵn 1 dòng học sinh mẫu thực tế (mầm non) để nhà trường/giáo viên nhìn vào biết ngay cách điền
+  const classNames = [...new Set((classrooms || []).map((c) => String(c.name || '').trim()).filter(Boolean))];
+  const now = new Date();
+  const todayFormatted = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+  const sampleBirthYear = Math.max(now.getFullYear() - 3, 2020);
+  const sampleRow = dataSheet.addRow({
+    classNameInput: classNames[0] || 'Mầm 1',
+    studentCode: '',
+    identityCode: '001323001234',
+    fullName: 'Nguyễn Minh An',
+    birthDate: `12/05/${sampleBirthYear}`,
+    gender: 'Nam',
+    admissionDate: todayFormatted,
+    parent1Name: 'Nguyễn Văn Hùng',
+    parent1Phone: '0901234567',
+    parent1Email: 'hung.phuhuynh@gmail.com',
+    parent1Relationship: 'Bố',
+    parent2Name: 'Trần Thị Lan',
+    parent2Phone: '0912345678',
+    parent2Email: 'lan.phuhuynh@gmail.com',
+    parent2Relationship: 'Mẹ',
+    allergiesText: 'Tôm, cua',
+    diseaseText: 'Không',
+    address: 'Số 12 Nguyễn Trãi, Thanh Xuân, Hà Nội',
+    nationality: 'Việt Nam',
+    ethnicity: 'Kinh',
+    birthPlace: 'Hà Nội',
+    notes: 'Dòng bé mẫu minh họa — bạn có thể sửa đè trực tiếp hoặc xóa dòng này trước khi nhập thật',
+    healthInsuranceCode: 'TE1012300123456',
+    bloodType: 'O+'
+  });
+  sampleRow.height = 24;
+  sampleRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF334155' } };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFFBEB' }
+    };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      bottom: { style: 'thin', color: { argb: 'FFF59E0B' } },
+      right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+    };
+  });
+
   // Sheet 3: Danh mục tham chiếu (ẩn)
   const catSheet = workbook.addWorksheet('Danh mục');
   catSheet.getCell('A1').value = 'Giới tính';
@@ -157,7 +205,6 @@ const generateTemplateWorkbook = async (classrooms = []) => {
   catSheet.getCell('B4').value = 'Người giám hộ';
 
   catSheet.getCell('C1').value = 'Lớp học';
-  const classNames = [...new Set((classrooms || []).map((c) => String(c.name || '').trim()).filter(Boolean))];
   classNames.forEach((clsName, idx) => {
     catSheet.getCell(`C${idx + 2}`).value = clsName;
   });
@@ -221,7 +268,7 @@ const generateTemplateWorkbook = async (classrooms = []) => {
     ['6. Không dùng công thức Excel', 'Hệ thống từ chối ô chứa công thức để bảo đảm an toàn dữ liệu. Vui lòng dán giá trị tĩnh (Paste Values).'],
     ['7. Chính sách nhập nguyên khối', 'Tối đa 500 học sinh / lần import (tối đa 5 MB). Chỉ lưu khi tất cả các dòng hợp lệ, không trùng lặp và không vượt sĩ số tối đa của từng lớp.'],
     ['---', '---'],
-    ['Ví dụ dòng mẫu', 'Lớp: Mầm 1 | Mã ID: (để trống -> tự cấp 26270001) | Mã định danh: 001322001234 | Họ tên: Nguyễn Minh An | Ngày sinh: 12/05/2023 | Giới tính: Nam | PH1: Nguyễn Văn Hùng - 0901234567 - hung@gmail.com (Bố) | PH2: Trần Thị Lan - 0912345678 - lan@gmail.com (Mẹ)']
+    ['Ví dụ dòng mẫu', 'Dòng 2 (nền vàng nhạt) trong trang tính "Danh sách học sinh" đã điền sẵn 1 bé mẫu đầy đủ định dạng (Nguyễn Minh An). Bạn có thể sửa đè trực tiếp lên dòng 2 hoặc xóa dòng mẫu đó rồi nhập danh sách thật từ dòng 2 trở đi.']
   ];
 
   guideData.forEach((row) => guideSheet.addRow(row));
@@ -826,6 +873,47 @@ const matchClassroomByInput = (rawInput, availableClassrooms = []) => {
 };
 
 /**
+ * Tự động dò dòng tiêu đề cột trong 10 dòng đầu tiên của trang tính.
+ * Lý do: Người dùng đôi khi vô tình chèn thêm 1 dòng trống hoặc dòng tiêu đề báo cáo phía trên
+ * hàng tiêu đề cột (VD: dòng 1 trống, tiêu đề nằm ở dòng 2), tránh báo lỗi oan "chưa có dòng tiêu đề".
+ *
+ * @param {import('exceljs').Worksheet} worksheet Trang tính cần dò tiêu đề
+ * @returns {{ headerRowNumber: number, headers: Array<{ colNumber: number, text: string }> }}
+ */
+const detectHeaderRow = (worksheet) => {
+  const maxScanRows = Math.min(Math.max(worksheet.rowCount || 10, 1), 10);
+  let fallbackRowNumber = 0;
+  let fallbackHeaders = [];
+
+  for (let rowNum = 1; rowNum <= maxScanRows; rowNum++) {
+    const row = worksheet.getRow(rowNum);
+    const rowHeaders = [];
+    row.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+      const text = extractCellStaticString(cell).text;
+      if (text) {
+        rowHeaders.push({ colNumber, text });
+      }
+    });
+
+    if (!rowHeaders.length) continue;
+    if (!fallbackRowNumber) {
+      fallbackRowNumber = rowNum;
+      fallbackHeaders = rowHeaders;
+    }
+
+    const recognizedFields = new Set(
+      rowHeaders.map((h) => resolveHeaderField(h.text)).filter(Boolean)
+    );
+    // Khớp dòng tiêu đề thật khi nhận diện được tối thiểu 2 cột chuẩn (hoặc có cột Họ tên + Ngày sinh/Giới tính)
+    if (recognizedFields.size >= 2 || recognizedFields.has('fullName')) {
+      return { headerRowNumber: rowNum, headers: rowHeaders };
+    }
+  }
+
+  return { headerRowNumber: fallbackRowNumber || 1, headers: fallbackHeaders };
+};
+
+/**
  * Đọc buffer file Excel và phân tích + kiểm tra danh sách học sinh.
  * Hỗ trợ cả 2 chế độ:
  * - Chọn 1 lớp cụ thể (`classroomId` là ObjectId).
@@ -871,11 +959,7 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
     throw Object.assign(new Error(`Tập tin Excel chứa quá nhiều dòng định dạng (${worksheet.rowCount} dòng). Vui lòng xóa bớt các dòng trống bên dưới.`), { statusCode: 422 });
   }
 
-  const headerRow = worksheet.getRow(1);
-  const headers = [];
-  headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
-    headers.push({ colNumber, text: extractCellStaticString(cell).text });
-  });
+  const { headerRowNumber, headers } = detectHeaderRow(worksheet);
 
   if (!headers.length) {
     throw Object.assign(new Error('File Excel chưa có dòng tiêu đề cột hợp lệ.'), { statusCode: 422 });
@@ -925,7 +1009,7 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
   };
 
   worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) return;
+    if (rowNumber <= headerRowNumber) return;
     const rowErrors = [];
 
     const rawClassNameInput = readTextCol(row, 'classNameInput', 'Lớp', rowErrors);

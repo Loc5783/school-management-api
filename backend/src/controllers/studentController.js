@@ -680,7 +680,7 @@ const downloadExcelTemplate = async (req, res) => {
         const classrooms = await getAccessibleActiveClassroomsForImport(req);
         const workbook = await generateTemplateWorkbook(classrooms);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', 'attachment; filename="Mau_Nhap_Hoc_Sinh_Hoa_Nang.xlsx"');
+        res.setHeader('Content-Disposition', 'attachment; filename="Mau_Nhap_Hoc_Sinh_Kindexa.xlsx"');
         await workbook.xlsx.write(res);
         res.end();
     } catch (err) {
