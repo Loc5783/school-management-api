@@ -13,9 +13,12 @@ import {
 } from '../api/classrooms';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
-import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
+import { isGeneralSupervisorTeacher, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
 import { syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
+import { matchesVietnameseKeyword } from '../utils/vietnameseSearch';
+
+const EXCLUDED_TEACHER_POSITIONS = new Set(['principal', 'vice_principal', 'admin']);
 
 const DEFAULT_CAMPUS = 'Cơ sở chính';
 
@@ -48,6 +51,9 @@ export default function ClassroomManagement() {
   const [notice, setNotice] = useState('');
   const [teacherAccounts, setTeacherAccounts] = useState([]);
   const [teacherAssignment, setTeacherAssignment] = useState(null);
+  const [homeroomDropdownOpen, setHomeroomDropdownOpen] = useState(false);
+  const [homeroomSearch, setHomeroomSearch] = useState('');
+  const [supportSearch, setSupportSearch] = useState('');
   const [assigningTeacher, setAssigningTeacher] = useState(false);
   const [campusesList, setCampusesList] = useState([]);
   const [campusFilter, setCampusFilter] = useState('all');
@@ -68,7 +74,13 @@ export default function ClassroomManagement() {
       }
       setCampusesList(campusResponse.data?.data?.campuses || []);
       setItems(response.data.data || []);
-      setTeacherAccounts((staffResponse.data.data || []).filter((account) => account.role === 'teacher' && account.status === 'active'));
+      setTeacherAccounts(
+        (staffResponse.data.data || []).filter((account) => {
+          if (account.role !== 'teacher' || account.status !== 'active') return false;
+          const pos = String(account.position || account.employeeInfo?.position || '').trim().toLowerCase();
+          return !EXCLUDED_TEACHER_POSITIONS.has(pos);
+        })
+      );
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể tải danh sách lớp.');
     } finally {
@@ -536,114 +548,391 @@ export default function ClassroomManagement() {
         document.body
       )}
 
-      {teacherAssignment && createPortal(
-        <div className="modal-backdrop" role="presentation">
-          <form className="content-card classroom-form classroom-modal" onSubmit={submitTeacherAssignment}>
-            <div className="card-heading">
-              <div>
-                <p className="card-kicker">PHÂN CÔNG GIÁO VIÊN</p>
-                <h2>{teacherAssignment.classroom.name}</h2>
-                <p>Mỗi giáo viên chỉ chủ nhiệm một lớp đang hoạt động trong cùng năm học.</p>
-              </div>
-              <button className="button button-secondary" type="button" onClick={() => setTeacherAssignment(null)} disabled={assigningTeacher}>Đóng</button>
-            </div>
-            {error && <p className="form-error classroom-modal-error">{error}</p>}
-            <div
-              role="note"
-              style={{
-                padding: '12px 14px',
-                borderRadius: 12,
-                background: '#FFFBEB',
-                border: '1.5px solid #F59E0B',
-                color: '#78350F',
-                fontSize: 13.5,
-                lineHeight: 1.5,
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: 10
-              }}
-            >
-              <Icon name="alertCircle" size={18} />
-              <span>
-                <strong>Lưu ý phân công lớp:</strong> Thay đổi Giáo viên chủ nhiệm hoặc Giáo viên phụ lớp sẽ cập nhật ngay quyền điểm danh, ghi Sổ chăm sóc bé và nhắn tin Phụ huynh của lớp này.
-              </span>
-            </div>
-            <div className="classroom-form-fields">
-              <label className="form-wide">
-                Giáo viên chủ nhiệm chính
-                <select
-                  value={teacherAssignment.teacherId}
-                  onChange={(event) => {
-                    const nextHomeroom = event.target.value;
-                    setTeacherAssignment((current) => ({
-                      ...current,
-                      teacherId: nextHomeroom,
-                      supportTeacherIds: (current.supportTeacherIds || []).filter((id) => id !== nextHomeroom)
-                    }));
-                  }}
-                >
-                  <option value="">-- Chưa phân công --</option>
-                  {teacherAccounts.map((teacher) => (
-                    <option key={teacher._id} value={teacher._id}>
-                      {teacher.profile?.fullName || teacher.username} ·{' '}
-                      {teacher.hasAccount === false
-                        ? `Mã NV: ${teacher.employeeCode || teacher.username} (Chưa cấp TK Web)`
-                        : `@${teacher.username}`}
-                    </option>
-                  ))}
-                </select>
-                <small className="field-help">Mỗi giáo viên chỉ chủ nhiệm chính 1 lớp đang hoạt động trong năm học.</small>
-              </label>
+      {teacherAssignment && (() => {
+        const selectedHomeroom = teacherAccounts.find((t) => String(t._id) === String(teacherAssignment.teacherId || ''));
+        const filteredHomeroomOptions = teacherAccounts.filter((t) =>
+          matchesVietnameseKeyword(homeroomSearch, [
+            t.profile?.fullName,
+            t.username,
+            t.employeeCode,
+            POSITION_LABELS[t.position]
+          ])
+        );
+        const filteredSupportOptions = teacherAccounts
+          .filter((t) => String(t._id) !== String(teacherAssignment.teacherId || ''))
+          .filter((t) =>
+            matchesVietnameseKeyword(supportSearch, [
+              t.profile?.fullName,
+              t.username,
+              t.employeeCode,
+              POSITION_LABELS[t.position]
+            ])
+          );
+        const closeTeacherModal = () => {
+          setTeacherAssignment(null);
+          setHomeroomDropdownOpen(false);
+          setHomeroomSearch('');
+          setSupportSearch('');
+        };
 
-              <div className="form-wide" style={{ marginTop: 8 }}>
-                <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a', marginBottom: 6 }}>
-                  Giáo viên phụ lớp / Bảo mẫu (có thể chọn nhiều cô cùng chăm sóc lớp)
-                </strong>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {teacherAccounts
-                    .filter((t) => String(t._id) !== String(teacherAssignment.teacherId || ''))
-                    .map((teacher) => {
-                      const tid = String(teacher._id);
-                      const checked = (teacherAssignment.supportTeacherIds || []).includes(tid);
-                      return (
-                        <button
-                          key={tid}
-                          type="button"
-                          className={`finance-filter-pill ${checked ? 'is-active' : ''}`}
-                          onClick={() =>
-                            setTeacherAssignment((curr) => ({
-                              ...curr,
-                              supportTeacherIds: checked
-                                ? (curr.supportTeacherIds || []).filter((x) => x !== tid)
-                                : [...(curr.supportTeacherIds || []), tid]
-                            }))
-                          }
-                        >
-                          {checked ? '✓ ' : '+ '}
-                          {teacher.profile?.fullName || teacher.username}{' '}
-                          {teacher.hasAccount === false
-                            ? `(Mã NV: ${teacher.employeeCode || teacher.username})`
-                            : `(@${teacher.username})`}
-                        </button>
-                      );
-                    })}
-                  {teacherAccounts.filter((t) => String(t._id) !== String(teacherAssignment.teacherId || '')).length === 0 && (
-                    <small className="field-help">Chưa có thêm tài khoản giáo viên nào khác đang hoạt động.</small>
+        return createPortal(
+          <div className="modal-backdrop" role="presentation">
+            <form className="content-card classroom-form classroom-modal" style={{ width: 'min(640px, 96vw)' }} onSubmit={submitTeacherAssignment}>
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">PHÂN CÔNG GIÁO VIÊN ĐỨNG LỚP</p>
+                  <h2>
+                    {teacherAssignment.classroom.name}
+                    {teacherAssignment.classroom.fullName ? ` — ${teacherAssignment.classroom.fullName}` : ''}
+                  </h2>
+                  <p>Mỗi giáo viên chỉ chủ nhiệm một lớp đang hoạt động trong cùng năm học.</p>
+                </div>
+                <button className="button button-secondary" type="button" onClick={closeTeacherModal} disabled={assigningTeacher}>Đóng</button>
+              </div>
+              {error && <p className="form-error classroom-modal-error">{error}</p>}
+              <div
+                role="note"
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: '#FFFBEB',
+                  border: '1.5px solid #F59E0B',
+                  color: '#78350F',
+                  fontSize: 13.5,
+                  lineHeight: 1.5,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  marginBottom: 14
+                }}
+              >
+                <Icon name="alertCircle" size={18} />
+                <span>
+                  <strong>Quy định phân công lớp:</strong> Chỉ hiển thị đội ngũ <strong>Giáo viên / Bảo mẫu</strong> đang làm việc. <strong>Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường</strong> không kiêm nhiệm chủ nhiệm/phụ lớp.
+                </span>
+              </div>
+
+              {/* 1. CHỌN GIÁO VIÊN CHỦ NHIỆM CHÍNH (CUSTOM SEARCHABLE DROPDOWN) */}
+              <div style={{ marginBottom: 18 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <strong style={{ fontSize: 14, color: '#0F172A' }}>1. Giáo viên chủ nhiệm chính</strong>
+                  {selectedHomeroom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherAssignment((curr) => ({ ...curr, teacherId: '' }));
+                        setHomeroomDropdownOpen(false);
+                      }}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#DC2626',
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        padding: '2px 6px'
+                      }}
+                    >
+                      Gỡ GVCN
+                    </button>
                   )}
                 </div>
-                <small className="field-help">
+
+                <button
+                  type="button"
+                  onClick={() => setHomeroomDropdownOpen((open) => !open)}
+                  style={{
+                    width: '100%',
+                    minHeight: 52,
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    border: homeroomDropdownOpen ? '2px solid #1B6B32' : '1.5px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    boxShadow: homeroomDropdownOpen ? '0 0 0 3px rgba(27, 107, 50, 0.12)' : 'none'
+                  }}
+                >
+                  {selectedHomeroom ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: '#DCFCE7',
+                          color: '#14532D',
+                          fontWeight: 800,
+                          fontSize: 14,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        {String(selectedHomeroom.profile?.fullName || selectedHomeroom.username || 'G').charAt(0).toUpperCase()}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0F172A', lineHeight: 1.3 }}>
+                          {selectedHomeroom.profile?.fullName || selectedHomeroom.username}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: '#475569', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span>{POSITION_LABELS[selectedHomeroom.position] || 'Giáo viên'}</span>
+                          <span>·</span>
+                          <span>
+                            {selectedHomeroom.hasAccount === false
+                              ? `Mã NV: ${selectedHomeroom.employeeCode || selectedHomeroom.username}`
+                              : `@${selectedHomeroom.username}`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <span style={{ fontSize: 14.5, color: '#64748B', fontWeight: 600 }}>
+                      -- Chọn Giáo viên chủ nhiệm chính --
+                    </span>
+                  )}
+                  <Icon name={homeroomDropdownOpen ? 'chevronUp' : 'chevronDown'} size={18} />
+                </button>
+
+                {homeroomDropdownOpen && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      borderRadius: 14,
+                      border: '1.5px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      boxShadow: '0 14px 32px rgba(15, 23, 42, 0.12)',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    <div style={{ padding: '10px 12px', borderBottom: '1px solid #E2E8F0', background: '#FAF7F0', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Icon name="search" size={16} />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={homeroomSearch}
+                        onChange={(e) => setHomeroomSearch(e.target.value)}
+                        placeholder="Tìm nhanh giáo viên theo họ tên, mã NV hoặc @username..."
+                        style={{
+                          flex: 1,
+                          border: 'none',
+                          background: 'transparent',
+                          outline: 'none',
+                          fontSize: 14,
+                          color: '#0F172A'
+                        }}
+                      />
+                      {homeroomSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setHomeroomSearch('')}
+                          style={{ border: 'none', background: 'transparent', color: '#64748B', cursor: 'pointer', fontWeight: 700 }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ maxHeight: 230, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeacherAssignment((curr) => ({ ...curr, teacherId: '' }));
+                          setHomeroomDropdownOpen(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: 10,
+                          border: 'none',
+                          background: !teacherAssignment.teacherId ? '#F1F5F9' : 'transparent',
+                          color: '#475569',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          textAlign: 'left',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        — Chưa phân công Giáo viên chủ nhiệm —
+                      </button>
+
+                      {filteredHomeroomOptions.length === 0 ? (
+                        <div style={{ padding: '16px 12px', textAlign: 'center', color: '#64748B', fontSize: 13.5 }}>
+                          Không tìm thấy giáo viên nào khớp &ldquo;{homeroomSearch}&rdquo;.
+                        </div>
+                      ) : (
+                        filteredHomeroomOptions.map((teacher) => {
+                          const tid = String(teacher._id);
+                          const isSelected = tid === String(teacherAssignment.teacherId || '');
+                          const busyClass =
+                            teacher.currentHomeroomClass &&
+                            String(teacher.currentHomeroomClass._id) !== String(teacherAssignment.classroom._id)
+                              ? teacher.currentHomeroomClass
+                              : null;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              onClick={() => {
+                                setTeacherAssignment((current) => ({
+                                  ...current,
+                                  teacherId: tid,
+                                  supportTeacherIds: (current.supportTeacherIds || []).filter((id) => id !== tid)
+                                }));
+                                setHomeroomDropdownOpen(false);
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '9px 12px',
+                                borderRadius: 10,
+                                border: isSelected ? '1.5px solid #1B6B32' : '1px solid transparent',
+                                background: isSelected ? '#ECFDF5' : 'transparent',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                cursor: 'pointer',
+                                textAlign: 'left'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                                <span
+                                  style={{
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: 9,
+                                    background: isSelected ? '#1B6B32' : '#E2E8F0',
+                                    color: isSelected ? '#FFFFFF' : '#334155',
+                                    fontWeight: 800,
+                                    fontSize: 13,
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                    flexShrink: 0
+                                  }}
+                                >
+                                  {String(teacher.profile?.fullName || teacher.username || 'G').charAt(0).toUpperCase()}
+                                </span>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 14, fontWeight: 700, color: '#0F172A' }}>
+                                    {teacher.profile?.fullName || teacher.username}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: '#475569', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 1 }}>
+                                    <span style={{ color: '#1B6B32', fontWeight: 700 }}>
+                                      {POSITION_LABELS[teacher.position] || 'Giáo viên'}
+                                    </span>
+                                    <span>·</span>
+                                    <span>
+                                      {teacher.hasAccount === false
+                                        ? `Mã NV: ${teacher.employeeCode || teacher.username} (Chưa cấp TK Web)`
+                                        : `@${teacher.username}`}
+                                    </span>
+                                    {busyClass && (
+                                      <span style={{ color: '#B45309', fontWeight: 700 }}>
+                                        · Đang CN: {busyClass.name}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <span style={{ color: '#1B6B32', flexShrink: 0 }}>
+                                  <Icon name="check" size={18} />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+                <small className="field-help">Mỗi giáo viên chỉ chủ nhiệm chính 1 lớp đang hoạt động trong năm học.</small>
+              </div>
+
+              {/* 2. GIÁO VIÊN PHỤ LỚP / BẢO MẪU */}
+              <div style={{ padding: '14px 16px', borderRadius: 14, background: '#FAF7F0', border: '1px solid #E2D6BA' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <strong style={{ fontSize: 14, color: '#0F172A' }}>
+                    2. Giáo viên phụ lớp / Bảo mẫu ({(teacherAssignment.supportTeacherIds || []).length} đã chọn)
+                  </strong>
+                  {teacherAccounts.length > 4 && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: 9, padding: '4px 10px' }}>
+                      <Icon name="search" size={14} />
+                      <input
+                        type="text"
+                        value={supportSearch}
+                        onChange={(e) => setSupportSearch(e.target.value)}
+                        placeholder="Lọc giáo viên phụ lớp..."
+                        style={{ border: 'none', outline: 'none', fontSize: 13, width: 170, background: 'transparent' }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 160, overflowY: 'auto' }}>
+                  {filteredSupportOptions.map((teacher) => {
+                    const tid = String(teacher._id);
+                    const checked = (teacherAssignment.supportTeacherIds || []).includes(tid);
+                    return (
+                      <button
+                        key={tid}
+                        type="button"
+                        onClick={() =>
+                          setTeacherAssignment((curr) => ({
+                            ...curr,
+                            supportTeacherIds: checked
+                              ? (curr.supportTeacherIds || []).filter((x) => x !== tid)
+                              : [...(curr.supportTeacherIds || []), tid]
+                          }))
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          padding: '8px 13px',
+                          borderRadius: 10,
+                          border: checked ? '1.5px solid #1B6B32' : '1.5px solid #CBD5E1',
+                          background: checked ? '#DCFCE7' : '#FFFFFF',
+                          color: checked ? '#14532D' : '#1E293B',
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Icon name={checked ? 'check' : 'plus'} size={14} />
+                        <span>{teacher.profile?.fullName || teacher.username}</span>
+                        <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>
+                          ({teacher.hasAccount === false ? `Mã ${teacher.employeeCode || teacher.username}` : `@${teacher.username}`})
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {filteredSupportOptions.length === 0 && (
+                    <small className="field-help" style={{ margin: 0 }}>
+                      {supportSearch
+                        ? `Không tìm thấy giáo viên phụ lớp nào khớp "${supportSearch}".`
+                        : 'Chưa có thêm giáo viên / bảo mẫu nào khác đang hoạt động.'}
+                    </small>
+                  )}
+                </div>
+                <small className="field-help" style={{ marginTop: 8 }}>
                   Giáo viên phụ lớp được phép ghi Sổ chăm sóc lớp, Điểm danh &amp; xem Thực đơn/Dị ứng của lớp được gán.
                 </small>
               </div>
-            </div>
-            <div className="form-actions">
-              <button className="button button-secondary" type="button" onClick={() => setTeacherAssignment(null)} disabled={assigningTeacher}>Hủy</button>
-              <button className="button button-primary" disabled={assigningTeacher}>{assigningTeacher ? 'Đang lưu...' : 'Lưu phân công'}</button>
-            </div>
-          </form>
-        </div>,
-        document.body
-      )}
+
+              <div className="form-actions">
+                <button className="button button-secondary" type="button" onClick={closeTeacherModal} disabled={assigningTeacher}>Hủy</button>
+                <button className="button button-primary" disabled={assigningTeacher}>{assigningTeacher ? 'Đang lưu...' : 'Lưu phân công'}</button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        );
+      })()}
       {archiveTarget && createPortal(
         <div className="modal-backdrop" role="presentation">
           <div className="content-card classroom-form classroom-modal" role="alertdialog" aria-modal="true" aria-labelledby="archive-classroom-title">

@@ -294,12 +294,18 @@ const assignHomeroomTeacher = async (req, res) => {
           if (!employee || employee.status !== 'active') {
             throw error('Chỉ phân công giáo viên đang làm việc (active) và có tài khoản hợp lệ', 422);
           }
+          if (isExcludedFromClassroomAssignment(teacher, employee)) {
+            throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên chủ nhiệm lớp', 422);
+          }
           canonicalTeacherId = teacher._id;
           canonicalTeacherName = teacher.profile?.fullName || employee.fullName || teacher.username;
         } else {
           const directEmp = await Employee.findOne({ _id: teacherId, ...tenantFilter }).session(session);
           if (!directEmp || directEmp.status !== 'active') {
             throw error('Chỉ có thể chọn tài khoản giáo viên đang hoạt động hoặc hồ sơ giáo viên hợp lệ', 422);
+          }
+          if (isExcludedFromClassroomAssignment(null, directEmp)) {
+            throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên chủ nhiệm lớp', 422);
           }
           if (directEmp.userId) {
             const linkedTeacherUser = await User.findOneAndUpdate(
@@ -421,6 +427,9 @@ const assignHomeroomTeacher = async (req, res) => {
               const u = userById.get(sid);
               const e = empByUserId.get(sid);
               if (!e) throw error('Giáo viên phụ lớp phải có hồ sơ nhân sự đang làm việc (active)', 422);
+              if (isExcludedFromClassroomAssignment(u, e)) {
+                throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên phụ lớp', 422);
+              }
               involvedEmpIds.push(e._id);
               resolvedSupportMap.set(String(u._id), {
                 teacherId: u._id,
@@ -536,14 +545,25 @@ const deleteClassroom = async (req, res) => {
   } catch (err) { console.error(err); respond(res, err); }
 };
 
+const EXCLUDED_CLASSROOM_TEACHER_POSITIONS = new Set(['principal', 'vice_principal', 'admin']);
+
+const isExcludedFromClassroomAssignment = (userDoc, empDoc) => {
+  const role = String(userDoc?.role || '').trim().toLowerCase();
+  if (role === 'admin' || role === 'principal') return true;
+  const userPos = String(userDoc?.employeeInfo?.position || '').trim().toLowerCase();
+  const empPos = String(empDoc?.position || '').trim().toLowerCase();
+  return EXCLUDED_CLASSROOM_TEACHER_POSITIONS.has(userPos) || EXCLUDED_CLASSROOM_TEACHER_POSITIONS.has(empPos);
+};
+
 /**
  * Lấy danh sách Giáo viên đang hoạt động trong trường để gán Giáo viên chủ nhiệm cho lớp học
  * ngay trong phân hệ cốt lõi `classrooms` (hoạt động độc lập ngay cả khi trường chưa mua Add-on `hr`).
+ * NOTE: Tuyệt đối loại trừ Quản trị trường (`admin`) và Ban Giám hiệu (`principal`, `vice_principal`).
  */
 const listTeacherCandidates = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-    const [teachers, activeEmployees] = await Promise.all([
+    const [teachers, activeEmployees, activeClassrooms] = await Promise.all([
       User.find({ ...tenantFilter, role: 'teacher', status: 'active' })
         .select('_id username role status profile.fullName employeeInfo.position employeeInfo.campus')
         .sort({ 'profile.fullName': 1, username: 1 })
@@ -551,14 +571,26 @@ const listTeacherCandidates = async (req, res) => {
       Employee.find({ ...tenantFilter, status: 'active' })
         .select('_id userId fullName employeeCode position payrollRole campus')
         .sort({ fullName: 1 })
+        .lean(),
+      Classroom.find({ ...tenantFilter, status: 'active', homeroomTeacherId: { $ne: null } })
+        .select('_id name fullName homeroomTeacherId schoolYear')
         .lean()
     ]);
+
+    const homeroomClassByTeacherId = new Map(
+      activeClassrooms.map((c) => [String(c.homeroomTeacherId), { _id: c._id, name: c.name, fullName: c.fullName, schoolYear: c.schoolYear }])
+    );
 
     const empByUserId = new Map(
       activeEmployees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), emp])
     );
     const linkedCandidates = teachers
-      .filter((t) => empByUserId.has(String(t._id)))
+      .filter((t) => {
+        const emp = empByUserId.get(String(t._id));
+        if (!emp) return false;
+        if (isExcludedFromClassroomAssignment(t, emp)) return false;
+        return true;
+      })
       .map((t) => {
         const emp = empByUserId.get(String(t._id));
         return {
@@ -571,7 +603,8 @@ const listTeacherCandidates = async (req, res) => {
           profile: { fullName: t.profile?.fullName || emp?.fullName || t.username },
           employeeCode: emp?.employeeCode || '',
           position: emp?.position || t.employeeInfo?.position || 'teacher',
-          campus: emp?.campus || t.employeeInfo?.campus || 'Cơ sở chính'
+          campus: emp?.campus || t.employeeInfo?.campus || 'Cơ sở chính',
+          currentHomeroomClass: homeroomClassByTeacherId.get(String(t._id)) || null
         };
       });
 
@@ -579,6 +612,7 @@ const listTeacherCandidates = async (req, res) => {
       .filter(
         (emp) =>
           !emp.userId &&
+          !isExcludedFromClassroomAssignment(null, emp) &&
           (emp.payrollRole === 'teacher' ||
             ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(emp.position))
       )
@@ -592,7 +626,8 @@ const listTeacherCandidates = async (req, res) => {
         profile: { fullName: emp.fullName },
         employeeCode: emp.employeeCode || '',
         position: emp.position || 'teacher',
-        campus: emp.campus || 'Cơ sở chính'
+        campus: emp.campus || 'Cơ sở chính',
+        currentHomeroomClass: homeroomClassByTeacherId.get(String(emp._id)) || null
       }));
 
     const data = [...linkedCandidates, ...unlinkedCandidates];
