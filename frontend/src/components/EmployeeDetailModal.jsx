@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
 import {
@@ -444,9 +445,9 @@ function EmployeeDetailModalBody({
     async (mediaItem) => {
       if (!employeeId || deletingId) return;
       if (
-        !window.confirm(
+        !(await confirmAction(
           `Xóa tệp "${mediaItem.title || 'Đính kèm'}" khỏi hồ sơ của ${employeeFullName}?`
-        )
+        ))
       ) {
         return;
       }

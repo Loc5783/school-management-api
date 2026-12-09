@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react
 import AppShell, { PersistentAppShell } from './components/AppShell';
 import Icon from './components/Icon';
 import ModalInteractionGuard from './components/ModalInteractionGuard';
+import ConfirmDialogHost from './components/ConfirmDialogHost';
 import Login from './pages/Login';
 import { getStoredSuperAdminUser, getStoredTenant, getStoredUser } from './utils/storage';
 import {
@@ -414,6 +415,7 @@ function App() {
         </Routes>
       </Suspense>
       <ModalInteractionGuard />
+      <ConfirmDialogHost />
     </BrowserRouter>
   );
 }

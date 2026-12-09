@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
@@ -197,9 +198,9 @@ export default function AssetManagement() {
 
   const handleDeleteAsset = async (asset) => {
     if (submitting) return;
-    const confirmed = window.confirm(
+    const confirmed = (await confirmAction(
       `Xác nhận xóa tài sản "${asset.name}"?\n\nLưu ý: Hệ thống chỉ cho phép xóa các tài sản nhập nhầm chưa gắn đơn đặt hàng và chưa có lịch sử bảo trì/thanh lý. Với tài sản đã đưa vào sử dụng, hãy chọn "Thanh lý".`
-    );
+    ));
     if (!confirmed) return;
     setSubmitting(true);
     try {
@@ -302,7 +303,7 @@ export default function AssetManagement() {
     const confirmMsg = status === 'cancelled'
       ? `Xác nhận HỦY đơn đặt hàng "${order.orderCode || ''}"?\n\nLưu ý: Đề xuất mua sắm gốc sẽ tự động mở lại để bạn có thể đặt nhà cung cấp khác (không thể hủy nếu đơn đã thanh toán hoặc đã gắn chứng từ chi/tài sản).`
       : `Xác nhận đơn đặt hàng "${order.orderCode || ''}" đã được giao đầy đủ?`;
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await confirmAction(confirmMsg))) return;
     setSubmitting(true);
     try {
       await updatePurchaseOrderStatus(order._id, { status });

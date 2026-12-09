@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { deleteFeeSchedule, getFeeSchedules, saveFeeSchedule } from '../api/finance';
 import './FeeSchedulePanel.css';
 
@@ -106,7 +107,7 @@ export default function FeeSchedulePanel({
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Xóa mức thu mẫu của ${item.classroomName || 'Tất cả lớp'} kỳ ${item.period}?`)) return;
+    if (!(await confirmAction(`Xóa mức thu mẫu của ${item.classroomName || 'Tất cả lớp'} kỳ ${item.period}?`))) return;
     try {
       const res = await deleteFeeSchedule(item._id);
       onNotice(res.data.message);

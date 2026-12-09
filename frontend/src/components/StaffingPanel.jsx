@@ -1,4 +1,5 @@
 import { Component, useCallback, useEffect, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import {
   getStaffing, getStaffingTimetable, getEmployeeLeaves, saveClassroomStaffing, createStaffShift,
   cancelStaffShift, createStaffReplacement, cancelStaffReplacement
@@ -675,7 +676,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                     type="button"
                     className="button button-secondary"
                     disabled={state.saving}
-                    onClick={() => window.confirm(`Kết thúc ca ${shift.name}?`) && run(() => cancelStaffShift(shift._id), 'Đã kết thúc phân ca.')}
+                    onClick={async () => { if (await confirmAction(`Kết thúc ca ${shift.name}?`)) run(() => cancelStaffShift(shift._id), 'Đã kết thúc phân ca.'); }}
                   >
                     Kết thúc ca
                   </button>
@@ -753,7 +754,7 @@ function StaffingManagementInner({ employees, initialDate }) {
                     type="button"
                     className="button button-secondary"
                     disabled={state.saving}
-                    onClick={() => window.confirm('Hủy người thay này?') && run(() => cancelStaffReplacement(item._id), 'Đã hủy người thay.')}
+                    onClick={async () => { if (await confirmAction('Hủy người thay này?')) run(() => cancelStaffReplacement(item._id), 'Đã hủy người thay.'); }}
                   >
                     Hủy thay thế
                   </button>

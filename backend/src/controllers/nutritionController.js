@@ -40,6 +40,7 @@ const {
 } = require('../services/nutritionService');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { getLinkedStudentIds } = require('../services/studentAccessService');
 const {
@@ -1927,7 +1928,10 @@ const getDishes = async (req, res) => {
             query.isAllergyAlternative = true;
         }
         if (typeof search === 'string' && search.trim()) {
-            query.name = { $regex: escapeRegex(search.trim().slice(0, 120)), $options: 'i' };
+            const vnPattern = buildVietnameseSearchRegex(search.trim().slice(0, 120));
+            if (vnPattern) {
+                query.name = { $regex: vnPattern, $options: 'i' };
+            }
         }
 
         const rawDishes = await Dish.find(query).sort({ isSystemTemplate: 1, category: 1, name: 1 }).lean();

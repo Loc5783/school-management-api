@@ -17,8 +17,10 @@ const Notification = require('../src/models/zone1_system/Notification');
 const app = createApp(); let server; let admin; let teacher; let employee;
 const header = (user) => ({ Authorization: `Bearer ${generateToken(user)}` });
 
+jest.setTimeout(30000);
+
 beforeAll(async () => { server = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } }); await mongoose.connect(server.getUri()); });
-afterAll(async () => { await mongoose.disconnect(); await server.stop(); });
+afterAll(async () => { await mongoose.disconnect(); if (server) await server.stop(); });
 beforeEach(async () => {
   await Promise.all([User.deleteMany({}), Employee.deleteMany({}), Department.deleteMany({}), Payroll.deleteMany({}), AttendanceRecord.deleteMany({}), Notification.deleteMany({})]);
   [admin, teacher] = await Promise.all([

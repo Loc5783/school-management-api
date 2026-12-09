@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
@@ -279,9 +280,9 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
 
   const handleDeleteOrDeactivate = async (sup) => {
     if (submitting) return;
-    const confirmed = window.confirm(
+    const confirmed = (await confirmAction(
       `Bạn có chắc muốn xóa hoặc ngừng hợp tác với đối tác "${sup.name}" (${sup.code})?`
-    );
+    ));
     if (!confirmed) return;
     setSubmitting(true);
     try {

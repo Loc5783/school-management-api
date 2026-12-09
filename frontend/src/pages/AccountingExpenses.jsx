@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getExpenseOrders, getPurchaseExpenses, recordPurchaseExpense, exportPurchaseExpenses } from '../api/finance';
@@ -71,7 +72,7 @@ export default function AccountingExpenses() {
   const submit = async (event) => {
     event.preventDefault();
     if (saving || !selected) return;
-    if (!window.confirm(`Ghi nhận đã chi ${money(form.amount)} cho đơn ${selected.orderCode}? Đây là tiền thực chi, không phải chỉ là đơn đặt hàng.`)) return;
+    if (!(await confirmAction(`Ghi nhận đã chi ${money(form.amount)} cho đơn ${selected.orderCode}? Đây là tiền thực chi, không phải chỉ là đơn đặt hàng.`))) return;
     setSaving(true); setError(''); setNotice('');
     try {
       const response = await recordPurchaseExpense({ orderId: form.orderId, amount: Number(form.amount), paidAt: form.paidAt, method: form.method, transactionRef: form.transactionRef.trim(), documentNumber: form.documentNumber.trim(), note: form.note.trim() }, form.idempotencyKey);

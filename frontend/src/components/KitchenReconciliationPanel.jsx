@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { Link } from 'react-router-dom';
 import { closeKitchenReconciliation, getKitchenReconciliation } from '../api/nutrition';
 import './KitchenReconciliationPanel.css';
@@ -39,7 +40,7 @@ export default function KitchenReconciliationPanel({ date, role }) {
   }, [date]);
 
   const close = async () => {
-    if (!window.confirm(`Chốt báo cáo bếp ngày ${date}? Số liệu suất ăn sẽ không thể sửa sau khi chốt.`)) return;
+    if (!(await confirmAction(`Chốt báo cáo bếp ngày ${date}? Số liệu suất ăn sẽ không thể sửa sau khi chốt.`))) return;
     setState((old) => ({ ...old, saving: true, error: '', notice: '' }));
     try {
       const response = await closeKitchenReconciliation({ date, note, leftoverCookedCount: Number(leftover), disposedCookedCount: Number(disposed) });

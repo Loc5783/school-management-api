@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
+import { confirmAction, alertDialog } from '../utils/confirmDialog';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
@@ -523,9 +524,9 @@ export default function EmployeeManagement() {
         editingEmployee &&
         form.status === 'resigned' &&
         editingEmployee.status !== 'resigned' &&
-        !window.confirm(
+        !(await confirmAction(
           `Xác nhận chuyển nhân sự "${form.fullName || editingEmployee.fullName}" sang trạng thái ĐÃ NGHỈ VIỆC?\n\nLưu ý quan trọng:\n• Hệ thống sẽ tự động khóa tài khoản đăng nhập liên kết.\n• Tự động giải phóng phân công Giáo viên chủ nhiệm lớp học, hủy ca trực tương lai và tắt nhận diện máy chấm công.\n• Lịch sử công và lương cũ vẫn được bảo toàn nguyên vẹn.`
-        )
+        ))
       ) {
         return;
       }
@@ -783,7 +784,7 @@ export default function EmployeeManagement() {
 
   const synchronizeStaffAccounts = async () => {
     if (!unlinkedAccounts.length) return;
-    if (!window.confirm(`Tạo và liên kết hồ sơ nhân sự cho ${unlinkedAccounts.length} tài khoản nội bộ đang hoạt động? Phụ huynh không bao giờ được đưa vào bảng lương.`)) return;
+    if (!(await confirmAction(`Tạo và liên kết hồ sơ nhân sự cho ${unlinkedAccounts.length} tài khoản nội bộ đang hoạt động? Phụ huynh không bao giờ được đưa vào bảng lương.`))) return;
     try {
       const response = await syncStaffAccounts();
       await load();
@@ -798,7 +799,7 @@ export default function EmployeeManagement() {
   };
 
   const handleApproveCorrection = async (id) => {
-    if (!window.confirm('Bạn có chắc chắn muốn duyệt đơn chấm công bù này?')) return;
+    if (!(await confirmAction('Bạn có chắc chắn muốn duyệt đơn chấm công bù này?'))) return;
     try {
       const request = pendingCorrections.find((item) => item._id === id);
       await approveCorrection(id, request?.version);
@@ -837,10 +838,10 @@ export default function EmployeeManagement() {
 
   const handleRecalculateAttendance = async () => {
     if (!selectedRecalcDate) {
-      window.alert('Vui lòng chọn ngày cần tính lại chấm công.');
+      (await alertDialog('Vui lòng chọn ngày cần tính lại chấm công.'));
       return;
     }
-    if (!window.confirm(`Bạn có chắc chắn muốn tính lại dữ liệu chấm công ngày ${selectedRecalcDate}?`)) return;
+    if (!(await confirmAction(`Bạn có chắc chắn muốn tính lại dữ liệu chấm công ngày ${selectedRecalcDate}?`))) return;
     try {
       await recalculateAttendance(selectedRecalcDate);
       await load();
@@ -888,7 +889,7 @@ export default function EmployeeManagement() {
 
   const handleMergeDuplicates = async () => {
     if (mergingDuplicates) return;
-    if (!window.confirm(`Hệ thống sẽ gộp ${duplicatePairCount} cặp hồ sơ nhân sự bị trùng SĐT/Họ tên (giữ nguyên mã NV gốc, mức lương, hợp đồng và tài khoản đăng nhập). Tiếp tục?`)) return;
+    if (!(await confirmAction(`Hệ thống sẽ gộp ${duplicatePairCount} cặp hồ sơ nhân sự bị trùng SĐT/Họ tên (giữ nguyên mã NV gốc, mức lương, hợp đồng và tài khoản đăng nhập). Tiếp tục?`))) return;
     setMergingDuplicates(true);
     try {
       const response = await mergeDuplicateEmployees();
@@ -2502,7 +2503,7 @@ export default function EmployeeManagement() {
                               className="button button-secondary"
                               style={{ padding: '4px 9px', fontSize: 12, color: '#be123c' }}
                               onClick={async () => {
-                                if (!window.confirm(`Xóa tệp "${att.title}" khỏi hồ sơ?`)) return;
+                                if (!(await confirmAction(`Xóa tệp "${att.title}" khỏi hồ sơ?`))) return;
                                 try {
                                   const res = await deleteEmployeeMedia(editingEmployee._id, att._id);
                                   handleEmployeeMediaUpdated(editingEmployee._id, res.data?.data || {});

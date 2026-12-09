@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
+import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -309,7 +310,7 @@ export default function ParentPortal() {
     }
   };
   const handleCancelParentLeave = async (leaveId) => {
-    if (!window.confirm("Bạn có chắc chắn muốn hủy đơn xin nghỉ phép đang chờ duyệt này không?")) return;
+    if (!(await confirmAction("Bạn có chắc chắn muốn hủy đơn xin nghỉ phép đang chờ duyệt này không?"))) return;
     setLeaveSaving(true);
     setLeaveNotice("");
     try {

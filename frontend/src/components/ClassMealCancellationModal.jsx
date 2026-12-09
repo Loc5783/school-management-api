@@ -6,6 +6,7 @@
  * - Hiển thị trực quan mốc khóa sổ 16:00 ngày hôm trước (sau 16:00 tự chuyển sang xin duyệt ngoại lệ).
  * - Tích hợp chọn chế độ đối soát tài chính với Kế toán (Chuyển sang quỹ liên hoan lớp vs Hoàn/trừ tiền ăn theo tỷ trọng bữa).
  */
+import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
@@ -215,7 +216,7 @@ export default function ClassMealCancellationModal({
 
   const handleCancelExisting = async (item) => {
     if (submitting) return;
-    if (!window.confirm(`Hủy phiếu báo cắt suất "${item.title}" ngày ${formatDateVN(item.targetDateKey)}?`)) {
+    if (!(await confirmAction(`Hủy phiếu báo cắt suất "${item.title}" ngày ${formatDateVN(item.targetDateKey)}?`))) {
       return;
     }
     setSubmitting(true);

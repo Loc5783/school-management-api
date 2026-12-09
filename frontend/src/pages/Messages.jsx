@@ -9,6 +9,7 @@
  * - Khi chưa chọn cuộc trò chuyện, hiển thị ngay Danh bạ gợi ý 1 chạm ngay giữa màn hình để nhắn tin tức thì.
  * - Khoảng đệm thoáng đãng (18px–24px), không có phần tử nào bị dính sát viền thẻ, đồng bộ 100% tông Hoa Nắng.
  */
+import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -548,7 +549,7 @@ export default function Messages() {
   };
 
   const removeMessage = async (message) => {
-    if (!window.confirm('Thu hồi tin nhắn này? Nội dung sẽ không còn hiển thị với cả hai bên.')) return;
+    if (!(await confirmAction('Thu hồi tin nhắn này? Nội dung sẽ không còn hiển thị với cả hai bên.'))) return;
     try {
       const response = await deleteChatMessage(selectedId, message._id);
       setMessages((old) => old.map((item) => (item._id === message._id ? response.data.data : item)));

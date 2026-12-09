@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -624,7 +625,7 @@ export default function AccountManagement() {
   };
 
   const deactivate = async (account) => {
-    if (!window.confirm(`Thu hồi quyền đăng nhập của @${account.username} (${account.profile?.fullName || ''})? Hồ sơ nhân sự và lịch sử chấm công vẫn được giữ nguyên.`)) {
+    if (!(await confirmAction(`Thu hồi quyền đăng nhập của @${account.username} (${account.profile?.fullName || ''})? Hồ sơ nhân sự và lịch sử chấm công vẫn được giữ nguyên.`))) {
       return;
     }
     setSaving(true);

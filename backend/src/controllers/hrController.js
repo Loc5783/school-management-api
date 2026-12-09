@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const bcrypt = require('bcryptjs');
 const { hashPassword } = require('../utils/passwordHash');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
@@ -958,17 +959,19 @@ const getEmployees = async (req, res) => {
             filter.departmentId = departmentId;
         }
         if (search && search.trim()) {
-            const escapedSearch = String(search).trim().slice(0, 120).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            filter.$and = [
-                ...(filter.$and || []),
-                {
-                    $or: [
-                        { fullName: { $regex: escapedSearch, $options: 'i' } },
-                        { employeeCode: { $regex: escapedSearch, $options: 'i' } },
-                        { phone: { $regex: escapedSearch, $options: 'i' } }
-                    ]
-                }
-            ];
+            const escapedSearch = buildVietnameseSearchRegex(String(search).trim().slice(0, 120));
+            if (escapedSearch) {
+                filter.$and = [
+                    ...(filter.$and || []),
+                    {
+                        $or: [
+                            { fullName: { $regex: escapedSearch, $options: 'i' } },
+                            { employeeCode: { $regex: escapedSearch, $options: 'i' } },
+                            { phone: { $regex: escapedSearch, $options: 'i' } }
+                        ]
+                    }
+                ];
+            }
         }
         const employees = await Employee.find(filter)
             .select('-mediaAttachments')

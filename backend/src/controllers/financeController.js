@@ -15,6 +15,7 @@ const FeeSchedule = require('../models/zone4_finance/FeeSchedule');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { canAccessStudent, isParent, isValidStudentId } = require('../services/studentAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const { recordPayment } = require('../services/paymentTransactionService');
 const { runStudentTransaction } = require('../services/studentCoreService');
 const { lockOpenPeriod, fromPeriod } = require('../services/accountingPeriodService');
@@ -300,12 +301,14 @@ const getFinanceStudents = async (req, res) => {
         }
         const cleanSearch = String(search || '').trim();
         if (cleanSearch) {
-            const escaped = cleanSearch.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            filter.$or = [
-                { fullName: { $regex: escaped, $options: 'i' } },
-                { studentCode: { $regex: escaped, $options: 'i' } },
-                { nickname: { $regex: escaped, $options: 'i' } }
-            ];
+            const escaped = buildVietnameseSearchRegex(cleanSearch.slice(0, 80));
+            if (escaped) {
+                filter.$or = [
+                    { fullName: { $regex: escaped, $options: 'i' } },
+                    { studentCode: { $regex: escaped, $options: 'i' } },
+                    { nickname: { $regex: escaped, $options: 'i' } }
+                ];
+            }
         }
         const data = await Student.find(filter)
             .select('_id studentCode fullName nickname classroomId currentClassName className')

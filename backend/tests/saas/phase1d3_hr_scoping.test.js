@@ -623,7 +623,7 @@ describe('Task 1D.3: Cách ly nghiệp vụ nhân sự, phòng ban và nghỉ ph
         .set('Authorization', `Bearer ${hrTokenA}`);
 
       expect(res.status).toBe(409);
-      expect(res.body.message).toContain('Không thể cho nghỉ việc trực tiếp');
+      expect(res.body.message).toMatch(/Không (thể cho nghỉ việc trực tiếp|xóa vĩnh viễn hồ sơ nhân sự)/);
     });
 
     it('C.8: getEmployeeHistory xác minh đúng tenant: 200 cho nhân sự A, 404 cho nhân sự B (không rò rỉ audit)', async () => {

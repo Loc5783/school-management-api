@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import api from '../api/axiosConfig';
 import { getStudent, transferStudentClassroom } from '../api/students';
 import { getVietnamToday } from '../utils/dateHelpers';
@@ -154,7 +155,7 @@ export default function StudentTransferPanel() {
       'Nếu tiếp tục, bạn sẽ không thể thử lại bằng mã yêu cầu (idempotency key) ban đầu.\n\n' +
       'Bạn có chắc chắn muốn bỏ theo dõi yêu cầu cũ để nhập thông tin mới?';
 
-    if (!window.confirm(confirmMsg)) {
+    if (!(await confirmAction(confirmMsg))) {
       return;
     }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -347,7 +348,7 @@ export default function SchoolCampusManagement() {
 
   const handleDeleteCampus = async (cp) => {
     if (!isAdmin || cp.code === 'CS-CHINH' || busyCampusCode) return;
-    if (!window.confirm(`Xác nhận xóa phân hiệu "${cp.name}"? (Chỉ xóa được khi chưa có lớp học hoặc nhân sự gắn vào phân hiệu này)`)) {
+    if (!(await confirmAction(`Xác nhận xóa phân hiệu "${cp.name}"? (Chỉ xóa được khi chưa có lớp học hoặc nhân sự gắn vào phân hiệu này)`))) {
       return;
     }
     setBusyCampusCode(cp.code);

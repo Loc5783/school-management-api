@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/axiosConfig';
@@ -513,7 +514,7 @@ export default function AttendanceDetail() {
   const handleKanbanUndoCheckout = async (student, rosterItem) => {
     const sid = String(student._id);
     if (!rosterItem?.confirmedPickupId || busyStudentIds[sid]) return;
-    const ok = window.confirm(`Hoàn tác trạng thái Đã về của bé ${student.fullName}?`);
+    const ok = (await confirmAction(`Hoàn tác trạng thái Đã về của bé ${student.fullName}?`));
     if (!ok) return;
     setStudentBusy(sid, true);
     try {
@@ -672,9 +673,9 @@ export default function AttendanceDetail() {
     const unmarkedStudents = students.filter((s) => !attendanceMap[s._id]?.status);
 
     if (unmarkedStudents.length > 0) {
-      const ok = window.confirm(
+      const ok = (await confirmAction(
         `Còn ${unmarkedStudents.length} học sinh chưa được chọn trạng thái điểm danh. Bạn có muốn tiếp tục lưu cho ${students.length - unmarkedStudents.length} học sinh đã chọn?`
-      );
+      ));
       if (!ok) return;
     }
 

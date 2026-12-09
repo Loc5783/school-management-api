@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
@@ -302,9 +303,9 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     const nextStatus = acc.status === 'active' ? 'suspended' : 'active';
     if (
       nextStatus === 'suspended' &&
-      !window.confirm(
+      !(await confirmAction(
         `Xác nhận TẠM KHÓA tài khoản "@${acc.username}" (${acc.profile?.fullName || acc.role})?\nPhiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi ngay lập tức.`
-      )
+      ))
     ) {
       return;
     }

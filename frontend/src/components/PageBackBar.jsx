@@ -15,6 +15,7 @@ import Icon from './Icon';
  * @param {boolean} [props.confirmBeforeLeave] - Cảnh báo nếu người dùng đang nhập dở biểu mẫu
  * @param {string} [props.confirmMessage] - Nội dung hỏi xác nhận trước khi rời trang
  */
+import { confirmAction } from '../utils/confirmDialog';
 export default function PageBackBar({
   to = '/',
   label = 'Quay lại trang trước',
@@ -30,9 +31,9 @@ export default function PageBackBar({
       ? location.state.returnTo
       : to;
 
-  const handleBack = (event) => {
+  const handleBack = async (event) => {
     event.preventDefault();
-    if (confirmBeforeLeave && !window.confirm(confirmMessage)) {
+    if (confirmBeforeLeave && !(await confirmAction(confirmMessage))) {
       return;
     }
     navigate(targetHref);
@@ -59,9 +60,11 @@ export default function PageBackBar({
                 {crumb.to && !isLast ? (
                   <Link
                     to={crumb.to}
-                    onClick={(e) => {
-                      if (confirmBeforeLeave && !window.confirm(confirmMessage)) {
-                        e.preventDefault();
+                    onClick={async (e) => {
+                      if (!confirmBeforeLeave) return;
+                      e.preventDefault();
+                      if (await confirmAction(confirmMessage)) {
+                        navigate(crumb.to);
                       }
                     }}
                   >

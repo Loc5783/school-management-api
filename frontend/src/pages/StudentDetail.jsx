@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -210,9 +211,9 @@ export default function StudentDetail() {
     const isTerminal = ['withdrawn', 'transferred', 'graduated'].includes(status);
     if (isTerminal) {
       const targetLabel = labels[status] || status;
-      const confirmed = window.confirm(
+      const confirmed = (await confirmAction(
         `Xác nhận chuyển học sinh "${student?.fullName || ''}" sang trạng thái "${targetLabel}"?\n\nLưu ý quan trọng:\n• Trạng thái kết thúc không thể tự động mở lại về đang theo học.\n• Hệ thống sẽ giảm sĩ số lớp, tắt mã nhận diện trên máy chấm công và đóng các lịch đón/đơn nghỉ đang chờ.`
-      );
+      ));
       if (!confirmed) return;
     }
     setSavingStatus(true);
@@ -333,7 +334,7 @@ export default function StudentDetail() {
       'Nếu tiếp tục, bạn sẽ không thể thử lại bằng mã yêu cầu (idempotency key) ban đầu.\n\n' +
       'Bạn có chắc chắn muốn bỏ theo dõi yêu cầu cũ để nhập thông tin mới?';
 
-    if (!window.confirm(confirmMsg)) {
+    if (!(await confirmAction(confirmMsg))) {
       return;
     }
 
@@ -433,7 +434,7 @@ export default function StudentDetail() {
   };
 
   const handleDeleteGrowth = async (recordId) => {
-    if (!window.confirm('Xóa bản ghi cân nặng – chiều cao tháng này?')) return;
+    if (!(await confirmAction('Xóa bản ghi cân nặng – chiều cao tháng này?'))) return;
     try {
       const res = await deleteGrowthRecord(id, recordId);
       setStudent(res.data?.data || student);
@@ -468,7 +469,7 @@ export default function StudentDetail() {
   };
 
   const handleDeleteVaccination = async (vaxId) => {
-    if (!window.confirm('Xóa mũi tiêm chủng này khỏi hồ sơ?')) return;
+    if (!(await confirmAction('Xóa mũi tiêm chủng này khỏi hồ sơ?'))) return;
     try {
       const res = await deleteVaccinationRecord(id, vaxId);
       setStudent(res.data?.data || student);

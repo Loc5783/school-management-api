@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmAction } from "../utils/confirmDialog";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import PageBackBar from "../components/PageBackBar";
@@ -157,11 +158,11 @@ export default function StudentForm() {
       : `/students/${id}`
     : listFallbackPath;
 
-  const handleSafeBack = () => {
+  const handleSafeBack = async () => {
     if (
       isDirty &&
       !saving &&
-      !window.confirm("Bạn đang nhập dở thông tin học sinh. Bạn có chắc muốn quay lại mà chưa lưu không?")
+      !(await confirmAction("Bạn đang nhập dở thông tin học sinh. Bạn có chắc muốn quay lại mà chưa lưu không?"))
     ) {
       return;
     }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import BiometricFaceCameraModal from './BiometricFaceCameraModal';
@@ -1357,11 +1358,11 @@ export default function TimekeepingDevicePanel() {
     if (!rawFile) return;
     e.target.value = '';
 
-    const consentConfirmed = window.confirm(
+    const consentConfirmed = (await confirmAction(
       person.subjectType === 'STUDENT'
         ? `[Xác nhận Pháp lý — Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP]\nNhà trường xác nhận đã thông báo mục đích và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ của bé "${person.fullName}" để lưu ảnh sinh trắc học khuôn mặt phục vụ điểm danh tại cổng trường?`
         : `[Xác nhận Pháp lý — Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP]\nXác nhận nhân sự "${person.fullName}" đã đồng ý cung cấp ảnh khuôn mặt phục vụ chấm công nội bộ tại nhà trường?`
-    );
+    ));
     if (!consentConfirmed) return;
 
     const busyKey = `${person.subjectType}:${person.subjectId}`;
@@ -1536,9 +1537,9 @@ export default function TimekeepingDevicePanel() {
 
   const handleRemoveMapping = async (mappingId) => {
     if (!selectedDevice) return;
-    const confirmed = window.confirm(
+    const confirmed = (await confirmAction(
       'Xác nhận gỡ liên kết mã nhận diện này khỏi máy chấm công?\nSau khi gỡ, các lượt quét từ mã này sẽ trở về trạng thái "Chưa ghép tên" cho đến khi đồng bộ lại.'
-    );
+    ));
     if (!confirmed) return;
     try {
       await deletePersonMapping(selectedDevice._id, mappingId);
@@ -3319,7 +3320,7 @@ export default function TimekeepingDevicePanel() {
                 className="hik-btn hik-btn-secondary hik-btn-sm"
                 disabled={rotatingSecret}
                 onClick={async () => {
-                  if (!window.confirm('Đổi khóa bí mật Webhook sẽ vô hiệu hóa ngay đường dẫn cũ trên các máy chấm công cho đến khi cập nhật đường dẫn mới. Bạn chắc chắn muốn tiếp tục?')) {
+                  if (!(await confirmAction('Đổi khóa bí mật Webhook sẽ vô hiệu hóa ngay đường dẫn cũ trên các máy chấm công cho đến khi cập nhật đường dẫn mới. Bạn chắc chắn muốn tiếp tục?'))) {
                     return;
                   }
                   setRotatingSecret(true);

@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
+import { confirmAction } from '../utils/confirmDialog';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -250,9 +251,9 @@ export default function PayrollManagement() {
   const handleBatchApproveReviewed = async () => {
     if (!canConfirm || batchApproving || reviewedPayrolls.length === 0) return;
     const totalBatchNet = reviewedPayrolls.reduce((sum, item) => sum + (Number(item.netSalary) || 0), 0);
-    const confirmed = window.confirm(
+    const confirmed = (await confirmAction(
       `Xác nhận PHÊ DUYỆT toàn bộ ${reviewedPayrolls.length} phiếu lương đã đối soát của tháng ${period.month}/${period.year} (Tổng thực lĩnh: ${money(totalBatchNet)})?`
-    );
+    ));
     if (!confirmed) return;
 
     setBatchApproving(true);

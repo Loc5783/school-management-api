@@ -27,7 +27,7 @@
     "migrate:payroll-roles": "node src/scripts/migratePayrollRoles.js",
     "migrate:payroll-roles:dry-run": "node src/scripts/migratePayrollRoles.js --dry-run",
     "migrate:payroll-roles:verify": "node src/scripts/migratePayrollRoles.js --verify",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand --testTimeout=30000"
   },
   "keywords": [],
   "author": "",

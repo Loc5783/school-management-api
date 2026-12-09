@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const AuditLog = require('../models/zone1_system/AuditLog');
@@ -355,13 +356,15 @@ const getAllStudents = async (req, res) => {
         if (typeof schoolYear === 'string' && schoolYear.trim()) filter.schoolYear = schoolYear.trim();
         if (status && status !== 'all') filter.status = status; else if (!status) filter.status = 'enrolled';
         if (typeof search === 'string' && search.trim()) {
-            const keyword = regexEscape(search.trim().slice(0, 120));
-            filter.$or = [
-                { fullName: { $regex: keyword, $options: 'i' } },
-                { nickname: { $regex: keyword, $options: 'i' } },
-                { studentCode: { $regex: keyword, $options: 'i' } },
-                { identityCode: { $regex: keyword, $options: 'i' } }
-            ];
+            const keyword = buildVietnameseSearchRegex(search.trim().slice(0, 120));
+            if (keyword) {
+                filter.$or = [
+                    { fullName: { $regex: keyword, $options: 'i' } },
+                    { nickname: { $regex: keyword, $options: 'i' } },
+                    { studentCode: { $regex: keyword, $options: 'i' } },
+                    { identityCode: { $regex: keyword, $options: 'i' } }
+                ];
+            }
         }
         filter = await scopedFilter(req.user, filter, classroomId, req);
         const allowPickupInList = Boolean(classroomId && includePickupContext === 'true');

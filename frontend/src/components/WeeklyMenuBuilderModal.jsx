@@ -9,6 +9,7 @@
  *   (tự nhận diện món Bột / Cháo / Súp / Bún / Phở / Miến không bắt buộc canh phụ).
  * - Hiển thị lỗi trực tiếp ngay trong Modal (không bao giờ bị che khuất phía sau nền tối).
  */
+import { confirmAction } from '../utils/confirmDialog';
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
@@ -399,14 +400,14 @@ export default function WeeklyMenuBuilderModal({
     }
   };
 
-  const handleApplyPlatformTemplate = (tpl) => {
+  const handleApplyPlatformTemplate = async (tpl) => {
     const hasManualDishes =
       !menuForm.sourceTemplateId &&
       countTotalSelectedDishesInWeek(menuForm.days) > 0;
 
     if (
       hasManualDishes &&
-      !window.confirm(`Áp dụng bộ mẫu "${tpl.name}" sẽ thay thế các món đang chọn trong tuần. Tiếp tục áp dụng?`)
+      !(await confirmAction(`Áp dụng bộ mẫu "${tpl.name}" sẽ thay thế các món đang chọn trong tuần. Tiếp tục áp dụng?`))
     ) {
       return;
     }

@@ -5,6 +5,7 @@
  *   mật khẩu mặc định ban đầu `123456`.
  * - Hỗ trợ đầy đủ mô hình 1 Phụ huynh – Nhiều Học sinh (anh/chị/em ruột học cùng trường gộp chung vào 1 tài khoản).
  */
+import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from './AppShell';
@@ -338,9 +339,9 @@ export default function ParentAccountManagement({
     if (
       studentIds.length === 0 &&
       (selectedParent.parentInfo?.studentIds?.length || selectedParent.students?.length) &&
-      !window.confirm(
+      !(await confirmAction(
         `Xác nhận gỡ toàn bộ học sinh khỏi tài khoản phụ huynh "@${selectedParent.username}"?\nSau khi gỡ, phụ huynh này sẽ không còn xem được hồ sơ trẻ trên Cổng Phụ huynh.`
-      )
+      ))
     ) {
       return;
     }
@@ -372,7 +373,7 @@ export default function ParentAccountManagement({
     const nextStatus = selectedParent.status === 'suspended' ? 'active' : 'suspended';
     if (
       nextStatus === 'suspended' &&
-      !window.confirm(`Tạm khóa đăng nhập của phụ huynh @${selectedParent.username}?`)
+      !(await confirmAction(`Tạm khóa đăng nhập của phụ huynh @${selectedParent.username}?`))
     ) {
       return;
     }
@@ -402,9 +403,9 @@ export default function ParentAccountManagement({
   const handleResetDefaultPassword = async () => {
     if (!selectedParent) return;
     if (
-      !window.confirm(
+      !(await confirmAction(
         `Đặt lại mật khẩu của phụ huynh "${selectedParent.profile?.fullName || selectedParent.username}" (@${selectedParent.username}) về mặc định "123456" và xuất phiếu bàn giao mới?`
-      )
+      ))
     ) {
       return;
     }

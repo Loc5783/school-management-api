@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { confirmAction, alertDialog } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -657,7 +658,7 @@ export default function FinanceManagement() {
   const submitBulkItem = async (event) => {
     event.preventDefault();
     if (bulkSubmitting) return;
-    if (!window.confirm(`Thêm khoản “${bulkItem.name}” vào tất cả hóa đơn chưa hủy của ${bulkItem.classroomId ? 'lớp đã chọn' : 'toàn bộ các lớp'} trong kỳ ${bulkItem.period}?`)) return;
+    if (!(await confirmAction(`Thêm khoản “${bulkItem.name}” vào tất cả hóa đơn chưa hủy của ${bulkItem.classroomId ? 'lớp đã chọn' : 'toàn bộ các lớp'} trong kỳ ${bulkItem.period}?`))) return;
     setBulkSubmitting(true);
     try {
       const res = await addBulkInvoiceItem({ ...bulkItem, amount: Number(bulkItem.amount) });
@@ -821,9 +822,9 @@ export default function FinanceManagement() {
     }
     if (
       decision === 'approved' &&
-      !window.confirm(
+      !(await confirmAction(
         `Xác nhận PHÊ DUYỆT hoàn phí ${money(request.amount)} cho học sinh ${request.invoice?.studentName || ''}?`
-      )
+      ))
     ) {
       return;
     }
@@ -882,7 +883,7 @@ export default function FinanceManagement() {
       const msg = 'Vui lòng nhập lý do hủy phiếu rõ ràng (ít nhất 5 ký tự).';
       setError(msg);
       if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
-        window.alert(msg);
+        (await alertDialog(msg));
       }
       return;
     }
@@ -898,7 +899,7 @@ export default function FinanceManagement() {
       const errMsg = err.response?.data?.message || 'Không thể hủy phiếu học phí.';
       setError(errMsg);
       if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
-        window.alert(errMsg);
+        (await alertDialog(errMsg));
       }
     } finally {
       setCancellingId('');
@@ -918,9 +919,9 @@ export default function FinanceManagement() {
   const remindDebts = async (overdueOnly) => {
     if (!debtSummary.invoices || remindingDebts) return;
     if (
-      !window.confirm(
+      !(await confirmAction(
         `Gửi nhắc ${overdueOnly ? 'các khoản quá hạn' : 'toàn bộ công nợ'} kỳ ${filters.period} cho phụ huynh đã liên kết? Mỗi khoản chỉ được nhắc tối đa 1 lần trong ngày.`
-      )
+      ))
     ) {
       return;
     }

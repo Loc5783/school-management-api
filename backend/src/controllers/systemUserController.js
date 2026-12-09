@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const mongoose = require('mongoose');
 const AuditLog = require('../models/zone1_system/AuditLog');
 const Tenant = require('../models/zone1_system/Tenant');
@@ -739,18 +740,20 @@ const listInternalAccounts = async (req, res) => {
     }
 
     if (req.query.search && typeof req.query.search === 'string' && req.query.search.trim()) {
-      const escaped = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const searchOr = [
-        { username: { $regex: escaped, $options: 'i' } },
-        { 'profile.fullName': { $regex: escaped, $options: 'i' } },
-        { 'profile.phone': { $regex: escaped, $options: 'i' } },
-        { 'profile.email': { $regex: escaped, $options: 'i' } },
-        { 'employeeInfo.employeeId': { $regex: escaped, $options: 'i' } }
-      ];
-      if (filter.$and) {
-        filter.$and.push({ $or: searchOr });
-      } else {
-        filter.$or = searchOr;
+      const escaped = buildVietnameseSearchRegex(req.query.search.trim().slice(0, 120));
+      if (escaped) {
+        const searchOr = [
+          { username: { $regex: escaped, $options: 'i' } },
+          { 'profile.fullName': { $regex: escaped, $options: 'i' } },
+          { 'profile.phone': { $regex: escaped, $options: 'i' } },
+          { 'profile.email': { $regex: escaped, $options: 'i' } },
+          { 'employeeInfo.employeeId': { $regex: escaped, $options: 'i' } }
+        ];
+        if (filter.$and) {
+          filter.$and.push({ $or: searchOr });
+        } else {
+          filter.$or = searchOr;
+        }
       }
     }
 

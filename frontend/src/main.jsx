@@ -29,6 +29,13 @@ if (typeof window !== 'undefined') {
     }
     console.warn('[UnhandledRejection]', reason?.message || reason);
   });
+
+  // Đăng ký Service Worker PWA trên bản Production để phụ huynh & giáo viên cài Kindexa lên màn hình chính
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
 }
 
 createRoot(document.getElementById('root')).render(

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
@@ -200,13 +201,13 @@ export default function OperatingExpenses() {
     }
     if (
       decision === 'approved' &&
-      !window.confirm(`Xác nhận PHÊ DUYỆT khoản chi ${money(request.amount)} cho "${request.payee}"?`)
+      !(await confirmAction(`Xác nhận PHÊ DUYỆT khoản chi ${money(request.amount)} cho "${request.payee}"?`))
     ) {
       return;
     }
     if (
       decision === 'rejected' &&
-      !window.confirm(`Xác nhận TỪ CHỐI đề nghị chi ${money(request.amount)} cho "${request.payee}"?`)
+      !(await confirmAction(`Xác nhận TỪ CHỐI đề nghị chi ${money(request.amount)} cho "${request.payee}"?`))
     ) {
       return;
     }
@@ -231,7 +232,7 @@ export default function OperatingExpenses() {
     const selected = requests.rows.find((item) => item._id === paymentForm.requestId);
     if (
       !selected ||
-      !window.confirm(`Xác nhận đã chi ${money(selected.amount)} cho ${selected.payee}? Kiểm tra chứng từ trước khi ghi sổ.`)
+      !(await confirmAction(`Xác nhận đã chi ${money(selected.amount)} cho ${selected.payee}? Kiểm tra chứng từ trước khi ghi sổ.`))
     ) {
       return;
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getAccountingReport, getAccountingPeriod, closeAccountingPeriod, reopenAccountingPeriod, exportAccountingReport } from '../api/finance';
@@ -51,7 +52,7 @@ export default function AccountingReport() {
   const changePeriod = async () => {
     if (reason.trim().length < 10) { setError('Cần nhập căn cứ hoặc lý do ít nhất 10 ký tự.'); return; }
     const closing = periodState?.status !== 'closed';
-    if (!window.confirm(closing ? `Chốt kỳ ${month}? Chỉ có thể sửa dữ liệu kỳ này sau khi mở lại.` : `Mở lại kỳ ${month}? Thao tác sẽ được lưu lịch sử.`)) return;
+    if (!(await confirmAction(closing ? `Chốt kỳ ${month}? Chỉ có thể sửa dữ liệu kỳ này sau khi mở lại.` : `Mở lại kỳ ${month}? Thao tác sẽ được lưu lịch sử.`))) return;
     setSubmitting(true);
     try {
       if (closing) await closeAccountingPeriod(month, reason.trim());

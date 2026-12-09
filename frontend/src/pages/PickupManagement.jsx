@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -273,9 +274,9 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     // Cảnh báo an toàn nếu buổi sáng bé đang được ghi nhận Vắng mặt / Nghỉ có phép nhưng buổi chiều bấm Trả trẻ
     let confirmedAbsentOverride = false;
     if (rosterItem.attendanceStatus === 'absent' || rosterItem.attendanceStatus === 'absent_permission') {
-      const ok = window.confirm(
+      const ok = (await confirmAction(
         `Lưu ý: Bé ${rosterItem.fullName} sáng nay đang được ghi nhận "${attendanceBadgeText[rosterItem.attendanceStatus]}". Bạn có chắc chắn bé có mặt tại lớp và xác nhận trả trẻ không?`
-      );
+      ));
       if (!ok) return;
       confirmedAbsentOverride = true;
     }
@@ -317,9 +318,9 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
   const handleUndoHandover = async (rosterItem) => {
     if (!rosterItem.confirmedPickupId || handoverStudentId) return;
-    const ok = window.confirm(
+    const ok = (await confirmAction(
       `Hoàn tác trạng thái đã đón của bé ${rosterItem.fullName} (do bấm nhầm hoặc cần chọn lại người đón)?`
-    );
+    ));
     if (!ok) return;
 
     const sid = String(rosterItem.studentId);
@@ -444,7 +445,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   };
 
   const cancel = async (id) => {
-    if (!window.confirm('Xác nhận hủy lịch đón trẻ đã đăng ký này? Mã QR đón trẻ gắn với lịch này cũng sẽ hết hiệu lực.')) return;
+    if (!(await confirmAction('Xác nhận hủy lịch đón trẻ đã đăng ký này? Mã QR đón trẻ gắn với lịch này cũng sẽ hết hiệu lực.'))) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       await cancelScheduledPickup(id, {});

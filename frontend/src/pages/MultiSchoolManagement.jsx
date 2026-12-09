@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
@@ -777,9 +778,9 @@ export default function MultiSchoolManagement() {
     if (
       editForm.status === 'suspended' &&
       editingSchool.status !== 'suspended' &&
-      !window.confirm(
+      !(await confirmAction(
         `Xác nhận TẠM NGƯNG hoạt động trường "${editForm.name || editingSchool.name}"?\n\nCảnh báo: Toàn bộ tài khoản Quản trị, Giáo viên, Kế toán, Bếp và Phụ huynh của trường này sẽ bị khóa đăng nhập tạm thời cho tới khi mở lại.`
-      )
+      ))
     ) {
       return;
     }
