@@ -135,14 +135,17 @@ export default function StudentForm() {
   const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
   const [hadExistingConsent, setHadExistingConsent] = useState(false);
 
-  const role = (() => {
+  const storedUser = (() => {
     try {
-      return getStoredUser()?.role || "";
+      return getStoredUser() || {};
     } catch {
-      return "";
+      return {};
     }
   })();
-  const manager = ["admin", "principal"].includes(role);
+  const role = storedUser.role || "";
+  const userPosition = String(storedUser.position || storedUser.employeeInfo?.position || "").trim().toLowerCase();
+  const isSupervisorTeacher = role === "teacher" && ["head_teacher", "youth_leader", "general_supervisor"].includes(userPosition);
+  const manager = ["admin", "principal"].includes(role) || isSupervisorTeacher;
 
   // Xác định đích quay lại an toàn tuyệt đối (không bao giờ đẩy người dùng văng ra ngoài tab trình duyệt)
   const listFallbackPath =

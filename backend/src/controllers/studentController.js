@@ -8,7 +8,12 @@ const Notification = require('../models/zone1_system/Notification');
 const ImportIdempotency = require('../models/zone1_system/ImportIdempotency');
 const { applyStudentListScope, canAccessStudent, isParent, isValidStudentId } = require('../services/studentAccessService');
 const { buildTenantFilter, applyTenantFilter, assertTenantContext } = require('../services/tenantFilterService');
-const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccess } = require('../services/schoolDataAccessService');
+const {
+    canAccessClassroom,
+    getTeacherClassroomIds,
+    hasSchoolWideReadAccess,
+    hasSchoolWideReadAccessAsync
+} = require('../services/schoolDataAccessService');
 const { STUDENT_STATUSES, isClassroomCountedStatus, canTransitionStudentStatus, generateStudentCode, runStudentTransaction, serializeStudent } = require('../services/studentCoreService');
 const { assertPersonCodeAvailable, resolveEffectiveStudentSchoolYear } = require('../services/personCodeService');
 const { buildAuthorizedPickersFromParents, normalizeParentPhoneUsername, syncParentAccountsForStudents } = require('../services/parentAutoAccountService');
@@ -662,7 +667,7 @@ const {
  */
 const getAccessibleActiveClassroomsForImport = async (req) => {
     const tenantFilter = buildTenantFilter(req);
-    if (req.user?.role === 'teacher') {
+    if (req.user?.role === 'teacher' && !await hasSchoolWideReadAccessAsync(req.user, req)) {
         const teacherClassIds = await getTeacherClassroomIds(req.user, req);
         return Classroom.find({ _id: { $in: teacherClassIds }, status: 'active', ...tenantFilter })
             .select('name fullName campus maxSize statistics status schoolYear')
@@ -697,10 +702,12 @@ const previewExcelImport = async (req, res) => {
         const isMultiClass = rawClassroomId === MULTI_CLASS_TARGET;
 
         if (isMultiClass) {
-            if (!['admin', 'principal', 'hr'].includes(req.user.role)) {
+            const canMultiClass = ['admin', 'principal', 'hr'].includes(req.user.role)
+                || await hasSchoolWideReadAccessAsync(req.user, req);
+            if (!canMultiClass) {
                 return res.status(403).json({
                     success: false,
-                    message: 'Chỉ Ban giám hiệu / Quản trị viên mới được đẩy danh sách tổng nhiều lớp.'
+                    message: 'Chỉ Ban giám hiệu, Tổng phụ trách, Nhân sự hoặc Quản trị viên mới được đẩy danh sách tổng nhiều lớp.'
                 });
             }
         } else if (!rawClassroomId || !isValidStudentId(rawClassroomId)) {
@@ -839,10 +846,12 @@ const confirmExcelImport = async (req, res) => {
         const isMultiClass = rawClassroomId === MULTI_CLASS_TARGET;
 
         if (isMultiClass) {
-            if (!['admin', 'principal', 'hr'].includes(req.user.role)) {
+            const canMultiClass = ['admin', 'principal', 'hr'].includes(req.user.role)
+                || await hasSchoolWideReadAccessAsync(req.user, req);
+            if (!canMultiClass) {
                 return res.status(403).json({
                     success: false,
-                    message: 'Chỉ Ban giám hiệu / Quản trị viên mới được đẩy danh sách tổng nhiều lớp.'
+                    message: 'Chỉ Ban giám hiệu, Tổng phụ trách, Nhân sự hoặc Quản trị viên mới được đẩy danh sách tổng nhiều lớp.'
                 });
             }
         } else if (!rawClassroomId || !isValidStudentId(rawClassroomId)) {
@@ -1772,7 +1781,7 @@ const getStudentTransferHistory = async (req, res) => {
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
 
         // Scoped access control
-        if (['admin', 'principal', 'hr'].includes(req.user.role)) {
+        if (['admin', 'principal', 'hr'].includes(req.user.role) || await hasSchoolWideReadAccessAsync(req.user, req)) {
             // Full access within tenant
         } else if (req.user.role === 'teacher') {
             const teacherClassIds = await getTeacherClassroomIds(req.user, req);

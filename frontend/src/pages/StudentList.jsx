@@ -57,7 +57,9 @@ export default function StudentList() {
   const [parentSyncError, setParentSyncError] = useState('');
   const user = getStoredUser();
   const role = user.role;
-  const isRegularTeacher = role === 'teacher' && user.position !== 'head_teacher';
+  const userPosition = String(user.position || user.employeeInfo?.position || '').trim().toLowerCase();
+  const isSupervisorTeacher = role === 'teacher' && ['head_teacher', 'youth_leader', 'general_supervisor'].includes(userPosition);
+  const isRegularTeacher = role === 'teacher' && !isSupervisorTeacher;
   const canAutoProvisionParents = ['admin', 'principal'].includes(role);
 
   // Cập nhật query string mượt mà (replace: true) để không sinh rác lịch sử trình duyệt khi gõ tìm kiếm

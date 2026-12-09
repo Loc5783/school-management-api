@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const Student = require('../models/zone3_school/Student');
 const Employee = require('../models/zone2_hr/Employee');
 const User = require('../models/zone1_system/User');
-const { getTeacherClassroomIds } = require('../services/schoolDataAccessService');
+const { getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
   normalizePersonCode,
@@ -1201,8 +1201,9 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
   }
 
   // Bước 2: Đối chiếu trùng lặp với cơ sở dữ liệu theo đúng phạm vi trường (tenantId) trong 1 truy vấn duy nhất
+  const hasSchoolWideScope = user ? await hasSchoolWideReadAccessAsync(user, reqContext) : false;
   let teacherClassroomIds = null;
-  if (user && user.role === 'teacher') {
+  if (user && user.role === 'teacher' && !hasSchoolWideScope) {
     teacherClassroomIds = (await getTeacherClassroomIds(user, reqContext)).map(String);
   }
 
@@ -1281,7 +1282,7 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       if (match) {
         row.isValid = false;
         const isAccessibleByTeacher = !teacherClassroomIds || teacherClassroomIds.includes(String(match.classroomId));
-        if (isAccessibleByTeacher || ['admin', 'principal'].includes(user?.role)) {
+        if (isAccessibleByTeacher || ['admin', 'principal'].includes(user?.role) || hasSchoolWideScope) {
           row.errors.push(`Nghi trùng với học sinh "${match.fullName}" (${match.studentCode || 'Chưa có mã'}, lớp ${match.className || 'Chưa xếp lớp'})`);
           row.duplicateInfo = { studentCode: match.studentCode, fullName: match.fullName, className: match.className };
         } else {

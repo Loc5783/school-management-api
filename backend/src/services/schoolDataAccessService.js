@@ -187,5 +187,6 @@ module.exports = {
     applyClassroomListScope,
     canAccessClassroom,
     getTeacherClassroomIds,
-    hasSchoolWideReadAccess
+    hasSchoolWideReadAccess,
+    hasSchoolWideReadAccessAsync
 };

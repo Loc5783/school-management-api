@@ -33,9 +33,12 @@ const computeCurrentSchoolYearInfo = (schoolYearStr = '') => {
 
 export default function StudentExcelImportModal({ isOpen, onClose, defaultClassroomId, classrooms = [], onSuccess }) {
   const navigate = useNavigate();
-  const userRole = getStoredUser()?.role || '';
+  const storedUser = getStoredUser() || {};
+  const userRole = storedUser.role || '';
+  const userPosition = String(storedUser.position || storedUser.employeeInfo?.position || '').trim().toLowerCase();
+  const isSupervisorTeacher = userRole === 'teacher' && ['head_teacher', 'youth_leader', 'general_supervisor'].includes(userPosition);
   const isAdmin = userRole === 'admin';
-  const canMultiClassImport = ['admin', 'principal', 'hr'].includes(userRole);
+  const canMultiClassImport = ['admin', 'principal', 'hr'].includes(userRole) || isSupervisorTeacher;
 
   const [prevDefaultClassroomId, setPrevDefaultClassroomId] = useState(defaultClassroomId);
   const [selectedClassId, setSelectedClassId] = useState(() => {
