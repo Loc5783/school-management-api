@@ -2,7 +2,7 @@
  * Màn hình Quản lý Tài khoản Phụ huynh & Liên kết Đa Học sinh (không cần bước phê duyệt thủ công):
  * - Tích hợp khối "Tự động tạo & Đồng bộ Tài khoản Phụ huynh từ danh sách Học sinh":
  *   ưu tiên Phụ huynh 1 làm chính, lấy Số điện thoại (hoặc Email nếu không có SĐT) làm Tên đăng nhập,
- *   mật khẩu mặc định ban đầu `123456`.
+ *   mật khẩu mặc định ban đầu `12345678`.
  * - Hỗ trợ đầy đủ mô hình 1 Phụ huynh – Nhiều Học sinh (anh/chị/em ruột học cùng trường gộp chung vào 1 tài khoản).
  */
 import { confirmAction } from '../utils/confirmDialog';
@@ -33,7 +33,7 @@ const EMPTY_CREATE_FORM = {
   email: '',
   username: '',
   usernameManuallyEdited: false,
-  password: '123456',
+  password: '12345678',
   registrationNote: '',
   selectedStudentIds: []
 };
@@ -404,7 +404,7 @@ export default function ParentAccountManagement({
     if (!selectedParent) return;
     if (
       !(await confirmAction(
-        `Đặt lại mật khẩu của phụ huynh "${selectedParent.profile?.fullName || selectedParent.username}" (@${selectedParent.username}) về mặc định "123456" và xuất phiếu bàn giao mới?`
+        `Đặt lại mật khẩu của phụ huynh "${selectedParent.profile?.fullName || selectedParent.username}" (@${selectedParent.username}) về mặc định "12345678" và xuất phiếu bàn giao mới?`
       ))
     ) {
       return;
@@ -412,13 +412,13 @@ export default function ParentAccountManagement({
     setSaving(true);
     setNotice(null);
     try {
-      await reissueAccountHandoverPassword(selectedParent._id, '123456');
+      await reissueAccountHandoverPassword(selectedParent._id, '12345678');
       if (typeof onAccountIssued === 'function') {
         onAccountIssued({ _id: selectedParent._id });
       }
       setNotice({
         type: 'success',
-        text: `Đã đặt lại mật khẩu của @${selectedParent.username} về mặc định 123456.`,
+        text: `Đã đặt lại mật khẩu của @${selectedParent.username} về mặc định 12345678.`,
         showHandoverCta: Boolean(onOpenHandoverTab)
       });
     } catch (error) {
@@ -470,7 +470,7 @@ export default function ParentAccountManagement({
     try {
       const res = await createParentAccount({
         username: cleanUsername || undefined,
-        password: createForm.password || '123456',
+        password: createForm.password || '12345678',
         profile: {
           fullName: createForm.fullName.trim(),
           phone: cleanPhone,
@@ -492,7 +492,7 @@ export default function ParentAccountManagement({
         type: 'success',
         text:
           res.data?.message ||
-          `Đã cấp tài khoản phụ huynh @${created?.username || cleanUsername} (mật khẩu khởi tạo: ${createForm.password || '123456'}).`,
+          `Đã cấp tài khoản phụ huynh @${created?.username || cleanUsername} (mật khẩu khởi tạo: ${createForm.password || '12345678'}).`,
         showHandoverCta: Boolean(onOpenHandoverTab && !mergedExisting)
       });
     } catch (error) {
@@ -575,7 +575,7 @@ export default function ParentAccountManagement({
                   fontWeight: 800
                 }}
               >
-                123456
+                12345678
               </code>
               . Nếu học sinh mới trùng SĐT/Email với phụ huynh đã có tài khoản, hệ thống tự động{' '}
               <strong>cộng thêm con</strong> vào tài khoản đó.
@@ -849,9 +849,9 @@ export default function ParentAccountManagement({
                       className="button button-secondary"
                       onClick={handleResetDefaultPassword}
                       disabled={saving}
-                      title="Đặt lại mật khẩu về mặc định 123456"
+                      title="Đặt lại mật khẩu về mặc định 12345678"
                     >
-                      Đặt lại MK 123456
+                      Đặt lại MK 12345678
                     </button>
                     {typeof onOpenHandoverTab === 'function' && (
                       <button
@@ -1112,7 +1112,7 @@ export default function ParentAccountManagement({
                   marginBottom: 14
                 }}
               >
-                Nhập <strong>Số điện thoại</strong> hoặc <strong>Email</strong> của Phụ huynh 1 để tự động làm Tên đăng nhập (mật khẩu mặc định <strong>123456</strong>). Nếu SĐT/Email đã có tài khoản trong trường, hệ thống tự động <strong>cộng thêm bé đã chọn</strong> vào tài khoản đó.
+                Nhập <strong>Số điện thoại</strong> hoặc <strong>Email</strong> của Phụ huynh 1 để tự động làm Tên đăng nhập (mật khẩu mặc định <strong>12345678</strong>). Nếu SĐT/Email đã có tài khoản trong trường, hệ thống tự động <strong>cộng thêm bé đã chọn</strong> vào tài khoản đó.
               </div>
 
               <div className="student-form-grid">
@@ -1182,9 +1182,9 @@ export default function ParentAccountManagement({
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => setCreateForm((c) => ({ ...c, password: '123456' }))}
+                      onClick={() => setCreateForm((c) => ({ ...c, password: '12345678' }))}
                     >
-                      Mặc định 123456
+                      Mặc định 12345678
                     </button>
                   </div>
                 </label>
@@ -1287,7 +1287,7 @@ export default function ParentAccountManagement({
   ) : (
     <AppShell
       title="Quản lý Tài khoản Phụ huynh"
-      subtitle="Nhà trường cấp tự động từ danh sách học sinh (SĐT/Email Phụ huynh 1, mật khẩu mặc định 123456) và gộp chung nhiều con vào một tài khoản."
+      subtitle="Nhà trường cấp tự động từ danh sách học sinh (SĐT/Email Phụ huynh 1, mật khẩu mặc định 12345678) và gộp chung nhiều con vào một tài khoản."
     >
       {content}
     </AppShell>

@@ -440,7 +440,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                     <span>
                       <strong>Tài khoản Phụ huynh (ưu tiên Phụ huynh 1):</strong> Đã tự động tạo mới{' '}
                       <strong>{successResult.parentSyncStats.createdCount}</strong> tài khoản (Tên ĐN = SĐT hoặc Email, mật khẩu mặc định{' '}
-                      <strong>123456</strong>)
+                      <strong>12345678</strong>)
                       {successResult.parentSyncStats.linkedCount > 0
                         ? ` và gộp thêm con vào ${successResult.parentSyncStats.linkedCount} tài khoản phụ huynh anh/chị/em đã có.`
                         : '.'}

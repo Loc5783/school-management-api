@@ -214,17 +214,25 @@ const listParents = async (req, res) => {
       ];
     }
 
-    const [parents, syncSummary] = await Promise.all([
-      User.find(filter)
-        .select('username status profile parentInfo createdAt lastLogin')
-        .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
-        .sort({ createdAt: -1 })
-        .limit(500)
-        .lean(),
-      req.query.includeSyncSummary === '1'
-        ? previewOrExecuteSchoolParentSync({ tenantId: targetTenantId, dryRun: true })
-        : Promise.resolve(null)
-    ]);
+    // Khi mở màn hình Quản lý Tài khoản Phụ huynh (`includeSyncSummary=1`), tự động kiểm tra và
+    // khởi tạo ngay tài khoản phụ huynh còn thiếu (mật khẩu mặc định 12345678) cho toàn bộ học sinh
+    // đang theo học đã có SĐT hoặc Email phụ huynh — đảm bảo vào là có sẵn tài khoản để quản lý.
+    let syncSummary = null;
+    if (req.query.includeSyncSummary === '1') {
+      const preview = await previewOrExecuteSchoolParentSync({ tenantId: targetTenantId, dryRun: true });
+      if (preview.unlinkedReadyStudentCount > 0) {
+        syncSummary = await previewOrExecuteSchoolParentSync({ tenantId: targetTenantId, dryRun: false });
+      } else {
+        syncSummary = preview;
+      }
+    }
+
+    const parents = await User.find(filter)
+      .select('username status profile parentInfo createdAt lastLogin')
+      .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean();
 
     const allStudentIds = [
       ...new Set(
@@ -254,7 +262,7 @@ const listParents = async (req, res) => {
 
 /**
  * Tạo trực tiếp tài khoản Phụ huynh do nhà trường cấp (bỏ bước chờ phê duyệt — kích hoạt ngay `status: 'active'`).
- * - Ưu tiên Số điện thoại hoặc Email làm `username` (mật khẩu mặc định `123456` nếu để trống).
+ * - Ưu tiên Số điện thoại hoặc Email làm `username` (mật khẩu mặc định `12345678` nếu để trống).
  * - Nếu SĐT / Email trùng với tài khoản Phụ huynh đã tồn tại trong trường, tự động cộng dồn (`$addToSet`) con mới vào tài khoản đó.
  */
 const createParentAccount = async (req, res) => {
@@ -296,7 +304,7 @@ const createParentAccount = async (req, res) => {
     const effectivePassword =
       typeof password === 'string' && password.trim() ? password.trim() : DEFAULT_PARENT_PASSWORD;
     if (effectivePassword.length < 6 || effectivePassword.length > 72) {
-      return res.status(422).json({ message: 'Mật khẩu phụ huynh phải có từ 6 đến 72 ký tự (mặc định 123456)' });
+      return res.status(422).json({ message: 'Mật khẩu phụ huynh phải có từ 6 đến 72 ký tự (mặc định 12345678)' });
     }
 
     if (!Array.isArray(studentIds) || studentIds.some((id) => !mongoose.isValidObjectId(id))) {
@@ -591,7 +599,7 @@ const previewAutoSyncParentAccounts = async (req, res) => {
 /**
  * Thực thi tự động tạo & gộp tài khoản Phụ huynh hàng loạt từ danh sách Học sinh của trường (hoặc 1 lớp):
  * - Ưu tiên Phụ huynh 1 làm chính.
- * - Dùng Số điện thoại hoặc Email làm `username`, mật khẩu mặc định `123456`.
+ * - Dùng Số điện thoại hoặc Email làm `username`, mật khẩu mặc định `12345678`.
  * - Nếu SĐT/Email trùng với phụ huynh đã có tài khoản -> tự động add thêm con vào tài khoản đó.
  */
 const autoSyncParentAccounts = async (req, res) => {

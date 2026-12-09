@@ -1304,7 +1304,7 @@ const confirmExcelImport = async (req, res) => {
                 : `lớp ${selectedClassroom.name}`;
 
             const parentAccountNote = (parentSyncStats.createdCount > 0 || parentSyncStats.linkedCount > 0)
-                ? ` (Đã tự động cấp ${parentSyncStats.createdCount} tài khoản Phụ huynh mới với mật khẩu mặc định 123456 & gộp thêm con vào ${parentSyncStats.linkedCount} tài khoản đã có)`
+                ? ` (Đã tự động cấp ${parentSyncStats.createdCount} tài khoản Phụ huynh mới với mật khẩu mặc định 12345678 & gộp thêm con vào ${parentSyncStats.linkedCount} tài khoản đã có)`
                 : '';
 
             const responsePayload = {

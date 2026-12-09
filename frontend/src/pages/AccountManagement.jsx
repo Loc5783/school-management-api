@@ -740,7 +740,7 @@ export default function AccountManagement() {
               <p className="card-kicker">CỔNG GIA ĐÌNH · TỰ ĐỘNG CẤP TÀI KHOẢN &amp; GỘP NHIỀU CON</p>
               <h2>Quản lý Tài khoản Phụ huynh &amp; Liên kết Học sinh</h2>
               <p>
-                Nhà trường trực tiếp cấp tài khoản Phụ huynh từ danh sách học sinh (ưu tiên <strong>Phụ huynh 1</strong>, tài khoản là <strong>Số điện thoại hoặc Email</strong>, mật khẩu mặc định <strong>123456</strong>). Nếu phụ huynh có nhiều con theo học tại trường, hệ thống tự động gộp tất cả các bé vào chung một tài khoản.
+                Nhà trường trực tiếp cấp tài khoản Phụ huynh từ danh sách học sinh (ưu tiên <strong>Phụ huynh 1</strong>, tài khoản là <strong>Số điện thoại hoặc Email</strong>, mật khẩu mặc định <strong>12345678</strong>). Nếu phụ huynh có nhiều con theo học tại trường, hệ thống tự động gộp tất cả các bé vào chung một tài khoản.
               </p>
             </div>
           </div>

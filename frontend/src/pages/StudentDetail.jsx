@@ -588,10 +588,10 @@ export default function StudentDetail() {
 
               <article style={(student.allergies?.length || student.dietaryRestrictions?.length || (student.foodTexture && student.foodTexture !== 'regular')) ? { borderColor: '#f59e0b', background: '#fffbeb' } : undefined}>
                 <h3>Y tế, Dị ứng &amp; Chế độ ăn đặc thù</h3>
-                <p style={{ fontSize: '14.5px', color: '#1e293b' }}>
+                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
                   <b>Bảo hiểm y tế:</b> {student.healthInsuranceCode || 'Chưa cập nhật'} · <b>Nhóm máu:</b> {student.bloodType || 'Chưa rõ'}
                 </p>
-                <p style={{ fontSize: '14.5px', color: student.allergies?.length ? '#9a3412' : '#1e293b', fontWeight: student.allergies?.length ? 700 : 500 }}>
+                <p style={{ fontSize: '15.5px', color: student.allergies?.length ? '#9a3412' : '#0f172a', fontWeight: student.allergies?.length ? 700 : 500 }}>
                   <b>Dị ứng thực phẩm / thuốc:</b>{' '}
                   {student.allergies?.length
                     ? student.allergies
@@ -620,7 +620,7 @@ export default function StudentDetail() {
                         .join(' · ')
                     : 'Không ghi nhận dị ứng'}
                 </p>
-                <p style={{ fontSize: '14.5px', color: '#1e293b' }}>
+                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
                   <b>Chế độ ăn kiêng riêng:</b>{' '}
                   {student.dietaryRestrictions?.length
                     ? student.dietaryRestrictions
@@ -638,7 +638,7 @@ export default function StudentDetail() {
                     : 'Không có'}
                   {student.dietaryNote ? ` (${student.dietaryNote})` : ''}
                 </p>
-                <p style={{ fontSize: '14.5px', color: '#1e293b' }}>
+                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
                   <b>Độ mềm thức ăn:</b>{' '}
                   {{
                     regular: 'Cơm thường',
@@ -646,17 +646,17 @@ export default function StudentDetail() {
                     porridge_pureed: 'Ăn cháo / Đồ xay nhuyễn riêng'
                   }[student.foodTexture || 'regular'] || 'Cơm thường'}
                 </p>
-                <p style={{ fontSize: '14.5px', color: '#1e293b' }}>
+                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
                   <b>Bệnh lý lưu ý:</b> {student.disease?.name || 'Không ghi nhận'}
                   {student.disease?.description ? ` — ${student.disease.description}` : ''}
                 </p>
-                <p style={{ fontSize: '13.5px', color: student.parentalConsent?.consented ? '#15803d' : '#64748b' }}>
+                <p style={{ fontSize: '15px', color: student.parentalConsent?.consented ? '#166534' : '#334155', fontWeight: 600 }}>
                   <b>Đồng thuận xử lý dữ liệu (NĐ 356/2025):</b>{' '}
                   {student.parentalConsent?.consented
                     ? `✓ Đã xác nhận${student.parentalConsent.consentedAt ? ` lúc ${new Date(student.parentalConsent.consentedAt).toLocaleString('vi-VN')}` : ''}${student.parentalConsent.consentedByName ? ` (${student.parentalConsent.consentedByName})` : ''}`
                     : 'Chưa ghi nhận thời điểm xác nhận trên máy chủ'}
                 </p>
-                <p style={{ fontSize: '14.5px', color: '#1e293b' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
+                <p style={{ fontSize: '15.5px', color: '#0f172a' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
               </article>
 
               {role !== 'hr' && (

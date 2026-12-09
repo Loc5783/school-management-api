@@ -11,7 +11,7 @@
  * 3. Định danh đăng nhập (`username`):
  *    - Ưu tiên **Số điện thoại chuẩn hóa** (`0xxxxxxxxx`, ví dụ `0901234567`).
  *    - Nếu không có SĐT hợp lệ thì dùng **Email chuẩn hóa chữ thường** (`ten@domain.com`).
- *    - Mật khẩu mặc định ban đầu: **`123456`** (chỉ đặt khi tạo mới; tuyệt đối không ghi đè mật khẩu của tài khoản đã tồn tại).
+ *    - Mật khẩu mặc định ban đầu: **`12345678`** (chỉ đặt khi tạo mới; tuyệt đối không ghi đè mật khẩu của tài khoản đã tồn tại).
  * 4. Quan hệ **1 Phụ huynh – Nhiều Học sinh (`1-N` / `N-N`)**:
  *    - Khi có học sinh mới (nhập lẻ, sửa hồ sơ, nhập Excel hoặc bấm đồng bộ) có SĐT hoặc Email trùng với
  *      tài khoản Phụ huynh đã có trong trường (`tenantId`), hệ thống **không tạo trùng tài khoản mới** mà tự động
@@ -25,7 +25,7 @@ const User = require('../models/zone1_system/User');
 const Student = require('../models/zone3_school/Student');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 
-const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '123456';
+const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '12345678';
 const BCRYPT_SALT_ROUNDS = 12;
 const PHONE_ACCOUNT_REGEX = /^0\d{9,10}$/;
 const EMAIL_ACCOUNT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

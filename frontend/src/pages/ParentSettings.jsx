@@ -137,7 +137,7 @@ export default function ParentSettings() {
           <div>
             <p className="card-kicker">BẢO MẬT TÀI KHOẢN GIA ĐÌNH</p>
             <h2>Đổi mật khẩu đăng nhập</h2>
-            <p>Khuyến nghị đổi mật khẩu mặc định (`123456`) ngay sau lần đăng nhập đầu tiên để bảo vệ thông tin đón trả bé.</p>
+            <p>Khuyến nghị đổi mật khẩu mặc định (`12345678`) ngay sau lần đăng nhập đầu tiên để bảo vệ thông tin đón trả bé.</p>
           </div>
         </div>
         {pwdState.error && <div className="form-error" style={{ marginBottom: '12px' }}>{pwdState.error}</div>}

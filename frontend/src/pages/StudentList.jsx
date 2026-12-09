@@ -477,7 +477,7 @@ export default function StudentList() {
               >
                 • Ưu tiên <strong>Phụ huynh 1</strong> làm tài khoản chính đại diện gia đình.<br />
                 • Tên đăng nhập: <strong>Số điện thoại</strong> (hoặc <strong>Email</strong> nếu không có SĐT).<br />
-                • Mật khẩu mặc định ban đầu: <strong>123456</strong> (kích hoạt ngay, không cần chờ duyệt).<br />
+                • Mật khẩu mặc định ban đầu: <strong>12345678</strong> (kích hoạt ngay, không cần chờ duyệt).<br />
                 • Nếu học sinh mới trùng SĐT/Email với phụ huynh đã có tài khoản, hệ thống tự động <strong>cộng thêm con</strong> vào tài khoản đó.
               </div>
 

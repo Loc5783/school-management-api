@@ -751,7 +751,7 @@ export default function AccountHandoverTab({
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span>
                       {reissueTarget.role === 'parent'
-                        ? 'Mật khẩu mới (để trống tự đặt mặc định 123456)'
+                        ? 'Mật khẩu mới (để trống tự đặt mặc định 12345678)'
                         : 'Mật khẩu bàn giao mới (để trống hệ thống tự sinh mạnh)'}
                     </span>
                     <div style={{ display: 'flex', gap: '6px' }}>
@@ -760,9 +760,9 @@ export default function AccountHandoverTab({
                           type="button"
                           className="button button-secondary"
                           style={{ minHeight: '28px', padding: '0 10px', fontSize: '12px' }}
-                          onClick={() => setReissueCustomPassword('123456')}
+                          onClick={() => setReissueCustomPassword('12345678')}
                         >
-                          Đặt 123456
+                          Đặt 12345678
                         </button>
                       )}
                       <button
@@ -783,7 +783,7 @@ export default function AccountHandoverTab({
                     onChange={(e) => setReissueCustomPassword(e.target.value)}
                     placeholder={
                       reissueTarget.role === 'parent'
-                        ? 'Để trống đặt về mặc định 123456 hoặc nhập từ 6 ký tự'
+                        ? 'Để trống đặt về mặc định 12345678 hoặc nhập từ 6 ký tự'
                         : 'Để trống tự tạo dạng Kd@xxxxxx hoặc nhập >= 8 ký tự'
                     }
                   />
