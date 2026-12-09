@@ -231,14 +231,30 @@ const assignHomeroomTeacher = async (req, res) => {
 
     const savedClassroom = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
-      // 1. Re-verify actor in transaction: must be active, within tenant, and have role in ['admin', 'principal', 'hr']
+      // 1. Re-verify actor in transaction: must be active, within tenant, and be admin/principal/hr or Tổng phụ trách (head_teacher/youth_leader)
       const currentActor = await User.findOne({
         _id: req.user._id,
-        role: { $in: ['admin', 'principal', 'hr'] },
         status: 'active',
         ...tenantFilter
       }).session(session);
-      if (!currentActor) {
+      let actorHasClassroomPerm = Boolean(currentActor && ['admin', 'principal', 'hr'].includes(currentActor.role));
+      if (!actorHasClassroomPerm && currentActor && currentActor.role === 'teacher') {
+        const directPos = String(currentActor.employeeInfo?.position || '').trim().toLowerCase();
+        if (['head_teacher', 'youth_leader', 'general_supervisor'].includes(directPos)) {
+          actorHasClassroomPerm = true;
+        } else {
+          const actorEmp = await Employee.findOne({
+            userId: currentActor._id,
+            status: 'active',
+            ...tenantFilter
+          }).select('position').session(session).lean();
+          const empPos = String(actorEmp?.position || '').trim().toLowerCase();
+          if (['head_teacher', 'youth_leader', 'general_supervisor'].includes(empPos)) {
+            actorHasClassroomPerm = true;
+          }
+        }
+      }
+      if (!currentActor || !actorHasClassroomPerm) {
         throw error('Tài khoản thực hiện thao tác không còn quyền quản lý lớp học hoặc đã bị khóa/hạ quyền', 403);
       }
 

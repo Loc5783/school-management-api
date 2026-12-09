@@ -259,7 +259,7 @@ const scopedFilter = async (user, filter, classroomId, req) => {
 
     if (isParent(user)) {
         filter = applyStudentListScope(user, filter, req);
-    } else if (user.role === 'teacher') {
+    } else if (user.role === 'teacher' && !hasSchoolWideReadAccess(user)) {
         const ids = await getTeacherClassroomIds(user, req);
         if (classroomId) {
             filter.classroomId = ids.includes(String(classroomId)) ? classroomId : { $in: [] };
@@ -276,15 +276,20 @@ const scopedFilter = async (user, filter, classroomId, req) => {
 
 const createStudent = async (req, res) => {
     try {
-        if (req.user.role === 'teacher') assertTeacherAllowedFields(req.body, true);
-        const data = req.user.role === 'teacher' ? { ...pick(req.body, req.user.role, true), classroomId: req.body.classroomId } : pick(req.body, req.user.role); validatePayload(data, true);
+        const isLimitedTeacher = req.user.role === 'teacher' && !hasSchoolWideReadAccess(req.user);
+        const effectiveFieldRole = isLimitedTeacher ? 'teacher' : (req.user.role === 'teacher' ? 'principal' : req.user.role);
+        if (isLimitedTeacher) assertTeacherAllowedFields(req.body, true);
+        const data = isLimitedTeacher
+            ? { ...pick(req.body, 'teacher', true), classroomId: req.body.classroomId }
+            : pick(req.body, effectiveFieldRole);
+        validatePayload(data, true);
         if (!isValidStudentId(data.classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
         const classroom = await Classroom.findOne({ _id: data.classroomId, status: 'active', ...tenantFilter });
         if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
-        if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, classroom._id, req)) return res.status(403).json({ message: 'Bạn không có quyền thêm học sinh vào lớp này' });
-        const status = req.user.role === 'teacher' ? 'enrolled' : (req.body.status || 'enrolled');
+        if (isLimitedTeacher && !await canAccessClassroom(req.user, classroom._id, req)) return res.status(403).json({ message: 'Bạn không có quyền thêm học sinh vào lớp này' });
+        const status = isLimitedTeacher ? 'enrolled' : (req.body.status || 'enrolled');
         if (!STUDENT_STATUSES.includes(status)) return res.status(422).json({ message: 'Trạng thái học sinh không hợp lệ' });
         const admissionDate = data.admissionDate || new Date();
         data.schoolYear = resolveEffectiveStudentSchoolYear({
