@@ -188,7 +188,7 @@ export default function StudentDetail() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      load().catch(() => {});
+      load().catch(() => { });
     }, 0);
     return () => clearTimeout(timer);
   }, [load]);
@@ -294,7 +294,7 @@ export default function StudentDetail() {
         setTransferKey(generateClientId());
         setTransferForm({ toClassroomId: '', reason: '', effectiveDate: getVietnamToday() });
         setNotice(res.data?.message || 'Đã chuyển lớp học sinh thành công.');
-        load().catch(() => {});
+        load().catch(() => { });
       }
     } catch (err) {
       const isStillActiveRoute =
@@ -595,46 +595,46 @@ export default function StudentDetail() {
                   <b>Dị ứng thực phẩm / thuốc:</b>{' '}
                   {student.allergies?.length
                     ? student.allergies
-                        .map((item) => {
-                          const labelMap = {
-                            gluten: 'Gluten / lúa mì',
-                            crustacean: 'Giáp xác (tôm, cua)',
-                            fish: 'Cá',
-                            egg: 'Trứng',
-                            milk: 'Sữa bò / Lactose',
-                            peanut: 'Đậu phộng / lạc',
-                            soy: 'Đậu nành',
-                            sesame: 'Mè / vừng',
-                            tree_nut: 'Hạt cây',
-                            mollusc: 'Nhuyễn thể'
-                          };
-                          const sevLabel = {
-                            mild: 'Nhẹ',
-                            moderate: 'Vừa',
-                            severe: 'NẶNG',
-                            anaphylaxis: 'NGUY CƠ SỐC PHẢN VỆ'
-                          }[item.severity] || 'Vừa';
-                          const nameText = labelMap[String(item.allergen || '').toLowerCase()] || item.allergen;
-                          return `${nameText} [${sevLabel}]${item.note ? ` (${item.note})` : ''}`;
-                        })
-                        .join(' · ')
+                      .map((item) => {
+                        const labelMap = {
+                          gluten: 'Gluten / lúa mì',
+                          crustacean: 'Giáp xác (tôm, cua)',
+                          fish: 'Cá',
+                          egg: 'Trứng',
+                          milk: 'Sữa bò / Lactose',
+                          peanut: 'Đậu phộng / lạc',
+                          soy: 'Đậu nành',
+                          sesame: 'Mè / vừng',
+                          tree_nut: 'Hạt cây',
+                          mollusc: 'Nhuyễn thể'
+                        };
+                        const sevLabel = {
+                          mild: 'Nhẹ',
+                          moderate: 'Vừa',
+                          severe: 'NẶNG',
+                          anaphylaxis: 'NGUY CƠ SỐC PHẢN VỆ'
+                        }[item.severity] || 'Vừa';
+                        const nameText = labelMap[String(item.allergen || '').toLowerCase()] || item.allergen;
+                        return `${nameText} [${sevLabel}]${item.note ? ` (${item.note})` : ''}`;
+                      })
+                      .join(' · ')
                     : 'Không ghi nhận dị ứng'}
                 </p>
                 <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
                   <b>Chế độ ăn kiêng riêng:</b>{' '}
                   {student.dietaryRestrictions?.length
                     ? student.dietaryRestrictions
-                        .map((code) => ({
-                          vegetarian: 'Ăn chay trường',
-                          vegetarian_lunar: 'Ăn chay Rằm / Mùng 1',
-                          no_pork: 'Chế độ ăn không thịt lợn',
-                          no_beef: 'Chế độ ăn không thịt bò',
-                          no_seafood: 'Chế độ ăn không hải sản',
-                          no_allium: 'Kiêng hành, tỏi, hẹ',
-                          low_sugar_no_spicy: 'Hạn chế đường, không cay',
-                          g6pd_deficiency: 'Thiếu men G6PD'
-                        }[code] || code))
-                        .join(' · ')
+                      .map((code) => ({
+                        vegetarian: 'Ăn chay trường',
+                        vegetarian_lunar: 'Ăn chay Rằm / Mùng 1',
+                        no_pork: 'Chế độ ăn không thịt lợn',
+                        no_beef: 'Chế độ ăn không thịt bò',
+                        no_seafood: 'Chế độ ăn không hải sản',
+                        no_allium: 'Kiêng hành, tỏi, hẹ',
+                        low_sugar_no_spicy: 'Hạn chế đường, không cay',
+                        g6pd_deficiency: 'Thiếu men G6PD'
+                      }[code] || code))
+                      .join(' · ')
                     : 'Không có'}
                   {student.dietaryNote ? ` (${student.dietaryNote})` : ''}
                 </p>
