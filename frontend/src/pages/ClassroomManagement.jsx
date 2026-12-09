@@ -460,21 +460,27 @@ export default function ClassroomManagement() {
               <span>
                 <strong>Lưu ý tác động dữ liệu:</strong>{' '}
                 {editingId
-                  ? 'Thay đổi tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
+                  ? 'Thay đổi mã lớp, tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
                   : 'Lớp học mới sau khi tạo sẽ xuất hiện ngay để xếp học sinh, nhập từ Excel, gán Giáo viên chủ nhiệm và lập thực đơn bán trú.'}
               </span>
             </div>
             <div className="classroom-form-fields">
               <label>
-                Tên lớp <span className="field-required">*</span>
+                <span className="field-label-inline">
+                  Mã lớp <span className="field-required">*</span>
+                </span>
                 <input required maxLength="80" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Ví dụ: NT 6-12A hoặc MGL 5-6A" />
               </label>
               <label>
-                Tên đầy đủ
-                <input maxLength="120" value={form.fullName} onChange={(event) => set('fullName', event.target.value)} placeholder="Ví dụ: Nhà trẻ 6–12 tháng, lớp A" />
+                <span className="field-label-inline">
+                  Tên lớp <span className="field-optional">(tên hiển thị đầy đủ)</span>
+                </span>
+                <input maxLength="120" value={form.fullName} onChange={(event) => set('fullName', event.target.value)} placeholder="Ví dụ: Lớp Chồi A1 — Nhà trẻ 6–12 tháng" />
               </label>
               <label>
-                Phân hiệu / Cơ sở trực thuộc <span className="field-required">*</span>
+                <span className="field-label-inline">
+                  Phân hiệu / Cơ sở trực thuộc <span className="field-required">*</span>
+                </span>
                 <select
                   value={form.campus || campusOptions[0] || DEFAULT_CAMPUS}
                   onChange={(event) => set('campus', event.target.value)}
@@ -487,7 +493,9 @@ export default function ClassroomManagement() {
                 </select>
               </label>
               <label>
-                Nhóm tuổi <span className="field-required">*</span>
+                <span className="field-label-inline">
+                  Nhóm tuổi <span className="field-required">*</span>
+                </span>
                 <select value={form.ageGroup} onChange={(event) => set('ageGroup', event.target.value)}>
                   {AGE_GROUP_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -495,11 +503,15 @@ export default function ClassroomManagement() {
                 </select>
               </label>
               <label>
-                Sĩ số tối đa <span className="field-required">*</span>
+                <span className="field-label-inline">
+                  Sĩ số tối đa <span className="field-required">*</span>
+                </span>
                 <input required type="number" min="1" max="60" value={form.maxSize} onChange={(event) => set('maxSize', event.target.value)} />
               </label>
               <label>
-                Năm học <span className="field-required">*</span>
+                <span className="field-label-inline">
+                  Năm học <span className="field-required">*</span>
+                </span>
                 <select value={form.schoolYear} onChange={(event) => set('schoolYear', event.target.value)}>
                   {[...new Set([...SCHOOL_YEAR_OPTIONS, ...(form.schoolYear ? [form.schoolYear] : [])])].map((yr) => (
                     <option key={yr} value={yr}>{yr}</option>
@@ -507,7 +519,9 @@ export default function ClassroomManagement() {
                 </select>
               </label>
               <label className="form-wide">
-                Môn học / chương trình phụ trách <span className="field-optional">(không bắt buộc)</span>
+                <span className="field-label-inline">
+                  Môn học / chương trình phụ trách <span className="field-optional">(không bắt buộc)</span>
+                </span>
                 <input maxLength="120" value={form.subject} onChange={(event) => set('subject', event.target.value)} placeholder="Để trống nếu lớp chưa phân theo môn" />
               </label>
             </div>
@@ -551,10 +565,7 @@ export default function ClassroomManagement() {
             >
               <Icon name="alertCircle" size={18} />
               <span>
-                <strong>Lưu ý tác động dữ liệu:</strong>{' '}
-                {editingId
-                  ? 'Thay đổi tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
-                  : 'Lớp học mới sau khi tạo sẽ xuất hiện ngay để xếp học sinh, nhập từ Excel, gán Giáo viên chủ nhiệm và lập thực đơn bán trú.'}
+                <strong>Lưu ý phân công lớp:</strong> Thay đổi Giáo viên chủ nhiệm hoặc Giáo viên phụ lớp sẽ cập nhật ngay quyền điểm danh, ghi Sổ chăm sóc bé và nhắn tin Phụ huynh của lớp này.
               </span>
             </div>
             <div className="classroom-form-fields">

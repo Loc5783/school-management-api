@@ -5928,6 +5928,13 @@ body:has(
 }
 
 /* Bổ sung các lớp bố cục & trợ giúp biểu mẫu còn thiếu trên các phân hệ */
+.field-label-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
 .field-optional {
   color: #64748b;
   font-size: 12px;

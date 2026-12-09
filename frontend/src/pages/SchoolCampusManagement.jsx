@@ -1353,7 +1353,9 @@ export default function SchoolCampusManagement() {
 
                 <div className="classroom-form-fields">
                   <label>
-                    Tên phân hiệu / cơ sở <span className="field-required">*</span>
+                    <span className="field-label-inline">
+                      Tên phân hiệu / cơ sở <span className="field-required">*</span>
+                    </span>
                     <input
                       required
                       maxLength={120}
