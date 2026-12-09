@@ -669,7 +669,7 @@ async function deleteDevice(req, res) {
     ]);
     return res.json({
       success: true,
-      message: `Đã xóa máy chấm công "${deleted.name}" khỏi phân hiệu ${deleted.campus || 'Cơ sở chính'}`
+      message: `Đã hủy gắn kết máy chấm công "${deleted.name}" khỏi phân hiệu ${deleted.campus || 'Cơ sở chính'}`
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

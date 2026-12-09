@@ -88,9 +88,9 @@ router.post('/devices/simulate-webhook', roleCheck(['admin', 'principal']), devi
 router.post('/devices/webhook-secret/rotate', roleCheck(['admin']), deviceCtrl.rotateWebhookSecret);
 router.get('/devices-unmapped', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getUnmappedEvents);
 router.get('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getDeviceById);
-router.patch('/devices/:id', roleCheck(['admin']), deviceCtrl.updateDevice);
-router.delete('/devices/:id', roleCheck(['admin']), deviceCtrl.deleteDevice);
-router.post('/devices/:id/test-connection', roleCheck(['admin']), deviceCtrl.testDeviceConn);
+router.patch('/devices/:id', roleCheck(['admin', 'principal']), deviceCtrl.updateDevice);
+router.delete('/devices/:id', roleCheck(['admin', 'principal']), deviceCtrl.deleteDevice);
+router.post('/devices/:id/test-connection', roleCheck(['admin', 'principal']), deviceCtrl.testDeviceConn);
 router.post('/devices/:id/check-capacity', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.checkDeviceCapacity);
 router.post('/devices/:id/pull-users', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pullUsersFromDevice);
 router.post('/devices/:id/link-pulled-user', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.linkPulledDeviceUser);

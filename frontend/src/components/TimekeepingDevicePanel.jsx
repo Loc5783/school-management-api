@@ -394,7 +394,7 @@ export default function TimekeepingDevicePanel() {
 
   const notifyNeedLocalConnectorOnCloud = useCallback(() => {
     showToast(
-      'Máy tính bạn đang ngồi chưa bật "Bộ kết nối 1 chạm" nên trang Web trên mạng chưa nhìn thấy máy chấm công lắp trong trường. Bạn hãy bấm nút "Tải Bộ Kết Nối 1 Chạm (.zip)" ở khung phía trên, giải nén và mở tệp "1-Bat-Ket-Noi-1-Cham.bat" nhé!',
+      'Chưa nối được tới "Bộ kết nối 1 chạm" (127.0.0.1:18686). Nếu bạn chưa chạy, hãy bấm "Tải Bộ Kết Nối 1 Chạm (.zip)" rồi mở "1-Bat-Ket-Noi-1-Cham.bat". Nếu đã bật rồi mà vẫn báo lỗi (đặc biệt trên tab Ẩn danh Chrome), hãy mở bằng cửa sổ Chrome thường và bấm biểu tượng Cài đặt bên trái thanh địa chỉ → Cho phép "Truy cập mạng cục bộ (Local network access)" rồi bấm "Kiểm tra kết nối" nhé!',
       'info'
     );
   }, [showToast]);
@@ -823,18 +823,18 @@ export default function TimekeepingDevicePanel() {
   const confirmDeleteDevice = (dev) => {
     setConfirmState({
       tone: 'danger',
-      badge: 'XÓA THIẾT BỊ KHỎI PHÂN HIỆU',
-      title: `Xóa máy chấm công "${dev.name}" (${dev.host})?`,
-      description: `Thiết bị đang thuộc phân hiệu "${dev.campus || 'Cơ sở chính'}" sẽ bị gỡ khỏi danh sách quản lý trên Web.`,
+      badge: 'HỦY GẮN KẾT MÁY CHẤM CÔNG',
+      title: `Hủy gắn kết máy "${dev.name}" (${dev.host})?`,
+      description: `Máy chấm công sẽ được gỡ kết nối khỏi phân hiệu "${dev.campus || 'Cơ sở chính'}" trên Web và mở khóa để có thể gắn lại sang phân hiệu/trường khác.`,
       bullets: [
-        'Hệ thống sẽ ngừng đồng bộ hồ sơ Nhân sự & Học sinh mới xuống chiếc máy này.',
-        'Dữ liệu khuôn mặt và vân tay hiện đang lưu bên trong phần cứng máy chấm công vẫn giữ nguyên.',
-        'Bạn có thể quét mạng LAN để kết nối lại thiết bị bất cứ lúc nào.'
+        'Hệ thống sẽ ngừng đồng bộ hồ sơ Nhân sự & Học sinh mới xuống chiếc máy này và xóa liên kết khóa Serial cũ.',
+        'Lịch sử điểm danh, hồ sơ học sinh/nhân sự trên Web và dữ liệu khuôn mặt bên trong máy chấm công vẫn được giữ nguyên.',
+        'Bạn có thể bấm "Quét tìm máy trong mạng" để gắn kết lại máy này bất cứ lúc nào.'
       ],
-      confirmLabel: 'Xác nhận Xóa thiết bị',
+      confirmLabel: 'Xác nhận Hủy gắn kết',
       onExecute: async () => {
         await deleteTimekeepingDevice(dev._id);
-        showToast(`Đã xóa máy chấm công "${dev.name}"`, 'success');
+        showToast(`Đã hủy gắn kết máy chấm công "${dev.name}"`, 'success');
         await loadOverview();
       }
     });
@@ -2491,7 +2491,7 @@ export default function TimekeepingDevicePanel() {
                       >
                         <Icon name="fileText" size={16} />
                       </button>
-                      {isAdmin && (
+                      {canControlHardware && (
                         <>
                           <button
                             type="button"
@@ -2504,7 +2504,7 @@ export default function TimekeepingDevicePanel() {
                           <button
                             type="button"
                             className="hik-icon-btn danger"
-                            title="Xóa máy chấm công"
+                            title="Hủy gắn kết máy chấm công khỏi phân hiệu"
                             onClick={() => confirmDeleteDevice(dev)}
                           >
                             <Icon name="trash" size={16} />
@@ -2700,6 +2700,20 @@ export default function TimekeepingDevicePanel() {
                     >
                       <Icon name="wrench" size={13} />
                       <span>Gỡ khóa / Chuyển Phân hiệu</span>
+                    </button>
+                  )}
+
+                  {canControlHardware && (
+                    <button
+                      type="button"
+                      className="hik-utility-chip"
+                      style={{ borderColor: '#fca5a5', background: '#fef2f2', color: '#b91c1c', fontWeight: 700 }}
+                      disabled={Boolean(busyState)}
+                      onClick={() => confirmDeleteDevice(dev)}
+                      title="Hủy gắn kết máy chấm công này khỏi phân hiệu hiện tại"
+                    >
+                      <Icon name="trash" size={13} />
+                      <span>Hủy gắn kết máy</span>
                     </button>
                   )}
 

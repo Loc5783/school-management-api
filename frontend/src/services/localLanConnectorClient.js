@@ -20,6 +20,11 @@ import {
 import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
 
 export const LOCAL_CONNECTOR_BASE_URL = 'http://127.0.0.1:18686';
+const LOCAL_CONNECTOR_CANDIDATE_URLS = [
+  'http://127.0.0.1:18686',
+  'http://localhost:18686'
+];
+let activeConnectorBaseUrl = LOCAL_CONNECTOR_BASE_URL;
 export const RECOMMENDED_CONNECTOR_VERSION = '2.3.0';
 
 // Giới hạn mỗi gói tin tải lên máy chủ Web dưới 700 KB để vượt qua 100% giới hạn 1 MB mặc định của Nginx / Reverse Proxy
@@ -89,10 +94,22 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
     method: options.method || 'GET'
   });
   try {
-    const res = await window.fetch(url, {
+    const fetchOpts = {
       ...options,
+      mode: options.mode || 'cors',
       signal: controller.signal
-    });
+    };
+    let res;
+    try {
+      // Khai báo chuẩn Chrome Local Network Access cho cổng loopback 127.0.0.1
+      res = await window.fetch(url, { ...fetchOpts, targetAddressSpace: 'loopback' });
+    } catch (innerErr) {
+      if (innerErr?.name === 'TypeError' && String(innerErr?.message || '').toLowerCase().includes('targetaddressspace')) {
+        res = await window.fetch(url, fetchOpts);
+      } else {
+        throw innerErr;
+      }
+    }
     return res;
   } catch (err) {
     const isTimeoutAbort =
@@ -113,23 +130,35 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 
 /**
  * Kiểm tra xem máy tính hiện tại của Admin Phân hiệu / Kỹ thuật viên đã bật `127.0.0.1:18686` chưa.
+ * - Tăng thời gian chờ lên 4.5 giây để đủ thời gian xử lý hộp thoại xin quyền Local Network Access của Chrome.
+ * - Tự động thử cả `127.0.0.1:18686` và `localhost:18686` phòng trường hợp extension/proxy chặn 1 trong 2 địa chỉ.
  */
 export async function probeLocalConnectorHealth() {
-  try {
-    const res = await fetchWithTimeout(`${LOCAL_CONNECTOR_BASE_URL}/health`, { method: 'GET' }, 1800);
-    if (!res.ok) return { online: false, version: '', needsUpdate: false, lanIps: [] };
-    const json = await res.json();
-    const version = json?.version || '2.0.0';
-    return {
-      online: Boolean(json?.success),
-      version,
-      needsUpdate: Boolean(json?.success) && isSemverOlderThan(version, RECOMMENDED_CONNECTOR_VERSION),
-      lanIps: Array.isArray(json?.lanIps) ? json.lanIps : [],
-      message: json?.message || 'Bộ kết nối nội bộ đang sẵn sàng.'
-    };
-  } catch {
-    return { online: false, version: '', needsUpdate: false, lanIps: [] };
+  const orderedBases = [
+    activeConnectorBaseUrl,
+    ...LOCAL_CONNECTOR_CANDIDATE_URLS.filter((u) => u !== activeConnectorBaseUrl)
+  ];
+
+  for (const baseUrl of orderedBases) {
+    try {
+      const res = await fetchWithTimeout(`${baseUrl}/health`, { method: 'GET' }, 4500);
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (!json?.success) continue;
+      activeConnectorBaseUrl = baseUrl;
+      const version = json?.version || '2.0.0';
+      return {
+        online: true,
+        version,
+        needsUpdate: isSemverOlderThan(version, RECOMMENDED_CONNECTOR_VERSION),
+        lanIps: Array.isArray(json?.lanIps) ? json.lanIps : [],
+        message: json?.message || 'Bộ kết nối nội bộ đang sẵn sàng.'
+      };
+    } catch {
+      // Thử địa chỉ dự phòng tiếp theo
+    }
   }
+  return { online: false, version: '', needsUpdate: false, lanIps: [] };
 }
 
 /**
@@ -160,7 +189,7 @@ export async function ensureValidConnectorGrant(forceRefresh = false) {
 async function callLocalConnectorPost(endpointPath, bodyPayload = {}, timeoutMs = 45000) {
   let grant = await ensureValidConnectorGrant(false);
   let res = await fetchWithTimeout(
-    `${LOCAL_CONNECTOR_BASE_URL}${endpointPath}`,
+    `${activeConnectorBaseUrl}${endpointPath}`,
     {
       method: 'POST',
       headers: {
@@ -176,7 +205,7 @@ async function callLocalConnectorPost(endpointPath, bodyPayload = {}, timeoutMs 
   if (res.status === 401) {
     grant = await ensureValidConnectorGrant(true);
     res = await fetchWithTimeout(
-      `${LOCAL_CONNECTOR_BASE_URL}${endpointPath}`,
+      `${activeConnectorBaseUrl}${endpointPath}`,
       {
         method: 'POST',
         headers: {
