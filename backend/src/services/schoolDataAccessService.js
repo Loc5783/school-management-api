@@ -14,13 +14,30 @@ const {
 
 const SCHOOL_WIDE_READ_ROLES = new Set(['admin', 'principal']);
 
-const SUPERVISOR_TEACHER_POSITIONS = new Set(['youth_leader', 'head_teacher']);
+const SUPERVISOR_TEACHER_POSITIONS = new Set(['youth_leader', 'head_teacher', 'general_supervisor']);
 
 const hasSchoolWideReadAccess = (user) => {
     if (SCHOOL_WIDE_READ_ROLES.has(user?.role)) return true;
     if (user?.role === 'teacher') {
-        const pos = user?.position || user?.employeeInfo?.position || '';
+        const pos = String(user?.position || user?.employeeInfo?.position || '').trim().toLowerCase();
         return SUPERVISOR_TEACHER_POSITIONS.has(pos);
+    }
+    return false;
+};
+
+/**
+ * Kiểm tra bất đồng bộ xem tài khoản có quyền đọc phạm vi toàn trường (kèm đối chiếu dự phòng từ bảng Employee
+ * cho trường hợp Tổng phụ trách / Quản lý Chuyên môn chưa đồng bộ `position` sang `User.employeeInfo`).
+ */
+const hasSchoolWideReadAccessAsync = async (user, context) => {
+    if (hasSchoolWideReadAccess(user)) return true;
+    if (user?.role === 'teacher' && user?._id) {
+        const tenantFilter = buildTenantFilter(context || user, { failClosed: true });
+        const emp = await Employee.findOne({ userId: user._id, status: 'active', ...tenantFilter })
+            .select('position')
+            .lean();
+        const empPos = String(emp?.position || '').trim().toLowerCase();
+        if (SUPERVISOR_TEACHER_POSITIONS.has(empPos)) return true;
     }
     return false;
 };
@@ -127,7 +144,7 @@ const canAccessClassroom = async (user, classroomId, context) => {
     }
 
     // Role check within the verified tenant
-    if (hasSchoolWideReadAccess(user)) return true;
+    if (await hasSchoolWideReadAccessAsync(user, context || user)) return true;
     if (user?.role !== 'teacher') return false;
 
     const teacherClassroomIds = await getTeacherClassroomIds(user, context || user);
@@ -151,10 +168,15 @@ const applyClassroomListScope = async (user, filter = {}, context) => {
 
     let scoped = applyTenantFilter(filter, context || user, { failClosed: true });
 
+    // Tổng phụ trách / Quản lý Chuyên môn (`head_teacher` / `youth_leader`) có quyền xem toàn bộ lớp trong trường
+    if (await hasSchoolWideReadAccessAsync(user, context || user) || user?.role === 'hr') {
+        return scoped;
+    }
+
     if (user?.role === 'teacher') {
         const allowedIds = await getTeacherClassroomIds(user, context || user);
         scoped._id = { $in: allowedIds };
-    } else if (!hasSchoolWideReadAccess(user) && user?.role !== 'hr') {
+    } else {
         scoped._id = { $in: [] }; // fail-closed for unauthorized roles
     }
 

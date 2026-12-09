@@ -8,8 +8,7 @@ const {
     resolveUserAndTenantContext
 } = require('./tenantFilterService');
 
-const SCHOOL_WIDE_READ_ROLES = new Set(['admin', 'principal']);
-const hasSchoolWideReadAccess = (user) => SCHOOL_WIDE_READ_ROLES.has(user?.role);
+const { hasSchoolWideReadAccess } = require('./schoolDataAccessService');
 
 const isParent = (user) => user?.role === 'parent';
 
