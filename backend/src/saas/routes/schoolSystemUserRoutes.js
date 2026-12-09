@@ -55,7 +55,9 @@ router.use(schoolAuthMiddleware);
 router.use(hrAccessAudit('accounts'));
 
 // School Info & Campus (Phân hiệu / Cơ sở) Management Endpoints
-router.get('/campuses', roleCheck(['admin', 'principal', 'hr']), listCampuses);
+// Cho phép toàn bộ nhân sự nội bộ đọc danh sách phân hiệu của chính trường mình để hiển thị bộ lọc phân hiệu (CampusFilterBar);
+// các thao tác ghi (tạo/sửa/xóa phân hiệu & thông tin trường) vẫn giữ chặt quyền `admin`.
+router.get('/campuses', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), listCampuses);
 router.post('/campuses', roleCheck(['admin']), createCampus);
 router.put('/campuses/:campusCode', roleCheck(['admin']), updateCampus);
 router.delete('/campuses/:campusCode', roleCheck(['admin']), deleteCampus);

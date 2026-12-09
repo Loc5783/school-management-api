@@ -7,6 +7,7 @@ import {
   SaasRevenueBreakdownDonut
 } from './SuperAdminCharts';
 import { formatCompactVnd, formatFullVnd } from '../utils/currencyFormatters';
+import { matchesVietnameseKeyword } from '../utils/vietnameseSearch';
 import {
   getSuperAdminGrowthReport,
   updateSuperAdminSystemSettings
@@ -197,6 +198,14 @@ export default function SuperAdminUsageAnalyticsPanel({
   const handleSavePricingPolicy = async (e) => {
     e.preventDefault();
     if (savingPricingLockRef.current || savingPricing) return;
+    const basePrice = Math.round(Number(pricingDraft.basePricePerStudentYear) || 0);
+    if (!Number.isFinite(basePrice) || basePrice < 10000 || basePrice > 50000000) {
+      setPricingNotice({
+        type: 'error',
+        text: 'Đơn giá Gói Nền chuẩn / 1 Học sinh / Năm tối thiểu phải từ 10.000 đ trở lên (không được đặt bằng 0 đ).'
+      });
+      return;
+    }
     savingPricingLockRef.current = true;
     setSavingPricing(true);
     setPricingNotice(null);
@@ -230,15 +239,9 @@ export default function SuperAdminUsageAnalyticsPanel({
   };
 
   const filteredSchools = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return schools.filter((s) => {
       if (planFilter !== 'all' && (s.subscriptionPlan || 'professional') !== planFilter) return false;
-      if (!q) return true;
-      return (
-        String(s.code || '').toLowerCase().includes(q) ||
-        String(s.name || '').toLowerCase().includes(q) ||
-        String(s.representativeName || '').toLowerCase().includes(q)
-      );
+      return matchesVietnameseKeyword(query, [s.code, s.name, s.representativeName]);
     });
   }, [schools, query, planFilter]);
 
@@ -382,7 +385,7 @@ export default function SuperAdminUsageAnalyticsPanel({
 
       {/* BẢNG TÙY CHỈNH NHANH ĐƠN GIÁ HỌC SINH/NĂM & CÁC GÓI BÁN THÊM (ADD-ON) */}
       {showPricingDrawer && (
-        <form className="sa-pricing-config-card" onSubmit={handleSavePricingPolicy}>
+        <form className="sa-pricing-config-card" noValidate onSubmit={handleSavePricingPolicy}>
           <div className="sa-form-section-head">
             <div>
               <strong style={{ fontSize: 14, color: '#165B2B' }}>
@@ -431,7 +434,8 @@ export default function SuperAdminUsageAnalyticsPanel({
                 <input
                   id="cfg-base-stu-price"
                   type="number"
-                  min={0}
+                  min={10000}
+                  max={50000000}
                   step={5000}
                   required
                   value={pricingDraft.basePricePerStudentYear}
@@ -442,7 +446,7 @@ export default function SuperAdminUsageAnalyticsPanel({
                 <span className="hn-input-suffix-tag">đ/HS/năm</span>
               </div>
               <span className="hn-field-hint">
-                Áp dụng cho toàn bộ các module đang chọn ở chế độ &quot;Đi kèm Gói Nền (0 đ)&quot; bên dưới
+                Hiển thị: <strong>{formatFullVnd(pricingDraft.basePricePerStudentYear || 0)}</strong>/HS/năm (tối thiểu 10.000 đ) · Áp dụng cho các module &quot;Đi kèm Gói Nền&quot;
               </span>
             </div>
 
@@ -498,6 +502,11 @@ export default function SuperAdminUsageAnalyticsPanel({
                       value={isIncluded ? 0 : addon.price}
                       onChange={(e) => handleAddonDraftChange(addon.moduleKey, 'price', e.target.value)}
                     />
+                    {!isIncluded && (
+                      <span className="sa-price-formatted-hint">
+                        {formatFullVnd(addon.price || 0)}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -525,7 +534,10 @@ export default function SuperAdminUsageAnalyticsPanel({
           <div className="superadmin-kpi-body">
             <small>DOANH THU BẢN QUYỀN NĂM (ARR)</small>
             <strong>{formatFullVnd(summary.totalContractedArr || 0)}</strong>
-            <span className="superadmin-kpi-sub">
+            <span
+              className="superadmin-kpi-sub"
+              title="Bao gồm ARR từ các trường mở mới và phần biến động sĩ số / gói Add-on của các trường cũ trong kỳ"
+            >
               ~{formatFullVnd(summary.estimatedMrr || 0)}/tháng · Tăng mới ({activeRangeLabel}):{' '}
               <b style={{ color: '#15803d' }}>+{formatCompactVnd(rs.newArrInRange || 0)}</b>
             </span>
@@ -582,7 +594,7 @@ export default function SuperAdminUsageAnalyticsPanel({
             <small>GIÁ TRỊ HỢP ĐỒNG BÌNH QUÂN / TRƯỜNG</small>
             <strong>{formatFullVnd(summary.avgArrPerPaidSchool || 0)} / năm</strong>
             <span className="superadmin-kpi-sub">
-              {formatInt(rs.activeLoginUsersInRange || summary.totalLogins7d || 0)} TK đăng nhập hoạt động · {summary.totalDevices || 0} máy chấm công
+              {formatInt(rs.activeLoginUsersInRange || 0)} TK đăng nhập ({activeRangeLabel}) · {summary.totalDevices || 0} máy chấm công
             </span>
           </div>
         </article>

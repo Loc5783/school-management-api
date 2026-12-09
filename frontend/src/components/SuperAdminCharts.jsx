@@ -27,14 +27,14 @@ const METRIC_META = {
     getNew: (d) => Number(d.newAccounts) || 0
   },
   students: {
-    title: 'Học sinh trên hệ thống',
-    cumulativeLabel: 'Tổng HS đang học lũy kế',
-    newLabel: 'Học sinh tăng mới trong kỳ',
+    title: 'Học sinh tính phí trên hệ thống',
+    cumulativeLabel: 'Tổng HS tính phí lũy kế',
+    newLabel: 'Học sinh nhập mới trong kỳ',
     lineColor: '#0d9488',
     barColor: '#99f6e4',
     formatAxis: (v) => `${formatInt(v)}`,
-    formatValue: (v) => `${formatInt(v)} học sinh`,
-    getCumulative: (d) => Number(d.cumulativeStudents) || 0,
+    formatValue: (v) => `${formatInt(v)} HS`,
+    getCumulative: (d) => Number(d.cumulativeBillableStudents ?? d.cumulativeStudents) || 0,
     getNew: (d) => Number(d.newStudents) || 0
   },
   arr: {
@@ -409,7 +409,7 @@ export function SchoolComparisonBarChart({ schools = [], totalSchools = 0 }) {
     .slice(0, 8);
 
   const effectiveTotal = Math.max(Number(totalSchools) || 0, schools.length);
-  const maxAccounts = Math.max(1, ...ranked.map((s) => Number(s.accountStats?.totalAccounts) || 0));
+  const maxAccounts = Math.max(1, ...ranked.map((s) => Number(s.accountStats?.activeAccounts ?? s.accountStats?.totalAccounts) || 0));
   const maxArr = Math.max(1, ...ranked.map((s) => Number(s.saasBilling?.netAnnualAmount) || 0));
 
   return (
@@ -420,12 +420,12 @@ export function SchoolComparisonBarChart({ schools = [], totalSchools = 0 }) {
         </div>
       )}
       {ranked.map((s) => {
-        const totalAcc = s.accountStats?.totalAccounts || 0;
+        const activeAcc = s.accountStats?.activeAccounts ?? s.accountStats?.totalAccounts ?? 0;
         const staffAcc = s.accountStats?.internalActiveAccounts || 0;
         const parentAcc = s.accountStats?.parentAccounts || 0;
         const billableStu = s.saasBilling?.billableStudents || s.studentCount || 0;
         const arr = s.saasBilling?.netAnnualAmount || 0;
-        const accPct = Math.min(100, Math.round((totalAcc / maxAccounts) * 100));
+        const accPct = Math.min(100, Math.round((activeAcc / maxAccounts) * 100));
         const arrPct = Math.min(100, Math.round((arr / maxArr) * 100));
 
         return (
@@ -435,13 +435,13 @@ export function SchoolComparisonBarChart({ schools = [], totalSchools = 0 }) {
                 <strong style={{ color: '#1B6B32' }}>{s.code}</strong> · <strong>{s.name}</strong>
               </div>
               <span className="sa-hbar-metrics">
-                <b>{totalAcc}</b> TK ({staffAcc} NS · {parentAcc} PH) · <b>{billableStu}</b> HS tính phí ·{' '}
+                <b>{activeAcc}</b> TK hoạt động ({staffAcc} NS · {parentAcc} PH) · <b>{billableStu}</b> HS tính phí ·{' '}
                 <b style={{ color: '#15803d' }}>{formatCompactVnd(arr)}/năm</b>
               </span>
             </div>
             <div className="sa-hbar-dual">
-              <div className="sa-hbar-track" title={`Tài khoản sử dụng: ${totalAcc} tài khoản`}>
-                <div className="sa-hbar-fill purple" style={{ width: `${totalAcc > 0 ? Math.max(accPct, 5) : 0}%` }} />
+              <div className="sa-hbar-track" title={`Tài khoản đang hoạt động: ${activeAcc} tài khoản`}>
+                <div className="sa-hbar-fill purple" style={{ width: `${activeAcc > 0 ? Math.max(accPct, 5) : 0}%` }} />
               </div>
               <div className="sa-hbar-track" title={`Giá trị bản quyền/năm: ${formatFullVnd(arr)}`}>
                 <div className="sa-hbar-fill green" style={{ width: `${arr > 0 ? Math.max(arrPct, 5) : 0}%` }} />

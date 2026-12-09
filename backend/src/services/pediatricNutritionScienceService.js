@@ -349,9 +349,12 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
     const tags = new Set(signals.foodSafetyTags);
 
     // 1. Sơ chế chuẩn VSATTP bếp 1 chiều
+    const hasIngredients = Array.isArray(rawDish.ingredients) && rawDish.ingredients.length > 0;
     let prepInstructions = rawDish.prepInstructions || '';
     if (!prepInstructions) {
-        if (tags.has('fish_seafood')) {
+        if (!hasIngredients && rawDish.nutritionSourceMode === 'manual') {
+            prepInstructions = 'Chưa khai báo định lượng nguyên liệu chi tiết — vui lòng bổ sung nguyên liệu để hệ thống gợi ý quy trình sơ chế chuẩn VSATTP.';
+        } else if (tags.has('fish_seafood')) {
             prepInstructions = 'Kiểm thực tươi sống đầu vào; rửa cá nhanh với nước muối loãng/gừng tươi khử tanh, dùng nhíp kiểm tra kỹ 100% không còn xương dăm trước khi đưa vào khu chế biến chín.';
         } else if (tags.has('crustacean_shellfish')) {
             prepInstructions = 'Chọn tôm tươi sống có nguồn gốc truy xuất rõ ràng; bóc sạch vỏ cứng, đầu nhọn và rút bỏ hoàn toàn chỉ đen lưng tôm; băm/thái theo độ tuổi lớp.';

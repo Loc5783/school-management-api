@@ -38,6 +38,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const { ensureAllPermissions } = require('./defaultAdminBootstrapService');
 const { generateNextPersonCode } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { buildVietnameseSearchRegex, stripVietnameseDiacritics, validateVietnamesePhone } = require('../utils/vietnameseSearch');
 
 const ALL_MODULE_DEFINITIONS = [
   {
@@ -566,7 +567,17 @@ const updateSystemSettings = async (payload = {}, actor) => {
       branding.supportEmail = cleanEmail;
     }
     if (payload.branding.supportHotline != null) {
-      branding.supportHotline = String(payload.branding.supportHotline).trim().slice(0, 40);
+      const cleanHotline = String(payload.branding.supportHotline).trim().slice(0, 40);
+      if (cleanHotline) {
+        const digitCount = (cleanHotline.match(/\d/g) || []).length;
+        if (!/^[\d\s+\-.()]{4,40}$/.test(cleanHotline) || digitCount < 4) {
+          throw Object.assign(
+            new Error('Hotline kỹ thuật không hợp lệ (chỉ nhập chữ số, khoảng trắng hoặc ký tự +, -, (); tối thiểu 4 chữ số)'),
+            { statusCode: 422 }
+          );
+        }
+      }
+      branding.supportHotline = cleanHotline;
     }
   }
 
@@ -702,8 +713,11 @@ const updateSystemSettings = async (payload = {}, actor) => {
     const rawSp = payload.saasPricing;
     if (rawSp.basePricePerStudentYear != null) {
       const bp = Number(rawSp.basePricePerStudentYear);
-      if (!Number.isFinite(bp) || bp < 0 || bp > 50000000) {
-        throw Object.assign(new Error('Đơn giá bản quyền nền trên mỗi học sinh/năm phải từ 0 đến 50.000.000 đ'), { statusCode: 422 });
+      if (!Number.isFinite(bp) || bp < 10000 || bp > 50000000) {
+        throw Object.assign(
+          new Error('Đơn giá bản quyền nền trên mỗi học sinh/năm tối thiểu 10.000 đ và tối đa 50.000.000 đ (không được đặt 0 đ)'),
+          { statusCode: 422 }
+        );
       }
     }
     if (rawSp.minBillableStudentsPerSchool != null) {
@@ -941,14 +955,15 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
           _id: '$tenantId',
           totalAccounts: { $sum: 1 },
           activeAccounts: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
-          adminAccounts: { $sum: { $cond: [{ $eq: ['$role', 'admin'] }, 1, 0] } },
-          principalAccounts: { $sum: { $cond: [{ $eq: ['$role', 'principal'] }, 1, 0] } },
-          teacherAccounts: { $sum: { $cond: [{ $eq: ['$role', 'teacher'] }, 1, 0] } },
-          chefAccounts: { $sum: { $cond: [{ $eq: ['$role', 'chef'] }, 1, 0] } },
-          accountantAccounts: { $sum: { $cond: [{ $eq: ['$role', 'accountant'] }, 1, 0] } },
-          hrAccounts: { $sum: { $cond: [{ $eq: ['$role', 'hr'] }, 1, 0] } },
-          guardAccounts: { $sum: { $cond: [{ $eq: ['$role', 'guard'] }, 1, 0] } },
-          parentAccounts: { $sum: { $cond: [{ $eq: ['$role', 'parent'] }, 1, 0] } },
+          // Đếm theo tài khoản ĐANG HOẠT ĐỘNG để tổng các vai trò khớp tuyệt đối với activeAccounts (L-02, B-04)
+          adminAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'admin'] }] }, 1, 0] } },
+          principalAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'principal'] }] }, 1, 0] } },
+          teacherAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'teacher'] }] }, 1, 0] } },
+          chefAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'chef'] }] }, 1, 0] } },
+          accountantAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'accountant'] }] }, 1, 0] } },
+          hrAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'hr'] }] }, 1, 0] } },
+          guardAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'guard'] }] }, 1, 0] } },
+          parentAccounts: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$role', 'parent'] }] }, 1, 0] } },
           internalActiveAccounts: {
             $sum: {
               $cond: [
@@ -1593,7 +1608,7 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
   const base = await buildPlatformDashboardBase({ bypassCache: Boolean(options.bypassCache) });
   const rawList = base.allSchools || [];
 
-  const q = String(options.search || '').trim().toLowerCase();
+  const q = stripVietnameseDiacritics(String(options.search || '').trim().replace(/^@+/, ''));
   const statusFilter = String(options.status || 'all').trim();
   const planFilter = String(options.plan || 'all').trim();
   const sortBy = String(options.sortBy || '').trim();
@@ -1606,15 +1621,17 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
     filtered = filtered.filter((s) => (s.subscriptionPlan || 'professional') === planFilter);
   }
   if (q) {
-    filtered = filtered.filter(
-      (s) =>
-        String(s.code || '').toLowerCase().includes(q) ||
-        String(s.name || '').toLowerCase().includes(q) ||
-        String(s.address || '').toLowerCase().includes(q) ||
-        String(s.contactPhone || '').toLowerCase().includes(q) ||
-        String(s.contactEmail || '').toLowerCase().includes(q) ||
-        String(s.representativeName || '').toLowerCase().includes(q) ||
-        String(s.primaryAdmin?.username || '').toLowerCase().includes(q)
+    filtered = filtered.filter((s) =>
+      [
+        s.code,
+        s.name,
+        s.address,
+        s.contactPhone,
+        s.contactEmail,
+        s.representativeName,
+        s.primaryAdmin?.username,
+        s.primaryAdmin?.fullName
+      ].some((field) => stripVietnameseDiacritics(field).includes(q))
     );
   }
 
@@ -1664,12 +1681,14 @@ const searchPlatformSchoolsLookup = async (query = {}) => {
     filter.status = String(query.status);
   }
   if (query.q && String(query.q).trim()) {
-    const escaped = String(query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { code: { $regex: escaped, $options: 'i' } },
-      { name: { $regex: escaped, $options: 'i' } },
-      { address: { $regex: escaped, $options: 'i' } }
-    ];
+    const vnPattern = buildVietnameseSearchRegex(query.q);
+    if (vnPattern) {
+      filter.$or = [
+        { code: { $regex: vnPattern, $options: 'i' } },
+        { name: { $regex: vnPattern, $options: 'i' } },
+        { address: { $regex: vnPattern, $options: 'i' } }
+      ];
+    }
   }
   return Tenant.find(filter)
     .select('_id code name status subscriptionPlan address contactPhone')
@@ -1989,14 +2008,16 @@ const listPlatformAuditLogs = async (query = {}) => {
     filter.action = String(query.action).trim();
   }
   if (query.search && String(query.search).trim()) {
-    const escaped = String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { actorUsername: { $regex: escaped, $options: 'i' } },
-      { action: { $regex: escaped, $options: 'i' } },
-      { targetId: { $regex: escaped, $options: 'i' } },
-      { 'details.code': { $regex: escaped, $options: 'i' } },
-      { 'details.name': { $regex: escaped, $options: 'i' } }
-    ];
+    const vnPattern = buildVietnameseSearchRegex(query.search);
+    if (vnPattern) {
+      filter.$or = [
+        { actorUsername: { $regex: vnPattern, $options: 'i' } },
+        { action: { $regex: vnPattern, $options: 'i' } },
+        { targetId: { $regex: vnPattern, $options: 'i' } },
+        { 'details.code': { $regex: vnPattern, $options: 'i' } },
+        { 'details.name': { $regex: vnPattern, $options: 'i' } }
+      ];
+    }
   }
 
   const [items, total] = await Promise.all([
@@ -2061,7 +2082,7 @@ const listSchoolOperationalLogs = async (query = {}) => {
   }
 
   const escapedSearch = query.search && String(query.search).trim()
-    ? String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    ? buildVietnameseSearchRegex(query.search)
     : '';
   const matchedSearchTenantIds =
     escapedSearch && typeof tenantFilter === 'object' && !(tenantFilter instanceof mongoose.Types.ObjectId)
@@ -2402,14 +2423,16 @@ const listSchoolAccountsForSuperAdmin = async (schoolId, query = {}) => {
     filter.status = String(query.status).trim();
   }
   if (query.search && String(query.search).trim()) {
-    const escaped = String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { username: { $regex: escaped, $options: 'i' } },
-      { 'profile.fullName': { $regex: escaped, $options: 'i' } },
-      { 'profile.phone': { $regex: escaped, $options: 'i' } },
-      { 'profile.email': { $regex: escaped, $options: 'i' } },
-      { 'employeeInfo.employeeId': { $regex: escaped, $options: 'i' } }
-    ];
+    const vnPattern = buildVietnameseSearchRegex(query.search);
+    if (vnPattern) {
+      filter.$or = [
+        { username: { $regex: vnPattern, $options: 'i' } },
+        { 'profile.fullName': { $regex: vnPattern, $options: 'i' } },
+        { 'profile.phone': { $regex: vnPattern, $options: 'i' } },
+        { 'profile.email': { $regex: vnPattern, $options: 'i' } },
+        { 'employeeInfo.employeeId': { $regex: vnPattern, $options: 'i' } }
+      ];
+    }
   }
 
   const [roleStatsRaw, users, total] = await Promise.all([
@@ -2543,6 +2566,10 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
   }
   if (cleanEmail && !EMAIL_REGEX.test(cleanEmail)) {
     throw Object.assign(new Error('Địa chỉ email không đúng định dạng'), { statusCode: 422 });
+  }
+  const phoneCheck = validateVietnamesePhone(cleanPhone);
+  if (!phoneCheck.valid) {
+    throw Object.assign(new Error(phoneCheck.message), { statusCode: 422 });
   }
 
   const permissionIds = cleanRole === 'admin' ? await ensureAllPermissions() : [];
@@ -2733,7 +2760,11 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       targetUser.profile.fullName = cleanName;
     }
     if (nextPhone != null) {
-      targetUser.profile.phone = String(nextPhone).trim().slice(0, 25);
+      const phoneCheck = validateVietnamesePhone(nextPhone);
+      if (!phoneCheck.valid) {
+        throw Object.assign(new Error(phoneCheck.message), { statusCode: 422 });
+      }
+      targetUser.profile.phone = phoneCheck.cleaned;
     }
     if (nextEmail != null) {
       const cleanMail = String(nextEmail).trim().toLowerCase();
@@ -3085,12 +3116,20 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     count: g.count || 0
   }));
 
-  const studentGroupRows = studentGrouped.map((g) => ({
-    tidStr: String(g._id.tenantId),
-    isEnrolled: Boolean(g._id.isEnrolled),
-    effMs: toBucketMidMs(g._id.effKey),
-    count: g.count || 0
-  }));
+  const tenantCreatedMsById = new Map(tenantRows.map((t) => [t.tidStr, t.createdMs || 0]));
+
+  // Neo mốc thời gian học sinh không sớm hơn ngày trường gia nhập nền tảng SaaS (khắc phục B-02)
+  const studentGroupRows = studentGrouped.map((g) => {
+    const tidStr = String(g._id.tenantId);
+    const rawEffMs = toBucketMidMs(g._id.effKey);
+    const tenantStartMs = tenantCreatedMsById.get(tidStr) || 0;
+    return {
+      tidStr,
+      isEnrolled: Boolean(g._id.isEnrolled),
+      effMs: tenantStartMs > 0 ? Math.max(rawEffMs, tenantStartMs) : rawEffMs,
+      count: g.count || 0
+    };
+  });
 
   let prevArr = 0;
   const timeline = buckets.map((b, idx) => {
@@ -3117,7 +3156,7 @@ const getPlatformGrowthAnalytics = async ({ range = '12m' } = {}) => {
     let activeAccountsAtPoint = 0;
 
     for (const ug of userGroupRows) {
-      if (ug.createdMs >= b.startMs && ug.createdMs <= b.endMs) {
+      if (ug.createdMs >= b.startMs && ug.createdMs <= b.endMs && ug.isActive) {
         newAccounts += ug.count;
       }
       if (ug.createdMs <= b.endMs && ug.isActive) {

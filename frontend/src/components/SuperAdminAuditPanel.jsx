@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 import {
   changeSuperAdminPassword,
@@ -46,11 +46,42 @@ const SCHOOL_ACTION_LABELS = {
   MANUAL_CHECK_IN: 'Chấm công trực tiếp trên ứng dụng',
   PROCESSED: 'Đồng bộ chấm công / điểm danh thành công',
   RECEIVED_RAW: 'Đã nhận gói tin (Chờ ánh xạ mã người dùng)',
-  FAILED: 'Lỗi xử lý gói tin Webhook'
+  REJECTED: 'Từ chối gói tin Webhook',
+  IGNORED: 'Bỏ qua gói tin trùng lặp',
+  FAILED: 'Lỗi xử lý gói tin Webhook',
+  INTERNAL_ANNOUNCEMENT_SENT: 'Gửi thông báo nội bộ trong trường',
+  SUPERADMIN_SUPPORT_SESSION_STARTED: 'SuperAdmin mở phiên hỗ trợ kỹ thuật',
+  EMPLOYEE_LEAVE_CREATED: 'Nhân sự tạo đơn xin nghỉ phép',
+  EMPLOYEE_LEAVE_APPROVED: 'Duyệt đơn nghỉ phép nhân sự',
+  EMPLOYEE_LEAVE_REJECTED: 'Từ chối đơn nghỉ phép nhân sự',
+  ATTENDANCE_CORRECTION_CREATED: 'Gửi đơn giải trình / bù công',
+  ATTENDANCE_CORRECTION_APPROVED: 'Duyệt đơn bù công nhân sự',
+  ATTENDANCE_CORRECTION_REJECTED: 'Từ chối đơn bù công nhân sự',
+  SHIFT_ASSIGNED: 'Phân công ca làm / lịch trực',
+  CLASSROOM_CREATED: 'Tạo mới lớp học',
+  CLASSROOM_UPDATED: 'Cập nhật thông tin lớp học',
+  CLASSROOM_ARCHIVED: 'Lưu trữ / khóa lớp học',
+  STUDENT_BULK_IMPORTED: 'Nhập danh sách học sinh từ Excel',
+  TUITION_PAYMENT_RECORDED: 'Ghi nhận thu học phí',
+  ACCOUNTING_PERIOD_CLOSED: 'Khóa sổ kỳ kế toán',
+  PAYROLL_GENERATED: 'Lập bảng lương tháng',
+  PAYROLL_APPROVED: 'Phê duyệt bảng lương tháng',
+  MENU_PUBLISHED: 'Công bố thực đơn tuần',
+  FOOD_SAMPLE_LOGGED: 'Ghi nhận lưu mẫu thức ăn 24h',
+  DAILY_CARE_LOGGED: 'Cập nhật sổ chăm sóc bé hằng ngày',
+  PICKUP_QR_VERIFIED: 'Xác thực mã QR đón trả trẻ'
+};
+
+const LOG_TYPE_TITLES = {
+  school_audit: 'Nhật ký Nghiệp vụ từng trường',
+  webhook: 'Nhật ký Webhook Máy chấm công',
+  attendance_audit: 'Nhật ký Tính công & Ca làm',
+  platform: 'Nhật ký Cấp Hệ thống (SuperAdmin)'
 };
 
 const ACTOR_ROLE_LABELS = {
   superadmin: 'Quản trị Tổng',
+  superadmin_support: 'SuperAdmin (Hỗ trợ kỹ thuật)',
   admin: 'Admin trường',
   principal: 'Ban Giám hiệu',
   teacher: 'Giáo viên',
@@ -95,6 +126,7 @@ export default function SuperAdminAuditPanel({
   const [actionFilter, setActionFilter] = useState('');
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [showSecForm, setShowSecForm] = useState(false);
+  const secFormRef = useRef(null);
 
   const [secForm, setSecForm] = useState({
     newUsername: superUser?.username || 'admin',
@@ -158,7 +190,26 @@ export default function SuperAdminAuditPanel({
     };
   }, [schoolLookupQuery]);
 
-  const selectableSchools = lookupSchools.length > 0 ? lookupSchools : schools;
+  // Giữ lại trường đang được chọn trong danh sách <select> để dropdown không nhảy sai về "Tất cả" khi gõ tìm kiếm (N-04)
+  const selectableSchools = useMemo(() => {
+    const base = lookupSchools.length > 0 ? lookupSchools : schools;
+    if (selectedSchoolId === 'all') return base;
+    if (base.some((s) => String(s._id) === String(selectedSchoolId))) return base;
+    const pinned = schools.find((s) => String(s._id) === String(selectedSchoolId));
+    return pinned ? [pinned, ...base] : base;
+  }, [lookupSchools, schools, selectedSchoolId]);
+
+  const handleToggleSecForm = () => {
+    setShowSecForm((prev) => {
+      const next = !prev;
+      if (next) {
+        window.requestAnimationFrame(() => {
+          secFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+      return next;
+    });
+  };
 
   const handleSaveSecurity = async (e) => {
     e.preventDefault();
@@ -204,7 +255,7 @@ export default function SuperAdminAuditPanel({
         <div className="list-toolbar">
           <div>
             <p className="card-kicker">TRUNG TÂM GIÁM SÁT NHẬT KÝ ĐA TẦNG (PER-SCHOOL & SYSTEM LOGS)</p>
-            <h2>Nhật ký hoạt động từng trường, Webhook chấm công & Kiểm toán ({pagination.total})</h2>
+            <h2>{LOG_TYPE_TITLES[logType] || 'Nhật ký hoạt động'} ({pagination.total} bản ghi)</h2>
             <p>
               Chọn từng trường cụ thể để tra cứu nhật ký cấp phát tài khoản nhân sự, thao tác nghiệp vụ hoặc lịch sử gói tin máy chấm công đẩy về.
             </p>
@@ -213,7 +264,7 @@ export default function SuperAdminAuditPanel({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => setShowSecForm((v) => !v)}
+              onClick={handleToggleSecForm}
             >
               <Icon name="lock" size={15} /> {showSecForm ? 'Ẩn đổi mật khẩu SuperAdmin' : 'Bảo mật TK SuperAdmin'}
             </button>
@@ -356,10 +407,23 @@ export default function SuperAdminAuditPanel({
                       <td><strong>@{log.actorUsername}</strong></td>
                       <td><strong>{PLATFORM_ACTION_LABELS[log.action] || log.action}</strong></td>
                       <td style={{ fontSize: 12.5, color: '#475569' }}>
-                        {log.details?.code ? `Mã trường: ${log.details.code} · ` : ''}
-                        {log.details?.name ? `${log.details.name} · ` : ''}
-                        {log.details?.adminUsername ? `Admin trường: @${log.details.adminUsername} · ` : ''}
-                        {log.details?.asSchoolAdmin ? `Phiên hỗ trợ: @${log.details.asSchoolAdmin}` : ''}
+                        <div>
+                          {[
+                            log.details?.code ? `Mã trường: ${log.details.code}` : '',
+                            log.details?.name ? log.details.name : '',
+                            log.details?.adminUsername ? `Admin trường: @${log.details.adminUsername}` : '',
+                            log.details?.asSchoolAdmin ? `Phiên hỗ trợ: @${log.details.asSchoolAdmin}` : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                        {Array.isArray(log.details?.changes) && log.details.changes.length > 0 && (
+                          <div style={{ marginTop: 4, fontSize: 12, color: '#1B6B32', fontWeight: 600 }}>
+                            {log.details.changes
+                              .map((c) => `${c.label || c.field}: ${c.before ?? '—'} → ${c.after ?? '—'}`)
+                              .join(' · ')}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -435,7 +499,7 @@ export default function SuperAdminAuditPanel({
 
       {/* KHỐI 2: ĐỔI THÔNG TIN BẢO MẬT TÀI KHOẢN SUPERADMIN */}
       {showSecForm && (
-        <section className="content-card" style={{ padding: '22px 24px' }}>
+        <section ref={secFormRef} className="content-card" style={{ padding: '22px 24px' }}>
           <p className="card-kicker">BẢO MẬT TÀI KHOẢN QUẢN TRỊ TỔNG</p>
           <h2 style={{ margin: '4px 0 6px' }}>Cập nhật thông tin đăng nhập SuperAdmin (@{superUser?.username || 'admin'})</h2>
           <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: 13.5 }}>
@@ -449,7 +513,7 @@ export default function SuperAdminAuditPanel({
             </div>
           )}
 
-          <form className="student-form" autoComplete="off" onSubmit={handleSaveSecurity}>
+          <form className="student-form" autoComplete="off" noValidate onSubmit={handleSaveSecurity}>
             <div className="student-form-grid">
               <label>
                 Tên đăng nhập SuperAdmin *

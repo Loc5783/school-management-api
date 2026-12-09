@@ -613,12 +613,13 @@
 
 .sa-addon-pricing-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
 }
 
-@media (max-width: 900px) {
-  .sa-addon-pricing-grid {
+/* Trong form Cài đặt có cột tóm tắt bên phải, giữ 1 cột rộng rãi dưới 1680px để tránh ép chữ dọc (C-01) */
+@media (max-width: 1680px) {
+  .hn-campus-settings-form .sa-addon-pricing-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -627,38 +628,42 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 11px 14px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: #FFFDF8;
   border: 1px solid #E2D6BA;
 }
 
 .sa-addon-pricing-title {
-  min-width: 0;
-  flex: 1;
+  min-width: 190px;
+  flex: 1 1 220px;
 }
 
 .sa-addon-pricing-title strong {
   display: block;
-  font-size: 12.8px;
+  font-size: 13px;
   font-weight: 700;
   color: #21365A;
+  line-height: 1.35;
 }
 
 .sa-addon-pricing-title small {
   display: block;
-  font-size: 11px;
+  font-size: 11.5px;
   color: #52616E;
   margin-top: 2px;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .sa-addon-pricing-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .sa-addon-pricing-controls select,
@@ -669,13 +674,47 @@
   border: 1.5px solid #D5C8AB;
   background: #FFFDF8;
   color: #21365A;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
+.sa-addon-pricing-controls select {
+  min-width: 178px;
+  max-width: 100%;
+}
+
 .sa-addon-pricing-controls input {
-  width: 112px;
+  width: 124px;
   text-align: right;
+}
+
+.sa-price-formatted-hint {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #18622D;
+  background: #EFFBD9;
+  border: 1px solid #C5E89B;
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+/* Khử màu nền autofill tối của trình duyệt trên ô mật khẩu/tài khoản (L-04 / Q-07) */
+.sa-modal-wide input:-webkit-autofill,
+.sa-modal-wide input:-webkit-autofill:hover,
+.sa-modal-wide input:-webkit-autofill:focus,
+.sa-account-inline-form input:-webkit-autofill,
+.sa-account-inline-form input:-webkit-autofill:hover,
+.sa-account-inline-form input:-webkit-autofill:focus,
+.hn-campus-settings-form input:-webkit-autofill,
+.hn-campus-settings-form input:-webkit-autofill:hover,
+.hn-campus-settings-form input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #FFFDF8 inset !important;
+  -webkit-text-fill-color: #21365A !important;
+  caret-color: #21365A !important;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 .sa-addon-price-pill {
@@ -1456,4 +1495,50 @@
   border-radius: 16px;
   background: #FAF3DF;
   border: 1.5px solid #BCE784;
+}
+
+/* Tối ưu hiển thị Tablet / Mobile <= 900px (khắc phục V-03 & V-04) */
+@media (max-width: 900px) {
+  .main-content > .topbar {
+    padding-top: 12px !important;
+    padding-bottom: 12px !important;
+    gap: 10px !important;
+    align-items: center !important;
+  }
+
+  .main-content > .topbar .topbar-copy {
+    padding-top: 0 !important;
+    margin-top: 0 !important;
+  }
+
+  .main-content > .topbar .topbar-actions {
+    margin-top: 0 !important;
+    gap: 8px !important;
+  }
+
+  .table-wrap {
+    position: relative;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sa-clean-table th,
+  .sa-clean-table td {
+    padding: 12px 12px;
+  }
+
+  /* Ghim cột thao tác bên phải trên bảng danh sách trường để không bị khuất ngoài màn hình (V-04) */
+  .sa-clean-table th:last-child,
+  .sa-clean-table td:last-child {
+    position: sticky;
+    right: 0;
+    background: #FFFDF8;
+    box-shadow: -6px 0 12px rgba(15, 23, 42, 0.07);
+    z-index: 2;
+  }
+
+  .sa-clean-table th:last-child {
+    background: #FAF2DD;
+    z-index: 3;
+  }
 }

@@ -13,6 +13,7 @@ import {
 } from '../api/classrooms';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 
@@ -29,13 +30,16 @@ const blank = {
 };
 
 export default function ClassroomManagement() {
-  const role = getStoredUser()?.role || '';
-  const canManage = ['admin', 'principal'].includes(role);
-  const canAssignTeacher = ['admin', 'principal', 'hr'].includes(role);
+  const storedUser = getStoredUser() || {};
+  const role = storedUser.role || '';
+  const isSupervisor = isGeneralSupervisorTeacher(storedUser);
+  const canManage = ['admin', 'principal'].includes(role) || isSupervisor;
+  const canAssignTeacher = ['admin', 'principal', 'hr'].includes(role) || isSupervisor;
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -105,13 +109,14 @@ export default function ClassroomManagement() {
   const closeForm = useCallback(() => { setShowForm(false); setEditingId(null); setForm(blank); setError(''); }, []);
 
   useEffect(() => {
-    if (!showForm && !teacherAssignment) return undefined;
+    if (!showForm && !teacherAssignment && !archiveTarget) return undefined;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const closeOnEscape = (event) => {
       if (event.key === 'Escape') {
         if (showForm && !saving) closeForm();
         if (teacherAssignment && !assigningTeacher) setTeacherAssignment(null);
+        if (archiveTarget && !archivingId) setArchiveTarget(null);
       }
     };
     window.addEventListener('keydown', closeOnEscape);
@@ -119,7 +124,7 @@ export default function ClassroomManagement() {
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', closeOnEscape);
     };
-  }, [showForm, teacherAssignment, saving, assigningTeacher, closeForm]);
+  }, [showForm, teacherAssignment, archiveTarget, saving, assigningTeacher, archivingId, closeForm]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -163,7 +168,9 @@ export default function ClassroomManagement() {
     try {
       if (editingId) await updateClassroom(editingId, form);
       else await createClassroom(form);
-      const message = editingId ? 'Đã cập nhật thông tin lớp học.' : 'Đã tạo lớp học mới.';
+      const message = editingId
+        ? `Đã cập nhật thành công thông tin lớp "${form.name}" (${form.campus || DEFAULT_CAMPUS}). Dữ liệu Điểm danh, Sổ chăm sóc và Biểu phí đã được đồng bộ.`
+        : `Đã tạo lớp học mới "${form.name}" (${form.campus || DEFAULT_CAMPUS}, sĩ số tối đa ${form.maxSize} trẻ) thành công!`;
       closeForm();
       setNotice(message);
       await load();
@@ -174,21 +181,26 @@ export default function ClassroomManagement() {
     }
   };
 
-  const archive = async (item) => {
+  const requestArchive = (item) => {
     if (archivingId || saving) return;
-    const confirmed = window.confirm(
-      `Xác nhận chuyển lớp "${item.name}" sang trạng thái Lưu trữ?\n\nLưu ý:\n• Chỉ lưu trữ được khi lớp không còn học sinh đang theo học, tạm nghỉ hoặc chờ nhập học.\n• Hệ thống sẽ tự động gỡ phân công Giáo viên chủ nhiệm và đóng các lịch đón/thực đơn nháp đang chờ của lớp.`
-    );
-    if (!confirmed) return;
+    setError('');
+    setArchiveTarget(item);
+  };
+
+  const confirmArchive = async () => {
+    if (!archiveTarget || archivingId || saving) return;
+    const item = archiveTarget;
     setArchivingId(item._id);
     setError('');
     setNotice('');
     try {
       await archiveClassroom(item._id);
-      setNotice(`Đã lưu trữ lớp ${item.name} và giải phóng phân công giáo viên.`);
+      setArchiveTarget(null);
+      setNotice(`Đã lưu trữ lớp "${item.name}" thành công và giải phóng phân công giáo viên.`);
       await load();
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể lưu trữ lớp học.');
+      setArchiveTarget(null);
     } finally {
       setArchivingId('');
     }
@@ -239,8 +251,36 @@ export default function ClassroomManagement() {
 
   return (
     <AppShell title="Lớp học" subtitle="Quản lý danh sách lớp học của trường, nhóm tuổi (từ 6 tháng tuổi), sĩ số và phân công giáo viên." actions={actions}>
-      {notice && <div className="timekeeping-notice success"><Icon name="check" size={17} />{notice}</div>}
-      {error && !showForm && !teacherAssignment && <div className="timekeeping-notice error"><Icon name="alertCircle" size={17} />{error}</div>}
+      {notice && (
+        <div
+          className="timekeeping-notice success"
+          role="status"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14, fontWeight: 700 }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Icon name="check" size={18} />
+            <span>{notice}</span>
+          </span>
+          <button type="button" className="button button-secondary" style={{ minHeight: 32, padding: '0 10px' }} onClick={() => setNotice('')}>
+            Đã rõ
+          </button>
+        </div>
+      )}
+      {error && !showForm && !teacherAssignment && !archiveTarget && (
+        <div
+          className="timekeeping-notice error"
+          role="alert"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14, fontWeight: 700 }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Icon name="alertCircle" size={18} />
+            <span>{error}</span>
+          </span>
+          <button type="button" className="button button-secondary" style={{ minHeight: 32, padding: '0 10px' }} onClick={() => setError('')}>
+            Đóng
+          </button>
+        </div>
+      )}
 
       <section className="classroom-summary" aria-label="Tổng quan lớp học">
         <article><span className="classroom-summary-icon blue"><Icon name="classes" size={20} /></span><div><small>Lớp đang hoạt động</small><strong>{summary.active}</strong></div></article>
@@ -367,7 +407,7 @@ export default function ClassroomManagement() {
                             {canManage && (
                               <>
                                 <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Sửa</button>
-                                <button type="button" className="button button-danger" onClick={() => archive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
+                                <button type="button" className="button button-danger" onClick={() => requestArchive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
                               </>
                             )}
                           </div>
@@ -401,6 +441,29 @@ export default function ClassroomManagement() {
               <button className="button button-secondary" type="button" onClick={closeForm} disabled={saving}>Đóng</button>
             </div>
             {error && <p className="form-error classroom-modal-error">{error}</p>}
+            <div
+              role="note"
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: '#FFFBEB',
+                border: '1.5px solid #F59E0B',
+                color: '#78350F',
+                fontSize: 13.5,
+                lineHeight: 1.5,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10
+              }}
+            >
+              <Icon name="alertCircle" size={18} />
+              <span>
+                <strong>Lưu ý tác động dữ liệu:</strong>{' '}
+                {editingId
+                  ? 'Thay đổi tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
+                  : 'Lớp học mới sau khi tạo sẽ xuất hiện ngay để xếp học sinh, nhập từ Excel, gán Giáo viên chủ nhiệm và lập thực đơn bán trú.'}
+              </span>
+            </div>
             <div className="classroom-form-fields">
               <label>
                 Tên lớp <span className="field-required">*</span>
@@ -471,6 +534,29 @@ export default function ClassroomManagement() {
               <button className="button button-secondary" type="button" onClick={() => setTeacherAssignment(null)} disabled={assigningTeacher}>Đóng</button>
             </div>
             {error && <p className="form-error classroom-modal-error">{error}</p>}
+            <div
+              role="note"
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: '#FFFBEB',
+                border: '1.5px solid #F59E0B',
+                color: '#78350F',
+                fontSize: 13.5,
+                lineHeight: 1.5,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10
+              }}
+            >
+              <Icon name="alertCircle" size={18} />
+              <span>
+                <strong>Lưu ý tác động dữ liệu:</strong>{' '}
+                {editingId
+                  ? 'Thay đổi tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
+                  : 'Lớp học mới sau khi tạo sẽ xuất hiện ngay để xếp học sinh, nhập từ Excel, gán Giáo viên chủ nhiệm và lập thực đơn bán trú.'}
+              </span>
+            </div>
             <div className="classroom-form-fields">
               <label className="form-wide">
                 Giáo viên chủ nhiệm chính
@@ -544,6 +630,76 @@ export default function ClassroomManagement() {
               <button className="button button-primary" disabled={assigningTeacher}>{assigningTeacher ? 'Đang lưu...' : 'Lưu phân công'}</button>
             </div>
           </form>
+        </div>,
+        document.body
+      )}
+      {archiveTarget && createPortal(
+        <div className="modal-backdrop" role="presentation">
+          <div className="content-card classroom-form classroom-modal" role="alertdialog" aria-modal="true" aria-labelledby="archive-classroom-title">
+            <div className="card-heading">
+              <div>
+                <p className="card-kicker" style={{ color: '#B91C1C' }}>CẢNH BÁO LƯU TRỮ DỮ LIỆU LỚP HỌC</p>
+                <h2 id="archive-classroom-title">Xác nhận lưu trữ lớp &ldquo;{archiveTarget.name}&rdquo;</h2>
+                <p>Phân hiệu: <strong>{archiveTarget.campus || DEFAULT_CAMPUS}</strong> · Năm học: <strong>{archiveTarget.schoolYear}</strong></p>
+              </div>
+              <button className="button button-secondary" type="button" onClick={() => setArchiveTarget(null)} disabled={Boolean(archivingId)}>Đóng</button>
+            </div>
+
+            {Number(archiveTarget.statistics?.currentStudents || 0) > 0 ? (
+              <div
+                role="alert"
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: '#FEF2F2',
+                  border: '1.5px solid #EF4444',
+                  color: '#991B1B',
+                  fontSize: 14,
+                  lineHeight: 1.55
+                }}
+              >
+                <strong>Không thể lưu trữ lớp lúc này!</strong>
+                <p style={{ margin: '6px 0 0' }}>
+                  Lớp <strong>{archiveTarget.name}</strong> hiện vẫn còn{' '}
+                  <strong>{archiveTarget.statistics?.currentStudents} học sinh</strong> đang theo học.
+                  Vui lòng điều chuyển hết học sinh sang lớp khác trước khi thực hiện lưu trữ.
+                </p>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: '#FFFBEB',
+                  border: '1.5px solid #F59E0B',
+                  color: '#78350F',
+                  fontSize: 14,
+                  lineHeight: 1.6
+                }}
+              >
+                <strong>Vui lòng kiểm tra kỹ các tác động trước khi xác nhận:</strong>
+                <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                  <li>Lớp sẽ được chuyển sang trạng thái <strong>Đã lưu trữ</strong> và ẩn khỏi danh sách xếp lớp / điểm danh mới.</li>
+                  <li>Hệ thống tự động gỡ phân công Giáo viên chủ nhiệm &amp; Giáo viên phụ lớp hiện tại.</li>
+                  <li>Toàn bộ lịch sử điểm danh, thực đơn và học phí cũ vẫn được giữ nguyên để đối chiếu.</li>
+                </ul>
+              </div>
+            )}
+
+            <div className="form-actions">
+              <button className="button button-secondary" type="button" onClick={() => setArchiveTarget(null)} disabled={Boolean(archivingId)}>
+                Hủy bỏ
+              </button>
+              <button
+                className="button button-danger"
+                type="button"
+                onClick={confirmArchive}
+                disabled={Boolean(archivingId) || Number(archiveTarget.statistics?.currentStudents || 0) > 0}
+              >
+                {archivingId ? 'Đang lưu trữ...' : 'Xác nhận lưu trữ lớp'}
+              </button>
+            </div>
+          </div>
         </div>,
         document.body
       )}

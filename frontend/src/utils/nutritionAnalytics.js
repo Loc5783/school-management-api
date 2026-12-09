@@ -139,8 +139,8 @@ export const STANDARDS_BY_SCHEDULE_MODE = {
     },
     nursery: {
       key: 'nursery',
-      label: 'Khối Nhà trẻ (12 – 36 tháng · Chuẩn Bộ GD&ĐT)',
-      shortLabel: 'Nhà trẻ 12–36m (Chuẩn Bộ)',
+      label: 'Khối Nhà trẻ (18 – 36 tháng · Chuẩn Bộ GD&ĐT)',
+      shortLabel: 'Nhà trẻ 18–36m (Chuẩn Bộ)',
       fullDayRange: '930–1.000 Kcal',
       schoolShare: '60–70% (2 chính + 1 phụ)',
       minCalories: 600,
@@ -670,8 +670,9 @@ export const evaluateMacroBalanceClient = (
   }
 
   const calOk = displayCal >= standard.minCalories * 0.9 && displayCal <= standard.maxCalories * 1.12;
-  const pOk = proteinPct >= standard.proteinPctRange[0] - 3 && proteinPct <= standard.proteinPctRange[1] + 5;
-  const fOk = fatPct >= standard.fatPctRange[0] - 5 && fatPct <= standard.fatPctRange[1] + 6;
+  const pOk = proteinPct >= standard.proteinPctRange[0] && proteinPct <= standard.proteinPctRange[1];
+  const fOk = fatPct >= standard.fatPctRange[0] && fatPct <= standard.fatPctRange[1];
+  const cOk = carbsPct >= standard.carbsPctRange[0] && carbsPct <= standard.carbsPctRange[1];
 
   let status = 'balanced';
   let statusLabel = `Đạt chuẩn (${standard.minCalories}–${standard.maxCalories} Kcal)`;
@@ -680,9 +681,9 @@ export const evaluateMacroBalanceClient = (
     statusLabel = displayCal < standard.minCalories * 0.9
       ? `Thấp hơn định mức (${standard.minCalories}–${standard.maxCalories} Kcal)`
       : `Cao hơn khuyến nghị (${standard.minCalories}–${standard.maxCalories} Kcal)`;
-  } else if (!pOk || !fOk) {
+  } else if (!pOk || !fOk || !cOk) {
     status = 'adjust_macro';
-    statusLabel = 'Đủ Kcal · Gợi ý cân chỉnh thêm tỷ lệ Đạm/Béo';
+    statusLabel = 'Đạt Kcal · Cân đối lại tỷ lệ P-L-G';
   }
 
   return {

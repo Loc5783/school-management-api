@@ -443,6 +443,25 @@ export default function MultiSchoolManagement() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  // Cuộn về đầu trang mỗi khi chuyển mục SuperAdmin (C-05)
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const mainEl = document.querySelector('.main-content');
+    if (mainEl) mainEl.scrollTop = 0;
+  }, [activeSection]);
+
+  const handleSelectSection = (nextSection) => {
+    setNotice(null);
+    setActiveSection(nextSection);
+  };
+
+  // Tự ẩn banner thành công sau 6 giây để tránh dính sang thao tác khác (M-04)
+  useEffect(() => {
+    if (!notice || notice.type === 'error') return undefined;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const handleLogout = () => {
     localStorage.removeItem('superadmin_token');
     localStorage.removeItem('superadmin_user');
@@ -574,19 +593,44 @@ export default function MultiSchoolManagement() {
   const handleCreateSchool = async (e) => {
     e.preventDefault();
     if (creating) return;
-    if (!createForm.contactPhone.trim()) {
+    const cleanCode = createForm.code.trim().toUpperCase();
+    const cleanName = createForm.name.trim();
+    const cleanPhone = createForm.contactPhone.trim();
+    const cleanEmail = createForm.contactEmail.trim();
+    const cleanUser = createForm.adminUsername.trim();
+    const plainPass = createForm.adminPassword;
+    const minPassLen = systemSettings?.securityPolicy?.minPasswordLength || 6;
+
+    if (!/^[A-Z0-9_-]{3,20}$/.test(cleanCode)) {
+      setCreateError('Mã trường chỉ gồm chữ in hoa, chữ số, gạch nối/dưới (3–20 ký tự, VD: HOANANG-B).');
+      return;
+    }
+    if (cleanName.length < 2) {
+      setCreateError('Vui lòng nhập Tên đơn vị trường học (tối thiểu 2 ký tự).');
+      return;
+    }
+    if (!cleanPhone) {
       setCreateError('Vui lòng nhập Số điện thoại / Hotline liên hệ của trường.');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCreateError('Email liên hệ của trường chưa đúng định dạng.');
       return;
     }
     if (!createForm.address.trim()) {
       setCreateError('Vui lòng nhập Địa chỉ thực tế của trường học.');
       return;
     }
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUser)) {
+      setCreateError('Tên đăng nhập Admin trường chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự).');
+      return;
+    }
+    if (plainPass.length < minPassLen) {
+      setCreateError(`Mật khẩu khởi tạo Admin trường phải có tối thiểu ${minPassLen} ký tự.`);
+      return;
+    }
     setCreating(true);
     setCreateError('');
-    const cleanCode = createForm.code.trim().toUpperCase();
-    const cleanUser = createForm.adminUsername.trim();
-    const plainPass = createForm.adminPassword;
     try {
       const res = await createSchoolWithAdmin({
         code: cleanCode,
@@ -699,6 +743,37 @@ export default function MultiSchoolManagement() {
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingSchool || savingEdit) return;
+    if (!String(editForm.name || '').trim() || String(editForm.name).trim().length < 2) {
+      setEditError('Tên đơn vị trường học phải có tối thiểu 2 ký tự.');
+      return;
+    }
+    const cleanEditEmail = String(editForm.contactEmail || '').trim();
+    if (cleanEditEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEditEmail)) {
+      setEditError('Email liên hệ của trường chưa đúng định dạng.');
+      return;
+    }
+    const reqMaxStu = Number(editForm.maxStudents);
+    if (!Number.isFinite(reqMaxStu) || reqMaxStu < 10) {
+      setEditError('Hạn mức Tối đa Học sinh phải là số nguyên từ 10 trở lên.');
+      return;
+    }
+    if (editingSchool.studentCount > 0 && reqMaxStu < editingSchool.studentCount) {
+      setEditError(
+        `Không thể hạ hạn mức học sinh (${reqMaxStu}) thấp hơn số học sinh đang theo học hiện tại của trường (${editingSchool.studentCount}).`
+      );
+      return;
+    }
+    const reqMaxStaff = Number(editForm.maxStaff);
+    if (!Number.isFinite(reqMaxStaff) || reqMaxStaff < 5) {
+      setEditError('Hạn mức Tối đa Nhân sự phải là số nguyên từ 5 trở lên.');
+      return;
+    }
+    if (editingSchool.staffCount > 0 && reqMaxStaff < editingSchool.staffCount) {
+      setEditError(
+        `Không thể hạ hạn mức nhân sự (${reqMaxStaff}) thấp hơn số hồ sơ nhân sự đang làm việc hiện tại (${editingSchool.staffCount}).`
+      );
+      return;
+    }
     if (
       editForm.status === 'suspended' &&
       editingSchool.status !== 'suspended' &&
@@ -1011,7 +1086,7 @@ export default function MultiSchoolManagement() {
     },
     {
       id: 'analytics',
-      label: 'Báo cáo Tổng kết & Tăng trưởng',
+      label: 'Báo cáo Tăng trưởng & Doanh thu',
       icon: 'activity',
       theme: 'finance',
       badge: null,
@@ -1106,7 +1181,7 @@ export default function MultiSchoolManagement() {
               key={item.id}
               type="button"
               onClick={() => {
-                setActiveSection(item.id);
+                handleSelectSection(item.id);
                 if (isMobile) setMobileNavOpen(false);
               }}
               className={`nav-link nav-link-theme-${item.theme} ${active ? 'active' : ''}`}
@@ -1320,7 +1395,7 @@ export default function MultiSchoolManagement() {
                     <small>TÀI KHOẢN SỬ DỤNG PHẦN MỀM</small>
                     <strong>{summary.totalActiveAccounts} tài khoản</strong>
                     <span className="superadmin-kpi-sub">
-                      {summary.totalStaff} nhân sự nội bộ tại các trường
+                      {summary.totalInternalAccounts || 0} tài khoản nhân sự · {summary.totalParentAccounts || 0} phụ huynh
                     </span>
                   </div>
                 </article>
@@ -1331,7 +1406,7 @@ export default function MultiSchoolManagement() {
                     <small>DOANH THU BẢN QUYỀN NĂM (ARR)</small>
                     <strong>{formatCurrency(summary.totalContractedArr || 0)}</strong>
                     <span className="superadmin-kpi-sub">
-                      ~{formatCurrency(summary.estimatedMrr || 0)}/tháng · {summary.totalBillableStudents || 0} HS tính phí
+                      ~{formatCurrency(summary.estimatedMrr || 0)}/tháng · {summary.totalBillableStudents || 0} HS tính phí (tối thiểu {systemSettings?.saasPricing?.minBillableStudentsPerSchool ?? 30} HS/trường)
                     </span>
                   </div>
                 </article>
@@ -1418,7 +1493,7 @@ export default function MultiSchoolManagement() {
                             <div>
                               <strong style={{ color: '#1B6B32', fontSize: 14 }}>{s.code}</strong> · <strong>{s.name}</strong>
                               <small style={{ display: 'block', color: '#64748b', marginTop: 2 }}>
-                                Admin trường: <strong>{s.primaryAdmin ? `@${s.primaryAdmin.username}` : 'Chưa có'}</strong> · Khai thác: <strong>{s.usage?.usageScorePercent || 0}%</strong>
+                                Admin trường: <strong>{s.primaryAdmin ? `@${s.primaryAdmin.username}` : 'Chưa có'}</strong> · Mức dùng phân hệ: <strong>{s.usage?.usageScorePercent || 0}%</strong>
                               </small>
                             </div>
                             <span className={`student-status ${s.status === 'active' ? 'enrolled' : 'withdrawn'}`}>
@@ -1773,7 +1848,7 @@ export default function MultiSchoolManagement() {
                   <div>
                     <p className="card-kicker">QUẢN TRỊ ĐƠN VỊ TRƯỜNG ĐỘC LẬP, ACCOUNT TỪNG TRƯỜNG &amp; ĐỒNG BỘ WEBHOOK</p>
                     <h2>
-                      Danh sách Trường học trên Nền tảng ({schoolsPagination.total || summary.totalSchools || filteredSchools.length} trường)
+                      Danh sách Trường học trên Nền tảng ({schoolsPagination.total ?? filteredSchools.length} trường)
                     </h2>
                     <p style={{ maxWidth: 820, lineHeight: 1.55 }}>
                       Mỗi trường là một đơn vị hoàn toàn độc lập với dữ liệu riêng và <strong>Tài khoản Quản trị viên Nhà trường</strong> chỉ quản lý đúng trường đó. Hệ thống hỗ trợ phân trang, tìm kiếm tức thời hàng nghìn trường trên toàn nền tảng.
@@ -1836,6 +1911,7 @@ export default function MultiSchoolManagement() {
                             (rc.accountant || 0) +
                             (rc.hr || 0) +
                             (rc.guard || 0);
+                          const activeAcc = s.accountStats?.activeAccounts ?? s.accountStats?.totalAccounts ?? 0;
                           const totalAcc = s.accountStats?.totalAccounts || 0;
                           const quotaPercent = s.quotas?.maxStudents > 0
                             ? Math.min(100, Math.round((s.studentCount / s.quotas.maxStudents) * 100))
@@ -1889,7 +1965,7 @@ export default function MultiSchoolManagement() {
                                             </button>
                                           </div>
                                           <small style={{ marginTop: 3 }}>
-                                            {s.primaryAdmin.fullName} · {formatShortDate(s.primaryAdmin.lastLogin)}
+                                            {s.primaryAdmin.fullName || 'Quản trị trường'} · ĐN gần nhất: {formatShortDate(s.primaryAdmin.lastLogin)}
                                           </small>
                                         </div>
                                       </div>
@@ -1915,7 +1991,7 @@ export default function MultiSchoolManagement() {
                                     className="button sa-account-manage-btn"
                                     onClick={() => setAccountModalSchool(s)}
                                   >
-                                    <Icon name="users" size={14} /> Quản lý Account trường ({totalAcc} TK)
+                                    <Icon name="users" size={14} /> Quản lý Account ({activeAcc} hoạt động{totalAcc > activeAcc ? ` / ${totalAcc} cấp` : ''})
                                   </button>
                                 </div>
                               </td>
@@ -1960,7 +2036,7 @@ export default function MultiSchoolManagement() {
                                   <div className="superadmin-progress-fill blue" style={{ width: `${quotaPercent}%` }} />
                                 </div>
                                 <small>
-                                  {s.classCount} lớp · {s.staffCount}/{s.quotas?.maxStaff || 200} NS ·{' '}
+                                  {s.classCount} lớp · {s.staffCount}/{s.quotas?.maxStaff || 200} hồ sơ NS ·{' '}
                                   <strong>{s.enabledModules?.length || moduleCatalog.length}/{moduleCatalog.length}</strong> quyền
                                 </small>
                                 <small style={{ color: s.enabledModules?.includes('classrooms') !== false ? '#15803d' : '#b45309' }}>
@@ -2105,6 +2181,7 @@ export default function MultiSchoolManagement() {
             className="account-modal-card student-form"
             style={{ width: 'min(640px, 96vw)' }}
             autoComplete="off"
+            noValidate
             onSubmit={handleDispatchNotification}
           >
             <div className="account-modal-header">
@@ -2134,7 +2211,7 @@ export default function MultiSchoolManagement() {
             )}
 
             <div className="student-form-grid">
-              <label>
+              <label className="form-wide">
                 Phạm vi gửi thông báo
                 <select
                   value={dispatchForm.targetScope}
@@ -2145,7 +2222,7 @@ export default function MultiSchoolManagement() {
                 </select>
               </label>
 
-              <label>
+              <label className="form-wide">
                 Loại thông báo
                 <select
                   value={dispatchForm.type}
@@ -2251,6 +2328,7 @@ export default function MultiSchoolManagement() {
             className="account-modal-card student-form"
             style={{ width: 'min(620px, 96vw)' }}
             autoComplete="off"
+            noValidate
             onSubmit={handleRunSuperWebhookTest}
           >
             <div className="account-modal-header">
@@ -2294,22 +2372,38 @@ export default function MultiSchoolManagement() {
               </label>
             </div>
 
-            {webhookTestResult && (
-              <div
-                style={{
-                  marginTop: 16,
-                  padding: '12px 15px',
-                  borderRadius: 12,
-                  border: `1px solid ${webhookTestResult.error ? '#fecdd3' : '#86efac'}`,
-                  background: webhookTestResult.error ? '#fff1f2' : '#f0fdf4',
-                  color: webhookTestResult.error ? '#be123c' : '#14532d',
-                  fontSize: 13
-                }}
-              >
-                <strong>{webhookTestResult.error ? 'Kết quả:' : `Đã xử lý tại ${webhookTestResult.endpointPath}:`}</strong>
-                <div style={{ marginTop: 4 }}>{webhookTestResult.processingNote}</div>
-              </div>
-            )}
+            {webhookTestResult && (() => {
+              const statusStr = String(webhookTestResult.processingStatus || '').toLowerCase();
+              const isRejected =
+                Boolean(webhookTestResult.error) ||
+                ['rejected', 'failed', 'error', 'ignored', 'unmatched'].includes(statusStr) ||
+                /từ chối|chưa được đăng ký|không tìm thấy|không khớp/i.test(String(webhookTestResult.processingNote || ''));
+              return (
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: '12px 15px',
+                    borderRadius: 12,
+                    border: `1px solid ${isRejected ? '#fecdd3' : '#86efac'}`,
+                    background: isRejected ? '#fff1f2' : '#f0fdf4',
+                    color: isRejected ? '#be123c' : '#14532d',
+                    fontSize: 13
+                  }}
+                >
+                  <strong>
+                    {isRejected
+                      ? `Gói tin bị từ chối / chưa khớp (${webhookTestResult.endpointPath || 'Webhook'}):`
+                      : `Đã xử lý thành công tại ${webhookTestResult.endpointPath}:`}
+                  </strong>
+                  <div style={{ marginTop: 4 }}>{webhookTestResult.processingNote}</div>
+                  {webhookTestCode.trim() && (
+                    <div style={{ marginTop: 4, fontSize: 12, opacity: 0.88 }}>
+                      Mã người gửi thử: <code>{webhookTestCode.trim()}</code> · Mã thiết bị giả lập: <code>SUPERADMIN-WEBHOOK-TEST</code>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="account-modal-actions">
               <button
@@ -2338,6 +2432,7 @@ export default function MultiSchoolManagement() {
           <form
             className="account-modal-card student-form sa-modal-wide"
             autoComplete="off"
+            noValidate
             onSubmit={handleCreateSchool}
           >
             <div className="account-modal-header">
@@ -2599,6 +2694,8 @@ export default function MultiSchoolManagement() {
                     type={showCreatePass ? 'text' : 'password'}
                     name="new_school_admin_password"
                     autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     required
                     minLength={systemSettings?.securityPolicy?.minPasswordLength || 6}
                     placeholder={`Nhập tối thiểu ${systemSettings?.securityPolicy?.minPasswordLength || 6} ký tự hoặc bấm Tạo mật khẩu mới`}
@@ -2789,6 +2886,7 @@ export default function MultiSchoolManagement() {
           <form
             className="account-modal-card student-form sa-modal-wide"
             autoComplete="off"
+            noValidate
             onSubmit={handleSaveEdit}
           >
             <div className="account-modal-header">
@@ -2917,6 +3015,11 @@ export default function MultiSchoolManagement() {
                     value={editForm.licenseExpiresAt}
                     onChange={(e) => setEditForm({ ...editForm, licenseExpiresAt: e.target.value })}
                   />
+                  <small style={{ color: '#64748b', fontWeight: 600 }}>
+                    {editForm.licenseExpiresAt
+                      ? `Hết hạn ngày: ${editForm.licenseExpiresAt.split('-').reverse().join('/')}`
+                      : 'Chưa đặt giới hạn (để trống = không thời hạn)'}
+                  </small>
                 </label>
 
                 <label>
@@ -2982,6 +3085,8 @@ export default function MultiSchoolManagement() {
                     type={showEditPass ? 'text' : 'password'}
                     name="edit_school_admin_new_password"
                     autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     placeholder="Nhập mật khẩu mới (>= 6 ký tự) nếu cần cấp lại"
                     value={editForm.newAdminPassword}
                     onChange={(e) => setEditForm({ ...editForm, newAdminPassword: e.target.value })}

@@ -104,6 +104,44 @@ const sanitizeNonNegativeNumber = (val, fallback = 0, label = 'Giá trị số')
 };
 
 /**
+ * Kiểm tra tính hợp lý khoa học của thông số năng lượng & dưỡng chất (Kcal, Đạm, Béo, Tinh bột)
+ * để chặn các dữ liệu phi thực tế (khắc phục M-01, M-02).
+ *
+ * @param {{ calories: number, protein: number, fat: number, carbs: number, maxMacroSumGram: number, contextLabel: string }} params
+ */
+const assertScientificallyPlausibleMacros = ({
+    calories,
+    protein,
+    fat,
+    carbs,
+    maxMacroSumGram,
+    contextLabel
+}) => {
+    const macroSum = Math.round((protein + fat + carbs) * 10) / 10;
+    if (macroSum > maxMacroSumGram) {
+        throw Object.assign(
+            new Error(
+                `${contextLabel}: Tổng Đạm (${protein}g) + Béo (${fat}g) + Tinh bột (${carbs}g) = ${macroSum}g vượt quá tổng khối lượng cho phép (${maxMacroSumGram}g).`
+            ),
+            { statusCode: 422 }
+        );
+    }
+    const expectedKcal = Math.round(protein * 4 + fat * 9 + carbs * 4);
+    if (expectedKcal >= 40) {
+        const minAllowed = Math.floor(expectedKcal * 0.55);
+        const maxAllowed = Math.ceil(expectedKcal * 1.65);
+        if (calories < minAllowed || calories > maxAllowed) {
+            throw Object.assign(
+                new Error(
+                    `${contextLabel}: Năng lượng (${calories} Kcal) mâu thuẫn với thành phần Đạm/Béo/Tinh bột (ước tính khoa học ~${expectedKcal} Kcal theo công thức 4P + 9L + 4G, biên độ hợp lệ ${minAllowed}–${maxAllowed} Kcal).`
+                ),
+                { statusCode: 422 }
+            );
+        }
+    }
+};
+
+/**
  * Khi một Món ăn Chuẩn được cập nhật thông số dinh dưỡng hoặc tên gọi,
  * tự động đồng bộ lại các Bộ Thực đơn Tuần Mẫu đang tham chiếu món đó bằng BulkWrite.
  */
@@ -270,6 +308,23 @@ const createPlatformIngredientHandler = async (req, res) => {
             ? String(code).trim().toUpperCase()
             : await generateUniquePlatformCode(IngredientMaster, 'NL', cleanName, { tenantId: null });
 
+        const cleanCalories = Math.round(sanitizeNonNegativeNumber(caloriesPer100g, 0, 'Năng lượng Kcal/100g'));
+        const cleanProtein = sanitizeNonNegativeNumber(proteinPer100g, 0, 'Đạm (g/100g)');
+        const cleanFat = sanitizeNonNegativeNumber(fatPer100g, 0, 'Chất béo (g/100g)');
+        const cleanCarbs = sanitizeNonNegativeNumber(carbsPer100g, 0, 'Tinh bột (g/100g)');
+
+        if (cleanCalories > 900) {
+            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal (mức tối đa của chất béo nguyên chất).' });
+        }
+        assertScientificallyPlausibleMacros({
+            calories: cleanCalories,
+            protein: cleanProtein,
+            fat: cleanFat,
+            carbs: cleanCarbs,
+            maxMacroSumGram: 100,
+            contextLabel: 'Nguyên liệu 100g'
+        });
+
         const created = await IngredientMaster.create({
             tenantId: null,
             isSystemStandard: true,
@@ -277,10 +332,10 @@ const createPlatformIngredientHandler = async (req, res) => {
             code: resolvedCode,
             category,
             unit,
-            caloriesPer100g: Math.round(sanitizeNonNegativeNumber(caloriesPer100g, 0)),
-            proteinPer100g: sanitizeNonNegativeNumber(proteinPer100g, 0),
-            fatPer100g: sanitizeNonNegativeNumber(fatPer100g, 0),
-            carbsPer100g: sanitizeNonNegativeNumber(carbsPer100g, 0),
+            caloriesPer100g: cleanCalories,
+            proteinPer100g: cleanProtein,
+            fatPer100g: cleanFat,
+            carbsPer100g: cleanCarbs,
             fiberPer100g: sanitizeNonNegativeNumber(req.body?.fiberPer100g, 0),
             refusePct: Math.min(85, sanitizeNonNegativeNumber(req.body?.refusePct, 0)),
             calciumMgPer100g: sanitizeNonNegativeNumber(req.body?.calciumMgPer100g, 0),
@@ -376,6 +431,18 @@ const updatePlatformIngredientHandler = async (req, res) => {
         if (body.description !== undefined) {
             existing.description = String(body.description || '').trim();
         }
+
+        if (existing.caloriesPer100g > 900) {
+            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
+        }
+        assertScientificallyPlausibleMacros({
+            calories: existing.caloriesPer100g || 0,
+            protein: existing.proteinPer100g || 0,
+            fat: existing.fatPer100g || 0,
+            carbs: existing.carbsPer100g || 0,
+            maxMacroSumGram: 100,
+            contextLabel: 'Nguyên liệu 100g'
+        });
 
         await existing.save();
 
@@ -521,10 +588,27 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
     const carbs = isAuto
         ? computed.totals.carbs
         : sanitizeNonNegativeNumber(body.carbs ?? existingDish?.carbs, computed.totals.carbs);
-    const servingSizeGram = Math.max(
-        20,
-        Math.round(sanitizeNonNegativeNumber(body.servingSizeGram ?? existingDish?.servingSizeGram, computed.totals.servingSizeGram || 120))
+    const rawServing = Math.round(
+        sanitizeNonNegativeNumber(body.servingSizeGram ?? existingDish?.servingSizeGram, computed.totals.servingSizeGram || 120, 'Khẩu phần (g)')
     );
+    if (!isAuto && (rawServing < 10 || rawServing > 600)) {
+        throw Object.assign(
+            new Error(`Khẩu phần 1 bé mầm non (${rawServing}g) nằm ngoài ngưỡng hợp lý 10g – 600g. Vui lòng kiểm tra lại định lượng.`),
+            { statusCode: 422 }
+        );
+    }
+    const servingSizeGram = Math.max(10, rawServing);
+
+    if (!isAuto) {
+        assertScientificallyPlausibleMacros({
+            calories,
+            protein,
+            fat,
+            carbs,
+            maxMacroSumGram: servingSizeGram,
+            contextLabel: `Món ăn "${cleanName}" (khẩu phần ${servingSizeGram}g)`
+        });
+    }
 
     const manualAllergens = Array.isArray(body.allergens)
         ? body.allergens.map(normalizeAllergen).filter((al) => ALLERGEN_CODES.includes(al))
@@ -681,6 +765,18 @@ const updatePlatformDishHandler = async (req, res) => {
 
         const payload = await buildPlatformDishPayload(req.body || {}, existing);
         Object.assign(existing, payload);
+        if (existing.caloriesPer100g > 900) {
+            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
+        }
+        assertScientificallyPlausibleMacros({
+            calories: existing.caloriesPer100g || 0,
+            protein: existing.proteinPer100g || 0,
+            fat: existing.fatPer100g || 0,
+            carbs: existing.carbsPer100g || 0,
+            maxMacroSumGram: 100,
+            contextLabel: 'Nguyên liệu 100g'
+        });
+
         await existing.save();
         await refreshTemplatesReferencingDish();
 
@@ -949,6 +1045,18 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             existing.averageNutrition = averageNutrition;
         }
 
+        if (existing.caloriesPer100g > 900) {
+            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
+        }
+        assertScientificallyPlausibleMacros({
+            calories: existing.caloriesPer100g || 0,
+            protein: existing.proteinPer100g || 0,
+            fat: existing.fatPer100g || 0,
+            carbs: existing.carbsPer100g || 0,
+            maxMacroSumGram: 100,
+            contextLabel: 'Nguyên liệu 100g'
+        });
+
         await existing.save();
 
         return res.json({
@@ -977,6 +1085,18 @@ const deletePlatformMenuTemplateHandler = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy Bộ Thực đơn Tuần Mẫu' });
         }
         existing.status = 'inactive';
+        if (existing.caloriesPer100g > 900) {
+            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
+        }
+        assertScientificallyPlausibleMacros({
+            calories: existing.caloriesPer100g || 0,
+            protein: existing.proteinPer100g || 0,
+            fat: existing.fatPer100g || 0,
+            carbs: existing.carbsPer100g || 0,
+            maxMacroSumGram: 100,
+            contextLabel: 'Nguyên liệu 100g'
+        });
+
         await existing.save();
         return res.json({
             success: true,

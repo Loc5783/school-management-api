@@ -203,7 +203,9 @@ export default function DishScientificDetailModal({
                   </span>
                 )}
                 <span className="na-badge na-badge-slate">
-                  {stripLeadingEmoji(PROTEIN_GROUP_LABELS_VI[enriched.primaryProteinGroup] || 'Cân đối thực vật')}
+                  {enriched.primaryProteinGroup === 'none' && (!dish?.ingredients || dish.ingredients.length === 0)
+                ? 'Chưa phân nhóm nguyên liệu (nhập tay)'
+                : stripLeadingEmoji(PROTEIN_GROUP_LABELS_VI[enriched.primaryProteinGroup] || 'Cân đối thực vật')}
                 </span>
               </div>
 

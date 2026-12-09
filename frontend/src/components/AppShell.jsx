@@ -172,11 +172,12 @@ const principalNavSections = [
   },
   {
     id: 'principal-school-lookup',
-    label: 'TRA CỨU TRƯỜNG & BÁN TRÚ',
+    label: 'QUẢN LÝ LỚP, TRƯỜNG & BÁN TRÚ',
     icon: 'students',
     theme: 'student',
     items: [
-      { to: '/students', label: 'Hồ sơ Học sinh & Lớp học', icon: 'students' },
+      { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'classes' },
+      { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
       { to: '/attendance', label: 'Điểm danh & Đơn xin nghỉ HS', icon: 'attendance' },
       { to: '/hr', label: 'Nhân sự, Chấm công & Nghỉ phép', icon: 'users' },
       { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
@@ -198,7 +199,7 @@ const vicePrincipalNavSections = [
     items: [
       { to: '/principal', label: 'Điều hành Lớp & Bán trú', icon: 'grid' },
       { to: '/attendance', label: 'Điểm danh các lớp hôm nay', icon: 'attendance' },
-      { to: '/classrooms', label: 'Danh sách Lớp & Giáo viên', icon: 'classes' },
+      { to: '/classrooms', label: 'Quản lý Khung Lớp & Giáo viên', icon: 'classes' },
     ],
   },
   {
@@ -360,6 +361,7 @@ const generalSupervisorNavSections = [
     theme: 'system',
     items: [
       { to: '/staff-workspace', label: 'Bàn làm việc Tổng phụ trách', icon: 'grid' },
+      { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'classes' },
       { to: '/dashboard', label: 'Tổng quan lớp học', icon: 'classes' },
     ],
   },

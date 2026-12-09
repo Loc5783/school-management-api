@@ -146,6 +146,14 @@ export default function StaffOperationalWorkspace() {
   const rawQuickActions = isSupervisor
     ? [
         {
+          to: '/classrooms',
+          icon: 'classes',
+          tone: '#1D4ED8',
+          bg: '#EFF6FF',
+          title: 'Quản lý Khung Lớp học',
+          desc: 'Tạo lớp học mới, cập nhật sĩ số và phân công giáo viên đứng lớp'
+        },
+        {
           to: '/attendance',
           icon: 'attendance',
           tone: '#237B3D',

@@ -18,6 +18,9 @@ const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
 const PlatformAuditLog = require('../../models/zone1_system/PlatformAuditLog');
 const Tenant = require('../../models/zone1_system/Tenant');
 const User = require('../../models/zone1_system/User');
+const Student = require('../../models/zone3_school/Student');
+const Employee = require('../../models/zone2_hr/Employee');
+const { validateVietnamesePhone } = require('../../utils/vietnameseSearch');
 const {
   issueSuperAdminMfaChallenge,
   verifySuperAdminMfaLoginHandler,
@@ -708,7 +711,16 @@ const createSchoolWithAdmin = async (req, res) => {
       });
     }
 
-    const cleanPhone = String(contactPhone || adminPhone || '').trim().slice(0, 25);
+    const phoneCheck = validateVietnamesePhone(contactPhone || adminPhone || '');
+    if (!phoneCheck.valid) {
+      return res.status(422).json({ success: false, message: phoneCheck.message });
+    }
+    const adminPhoneCheck = validateVietnamesePhone(adminPhone || '');
+    if (!adminPhoneCheck.valid) {
+      return res.status(422).json({ success: false, message: `SĐT Admin trường: ${adminPhoneCheck.message}` });
+    }
+
+    const cleanPhone = phoneCheck.cleaned;
     const cleanAddress = String(address || '').trim().slice(0, 300);
     const cleanRepName = String(representativeName || adminFullName || '').trim().slice(0, 120);
     const validPlans = ['trial', 'standard', 'professional', 'enterprise'];
@@ -924,6 +936,18 @@ const updateSchoolAndAdmin = async (req, res) => {
       const tenant = await Tenant.findById(id).session(session);
       if (!tenant) throw Object.assign(new Error('Không tìm thấy trường học'), { statusCode: 404 });
 
+      // Ghi nhận trạng thái trước khi cập nhật để lưu diff chi tiết vào PlatformAuditLog (Q-06)
+      const beforeSnapshot = {
+        name: tenant.name,
+        status: tenant.status,
+        subscriptionPlan: tenant.subscriptionPlan,
+        licenseExpiresAt: tenant.licenseExpiresAt ? new Date(tenant.licenseExpiresAt).toISOString().slice(0, 10) : null,
+        maxCampuses: tenant.quotas?.maxCampuses ?? null,
+        maxStudents: tenant.quotas?.maxStudents ?? null,
+        maxStaff: tenant.quotas?.maxStaff ?? null,
+        enabledModulesCount: Array.isArray(tenant.enabledModules) ? tenant.enabledModules.length : 0
+      };
+
       if (name != null) {
         const cleanName = String(name).trim();
         if (cleanName.length < 2) throw Object.assign(new Error('Tên trường tối thiểu 2 ký tự'), { statusCode: 422 });
@@ -940,7 +964,11 @@ const updateSchoolAndAdmin = async (req, res) => {
         tenant.contactEmail = cleanEmail;
       }
       if (contactPhone != null) {
-        tenant.contactPhone = String(contactPhone).trim().slice(0, 25);
+        const phoneCheck = validateVietnamesePhone(contactPhone);
+        if (!phoneCheck.valid) {
+          throw Object.assign(new Error(phoneCheck.message), { statusCode: 422 });
+        }
+        tenant.contactPhone = phoneCheck.cleaned;
         if (Array.isArray(tenant.campuses) && tenant.campuses[0] && !tenant.campuses[0].phone) {
           tenant.campuses[0].phone = tenant.contactPhone;
         }
@@ -986,6 +1014,9 @@ const updateSchoolAndAdmin = async (req, res) => {
       }
       if ((rawQuotas && typeof rawQuotas === 'object') || req.body?.maxCampuses != null) {
         const requestedMaxCampuses = rawQuotas?.maxCampuses ?? req.body?.maxCampuses ?? tenant.quotas?.maxCampuses;
+        const requestedMaxStudents = rawQuotas?.maxStudents ?? req.body?.maxStudents ?? tenant.quotas?.maxStudents;
+        const requestedMaxStaff = rawQuotas?.maxStaff ?? req.body?.maxStaff ?? tenant.quotas?.maxStaff;
+
         const currentCampusCount = Array.isArray(tenant.campuses)
           ? tenant.campuses.filter((c) => c && c.isActive !== false).length
           : 1;
@@ -995,11 +1026,41 @@ const updateSchoolAndAdmin = async (req, res) => {
             { statusCode: 422 }
           );
         }
+
+        // Chặn hạ hạn mức học sinh / nhân sự thấp hơn quy mô thực tế đang hoạt động của trường (T-03)
+        const [currentActiveStudents, currentActiveStaff] = await Promise.all([
+          Student.countDocuments({
+            tenantId: tenant._id,
+            status: { $nin: ['withdrawn', 'graduated'] }
+          }).session(session),
+          Employee.countDocuments({
+            tenantId: tenant._id,
+            status: 'active'
+          }).session(session)
+        ]);
+
+        if (Number.isFinite(Number(requestedMaxStudents)) && Number(requestedMaxStudents) < currentActiveStudents) {
+          throw Object.assign(
+            new Error(
+              `Không thể hạ hạn mức học sinh (${requestedMaxStudents}) thấp hơn số học sinh đang theo học hiện tại (${currentActiveStudents})`
+            ),
+            { statusCode: 422 }
+          );
+        }
+        if (Number.isFinite(Number(requestedMaxStaff)) && Number(requestedMaxStaff) < currentActiveStaff) {
+          throw Object.assign(
+            new Error(
+              `Không thể hạ hạn mức nhân sự (${requestedMaxStaff}) thấp hơn số hồ sơ nhân sự đang làm việc hiện tại (${currentActiveStaff})`
+            ),
+            { statusCode: 422 }
+          );
+        }
+
         const mergedQuotas = parseQuotasInput(
           {
             maxCampuses: requestedMaxCampuses,
-            maxStudents: rawQuotas?.maxStudents ?? req.body?.maxStudents ?? tenant.quotas?.maxStudents,
-            maxStaff: rawQuotas?.maxStaff ?? req.body?.maxStaff ?? tenant.quotas?.maxStaff
+            maxStudents: requestedMaxStudents,
+            maxStaff: requestedMaxStaff
           },
           settings.preschoolStandards
         );
@@ -1039,7 +1100,11 @@ const updateSchoolAndAdmin = async (req, res) => {
             adminUser.profile.fullName = String(adminFullName).trim().slice(0, 120);
           }
           if (adminPhone != null) {
-            adminUser.profile.phone = String(adminPhone).trim().slice(0, 25);
+            const adminPhoneCheck = validateVietnamesePhone(adminPhone);
+            if (!adminPhoneCheck.valid) {
+              throw Object.assign(new Error(`SĐT Admin trường: ${adminPhoneCheck.message}`), { statusCode: 422 });
+            }
+            adminUser.profile.phone = adminPhoneCheck.cleaned;
           }
           if (cleanNewPass) {
             adminUser.passwordHash = await bcrypt.hash(cleanNewPass, BCRYPT_SALT_ROUNDS);
@@ -1073,6 +1138,39 @@ const updateSchoolAndAdmin = async (req, res) => {
         }
       }
 
+      // Tổng hợp danh sách các trường thực sự thay đổi để lưu Audit Diff rõ ràng (Q-06)
+      const afterSnapshot = {
+        name: tenant.name,
+        status: tenant.status,
+        subscriptionPlan: tenant.subscriptionPlan,
+        licenseExpiresAt: tenant.licenseExpiresAt ? new Date(tenant.licenseExpiresAt).toISOString().slice(0, 10) : null,
+        maxCampuses: tenant.quotas?.maxCampuses ?? null,
+        maxStudents: tenant.quotas?.maxStudents ?? null,
+        maxStaff: tenant.quotas?.maxStaff ?? null,
+        enabledModulesCount: Array.isArray(tenant.enabledModules) ? tenant.enabledModules.length : 0
+      };
+      const fieldLabels = {
+        name: 'Tên trường',
+        status: 'Trạng thái',
+        subscriptionPlan: 'Gói bản quyền',
+        licenseExpiresAt: 'Thời hạn bản quyền',
+        maxCampuses: 'Hạn mức phân hiệu',
+        maxStudents: 'Hạn mức học sinh',
+        maxStaff: 'Hạn mức nhân sự',
+        enabledModulesCount: 'Số phân hệ bật'
+      };
+      const changes = Object.keys(fieldLabels)
+        .filter((k) => beforeSnapshot[k] !== afterSnapshot[k])
+        .map((k) => ({
+          field: k,
+          label: fieldLabels[k],
+          before: beforeSnapshot[k],
+          after: afterSnapshot[k]
+        }));
+      if (cleanNewPass) {
+        changes.push({ field: 'adminPassword', label: 'Mật khẩu Admin trường', before: '***', after: 'Đã đặt lại' });
+      }
+
       await PlatformAuditLog.create(
         [
           {
@@ -1086,7 +1184,8 @@ const updateSchoolAndAdmin = async (req, res) => {
               status: tenant.status,
               enabledModulesCount: tenant.enabledModules?.length,
               quotas: tenant.quotas,
-              passwordReset: Boolean(cleanNewPass)
+              passwordReset: Boolean(cleanNewPass),
+              changes
             }
           }
         ],

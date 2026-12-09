@@ -5,7 +5,12 @@ import Icon from './components/Icon';
 import ModalInteractionGuard from './components/ModalInteractionGuard';
 import Login from './pages/Login';
 import { getStoredSuperAdminUser, getStoredTenant, getStoredUser } from './utils/storage';
-import { getHomePathForUser, isNonSecuritySupportStaff, isVicePrincipal } from './utils/roleWorkspaceConfig';
+import {
+  getHomePathForUser,
+  isGeneralSupervisorTeacher,
+  isNonSecuritySupportStaff,
+  isVicePrincipal
+} from './utils/roleWorkspaceConfig';
 import {
   MODULE_LABELS,
   MODULE_METADATA,
@@ -265,7 +270,7 @@ function InternalAccountRoute({ children }) {
 function ClassroomRoute({ children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
-  return ['admin', 'principal'].includes(user.role)
+  return ['admin', 'principal'].includes(user.role) || isGeneralSupervisorTeacher(user)
     ? children
     : <Navigate to={getRoleHomePath(user)} replace />;
 }
@@ -328,7 +333,7 @@ function App() {
             {/* 1. Chức năng Hệ thống Trường, Phân hiệu, Tài khoản, Thiết bị & Nhật ký */}
             <Route path="/parent-accounts" element={<RoleRoute roles={['admin']}><Navigate to="/accounts?tab=parents" replace /></RoleRoute>} />
             <Route path="/accounts" element={<RoleRoute roles={['admin', 'hr']}><ModuleGateRoute moduleKey="accounts"><AccountManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/campuses" element={<ClassroomRoute><SchoolCampusManagement /></ClassroomRoute>} />
+            <Route path="/campuses" element={<RoleRoute roles={['admin', 'principal']}><SchoolCampusManagement /></RoleRoute>} />
             <Route path="/classrooms" element={<ClassroomRoute><ModuleGateRoute moduleKey="classrooms"><ClassroomManagement /></ModuleGateRoute></ClassroomRoute>} />
             <Route path="/devices" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
             <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournal /></RoleRoute>} />

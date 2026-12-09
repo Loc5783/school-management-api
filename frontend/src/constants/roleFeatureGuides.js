@@ -69,7 +69,7 @@ export const FEATURE_GUIDES = [
       'Trên góc phải thanh tiêu đề Trung tâm Đa Trường, bấm nút xanh "+ Cấp phép trường".',
       'Điền thông tin định danh nhà trường (Tên trường, Mã định danh trường viết hoa không dấu, Địa chỉ, Người đại diện).',
       'Thiết lập Gói cước (Dùng thử / Tiêu chuẩn / Toàn diện / Mở rộng), hạn mức số học sinh tối đa và tích chọn các phân hệ Add-on trường đăng ký sử dụng.',
-      'Nhập thông tin Tài khoản Quản trị viên Nhà trường (Username, Mật khẩu khởi tạo, Họ tên, Email/SĐT) rồi bấm "Cấp phép & Khởi tạo Trường".',
+      'Nhập thông tin Tài khoản Quản trị viên Nhà trường (Username, Mật khẩu khởi tạo, Họ tên, Email/SĐT) rồi bấm "Tạo trường & Bàn giao Tài khoản Admin".',
     ],
     fields: [
       {

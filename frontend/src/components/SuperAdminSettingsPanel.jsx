@@ -263,6 +263,57 @@ export default function SuperAdminSettingsPanel({
     e.preventDefault();
     // Chặn bấm đúp đồng bộ bằng ref ngay trong cùng 1 frame trước khi React kịp re-render
     if (savingLockRef.current || saving) return;
+
+    // Bước 1: Kiểm tra tính hợp lệ đầu vào bằng thông báo tiếng Việt rõ ràng (C-02, C-03, T-05)
+    const cleanSystemName = String(form.branding.systemName || '').trim();
+    if (cleanSystemName.length < 2) {
+      setNotice({ type: 'error', text: 'Tên Nền tảng Phần mềm SaaS phải có tối thiểu 2 ký tự.' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const cleanEmail = String(form.branding.supportEmail || '').trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setNotice({ type: 'error', text: 'Email bộ phận hỗ trợ kỹ thuật chưa đúng định dạng (VD: support@kindexa.edu.vn).' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const cleanHotline = String(form.branding.supportHotline || '').trim();
+    if (cleanHotline) {
+      const digitCount = (cleanHotline.match(/\d/g) || []).length;
+      if (!/^[\d\s+\-.()]{4,40}$/.test(cleanHotline) || digitCount < 4) {
+        setNotice({
+          type: 'error',
+          text: 'Hotline kỹ thuật không hợp lệ. Vui lòng nhập số tổng đài hoặc số điện thoại hợp lệ (VD: 1900 6868 hoặc 0912 345 678).'
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+    if (form.systemBanner.enabled && !String(form.systemBanner.message || '').trim()) {
+      setNotice({ type: 'error', text: 'Vui lòng nhập nội dung thông báo trước khi bật System Banner.' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (form.maintenanceMode.enabled && !String(form.maintenanceMode.message || '').trim()) {
+      setNotice({ type: 'error', text: 'Vui lòng nhập thông báo bảo trì khi bật Chế độ Bảo trì Máy chủ.' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const basePrice = Number(form.saasPricing.basePricePerStudentYear);
+    if (!Number.isFinite(basePrice) || basePrice < 10000 || basePrice > 50000000) {
+      setNotice({
+        type: 'error',
+        text: 'Đơn giá Gói Nền chuẩn / 1 Học sinh / Năm tối thiểu phải từ 10.000 đ trở lên (không được đặt bằng 0 đ).'
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (!/^\d{4}-\d{4}$/.test(String(form.preschoolStandards.defaultSchoolYear || '').trim())) {
+      setNotice({ type: 'error', text: 'Năm học mặc định phải theo định dạng YYYY-YYYY (VD: 2026-2027).' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     savingLockRef.current = true;
     setSaving(true);
     setNotice(null);
@@ -282,6 +333,7 @@ export default function SuperAdminSettingsPanel({
         type: 'error',
         text: err.response?.data?.message || 'Không thể lưu cấu hình hệ thống. Vui lòng kiểm tra lại dữ liệu vừa nhập.'
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       savingLockRef.current = false;
       setSaving(false);
@@ -358,7 +410,7 @@ export default function SuperAdminSettingsPanel({
           </div>
         )}
 
-        <form className="hn-campus-settings-form" autoComplete="off" onSubmit={handleSubmit}>
+        <form className="hn-campus-settings-form" autoComplete="off" noValidate onSubmit={handleSubmit}>
           {/* KHỐI 1: THÔNG TIN ĐƠN VỊ CUNG CẤP PHẦN MỀM & LIÊN HỆ KỸ THUẬT */}
           <section className="hn-form-section-card">
             <div className="hn-section-head">
@@ -654,7 +706,8 @@ export default function SuperAdminSettingsPanel({
                     <input
                       id="sa-base-price-stu"
                       type="number"
-                      min={0}
+                      min={10000}
+                      max={50000000}
                       step={5000}
                       required
                       value={form.saasPricing.basePricePerStudentYear}
@@ -671,7 +724,7 @@ export default function SuperAdminSettingsPanel({
                     <span className="hn-input-suffix-tag">đ/HS/năm</span>
                   </div>
                   <span className="hn-field-hint">
-                    Khuyến nghị thị trường mầm non: 80.000 đ – 120.000 đ / học sinh / năm
+                    Hiển thị: <strong>{formatFullVnd(form.saasPricing.basePricePerStudentYear || 0)}</strong>/HS/năm · Khuyến nghị: 80.000 đ – 120.000 đ (tối thiểu 10.000 đ)
                   </span>
                 </div>
 
@@ -738,6 +791,11 @@ export default function SuperAdminSettingsPanel({
                               handleModulePricingChange(mod.moduleKey, 'price', e.target.value)
                             }
                           />
+                          {!isIncluded && (
+                            <span className="sa-price-formatted-hint">
+                              {formatFullVnd(mod.price || 0)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -986,7 +1044,7 @@ export default function SuperAdminSettingsPanel({
         </form>
 
         {/* KHỐI 5: BẢO MẬT TÀI KHOẢN QUẢN TRỊ TỔNG (SUPERADMIN CREDENTIALS) */}
-        <form className="hn-form-section-card" autoComplete="off" onSubmit={handleSaveSuperAdminCredentials}>
+        <form className="hn-form-section-card" autoComplete="off" noValidate onSubmit={handleSaveSuperAdminCredentials}>
           <div className="hn-section-head">
             <span className="hn-section-icon purple">
               <Icon name="users" size={20} />
@@ -1289,70 +1347,87 @@ export default function SuperAdminSettingsPanel({
         </div>
       </div>
 
-      {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI */}
+      {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI — LUÔN PHẢN ÁNH ĐÚNG TRẠNG THÁI ĐÃ LƯU TRÊN MÁY CHỦ (V-02) */}
       <aside className="hn-settings-summary-aside">
         <div className="hn-summary-card">
-          <p className="card-kicker" style={{ color: '#237B3D' }}>TRẠNG THÁI HẠ TẦNG HIỆN HÀNH</p>
-          <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-            {form.branding.systemName || 'Kindexa'}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <p className="card-kicker" style={{ color: '#237B3D', margin: 0 }}>TRẠNG THÁI HẠ TẦNG HIỆN HÀNH</p>
+            {hasUnsavedChanges && (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  border: '1px solid #fcd34d'
+                }}
+              >
+                Có thay đổi chưa lưu
+              </span>
+            )}
+          </div>
+          <h3 style={{ margin: '6px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
+            {savedSnapshot.branding.systemName || 'Kindexa'}
           </h3>
           <p style={{ margin: 0, fontSize: 12.2, color: '#64748b', lineHeight: 1.45 }}>
-            Tóm tắt nhanh cấu hình phân phối phần mềm đang áp dụng cho <strong>{schools.length} trường thành viên</strong>.
+            Cấu hình đang thực sự có hiệu lực trên máy chủ cho <strong>{schools.length} trường thành viên</strong>.
           </p>
 
           <div className="hn-summary-list">
             <div className="hn-summary-row">
               <span>Hotline kỹ thuật</span>
-              <strong>{form.branding.supportHotline || '—'}</strong>
+              <strong>{savedSnapshot.branding.supportHotline || '—'}</strong>
             </div>
             <div className="hn-summary-row">
               <span>System Banner</span>
-              <strong style={{ color: form.systemBanner.enabled ? '#237B3D' : '#64748b' }}>
-                {form.systemBanner.enabled
-                  ? targetCodes.length === 0
+              <strong style={{ color: savedSnapshot.systemBanner.enabled ? '#237B3D' : '#64748b' }}>
+                {savedSnapshot.systemBanner.enabled
+                  ? (savedSnapshot.systemBanner.targetSchoolCodes || []).length === 0
                     ? 'Đang phát toàn chuỗi'
-                    : `Đang phát (${targetCodes.length} trường)`
+                    : `Đang phát (${(savedSnapshot.systemBanner.targetSchoolCodes || []).length} trường)`
                   : 'Đang tắt'}
               </strong>
             </div>
             <div className="hn-summary-row">
               <span>Chế độ bảo trì</span>
-              <strong style={{ color: form.maintenanceMode.enabled ? '#e11d48' : '#15803d' }}>
-                {form.maintenanceMode.enabled ? 'Đang bật bảo trì' : 'Hoạt động bình thường'}
+              <strong style={{ color: savedSnapshot.maintenanceMode.enabled ? '#e11d48' : '#15803d' }}>
+                {savedSnapshot.maintenanceMode.enabled ? 'Đang bật bảo trì' : 'Hoạt động bình thường'}
               </strong>
             </div>
             <div className="hn-summary-row">
               <span>Đơn giá Gói Nền</span>
               <strong style={{ color: '#15803d' }}>
-                {formatFullVnd(form.saasPricing.basePricePerStudentYear || 0)}/HS/năm
+                {formatFullVnd(savedSnapshot.saasPricing.basePricePerStudentYear || 0)}/HS/năm
               </strong>
             </div>
             <div className="hn-summary-row">
               <span>Các gói Add-on mở bán</span>
               <strong>
-                {(form.saasPricing.allModulePricing || []).filter((m) => m.pricingMode !== 'included').length} gói (tối thiểu{' '}
-                {form.saasPricing.minBillableStudentsPerSchool || 0} HS)
+                {(savedSnapshot.saasPricing.allModulePricing || []).filter((m) => m.pricingMode !== 'included').length} gói (tối thiểu{' '}
+                {savedSnapshot.saasPricing.minBillableStudentsPerSchool || 0} HS)
               </strong>
             </div>
             <div className="hn-summary-row">
               <span>Năm học mặc định</span>
-              <strong>{form.preschoolStandards.defaultSchoolYear || '—'}</strong>
+              <strong>{savedSnapshot.preschoolStandards.defaultSchoolYear || '—'}</strong>
             </div>
             <div className="hn-summary-row">
               <span>Gói mặc định trường mới</span>
               <strong>
-                {form.preschoolStandards.defaultMaxStudentsPerSchool} HS ·{' '}
-                {form.preschoolStandards.defaultMaxStaffPerSchool || 200} NS
+                {savedSnapshot.preschoolStandards.defaultMaxStudentsPerSchool} HS ·{' '}
+                {savedSnapshot.preschoolStandards.defaultMaxStaffPerSchool || 200} NS
               </strong>
             </div>
             <div className="hn-summary-row">
               <span>Phiên đăng nhập</span>
-              <strong>{form.securityPolicy.sessionTimeoutHours} giờ</strong>
+              <strong>{savedSnapshot.securityPolicy.sessionTimeoutHours} giờ</strong>
             </div>
             <div className="hn-summary-row">
               <span>Lá chắn Anti-Bot</span>
-              <strong style={{ color: form.securityPolicy.antiBotShieldEnabled ? '#15803d' : '#d97706' }}>
-                {form.securityPolicy.antiBotShieldEnabled ? 'Đang bảo vệ' : 'Đang tắt'}
+              <strong style={{ color: savedSnapshot.securityPolicy.antiBotShieldEnabled ? '#15803d' : '#d97706' }}>
+                {savedSnapshot.securityPolicy.antiBotShieldEnabled ? 'Đang bảo vệ' : 'Đang tắt'}
               </strong>
             </div>
           </div>

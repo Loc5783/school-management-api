@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
@@ -7,6 +7,7 @@ import {
   updateSuperAdminSchoolAccount
 } from '../api/multiSchool';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
+import { validateVietnamesePhoneClient } from '../utils/vietnameseSearch';
 
 const ROLE_META = [
   { key: 'all', label: 'Tất cả tài khoản', badgeClass: 'neutral' },
@@ -85,6 +86,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
   const [showPass, setShowPass] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const formErrorRef = useRef(null);
 
   // Phiếu bàn giao 1 chạm ngay khi vừa tạo / đổi mật khẩu
   const [handover, setHandover] = useState(null);
@@ -157,18 +159,20 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
 
   const openCreateForm = (defaultRole = 'admin') => {
     setFormError('');
+    setNotice(null);
     setEditingAcc(null);
     setShowPass(true);
     setForm({
       ...makeEmptyAccountForm(schoolMeta?.code || school?.code),
       role: defaultRole,
-      username: defaultRole === 'admin' ? '' : ''
+      username: ''
     });
     setFormMode('create');
   };
 
   const openEditForm = (acc, prefillResetPass = false) => {
     setFormError('');
+    setNotice(null);
     setEditingAcc(acc);
     setShowPass(prefillResetPass);
     setForm({
@@ -183,62 +187,103 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     setFormMode('edit');
   };
 
+  const showFormValidationError = (message) => {
+    setFormError(message);
+    window.requestAnimationFrame(() => {
+      formErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
   const handleSubmitForm = async (e) => {
     e.preventDefault();
     if (submitting) return;
+
+    // Kiểm tra đầu vào tiếng Việt trước khi gửi API (T-02, T-05, T-06)
+    const cleanFullName = form.fullName.trim();
+    const cleanUsername = form.username.trim();
+    const cleanEmail = form.email.trim();
+    const cleanPass = form.password.trim();
+
+    if (!cleanFullName) {
+      showFormValidationError('Vui lòng nhập họ và tên người sử dụng.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername)) {
+      showFormValidationError('Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự, không khoảng trắng).');
+      return;
+    }
+    const phoneCheck = validateVietnamesePhoneClient(form.phone);
+    if (!phoneCheck.valid) {
+      showFormValidationError(phoneCheck.message);
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      showFormValidationError('Email liên hệ chưa đúng định dạng (VD: ten@truong.edu.vn).');
+      return;
+    }
+    if (formMode === 'create' && cleanPass.length < 6) {
+      showFormValidationError('Mật khẩu khởi tạo bàn giao phải có tối thiểu 6 ký tự.');
+      return;
+    }
+    if (formMode === 'edit' && cleanPass && cleanPass.length < 6) {
+      showFormValidationError('Mật khẩu mới phải có tối thiểu 6 ký tự (hoặc để trống nếu giữ nguyên).');
+      return;
+    }
+
     setSubmitting(true);
     setFormError('');
+    setNotice(null);
     const roleLabel = ROLE_META.find((r) => r.key === form.role)?.label || form.role;
 
     try {
       if (formMode === 'create') {
         const res = await createSuperAdminSchoolAccount(schoolId, {
           role: form.role,
-          username: form.username.trim(),
-          password: form.password,
+          username: cleanUsername,
+          password: cleanPass,
           profile: {
-            fullName: form.fullName.trim(),
+            fullName: cleanFullName,
             phone: form.phone.trim(),
-            email: form.email.trim()
+            email: cleanEmail
           }
         });
         setHandover({
           schoolCode: schoolMeta?.code || school?.code,
           schoolName: schoolMeta?.name || school?.name,
           roleLabel,
-          fullName: form.fullName.trim(),
-          username: form.username.trim(),
-          password: form.password
+          fullName: cleanFullName,
+          username: cleanUsername,
+          password: cleanPass
         });
-        setNotice({ type: 'success', text: res.data?.message || `Đã cấp tài khoản @${form.username.trim()} thành công.` });
+        setNotice({ type: 'success', text: res.data?.message || `Đã cấp tài khoản @${cleanUsername} thành công.` });
       } else if (formMode === 'edit' && editingAcc) {
         const payload = {
-          username: form.username.trim(),
+          username: cleanUsername,
           status: form.status,
           profile: {
-            fullName: form.fullName.trim(),
+            fullName: cleanFullName,
             phone: form.phone.trim(),
-            email: form.email.trim()
+            email: cleanEmail
           }
         };
         if (editingAcc.role !== 'parent') {
           payload.role = form.role;
         }
-        if (form.password.trim()) {
-          payload.password = form.password.trim();
+        if (cleanPass) {
+          payload.password = cleanPass;
         }
         const res = await updateSuperAdminSchoolAccount(schoolId, editingAcc._id, payload);
-        if (form.password.trim()) {
+        if (cleanPass) {
           setHandover({
             schoolCode: schoolMeta?.code || school?.code,
             schoolName: schoolMeta?.name || school?.name,
             roleLabel,
-            fullName: form.fullName.trim(),
-            username: form.username.trim(),
-            password: form.password.trim()
+            fullName: cleanFullName,
+            username: cleanUsername,
+            password: cleanPass
           });
         }
-        setNotice({ type: 'success', text: res.data?.message || `Đã cập nhật tài khoản @${form.username.trim()}.` });
+        setNotice({ type: 'success', text: res.data?.message || `Đã cập nhật tài khoản @${cleanUsername}.` });
       }
 
       setFormMode(null);
@@ -246,7 +291,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       await fetchAccounts(pagination.page);
       onChanged?.();
     } catch (err) {
-      setFormError(err.response?.data?.message || 'Không thể lưu thông tin tài khoản.');
+      showFormValidationError(err.response?.data?.message || 'Không thể lưu thông tin tài khoản.');
     } finally {
       setSubmitting(false);
     }
@@ -419,7 +464,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
 
         {/* KHUNG TẠO MỚI HOẶC CẬP NHẬT / ĐẶT LẠI MẬT KHẨU TÀI KHOẢN */}
         {formMode && (
-          <form className="sa-account-inline-form student-form" autoComplete="off" onSubmit={handleSubmitForm}>
+          <form className="sa-account-inline-form student-form" autoComplete="off" noValidate onSubmit={handleSubmitForm}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
               <div>
                 <p className="card-kicker" style={{ margin: 0, color: '#1B6B32' }}>
@@ -445,7 +490,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
             </div>
 
             {formError && (
-              <div className="account-modal-error" role="alert">
+              <div ref={formErrorRef} className="account-modal-error" role="alert">
                 <Icon name="alertCircle" size={16} />
                 <span>{formError}</span>
               </div>
@@ -547,8 +592,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   : 'Mật khẩu mới (để trống nếu giữ nguyên mật khẩu hiện tại)'}
                 <div className="password-field-group">
                   <input
+                    name={`sa_acc_pwd_${formMode}_${editingAcc?._id || 'new'}`}
                     type={showPass ? 'text' : 'password'}
                     autoComplete="new-password"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     required={formMode === 'create'}
                     minLength={formMode === 'create' || form.password ? 6 : 0}
                     placeholder={
@@ -732,7 +780,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                               onClick={() => handleToggleLock(acc)}
                               disabled={submitting}
                             >
-                              {acc.status === 'active' ? 'Khóa' : 'Mở'}
+                              {acc.status === 'active' ? 'Khóa' : 'Mở khóa'}
                             </button>
                           </div>
                         </td>

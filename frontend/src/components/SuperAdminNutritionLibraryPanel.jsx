@@ -36,6 +36,7 @@ import {
   evaluateClientDayCompatibility
 } from '../utils/nutritionScienceEngine';
 import { formatUnitVi, useModalIsolation } from '../utils/nutritionHelpers';
+import { matchesVietnameseKeyword } from '../utils/vietnameseSearch';
 import '../styles/nutritionAccessibleUi.css';
 
 const stripLeadingEmoji = (text = '') =>
@@ -209,6 +210,8 @@ export default function SuperAdminNutritionLibraryPanel() {
   const [editingIng, setEditingIng] = useState(null);
   const [ingForm, setIngForm] = useState(emptyIngredientForm);
   const [savingIng, setSavingIng] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null); // Modal xác nhận xóa trong ứng dụng thay window.confirm (M-07)
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const anyModalOpen = dishModalOpen || tplModalOpen || ingModalOpen;
   const anySaving = savingDish || savingTpl || savingIng;
@@ -255,12 +258,11 @@ export default function SuperAdminNutritionLibraryPanel() {
   );
 
   const filteredDishes = useMemo(() => {
-    const q = dishSearch.trim().toLocaleLowerCase('vi-VN');
     return dishes.filter((d) => {
       if (dishCategoryFilter !== 'all' && d.category !== dishCategoryFilter) return false;
       if (dishRegionFilter !== 'all_regions' && d.region !== dishRegionFilter && d.region !== 'all_regions') return false;
       if (dishAllergySafeOnly && !d.isAllergyAlternative) return false;
-      if (q && !String(d.name || '').toLocaleLowerCase('vi-VN').includes(q) && !String(d.code || '').toLowerCase().includes(q)) {
+      if (!matchesVietnameseKeyword(dishSearch, [d.name, d.code])) {
         return false;
       }
       return true;
@@ -274,24 +276,29 @@ export default function SuperAdminNutritionLibraryPanel() {
     return filteredDishes.slice(start, start + DISH_PAGE_SIZE);
   }, [filteredDishes, safeDishPage]);
 
-  const filteredTemplates = useMemo(
-    () =>
-      templates.filter((t) => {
+  // Sắp xếp 12 Bộ Thực đơn Tuần Mẫu đúng thứ tự số học 1..12 thay vì thứ tự ngẫu nhiên (M-05)
+  const filteredTemplates = useMemo(() => {
+    const extractOrder = (tpl) => {
+      const mName = String(tpl?.name || '').match(/(?:số|mẫu|tuần|#)\s*(\d+)/i) || String(tpl?.name || '').match(/^(\d+)\b/);
+      if (mName) return Number(mName[1]);
+      const mCode = String(tpl?.code || '').match(/(\d+)/);
+      return mCode ? Number(mCode[1]) : 9999;
+    };
+    return templates
+      .filter((t) => {
         if (tplAgeFilter !== 'all' && t.targetAgeGroup !== tplAgeFilter) return false;
         if (tplScheduleFilter !== 'all' && (t.mealScheduleMode || 'full_boarding_breakfast') !== tplScheduleFilter) return false;
         return true;
-      }),
-    [templates, tplAgeFilter, tplScheduleFilter]
-  );
+      })
+      .sort((a, b) => {
+        const diff = extractOrder(a) - extractOrder(b);
+        if (diff !== 0) return diff;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+      });
+  }, [templates, tplAgeFilter, tplScheduleFilter]);
 
   const filteredIngredients = useMemo(() => {
-    const q = ingSearch.trim().toLocaleLowerCase('vi-VN');
-    return ingredients.filter(
-      (ing) =>
-        !q ||
-        String(ing.name || '').toLocaleLowerCase('vi-VN').includes(q) ||
-        String(ing.code || '').toLowerCase().includes(q)
-    );
+    return ingredients.filter((ing) => matchesVietnameseKeyword(ingSearch, [ing.name, ing.code]));
   }, [ingredients, ingSearch]);
 
   const totalIngPages = Math.max(1, Math.ceil(filteredIngredients.length / ING_PAGE_SIZE));
@@ -454,15 +461,37 @@ export default function SuperAdminNutritionLibraryPanel() {
       setModalError('Hãy thêm ít nhất 1 nguyên liệu định lượng hoặc chuyển sang chế độ "Nhập / Chỉnh tay Kcal – P – L – G".');
       return;
     }
+    const isAuto = dishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishComputed.rows.length > 0;
+    if (!isAuto) {
+      const serving = Number(dishForm.servingSizeGram);
+      const cal = Number(dishForm.calories) || 0;
+      const p = Number(dishForm.protein) || 0;
+      const l = Number(dishForm.fat) || 0;
+      const g = Number(dishForm.carbs) || 0;
+      if (!Number.isFinite(serving) || serving < 10 || serving > 600) {
+        setModalError('Khẩu phần 1 bé mầm non phải từ 10g đến 600g. Vui lòng kiểm tra lại định lượng.');
+        return;
+      }
+      if (p + l + g > serving) {
+        setModalError(`Tổng Đạm + Béo + Tinh bột (${(p + l + g).toFixed(1)}g) không thể lớn hơn khẩu phần (${serving}g).`);
+        return;
+      }
+      const expectedKcal = Math.round(p * 4 + l * 9 + g * 4);
+      if (expectedKcal >= 40 && (cal < Math.floor(expectedKcal * 0.55) || cal > Math.ceil(expectedKcal * 1.65))) {
+        setModalError(
+          `Năng lượng (${cal} Kcal) không khớp với Đạm/Béo/Tinh bột đã nhập (ước tính ~${expectedKcal} Kcal theo 4P + 9L + 4G). Vui lòng kiểm tra lại.`
+        );
+        return;
+      }
+    }
     try {
       setSavingDish(true);
-      const isAuto = dishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishComputed.rows.length > 0;
       const payload = {
         ...dishForm,
         name: String(dishForm.name || '').trim(),
         servingSizeGram: isAuto
           ? liveDishComputed.servingSizeGram
-          : Math.max(20, Number(dishForm.servingSizeGram) || 150)
+          : Math.max(10, Number(dishForm.servingSizeGram) || 150)
       };
       if (editingDish) {
         const res = await updatePlatformDish(editingDish._id, payload);
@@ -480,15 +509,18 @@ export default function SuperAdminNutritionLibraryPanel() {
     }
   };
 
-  const handleDeleteDish = async (dish) => {
-    if (!window.confirm(`Xóa hoặc ngừng sử dụng món chuẩn "${dish.name}" khỏi Kho Chuẩn Kindexa?`)) return;
-    try {
-      const res = await deletePlatformDish(dish._id);
-      setBanner({ type: 'success', text: res.data?.message || 'Đã cập nhật trạng thái món ăn' });
-      await loadLibrary();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Không thể xóa món ăn chuẩn' });
-    }
+  const handleDeleteDish = (dish) => {
+    setConfirmAction({
+      title: `Gỡ món "${dish.name}" khỏi Kho Chuẩn Kindexa?`,
+      description:
+        'Nếu món đang được dùng trong Thực đơn Tuần Mẫu hoặc thực đơn của trường, hệ thống sẽ chuyển sang trạng thái ngừng hiển thị để bảo toàn dữ liệu cũ; ngược lại sẽ xóa hoàn toàn khỏi Kho Chuẩn.',
+      confirmLabel: 'Xác nhận gỡ món',
+      onConfirm: async () => {
+        const res = await deletePlatformDish(dish._id);
+        setBanner({ type: 'success', text: res.data?.message || 'Đã gỡ món khỏi Kho Chuẩn Kindexa' });
+        await loadLibrary();
+      }
+    });
   };
 
   // --- Handlers Bộ Thực đơn Tuần Mẫu ---
@@ -630,15 +662,17 @@ export default function SuperAdminNutritionLibraryPanel() {
     }
   };
 
-  const handleDeleteTemplate = async (tpl) => {
-    if (!window.confirm(`Ngừng hiển thị Bộ Thực đơn Mẫu "${tpl.name}" đối với các trường?`)) return;
-    try {
-      const res = await deletePlatformMenuTemplate(tpl._id);
-      setBanner({ type: 'success', text: res.data?.message || 'Đã ngừng áp dụng Bộ Thực đơn Mẫu' });
-      await loadLibrary();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Không thể xóa Bộ Thực đơn Mẫu' });
-    }
+  const handleDeleteTemplate = (tpl) => {
+    setConfirmAction({
+      title: `Ngừng hiển thị Bộ Thực đơn Mẫu "${tpl.name}"?`,
+      description: 'Bộ thực đơn tuần mẫu này sẽ không còn xuất hiện trong danh sách gợi ý cho các trường mới, dữ liệu tuần cũ đã áp dụng vẫn được giữ nguyên.',
+      confirmLabel: 'Xác nhận ngừng hiển thị',
+      onConfirm: async () => {
+        const res = await deletePlatformMenuTemplate(tpl._id);
+        setBanner({ type: 'success', text: res.data?.message || 'Đã ngừng áp dụng Bộ Thực đơn Mẫu' });
+        await loadLibrary();
+      }
+    });
   };
 
   // --- Handlers Nguyên liệu 100g ---
@@ -683,6 +717,25 @@ export default function SuperAdminNutritionLibraryPanel() {
       setModalError('Vui lòng nhập tên nguyên liệu chuẩn.');
       return;
     }
+    const cal = Number(ingForm.caloriesPer100g) || 0;
+    const p = Number(ingForm.proteinPer100g) || 0;
+    const l = Number(ingForm.fatPer100g) || 0;
+    const g = Number(ingForm.carbsPer100g) || 0;
+    if (cal > 900) {
+      setModalError('Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.');
+      return;
+    }
+    if (p + l + g > 100) {
+      setModalError(`Tổng Đạm + Béo + Tinh bột (${(p + l + g).toFixed(1)}g) không thể vượt quá 100g trên 100g thực phẩm.`);
+      return;
+    }
+    const expectedKcal = Math.round(p * 4 + l * 9 + g * 4);
+    if (expectedKcal >= 40 && (cal < Math.floor(expectedKcal * 0.55) || cal > Math.ceil(expectedKcal * 1.65))) {
+      setModalError(
+        `Năng lượng (${cal} Kcal/100g) không khớp với Đạm/Béo/Tinh bột (ước tính ~${expectedKcal} Kcal theo 4P + 9L + 4G). Vui lòng kiểm tra lại.`
+      );
+      return;
+    }
     try {
       setSavingIng(true);
       if (editingIng) {
@@ -701,15 +754,18 @@ export default function SuperAdminNutritionLibraryPanel() {
     }
   };
 
-  const handleDeleteIng = async (ing) => {
-    if (!window.confirm(`Xóa hoặc ngừng sử dụng nguyên liệu "${ing.name}"?`)) return;
-    try {
-      const res = await deletePlatformIngredient(ing._id);
-      setBanner({ type: 'success', text: res.data?.message || 'Đã cập nhật nguyên liệu' });
-      await loadLibrary();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Không thể xóa nguyên liệu' });
-    }
+  const handleDeleteIng = (ing) => {
+    setConfirmAction({
+      title: `Xóa nguyên liệu "${ing.name}" (${ing.code})?`,
+      description:
+        'Nếu nguyên liệu chưa gắn với món ăn hay kho trường nào, hệ thống sẽ xóa hoàn toàn khỏi Bảng 100g; nếu đang được sử dụng sẽ chuyển sang ngừng dùng để bảo toàn công thức.',
+      confirmLabel: 'Xác nhận xóa nguyên liệu',
+      onConfirm: async () => {
+        const res = await deletePlatformIngredient(ing._id);
+        setBanner({ type: 'success', text: res.data?.message || 'Đã cập nhật nguyên liệu chuẩn' });
+        await loadLibrary();
+      }
+    });
   };
 
   const autoDetectedAllergenSet = useMemo(
@@ -881,6 +937,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                 ['all', 'Tất cả nhóm'],
                 ['main_course', 'Món chính / Sáng / Trưa'],
                 ['stir_fry', 'Rau củ xào / Luộc'],
+                ['side_dish', 'Món ăn kèm / Phụ trưa'],
                 ['soup', 'Canh / Súp'],
                 ['snack', 'Bữa phụ / Xế'],
                 ['dessert', 'Tráng miệng'],
@@ -1393,7 +1450,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                       <th>Đạm · Béo · Bột</th>
                       <th>Canxi · Sắt · Xơ</th>
                       <th>Dị nguyên</th>
-                      <th>Thao tác</th>
+                      <th style={{ position: 'sticky', right: 0, background: '#FAF2DD', zIndex: 2, boxShadow: '-4px 0 8px rgba(15, 23, 42, 0.06)' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1420,7 +1477,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                             ? ing.allergens.map((al) => ALLERGEN_LABELS_VI[al] || al).join(', ')
                             : 'An toàn'}
                         </td>
-                        <td>
+                        <td style={{ position: 'sticky', right: 0, background: '#FFFFFF', zIndex: 1, boxShadow: '-4px 0 8px rgba(15, 23, 42, 0.06)' }}>
                           <div style={{ display: 'flex', gap: 8 }}>
                             <button
                               type="button"
@@ -2520,6 +2577,64 @@ export default function SuperAdminNutritionLibraryPanel() {
         onClose={() => setLegalModalOpen(false)}
         customLegalDocs={legalDocs}
       />
+
+      {/* MODAL XÁC NHẬN GỠ / XÓA TRONG ỨNG DỤNG THAY window.confirm (M-07) */}
+      {confirmAction &&
+        createPortal(
+          <div className="account-modal-backdrop" role="presentation" style={{ zIndex: 1300 }}>
+            <div
+              className="account-modal-card"
+              role="alertdialog"
+              aria-modal="true"
+              style={{ width: 'min(520px, 94vw)', padding: 0, overflow: 'hidden' }}
+            >
+              <div style={{ padding: '18px 22px', borderBottom: '1px solid #FECACA', background: '#FEF2F2', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ color: '#DC2626', display: 'inline-flex' }}>
+                  <Icon name="alertCircle" size={22} />
+                </span>
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: '#991B1B' }}>
+                  {confirmAction.title}
+                </h3>
+              </div>
+              <div style={{ padding: '18px 22px', fontSize: 14.5, lineHeight: 1.55, color: '#1E293B' }}>
+                {confirmAction.description}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={confirmBusy}
+                  onClick={() => setConfirmAction(null)}
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  className="button button-danger"
+                  disabled={confirmBusy}
+                  onClick={async () => {
+                    setConfirmBusy(true);
+                    try {
+                      await confirmAction.onConfirm();
+                      setConfirmAction(null);
+                    } catch (err) {
+                      setBanner({
+                        type: 'error',
+                        text: err.response?.data?.message || 'Thao tác không thành công, vui lòng thử lại.'
+                      });
+                      setConfirmAction(null);
+                    } finally {
+                      setConfirmBusy(false);
+                    }
+                  }}
+                >
+                  {confirmBusy ? 'Đang xử lý...' : confirmAction.confirmLabel || 'Xác nhận'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
