@@ -2,7 +2,7 @@ import { Suspense, createContext, useCallback, useContext, useEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon';
-import { HoaNangBrandMark } from './HoaNangBrandAssets';
+import { HoaNangBrandMark } from './KindexaBrandAssets';
 import RoleFeatureGuideModal from './RoleFeatureGuideModal';
 import LegalComplianceModal from './LegalComplianceModal';
 import AppErrorBoundary from './ErrorBoundary';

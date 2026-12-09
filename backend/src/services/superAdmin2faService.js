@@ -11,20 +11,20 @@
  */
 
 const crypto = require('crypto');
-const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
-const MfaChallenge = require('../../models/zone1_system/MfaChallenge');
-const PlatformAuditLog = require('../../models/zone1_system/PlatformAuditLog');
+const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
+const MfaChallenge = require('../models/zone1_system/MfaChallenge');
+const PlatformAuditLog = require('../models/zone1_system/PlatformAuditLog');
 const {
   generateTotpSecret,
   verifyTotpWithStep,
   encryptTotpSecret,
   decryptTotpSecret
-} = require('./totpHelper');
+} = require('../saas/utils/totpHelper');
 const {
   generateMfaChallengeToken,
   generatePlatformAdminToken,
   verifySaasToken
-} = require('./saasJwt');
+} = require('../saas/utils/saasJwt');
 
 const resolve2faKeySource = () => {
   const candidates = [

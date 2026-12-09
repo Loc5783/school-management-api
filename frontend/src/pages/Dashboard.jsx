@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
+import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 

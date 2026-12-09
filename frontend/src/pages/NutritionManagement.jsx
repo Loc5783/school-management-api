@@ -12,9 +12,9 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
-import { HoaNangEmptyState } from '../components/HoaNangBrandAssets';
+import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
-import MealServingOperations from '../components/MealServingOperations';
+import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
 import SupplierPartnerPanel from '../components/SupplierPartnerPanel';
@@ -2091,7 +2091,7 @@ export default function NutritionManagement() {
         )}
 
         {/* TAB PHỤC VỤ CỦA GIÁO VIÊN LỚP */}
-        {activeTab === 'servings' && isRegularTeacher && <MealServingOperations role="teacher" />}
+        {activeTab === 'servings' && isRegularTeacher && <MealServingOperationsPanel role="teacher" />}
 
         {/* TAB SỔ LƯU MẪU 24H CHUẨN PHÁP LUẬT VIỆT NAM (QĐ 1246/QĐ-BYT) */}
         {activeTab === 'samples' && (

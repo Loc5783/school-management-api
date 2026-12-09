@@ -5,7 +5,7 @@ import {
   getDailyProcurementPlan,
   receiveDailyProcurementBatch
 } from '../api/nutrition';
-import './KitchenSupplyChain.css';
+import '../styles/kitchenSupplyChain.css';
 
 const getTodayYmd = () =>
   new Intl.DateTimeFormat('en-CA', {

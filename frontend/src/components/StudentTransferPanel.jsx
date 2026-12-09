@@ -32,7 +32,7 @@ const isSameTransferPayload = (p1, p2) => {
   );
 };
 
-export default function StudentTransferManagement() {
+export default function StudentTransferPanel() {
   const [students, setStudents] = useState([]);
   const [classrooms, setClassrooms] = useState([]);
   const [selectedStudent, setSelectedStudent] = useState(null);

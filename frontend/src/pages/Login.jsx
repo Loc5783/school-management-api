@@ -4,7 +4,7 @@ import api from '../api/axiosConfig';
 import { getPublicSystemMeta } from '../api/multiSchool';
 import Icon from '../components/Icon';
 import LegalComplianceModal from '../components/LegalComplianceModal';
-import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
+import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
 
 export default function Login() {

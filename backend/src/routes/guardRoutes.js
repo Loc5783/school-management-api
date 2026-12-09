@@ -1,6 +1,6 @@
 const express = require('express');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 const controller = require('../controllers/guardController');
 const devices = require('../controllers/guardDeviceController');
 

@@ -232,7 +232,8 @@ school-management-api/
    - **Models (`models/zone*/`)**: `PascalCase.js` trùng khớp tên Model Mongoose (`Student.js`, `TuitionFee.js`, `PlatformAdmin.js`).
    - **Controllers / Services / Routes / Middlewares / Utils**: `camelCase.js` mang hậu tố đúng vai trò tầng (`*Controller.js`, `*Service.js`, `*Routes.js`, `*Middleware.js`).
 2. **Frontend**:
-   - **`pages/`**: Chỉ đặt các Component cấp màn hình gắn trực tiếp vào `<Route>` trong `App.jsx` (`PascalCase.jsx`, không dùng hậu tố `Page` dư thừa — ví dụ `StudentList.jsx`, `MultiSchoolManagement.jsx`, `StaffLeaveRequests.jsx`).
-   - **`components/`**: Đặt các thành phần dùng chung (`AppShell.jsx`, `ErrorBoundary.jsx`, `QrScanner.jsx`, `QrCodeImage.jsx`) và các bảng con nhúng trong tab mang hậu tố `*Panel.jsx` / `*Modal.jsx` (`FeeSchedulePanel.jsx`, `ParentAccountPanel.jsx`, `KioskAttendancePanel.jsx`, `StudentExcelImportModal.jsx`).
+   - **`pages/`**: Chỉ đặt các Component cấp màn hình gắn trực tiếp vào `<Route>` trong `App.jsx` (`PascalCase.jsx`, không dùng hậu tố `Page` dư thừa — ví dụ `StudentList.jsx`, `MultiSchoolManagement.jsx`, `CheckInStation.jsx`).
+   - **`components/`**: Đặt các thành phần dùng chung (`AppShell.jsx`, `ErrorBoundary.jsx`, `QrScanner.jsx`, `QrCodeImage.jsx`, `KindexaBrandAssets.jsx`) và các bảng con nhúng trong tab mang hậu tố `*Panel.jsx` / `*Modal.jsx` / `*Tab.jsx` (`FeeSchedulePanel.jsx`, `StaffingPanel.jsx`, `PersonalSchedulePanel.jsx`, `TimekeepingDevicePanel.jsx`, `StudentExcelImportModal.jsx`).
+   - **`styles/`**: Chứa toàn bộ file CSS dùng chung nhiều thành phần dưới dạng `camelCase.css` (`kindexaBrandTheme.css`, `kitchenSupplyChain.css`, `nutritionAccessibleUi.css`, `employeeModals.css`); chỉ giữ CSS đi kèm 1-1 cạnh đúng file `.jsx` cùng tên (`TimekeepingDevicePanel.css`, `PersonalProfile.css`).
    - **`api/` & `utils/`**: `camelCase.js` theo miền nghiệp vụ (`students.js`, `finance.js`, `multiSchool.js`, `storage.js`).
 

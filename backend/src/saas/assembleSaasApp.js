@@ -2,7 +2,7 @@
 
 const express = require('express');
 const cors = require('cors');
-const { attachFrontendStatic, isSameHostOrigin } = require('../utils/staticFrontendMiddleware');
+const { attachFrontendStatic, isSameHostOrigin } = require('../middlewares/staticFrontendMiddleware');
 const { attachSwaggerDocs } = require('../docs/swaggerSetup');
 const {
   applySecurityMiddleware,
@@ -10,8 +10,8 @@ const {
   globalErrorHandler
 } = require('../middlewares/securityAndErrorMiddleware');
 const responseCompressionMiddleware = require('../middlewares/responseCompressionMiddleware');
-const { apiGeneralLimiter } = require('./middlewares/rateLimiter');
-const { tenantFeatureGate } = require('./middlewares/tenantFeatureGate');
+const { apiGeneralLimiter } = require('./middlewares/rateLimiterMiddleware');
+const { tenantFeatureGate } = require('./middlewares/tenantFeatureGateMiddleware');
 const schoolAuthRoutes = require('./routes/schoolAuthRoutes');
 const platformAuthRoutes = require('./routes/platformAuthRoutes');
 const platformTenantRoutes = require('./routes/platformTenantRoutes');

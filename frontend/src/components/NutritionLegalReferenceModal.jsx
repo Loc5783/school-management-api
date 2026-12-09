@@ -10,7 +10,7 @@ import {
   STANDARDS_BY_SCHEDULE_MODE
 } from '../utils/nutritionAnalytics';
 import { useModalIsolation } from '../utils/nutritionHelpers';
-import './NutritionAccessibleUI.css';
+import '../styles/nutritionAccessibleUi.css';
 
 const TABS = [
   { key: 'standards', icon: 'chart', label: 'Định mức Kcal & P–L–G (2 Khung Pháp lý)' },

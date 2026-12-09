@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafety');
+const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafetyService');
 
 const PayrollEventSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', default: null },

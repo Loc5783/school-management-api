@@ -23,11 +23,11 @@ const {
     saveFeeSchedule,
     deleteFeeSchedule
 } = require('../controllers/financeController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 const { getExpenseOrders, getPurchaseExpenses, recordPurchaseExpense } = require('../controllers/purchaseExpenseController');
 const { getCashbook, saveDailyReconciliation } = require('../controllers/cashbookController');
-const periodOpen = require('../middlewares/accountingPeriodOpen');
+const periodOpen = require('../middlewares/accountingPeriodOpenMiddleware');
 const accountingPeriod = require('../controllers/accountingPeriodController');
 const refunds = require('../controllers/tuitionRefundController');
 const operating = require('../controllers/operatingExpenseController');

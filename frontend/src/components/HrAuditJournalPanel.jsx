@@ -15,7 +15,7 @@ import {
   getRoleLabelVi,
   getScopeLabelVi
 } from '../utils/auditDisplayHelpers';
-import './HrAuditJournal.css';
+import './HrAuditJournalPanel.css';
 
 const PAGE_SIZE = 15;
 
@@ -35,7 +35,7 @@ const EMPTY_DRAFT = {
   toDate: ''
 };
 
-export default function HrAuditJournal() {
+export default function HrAuditJournalPanel() {
   const today = getVietnamToday();
   const [options, setOptions] = useState({
     categories: [],

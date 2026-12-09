@@ -8,8 +8,8 @@ const {
   deleteClassroom,
   listTeacherCandidates
 } = require('../controllers/classroomController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 
 const router = express.Router();
 

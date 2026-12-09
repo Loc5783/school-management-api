@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
-import MealServingOperations from '../components/MealServingOperations';
+import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
 import DailyIngredientProcurementPanel from '../components/DailyIngredientProcurementPanel';
@@ -409,7 +409,7 @@ export default function ChefDashboard() {
           {!plan.classBreakdown?.length && <p className="chef-empty">Chưa có lớp đang hoạt động.</p>}
         </section>
 
-        <MealServingOperations key={`servings-${date}`} role={userRole} date={date} classes={plan.classBreakdown || []} />
+        <MealServingOperationsPanel key={`servings-${date}`} role={userRole} date={date} classes={plan.classBreakdown || []} />
         <KitchenSafetyPanel key={`safety-${date}`} role={userRole} date={date} />
         <KitchenReconciliationPanel key={`reconciliation-${date}`} role={userRole} date={date} />
 

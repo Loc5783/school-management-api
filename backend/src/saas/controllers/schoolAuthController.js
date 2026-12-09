@@ -26,8 +26,8 @@ const { generateSchoolUserToken, generatePlatformAdminToken } = require('../util
 const {
   issueSuperAdminMfaChallenge,
   verifySuperAdminMfaLoginHandler
-} = require('../utils/superAdmin2faService');
-const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
+} = require('../../services/superAdmin2faService');
+const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
   normalizeLoginUsername,

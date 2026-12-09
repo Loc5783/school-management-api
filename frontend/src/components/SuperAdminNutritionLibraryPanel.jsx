@@ -36,7 +36,7 @@ import {
   evaluateClientDayCompatibility
 } from '../utils/nutritionScienceEngine';
 import { formatUnitVi, useModalIsolation } from '../utils/nutritionHelpers';
-import './NutritionAccessibleUI.css';
+import '../styles/nutritionAccessibleUi.css';
 
 const stripLeadingEmoji = (text = '') =>
   String(text || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, '');

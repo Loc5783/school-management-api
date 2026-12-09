@@ -53,7 +53,7 @@ import { toFriendlyVietnameseNotice } from '../utils/vietnameseHardwareTranslato
 import { getEmployees } from '../api/hr';
 import api from '../api/axiosConfig';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
-import './TimekeepingDeviceManagement.css';
+import './TimekeepingDevicePanel.css';
 
 const ALLOCATION_MODES = {
   BY_CAMPUS_PRIORITY: {
@@ -113,7 +113,7 @@ function getDeviceStatusMeta(status) {
   return { label: 'Chưa kiểm tra', cls: 'hik-status-unverified' };
 }
 
-export default function TimekeepingDeviceManagement() {
+export default function TimekeepingDevicePanel() {
   const currentUser = getStoredUser() || {};
   const storedTenant = getStoredTenant() || {};
   const isAdmin = currentUser.role === 'admin';

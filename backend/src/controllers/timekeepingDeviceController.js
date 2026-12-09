@@ -28,7 +28,7 @@ const {
 const {
   attachCampusSseStream,
   getRecentCampusRealtimeEvents
-} = require('../services/realtimeCampusEventHub');
+} = require('../services/realtimeCampusEventHubService');
 const { formatFriendlyVietnameseHardwareNotice } = require('../utils/vietnameseHardwareTranslator');
 
 /**

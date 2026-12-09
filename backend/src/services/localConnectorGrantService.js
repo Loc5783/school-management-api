@@ -341,11 +341,11 @@ async function generateDownloadableConnectorZipBuffer() {
   ].join('\r\n');
 
   return buildZipBuffer([
-    { name: 'HoaNangConnector/connector-server.js', content: connectorJsSource },
-    { name: 'HoaNangConnector/connector-config.json', content: configJson },
-    { name: 'HoaNangConnector/1-Bat-Ket-Noi-1-Cham.bat', content: startAndAutoInstallBat },
-    { name: 'HoaNangConnector/2-Go-Khoi-Dong-Cung-Windows.bat', content: stopAndUninstallBat },
-    { name: 'HoaNangConnector/HUONG-DAN-SU-DUNG.txt', content: readmeTxt }
+    { name: 'KindexaConnector/connector-server.js', content: connectorJsSource },
+    { name: 'KindexaConnector/connector-config.json', content: configJson },
+    { name: 'KindexaConnector/1-Bat-Ket-Noi-1-Cham.bat', content: startAndAutoInstallBat },
+    { name: 'KindexaConnector/2-Go-Khoi-Dong-Cung-Windows.bat', content: stopAndUninstallBat },
+    { name: 'KindexaConnector/HUONG-DAN-SU-DUNG.txt', content: readmeTxt }
   ]);
 }
 

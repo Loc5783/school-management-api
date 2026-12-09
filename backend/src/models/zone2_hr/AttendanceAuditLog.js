@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafety');
+const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafetyService');
 
 const AttendanceAuditLogSchema = new mongoose.Schema({
   tenantId: {

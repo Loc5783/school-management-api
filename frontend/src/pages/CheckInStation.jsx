@@ -3,7 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import KioskAttendancePanel from '../components/KioskAttendancePanel';
-import DailyTimekeeping from '../components/DailyTimekeeping';
+import DailyTimekeepingPanel from '../components/DailyTimekeepingPanel';
 import { getStoredUser } from '../utils/storage';
 import { isNonSecuritySupportStaff } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
@@ -34,7 +34,7 @@ const formatLiveVietnamClock = (now) => ({
  * đã được gom gọn vào trang Hồ sơ & Tiện ích Cá nhân (`/profile`). Nếu giáo viên / kế toán / bếp truy cập
  * đường dẫn cũ `/timekeeping`, hệ thống tự động chuyển tiếp mượt mà sang đúng tab trong `/profile`.
  */
-export default function TimekeepingHub() {
+export default function CheckInStation() {
   const [searchParams, setSearchParams] = useSearchParams();
   const storedUser = getStoredUser() || {};
   const role = storedUser.role;
@@ -164,7 +164,7 @@ export default function TimekeepingHub() {
             </nav>
 
             {activeTab === 'daily' ? (
-              <DailyTimekeeping />
+              <DailyTimekeepingPanel />
             ) : (
               <KioskAttendancePanel embedded onStatsChange={setSessionStats} />
             )}

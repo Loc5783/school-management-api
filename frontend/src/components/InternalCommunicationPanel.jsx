@@ -7,7 +7,7 @@ const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour12
 const freshForm = () => ({ category: 'meeting', title: '', message: '', eventAt: '', location: '', employeeIds: [], roles: [], requestId: generateClientId() });
 const previousMonth = () => { const date = new Date(); return `${date.getFullYear() - (date.getMonth() === 0 ? 1 : 0)}-${String(date.getMonth() || 12).padStart(2, '0')}`; };
 
-export default function InternalCommunicationManagement() {
+export default function InternalCommunicationPanel() {
   const [data, setData] = useState(null);
   const [announcementPage, setAnnouncementPage] = useState(1);
   const [timesheetPage, setTimesheetPage] = useState(1);

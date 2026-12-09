@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { login, getMe, logout } = require('../controllers/schoolAuthController');
-const { verifySuperAdminMfaLoginHandler } = require('../utils/superAdmin2faService');
+const { verifySuperAdminMfaLoginHandler } = require('../../services/superAdmin2faService');
 const { changeMyPassword } = require('../../controllers/authController');
 const { getMyProfile, updateMyProfile } = require('../../controllers/personalProfileController');
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const { authLimiter } = require('../middlewares/rateLimiter');
+const { authLimiter } = require('../middlewares/rateLimiterMiddleware');
 
 router.post('/login', authLimiter, login);
 router.post('/verify-mfa', authLimiter, verifySuperAdminMfaLoginHandler);

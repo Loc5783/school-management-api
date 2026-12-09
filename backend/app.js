@@ -1,13 +1,13 @@
 const express = require('express');
 const cors = require('cors');
-const { attachFrontendStatic, isSameHostOrigin } = require('./src/utils/staticFrontendMiddleware');
+const { attachFrontendStatic, isSameHostOrigin } = require('./src/middlewares/staticFrontendMiddleware');
 const { attachSwaggerDocs } = require('./src/docs/swaggerSetup');
 const {
     applySecurityMiddleware,
     requestPayloadSanitizer,
     globalErrorHandler
 } = require('./src/middlewares/securityAndErrorMiddleware');
-const { apiGeneralLimiter } = require('./src/saas/middlewares/rateLimiter');
+const { apiGeneralLimiter } = require('./src/saas/middlewares/rateLimiterMiddleware');
 
 const authRoutes = require('./src/routes/authRoutes');
 const classroomRoutes = require('./src/routes/classroomRoutes');

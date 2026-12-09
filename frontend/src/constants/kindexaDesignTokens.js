@@ -1,9 +1,8 @@
 /**
- * Bộ Design Tokens & Đường dẫn Asset chuẩn của thương hiệu Hoa Nắng School – Mầm Non.
- * Đồng bộ 1:1 với gói `Hoa_Nang_App_Asset_Kit/07_Integration/design_tokens.json` giữa Mobile App và Web.
+ * Bộ Design Tokens & Đường dẫn Asset chuẩn của thương hiệu Kindexa – Hệ thống Quản lý Mầm non.
  */
 
-export const HOA_NANG_DESIGN_TOKENS = Object.freeze({
+export const KINDEXA_DESIGN_TOKENS = Object.freeze({
   brand: {
     primary: '#80D629',
     primaryDark: '#237B3D',
@@ -40,7 +39,7 @@ export const HOA_NANG_DESIGN_TOKENS = Object.freeze({
   },
 });
 
-export const HOA_NANG_ASSETS = Object.freeze({
+export const KINDEXA_ASSETS = Object.freeze({
   logos: {
     appIconRounded: '/brand/logo/app_icon_rounded_512.png',
     appIconSvg: '/brand/logo/app_icon_rounded.svg',
@@ -90,4 +89,7 @@ export const HOA_NANG_ASSETS = Object.freeze({
     star: '/brand/graphics/star.svg',
   },
 });
+
+export const HOA_NANG_DESIGN_TOKENS = KINDEXA_DESIGN_TOKENS;
+export const HOA_NANG_ASSETS = KINDEXA_ASSETS;
 

@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const router = express.Router();
 
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
 const { getAccountingReport } = require('../../controllers/accountingReportController');
 const {
   getClassReport,

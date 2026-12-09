@@ -23,7 +23,7 @@ const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
 const { ingestDeviceEvent } = require('./attendanceDeviceService');
 const { parseXml, isSameHardwareSerial } = require('./hikvisionIsapiService');
-const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHub');
+const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHubService');
 const { buildNaturalRealtimeAttendanceMessage } = require('../utils/vietnameseHardwareTranslator');
 const { DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 

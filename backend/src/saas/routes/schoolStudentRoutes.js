@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
 const {
   getAllStudents,
   getStudentById,

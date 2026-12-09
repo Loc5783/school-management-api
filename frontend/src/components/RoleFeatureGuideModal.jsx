@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { HOA_NANG_ASSETS } from '../constants/hoaNangDesignTokens';
+import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import {
   FEATURE_GUIDES,
   ROLE_GUIDE_META,

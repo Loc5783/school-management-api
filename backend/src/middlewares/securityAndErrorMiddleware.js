@@ -10,7 +10,7 @@
  * 4. Chuẩn hóa mọi ngoại lệ phát sinh về định dạng JSON tiếng Việt thân thiện, tuyệt đối không lộ stack trace.
  */
 
-const { botScannerShieldMiddleware, requestPayloadSanitizer } = require('./botScannerShield');
+const { botScannerShieldMiddleware, requestPayloadSanitizer } = require('./botScannerShieldMiddleware');
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",

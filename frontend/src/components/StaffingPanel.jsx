@@ -853,7 +853,7 @@ class StaffingErrorBoundary extends Component {
     return { hasError: true, error };
   }
   componentDidCatch(error, errorInfo) {
-    console.error('StaffingManagement render error:', error, errorInfo);
+    console.error('StaffingPanel render error:', error, errorInfo);
   }
   render() {
     if (this.state.hasError) {
@@ -871,7 +871,7 @@ class StaffingErrorBoundary extends Component {
   }
 }
 
-export default function StaffingManagement(props) {
+export default function StaffingPanel(props) {
   return (
     <StaffingErrorBoundary>
       <StaffingManagementInner {...props} />

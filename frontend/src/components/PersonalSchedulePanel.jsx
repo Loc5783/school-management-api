@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import AppShell from '../components/AppShell';
-import Icon from '../components/Icon';
+import AppShell from './AppShell';
+import Icon from './Icon';
 import api from '../api/axiosConfig';
 
 const getTodayYmd = () =>
@@ -18,7 +18,7 @@ const formatDateVN = (ymd) => {
   return `${d}/${m}/${y}`;
 };
 
-export default function MyStaffing({ embedded = false, onOpenLeave = null }) {
+export default function PersonalSchedulePanel({ embedded = false, onOpenLeave = null }) {
   const [date, setDate] = useState(getTodayYmd);
   const [data, setData] = useState({ classrooms: [], duties: [] });
   const [state, setState] = useState({ loading: true, error: '' });

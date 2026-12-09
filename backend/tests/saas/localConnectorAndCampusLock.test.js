@@ -398,11 +398,11 @@ describe('Local LAN Connector (127.0.0.1), Dynamic Domain Ed25519, Campus Serial
     expect(zipRes.body.readUInt32LE(0)).toBe(0x04034b50);
 
     const files = extractZipEntriesFromBuffer(zipRes.body);
-    expect(files.has('HoaNangConnector/connector-server.js')).toBe(true);
-    expect(files.has('HoaNangConnector/connector-config.json')).toBe(true);
-    expect(files.has('HoaNangConnector/1-Bat-Ket-Noi-1-Cham.bat')).toBe(true);
+    expect(files.has('KindexaConnector/connector-server.js')).toBe(true);
+    expect(files.has('KindexaConnector/connector-config.json')).toBe(true);
+    expect(files.has('KindexaConnector/1-Bat-Ket-Noi-1-Cham.bat')).toBe(true);
 
-    const extractedCfgText = files.get('HoaNangConnector/connector-config.json').toString('utf8');
+    const extractedCfgText = files.get('KindexaConnector/connector-config.json').toString('utf8');
     expect(extractedCfgText.toLowerCase()).not.toContain('chaosin3d.io.vn');
 
     const extractedCfg = JSON.parse(extractedCfgText);

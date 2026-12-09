@@ -7,7 +7,7 @@ import {
   recordCookedServings,
   recordDeliveredServings
 } from '../api/nutrition';
-import './MealServingOperations.css';
+import './MealServingOperationsPanel.css';
 import { kitchenErrorMessage } from '../utils/kitchenErrorMessage';
 
 const today = () =>
@@ -18,7 +18,7 @@ const today = () =>
     day: '2-digit'
   }).format(new Date());
 
-export default function MealServingOperations({ role, date: providedDate, classes: providedClasses }) {
+export default function MealServingOperationsPanel({ role, date: providedDate, classes: providedClasses }) {
   const [ownDate, setOwnDate] = useState(today);
   const date = providedDate || ownDate;
   const [classes, setClasses] = useState([]);

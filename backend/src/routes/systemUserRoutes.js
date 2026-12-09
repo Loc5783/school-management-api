@@ -16,13 +16,13 @@ const {
   markHandoverSlipsDelivered,
   reissueHandoverPassword
 } = require('../controllers/systemUserController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 
 const router = express.Router();
 
 router.use(auth);
-router.use(require('../middlewares/hrAccessAudit')('accounts'));
+router.use(require('../middlewares/hrAccessAuditMiddleware')('accounts'));
 // Quản lý & tự động cấp tài khoản Phụ huynh từ danh sách Học sinh (bỏ bước chờ duyệt thủ công)
 router.get('/parents/auto-sync-preview', roleCheck(['admin', 'principal']), previewAutoSyncParentAccounts);
 router.post('/parents/auto-sync', roleCheck(['admin', 'principal']), autoSyncParentAccounts);

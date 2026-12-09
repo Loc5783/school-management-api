@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const saasDeviceAuth = require('../../middlewares/saasDeviceAuth');
-const { deviceIngestLimiter } = require('../middlewares/rateLimiter');
-const roleCheck = require('../../middlewares/roleCheck');
-const hrAccessAudit = require('../../middlewares/hrAccessAudit');
+const saasDeviceAuth = require('../../middlewares/saasDeviceAuthMiddleware');
+const { deviceIngestLimiter } = require('../middlewares/rateLimiterMiddleware');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const hrAccessAudit = require('../../middlewares/hrAccessAuditMiddleware');
 const {
   approveCorrectionRequest,
   cancelAdjustment,
@@ -26,7 +26,7 @@ const {
   getDeviceEvents
 } = require('../../controllers/timekeepingController');
 const deviceCtrl = require('../../controllers/timekeepingDeviceController');
-const webhookTestAuth = require('../../middlewares/webhookTestAuth');
+const webhookTestAuth = require('../../middlewares/webhookTestAuthMiddleware');
 const { pingWebhook, handleWebhook } = require('../../controllers/timekeepingWebhookController');
 const { getRequestSaasMode, isHrAllowed, isFinanceAllowed } = require('../utils/saasMode');
 

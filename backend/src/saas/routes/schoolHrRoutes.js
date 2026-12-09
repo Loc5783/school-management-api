@@ -1,14 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
-const hrAccessAudit = require('../../middlewares/hrAccessAudit');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const hrAccessAudit = require('../../middlewares/hrAccessAuditMiddleware');
 const hrController = require('../../controllers/hrController');
 const hrAuditController = require('../../controllers/hrAuditController');
 const staffingController = require('../../controllers/staffingController');
 const internalCommunicationController = require('../../controllers/internalCommunicationController');
 const financeExcelController = require('../../controllers/financeExcelController');
-const accountingPeriodOpen = require('../../middlewares/accountingPeriodOpen');
+const accountingPeriodOpen = require('../../middlewares/accountingPeriodOpenMiddleware');
 const { getRequestSaasMode, isHrAllowed, isFinanceAllowed } = require('../utils/saasMode');
 
 // Defense-in-depth: HR module is strictly allowed in phase1d only

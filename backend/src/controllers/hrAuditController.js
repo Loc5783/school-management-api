@@ -13,7 +13,7 @@ const Audit = require('../models/zone1_system/AuditLog');
 const Payroll = require('../models/zone2_hr/PayrollEvent');
 const Attendance = require('../models/zone2_hr/AttendanceAuditLog');
 const User = require('../models/zone1_system/User');
-const { sanitizeAuditValue, changeFields, safeReason } = require('../services/hrAuditSafety');
+const { sanitizeAuditValue, changeFields, safeReason } = require('../services/hrAuditSafetyService');
 const { buildTenantFilter, InvalidTenantContextError } = require('../services/tenantFilterService');
 const {
   ROLE_LABELS,

@@ -8,7 +8,7 @@ import {
   updateSupplier
 } from '../api/nutrition';
 import { useModalIsolation } from '../utils/nutritionHelpers';
-import './KitchenSupplyChain.css';
+import '../styles/kitchenSupplyChain.css';
 
 const SUPPLIER_CATEGORIES = [
   { code: 'meat', label: 'Thịt gia súc, gia cầm' },

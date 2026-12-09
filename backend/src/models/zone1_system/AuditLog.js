@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafety');
+const { sanitizeAuditValue, safeReason, stampActor } = require('../../services/hrAuditSafetyService');
 
 // Generic security and authorization audit trail. Sensitive values must be
 // reduced before being written here (never passwords, tokens, or API keys).

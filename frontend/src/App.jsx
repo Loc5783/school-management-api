@@ -22,7 +22,7 @@ const AttendanceClassList = lazy(() => import('./pages/AttendanceClassList'));
 const AttendanceDetail = lazy(() => import('./pages/AttendanceDetail'));
 const AttendanceAbsenceReport = lazy(() => import('./pages/AttendanceAbsenceReport'));
 const AttendanceLeaveManagement = lazy(() => import('./pages/AttendanceLeaveManagement'));
-const TimekeepingHub = lazy(() => import('./pages/TimekeepingHub'));
+const CheckInStation = lazy(() => import('./pages/CheckInStation'));
 const NutritionManagement = lazy(() => import('./pages/NutritionManagement'));
 const ChefDashboard = lazy(() => import('./pages/ChefDashboard'));
 const AccountantDashboard = lazy(() => import('./pages/AccountantDashboard'));
@@ -43,19 +43,17 @@ const DailyCare = lazy(() => import('./pages/DailyCare'));
 const ClassroomManagement = lazy(() => import('./pages/ClassroomManagement'));
 const SchoolCampusManagement = lazy(() => import('./pages/SchoolCampusManagement'));
 const SchoolDeviceSettings = lazy(() => import('./pages/SchoolDeviceSettings'));
-const SchoolAuditJournalPage = lazy(() => import('./pages/SchoolAuditJournalPage'));
+const SchoolAuditJournal = lazy(() => import('./pages/SchoolAuditJournal'));
 const MultiSchoolManagement = lazy(() => import('./pages/MultiSchoolManagement'));
 const FinanceManagement = lazy(() => import('./pages/FinanceManagement'));
 const EmployeeManagement = lazy(() => import('./pages/EmployeeManagement'));
 const PayrollManagement = lazy(() => import('./pages/PayrollManagement'));
-const StaffSettings = lazy(() => import('./pages/StaffSettings'));
 const PersonalProfile = lazy(() => import('./pages/PersonalProfile'));
 const AssetManagement = lazy(() => import('./pages/AssetManagement'));
 const Reports = lazy(() => import('./pages/Reports'));
 const PickupManagement = lazy(() => import('./pages/PickupManagement'));
 const GuardOperations = lazy(() => import('./pages/GuardOperations'));
 const InternalNotices = lazy(() => import('./pages/InternalNotices'));
-const StaffLeaveRequests = lazy(() => import('./pages/StaffLeaveRequests'));
 
 function useLiveTenant() {
   const [tenant, setTenant] = useState(() => getStoredTenant());
@@ -333,7 +331,7 @@ function App() {
             <Route path="/campuses" element={<ClassroomRoute><SchoolCampusManagement /></ClassroomRoute>} />
             <Route path="/classrooms" element={<ClassroomRoute><ModuleGateRoute moduleKey="classrooms"><ClassroomManagement /></ModuleGateRoute></ClassroomRoute>} />
             <Route path="/devices" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournalPage /></RoleRoute>} />
+            <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournal /></RoleRoute>} />
 
             {/* 2. Điều hành Ban Giám đốc / Hiệu trưởng & Tổng quan Giáo viên */}
             <Route path="/principal" element={<RoleRoute roles={['admin', 'principal']}><ModuleGateRoute moduleKey="reports"><PrincipalOverview /></ModuleGateRoute></RoleRoute>} />
@@ -387,15 +385,15 @@ function App() {
             <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant', 'hr']}><ModuleGateRoute moduleKey="hr"><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/timekeeping-management" element={<Navigate to="/hr?tab=timekeeping" replace />} />
             <Route path="/smart-attendance" element={<Navigate to="/timekeeping?tab=kiosk" replace />} />
-            <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><TimekeepingHub /></ModuleGateRoute></SalariedStaffRoute>} />
-            <Route path="/my-leave-requests" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><StaffLeaveRequests /></ModuleGateRoute></SalariedStaffRoute>} />
+            <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><CheckInStation /></ModuleGateRoute></SalariedStaffRoute>} />
+            <Route path="/my-leave-requests" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><Navigate to="/profile?tab=leave" replace /></ModuleGateRoute></SalariedStaffRoute>} />
             <Route path="/my-payroll" element={<InternalAccountRoute><Navigate to="/profile?tab=payroll" replace /></InternalAccountRoute>} />
             <Route path="/my-staffing" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="hr"><Navigate to="/profile?tab=schedule" replace /></ModuleGateRoute></SalariedStaffRoute>} />
 
             {/* 7. Thông báo nội bộ, Hồ sơ cá nhân & Cài đặt tài khoản */}
             <Route path="/internal-notices" element={<InternalAccountRoute><ModuleGateRoute moduleKey="notifications"><InternalNotices /></ModuleGateRoute></InternalAccountRoute>} />
             <Route path="/profile" element={<InternalAccountRoute><PersonalProfile /></InternalAccountRoute>} />
-            <Route path="/staff-settings" element={<InternalAccountRoute><StaffSettings /></InternalAccountRoute>} />
+            <Route path="/staff-settings" element={<InternalAccountRoute><Navigate to="/profile?tab=security" replace /></InternalAccountRoute>} />
             <Route path="/my-handovers" element={<HomeRedirect />} />
             <Route path="/my-requests" element={<HomeRedirect />} />
             <Route path="/professional-reviews" element={<HomeRedirect />} />

@@ -20,8 +20,8 @@ const mongoose = require('mongoose');
 
 const testDbBootstrap = require('../../src/saas/testDbBootstrap');
 const schoolAuthMiddleware = require('../../src/saas/middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../src/middlewares/roleCheck');
-const hrAccessAudit = require('../../src/middlewares/hrAccessAudit');
+const roleCheck = require('../../src/middlewares/roleCheckMiddleware');
+const hrAccessAudit = require('../../src/middlewares/hrAccessAuditMiddleware');
 
 const Tenant = require('../../src/models/zone1_system/Tenant');
 const User = require('../../src/models/zone1_system/User');

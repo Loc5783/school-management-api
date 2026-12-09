@@ -30,7 +30,7 @@ const STATUS_META = {
   unmarked: { label: 'Chưa chấm công', bg: '#F5EDD8', color: '#52616E' }
 };
 
-export default function DailyTimekeeping() {
+export default function DailyTimekeepingPanel() {
   const [date, setDate] = useState(localDate);
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);

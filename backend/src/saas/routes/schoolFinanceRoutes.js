@@ -3,8 +3,8 @@ const router = express.Router();
 const multer = require('multer');
 
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
-const periodOpen = require('../../middlewares/accountingPeriodOpen');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const periodOpen = require('../../middlewares/accountingPeriodOpenMiddleware');
 
 const {
   createTuitionFee,

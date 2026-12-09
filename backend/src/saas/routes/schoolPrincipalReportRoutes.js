@@ -1,6 +1,6 @@
 const express = require('express');
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
 const { getRequestSaasMode, isFinanceAllowed } = require('../utils/saasMode');
 const { getPrincipalWork } = require('../../controllers/principalWorkController');
 const { getPrincipalDecisions } = require('../../controllers/principalDecisionController');

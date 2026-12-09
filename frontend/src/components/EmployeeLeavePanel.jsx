@@ -7,7 +7,7 @@ const statusLabel = { pending: 'Chờ duyệt', approved: 'Đã duyệt', reject
 const typeLabel = { annual: 'Phép năm', sick: 'Nghỉ ốm', maternity: 'Thai sản', personal: 'Việc riêng', unpaid: 'Không lương', compensatory: 'Nghỉ bù' };
 const dateText = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
 
-export default function EmployeeLeaveManagement({ canApprove, onOpenStaffing }) {
+export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
   const [year, setYear] = useState(Number(today().slice(0, 4)));
   const [date, setDate] = useState(today);
   const [status, setStatus] = useState('pending');

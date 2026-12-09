@@ -24,7 +24,7 @@ import {
   ensureClientDishScientific,
   findConflictingDishesInCatalog
 } from '../utils/nutritionScienceEngine';
-import './NutritionAccessibleUI.css';
+import '../styles/nutritionAccessibleUi.css';
 
 const DETAIL_TABS = [
   { key: 'cooking', icon: 'utensils', label: 'Cách nấu & Độ thô' },

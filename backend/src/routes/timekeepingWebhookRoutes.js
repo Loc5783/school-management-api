@@ -6,10 +6,10 @@
  */
 
 const express = require('express');
-const webhookTestAuth = require('../middlewares/webhookTestAuth');
+const webhookTestAuth = require('../middlewares/webhookTestAuthMiddleware');
 const schoolAuthMiddleware = require('../saas/middlewares/schoolAuthMiddleware');
-const roleCheck = require('../middlewares/roleCheck');
-const { deviceIngestLimiter } = require('../saas/middlewares/rateLimiter');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { deviceIngestLimiter } = require('../saas/middlewares/rateLimiterMiddleware');
 const {
   pingWebhook,
   handleWebhook,

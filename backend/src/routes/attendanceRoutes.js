@@ -20,10 +20,10 @@ const {
     getWebhookLogs,
     getWebhookLogById
 } = require('../controllers/timekeepingWebhookController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
-const webhookTestAuth = require('../middlewares/webhookTestAuth');
-const { deviceIngestLimiter } = require('../saas/middlewares/rateLimiter');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
+const webhookTestAuth = require('../middlewares/webhookTestAuthMiddleware');
+const { deviceIngestLimiter } = require('../saas/middlewares/rateLimiterMiddleware');
 
 const router = express.Router();
 

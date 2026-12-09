@@ -20,9 +20,9 @@ const {
   updateAdjustmentDraft
 } = require('../controllers/timekeepingController');
 const deviceCtrl = require('../controllers/timekeepingDeviceController');
-const auth = require('../middlewares/auth');
-const deviceAuth = require('../middlewares/deviceAuth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const deviceAuth = require('../middlewares/deviceAuthMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 const overtime = require('../controllers/overtimeController');
 
 const router = express.Router();
@@ -34,7 +34,7 @@ const adjustmentRoles = employeeRoles.filter((role) => role !== 'guard');
 router.post('/device-events', deviceAuth, receiveDeviceEvent);
 
 router.use(auth);
-router.use(require('../middlewares/hrAccessAudit')('timekeeping'));
+router.use(require('../middlewares/hrAccessAuditMiddleware')('timekeeping'));
 
 router.post('/check-in', roleCheck(employeeRoles), manualCheckIn);
 router.post('/check-out', roleCheck(employeeRoles), manualCheckOut);

@@ -6,13 +6,13 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
-import StaffingManagement from '../components/StaffingManagement';
-import StudentTransferManagement from '../components/StudentTransferManagement';
-import DailyTimekeeping from '../components/DailyTimekeeping';
-import EmployeeLeaveManagement from '../components/EmployeeLeaveManagement';
-import InternalCommunicationManagement from '../components/InternalCommunicationManagement';
-import HrAuditJournal from '../components/HrAuditJournal';
-import TimekeepingDeviceManagement from '../components/TimekeepingDeviceManagement';
+import StaffingPanel from '../components/StaffingPanel';
+import StudentTransferPanel from '../components/StudentTransferPanel';
+import DailyTimekeepingPanel from '../components/DailyTimekeepingPanel';
+import EmployeeLeavePanel from '../components/EmployeeLeavePanel';
+import InternalCommunicationPanel from '../components/InternalCommunicationPanel';
+import HrAuditJournalPanel from '../components/HrAuditJournalPanel';
+import TimekeepingDevicePanel from '../components/TimekeepingDevicePanel';
 import {
   createEmployee,
   deleteEmployeeMedia,
@@ -67,7 +67,7 @@ import {
 } from '../utils/roleWorkspaceConfig';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
 import './PersonalProfile.css';
-import '../components/EmployeeModals.css';
+import '../styles/employeeModals.css';
 
 const money = (value) => `${new Intl.NumberFormat('vi-VN').format(value || 0)} đ`;
 const LOW_MONTHLY_SALARY = 1000000;
@@ -1354,12 +1354,12 @@ export default function EmployeeManagement() {
           </section>
         )}
 
-        {tab === 'staffing' && canReviewHr && <StaffingManagement employees={employees} initialDate={staffingDate} />}
-        {tab === 'transfers' && canManageHr && <StudentTransferManagement />}
-        {tab === 'internal' && canManageHr && <InternalCommunicationManagement />}
-        {tab === 'audit' && role === 'admin' && <HrAuditJournal />}
+        {tab === 'staffing' && canReviewHr && <StaffingPanel employees={employees} initialDate={staffingDate} />}
+        {tab === 'transfers' && canManageHr && <StudentTransferPanel />}
+        {tab === 'internal' && canManageHr && <InternalCommunicationPanel />}
+        {tab === 'audit' && role === 'admin' && <HrAuditJournalPanel />}
         {tab === 'leave' && canReviewHr && (
-          <EmployeeLeaveManagement
+          <EmployeeLeavePanel
             canApprove={canApproveTimekeeping}
             onOpenStaffing={(date) => { setStaffingDate(date); changeTab('staffing'); }}
           />
@@ -1367,7 +1367,7 @@ export default function EmployeeManagement() {
 
         {tab === 'timekeeping' && (
           <div className="timekeeping-management-container">
-            {canReviewHr && <DailyTimekeeping />}
+            {canReviewHr && <DailyTimekeepingPanel />}
             <section className="content-card student-list-card">
               <div className="card-heading">
                 <div>
@@ -1446,7 +1446,7 @@ export default function EmployeeManagement() {
           </div>
         )}
 
-        {tab === 'devices' && <TimekeepingDeviceManagement />}
+        {tab === 'devices' && <TimekeepingDevicePanel />}
       </section>
 
       {/* MODAL THÊM / CẬP NHẬT HỒ SƠ NHÂN SỰ (KHÔNG TỰ ĐÓNG KHI BẤM RA NGOÀI BACKDROP) */}

@@ -1,7 +1,7 @@
 const express = require('express');
 const { register, login, getMe, getRegistrationClassrooms, changeMyPassword } = require('../controllers/authController');
 const { getMyProfile, updateMyProfile } = require('../controllers/personalProfileController');
-const auth = require('../middlewares/auth');
+const auth = require('../middlewares/authMiddleware');
 const rateLimit = require('express-rate-limit');
 
 const router = express.Router();

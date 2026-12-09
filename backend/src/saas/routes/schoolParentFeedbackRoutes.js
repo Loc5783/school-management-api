@@ -3,7 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
 const {
   createFeedback,
   listFeedback,

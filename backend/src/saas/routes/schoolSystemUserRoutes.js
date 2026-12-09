@@ -1,8 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
-const hrAccessAudit = require('../../middlewares/hrAccessAudit');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const hrAccessAudit = require('../../middlewares/hrAccessAuditMiddleware');
 const {
   createParentAccount,
   linkParentStudents,

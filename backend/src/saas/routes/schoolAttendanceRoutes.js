@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
-const roleCheck = require('../../middlewares/roleCheck');
-const webhookTestAuth = require('../../middlewares/webhookTestAuth');
-const { deviceIngestLimiter } = require('../middlewares/rateLimiter');
+const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const webhookTestAuth = require('../../middlewares/webhookTestAuthMiddleware');
+const { deviceIngestLimiter } = require('../middlewares/rateLimiterMiddleware');
 const {
   createAttendance,
   automaticCheckIn,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
-import { HoaNangBrandMark } from '../components/HoaNangBrandAssets';
+import { HoaNangBrandMark } from '../components/KindexaBrandAssets';
 import RoleFeatureGuideModal from '../components/RoleFeatureGuideModal';
 import {
   SaasRevenueBreakdownDonut,

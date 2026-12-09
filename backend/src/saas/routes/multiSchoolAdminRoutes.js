@@ -6,7 +6,7 @@ const {
   platformAuthMiddleware,
   requirePlatformRole
 } = require('../middlewares/platformAuthMiddleware');
-const { authLimiter } = require('../middlewares/rateLimiter');
+const { authLimiter } = require('../middlewares/rateLimiterMiddleware');
 const {
   getPublicSystemMeta,
   loginSuperAdmin,

@@ -4,7 +4,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
 import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
-import MyStaffing from './MyStaffing';
+import PersonalSchedulePanel from '../components/PersonalSchedulePanel';
 import {
   changeMyAccountPassword,
   getMyPersonalProfile,
@@ -1926,7 +1926,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
               TAB TIỆN ÍCH 3: LỊCH PHÂN CÔNG LỚP & CA TRỰC CÁ NHÂN
              ================================================================= */}
           {activeTab === 'schedule' && hasHrModule && (
-            <MyStaffing embedded onOpenLeave={() => switchTab('leave')} />
+            <PersonalSchedulePanel embedded onOpenLeave={() => switchTab('leave')} />
           )}
         </>
       )}

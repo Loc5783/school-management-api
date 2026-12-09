@@ -33,7 +33,7 @@ const {
   validateTokenClaims
 } = require('../../src/saas/utils/saasJwt');
 const { generateToken: generateLegacyToken } = require('../../src/utils/jwt');
-const { verifySocketHandshake } = require('../../src/saas/middlewares/tenantFeatureGate');
+const { verifySocketHandshake } = require('../../src/saas/middlewares/tenantFeatureGateMiddleware');
 const {
   assertIsolatedTestDb,
   verifyParsedUri,

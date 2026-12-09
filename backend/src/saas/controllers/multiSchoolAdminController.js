@@ -24,7 +24,7 @@ const {
   prepareAdminPending2faSecret,
   activateAdminPending2faSecret,
   disableAdmin2fa
-} = require('../utils/superAdmin2faService');
+} = require('../../services/superAdmin2faService');
 const { ensureAllPermissions } = require('../../services/defaultAdminBootstrapService');
 const {
   ALL_ENABLED_MODULES,
@@ -46,7 +46,7 @@ const {
 const { simulateSchoolWebhookEvent } = require('../../services/timekeepingWebhookService');
 const { generatePlatformAdminToken, generateSchoolUserToken } = require('../utils/saasJwt');
 const { runSafeTransaction } = require('../../utils/safeTransaction');
-const { isHoneypotTriggered } = require('../../middlewares/botScannerShield');
+const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
 const { checkAccountIdentityConflict } = require('../../services/accountIdentityService');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;

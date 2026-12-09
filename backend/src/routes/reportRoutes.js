@@ -9,8 +9,8 @@ const {
     getReportById,
     publishReport
 } = require('../controllers/reportController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 const { getAccountingReport } = require('../controllers/accountingReportController');
 const { getPrincipalWork } = require('../controllers/principalWorkController');
 const { getPrincipalDecisions } = require('../controllers/principalDecisionController');

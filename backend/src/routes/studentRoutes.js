@@ -18,8 +18,8 @@ const {
     transferStudentClassroom,
     getStudentTransferHistory
 } = require('../controllers/studentController');
-const auth = require('../middlewares/auth');
-const roleCheck = require('../middlewares/roleCheck');
+const auth = require('../middlewares/authMiddleware');
+const roleCheck = require('../middlewares/roleCheckMiddleware');
 const multer = require('multer');
 
 const upload = multer({

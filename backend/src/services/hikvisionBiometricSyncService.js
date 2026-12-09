@@ -34,7 +34,7 @@ const { calculateAttendanceForUserDate } = require('./attendanceCalculationServi
 const { createTrustedTenantContext } = require('./tenantFilterService');
 const { getWorkDate, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 const { buildEncryptedDeviceAuthForConnector } = require('./localConnectorGrantService');
-const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHub');
+const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHubService');
 const { formatFriendlyVietnameseHardwareNotice } = require('../utils/vietnameseHardwareTranslator');
 
 const DEFAULT_CAMPUS_NAME = 'Cơ sở chính';
