@@ -483,8 +483,12 @@ export default function TimekeepingDevicePanel() {
   }, []);
 
   // ─── 1. QUÉT TỰ ĐỘNG TRONG MẠNG LAN (BƯỚC 1: QUÉT KHÔNG CẦN MẬT KHẨU -> BƯỚC 2: CHỌN MÁY RỒI NHẬP MẬT KHẨU) ───
-  const handleScanLan = async () => {
+  const handleScanLan = async (overrideRange) => {
     if (scanningLan) return;
+    const isExplicitOverride = typeof overrideRange === 'string';
+    if (isExplicitOverride) {
+      setSubnetPrefix(overrideRange);
+    }
     setScanningLan(true);
     setScanProgress(8);
     setScanStatusText('Đang kiểm tra kết nối mạng nội bộ tại máy tính trường...');
@@ -514,7 +518,7 @@ export default function TimekeepingDevicePanel() {
     }, 320);
 
     try {
-      const rawRange = subnetPrefix.trim();
+      const rawRange = (isExplicitOverride ? overrideRange : subnetPrefix).trim();
       const safeRange = rawRange && /^\d/.test(rawRange) ? rawRange : '';
       if (rawRange && !safeRange) {
         setSubnetPrefix('');
@@ -1739,7 +1743,7 @@ export default function TimekeepingDevicePanel() {
                   type="button"
                   className={`hik-btn ${devices.length === 0 ? 'hik-btn-primary' : 'hik-btn-secondary'}`}
                   disabled={scanningLan}
-                  onClick={handleScanLan}
+                  onClick={() => handleScanLan('')}
                 >
                   <Icon
                     name={scanningLan ? 'refresh' : 'radar'}
@@ -2023,13 +2027,39 @@ export default function TimekeepingDevicePanel() {
                   background: '#FFFDF7',
                   padding: '14px 16px',
                   borderRadius: 12,
-                  fontSize: 13,
-                  color: '#475569',
-                  lineHeight: 1.55,
-                  border: '1px solid #DFD3B6'
+                  fontSize: 13.5,
+                  color: '#334155',
+                  lineHeight: 1.6,
+                  border: '1px solid #DFD3B6',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap'
                 }}
               >
-                Chưa tìm thấy máy chấm công nào đang bật trong dải mạng này. Bạn hãy kiểm tra xem máy chấm công ở cổng đã cắm điện và dùng chung mạng Wi-Fi/dây mạng với máy tính này chưa, hoặc nhập địa chỉ của máy (ví dụ: <code>192.168.1.8</code>) vào ô bên trên rồi bấm <strong>Quét lại</strong>.
+                <div style={{ flex: '1 1 360px' }}>
+                  {subnetPrefix.trim() && /^\d{1,3}(\.\d{1,3}){3}$/.test(subnetPrefix.trim()) ? (
+                    <>
+                      Địa chỉ <strong>{subnetPrefix.trim()}</strong> hiện không phản hồi (máy chấm công có thể đã đổi sang địa chỉ IP mới qua DHCP trong cùng mạng LAN, ví dụ <code>192.168.1.22</code>). Bạn hãy bấm nút bên cạnh để quét toàn bộ dải mạng LAN tự tìm IP mới nhé.
+                    </>
+                  ) : (
+                    <>
+                      Chưa tìm thấy máy chấm công nào đang bật trong dải mạng này. Bạn hãy kiểm tra xem máy chấm công ở cổng đã cắm điện và dùng chung mạng Wi-Fi/dây mạng với máy tính này chưa, hoặc nhập địa chỉ IP của máy vào ô bên trên rồi bấm <strong>Quét lại</strong>.
+                    </>
+                  )}
+                </div>
+                {subnetPrefix.trim() && (
+                  <button
+                    type="button"
+                    className="hik-btn hik-btn-primary hik-btn-sm"
+                    disabled={scanningLan}
+                    onClick={() => handleScanLan('')}
+                  >
+                    <Icon name="radar" size={14} />
+                    <span>Quét toàn bộ mạng LAN (tự tìm IP mới)</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="hik-lan-list">
