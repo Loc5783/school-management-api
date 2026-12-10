@@ -466,17 +466,33 @@
   color: #475569;
 }
 
-.akb-empty-state svg {
-  width: 132px;
-  height: 112px;
-  margin-bottom: 12px;
+.akb-empty-icon-box {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  border-radius: 16px;
+  background: #EFFBD9;
+  border: 1.5px solid #C5E898;
+  color: #1B6B32;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.akb-empty-icon-box svg {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  display: block;
+  flex-shrink: 0;
 }
 
 .akb-empty-state p {
   margin: 0;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
-  color: #334155;
+  color: #1E293B;
 }
 
 .akb-empty-state small {

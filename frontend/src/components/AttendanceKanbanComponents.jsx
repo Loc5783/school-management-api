@@ -1,7 +1,7 @@
 /**
- * Bộ thành phần hiển thị Bảng Điểm Danh & Ra Về 3 Cột (Kanban Mầm non Hoa Nắng).
+ * Bộ thành phần hiển thị Bảng Điểm Danh & Ra Về 3 Cột (Kanban Kindexa).
  * Tách độc lập phần hiển thị thẻ học sinh (Chưa điểm danh / Đi học / Nghỉ học) và
- * hình minh họa SVG thuần Việt để giữ trang AttendanceDetail gọn sạch, dễ bảo trì.
+ * biểu tượng trạng thái trống để giữ trang AttendanceDetail gọn sạch, dễ bảo trì.
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,21 +18,8 @@ import {
  */
 export function BunnyCarrotEmptyIllustration() {
   return (
-    <div
-      aria-hidden="true"
-      style={{
-        width: 52,
-        height: 52,
-        margin: '0 auto 10px',
-        borderRadius: 16,
-        background: '#EFFBD9',
-        border: '1px solid #C5E898',
-        color: '#1B6B32',
-        display: 'grid',
-        placeItems: 'center'
-      }}
-    >
-      <Icon name="clipboardCheck" size={24} />
+    <div aria-hidden="true" className="akb-empty-icon-box">
+      <Icon name="clipboardCheck" size={26} />
     </div>
   );
 }
@@ -42,21 +29,8 @@ export function BunnyCarrotEmptyIllustration() {
  */
 export function KiteChildEmptyIllustration() {
   return (
-    <div
-      aria-hidden="true"
-      style={{
-        width: 52,
-        height: 52,
-        margin: '0 auto 10px',
-        borderRadius: 16,
-        background: '#EFFBD9',
-        border: '1px solid #C5E898',
-        color: '#1B6B32',
-        display: 'grid',
-        placeItems: 'center'
-      }}
-    >
-      <Icon name="checkCircle" size={24} />
+    <div aria-hidden="true" className="akb-empty-icon-box">
+      <Icon name="checkCircle" size={26} />
     </div>
   );
 }
