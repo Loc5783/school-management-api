@@ -499,11 +499,42 @@ const isNavItemActive = (itemTo, pathname, search) => {
   return true;
 };
 
-const isPrincipalItemActive = isNavItemActive;
+/**
+ * Chọn duy nhất 1 mục menu khớp chính xác nhất với URL hiện tại trên toàn Sidebar.
+ * Tránh lỗi sáng xanh cùng lúc 2 mục khi có route cha/con cùng tiền tố
+ * (VD: `/attendance` và `/attendance/reports`, hoặc `/hr` và `/hr?tab=devices`).
+ */
+const resolveActiveNavItemTo = (items, pathname, search) => {
+  let bestTo = null;
+  let bestScore = -1;
+
+  for (const item of items) {
+    if (!item?.to || !isNavItemActive(item.to, pathname, search)) continue;
+    const [targetPath, targetQuery] = item.to.split('?');
+    const hasTabQuery = Boolean(new URLSearchParams(targetQuery || '').get('tab'));
+
+    let score = 0;
+    if (pathname === targetPath) {
+      score = (hasTabQuery ? 300 : 200) + targetPath.length;
+    } else if (pathname.startsWith(`${targetPath}/`)) {
+      score = 100 + targetPath.length;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestTo = item.to;
+    }
+  }
+
+  return bestTo;
+};
 
 const getActiveSectionId = (sections, pathname, search) => {
+  const allItems = sections.flatMap((section) => section.items || []);
+  const activeTo = resolveActiveNavItemTo(allItems, pathname, search);
+  if (!activeTo) return null;
   for (const section of sections) {
-    if (section.items.some((item) => isPrincipalItemActive(item.to, pathname, search))) {
+    if (section.items.some((item) => item.to === activeTo)) {
       return section.id;
     }
   }
@@ -1232,18 +1263,26 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
   const renderAccordionSections = (sections, openIds, onToggle, ariaLabel, extraClass = '', mobile = false) => {
     const prefix = mobile ? 'mobile' : 'desktop';
+    const sectionItemsMap = sections.map((section) => ({
+      section,
+      visibleItems: section.items.filter(
+        (item) =>
+          isNavAllowedByTenantModules(item.to, tenant) &&
+          (!item.positions || item.positions.includes(user?.employeeInfo?.position))
+      )
+    }));
+    const activeItemTo = resolveActiveNavItemTo(
+      sectionItemsMap.flatMap((entry) => entry.visibleItems),
+      location.pathname,
+      location.search
+    );
     return (
       <div
         className={`principal-nav-accordion ${extraClass}`.trim()}
         role="region"
         aria-label={ariaLabel}
       >
-        {sections.map((section) => {
-          const visibleItems = section.items.filter(
-            (item) =>
-              isNavAllowedByTenantModules(item.to, tenant) &&
-              (!item.positions || item.positions.includes(user?.employeeInfo?.position))
-          );
+        {sectionItemsMap.map(({ section, visibleItems }) => {
           if (!visibleItems.length) return null;
 
           const isOpen = openIds.includes(section.id);
@@ -1273,7 +1312,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                 hidden={!isOpen}
               >
                 {visibleItems.map((item) => {
-                  const isActive = isNavItemActive(item.to, location.pathname, location.search);
+                  const isActive = item.to === activeItemTo;
                   const resolvedLabel =
                     item.to === '/parent-portal'
                       ? isTenantModuleEnabled('finance', tenant) && isTenantModuleEnabled('attendance', tenant)
@@ -1420,11 +1459,13 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       );
     }
 
+    const activeFlatItemTo = resolveActiveNavItemTo(navItems, location.pathname, location.search);
+
     return (
       <>
         <p className="nav-label">QUẢN LÝ THEO CHỦ ĐỀ</p>
         {navItems.map((item) => {
-          const isActive = isNavItemActive(item.to, location.pathname, location.search);
+          const isActive = item.to === activeFlatItemTo;
           const itemTheme = `nav-link-theme-${item.theme || 'system'}`;
           return (
             <NavLink
