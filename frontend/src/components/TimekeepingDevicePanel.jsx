@@ -2065,8 +2065,27 @@ export default function TimekeepingDevicePanel() {
               <div className="hik-lan-list">
                 {lanScanResult.discoveredDevices.map((item) => {
                   const shortSn = formatReadableSerial(item.serialNumber);
+                  const canClickConnect = canManageSync && !item.lockedToOtherCampus && !item.alreadySaved;
                   return (
-                    <div key={`${item.host}:${item.port}`} className="hik-lan-item">
+                    <div
+                      key={`${item.host}:${item.port}`}
+                      className="hik-lan-item"
+                      role={canClickConnect ? 'button' : undefined}
+                      tabIndex={canClickConnect ? 0 : undefined}
+                      style={canClickConnect ? { cursor: 'pointer' } : undefined}
+                      onClick={canClickConnect ? () => openConnectDiscoveredModal(item) : undefined}
+                      onKeyDown={
+                        canClickConnect
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openConnectDiscoveredModal(item);
+                              }
+                            }
+                          : undefined
+                      }
+                      title={canClickConnect ? 'Bấm để mở hộp thoại xác nhận kết nối máy chấm công này' : undefined}
+                    >
                       <div className="hik-lan-item-main">
                         <span className="hik-lan-device-icon">
                           <Icon name="server" size={20} />
@@ -2104,11 +2123,14 @@ export default function TimekeepingDevicePanel() {
                           <span className="hik-status-pill hik-status-online">
                             <Icon name="check" size={12} /> Đã kết nối ({item.savedName || item.savedCampus})
                           </span>
-                        ) : isAdmin ? (
+                        ) : canManageSync ? (
                           <button
                             type="button"
                             className="hik-btn hik-btn-primary"
-                            onClick={() => openConnectDiscoveredModal(item)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openConnectDiscoveredModal(item);
+                            }}
                           >
                             <Icon name="link" size={15} />
                             <span>Kết nối &amp; Gắn vào phân hiệu</span>
@@ -2521,7 +2543,7 @@ export default function TimekeepingDevicePanel() {
                       >
                         <Icon name="fileText" size={16} />
                       </button>
-                      {canControlHardware && (
+                      {canManageSync && (
                         <>
                           <button
                             type="button"
@@ -2733,7 +2755,7 @@ export default function TimekeepingDevicePanel() {
                     </button>
                   )}
 
-                  {canControlHardware && (
+                  {canManageSync && (
                     <button
                       type="button"
                       className="hik-utility-chip"

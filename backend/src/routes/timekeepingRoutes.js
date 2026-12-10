@@ -79,7 +79,7 @@ router.delete('/biometric-faces/:subjectType/:subjectId', roleCheck(['admin', 'p
 router.post('/biometric-faces/:subjectType/:subjectId/push', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pushSingleBiometricPerson);
 
 router.get('/devices', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.listDevices);
-router.post('/devices', roleCheck(['admin']), deviceCtrl.createDevice);
+router.post('/devices', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.createDevice);
 router.post('/devices/discover-lan', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.discoverLanDevices);
 router.post('/devices/sync-all', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.syncAllDevicesSmart);
 router.post('/devices/pull-all', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pullAllDevicesFast);
@@ -88,9 +88,9 @@ router.post('/devices/simulate-webhook', roleCheck(['admin', 'principal']), devi
 router.post('/devices/webhook-secret/rotate', roleCheck(['admin']), deviceCtrl.rotateWebhookSecret);
 router.get('/devices-unmapped', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getUnmappedEvents);
 router.get('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getDeviceById);
-router.patch('/devices/:id', roleCheck(['admin', 'principal']), deviceCtrl.updateDevice);
-router.delete('/devices/:id', roleCheck(['admin', 'principal']), deviceCtrl.deleteDevice);
-router.post('/devices/:id/test-connection', roleCheck(['admin', 'principal']), deviceCtrl.testDeviceConn);
+router.patch('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.updateDevice);
+router.delete('/devices/:id', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.deleteDevice);
+router.post('/devices/:id/test-connection', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.testDeviceConn);
 router.post('/devices/:id/check-capacity', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.checkDeviceCapacity);
 router.post('/devices/:id/pull-users', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pullUsersFromDevice);
 router.post('/devices/:id/link-pulled-user', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.linkPulledDeviceUser);
