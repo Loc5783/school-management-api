@@ -46,8 +46,33 @@ const supportsTransactions = async () => {
   }
 };
 
+const MAX_TRANSIENT_TX_RETRIES = 3;
+const TRANSIENT_MONGO_ERROR_CODES = new Set([112, 24, 251]); // WriteConflict, LockTimeout, NoSuchTransaction
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isTransientTransactionError = (err) => {
+  if (!err) return false;
+  if (typeof err.hasErrorLabel === 'function') {
+    if (err.hasErrorLabel('TransientTransactionError') || err.hasErrorLabel('UnknownTransactionCommitResult')) {
+      return true;
+    }
+  }
+  if (Array.isArray(err.errorLabels)) {
+    if (
+      err.errorLabels.includes('TransientTransactionError') ||
+      err.errorLabels.includes('UnknownTransactionCommitResult')
+    ) {
+      return true;
+    }
+  }
+  return TRANSIENT_MONGO_ERROR_CODES.has(Number(err.code));
+};
+
 /**
  * Thực thi hàm nghiệp vụ trong MongoDB Transaction (hoặc chế độ fallback an toàn khi chạy Standalone).
+ * Tự động thử lại (tối đa 3 lần với độ trễ tăng dần có jitter) khi xảy ra xung đột ghi tạm thời
+ * (`WriteConflict` / `TransientTransactionError`) lúc nhiều trường thao tác đồng thời.
  *
  * @template T
  * @param {(session: import('mongoose').ClientSession | null) => Promise<T>} operation
@@ -70,16 +95,29 @@ const runSafeTransaction = async (
     return operation(null);
   }
 
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await operation(session);
-    });
-    return result;
-  } finally {
-    await session.endSession().catch(() => {});
+  let lastError = null;
+  for (let attempt = 1; attempt <= MAX_TRANSIENT_TX_RETRIES; attempt++) {
+    const session = await mongoose.startSession();
+    try {
+      let result;
+      await session.withTransaction(async () => {
+        result = await operation(session);
+      });
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (attempt < MAX_TRANSIENT_TX_RETRIES && isTransientTransactionError(err)) {
+        const delayMs = 80 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 70);
+        await sleep(delayMs);
+        continue;
+      }
+      throw err;
+    } finally {
+      await session.endSession().catch(() => {});
+    }
   }
+
+  throw lastError;
 };
 
 module.exports = {

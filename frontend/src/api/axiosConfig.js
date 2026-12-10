@@ -6,6 +6,52 @@ import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
 let lastTenantSyncAt = 0;
 let isRedirectingAuth = false;
 
+// Cấu hình Retry tự động với độ trễ tăng dần (Exponential Backoff + Jitter)
+// giúp hệ thống chịu tải mượt khi nhiều trường cùng điểm danh vào giờ cao điểm
+const DEFAULT_MAX_RETRIES = 2;
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504, 524]);
+const IDEMPOTENT_METHODS = new Set(['get', 'head', 'options', 'put', 'delete']);
+
+const sleepMs = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+const isRetryableRequest = (config, error) => {
+  if (!config || config.disableRetry) return false;
+  const maxRetries = typeof config.maxRetries === 'number' ? config.maxRetries : DEFAULT_MAX_RETRIES;
+  const currentAttempt = Number(config._retryCount || 0);
+  if (currentAttempt >= maxRetries) return false;
+
+  // Không bao giờ tự retry yêu cầu đăng nhập / đổi mật khẩu để tránh đếm sai ngưỡng bảo mật
+  const url = String(config.url || '');
+  if (url.includes('/auth/login') || url.includes('/multi-school/login') || url.includes('/password')) {
+    return false;
+  }
+
+  // Chỉ retry khi lỗi mạng tạm thời, timeout hoặc máy chủ quá tải tạm thời (502/503/504/429/408)
+  const status = error?.response?.status;
+  const isTransientError = !error?.response || RETRYABLE_HTTP_STATUSES.has(status);
+  if (!isTransientError) return false;
+
+  const method = String(config.method || 'get').toLowerCase();
+  const hasIdempotencyKey = Boolean(
+    config.headers?.['Idempotency-Key'] || config.headers?.['idempotency-key']
+  );
+
+  return IDEMPOTENT_METHODS.has(method) || Boolean(config.retryable) || hasIdempotencyKey;
+};
+
+const computeRetryDelayMs = (attemptIndex, error) => {
+  const retryAfterRaw = error?.response?.headers?.['retry-after'];
+  if (retryAfterRaw) {
+    const seconds = Number(retryAfterRaw);
+    if (Number.isFinite(seconds) && seconds > 0 && seconds <= 10) {
+      return Math.round(seconds * 1000);
+    }
+  }
+  const base = 450 * Math.pow(2, attemptIndex);
+  const jitter = Math.floor(Math.random() * 250);
+  return Math.min(base + jitter, 5000);
+};
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? '/api' : 'http://127.0.0.1:5001/api'),
   timeout: 30000,
@@ -45,6 +91,17 @@ api.interceptors.response.use(
     if (axios.isCancel(error) || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') {
       return Promise.reject(error);
     }
+
+    // 0.5. Cơ chế Retry tự động (Exponential Backoff + Jitter) cho lỗi mạng tạm thời, timeout, 502/503/504/429
+    // áp dụng cho mọi yêu cầu GET/PUT/DELETE, yêu cầu có Idempotency-Key và nghiệp vụ Điểm danh (`retryable: true`)
+    const originalConfig = error.config;
+    if (isRetryableRequest(originalConfig, error)) {
+      const attemptIndex = Number(originalConfig._retryCount || 0);
+      originalConfig._retryCount = attemptIndex + 1;
+      await sleepMs(computeRetryDelayMs(attemptIndex, error));
+      return api.request(originalConfig);
+    }
+
     const reqUrl = String(error.config?.url || '');
 
     // 1. Nếu gọi API tải tệp (responseType: 'blob') mà bị lỗi 4xx/5xx, giải mã Blob sang JSON để hiển thị đúng thông báo tiếng Việt

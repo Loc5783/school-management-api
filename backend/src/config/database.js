@@ -220,10 +220,14 @@ const connectDB = async () => {
           ...(isTestEnv
             ? {}
             : {
-                maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 30),
-                minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE || 2),
+                maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 80),
+                minPoolSize: Number(process.env.MONGO_MIN_POOL_SIZE || 5),
+                maxIdleTimeMS: 60000,
+                waitQueueTimeoutMS: 15000,
                 socketTimeoutMS: 45000,
-                heartbeatFrequencyMS: 10000
+                heartbeatFrequencyMS: 10000,
+                retryWrites: true,
+                retryReads: true
               })
         });
 

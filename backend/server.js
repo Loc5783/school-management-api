@@ -149,6 +149,10 @@ const startServer = async () => {
     }
   });
 
+  // NOTE: Giữ kết nối Keep-Alive dài hơn Nginx/Cloudflare (60s) để loại bỏ lỗi 502 ngẫu nhiên khi tải cao đa trường
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
+
   // NOTE: Đóng kết nối HTTP và MongoDB an toàn khi nhận tín hiệu dừng từ Docker (SIGTERM/SIGINT)
   let isShuttingDown = false;
   const gracefulShutdown = (signal) => {

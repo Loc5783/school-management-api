@@ -35,7 +35,7 @@ const mfaVerifyLimiter = rateLimit({
 
 const apiGeneralLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: isTestEnv ? 5000 : 500,
+  limit: isTestEnv ? 5000 : Number(process.env.API_RATE_LIMIT_MAX || 1200),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: {
@@ -47,7 +47,7 @@ const apiGeneralLimiter = rateLimit({
 
 const deviceIngestLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: isTestEnv ? 2000 : 180,
+  limit: isTestEnv ? 2000 : Number(process.env.DEVICE_RATE_LIMIT_MAX || 600),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: {
