@@ -4,6 +4,29 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
+
+/**
+ * Cho phép Quản trị trường, Bếp trưởng, Ban Giám hiệu và Tổng phụ trách
+ * tạo mới, nhân bản từ Kho chuẩn Bộ Y tế, chỉnh sửa và xóa món ăn riêng của trường.
+ */
+const allowDishManagers = async (req, res, next) => {
+  try {
+    const role = req.user?.role;
+    if (['admin', 'chef', 'principal'].includes(role)) {
+      return next();
+    }
+    if (role === 'teacher' && (await hasSchoolWideReadAccessAsync(req.user, req))) {
+      return next();
+    }
+    return res.status(403).json({
+      success: false,
+      message: 'Chỉ Quản trị trường, Bếp trưởng, Ban Giám hiệu hoặc Tổng phụ trách mới có quyền quản lý món ăn của trường.'
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
 const {
     // Menu
     getMenus,
@@ -110,10 +133,10 @@ router.get('/legal-standards', roleCheck(['admin', 'principal', 'chef', 'teacher
 router.get('/menu-templates', roleCheck(['admin', 'principal', 'chef', 'teacher']), getMenuTemplatesForSchool);
 router.get('/dishes', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishes);
 router.get('/dishes/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishById);
-router.post('/dishes', roleCheck(['admin', 'chef']), createDish);
-router.post('/dishes/:id/clone-to-school', roleCheck(['admin', 'chef']), cloneSystemDishToSchool);
-router.put('/dishes/:id', roleCheck(['admin', 'chef']), updateDish);
-router.delete('/dishes/:id', roleCheck(['admin', 'chef']), deleteDish);
+router.post('/dishes', allowDishManagers, createDish);
+router.post('/dishes/:id/clone-to-school', allowDishManagers, cloneSystemDishToSchool);
+router.put('/dishes/:id', allowDishManagers, updateDish);
+router.delete('/dishes/:id', allowDishManagers, deleteDish);
 
 router.get('/ingredients', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getIngredients);
 router.post('/ingredients', roleCheck(['admin', 'chef']), createIngredient);

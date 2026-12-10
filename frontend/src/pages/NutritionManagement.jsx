@@ -338,6 +338,7 @@ export default function NutritionManagement() {
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
 
   const canManageMenuContent = ['admin', 'chef'].includes(sessionRole);
+  const canManageDishes = canManageMenuContent || isExecutiveOrSupervisor;
   const canManageInventory = ['admin', 'chef', 'accountant'].includes(sessionRole);
   const canExportOrDisposeInventory = ['admin', 'chef'].includes(sessionRole);
   const canManageSamples = ['admin', 'chef'].includes(sessionRole);
@@ -1965,7 +1966,7 @@ export default function NutritionManagement() {
               Lập thực đơn tuần mới
             </button>
           )}
-          {activeTab === 'dishes' && canManageMenuContent && (
+          {activeTab === 'dishes' && canManageDishes && (
             <button
               type="button"
               className="button button-primary"
@@ -3909,7 +3910,7 @@ export default function NutritionManagement() {
                               >
                                 ⓘ Cách nấu
                               </button>
-                              {dish.isSystemTemplate ? (
+                              {canManageDishes && (dish.isSystemTemplate ? (
                                 <button
                                   type="button"
                                   className="button button-secondary"
@@ -3935,7 +3936,7 @@ export default function NutritionManagement() {
                                     Xóa
                                   </button>
                                 </>
-                              )}
+                              ))}
                             </div>
                           </td>
                         </tr>
@@ -6261,7 +6262,7 @@ export default function NutritionManagement() {
         allDishes={dishes}
         masterIngredients={availableRecipeIngredients}
         onEditDish={
-          scientificDetailDish && !scientificDetailDish.isSystemTemplate && canManageMenuContent
+          scientificDetailDish && !scientificDetailDish.isSystemTemplate && canManageDishes
             ? (target) => openEditDishModal(target)
             : null
         }
