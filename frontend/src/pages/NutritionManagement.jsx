@@ -358,8 +358,8 @@ export default function NutritionManagement() {
       if (['dailyKitchenReport', 'finance', 'equipment'].includes(rawTab)) return 'menuArchive';
       if (rawTab === 'inventoryAudit') return 'inventory';
       const allowed = isExecutiveOrSupervisor
-        ? ['menus', 'samples', 'inventory', 'suppliers', 'menuArchive']
-        : ['menus', 'samples', 'inventory', 'suppliers', 'dishes', 'menuArchive'];
+        ? ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive']
+        : ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive'];
       return allowed.includes(rawTab) ? rawTab : 'menus';
     },
     [isParent, isRegularTeacher, isExecutiveOrSupervisor]
@@ -976,6 +976,7 @@ export default function NutritionManagement() {
           icon: 'check',
           badge: pendingWeekMenus.length > 0 ? pendingWeekMenus.length : null
         },
+        { key: 'dishes', label: 'Thư viện Món ăn (Bộ Y tế)', icon: 'menu' },
         { key: 'samples', label: 'Lưu mẫu 24h (QĐ 1246/BYT)', icon: 'shield' },
         {
           key: 'inventory',
@@ -1002,7 +1003,7 @@ export default function NutritionManagement() {
         badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
       },
       { key: 'suppliers', label: 'Đối tác NCC (VSATTP)', icon: 'shieldCheck' },
-      { key: 'dishes', label: 'Danh mục Món ăn', icon: 'menu' },
+      { key: 'dishes', label: 'Thư viện Món ăn (Bộ Y tế)', icon: 'menu' },
       { key: 'menuArchive', label: 'Lưu trữ Thực đơn & Thiết bị', icon: 'calendar' }
     ];
   }, [isParent, isRegularTeacher, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
@@ -3699,13 +3700,13 @@ export default function NutritionManagement() {
               <div className="finance-card-title">
                 <h3>Danh mục Món ăn Bán trú ({filteredDishes.length} / {dishes.length} món)</h3>
                 <span className="finance-subtext">
-                  Kết hợp <strong>Kho chuẩn Kindexa</strong> (do SuperAdmin ban hành sẵn hàm lượng dinh dưỡng) và <strong>Món riêng của trường</strong>.
+                  Kết hợp <strong>Kho chuẩn Bộ Y tế · Kindexa</strong> (220 món chuẩn Viện Dinh dưỡng Quốc gia) và <strong>Món riêng của trường</strong>.
                 </span>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 {[
                   ['all', `Tất cả (${dishes.length})`],
-                  ['platform', `Kho chuẩn Kindexa (${platformDishesCount})`],
+                  ['platform', `Chuẩn Bộ Y tế (${platformDishesCount})`],
                   ['school', `Món riêng trường (${schoolCustomDishesCount})`]
                 ].map(([key, label]) => (
                   <button
@@ -3754,7 +3755,7 @@ export default function NutritionManagement() {
                 </button>
                 <input
                   type="search"
-                  placeholder="Tìm món ăn hoặc mã HN_..."
+                  placeholder="Tìm tên món ăn, mã món..."
                   value={dishSearchText}
                   onChange={(e) => {
                     setDishSearchText(e.target.value);
