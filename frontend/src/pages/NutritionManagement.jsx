@@ -337,15 +337,16 @@ export default function NutritionManagement() {
   const isParent = sessionRole === 'parent';
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
 
-  const canManageMenuContent = ['admin', 'chef'].includes(sessionRole);
-  const canManageDishes = canManageMenuContent || isExecutiveOrSupervisor;
-  const canManageInventory = ['admin', 'chef', 'accountant'].includes(sessionRole);
-  const canExportOrDisposeInventory = ['admin', 'chef'].includes(sessionRole);
-  const canManageSamples = ['admin', 'chef'].includes(sessionRole);
+  const canManageKitchen = ['admin', 'chef', 'principal'].includes(sessionRole) || isSupervisor;
+  const canManageMenuContent = canManageKitchen;
+  const canManageDishes = canManageKitchen;
+  const canManageInventory = canManageKitchen || sessionRole === 'accountant';
+  const canExportOrDisposeInventory = canManageKitchen;
+  const canManageSamples = canManageKitchen;
   const canApproveMenus = ['admin', 'principal'].includes(sessionRole) || isSupervisor;
-  const canReconcileInventory = ['admin', 'principal', 'chef'].includes(sessionRole);
-  const canViewReconciliations = ['admin', 'principal', 'chef', 'accountant'].includes(sessionRole);
-  const canApproveKitchenRequest = ['admin', 'principal', 'accountant'].includes(sessionRole);
+  const canReconcileInventory = canManageKitchen;
+  const canViewReconciliations = canManageKitchen || sessionRole === 'accountant';
+  const canApproveKitchenRequest = ['admin', 'principal', 'accountant'].includes(sessionRole) || isSupervisor;
   const canViewFinance = ['admin', 'principal'].includes(sessionRole);
 
   const thisMonday = useMemo(() => getMonday(), []);
@@ -1370,6 +1371,10 @@ export default function NutritionManagement() {
   // Phê duyệt đồng loạt tất cả các lớp đang chờ duyệt trong tuần (gom theo sharedGroupKey tránh N+1 HTTP)
   const handleApproveAllPendingInWeek = async () => {
     if (!pendingWeekMenus.length || workflowBusyAction) return;
+    const confirmed = await confirmAction(
+      `Xác nhận phê duyệt và công bố đồng loạt ${pendingWeekMenus.length} thực đơn đang chờ duyệt trong tuần?\n\nTác động:\n• Thực đơn sẽ chuyển sang trạng thái Đã công bố.\n• Hệ thống tự động gửi thông báo xuống bộ phận Bếp, Giáo viên lớp và Phụ huynh.`
+    );
+    if (!confirmed) return;
     setWorkflowBusyAction('approve_all');
     let okCount = 0;
     let failCount = 0;
@@ -1747,6 +1752,10 @@ export default function NutritionManagement() {
   const handleExportStock = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    const confirmed = await confirmAction(
+      `Xác nhận xuất kho ${exportStockForm.quantity} đơn vị nguyên liệu cho bếp chế biến?\n\nHệ thống sẽ tự động trừ tồn kho theo quy tắc FEFO (ưu tiên lô cận hạn dùng trước) và ghi nhật ký xuất kho.`
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await exportInventoryStock({
@@ -1768,6 +1777,12 @@ export default function NutritionManagement() {
   const handleDisposeLot = async (e) => {
     e.preventDefault();
     if ((!selectedInventoryLot && !bulkDisposeExpiredMode) || submitting) return;
+    const confirmed = await confirmAction(
+      bulkDisposeExpiredMode
+        ? 'Xác nhận lập biên bản TIÊU HỦY TOÀN BỘ các lô thực phẩm đã quá hạn sử dụng?\n\nTác động: Số lượng tồn các lô quá hạn sẽ về 0 và lưu vết biên bản tiêu hủy không thể hoàn tác.'
+        : `Xác nhận lập biên bản TIÊU HỦY lô thực phẩm "${selectedInventoryLot?.ingredientId?.name || selectedInventoryLot?.ingredientName || 'đang chọn'}"?\n\nTác động: Lô hàng sẽ bị trừ khỏi tồn kho sử dụng và lưu biên bản tiêu hủy vĩnh viễn.`
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       const payload = {
@@ -1802,6 +1817,10 @@ export default function NutritionManagement() {
       showFeedback('error', 'Vui lòng chọn lô nguyên liệu cần hoàn trả.');
       return;
     }
+    const confirmed = await confirmAction(
+      `Xác nhận hoàn trả ${returnFoodForm.quantity} đơn vị nguyên liệu chưa sơ chế về kho?\n\nHệ thống sẽ cộng lại tồn kho của lô tương ứng và ghi nhận nhật ký hoàn trả.`
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await returnUnusedFood(lot._id, {
@@ -2843,35 +2862,34 @@ export default function NutritionManagement() {
          * ===================================================================== */}
         {activeTab === 'inventory' && !loading && (
           <div className="nt-stack">
-            {/* Khung Quy định Pháp luật Lưu kho Đồ tươi vs Đồ khô & Hạn bắt buộc Tiêu hủy */}
+            {/* Thanh tóm tắt Quy chuẩn Lưu kho gọn gàng (bấm mở bảng định mức khi cần tra cứu) */}
             <section
               style={{
-                padding: '14px 18px',
+                padding: '12px 18px',
                 borderRadius: 14,
                 background: '#F8FCF3',
                 border: '1.5px solid #CFE8B4',
-                color: '#1E293B'
+                color: '#0F172A'
               }}
               aria-label="Quy định pháp luật bảo quản kho đồ tươi, đồ khô và tiêu hủy thực phẩm"
             >
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
-                  <strong style={{ display: 'block', fontSize: 14.5, color: '#1E6A34' }}>
-                    QUY CHUẨN LƯU KHO ĐỒ TƯƠI – ĐỒ KHÔ &amp; TIÊU HỦY THỰC PHẨM (Luật ATTP 55/2010/QH12 · QĐ 1246/QĐ-BYT · NĐ 155/2018/NĐ-CP)
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <Icon name="shieldCheck" size={18} />
+                  <strong style={{ fontSize: 14.5, color: '#166534' }}>
+                    Quy chuẩn Lưu kho &amp; Tiêu hủy (Luật ATTP · QĐ 1246/BYT · xuất FEFO)
                   </strong>
-                  <span style={{ fontSize: 12.8, color: '#334155' }}>
-                    • <strong>Đồ tươi sống (Thịt, cá, tôm, đậu phụ, bún):</strong> 0–4°C, dùng trong ngày (tối đa <strong>1 ngày</strong>) ·{' '}
-                    <strong>Rau lá:</strong> tối đa <strong>2 ngày</strong> · <strong>Củ quả:</strong> <strong>7 ngày</strong> ·{' '}
-                    <strong>Trứng:</strong> <strong>10 ngày</strong> · <strong>Đồ khô / Gạo:</strong> <strong>90–180 ngày</strong> (kệ cách sàn ≥15cm, xuất <strong>FEFO</strong>). Quá hạn <strong>bắt buộc biệt trữ &amp; lập biên bản tiêu hủy</strong>!
+                  <span style={{ fontSize: 13.5, color: '#334155' }}>
+                    Đồ tươi ≤1 ngày · Rau lá ≤2 ngày · Trứng ≤10 ngày · Đồ khô 90–180 ngày
                   </span>
                 </div>
                 <button
                   type="button"
                   className="button button-secondary"
-                  style={{ fontSize: 12.5, padding: '6px 12px' }}
+                  style={{ fontSize: 13, padding: '6px 14px' }}
                   onClick={() => setShowStorageLawTable((prev) => !prev)}
                 >
-                  {showStorageLawTable ? 'Thu gọn bảng định mức' : 'Xem bảng định mức ngày lưu & tiêu hủy'}
+                  {showStorageLawTable ? 'Thu gọn bảng định mức' : 'Xem bảng định mức chi tiết'}
                 </button>
               </div>
 

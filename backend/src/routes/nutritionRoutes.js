@@ -6,9 +6,9 @@ const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessSe
 
 /**
  * Cho phép Quản trị trường, Bếp trưởng, Ban Giám hiệu và Tổng phụ trách
- * tạo mới, nhân bản từ Kho chuẩn Bộ Y tế, chỉnh sửa và xóa món ăn riêng của trường.
+ * toàn quyền xem & thao tác CRUD trên Thực đơn, Món ăn, Nguyên liệu, Kho, NCC VSATTP và Lưu mẫu 24h.
  */
-const allowDishManagers = async (req, res, next) => {
+const allowKitchenManagers = async (req, res, next) => {
   try {
     const role = req.user?.role;
     if (['admin', 'chef', 'principal'].includes(role)) {
@@ -19,11 +19,16 @@ const allowDishManagers = async (req, res, next) => {
     }
     return res.status(403).json({
       success: false,
-      message: 'Chỉ Quản trị trường, Bếp trưởng, Ban Giám hiệu hoặc Tổng phụ trách mới có quyền quản lý món ăn của trường.'
+      message: 'Chỉ Quản trị trường, Bếp trưởng, Ban Giám hiệu hoặc Tổng phụ trách mới có quyền thực hiện thao tác quản lý Bếp ăn này.'
     });
   } catch (err) {
     return next(err);
   }
+};
+
+const allowKitchenManagersOrAccountant = async (req, res, next) => {
+  if (req.user?.role === 'accountant') return next();
+  return allowKitchenManagers(req, res, next);
 };
 const {
     // Menu
@@ -112,75 +117,75 @@ router.get('/allergies-overview', roleCheck(['admin', 'principal', 'chef', 'teac
 router.get('/menus', roleCheck(['admin', 'principal', 'chef', 'teacher', 'parent']), getMenus);
 router.get('/classrooms/:id/dietary-alerts', roleCheck(['admin', 'principal', 'chef', 'teacher']), getClassroomDietaryAlerts);
 router.get('/menus/:id', roleCheck(['admin', 'principal', 'chef', 'teacher', 'parent']), getMenuById);
-router.post('/menus', roleCheck(['admin', 'chef']), createMenu);
-router.post('/menus/bulk-create', roleCheck(['admin', 'chef']), createBulkWeeklyMenus);
-router.post('/menus/auto-generate', roleCheck(['admin', 'chef']), autoGenerateSchoolWeeklyMenu);
+router.post('/menus', allowKitchenManagers, createMenu);
+router.post('/menus/bulk-create', allowKitchenManagers, createBulkWeeklyMenus);
+router.post('/menus/auto-generate', allowKitchenManagers, autoGenerateSchoolWeeklyMenu);
 router.post('/menus/check-compatibility', roleCheck(['admin', 'principal', 'chef', 'teacher']), checkMenuCompatibilityDryRun);
-router.put('/menus/:id', roleCheck(['admin', 'chef']), updateMenu);
-router.post('/menus/:id/submit', roleCheck(['admin', 'chef']), submitMenuForApproval);
+router.put('/menus/:id', allowKitchenManagers, updateMenu);
+router.post('/menus/:id/submit', allowKitchenManagers, submitMenuForApproval);
 router.post('/menus/:id/approve', roleCheck(['admin', 'principal', 'teacher']), approveMenu);
 router.post('/menus/:id/return', roleCheck(['admin', 'principal', 'teacher']), returnMenuForRevision);
 router.post('/menus/:id/archive', roleCheck(['admin', 'principal', 'teacher']), archiveMenu);
-router.post('/menus/clone', roleCheck(['admin', 'chef']), cloneMenu);
+router.post('/menus/clone', allowKitchenManagers, cloneMenu);
 router.post('/menus/check-allergies', roleCheck(['admin', 'chef', 'teacher']), checkAllergiesDryRun);
-router.post('/normalize-real-data', roleCheck(['admin', 'principal', 'chef']), normalizeKitchenRealDataController);
+router.post('/normalize-real-data', allowKitchenManagers, normalizeKitchenRealDataController);
 
 // ===== MÓN ĂN, THỰC ĐƠN MẪU & NGUYÊN LIỆU =====
 router.get('/legal-standards', roleCheck(['admin', 'principal', 'chef', 'teacher', 'accountant', 'parent']), getNutritionLegalStandardsController);
 router.get('/menu-templates', roleCheck(['admin', 'principal', 'chef', 'teacher']), getMenuTemplatesForSchool);
 router.get('/dishes', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishes);
 router.get('/dishes/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDishById);
-router.post('/dishes', allowDishManagers, createDish);
-router.post('/dishes/:id/clone-to-school', allowDishManagers, cloneSystemDishToSchool);
-router.put('/dishes/:id', allowDishManagers, updateDish);
-router.delete('/dishes/:id', allowDishManagers, deleteDish);
+router.post('/dishes', allowKitchenManagers, createDish);
+router.post('/dishes/:id/clone-to-school', allowKitchenManagers, cloneSystemDishToSchool);
+router.put('/dishes/:id', allowKitchenManagers, updateDish);
+router.delete('/dishes/:id', allowKitchenManagers, deleteDish);
 
 router.get('/ingredients', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getIngredients);
-router.post('/ingredients', roleCheck(['admin', 'chef']), createIngredient);
-router.put('/ingredients/:id', roleCheck(['admin', 'chef']), updateIngredient);
-router.delete('/ingredients/:id', roleCheck(['admin', 'chef']), deleteIngredient);
+router.post('/ingredients', allowKitchenManagers, createIngredient);
+router.put('/ingredients/:id', allowKitchenManagers, updateIngredient);
+router.delete('/ingredients/:id', allowKitchenManagers, deleteIngredient);
 
 // ===== KHO THỰC PHẨM (ĐỒ TƯƠI / ĐỒ KHÔ), HẠN TIÊU HỦY & CẢNH BÁO 4 MỨC =====
 router.get('/storage-regulations', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getStorageRegulationsController);
 router.get('/inventory', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryList);
-router.post('/inventory/import', roleCheck(['admin', 'chef', 'accountant']), importStock);
-router.post('/inventory/export', roleCheck(['admin', 'chef']), exportStock);
-router.post('/inventory/dispose-expired', roleCheck(['admin', 'chef']), disposeExpiredInventoryLotsBulk);
-router.post('/inventory/:id/dispose', roleCheck(['admin', 'chef']), disposeInventoryLot);
-router.post('/inventory/:id/return', roleCheck(['admin', 'chef']), returnUnusedFood);
-router.post('/inventory/:id/reconcile', roleCheck(['admin', 'principal', 'chef']), reconcileInventoryLot);
-router.get('/inventory/reconciliations', roleCheck(['admin', 'principal', 'chef', 'accountant']), getInventoryReconciliations);
+router.post('/inventory/import', allowKitchenManagersOrAccountant, importStock);
+router.post('/inventory/export', allowKitchenManagers, exportStock);
+router.post('/inventory/dispose-expired', allowKitchenManagers, disposeExpiredInventoryLotsBulk);
+router.post('/inventory/:id/dispose', allowKitchenManagers, disposeInventoryLot);
+router.post('/inventory/:id/return', allowKitchenManagers, returnUnusedFood);
+router.post('/inventory/:id/reconcile', allowKitchenManagers, reconcileInventoryLot);
+router.get('/inventory/reconciliations', allowKitchenManagersOrAccountant, getInventoryReconciliations);
 router.get('/inventory/alerts', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getInventoryAlertsController);
 router.post('/inventory/report-shortage', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), reportInventoryShortageController);
 router.get('/inventory/transactions', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher']), getTransactions);
 
 // ===== NHÀ CUNG CẤP & ĐI CHỢ THEO NGÀY / TRỮ ĐÔNG (UC-08 & UC-09) =====
-router.get('/suppliers', roleCheck(['admin', 'principal', 'chef', 'accountant']), getSuppliers);
-router.post('/suppliers', roleCheck(['admin', 'chef']), createSupplier);
-router.put('/suppliers/:id', roleCheck(['admin', 'chef']), updateSupplier);
-router.delete('/suppliers/:id', roleCheck(['admin', 'chef']), deleteSupplier);
-router.get('/procurement/daily-plan', roleCheck(['admin', 'principal', 'chef', 'accountant']), kitchenSupplyChain.getDailyProcurementPlanController);
-router.post('/procurement/receive-batch', roleCheck(['admin', 'chef', 'accountant']), kitchenSupplyChain.receiveDailyProcurementBatchController);
+router.get('/suppliers', allowKitchenManagersOrAccountant, getSuppliers);
+router.post('/suppliers', allowKitchenManagers, createSupplier);
+router.put('/suppliers/:id', allowKitchenManagers, updateSupplier);
+router.delete('/suppliers/:id', allowKitchenManagers, deleteSupplier);
+router.get('/procurement/daily-plan', allowKitchenManagersOrAccountant, kitchenSupplyChain.getDailyProcurementPlanController);
+router.post('/procurement/receive-batch', allowKitchenManagersOrAccountant, kitchenSupplyChain.receiveDailyProcurementBatchController);
 
 // ===== THIẾT BỊ BẾP CHUNG =====
-router.get('/equipment', roleCheck(['admin', 'principal', 'chef']), getEquipments);
-router.post('/equipment', roleCheck(['admin', 'chef']), createEquipment);
-router.post('/equipment/:id/maintenance', roleCheck(['admin', 'chef']), logEquipmentMaintenance);
+router.get('/equipment', allowKitchenManagers, getEquipments);
+router.post('/equipment', allowKitchenManagers, createEquipment);
+router.post('/equipment/:id/maintenance', allowKitchenManagers, logEquipmentMaintenance);
 
 // ===== NHÂN VIÊN NHÀ BẾP =====
-router.get('/staff', roleCheck(['admin', 'principal', 'chef']), getKitchenStaffList);
-router.post('/staff', roleCheck(['admin', 'chef']), createKitchenStaff);
-router.put('/staff/:id', roleCheck(['admin', 'chef']), updateKitchenStaff);
+router.get('/staff', allowKitchenManagers, getKitchenStaffList);
+router.post('/staff', allowKitchenManagers, createKitchenStaff);
+router.put('/staff/:id', allowKitchenManagers, updateKitchenStaff);
 
 // ===== AN TOÀN THỰC PHẨM: LƯU MẪU 24H (MẪU SỐ 5 - QĐ 1246/QĐ-BYT) & KIỂM THỰC 3 BƯỚC =====
 router.get('/food-samples', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodSamples);
-router.post('/food-samples', roleCheck(['admin', 'chef']), createFoodSample);
-router.post('/food-samples/bulk-create', roleCheck(['admin', 'chef']), bulkCreateFoodSamples);
-router.post('/food-samples/bulk-dispose', roleCheck(['admin', 'chef']), bulkDisposeReadyFoodSamples);
-router.put('/food-samples/:id/dispose', roleCheck(['admin', 'chef']), disposeFoodSample);
+router.post('/food-samples', allowKitchenManagers, createFoodSample);
+router.post('/food-samples/bulk-create', allowKitchenManagers, bulkCreateFoodSamples);
+router.post('/food-samples/bulk-dispose', allowKitchenManagers, bulkDisposeReadyFoodSamples);
+router.put('/food-samples/:id/dispose', allowKitchenManagers, disposeFoodSample);
 
 router.get('/food-inspections', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodInspections);
-router.post('/food-inspections', roleCheck(['admin', 'chef']), createFoodInspection);
+router.post('/food-inspections', allowKitchenManagers, createFoodInspection);
 router.get('/safety/day', roleCheck(['admin', 'principal', 'chef', 'teacher']), kitchenSafety.getKitchenSafetyDay);
 router.put('/safety/:mealType/steps/:step', roleCheck(['chef']), kitchenSafety.recordKitchenSafetyStep);
 

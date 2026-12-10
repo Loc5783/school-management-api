@@ -215,6 +215,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
   const [disposeTarget, setDisposeTarget] = useState(null);
   const [showBulkDisposeModal, setShowBulkDisposeModal] = useState(false);
+  const [showSampleLawDetails, setShowSampleLawDetails] = useState(false);
   const [disposeForm, setDisposeForm] = useState({
     status: 'disposed_normal',
     disposeWitnessName: '',
@@ -446,23 +447,31 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
   return (
     <div className="nt-stack">
-      {/* Khung Quy định Pháp luật Việt Nam (Biểu mẫu số 5 - Quyết định 1246/QĐ-BYT & NĐ 115/2018/NĐ-CP) */}
+      {/* Thanh tóm tắt Quy chuẩn Lưu mẫu gọn gàng (bấm mở chi tiết khi cần tra cứu QĐ 1246/QĐ-BYT) */}
       <section className="nt-law-banner" aria-label="Quy chuẩn lưu mẫu thức ăn theo Quyết định 1246/QĐ-BYT">
-        <div className="nt-law-title">
+        <div className="nt-law-title" style={{ flex: '1 1 360px', alignItems: 'center' }}>
           <Icon name="shield" size={20} />
           <div>
-            <strong>Chuẩn Lưu mẫu &amp; Hủy mẫu Thức ăn — Quyết định 1246/QĐ-BYT (Biểu mẫu số 5) &amp; NĐ 115/2018/NĐ-CP</strong>
-            <span>
-              Bắt buộc với mọi bữa ăn bán trú mầm non (≥ 30 suất): lưu riêng từng món ăn chín, canh, sữa, bữa phụ &amp; khay thay thế dị ứng trước khi chia ăn
-            </span>
+            <strong>Chuẩn Lưu mẫu &amp; Hủy mẫu 24h — Quyết định 1246/QĐ-BYT (Biểu mẫu số 5)</strong>
+            <span>Đặc ≥ 100g · Lỏng ≥ 150ml · Tủ riêng 2–8°C · Lưu đủ 24 giờ</span>
           </div>
         </div>
-        <div className="nt-law-rules">
-          <span><strong>Định lượng:</strong> Đặc ≥ 100g · Lỏng ≥ 150ml</span>
-          <span><strong>Bảo quản:</strong> Tủ riêng 2°C – 8°C</span>
-          <span><strong>Thời gian lưu:</strong> Đủ ≥ 24 giờ</span>
-          <span><strong>Hủy mẫu:</strong> Ghi Sổ Mẫu số 5 sau 24h (không để tồn &gt; 48h)</span>
-        </div>
+        <button
+          type="button"
+          className="button button-secondary"
+          style={{ fontSize: 13, padding: '6px 14px' }}
+          onClick={() => setShowSampleLawDetails((prev) => !prev)}
+        >
+          {showSampleLawDetails ? 'Thu gọn quy chuẩn' : 'Xem chi tiết quy chuẩn'}
+        </button>
+        {showSampleLawDetails && (
+          <div className="nt-law-rules" style={{ width: '100%' }}>
+            <span><strong>Định lượng:</strong> Đặc ≥ 100g · Lỏng ≥ 150ml</span>
+            <span><strong>Bảo quản:</strong> Tủ riêng 2°C – 8°C</span>
+            <span><strong>Thời gian lưu:</strong> Đủ ≥ 24 giờ</span>
+            <span><strong>Hủy mẫu:</strong> Ghi Sổ Mẫu số 5 sau 24h (không để tồn &gt; 48h)</span>
+          </div>
+        )}
       </section>
 
       {/* Cảnh báo nếu có mẫu đã quá 48 giờ vẫn tồn đọng trong tủ lưu mẫu chưa hủy vệ sinh hộp */}
