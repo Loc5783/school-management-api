@@ -48,6 +48,7 @@ import {
   pushRosterViaLocalConnector,
   updateWebhookDomainViaLocalConnector,
   pruneInactiveViaLocalConnector,
+  wipeAllUsersViaLocalConnector,
   unlockDoorViaLocalConnector
 } from '../services/localLanConnectorClient';
 import { toFriendlyVietnameseNotice } from '../utils/vietnameseHardwareTranslator';
@@ -170,6 +171,8 @@ export default function TimekeepingDevicePanel() {
   });
   const [devices, setDevices] = useState([]);
   const [deviceStoredPeople, setDeviceStoredPeople] = useState([]);
+  const [machineRosterCollapsed, setMachineRosterCollapsed] = useState(true);
+  const [wipingMachine, setWipingMachine] = useState(false);
   const [roster, setRoster] = useState([]);
   const [quickLinkCandidates, setQuickLinkCandidates] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 50, totalItems: 0, totalPages: 1 });
@@ -1258,6 +1261,53 @@ export default function TimekeepingDevicePanel() {
         setSyncingAll(false);
       }
     }
+  };
+
+  const askWipeAllUsersOnDevice = (targetDev = null) => {
+    const resolvedDev =
+      targetDev ||
+      (machineFilterId !== 'ALL' ? devices.find((d) => d._id === machineFilterId) : null) ||
+      devices[0];
+    if (!resolvedDev) {
+      showToast('Chưa có máy chấm công nào được gắn để xóa dữ liệu.', 'info');
+      return;
+    }
+
+    const countLabel =
+      deviceStoredPeople.filter((sp) => String(sp.deviceId) === String(resolvedDev._id)).length ||
+      resolvedDev.currentStoredUsers ||
+      0;
+
+    setConfirmState({
+      tone: 'danger',
+      badge: 'XÓA SẠCH HỒ SƠ TRONG BỘ NHỚ MÁY CHẤM CÔNG',
+      title: `Xóa hết ${countLabel > 0 ? `${countLabel} ` : ''}hồ sơ đang lưu trên "${resolvedDev.name}" (${resolvedDev.host})?`,
+      description:
+        'Toàn bộ người dùng và ảnh khuôn mặt cũ đang nằm trong bộ nhớ phần cứng của máy chấm công sẽ được xóa sạch để bạn đồng bộ lại danh sách chuẩn từ Web xuống.',
+      bullets: [
+        'Hồ sơ Học sinh, Nhân sự, ảnh khuôn mặt và lịch sử điểm danh trên Web vẫn giữ nguyên an toàn 100%.',
+        'Rất hữu ích khi máy chấm công mới chuyển từ trường/phân hiệu khác sang và còn dữ liệu cũ.',
+        'Sau khi xóa sạch xong, bạn chỉ cần bấm nút "Đồng bộ từ Web xuống máy" để nạp đúng danh sách hiện tại của trường.'
+      ],
+      confirmLabel: 'Xác nhận Xóa hết trên máy',
+      onExecute: async () => {
+        setWipingMachine(true);
+        setDeviceActionBusy((prev) => ({ ...prev, [resolvedDev._id]: 'prune' }));
+        try {
+          const isBridgeUp = await refreshConnectorHealth();
+          if (!isBridgeUp) {
+            notifyNeedLocalConnectorOnCloud();
+            return;
+          }
+          const out = await wipeAllUsersViaLocalConnector(resolvedDev._id);
+          showToast(out.message, 'success');
+          await loadOverview();
+        } finally {
+          setWipingMachine(false);
+          setDeviceActionBusy((prev) => ({ ...prev, [resolvedDev._id]: null }));
+        }
+      }
+    });
   };
 
   const askPruneDevice = (dev) => {
@@ -2657,6 +2707,7 @@ export default function TimekeepingDevicePanel() {
                     className="hik-utility-chip"
                     onClick={() => {
                       setMachineFilterId(dev._id);
+                      setMachineRosterCollapsed(false);
                       machineSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       if ((dev.storedSnapshotCount || 0) === 0 && usedSlots > 0 && canManageSync && !busyState) {
                         void handleDirectPullFromDevice(dev);
@@ -2797,12 +2848,12 @@ export default function TimekeepingDevicePanel() {
                   <span>Hồ Sơ Đang Lưu Trong Máy Chấm Công ({filteredDevicePeople.length} hồ sơ)</span>
                   {unmatchedDevicePeopleCount > 0 && (
                     <span className="hik-match-status unmatched" style={{ fontSize: 11.5 }}>
-                      {unmatchedDevicePeopleCount} hồ sơ trên máy chưa có trên Web
+                      {unmatchedDevicePeopleCount} hồ sơ cũ/chưa có trên Web
                     </span>
                   )}
                 </h3>
                 <p>
-                  Danh sách người dùng, <strong>họ tên</strong> và <strong>ảnh khuôn mặt thật</strong> đọc trực tiếp từ bộ nhớ máy chấm công. Muốn đưa hồ sơ từ máy về Web, bạn chỉ cần bấm <strong>&ldquo;Lấy Ảnh &amp; Tên về Web&rdquo;</strong>.
+                  Khuyến nghị quản lý tập trung trên Web rồi bấm <strong>&ldquo;Đồng bộ từ Web xuống máy&rdquo;</strong>. Nếu máy còn hồ sơ cũ từ trường khác, bạn có thể bấm <strong>&ldquo;Xóa hết trên máy&rdquo;</strong> trước khi đồng bộ xuống.
                 </p>
               </div>
 
@@ -2810,9 +2861,51 @@ export default function TimekeepingDevicePanel() {
                 {canManageSync && (
                   <button
                     type="button"
-                    className="hik-btn hik-btn-secondary hik-btn-sm"
-                    disabled={pullingAll}
+                    className="hik-btn hik-btn-primary hik-btn-sm"
+                    disabled={syncingAll || wipingMachine}
                     onClick={() => {
+                      const targetDev =
+                        (machineFilterId !== 'ALL' ? devices.find((d) => d._id === machineFilterId) : null) ||
+                        (devices.length === 1 ? devices[0] : null);
+                      if (targetDev) {
+                        askPushSync(targetDev);
+                      } else {
+                        askPushSync(null);
+                      }
+                    }}
+                    title="Đẩy danh sách Học sinh & Nhân sự chuẩn từ Web xuống bộ nhớ máy chấm công"
+                  >
+                    <Icon name="upload" size={14} />
+                    <span>Đồng bộ từ Web xuống máy</span>
+                  </button>
+                )}
+
+                {canManageSync && (
+                  <button
+                    type="button"
+                    className="hik-btn hik-btn-sm"
+                    style={{
+                      border: '1px solid #fca5a5',
+                      background: '#fef2f2',
+                      color: '#b91c1c',
+                      fontWeight: 700
+                    }}
+                    disabled={wipingMachine || pullingAll || syncingAll}
+                    onClick={() => askWipeAllUsersOnDevice()}
+                    title="Xóa sạch toàn bộ người dùng và ảnh cũ trong bộ nhớ máy chấm công (không xóa dữ liệu trên Web)"
+                  >
+                    <Icon name={wipingMachine ? 'refresh' : 'trash'} size={14} className={wipingMachine ? 'hik-spin' : ''} />
+                    <span>{wipingMachine ? 'Đang xóa trên máy...' : 'Xóa hết trên máy'}</span>
+                  </button>
+                )}
+
+                {canManageSync && (
+                  <button
+                    type="button"
+                    className="hik-btn hik-btn-secondary hik-btn-sm"
+                    disabled={pullingAll || wipingMachine}
+                    onClick={() => {
+                      setMachineRosterCollapsed(false);
                       if (machineFilterId !== 'ALL') {
                         const targetDev = devices.find((d) => d._id === machineFilterId);
                         if (targetDev) {
@@ -2824,34 +2917,47 @@ export default function TimekeepingDevicePanel() {
                     }}
                   >
                     <Icon name={pullingAll ? 'refresh' : 'download'} size={14} className={pullingAll ? 'hik-spin' : ''} />
-                    <span>{pullingAll ? 'Đang đọc từ máy...' : 'Đọc lại dữ liệu từ máy'}</span>
+                    <span>{pullingAll ? 'Đang đọc...' : 'Đọc lại từ máy'}</span>
                   </button>
                 )}
 
                 {canManageSync && filteredDevicePeople.length > 0 && (
                   <button
                     type="button"
-                    className="hik-btn hik-btn-primary hik-btn-sm"
-                    disabled={Boolean(importingKey)}
+                    className="hik-btn hik-btn-secondary hik-btn-sm"
+                    disabled={Boolean(importingKey) || wipingMachine}
                     onClick={() =>
                       handleImportFromMachineToWeb({
                         deviceId: machineFilterId === 'ALL' ? 'ALL_DEVICES' : machineFilterId,
                         importAll: true
                       })
                     }
+                    title="Thêm tất cả hồ sơ đọc được từ máy vào danh sách Web"
                   >
-                    <Icon name={importingKey ? 'refresh' : 'check'} size={14} className={importingKey ? 'hik-spin' : ''} />
+                    <Icon name={importingKey ? 'refresh' : 'plus'} size={14} className={importingKey ? 'hik-spin' : ''} />
                     <span>
                       {importingKey
-                        ? 'Đang lưu về Web...'
-                        : `Lấy tất cả Ảnh & Tên về Web (${filteredDevicePeople.length})`}
+                        ? 'Đang thêm...'
+                        : `Thêm mới về Web (${filteredDevicePeople.length})`}
                     </span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="hik-btn hik-btn-secondary hik-btn-sm"
+                  onClick={() => setMachineRosterCollapsed((prev) => !prev)}
+                  aria-expanded={!machineRosterCollapsed}
+                  title={machineRosterCollapsed ? 'Mở rộng xem chi tiết danh sách hồ sơ trong máy' : 'Thu gọn danh sách hồ sơ trong máy cho gọn màn hình'}
+                >
+                  <Icon name={machineRosterCollapsed ? 'chevronDown' : 'chevronUp'} size={14} />
+                  <span>{machineRosterCollapsed ? `Mở rộng (${filteredDevicePeople.length})` : 'Thu gọn'}</span>
+                </button>
               </div>
             </div>
 
-            {/* Bộ lọc theo từng máy chấm công & trạng thái khớp */}
+            {!machineRosterCollapsed && (
+            /* Bộ lọc theo từng máy chấm công & trạng thái khớp */
             <div className="hik-device-filter-bar">
               <div className="hik-filter-pills">
                 <button
@@ -2905,8 +3011,11 @@ export default function TimekeepingDevicePanel() {
                 />
               </div>
             </div>
+            )}
           </div>
 
+          {!machineRosterCollapsed && (
+          <>
           <div className="hik-roster-table-wrap">
             <table className="hik-roster-table">
               <thead>
@@ -3096,6 +3205,8 @@ export default function TimekeepingDevicePanel() {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </section>
       )}

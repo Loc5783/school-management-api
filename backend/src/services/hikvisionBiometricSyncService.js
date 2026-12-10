@@ -2359,6 +2359,14 @@ async function prepareConnectorDeviceTask(
     const bioCtx = await loadTenantBiometricContext(tenantId);
     const { codesToPrune } = await selectTargetRosterForDeviceCapacity(tenantId, device, bioCtx.unifiedRoster);
     taskPayload.personCodes = codesToPrune;
+  } else if (normalizedAction === 'WIPE_ALL') {
+    // Lấy toàn bộ mã đang lưu trong bản chụp của thiết bị thuộc trường này để xóa sạch bộ nhớ máy chấm công
+    const storedDocs = await DeviceStoredPerson.find({ tenantId, deviceId: device._id })
+      .select('externalPersonId')
+      .lean();
+    taskPayload.personCodes = Array.from(
+      new Set(storedDocs.map((d) => String(d.externalPersonId || '').trim()).filter(Boolean))
+    );
   } else if (normalizedAction === 'WEBHOOK') {
     const tenantDoc = await Tenant.findById(tenantId).select('code').lean();
     taskPayload.schoolCode = tenantDoc?.code || '';

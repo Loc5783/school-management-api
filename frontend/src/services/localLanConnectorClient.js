@@ -652,6 +652,93 @@ export async function pruneInactiveViaLocalConnector(deviceId) {
 }
 
 /**
+ * Xóa toàn bộ hồ sơ người dùng & khuôn mặt đang lưu trong bộ nhớ phần cứng máy chấm công qua `127.0.0.1:18686`.
+ * - Không bao giờ xóa dữ liệu trên Web (học sinh, nhân sự, lịch sử điểm danh trên Web giữ nguyên 100%).
+ * - Tự động cập nhật lại bảng chụp `DeviceStoredPerson` về 0 hồ sơ ngay sau khi xóa xong.
+ */
+export async function wipeAllUsersViaLocalConnector(deviceId, onProgress = null) {
+  if (typeof onProgress === 'function') {
+    onProgress(15, 'Đang lấy danh sách hồ sơ đang lưu trong máy chấm công...');
+  }
+  const prepRes = await prepareConnectorDeviceAction(deviceId, {
+    action: 'WIPE_ALL',
+    clientOrigin: window.location.origin
+  });
+  const task = prepRes.data?.data;
+  let personCodes = Array.isArray(task?.personCodes) ? task.personCodes.filter(Boolean) : [];
+
+  // Nếu Web chưa có bản chụp hồ sơ trong máy -> đọc nhanh trực tiếp từ phần cứng trước khi xóa
+  if (personCodes.length === 0) {
+    if (typeof onProgress === 'function') {
+      onProgress(30, 'Đang đọc trực tiếp danh sách mã đang lưu trên máy chấm công...');
+    }
+    const livePulled = await callLocalConnectorPost(
+      '/device/pull',
+      {
+        device: task.device,
+        expectedSerial: task.expectedSerial,
+        encryptedDeviceAuth: task.encryptedDeviceAuth
+      },
+      60000
+    );
+    personCodes = Array.from(
+      new Set((livePulled?.users || []).map((u) => String(u?.externalPersonId || '').trim()).filter(Boolean))
+    );
+  }
+
+  if (personCodes.length === 0) {
+    await ingestConnectorDevicePull(deviceId, {
+      deviceInfo: { currentStoredUsers: 0, currentStoredFaces: 0 },
+      users: [],
+      events: [],
+      eventsOnly: false,
+      pruneMissing: true
+    });
+    return {
+      removedCount: 0,
+      message: `Bộ nhớ máy "${task.device?.name}" hiện đã trống (0 hồ sơ).`
+    };
+  }
+
+  if (typeof onProgress === 'function') {
+    onProgress(55, `Đang xóa ${personCodes.length} hồ sơ khỏi bộ nhớ máy chấm công...`);
+  }
+  const pruned = await callLocalConnectorPost(
+    '/device/prune-users',
+    {
+      device: task.device,
+      expectedSerial: task.expectedSerial,
+      encryptedDeviceAuth: task.encryptedDeviceAuth,
+      personCodes
+    },
+    120000
+  );
+
+  if (typeof onProgress === 'function') {
+    onProgress(88, 'Đang làm mới trạng thái bộ nhớ máy trên Web...');
+  }
+  await ingestConnectorDevicePull(deviceId, {
+    deviceInfo: {
+      currentStoredUsers: pruned?.currentStoredUsers ?? 0,
+      currentStoredFaces: 0
+    },
+    users: [],
+    events: [],
+    eventsOnly: false,
+    pruneMissing: true
+  });
+
+  if (typeof onProgress === 'function') {
+    onProgress(100, 'Đã xóa sạch bộ nhớ máy chấm công.');
+  }
+
+  return {
+    removedCount: pruned?.removedCount ?? personCodes.length,
+    message: `Đã xóa sạch ${pruned?.removedCount ?? personCodes.length} hồ sơ khỏi bộ nhớ máy "${task.device?.name}"! Bạn có thể bấm "Đồng bộ từ Web xuống máy" để nạp danh sách mới của trường.`
+  };
+}
+
+/**
  * Mở khóa cửa từ xa qua `127.0.0.1:18686`.
  */
 export async function unlockDoorViaLocalConnector(deviceId, doorNo = 1) {
