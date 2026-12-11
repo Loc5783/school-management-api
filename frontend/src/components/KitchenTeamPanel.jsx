@@ -10,7 +10,12 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
-import { createKitchenStaff, updateKitchenStaff } from '../api/nutrition';
+import {
+  createKitchenStaff,
+  deleteKitchenStaff,
+  syncKitchenStaffFromHr,
+  updateKitchenStaff
+} from '../api/nutrition';
 import { confirmAction } from '../utils/confirmDialog';
 
 const POSITION_OPTIONS = [
@@ -237,6 +242,55 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
     }
   };
 
+  const handleSyncFromHr = async () => {
+    if (saving) return;
+    const confirmed = await confirmAction(
+      'Đồng bộ tự động danh sách nhân sự thuộc Bộ phận Bếp từ Hồ sơ Nhân sự Nhà trường vào Tổ Bếp?\n\n(Hệ thống chỉ thêm các nhân sự chưa có trong Tổ Bếp, không ghi đè phân công hiện tại).'
+    );
+    if (!confirmed) return;
+
+    setSaving(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      const res = await syncKitchenStaffFromHr();
+      setFeedback({
+        type: 'success',
+        text: res.data?.message || 'Đã đồng bộ nhân sự bếp từ Hồ sơ Nhà trường.'
+      });
+      if (typeof onChanged === 'function') await onChanged();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'Không thể đồng bộ nhân sự bếp từ Hồ sơ Nhà trường.'
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteMember = async (member) => {
+    if (saving) return;
+    const confirmed = await confirmAction(
+      `Xác nhận XÓA hồ sơ thành viên "${member.fullName}" (${member.staffCode}) khỏi Tổ Bếp?\n\nLưu ý: Nếu nhân viên nghỉ phép tạm thời, hãy dùng nút "Báo nghỉ phép" thay vì xóa.`
+    );
+    if (!confirmed) return;
+
+    setSaving(true);
+    setFeedback({ type: '', text: '' });
+    try {
+      await deleteKitchenStaff(member._id);
+      setFeedback({ type: 'success', text: `Đã xóa hồ sơ "${member.fullName}" khỏi Tổ Bếp.` });
+      if (typeof onChanged === 'function') await onChanged();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err.response?.data?.message || 'Không thể xóa hồ sơ thành viên bếp.'
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <section className="content-card chef-team-card">
       <div className="chef-section-heading">
@@ -248,10 +302,21 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
           </p>
         </div>
         {canManage && (
-          <button type="button" className="button button-primary" onClick={openCreateModal}>
-            <Icon name="plus" size={16} />
-            <span>Thêm thành viên bếp</span>
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handleSyncFromHr}
+              disabled={saving}
+            >
+              <Icon name="refresh" size={15} />
+              <span>Đồng bộ từ Nhân sự Trường</span>
+            </button>
+            <button type="button" className="button button-primary" onClick={openCreateModal} disabled={saving}>
+              <Icon name="plus" size={16} />
+              <span>Thêm thành viên bếp</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -390,6 +455,14 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                         Quay lại làm việc
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => handleDeleteMember(member)}
+                      disabled={saving}
+                    >
+                      Xóa
+                    </button>
                   </div>
                 )}
               </article>
@@ -548,3 +621,4 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
     </section>
   );
 }
+

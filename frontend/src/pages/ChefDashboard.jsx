@@ -17,10 +17,13 @@ import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
 import DailyIngredientProcurementPanel from '../components/DailyIngredientProcurementPanel';
 import KitchenTeamPanel from '../components/KitchenTeamPanel';
+import KitchenEquipmentPanel from '../components/KitchenEquipmentPanel';
 import {
   getDailyServingPlan,
   getDishes,
+  getEquipments,
   getInventory,
+  getKitchenRequests,
   getKitchenStaff,
   getMealCancellations,
   getSchoolAllergiesOverview,
@@ -95,6 +98,8 @@ export default function ChefDashboard() {
   const [dishes, setDishes] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [kitchenStaff, setKitchenStaff] = useState([]);
+  const [equipments, setEquipments] = useState([]);
+  const [kitchenRequests, setKitchenRequests] = useState([]);
   const [pendingLateCancels, setPendingLateCancels] = useState([]);
   const [reviewingCancelId, setReviewingCancelId] = useState('');
   const [notice, setNotice] = useState('');
@@ -107,7 +112,7 @@ export default function ChefDashboard() {
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
-      // NOTE: Gom toàn bộ dữ liệu vận hành bếp + Tổ bếp trong 7 request song song (không N+1)
+      // NOTE: Gom toàn bộ dữ liệu vận hành bếp + Tổ bếp + Thiết bị trong 9 request song song (không N+1)
       const [
         response,
         menuResponse,
@@ -115,7 +120,9 @@ export default function ChefDashboard() {
         inventoryResponse,
         allergiesResponse,
         pendingCancelRes,
-        staffRes
+        staffRes,
+        equipRes,
+        reqRes
       ] = await Promise.all([
         getDailyServingPlan(date),
         getWeeklyMenus({ startDate: weekStart(date) }),
@@ -123,7 +130,9 @@ export default function ChefDashboard() {
         getInventory(),
         getSchoolAllergiesOverview().catch(() => ({ data: { data: { students: [] } } })),
         getMealCancellations({ status: 'pending_approval' }).catch(() => ({ data: { data: [] } })),
-        getKitchenStaff().catch(() => ({ data: { data: [] } }))
+        getKitchenStaff().catch(() => ({ data: { data: [] } })),
+        getEquipments().catch(() => ({ data: { data: [] } })),
+        getKitchenRequests().catch(() => ({ data: { data: [] } }))
       ]);
       if (currentRequest !== requestId.current) return;
 
@@ -162,6 +171,8 @@ export default function ChefDashboard() {
       setInventory(inventoryResponse.data.data || []);
       setPendingLateCancels(pendingCancelRes?.data?.data || []);
       setKitchenStaff(staffRes?.data?.data || []);
+      setEquipments(equipRes?.data?.data || []);
+      setKitchenRequests(reqRes?.data?.data || []);
       setState({
         loading: false,
         error: '',
@@ -268,12 +279,99 @@ export default function ChefDashboard() {
     [kitchenStaff]
   );
 
+  const handlePrintKitchenServingSheet = () => {
+    if (!plan) return;
+    const esc = (str) =>
+      String(str ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    const dateLabel = date.split('-').reverse().join('/');
+    const classRowsHtml = (plan.classBreakdown || [])
+      .map(
+        (c) => `<tr>
+          <td><strong>${esc(c.className)}</strong></td>
+          <td style="text-align:center">${c.totalEnrolledStudents}</td>
+          <td style="text-align:center"><strong>${date > today() ? c.projectedServings : c.recommendedServings}</strong></td>
+          <td style="text-align:center">${c.standardServingsCount ?? c.recommendedServings}</td>
+          <td style="text-align:center">${c.allergyTraysCount || 0}</td>
+          <td>${c.excludedServingsCount > 0 ? `Trừ ${c.excludedServingsCount} suất cắt/mang riêng` : '—'}</td>
+        </tr>`
+      )
+      .join('');
+
+    const allergyRowsHtml = warnings.length
+      ? warnings
+          .map(
+            (st) => `<tr>
+              <td><strong>${esc(st.studentName)}</strong></td>
+              <td>${esc(st.className)}</td>
+              <td>${esc(
+                (st.allergies || [])
+                  .map((a) => `${a.allergenLabel || formatAllergenLabelVi(a.allergen)} (${SEVERITY_LABELS_VI[a.severity] || a.severity})`)
+                  .join('; ') || st.dietarySummary || 'Chế độ ăn riêng'
+              )}</td>
+              <td>${esc(st.medicalNote || st.dietaryNote || 'Tách khay riêng trước khi chia lớp')}</td>
+            </tr>`
+          )
+          .join('')
+      : '<tr><td colspan="4" style="text-align:center">Không có trẻ có mặt hôm nay cần tách khay dị ứng.</td></tr>';
+
+    const win = window.open('', '_blank', 'width=920,height=760');
+    if (!win) return;
+    win.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8" />
+      <title>Phiếu Chia Suất & Khay Dị Ứng - ${esc(dateLabel)}</title>
+      <style>
+        body { font-family: Arial, sans-serif; color: #0f172a; padding: 20px; line-height: 1.45; }
+        h1 { font-size: 20px; margin: 0 0 4px; text-transform: uppercase; }
+        h2 { font-size: 15px; margin: 18px 0 8px; text-transform: uppercase; border-bottom: 2px solid #0f172a; padding-bottom: 4px; }
+        .meta { font-size: 14px; margin-bottom: 12px; color: #334155; }
+        .summary { display: flex; gap: 18px; background: #f8fafc; border: 1.5px solid #94a3b8; padding: 10px 14px; border-radius: 8px; font-size: 15px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+        th, td { border: 1px solid #64748b; padding: 8px 10px; text-align: left; }
+        th { background: #e2e8f0; font-weight: 700; }
+        .signs { display: flex; justify-content: space-between; margin-top: 28px; font-size: 14px; text-align: center; }
+        @media print { button { display: none; } }
+      </style></head><body>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <h1>PHIẾU CHỐT SUẤT NẤU, CHIA KHAY LỚP &amp; CẢNH BÁO DỊ ỨNG</h1>
+          <div class="meta">Ngày phục vụ: <strong>${esc(dateLabel)}</strong> · In lúc: ${esc(new Date().toLocaleString('vi-VN'))}</div>
+        </div>
+        <button onclick="window.print()" style="padding:8px 16px;font-weight:700;cursor:pointer">In phiếu dán Bếp</button>
+      </div>
+      <div class="summary">
+        <div>Tổng suất nấu: <strong>${date > today() ? plan.totalProjectedServings : plan.totalRecommendedServings} suất</strong></div>
+        <div>Suất thường: <strong>${plan.totalStandardServings ?? plan.totalRecommendedServings}</strong></div>
+        <div>Khay dị ứng riêng: <strong>${plan.totalAllergyTrays || 0}</strong></div>
+        <div>Lớp đã chốt: <strong>${plan.confirmedClassesCount || 0}/${(plan.classBreakdown || []).length}</strong></div>
+      </div>
+      <h2>1. Bảng Chia Suất Theo Từng Lớp</h2>
+      <table>
+        <thead><tr><th>Lớp</th><th>Sĩ số</th><th>Tổng suất Bếp giao</th><th>Suất thường</th><th>Khay dị ứng riêng</th><th>Ghi chú cắt suất</th></tr></thead>
+        <tbody>${classRowsHtml}</tbody>
+      </table>
+      <h2>2. Danh Sách Trẻ Dị Ứng / Chế Độ Ăn Riêng Cần Tách Khay (${warnings.length} trẻ)</h2>
+      <table>
+        <thead><tr><th>Họ tên học sinh</th><th>Lớp</th><th>Dị ứng / Kiêng khem</th><th>Hướng dẫn chế biến &amp; chia khay</th></tr></thead>
+        <tbody>${allergyRowsHtml}</tbody>
+      </table>
+      <div class="signs">
+        <div><strong>Người chia suất</strong><br/><br/><br/>(Ký, ghi rõ họ tên)</div>
+        <div><strong>Kiểm thực &amp; Lưu mẫu 24h</strong><br/><br/><br/>(Ký, ghi rõ họ tên)</div>
+        <div><strong>Bếp trưởng xác nhận</strong><br/><br/><br/>(Ký, ghi rõ họ tên)</div>
+      </div>
+    </body></html>`);
+    win.document.close();
+  };
+
   const tabs = [
     { key: 'today', label: '1. Suất nấu & Thực đơn', icon: 'utensils' },
     { key: 'procurement', label: '2. Đi chợ & Định lượng', icon: 'clipboardCheck' },
     { key: 'servings', label: '3. Chia ăn & Giao lớp', icon: 'checkCircle' },
     { key: 'safety', label: '4. ATTP & Chốt ngày', icon: 'shieldCheck' },
-    { key: 'team', label: `5. Tổ Bếp (${activeTeamCount})`, icon: 'users' }
+    { key: 'team', label: `5. Tổ Bếp (${activeTeamCount})`, icon: 'users' },
+    { key: 'equipment', label: `6. Thiết bị & Đề xuất (${equipments.length})`, icon: 'settings' }
   ];
 
   return (
@@ -465,7 +563,17 @@ export default function ChefDashboard() {
                       <p className="card-kicker">SĨ SỐ BÁO BẾP THEO LỚP</p>
                       <h2>Suất cần chuẩn bị hôm nay</h2>
                     </div>
-                    <small>Cập nhật lúc {state.updatedAt}</small>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <small>Cập nhật lúc {state.updatedAt}</small>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={handlePrintKitchenServingSheet}
+                      >
+                        <Icon name="fileText" size={15} />
+                        <span>In phiếu chia suất dán Bếp</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="chef-class-list">
                     {plan.classBreakdown?.map((item) => (
@@ -758,6 +866,19 @@ export default function ChefDashboard() {
                 <KitchenTeamPanel
                   staffList={kitchenStaff}
                   canManage={canManageTeam}
+                  onChanged={load}
+                />
+              </div>
+            )}
+
+            {/* TAB 6: THIẾT BỊ BẾP, SỔ VỆ SINH BẢO DƯỠNG & PHIẾU ĐỀ XUẤT MUA SẮM BẾP */}
+            {activeTab === 'equipment' && (
+              <div className="chef-tab-panel">
+                <KitchenEquipmentPanel
+                  equipments={equipments}
+                  requests={kitchenRequests}
+                  canManage={canManageTeam}
+                  canApproveRequest={['admin', 'principal', 'accountant'].includes(userRole)}
                   onChanged={load}
                 />
               </div>

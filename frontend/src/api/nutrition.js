@@ -55,11 +55,15 @@ export const receiveDailyProcurementBatch = (data) =>
 
 export const getEquipments = () => api.get('/nutrition/equipment');
 export const createEquipment = (data) => api.post('/nutrition/equipment', data);
+export const updateEquipment = (id, data) => api.put(`/nutrition/equipment/${id}`, data);
+export const deleteEquipment = (id) => api.delete(`/nutrition/equipment/${id}`);
 export const logEquipmentMaintenance = (id, data) => api.post(`/nutrition/equipment/${id}/maintenance`, data);
 
 export const getKitchenStaff = () => api.get('/nutrition/staff');
 export const createKitchenStaff = (data) => api.post('/nutrition/staff', data);
+export const syncKitchenStaffFromHr = () => api.post('/nutrition/staff/sync-from-hr');
 export const updateKitchenStaff = (id, data) => api.put(`/nutrition/staff/${id}`, data);
+export const deleteKitchenStaff = (id) => api.delete(`/nutrition/staff/${id}`);
 
 export const getFoodSamples = (params) => api.get('/nutrition/food-samples', { params });
 export const createFoodSample = (data) => api.post('/nutrition/food-samples', data);

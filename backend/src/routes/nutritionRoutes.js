@@ -30,6 +30,23 @@ const allowKitchenManagersOrAccountant = async (req, res, next) => {
   if (req.user?.role === 'accountant') return next();
   return allowKitchenManagers(req, res, next);
 };
+
+/**
+ * Cho phép Ban Giám hiệu, Quản trị trường, Kế toán hoặc Tổng phụ trách duyệt Đề xuất Mua sắm / Sửa chữa Bếp.
+ */
+const allowKitchenRequestApprovers = async (req, res, next) => {
+  try {
+    const role = req.user?.role;
+    if (['admin', 'principal', 'accountant'].includes(role)) return next();
+    if (role === 'teacher' && (await hasSchoolWideReadAccessAsync(req.user, req))) return next();
+    return res.status(403).json({
+      success: false,
+      message: 'Chỉ Ban Giám hiệu, Quản trị trường, Kế toán hoặc Tổng phụ trách mới có quyền phê duyệt đề xuất nhà bếp.'
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
 const {
     // Menu
     getMenus,
@@ -83,11 +100,15 @@ const {
     // Equipment
     getEquipments,
     createEquipment,
+    updateEquipment,
+    deleteEquipment,
     logEquipmentMaintenance,
     // Staff
     getKitchenStaffList,
     createKitchenStaff,
     updateKitchenStaff,
+    deleteKitchenStaff,
+    syncKitchenStaffFromHr,
     // Safety & Samples
     getFoodSamples,
     createFoodSample,
@@ -168,14 +189,18 @@ router.get('/procurement/daily-plan', allowKitchenManagersOrAccountant, kitchenS
 router.post('/procurement/receive-batch', allowKitchenManagersOrAccountant, kitchenSupplyChain.receiveDailyProcurementBatchController);
 
 // ===== THIẾT BỊ BẾP CHUNG =====
-router.get('/equipment', allowKitchenManagers, getEquipments);
+router.get('/equipment', allowKitchenManagersOrAccountant, getEquipments);
 router.post('/equipment', allowKitchenManagers, createEquipment);
+router.put('/equipment/:id', allowKitchenManagers, updateEquipment);
+router.delete('/equipment/:id', allowKitchenManagers, deleteEquipment);
 router.post('/equipment/:id/maintenance', allowKitchenManagers, logEquipmentMaintenance);
 
 // ===== NHÂN VIÊN NHÀ BẾP =====
 router.get('/staff', allowKitchenManagers, getKitchenStaffList);
 router.post('/staff', allowKitchenManagers, createKitchenStaff);
+router.post('/staff/sync-from-hr', allowKitchenManagers, syncKitchenStaffFromHr);
 router.put('/staff/:id', allowKitchenManagers, updateKitchenStaff);
+router.delete('/staff/:id', allowKitchenManagers, deleteKitchenStaff);
 
 // ===== AN TOÀN THỰC PHẨM: LƯU MẪU 24H (MẪU SỐ 5 - QĐ 1246/QĐ-BYT) & KIỂM THỰC 3 BƯỚC =====
 router.get('/food-samples', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodSamples);
@@ -187,25 +212,25 @@ router.put('/food-samples/:id/dispose', allowKitchenManagers, disposeFoodSample)
 router.get('/food-inspections', roleCheck(['admin', 'principal', 'chef', 'teacher']), getFoodInspections);
 router.post('/food-inspections', allowKitchenManagers, createFoodInspection);
 router.get('/safety/day', roleCheck(['admin', 'principal', 'chef', 'teacher']), kitchenSafety.getKitchenSafetyDay);
-router.put('/safety/:mealType/steps/:step', roleCheck(['chef']), kitchenSafety.recordKitchenSafetyStep);
+router.put('/safety/:mealType/steps/:step', allowKitchenManagers, kitchenSafety.recordKitchenSafetyStep);
 
 // ===== BÁO BẾP BUỔI SÁNG, CẮT SUẤT TRƯỚC 1 NGÀY, TÀI CHÍNH NHÀ ĂN & ĐỀ XUẤT MUA SẮM =====
 router.get('/meal-cancellations', roleCheck(['admin', 'principal', 'chef', 'accountant', 'teacher', 'parent']), mealCancellation.getClassMealCancellations);
 router.post('/meal-cancellations', roleCheck(['admin', 'principal', 'chef', 'teacher']), mealCancellation.createMealCancellation);
-router.put('/meal-cancellations/:id/review', roleCheck(['admin', 'principal', 'chef']), mealCancellation.reviewMealCancellation);
+router.put('/meal-cancellations/:id/review', allowKitchenManagers, mealCancellation.reviewMealCancellation);
 router.delete('/meal-cancellations/:id', roleCheck(['admin', 'principal', 'chef', 'teacher']), mealCancellation.cancelMealCancellation);
 
 router.get('/servings/daily', roleCheck(['admin', 'principal', 'chef', 'teacher']), getDailyServingPlan);
 router.get('/servings/operations', roleCheck(['admin', 'principal', 'chef', 'teacher']), servingOperations.getMealServings);
 router.post('/servings/operations/:classroomId/report-morning', roleCheck(['admin', 'principal', 'teacher']), mealCancellation.confirmMorningClassMealReport);
-router.get('/servings/reconciliation', roleCheck(['admin', 'principal', 'chef']), kitchenReconciliation.getReconciliation);
-router.post('/servings/reconciliation/close', roleCheck(['chef']), kitchenReconciliation.closeReconciliation);
-router.put('/servings/operations/:classroomId/cooked', roleCheck(['chef']), servingOperations.recordCooked);
-router.put('/servings/operations/:classroomId/delivered', roleCheck(['chef']), servingOperations.recordDelivered);
+router.get('/servings/reconciliation', allowKitchenManagers, kitchenReconciliation.getReconciliation);
+router.post('/servings/reconciliation/close', allowKitchenManagers, kitchenReconciliation.closeReconciliation);
+router.put('/servings/operations/:classroomId/cooked', allowKitchenManagers, servingOperations.recordCooked);
+router.put('/servings/operations/:classroomId/delivered', allowKitchenManagers, servingOperations.recordDelivered);
 router.put('/servings/operations/:classroomId/received', roleCheck(['teacher']), servingOperations.confirmReceived);
 router.get('/financials/daily', roleCheck(['admin', 'principal']), getDailyFinancialReport);
-router.get('/requests', roleCheck(['admin', 'principal', 'accountant', 'chef']), getKitchenRequests);
-router.post('/requests', roleCheck(['admin', 'chef']), createKitchenRequest);
-router.put('/requests/:id/approve', roleCheck(['admin', 'principal', 'accountant']), approveKitchenRequest);
+router.get('/requests', allowKitchenManagersOrAccountant, getKitchenRequests);
+router.post('/requests', allowKitchenManagers, createKitchenRequest);
+router.put('/requests/:id/approve', allowKitchenRequestApprovers, approveKitchenRequest);
 
 module.exports = router;

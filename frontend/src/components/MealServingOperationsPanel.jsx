@@ -143,8 +143,9 @@ export default function MealServingOperationsPanel({ role, date: providedDate, c
             const id = String(classroom.classroomId);
             const record = records.find((item) => String(item.classroomId) === id);
             const hasCooked = record && record.cookedCount !== null && record.cookedCount !== undefined;
+            const isKitchenOperator = ['chef', 'admin', 'principal'].includes(role);
             const action =
-              role === 'chef'
+              isKitchenOperator
                 ? record?.deliveredAt
                   ? ''
                   : drafts[id]?.mode || (hasCooked ? 'delivered' : 'cooked')

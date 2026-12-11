@@ -358,7 +358,7 @@ function App() {
             <Route path="/parent-feedback" element={<RoleRoute roles={['admin', 'principal']}><ModuleGateRoute moduleKey="feedback"><ParentFeedbackManagement /></ModuleGateRoute></RoleRoute>} />
 
             {/* 4. Bếp ăn Bán trú, Cơ sở vật chất & An ninh Cổng */}
-            <Route path="/kitchen" element={<RoleRoute roles={['admin', 'chef']}><ModuleGateRoute moduleKey="nutrition"><ChefDashboard /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/kitchen" element={<RoleRoute roles={['admin', 'chef', 'principal']}><ModuleGateRoute moduleKey="nutrition"><ChefDashboard /></ModuleGateRoute></RoleRoute>} />
             <Route path="/nutrition" element={<RoleRoute roles={['admin', 'principal', 'chef', 'teacher', 'parent']}><ModuleGateRoute moduleKey="nutrition"><NutritionManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/assets" element={<RoleRoute roles={['admin', 'principal', 'teacher', 'chef', 'accountant']}><ModuleGateRoute moduleKey="procurement"><AssetManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/pickups" element={<PickupRoute><ModuleGateRoute moduleKey="pickups"><PickupManagement /></ModuleGateRoute></PickupRoute>} />
