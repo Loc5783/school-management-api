@@ -1062,7 +1062,7 @@ const receiveDailyProcurementBatch = async ({
                         link: '/accounting/expenses'
                     })),
                 { ordered: false }
-            ).catch(() => {});
+            ).catch(() => { });
         }
     }
 

@@ -294,11 +294,15 @@ const confirmMorningClassMealReport = async (req, res) => {
             tenantId
         });
 
+        // Tải lại classPlan sau khi ghi nhận để morningReport.status = 'teacher_confirmed' cập nhật ngay lên giao diện (GV-03)
+        const updatedPlan = await calculateDailyServingPlan(dateKey, [classroomId], tenantId);
+        const refreshedClassPlan = (updatedPlan.classBreakdown || [])[0] || classPlanItem;
+
         return res.json({
             success: true,
-            message: `Đã chốt báo Bếp cho lớp ${classPlanItem.className}: ${classPlanItem.standardServingsCount} suất thường${classPlanItem.allergyTraysCount > 0 ? ` + ${classPlanItem.allergyTraysCount} khay dị ứng/chế độ riêng` : ''}${classPlanItem.excludedServingsCount > 0 ? ` (Đã cắt ${classPlanItem.excludedServingsCount} suất)` : ''}.`,
+            message: `Đã chốt báo Bếp cho lớp ${refreshedClassPlan.className}: ${refreshedClassPlan.standardServingsCount} suất thường${refreshedClassPlan.allergyTraysCount > 0 ? ` + ${refreshedClassPlan.allergyTraysCount} khay dị ứng/chế độ riêng` : ''}${refreshedClassPlan.excludedServingsCount > 0 ? ` (Đã cắt ${refreshedClassPlan.excludedServingsCount} suất)` : ''}.`,
             data: record,
-            classPlan: classPlanItem
+            classPlan: refreshedClassPlan
         });
     } catch (err) {
         return res.status(err.statusCode || 500).json({

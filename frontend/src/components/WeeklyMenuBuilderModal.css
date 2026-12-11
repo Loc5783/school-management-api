@@ -173,9 +173,20 @@
 
 .wmb-auto-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 10px;
   align-items: end;
+}
+
+.wmb-auto-field {
+  min-width: 0;
+}
+
+.wmb-auto-field .wmb-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .wmb-auto-field label {
@@ -852,7 +863,8 @@
 
 @media (max-width: 640px) {
   .modal-backdrop > .content-card.wmb-modal-shell {
-    width: 100vw !important;
+    width: 100% !important;
+    max-width: 100% !important;
     height: 97dvh;
     max-height: 97dvh !important;
     border-radius: 16px 16px 0 0;

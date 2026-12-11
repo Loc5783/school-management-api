@@ -30,6 +30,17 @@ const { runSafeTransaction } = require('../utils/safeTransaction');
 const CAMPUS_CODE_REGEX = /^[A-Z0-9_-]{2,20}$/;
 const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/**
+ * Kiểm tra số điện thoại / Hotline văn phòng hợp lệ (hỗ trợ di động 09xx/+84, cố định 024/028 và tổng đài 1900/1800).
+ */
+const isValidCampusPhoneOrHotline = (rawPhone) => {
+  const val = String(rawPhone || '').trim();
+  if (!val) return true;
+  if (!/^[0-9+().\s-]{6,30}$/.test(val)) return false;
+  const digits = val.replace(/\D/g, '');
+  return digits.length >= 6 && digits.length <= 15;
+};
+
 const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const normalizeCampusCode = (rawCode, fallbackName = '') => {
@@ -276,6 +287,9 @@ const createCampus = async (req, res) => {
     if (!name || name.length > 120) {
       return res.status(422).json({ success: false, message: 'Vui lòng nhập tên phân hiệu / cơ sở (tối đa 120 ký tự)' });
     }
+    if (phone && !isValidCampusPhoneOrHotline(phone)) {
+      return res.status(422).json({ success: false, message: 'Số điện thoại phân hiệu không hợp lệ (chỉ gồm chữ số, khoảng trắng, +, -, () từ 6–15 chữ số)' });
+    }
     if (!TIME_HHMM_REGEX.test(openTime) || !TIME_HHMM_REGEX.test(closeTime)) {
       return res.status(422).json({ success: false, message: 'Giờ mở/đóng cửa phân hiệu phải đúng định dạng HH:MM (VD: 07:00)' });
     }
@@ -383,6 +397,9 @@ const updateCampus = async (req, res) => {
 
     if (!nextName || nextName.length > 120) {
       return res.status(422).json({ success: false, message: 'Tên phân hiệu không hợp lệ' });
+    }
+    if (phone && !isValidCampusPhoneOrHotline(phone)) {
+      return res.status(422).json({ success: false, message: 'Số điện thoại / Hotline phân hiệu không hợp lệ (cần từ 6–15 chữ số, không chứa chữ cái)' });
     }
     if (openTime !== undefined && !TIME_HHMM_REGEX.test(openTime)) {
       return res.status(422).json({ success: false, message: 'Giờ mở cửa phân hiệu phải đúng định dạng HH:MM' });
@@ -572,7 +589,14 @@ const updateCurrentSchoolInfo = async (req, res) => {
     }
 
     if (rawSettings.hotline !== undefined) {
-      nextSettings.hotline = String(rawSettings.hotline || '').trim().slice(0, 30);
+      const cleanHotline = String(rawSettings.hotline || '').trim().slice(0, 30);
+      if (cleanHotline && !isValidCampusPhoneOrHotline(cleanHotline)) {
+        return res.status(422).json({
+          success: false,
+          message: 'Điện thoại / Hotline văn phòng không hợp lệ (chỉ nhập chữ số, khoảng trắng hoặc +, -, () từ 6–15 chữ số)'
+        });
+      }
+      nextSettings.hotline = cleanHotline;
     }
 
     if (rawSettings.headquartersAddress !== undefined) {

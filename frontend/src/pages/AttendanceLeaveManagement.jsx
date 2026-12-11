@@ -95,6 +95,10 @@ export default function AttendanceLeaveManagement() {
   const handleConfirmReview = async (e) => {
     e.preventDefault();
     if (!reviewModal || submitting) return;
+    if (reviewModal.decision === 'rejected' && reviewNote.trim().length < 5) {
+      setModalError('Vui lòng nhập lý do từ chối (tối thiểu 5 ký tự) để thông báo rõ ràng cho phụ huynh.');
+      return;
+    }
     setSubmitting(true);
     setModalError('');
     try {
@@ -249,13 +253,12 @@ export default function AttendanceLeaveManagement() {
                     </td>
                     <td>
                       <span
-                        className={`student-status ${
-                          item.status === 'approved'
+                        className={`student-status ${item.status === 'approved'
                             ? 'enrolled'
                             : item.status === 'pending'
                               ? 'temporarily_absent'
                               : 'withdrawn'
-                        }`}
+                          }`}
                       >
                         {STATUS_LABELS[item.status] || item.status}
                       </span>
@@ -361,15 +364,18 @@ export default function AttendanceLeaveManagement() {
               <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: '#0f172a' }}>
                 {reviewModal.decision === 'approved'
                   ? 'Lời nhắn gửi lại phụ huynh (không bắt buộc)'
-                  : 'Lý do từ chối gửi phụ huynh (khuyến nghị ghi rõ)'}
+                  : 'Lý do từ chối gửi phụ huynh *'}
                 <textarea
                   rows={3}
                   value={reviewNote}
                   onChange={(e) => setReviewNote(e.target.value)}
+                  required={reviewModal.decision === 'rejected'}
+                  minLength={reviewModal.decision === 'rejected' ? 5 : undefined}
+                  maxLength={500}
                   placeholder={
                     reviewModal.decision === 'approved'
                       ? 'VD: Nhà trường đã ghi nhận nghỉ có phép và chúc bé mau khỏe...'
-                      : 'VD: Phụ huynh vui lòng chọn lại đúng ngày nghỉ...'
+                      : 'VD: Bé đã đến lớp điểm danh sáng nay / Phụ huynh vui lòng chọn lại đúng ngày nghỉ...'
                   }
                   style={{ width: '100%', marginTop: 6, fontSize: 14.5 }}
                 />

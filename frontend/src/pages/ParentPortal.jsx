@@ -194,6 +194,9 @@ export default function ParentPortal() {
   const openPortalTab = (tab) => {
     const safeTab = allowedPortalTabs.includes(tab) ? tab : "profile";
     setActiveTab(safeTab);
+    setProfileNotice("");
+    setLeaveNotice("");
+    setState((old) => (old.error ? { ...old, error: "" } : old));
     navigate(safeTab === "profile" ? "/parent-portal" : `/parent-portal?tab=${encodeURIComponent(safeTab)}`);
   };
 

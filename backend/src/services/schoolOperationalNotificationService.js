@@ -37,11 +37,13 @@ const getVietnamTodayContext = () => {
   const mm = String(vnTime.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(vnTime.getUTCDate()).padStart(2, '0');
   const todayKey = `${yyyy}-${mm}-${dd}`;
+  const todayDisplay = `${dd}/${mm}/${yyyy}`;
   const startOfToday = new Date(`${todayKey}T00:00:00.000+07:00`);
   const endOfToday = new Date(`${todayKey}T23:59:59.999+07:00`);
   const dayOfWeek = vnTime.getUTCDay();
   return {
     todayKey,
+    todayDisplay,
     startOfToday,
     endOfToday,
     isWeekend: dayOfWeek === 0 || dayOfWeek === 6
@@ -76,7 +78,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
   }
   const hasMod = (mk) => enabledSet.has(mk);
 
-  const { todayKey, startOfToday, endOfToday, isWeekend } = getVietnamTodayContext();
+  const { todayKey, todayDisplay, startOfToday, endOfToday, isWeekend } = getVietnamTodayContext();
   const role = user.role;
   const alerts = [];
 
@@ -112,8 +114,8 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
           ? 'Lớp phụ trách chưa ghi nhận điểm danh hôm nay'
           : 'Nhà trường chưa ghi nhận điểm danh học sinh hôm nay',
         message: role === 'teacher'
-          ? `Lớp của bạn có ${enrolledCount} học sinh đang theo học nhưng chưa điểm danh ngày ${todayKey}.`
-          : `Trường hiện có ${enrolledCount} học sinh đang theo học nhưng chưa phát sinh bản ghi điểm danh ngày ${todayKey}.`,
+          ? `Lớp của bạn có ${enrolledCount} học sinh đang theo học nhưng chưa điểm danh ngày ${todayDisplay}.`
+          : `Trường hiện có ${enrolledCount} học sinh đang theo học nhưng chưa phát sinh bản ghi điểm danh ngày ${todayDisplay}.`,
         link: role === 'principal' ? '/attendance/reports' : '/attendance'
       });
     } else if (enrolledCount > recordedTodayCount && recordedTodayCount > 0 && role === 'teacher') {
@@ -123,7 +125,7 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
         severity: 'info',
         type: 'attendance',
         title: `Còn ${remaining} học sinh trong lớp chưa điểm danh hôm nay`,
-        message: `Đã điểm danh ${recordedTodayCount}/${enrolledCount} bé trong ngày ${todayKey}.`,
+        message: `Đã điểm danh ${recordedTodayCount}/${enrolledCount} bé trong ngày ${todayDisplay}.`,
         link: '/attendance'
       });
     }

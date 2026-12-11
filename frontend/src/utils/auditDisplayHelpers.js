@@ -14,7 +14,32 @@ export const ROLE_LABELS_VI = {
   guard: 'Bảo vệ cổng trường',
   parent: 'Phụ huynh học sinh',
   superadmin: 'Quản trị nền tảng SaaS',
+  superadmin_support: 'Quản trị Tổng (Phiên hỗ trợ kỹ thuật)',
   system: 'Hệ thống tự động'
+};
+
+export const AUDIT_ACTION_LABELS_VI = {
+  INTERNAL_ANNOUNCEMENT_SENT: 'Phát hành thông báo nội bộ toàn trường',
+  INTERNAL_TIMESHEET_PUBLISHED: 'Công bố bảng chấm công nội bộ',
+  SUPERADMIN_SUPPORT_SESSION_STARTED: 'Mở phiên hỗ trợ kỹ thuật từ Trung tâm SuperAdmin',
+  EMPLOYEE_CREATED: 'Thêm mới hồ sơ nhân sự',
+  EMPLOYEE_UPDATED: 'Cập nhật hồ sơ nhân sự',
+  EMPLOYEE_RESIGNED: 'Ghi nhận nhân sự nghỉ việc',
+  EMPLOYEE_LEAVE_CREATED: 'Gửi đơn xin nghỉ phép nhân sự',
+  EMPLOYEE_LEAVE_REVIEWED: 'Phê duyệt / xử lý đơn nghỉ phép nhân sự',
+  INTERNAL_ACCOUNT_CREATED: 'Cấp mới tài khoản nội bộ trường',
+  INTERNAL_ACCOUNT_UPDATED: 'Cập nhật tài khoản & phân quyền nội bộ',
+  PARENT_ACCOUNT_CREATED: 'Cấp mới tài khoản phụ huynh',
+  PARENT_ACCOUNT_UPDATED: 'Cập nhật tài khoản phụ huynh',
+  PAYROLL_GENERATED: 'Khởi tạo bảng lương tháng',
+  PAYROLL_CONFIRMED: 'Xác nhận chốt bảng lương tháng',
+  PAYROLL_PAID: 'Chi trả lương nhân sự',
+  PAYROLL_REOPENED: 'Mở khóa lại bảng lương tháng',
+  ACCOUNTING_PERIOD_CLOSED: 'Khóa sổ kỳ kế toán',
+  ACCOUNTING_PERIOD_REOPENED: 'Mở lại kỳ kế toán',
+  STUDENT_CREATED: 'Tiếp nhận học sinh mới',
+  STUDENT_UPDATED: 'Cập nhật hồ sơ học sinh',
+  STUDENT_CLASS_TRANSFERRED: 'Điều chuyển lớp học sinh'
 };
 
 export const ROLE_BADGE_TONES = {
@@ -126,7 +151,13 @@ export const getResultLabelVi = (result, serverLabel) =>
   serverLabel || RESULT_LABELS_VI[result] || 'Đã ghi nhận thành công';
 
 export const getNaturalTitle = (row) => {
-  if (row?.naturalTitle) return row.naturalTitle;
+  if (row?.naturalTitle && !/^[A-Z0-9_]{6,}$/.test(String(row.naturalTitle).trim())) {
+    return row.naturalTitle;
+  }
+  const rawAction = String(row?.action || row?.naturalTitle || '').trim();
+  if (rawAction && AUDIT_ACTION_LABELS_VI[rawAction]) {
+    return AUDIT_ACTION_LABELS_VI[rawAction];
+  }
   const route = String(row?.route || '');
   const matchedRoute = FALLBACK_ROUTE_TITLES.find(([regex]) => regex.test(route));
   if (matchedRoute) {

@@ -8,6 +8,7 @@
  * 4. Khung thông báo & cảnh báo 4 mức (Thành công · Cảnh báo · Lỗi · Thông tin) cố định bố cục, tự cuộn tới tầm nhìn.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
@@ -1297,15 +1298,17 @@ export default function DailyCare() {
         )}
       </div>
 
-      {/* Hộp thoại xác nhận trước khi phát thông báo đồng loạt nhiều lớp */}
-      {pendingBroadcast && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dc-broadcast-confirm-title"
-          onClick={() => !saving && setPendingBroadcast(null)}
-        >
+      {/* Hộp thoại xác nhận trước khi phát thông báo đồng loạt nhiều lớp — render qua Portal ra document.body để không bị khóa tương tác bởi ModalInteractionGuard */}
+      {pendingBroadcast &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dc-broadcast-confirm-title"
+            onClick={() => !saving && setPendingBroadcast(null)}
+          >
           <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
@@ -1384,7 +1387,8 @@ export default function DailyCare() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </AppShell>
   );

@@ -385,9 +385,9 @@ function App() {
             <Route path="/finance" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><FinanceManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/reports" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="reports"><Reports /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
 
-            {/* 6. Nhân sự, Chấm công & Tiền lương */}
-            <Route path="/hr" element={<RoleRoute roles={['admin', 'principal', 'accountant', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/employees" element={<RoleRoute roles={['admin', 'principal', 'accountant', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
+            {/* 6. Nhân sự, Chấm công & Tiền lương (Kế toán không truy cập hồ sơ nhân sự nhạy cảm /hr) */}
+            <Route path="/hr" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/employees" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant', 'hr']}><ModuleGateRoute moduleKey="hr"><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/timekeeping-management" element={<Navigate to="/hr?tab=timekeeping" replace />} />
             <Route path="/smart-attendance" element={<Navigate to="/timekeeping?tab=kiosk" replace />} />

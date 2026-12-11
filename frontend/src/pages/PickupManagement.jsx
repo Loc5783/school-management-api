@@ -358,11 +358,18 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
   const addPicker = () => {
     if (!pickerForm.fullName.trim()) {
-      return setState((old) => ({ ...old, error: 'Vui lòng nhập họ tên người được ủy quyền.', success: '' }));
+      return setState((old) => ({ ...old, error: 'Vui lòng nhập họ tên người được ủy quyền đón bé.', success: '' }));
     }
-    setPickers((items) => [...items, { ...pickerForm, fullName: pickerForm.fullName.trim(), _id: `new-${Date.now()}` }]);
+    const cleanPhone = String(pickerForm.phone || '').trim();
+    if (!cleanPhone || !/^[0-9+().\s-]{8,20}$/.test(cleanPhone) || cleanPhone.replace(/\D/g, '').length < 8) {
+      return setState((old) => ({ ...old, error: 'Vui lòng nhập số điện thoại hợp lệ (từ 8–15 chữ số) của người đón.', success: '' }));
+    }
+    if (!String(pickerForm.relationship || '').trim()) {
+      return setState((old) => ({ ...old, error: 'Vui lòng chọn mối quan hệ của người đón với bé.', success: '' }));
+    }
+    setPickers((items) => [...items, { ...pickerForm, fullName: pickerForm.fullName.trim(), phone: cleanPhone, _id: `new-${Date.now()}` }]);
     setPickerForm(emptyPicker);
-    setState((old) => ({ ...old, error: '' }));
+    setState((old) => ({ ...old, error: '', success: 'Đã thêm người đón vào danh sách tạm — hãy bấm "Lưu danh sách người đón" để gửi nhà trường duyệt.' }));
   };
 
   const removePicker = async () => {
@@ -384,7 +391,14 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
   const submitPickup = async (event) => {
     event.preventDefault();
-    if (!selected || !form.pickerId) return;
+    if (!selected) {
+      setState((old) => ({ ...old, error: 'Vui lòng chọn học sinh cần đăng ký đón.', success: '' }));
+      return;
+    }
+    if (!form.pickerId) {
+      setState((old) => ({ ...old, error: 'Vui lòng chọn người đón đã được ủy quyền trong danh sách.', success: '' }));
+      return;
+    }
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       await createPickupRequest({ studentId: selected._id, pickupDate, ...form });

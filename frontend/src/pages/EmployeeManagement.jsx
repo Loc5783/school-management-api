@@ -140,10 +140,41 @@ const defaultPositionByAccountRole = (accountRole) => ({
   hr: 'hr'
 }[accountRole] || 'teacher');
 
+const suggestNextSequentialEmployeeCode = (employeeList = []) => {
+  const used = new Set();
+  let maxNvSeq = 0;
+  for (const emp of employeeList) {
+    const code = String(emp?.employeeCode || '').trim().toUpperCase();
+    if (!code) continue;
+    used.add(code);
+    const match = code.match(/^NV0*(\d+)$/);
+    if (match) {
+      const seq = Number.parseInt(match[1], 10);
+      if (Number.isSafeInteger(seq) && seq > maxNvSeq) maxNvSeq = seq;
+    }
+  }
+  let nextSeq = maxNvSeq + 1;
+  let candidate = `NV${String(nextSeq).padStart(3, '0')}`;
+  while (used.has(candidate)) {
+    nextSeq += 1;
+    candidate = `NV${String(nextSeq).padStart(3, '0')}`;
+  }
+  return candidate;
+};
+
+const generateInitialStaffPassword = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return `Kd@${suffix}9`;
+};
+
 const emptyEmployeeForm = {
   accountMode: 'create_new',
   accountUsername: '',
-  accountPassword: '123456',
+  accountPassword: '12345678',
   accountRole: 'teacher',
   usernameTouched: false,
   userId: '',
@@ -163,7 +194,7 @@ const emptyEmployeeForm = {
   address: '',
   campus: 'Cơ sở chính',
   departmentCode: 'KINDERGARTEN_BLOCK',
-  position: 'teacher',
+  position: '',
   payrollRole: 'teacher',
   status: 'active',
   degree: '',
@@ -368,6 +399,7 @@ export default function EmployeeManagement() {
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [profileHistory, setProfileHistory] = useState(null);
   const [form, setForm] = useState(emptyEmployeeForm);
+  const [showInitialPassword, setShowInitialPassword] = useState(false);
 
   // Bộ lọc tìm kiếm nhanh, chế độ che thông tin nhạy cảm (***) & phân trang ngay trên bảng Nhân sự
   const [searchQuery, setSearchQuery] = useState('');
@@ -494,6 +526,17 @@ export default function EmployeeManagement() {
       if (!String(form.fullName || '').trim() || !String(form.phone || '').trim()) {
         setModalSection('identity');
         setFormError('Vui lòng nhập đầy đủ Họ và tên kèm Số điện thoại ở mục 1.');
+        return;
+      }
+      if (!String(form.position || '').trim()) {
+        setModalSection(!editingEmployee && form.accountMode === 'create_new' ? 'identity' : 'work');
+        setFormError('Vui lòng chọn rõ Chức vụ / Vị trí bổ nhiệm cho nhân sự.');
+        return;
+      }
+      const cleanPhoneDigits = String(form.phone || '').replace(/\D/g, '');
+      if (!/^[0-9+().\s-]{8,20}$/.test(String(form.phone || '').trim()) || cleanPhoneDigits.length < 9 || cleanPhoneDigits.length > 15) {
+        setModalSection('identity');
+        setFormError('Số điện thoại nhân sự không hợp lệ (cần từ 9–15 chữ số).');
         return;
       }
       const monthlySalary = salaryInMonth(form);
@@ -693,14 +736,16 @@ export default function EmployeeManagement() {
     const health = employee?.healthCheck || {};
     const bank = employee?.salaryConfig?.bankAccount || {};
     setEditingEmployee(employee);
+    setShowInitialPassword(false);
+    const suggestedCode = !employee && !linkedAccount ? suggestNextSequentialEmployeeCode(employees) : '';
     setForm({
       accountMode: employee || linkedAccount ? 'link_existing' : 'create_new',
       accountUsername: '',
-      accountPassword: '123456',
-      accountRole: 'teacher',
+      accountPassword: '12345678',
+      accountRole: linkedAccount?.role || 'teacher',
       usernameTouched: false,
       userId: String(linkedAccount?._id || employee?.userId?._id || employee?.userId || ''),
-      employeeCode: employee?.employeeCode || linkedAccount?.employeeInfo?.employeeId || '',
+      employeeCode: employee?.employeeCode || linkedAccount?.employeeInfo?.employeeId || suggestedCode,
       fullName: employee?.fullName || linkedAccount?.profile?.fullName || '',
       gender: employee?.gender || linkedAccount?.profile?.gender || '',
       birthDate: profileDate(employee?.birthDate || linkedAccount?.profile?.birthDate),
@@ -745,7 +790,7 @@ export default function EmployeeManagement() {
       contractSignedDate: profileDate(employee?.contractSignedDate),
       contractStartDate: profileDate(employee?.contractStartDate),
       endDate: profileDate(employee?.endDate),
-      position: employee?.position || linkedAccount?.employeeInfo?.position || linkedAccount?.suggestedPosition || 'teacher',
+      position: employee?.position || linkedAccount?.employeeInfo?.position || linkedAccount?.suggestedPosition || '',
       payrollRole: linkedAccount?.role
         ? payrollRoleFromAccountRole(linkedAccount.role)
         : (employee?.payrollRole || linkedAccount?.suggestedPayrollRole || 'teacher'),
@@ -1607,6 +1652,7 @@ export default function EmployeeManagement() {
                         Chức vụ / Vị trí bổ nhiệm *
                         <select
                           value={form.position}
+                          required
                           onChange={(e) => {
                             const nextPos = e.target.value;
                             const nextRole = ACCOUNT_ROLE_BY_POSITION[nextPos] || 'teacher';
@@ -1619,6 +1665,7 @@ export default function EmployeeManagement() {
                             }));
                           }}
                         >
+                          <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
                           {PROVISIONING_ROLE_GROUPS.map((grp) => {
                             const visiblePositions = grp.positions.filter(
                               (p) => role === 'admin' || !p.adminOnly
@@ -1646,12 +1693,36 @@ export default function EmployeeManagement() {
                       </label>
                       <label className="form-wide">
                         Mật khẩu khởi tạo *
-                        <input
-                          type="text"
-                          value={form.accountPassword}
-                          onChange={(e) => setForm({ ...form, accountPassword: e.target.value })}
-                          placeholder="Mặc định: 123456"
-                        />
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <input
+                            type={showInitialPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={form.accountPassword}
+                            onChange={(e) => setForm({ ...form, accountPassword: e.target.value })}
+                            placeholder="Tối thiểu 6 ký tự (mặc định 12345678)"
+                            style={{ flex: '1 1 220px' }}
+                            required
+                          />
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            onClick={() => setShowInitialPassword((v) => !v)}
+                            style={{ minHeight: 40, padding: '0 12px' }}
+                          >
+                            {showInitialPassword ? 'Ẩn' : 'Hiện'}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            onClick={() => {
+                              setForm((prev) => ({ ...prev, accountPassword: generateInitialStaffPassword() }));
+                              setShowInitialPassword(true);
+                            }}
+                            style={{ minHeight: 40, padding: '0 12px' }}
+                          >
+                            Tạo mật khẩu mạnh
+                          </button>
+                        </div>
                       </label>
                     </>
                   )}
@@ -1827,6 +1898,7 @@ export default function EmployeeManagement() {
                     Chức vụ / Vị trí công tác (Bổ nhiệm / Thăng chức) *
                     <select
                       value={form.position}
+                      required
                       onChange={(e) => {
                         const nextPos = e.target.value;
                         const nextRole = ACCOUNT_ROLE_BY_POSITION[nextPos] || 'teacher';
@@ -1839,6 +1911,7 @@ export default function EmployeeManagement() {
                         });
                       }}
                     >
+                      <option value="">-- Chọn chức vụ / vị trí công tác --</option>
                       {PROVISIONING_ROLE_GROUPS.map((grp) => {
                         const visiblePositions = grp.positions.filter(
                           (p) => role === 'admin' || !p.adminOnly || editingEmployee?.position === p.value

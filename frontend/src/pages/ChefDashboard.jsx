@@ -100,6 +100,7 @@ export default function ChefDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [plan, setPlan] = useState(null);
   const [warnings, setWarnings] = useState([]);
+  const [totalEnrolledAllergyStudents, setTotalEnrolledAllergyStudents] = useState(0);
   const [menus, setMenus] = useState([]);
   const [menuConflicts, setMenuConflicts] = useState({});
   const [dishes, setDishes] = useState([]);
@@ -172,6 +173,7 @@ export default function ChefDashboard() {
 
       setPlan(nextPlan);
       setWarnings(presentAlerts);
+      setTotalEnrolledAllergyStudents(overviewStudents.length);
       setMenus(weeklyMenus);
       setMenuConflicts(conflictMap);
       setDishes(dishResponse.data.data || []);
@@ -695,7 +697,9 @@ export default function ChefDashboard() {
                       <p className="card-kicker">CẦN XEM TRƯỚC KHI NẤU</p>
                       <h2>Cảnh báo dị ứng &amp; chế độ ăn hôm nay</h2>
                     </div>
-                    <span>{warnings.length} trẻ cần lưu ý</span>
+                    <span>
+                      {warnings.length} trẻ có mặt{totalEnrolledAllergyStudents > 0 ? ` / ${totalEnrolledAllergyStudents} hồ sơ toàn trường` : ''}
+                    </span>
                   </div>
                   {warnings.length ? (
                     <div className="chef-warning-list">
@@ -747,7 +751,9 @@ export default function ChefDashboard() {
                     </div>
                   ) : (
                     <p className="chef-empty">
-                      Không có lưu ý ăn uống của trẻ đã điểm danh có mặt. Vẫn đối chiếu thực đơn được duyệt trước khi nấu.
+                      {totalEnrolledAllergyStudents > 0
+                        ? `Hiện chưa có trẻ thuộc diện dị ứng/chế độ ăn riêng được điểm danh có mặt (toàn trường có ${totalEnrolledAllergyStudents} trẻ có hồ sơ lưu ý ăn uống — hãy bấm Làm mới sau khi các lớp hoàn tất điểm danh sáng).`
+                        : 'Không có lưu ý ăn uống của trẻ đã điểm danh có mặt. Vẫn đối chiếu thực đơn được duyệt trước khi nấu.'}
                     </p>
                   )}
                   <p className="chef-safety-note">
@@ -842,6 +848,13 @@ export default function ChefDashboard() {
                   role={userRole}
                   date={date}
                   classes={plan.classBreakdown || []}
+                  publishedClassIds={
+                    new Set(
+                      [...menuByClass.entries()]
+                        .filter(([, m]) => m?.status === 'published' && m.days?.some((d) => d.dayOfWeek === dayKey(date)))
+                        .map(([cid]) => String(cid))
+                    )
+                  }
                 />
               </div>
             )}

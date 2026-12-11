@@ -397,6 +397,7 @@ export default function NutritionManagement() {
 
   const switchTab = (nextKey) => {
     setActiveTab(nextKey);
+    setMessage({ type: '', text: '' });
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('tab', nextKey);
     setSearchParams(nextParams, { replace: true });
@@ -408,9 +409,15 @@ export default function NutritionManagement() {
 
   const showFeedback = useCallback((type, text) => {
     setMessage({ type, text });
+    if (type === 'error') {
+      window.setTimeout(() => {
+        const alertEl = document.querySelector('.nt-feedback-banner, .form-error');
+        alertEl?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+    }
     window.setTimeout(() => {
       setMessage((prev) => (prev.text === text ? { type: '', text: '' } : prev));
-    }, 4500);
+    }, type === 'error' ? 7000 : 4500);
   }, []);
 
   // Dữ liệu Lớp & Thực đơn tuần
@@ -3004,13 +3011,13 @@ export default function NutritionManagement() {
               role="group"
               aria-label="Lọc theo phân khu bảo quản Đồ tươi và Đồ khô"
             >
-              <strong style={{ fontSize: 13, color: '#334155', marginRight: 4 }}>Phân khu kho:</strong>
+              <strong style={{ fontSize: 13, color: '#334155', marginRight: 4 }}>Phân khu lô tồn kho:</strong>
               {[
-                ['all', `Tất cả kho (${allActiveInventoryLots.length} lô)`],
+                ['all', `Tất cả lô đang lưu (${allActiveInventoryLots.length} lô)`],
                 ['fresh', `Đồ tươi sống & Rau quả, Trứng (${storageLotCounts.fresh} lô · Lưu 1–10 ngày)`],
                 ['chilled_frozen', `Đồ mát & Đông lạnh (${storageLotCounts.chilled_frozen} lô)`],
                 ['dry', `Đồ khô & Gia vị (${storageLotCounts.dry} lô · Lưu 90–180 ngày)`],
-                ['must_dispose', `Cận hạn / Phải tiêu hủy (${storageLotCounts.must_dispose} lô)`]
+                ['must_dispose', `Lô cận hạn / Phải tiêu hủy (${storageLotCounts.must_dispose} lô)`]
               ].map(([key, label]) => (
                 <button
                   key={key}
@@ -3229,7 +3236,7 @@ export default function NutritionManagement() {
                             <th>Mức đáp ứng</th>
                             <th>Hạn tiêu hủy gần nhất</th>
                             <th>Đánh giá</th>
-                            <th>Phương án xử lý</th>
+                            <th className="col-actions-sticky">Phương án xử lý</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -3318,7 +3325,7 @@ export default function NutritionManagement() {
                                 <td>
                                   <span className={`nt-tier-pill ${meta.cls}`}>{item.tierLabel || meta.label}</span>
                                 </td>
-                                <td>
+                                <td className="col-actions-sticky">
                                   <div className="classroom-actions">
                                     {(item.tier === 'critical' || item.tier === 'warning') && (
                                       <button
@@ -3393,7 +3400,7 @@ export default function NutritionManagement() {
                             <th>Ngày bắt buộc tiêu hủy</th>
                             <th>Nhà cung cấp / Khu bảo quản</th>
                             <th>Trạng thái</th>
-                            {canManageInventory && <th>Xử lý / Tiêu hủy</th>}
+                            {canManageInventory && <th className="col-actions-sticky">Xử lý / Tiêu hủy</th>}
                           </tr>
                         </thead>
                         <tbody>

@@ -2043,6 +2043,34 @@ const validateDishIngredients = async (items, req = null) => {
     return computeDishNutritionFromIngredients(normalizedItems, byId);
 };
 
+const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, servingSizeGram }) => {
+    if (servingSizeGram < 5 || servingSizeGram > 800) {
+        const err = new Error('Khối lượng 1 khẩu phần mầm non phải nằm trong khoảng 5g đến 800g (g/ml).');
+        err.statusCode = 422;
+        throw err;
+    }
+    const macroSum = Math.round(((Number(protein) || 0) + (Number(fat) || 0) + (Number(carbs) || 0)) * 10) / 10;
+    if (macroSum > servingSizeGram) {
+        const err = new Error(
+            `Tổng Đạm (${protein}g) + Béo (${fat}g) + Tinh bột (${carbs}g) = ${macroSum}g không thể lớn hơn khối lượng khẩu phần (${servingSizeGram}g).`
+        );
+        err.statusCode = 422;
+        throw err;
+    }
+    const expectedKcal = Math.round((Number(protein) || 0) * 4 + (Number(fat) || 0) * 9 + (Number(carbs) || 0) * 4);
+    if (expectedKcal >= 40) {
+        const minAllowed = Math.floor(expectedKcal * 0.5);
+        const maxAllowed = Math.ceil(expectedKcal * 1.75);
+        if (calories < minAllowed || calories > maxAllowed) {
+            const err = new Error(
+                `Năng lượng (${calories} Kcal) mâu thuẫn với thành phần Đạm/Béo/Tinh bột (ước tính ~${expectedKcal} Kcal theo công thức 4P + 9L + 4G, biên độ hợp lệ ${minAllowed}–${maxAllowed} Kcal).`
+            );
+            err.statusCode = 422;
+            throw err;
+        }
+    }
+};
+
 const createDish = async (req, res) => {
     try {
         const {
@@ -2076,11 +2104,14 @@ const createDish = async (req, res) => {
             : roundMacro(parseNonNegativeNumber(safeBody.fat, 'Chất béo (Lipid)', computed.totals.fat));
         const carbs = isAuto
             ? computed.totals.carbs
-            : roundMacro(parseNonNegativeNumber(safeBody.carbs, 'Chất bột đường (Glucid)', computed.totals.carbs));
+            : roundMacro(parseNonNegativeNumber(safeBody.carbs ?? safeBody.carb, 'Chất bột đường (Glucid)', computed.totals.carbs));
         const servingSizeGram = Math.max(
             1,
             Math.round(parseNonNegativeNumber(safeBody.servingSizeGram, 'Khối lượng 1 suất', computed.totals.servingSizeGram || 100))
         );
+        if (!isAuto) {
+            assertPlausibleSchoolDishNutrition({ calories, protein, fat, carbs, servingSizeGram });
+        }
 
         const mergedAllergens = [...new Set([
             ...allergens.filter(Boolean),
@@ -2225,6 +2256,15 @@ const updateDish = async (req, res) => {
                     ...computed.allergens.filter((al) => ALLERGEN_CODES.includes(al))
                 ])];
             }
+        }
+        if (effectiveSourceMode !== 'auto_from_ingredients') {
+            assertPlausibleSchoolDishNutrition({
+                calories: updates.calories ?? existingDish.calories ?? 0,
+                protein: updates.protein ?? existingDish.protein ?? 0,
+                fat: updates.fat ?? existingDish.fat ?? 0,
+                carbs: updates.carbs ?? existingDish.carbs ?? 0,
+                servingSizeGram: updates.servingSizeGram ?? existingDish.servingSizeGram ?? 100
+            });
         }
         const recomputedProfile = enrichDishScientificProfile(
             { ...existingDish, ...updates },

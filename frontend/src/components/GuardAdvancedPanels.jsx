@@ -27,7 +27,16 @@ export function GuardDeliveryPanel({ date, onOfflineQueued }) {
     setForm((old) => ({ ...old, purchaseOrderId: id, supplierName: order?.supplierName || old.supplierName, itemsDescription: order?.items?.map((item) => `${item.itemName} × ${item.quantity}`).join(', ') || old.itemsDescription }));
   };
   const submit = async (event) => {
-    event.preventDefault(); setState((old) => ({ ...old, saving: true, error: '', success: '' }));
+    event.preventDefault();
+    if (!form.supplierName.trim() || !form.driverName.trim() || !form.itemsDescription.trim() || !form.recipientName.trim()) {
+      setState((old) => ({ ...old, error: 'Vui lòng nhập đầy đủ Nhà cung cấp, Người giao hàng, Hàng hóa và Người/bộ phận nhận.', success: '' }));
+      return;
+    }
+    if (form.phone && (!/^[0-9+().\s-]{8,20}$/.test(form.phone.trim()) || form.phone.replace(/\D/g, '').length < 8)) {
+      setState((old) => ({ ...old, error: 'Số điện thoại người giao hàng không hợp lệ (cần từ 8–15 chữ số).', success: '' }));
+      return;
+    }
+    setState((old) => ({ ...old, saving: true, error: '', success: '' }));
     const clientEventId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const occurredAt = new Date().toISOString();
     const payload = { ...form, clientEventId, occurredAt };

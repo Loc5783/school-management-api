@@ -7,37 +7,37 @@ const devices = require('../controllers/guardDeviceController');
 const router = express.Router();
 router.use(auth);
 
-// Vận hành cổng (chỉ bảo vệ và quản trị viên)
-router.get('/dashboard', roleCheck(['guard', 'admin']), controller.getDashboard);
-router.get('/students', roleCheck(['admin']), controller.searchStudents);
-router.get('/gate-events', roleCheck(['admin']), controller.listGateEvents);
-router.post('/gate-events', roleCheck(['admin']), controller.recordGateEvent);
-router.get('/visitors', roleCheck(['guard', 'admin']), controller.listVisitors);
-router.post('/visitors', roleCheck(['guard', 'admin']), controller.createVisitor);
-router.patch('/visitors/:id/check-out', roleCheck(['guard', 'admin']), controller.checkoutVisitor);
+// Vận hành cổng (bảo vệ, hiệu trưởng và quản trị viên)
+router.get('/dashboard', roleCheck(['guard', 'admin', 'principal']), controller.getDashboard);
+router.get('/students', roleCheck(['guard', 'admin', 'principal']), controller.searchStudents);
+router.get('/gate-events', roleCheck(['guard', 'admin', 'principal']), controller.listGateEvents);
+router.post('/gate-events', roleCheck(['guard', 'admin', 'principal']), controller.recordGateEvent);
+router.get('/visitors', roleCheck(['guard', 'admin', 'principal']), controller.listVisitors);
+router.post('/visitors', roleCheck(['guard', 'admin', 'principal']), controller.createVisitor);
+router.patch('/visitors/:id/check-out', roleCheck(['guard', 'admin', 'principal']), controller.checkoutVisitor);
 
 // Quản lý sự cố an ninh & an toàn trường học
 router.get('/incidents', roleCheck(['guard', 'admin', 'principal']), controller.listIncidents);
-router.post('/incidents', roleCheck(['guard', 'admin']), controller.createIncident);
-router.patch('/incidents/:id', roleCheck(['guard', 'admin']), controller.updateIncident);
+router.post('/incidents', roleCheck(['guard', 'admin', 'principal']), controller.createIncident);
+router.patch('/incidents/:id', roleCheck(['guard', 'admin', 'principal']), controller.updateIncident);
 router.patch('/incidents/:id/acknowledge', roleCheck(['admin', 'principal']), controller.acknowledgeIncident);
 router.patch('/incidents/:id/management-instruction', roleCheck(['admin', 'principal']), controller.addManagementInstruction);
 
 // Bàn giao ca và nghiệp vụ cổng
-router.get('/handovers', roleCheck(['guard', 'admin']), controller.listHandovers);
+router.get('/handovers', roleCheck(['guard', 'admin', 'principal']), controller.listHandovers);
 router.get('/receivers', roleCheck(['guard', 'admin', 'principal']), controller.listReceivers);
-router.post('/handovers', roleCheck(['guard', 'admin']), controller.createHandover);
-router.patch('/handovers/:id/accept', roleCheck(['guard', 'admin']), controller.acceptHandover);
-router.post('/qr/resolve', roleCheck(['admin']), controller.resolveQrCode);
-router.post('/pickup-otp', roleCheck(['admin']), controller.requestPickupOtp);
-router.post('/pickup-otp/:id/verify', roleCheck(['admin']), controller.verifyPickupOtp);
-router.get('/deliveries', roleCheck(['admin']), controller.listSupplierDeliveries);
-router.get('/deliveries/expected-orders', roleCheck(['admin']), controller.listExpectedDeliveries);
-router.post('/deliveries', roleCheck(['admin']), controller.createSupplierDelivery);
-router.patch('/deliveries/:id/check-out', roleCheck(['admin']), controller.checkoutSupplierDelivery);
-router.get('/emergency-mode', roleCheck(['guard', 'admin']), controller.getEmergencyMode);
-router.post('/emergency-mode', roleCheck(['guard', 'admin']), controller.activateEmergencyMode);
-router.patch('/emergency-mode/:id/resolve', roleCheck(['guard', 'admin']), controller.resolveEmergencyMode);
+router.post('/handovers', roleCheck(['guard', 'admin', 'principal']), controller.createHandover);
+router.patch('/handovers/:id/accept', roleCheck(['guard', 'admin', 'principal']), controller.acceptHandover);
+router.post('/qr/resolve', roleCheck(['guard', 'admin', 'principal']), controller.resolveQrCode);
+router.post('/pickup-otp', roleCheck(['guard', 'admin', 'principal']), controller.requestPickupOtp);
+router.post('/pickup-otp/:id/verify', roleCheck(['guard', 'admin', 'principal']), controller.verifyPickupOtp);
+router.get('/deliveries', roleCheck(['guard', 'admin', 'principal']), controller.listSupplierDeliveries);
+router.get('/deliveries/expected-orders', roleCheck(['guard', 'admin', 'principal']), controller.listExpectedDeliveries);
+router.post('/deliveries', roleCheck(['guard', 'admin', 'principal']), controller.createSupplierDelivery);
+router.patch('/deliveries/:id/check-out', roleCheck(['guard', 'admin', 'principal']), controller.checkoutSupplierDelivery);
+router.get('/emergency-mode', roleCheck(['guard', 'admin', 'principal', 'teacher']), controller.getEmergencyMode);
+router.post('/emergency-mode', roleCheck(['guard', 'admin', 'principal']), controller.activateEmergencyMode);
+router.patch('/emergency-mode/:id/resolve', roleCheck(['guard', 'admin', 'principal']), controller.resolveEmergencyMode);
 router.get('/reports', roleCheck(['admin', 'principal']), controller.getGuardReport);
 
 // Thiết bị kiểm soát cổng (IoT / Camera / Barcode)

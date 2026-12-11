@@ -50,18 +50,24 @@ const POSITION_TEXT = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó hiệu trưởng',
   general_supervisor: 'Tổng phụ trách',
-  head_teacher: 'Tổ trưởng chuyên môn',
+  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
+  head_teacher: 'Quản lý Chuyên môn / Tổ trưởng',
   teacher: 'Giáo viên đứng lớp',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
+  chief_accountant: 'Kế toán trưởng',
   accountant: 'Kế toán trường',
   cashier: 'Thủ quỹ',
-  hr: 'Nhân sự & Hành chính (HR)',
+  hr: 'Trưởng bộ phận Nhân sự (HR)',
+  office_admin: 'Hành chính - Văn thư',
   office_clerk: 'Giáo vụ / Văn thư',
-  chef: 'Bếp trưởng / Nấu chính',
-  kitchen_helper: 'Phụ bếp / Chia suất',
-  security: 'Bảo vệ cổng trường',
+  head_chef: 'Trưởng bếp bán trú',
+  chef: 'Đầu bếp chính',
+  kitchen_helper: 'Phụ bếp / Cấp dưỡng',
+  security: 'Bảo vệ & An ninh',
   nurse: 'Nhân viên Y tế học đường',
+  cleaner: 'Lao công / Tạp vụ',
   janitor: 'Tạp vụ / Vệ sinh',
+  maintenance: 'Kỹ thuật / Bảo trì',
   driver: 'Tài xế xe đưa đón'
 };
 
@@ -482,10 +488,22 @@ export default function PayrollManagement() {
           >
             <div className="finance-kpi-top">
               <span className="finance-kpi-label">2. Tổng quỹ lương thực lĩnh</span>
-              <span className="finance-kpi-tag">Thực chi</span>
+              <span className="finance-kpi-tag">
+                {payrolls.length === 0
+                  ? 'Chưa lập'
+                  : paidCount === payrolls.length
+                    ? 'Đã thực chi 100%'
+                    : paidCount > 0
+                      ? `Đã chi ${paidCount}/${payrolls.length}`
+                      : 'Dự chi (Chưa chi trả)'}
+              </span>
             </div>
             <strong className="finance-kpi-value text-emerald">{money(payrollSummary.totalNet)}</strong>
-            <span className="finance-kpi-sub">Đã cộng phụ cấp và khấu trừ BHXH / tạm ứng</span>
+            <span className="finance-kpi-sub">
+              {paidCount > 0
+                ? `Đã chi trả ${paidCount}/${payrolls.length} phiếu · Đã cộng phụ cấp & trừ BHXH`
+                : 'Quỹ lương dự kiến sau cộng phụ cấp và khấu trừ BHXH / tạm ứng'}
+            </span>
           </button>
 
           <button
@@ -685,7 +703,7 @@ export default function PayrollManagement() {
                     <th>Khấu trừ / BHXH</th>
                     <th>Thực lĩnh</th>
                     <th>Trạng thái</th>
-                    <th>Thao tác</th>
+                    <th className="col-actions-sticky">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -747,7 +765,7 @@ export default function PayrollManagement() {
                             {STATUS_TEXT[p.status] || p.status}
                           </span>
                         </td>
-                        <td>
+                        <td className="col-actions-sticky">
                           <div className="classroom-actions">
                             {tab === 'adjustments' && p.status !== 'confirmed' && p.status !== 'paid' && (
                               <button

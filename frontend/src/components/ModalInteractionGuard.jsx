@@ -12,6 +12,7 @@ const MODAL_BACKDROP_SELECTOR = [
   '.nutrition-modal-backdrop',
   '.hik-modal-backdrop',
   '.audit-modal-backdrop',
+  '.hn-guide-modal-backdrop',
   '.hr-journal-overlay',
   '.hr-lightbox-backdrop',
   '.student-excel-import-modal-overlay'
@@ -28,9 +29,82 @@ const MODAL_BACKDROP_SELECTOR = [
  * 4. Khi có nhiều Modal xếp chồng (ví dụ: xem trước tài liệu mở đè lên Modal hồ sơ), tự động khóa Modal bên dưới
  *    và khôi phục tuần tự ngay khi đóng.
  */
+/**
+ * Dịch toàn bộ thông báo kiểm tra ràng buộc HTML5 mặc định của trình duyệt sang tiếng Việt rõ nghĩa,
+ * đảm bảo không bao giờ xuất hiện tooltip tiếng Anh ("Please fill out this field", "Value must be...")
+ * ngay cả khi trình duyệt/hệ điều hành của người dùng đặt ngôn ngữ tiếng Anh.
+ */
+function buildVietnameseValidityMessage(target) {
+  const validity = target?.validity;
+  if (!validity || validity.valid) return '';
+
+  const tag = String(target.tagName || '').toUpperCase();
+  const type = String(target.type || '').toLowerCase();
+
+  if (validity.valueMissing) {
+    if (tag === 'SELECT') return 'Vui lòng chọn một mục trong danh sách.';
+    if (type === 'checkbox' || type === 'radio') return 'Vui lòng tích chọn mục bắt buộc này.';
+    if (type === 'file') return 'Vui lòng chọn tệp đính kèm.';
+    if (type === 'date' || type === 'month' || type === 'time') return 'Vui lòng chọn thời gian hợp lệ.';
+    return 'Vui lòng điền thông tin vào trường bắt buộc này.';
+  }
+  if (validity.typeMismatch) {
+    if (type === 'email') return 'Vui lòng nhập địa chỉ email hợp lệ (ví dụ: ten@truong.edu.vn).';
+    if (type === 'url') return 'Vui lòng nhập đường dẫn hợp lệ (bắt đầu bằng http:// hoặc https://).';
+    return 'Định dạng thông tin nhập vào chưa hợp lệ.';
+  }
+  if (validity.badInput) {
+    return 'Vui lòng nhập giá trị số hợp lệ.';
+  }
+  if (validity.rangeUnderflow) {
+    return `Giá trị phải lớn hơn hoặc bằng ${target.min}.`;
+  }
+  if (validity.rangeOverflow) {
+    return `Giá trị không được vượt quá ${target.max}.`;
+  }
+  if (validity.tooShort) {
+    return `Vui lòng nhập tối thiểu ${target.minLength} ký tự.`;
+  }
+  if (validity.tooLong) {
+    return `Nội dung không được vượt quá ${target.maxLength} ký tự.`;
+  }
+  if (validity.stepMismatch) {
+    return 'Giá trị nhập vào chưa đúng bước nhảy quy định.';
+  }
+  if (validity.patternMismatch) {
+    return target.title || 'Định dạng thông tin chưa đúng quy định.';
+  }
+  return '';
+}
+
 export default function ModalInteractionGuard() {
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
+
+    const handleInvalidCapture = (event) => {
+      const target = event?.target;
+      if (!target || typeof target.setCustomValidity !== 'function') return;
+      // Chỉ tự động dịch khi component chưa chủ động gán customError riêng
+      if (target.validity?.customError && target.dataset?.hnAutoValidity !== '1') return;
+      const viMsg = buildVietnameseValidityMessage(target);
+      if (viMsg) {
+        target.dataset.hnAutoValidity = '1';
+        target.setCustomValidity(viMsg);
+      }
+    };
+
+    const clearAutoValidityCapture = (event) => {
+      const target = event?.target;
+      if (!target || typeof target.setCustomValidity !== 'function') return;
+      if (target.dataset?.hnAutoValidity === '1') {
+        delete target.dataset.hnAutoValidity;
+        target.setCustomValidity('');
+      }
+    };
+
+    document.addEventListener('invalid', handleInvalidCapture, true);
+    document.addEventListener('input', clearAutoValidityCapture, true);
+    document.addEventListener('change', clearAutoValidityCapture, true);
 
     let isScrollLocked = false;
     let savedBodyPaddingRight = '';
@@ -51,7 +125,6 @@ export default function ModalInteractionGuard() {
           isScrollLocked = true;
         }
 
-        document.documentElement.setAttribute('data-hn-modal-open', 'true');
         document.documentElement.style.overflow = 'hidden';
         document.body.style.overflow = 'hidden';
 
@@ -65,11 +138,19 @@ export default function ModalInteractionGuard() {
           .sort((a, b) => (a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.domIndex - b.domIndex));
 
         const topBackdrop = sortedBackdrops[sortedBackdrops.length - 1].el;
+        const isTopModalOutsideRoot = Boolean(rootEl && !rootEl.contains(topBackdrop));
 
-        // Khóa toàn bộ tương tác chuột, cuộn và bàn phím trên #root (Sidebar + Header + Nội dung trang)
-        if (rootEl && !rootEl.contains(topBackdrop)) {
+        // Chỉ khóa pointer-events trên #root khi Modal nằm ngoài #root (qua createPortal) để không bao giờ gây đơ click
+        if (isTopModalOutsideRoot) {
+          document.documentElement.setAttribute('data-hn-modal-open', 'true');
           rootEl.inert = true;
           rootEl.setAttribute('aria-hidden', 'true');
+        } else {
+          document.documentElement.removeAttribute('data-hn-modal-open');
+          if (rootEl) {
+            rootEl.inert = false;
+            rootEl.removeAttribute('aria-hidden');
+          }
         }
 
         for (const item of sortedBackdrops) {
@@ -121,6 +202,9 @@ export default function ModalInteractionGuard() {
     });
 
     return () => {
+      document.removeEventListener('invalid', handleInvalidCapture, true);
+      document.removeEventListener('input', clearAutoValidityCapture, true);
+      document.removeEventListener('change', clearAutoValidityCapture, true);
       if (resyncTimer) window.clearTimeout(resyncTimer);
       observer.disconnect();
       document.documentElement.removeAttribute('data-hn-modal-open');

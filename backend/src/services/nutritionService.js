@@ -409,8 +409,27 @@ const extractStudentDietaryProfile = (student = {}) => {
         }
     }
 
+    // Khử trùng lặp nhãn dị ứng khi cùng một bé khai báo cả "Tôm" và "Cua" (cùng mã crustacean -> "Tôm, cua (Giáp xác)") (GV-01)
+    const dedupedAllergiesMap = new Map();
+    for (const entry of trueAllergies) {
+        const dedupKey = entry.allergenCode && entry.allergenCode !== 'other'
+            ? entry.allergenCode
+            : String(entry.allergenLabel || entry.allergen || '').trim().toLowerCase();
+        const existing = dedupedAllergiesMap.get(dedupKey);
+        if (!existing) {
+            dedupedAllergiesMap.set(dedupKey, { ...entry });
+        } else {
+            if (entry.severity === 'severe' || (entry.severity === 'moderate' && existing.severity === 'mild')) {
+                existing.severity = entry.severity;
+            }
+            if (entry.note && !existing.note.includes(entry.note)) {
+                existing.note = existing.note ? `${existing.note}; ${entry.note}` : entry.note;
+            }
+        }
+    }
+
     return {
-        trueAllergies,
+        trueAllergies: [...dedupedAllergiesMap.values()],
         dietaryRestrictions: [...dietarySet],
         foodTexture: resolvedTexture,
         dietaryNote: String(student.dietaryNote || '').trim(),

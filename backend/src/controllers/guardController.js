@@ -59,9 +59,24 @@ const today = () => getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Nhân viên trực cổng';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const sendError = (res, error, fallback) => {
-  const status = error?.status || error?.statusCode || (error?.name === 'CastError' ? 400 : 500);
-  const message = error?.name === 'CastError' ? 'Định dạng mã định danh hoặc tham số truy vấn không hợp lệ' : (status < 500 ? (error?.message || fallback) : (fallback || 'Không thể xử lý yêu cầu trực cổng'));
+  const isValidation = error?.name === 'ValidationError';
+  const status = error?.status || error?.statusCode || (error?.name === 'CastError' || isValidation ? 400 : 500);
+  const validationDetail = isValidation
+    ? Object.values(error.errors || {}).map((item) => item?.message).filter(Boolean).join('; ')
+    : '';
+  const message = error?.name === 'CastError'
+    ? 'Định dạng mã định danh hoặc tham số truy vấn không hợp lệ'
+    : isValidation
+      ? (validationDetail || 'Dữ liệu đầu vào không đúng định dạng quy định')
+      : (status < 500 ? (error?.message || fallback) : (fallback || 'Không thể xử lý yêu cầu trực cổng'));
   return res.status(status).json({ success: false, message });
+};
+const isValidGuardPhone = (rawPhone) => {
+  const value = String(rawPhone || '').trim();
+  if (!value) return true;
+  if (!/^[0-9+().\s-]{8,20}$/.test(value)) return false;
+  const digits = value.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
 };
 const clean = (value, max = 500) => String(value || '').trim().slice(0, max);
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -388,7 +403,7 @@ const createVisitor = async (req, res) => {
   try {
     const { fullName, phone = '', organization = '', purpose, hostName, allowedArea = '', identityLast4 = '', vehiclePlate = '', badgeNumber = '', note = '', clientEventId = '', occurredAt } = req.body || {};
     if (!clean(fullName, 121) || !clean(purpose, 501) || !clean(hostName, 121)) throw fail('Họ tên khách, mục đích và người cần gặp là bắt buộc');
-    if (phone && !/^[0-9+().\s-]{8,20}$/.test(phone)) throw fail('Số điện thoại không hợp lệ');
+    if (phone && !isValidGuardPhone(phone)) throw fail('Số điện thoại không hợp lệ (cần từ 8–15 chữ số)');
     if (identityLast4 && !/^\d{4}$/.test(identityLast4)) throw fail('Chỉ nhập 4 số cuối giấy tờ');
 
     const { dateObj, normalizedOccurredAt, workDate: visitDate } = resolveEventDateAndTime(occurredAt);
@@ -672,9 +687,53 @@ const addManagementInstruction = async (req, res) => {
 
 const listReceivers = async (req, res) => {
   try {
+    const Employee = require('../models/zone2_hr/Employee');
     const tenantFilter = buildTenantFilter(req);
-    const data = await User.find({ role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', _id: { $ne: req.user._id }, ...tenantFilter }).select('_id username role profile.fullName').sort({ 'profile.fullName': 1 }).lean();
-    return res.json({ success: true, data: data.map((item) => ({ _id: item._id, name: item.profile?.fullName || item.username, role: item.role })) });
+    const [users, resignedEmployees] = await Promise.all([
+      User.find({ role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', _id: { $ne: req.user._id }, ...tenantFilter })
+        .select('_id username role profile.fullName employeeInfo.employeeId')
+        .sort({ 'profile.fullName': 1, username: 1 })
+        .lean(),
+      Employee.find({ status: 'resigned', ...tenantFilter }).select('userId employeeCode').lean()
+    ]);
+    const resignedUserIds = new Set(resignedEmployees.filter((emp) => emp.userId).map((emp) => String(emp.userId)));
+    const resignedEmployeeCodes = new Set(
+      resignedEmployees
+        .map((emp) => String(emp.employeeCode || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const activeReceivers = users.filter((item) => {
+      if (resignedUserIds.has(String(item._id))) return false;
+      const empCode = String(item.employeeInfo?.employeeId || '').trim().toUpperCase();
+      if (empCode && resignedEmployeeCodes.has(empCode)) return false;
+      return true;
+    });
+
+    // Phân biệt rõ các tài khoản trùng họ tên + vai trò bằng (@username) để không xuất hiện 2 dòng y hệt nhau
+    const nameRoleCounts = new Map();
+    for (const item of activeReceivers) {
+      const displayName = (item.profile?.fullName || item.username || '').trim();
+      const key = `${displayName.toLowerCase()}::${item.role}`;
+      nameRoleCounts.set(key, (nameRoleCounts.get(key) || 0) + 1);
+    }
+
+    return res.json({
+      success: true,
+      data: activeReceivers.map((item) => {
+        const displayName = (item.profile?.fullName || item.username || '').trim();
+        const key = `${displayName.toLowerCase()}::${item.role}`;
+        const disambiguatedName = nameRoleCounts.get(key) > 1 && item.username
+          ? `${displayName} (@${item.username})`
+          : displayName;
+        return {
+          _id: item._id,
+          name: disambiguatedName,
+          fullName: disambiguatedName,
+          username: item.username || '',
+          role: item.role
+        };
+      })
+    });
   } catch (error) { return sendError(res, error, 'Không thể tải người nhận ca'); }
 };
 
@@ -905,7 +964,7 @@ const createSupplierDelivery = async (req, res) => {
   try {
     const { purchaseOrderId = null, supplierName, driverName, phone = '', vehiclePlate = '', itemsDescription, recipientName, allowedArea = 'Khu vực giao nhận', note = '', clientEventId = '', occurredAt } = req.body || {};
     if (!clean(supplierName, 161) || !clean(driverName, 121) || !clean(itemsDescription, 1001) || !clean(recipientName, 121)) throw fail('Nhà cung cấp, người giao, hàng hóa và người nhận là bắt buộc');
-    if (phone && !/^[0-9+().\s-]{8,20}$/.test(phone)) throw fail('Số điện thoại không hợp lệ');
+    if (phone && !isValidGuardPhone(phone)) throw fail('Số điện thoại không hợp lệ (cần từ 8–15 chữ số)');
 
     const { dateObj, normalizedOccurredAt, workDate: deliveryDate } = resolveEventDateAndTime(occurredAt);
     const canonicalPayloadV2 = canonicalDeliveryPayloadV2({

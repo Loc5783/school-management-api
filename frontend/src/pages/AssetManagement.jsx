@@ -217,9 +217,41 @@ export default function AssetManagement() {
   const handleCreateRequest = async (event) => {
     event.preventDefault();
     if (submitting) return;
+    if (!String(newRequestForm.reason || '').trim()) {
+      feedback('error', 'Vui lòng nhập mục đích / lý do đề xuất mua sắm.');
+      return;
+    }
+    for (let i = 0; i < (newRequestForm.items || []).length; i += 1) {
+      const it = newRequestForm.items[i] || {};
+      const qty = Number(it.quantity);
+      const est = Number(it.estimatedPrice ?? 0);
+      if (!String(it.itemName || '').trim()) {
+        feedback('error', `Vui lòng nhập tên mặt hàng cần mua (dòng ${i + 1}).`);
+        return;
+      }
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) {
+        feedback('error', `Số lượng đề xuất phải là số nguyên dương lớn hơn 0 (tối thiểu 1).`);
+        return;
+      }
+      if (!Number.isFinite(est) || est < 0) {
+        feedback('error', 'Đơn giá dự kiến không được là số âm.');
+        return;
+      }
+    }
     setSubmitting(true);
     try {
-      await createProcurementRequest(newRequestForm);
+      const normalizedPayload = {
+        ...newRequestForm,
+        reason: String(newRequestForm.reason || '').trim(),
+        items: newRequestForm.items.map((it) => ({
+          ...it,
+          itemName: String(it.itemName || '').trim(),
+          unit: String(it.unit || 'cái').trim(),
+          quantity: Number(it.quantity),
+          estimatedPrice: Number(it.estimatedPrice || 0)
+        }))
+      };
+      await createProcurementRequest(normalizedPayload);
       setShowRequestModal(false);
       setNewRequestForm({ reason: '', category: 'equipment', urgency: 'normal', items: [{ itemName: '', quantity: 1, unit: 'cái', estimatedPrice: 0 }] });
       feedback('success', 'Đề xuất đã được gửi để chờ phê duyệt.');
@@ -341,13 +373,22 @@ export default function AssetManagement() {
     ['orders', 'Đơn đặt hàng', 'money', orders.length]
   ] : [['requests', role === 'principal' ? 'Duyệt đề xuất mua sắm' : 'Đề xuất mua sắm của tôi', 'grid', requests.length]];
 
+  const isChefRole = role === 'chef';
   return (
     <AppShell
-      title={canViewAssetsAndOrders ? 'Cơ sở vật chất & Mua sắm' : 'Đề xuất Mua sắm Học cụ & Vật tư Lớp'}
+      title={
+        canViewAssetsAndOrders
+          ? 'Cơ sở vật chất & Mua sắm'
+          : isChefRole
+            ? 'Đề xuất Mua sắm Thiết bị & Vật tư Bếp'
+            : 'Đề xuất Mua sắm Học cụ & Vật tư Lớp'
+      }
       subtitle={
         canViewAssetsAndOrders
           ? 'Quản lý tài sản, bảo trì, đề xuất và tiến độ mua sắm của nhà trường'
-          : 'Gửi đề xuất bổ sung đồ dùng dạy học, đồ chơi, vật tư lớp và theo dõi kết quả duyệt từ Ban Giám hiệu'
+          : isChefRole
+            ? 'Gửi đề xuất bổ sung dụng cụ chế biến, khay chia ăn, hộp lưu mẫu 24h và vật tư nhà bếp trình Ban Giám hiệu phê duyệt'
+            : 'Gửi đề xuất bổ sung đồ dùng dạy học, đồ chơi, vật tư lớp và theo dõi kết quả duyệt từ Ban Giám hiệu'
       }
       actions={(
         <div className="toolbar-buttons">
@@ -425,7 +466,7 @@ export default function AssetManagement() {
 
           {activeTab === 'requests' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">QUY TRÌNH MUA SẮM</p><h2>Đề xuất cần xử lý</h2><p>Ghi nhận nhu cầu, ước tính ngân sách và theo dõi trạng thái phê duyệt.</p></div><span className="history-count">{requests.length} đề xuất</span></div>
-            {requests.length ? <div className="request-board">{requestColumns.map((column) => <section className={`request-column ${column.tone}`} key={column.key}><header><div><span className="request-column-dot" /><h3>{column.label}</h3></div><b>{column.total}</b><p>{column.description}</p></header><div className="request-column-list">{column.items.length ? column.items.map((request) => <RequestCard key={request._id} request={request} canReview={canReviewRequests} canManage={canManageAssets} submitting={submitting} onReview={reviewRequest} onCreateOrder={openOrderModal} />) : <div className="request-column-empty">Chưa có đề xuất</div>}</div>{column.totalPages > 1 && <nav className="request-column-pagination"><button type="button" disabled={column.page <= 1} onClick={() => changeRequestPage(column.key, column.page - 1)}>‹</button><span>{column.page}/{column.totalPages}</span><button type="button" disabled={column.page >= column.totalPages} onClick={() => changeRequestPage(column.key, column.page + 1)}>›</button></nav>}</section>)}</div> : <EmptyState icon="grid" title="Chưa có đề xuất mua sắm" text="Giáo viên hoặc bộ phận có thể tạo đề xuất; quản lý sẽ xem ngân sách và phê duyệt tại đây." action="Tạo đề xuất" onAction={() => setShowRequestModal(true)} />}
+            {requests.length ? <div className="request-board">{requestColumns.map((column) => <section className={`request-column ${column.tone}`} key={column.key}><header><div><span className="request-column-dot" /><h3>{column.label}</h3></div><b>{column.total}</b><p>{column.description}</p></header><div className="request-column-list">{column.items.length ? column.items.map((request) => <RequestCard key={request._id} request={request} canReview={canReviewRequests} canManage={canManageAssets} submitting={submitting} onReview={reviewRequest} onCreateOrder={openOrderModal} />) : <div className="request-column-empty">Chưa có đề xuất</div>}</div>{column.totalPages > 1 && <nav className="request-column-pagination"><button type="button" disabled={column.page <= 1} onClick={() => changeRequestPage(column.key, column.page - 1)}>‹</button><span>{column.page}/{column.totalPages}</span><button type="button" disabled={column.page >= column.totalPages} onClick={() => changeRequestPage(column.key, column.page + 1)}>›</button></nav>}</section>)}</div> : <EmptyState icon="grid" title="Chưa có đề xuất mua sắm" text={isChefRole ? 'Tổ bếp có thể gửi đề xuất mua sắm thiết bị, khay inox, dụng cụ lưu mẫu; Ban Giám hiệu sẽ phê duyệt tại đây.' : 'Giáo viên hoặc bộ phận có thể tạo đề xuất; Ban Giám hiệu sẽ xem ngân sách và phê duyệt tại đây.'} action="Tạo đề xuất" onAction={() => setShowRequestModal(true)} />}
           </section>}
 
           {activeTab === 'orders' && <section className="asset-panel">
@@ -485,7 +526,7 @@ export default function AssetManagement() {
       {showRequestModal && (
         <Modal title="Tạo đề xuất mua sắm" subtitle="Nêu rõ nhu cầu để người duyệt có đủ thông tin quyết định." onClose={() => { if (!submitting) setShowRequestModal(false); }}>
           <form className="asset-form" onSubmit={handleCreateRequest}>
-            <Field label="Mục đích / lý do mua sắm" hint="Ví dụ: Bổ sung ghế ngồi cho lớp MGL 5-6"><input value={newRequestForm.reason} onChange={(e) => setNewRequestForm({ ...newRequestForm, reason: e.target.value })} required /></Field>
+            <Field label="Mục đích / lý do mua sắm" hint={isChefRole ? 'Ví dụ: Bổ sung khay inox 5 ngăn & lọ thủy tinh lưu mẫu thức ăn 24h' : 'Ví dụ: Bổ sung ghế ngồi cho lớp MGL 5-6'}><input value={newRequestForm.reason} onChange={(e) => setNewRequestForm({ ...newRequestForm, reason: e.target.value })} required /></Field>
             <div className="asset-form-grid">
               <Field label="Mức độ xử lý">
                 <select value={newRequestForm.urgency} onChange={(e) => setNewRequestForm({ ...newRequestForm, urgency: e.target.value })}>
@@ -500,9 +541,9 @@ export default function AssetManagement() {
             </div>
             <div className="asset-form-grid">
               <Field label="Mặt hàng cần mua" hint="Tên mặt hàng hoặc thiết bị"><input value={newRequestForm.items[0].itemName} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], itemName: e.target.value }] })} required /></Field>
-              <Field label="Số lượng"><input type="number" min="1" value={newRequestForm.items[0].quantity} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], quantity: Number(e.target.value) }] })} required /></Field>
+              <Field label="Số lượng"><input type="number" min="1" step="1" value={newRequestForm.items[0].quantity} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], quantity: e.target.value }] })} required /></Field>
               <Field label="Đơn vị tính"><input value={newRequestForm.items[0].unit} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], unit: e.target.value }] })} required /></Field>
-              <Field label="Đơn giá dự kiến (VNĐ)"><input type="number" min="0" value={newRequestForm.items[0].estimatedPrice} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], estimatedPrice: Number(e.target.value) }] })} /></Field>
+              <Field label="Đơn giá dự kiến (VNĐ)"><input type="number" min="0" step="1" value={newRequestForm.items[0].estimatedPrice} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], estimatedPrice: e.target.value }] })} /></Field>
             </div>
             <ModalActions onCancel={() => setShowRequestModal(false)} submitting={submitting} submit="Gửi đề xuất" />
           </form>

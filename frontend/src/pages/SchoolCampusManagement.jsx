@@ -180,6 +180,22 @@ export default function SchoolCampusManagement() {
   const handleSaveCampusSettings = async (e) => {
     e.preventDefault();
     if (!isAdmin || savingSettings) return;
+    const cleanHotline = settingsForm.hotline.trim();
+    if (cleanHotline && (!/^[0-9+().\s-]{6,30}$/.test(cleanHotline) || cleanHotline.replace(/\D/g, '').length < 6)) {
+      setNotice({
+        type: 'error',
+        text: 'Điện thoại / Hotline văn phòng không hợp lệ (chỉ nhập chữ số, khoảng trắng hoặc +, -, () từ 6–15 chữ số).'
+      });
+      return;
+    }
+    const cleanEmail = settingsForm.contactEmail.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setNotice({
+        type: 'error',
+        text: 'Email liên hệ văn phòng trường không đúng định dạng (ví dụ: vanphong@truong.edu.vn).'
+      });
+      return;
+    }
     setSavingSettings(true);
     setNotice(null);
     try {
@@ -291,6 +307,11 @@ export default function SchoolCampusManagement() {
     const cleanName = String(campusModal.name || '').trim();
     if (!cleanName) {
       setCampusModalError('Vui lòng nhập tên phân hiệu / cơ sở.');
+      return;
+    }
+    const cleanModalPhone = String(campusModal.phone || '').trim();
+    if (cleanModalPhone && (!/^[0-9+().\s-]{6,30}$/.test(cleanModalPhone) || cleanModalPhone.replace(/\D/g, '').length < 6)) {
+      setCampusModalError('Số điện thoại phân hiệu không hợp lệ (cần từ 6–15 chữ số, không chứa chữ cái).');
       return;
     }
     setCampusSaving(true);

@@ -18,7 +18,21 @@ const localDate = () =>
     day: '2-digit'
   }).format(new Date());
 const timeText = (value) => value ? new Date(value).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—';
-const dateTimeText = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '—';
+const dateTimeText = (value) => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  const timePart = parsed.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
+  const datePart = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(parsed);
+  return `${timePart} ${datePart}`;
+};
+const isValidPhoneInput = (rawPhone) => {
+  const value = String(rawPhone || '').trim();
+  if (!value) return true;
+  if (!/^[0-9+().\s-]{8,20}$/.test(value)) return false;
+  const digits = value.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
+};
 const incidentCategory = { unauthorized_person: 'Người lạ', invalid_picker: 'Người đón không hợp lệ', child_safety: 'An toàn trẻ', accident: 'Tai nạn', lost_property: 'Mất tài sản', equipment: 'Thiết bị', fire: 'Cháy / khói', traffic: 'Giao thông', other: 'Khác' };
 const incidentStatus = { open: 'Mới ghi nhận', in_progress: 'Đang xử lý', handed_over: 'Đã bàn giao', closed: 'Đã đóng' };
 const shiftText = { morning: 'Ca sáng', afternoon: 'Ca chiều', evening: 'Ca tối' };
@@ -49,6 +63,8 @@ export default function GuardOperations() {
 
   const setActiveTab = useCallback((nextTab) => {
     const tabToSet = allowedTabs.includes(nextTab) ? nextTab : 'overview';
+    // Dọn thông báo cũ khi chuyển tab để tránh giữ lỗi từ form khác (BV-07)
+    setState((old) => (old.error || old.success ? { ...old, error: '', success: '' } : old));
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (tabToSet === 'overview') {
@@ -226,6 +242,18 @@ export default function GuardOperations() {
 
   const submitVisitor = async (event) => {
     event.preventDefault();
+    if (!visitorForm.fullName.trim() || !visitorForm.hostName.trim() || !visitorForm.purpose.trim()) {
+      setState((old) => ({ ...old, error: 'Vui lòng nhập đầy đủ Họ và tên khách, Người cần gặp và Mục đích làm việc.', success: '' }));
+      return;
+    }
+    if (visitorForm.phone && !isValidPhoneInput(visitorForm.phone)) {
+      setState((old) => ({ ...old, error: 'Số điện thoại khách không hợp lệ (cần từ 8–15 chữ số).', success: '' }));
+      return;
+    }
+    if (visitorForm.identityLast4 && !/^\d{4}$/.test(visitorForm.identityLast4)) {
+      setState((old) => ({ ...old, error: 'Giấy tờ tùy thân chỉ nhập đúng 4 chữ số cuối.', success: '' }));
+      return;
+    }
     const clientEventId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const occurredAt = new Date().toISOString();
     const payload = { ...visitorForm, clientEventId, occurredAt };
@@ -236,6 +264,10 @@ export default function GuardOperations() {
   const checkoutVisitor = (id) => runAction(() => api.patch(`/guard/visitors/${id}/check-out`), 'Đã ghi nhận khách rời trường.');
   const submitIncident = async (event) => {
     event.preventDefault();
+    if (!incidentForm.location.trim() || !incidentForm.description.trim()) {
+      setState((old) => ({ ...old, error: 'Vui lòng nhập đầy đủ Vị trí xảy ra và Nội dung chi tiết sự cố.', success: '' }));
+      return;
+    }
     const clientEventId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const occurredAt = new Date().toISOString();
     const payload = { ...incidentForm, studentId: incidentForm.studentId || null, clientEventId, occurredAt };
@@ -245,7 +277,16 @@ export default function GuardOperations() {
   };
   const changeIncident = (id, status) => runAction(() => api.patch(`/guard/incidents/${id}`, { status, resolutionNote: incidentNotes[id] || '' }), 'Đã cập nhật sự cố.');
   const acknowledgeIncident = (id) => runAction(() => api.patch(`/guard/incidents/${id}/acknowledge`), 'Đã tiếp nhận cảnh báo.');
-  const submitHandover = async (event) => { event.preventDefault(); if (await runAction(() => api.post('/guard/handovers', handoverForm), 'Đã lưu bàn giao ca trực.')) setHandoverForm(initialHandover); };
+  const submitHandover = async (event) => {
+    event.preventDefault();
+    if (!handoverForm.receiverId) {
+      setState((old) => ({ ...old, error: 'Vui lòng chọn bảo vệ hoặc quản lý nhận bàn giao ca.', success: '' }));
+      return;
+    }
+    if (await runAction(() => api.post('/guard/handovers', handoverForm), 'Đã lưu bàn giao ca trực.')) {
+      setHandoverForm(initialHandover);
+    }
+  };
   const acceptHandover = (id) => runAction(() => api.patch(`/guard/handovers/${id}/accept`, { acceptanceNote: acceptanceNotes[id] || '' }), 'Đã xác nhận nhận ca trực.');
   const syncOffline = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -293,6 +334,31 @@ export default function GuardOperations() {
   }, [syncOffline]);
 
   const summary = dashboard?.summary || {};
+  const priorityCount = dashboard?.priorityIncidents?.length || 0;
+  const openIncidentCount = summary.openIncidents || 0;
+  const uniqueReceivers = useMemo(() => {
+    const seenIds = new Set();
+    const list = [];
+    for (const r of receivers) {
+      const id = String(r?._id || '');
+      if (!id || seenIds.has(id)) continue;
+      seenIds.add(id);
+      list.push(r);
+    }
+    return list;
+  }, [receivers]);
+  const gateSecurityMeta = useMemo(() => {
+    if (emergencyMode) {
+      return { tone: 'red', title: 'CẢNH BÁO KHẨN CẤP', sub: emergencyMode.level.toUpperCase() };
+    }
+    if (priorityCount > 0) {
+      return { tone: 'red', title: 'Cần chú ý khẩn', sub: `${priorityCount} sự cố chờ BGH tiếp nhận` };
+    }
+    if (openIncidentCount > 0) {
+      return { tone: 'orange', title: 'Đang theo dõi', sub: `${openIncidentCount} sự cố chưa đóng` };
+    }
+    return { tone: 'green', title: 'Bình thường', sub: 'Không có sự cố tồn đọng' };
+  }, [emergencyMode, priorityCount, openIncidentCount]);
   const canOpenPickups = (canOperateGate || isManager) && isRouteAllowedByTenant('/pickups');
   const canOpenTimekeeping = isRouteAllowedByTenant('/timekeeping');
   const tabs = useMemo(() => [
@@ -306,7 +372,7 @@ export default function GuardOperations() {
     ...(isManager ? [['reports', 'Báo cáo cổng', 'chart']] : [])
   ], [canOperateGate, isManager]);
 
-  return <AppShell title="Trực cổng trường" subtitle="Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn." actions={<label className="guard-date-filter">Ngày trực<input type="date" value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); }} /></label>}>
+  return <AppShell title="Trực cổng trường" subtitle="Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn." actions={<label className="guard-date-filter">Ngày trực<input type="date" value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
     {state.error && <div className="form-error guard-notice">{state.error}</div>}
     {state.success && <div className="timekeeping-notice success guard-notice">{state.success}</div>}
     {liveScanBanner && (
@@ -327,12 +393,12 @@ export default function GuardOperations() {
 
     {state.loading && !dashboard ? <div className="inline-loader" style={{ borderRadius: '16px' }}><span className="loading-orb" />Đang tải ca trực...</div> : <>
       {activeTab === 'overview' && <div className="guard-overview">
-        <section className="content-card guard-priority-panel"><div className="card-heading"><div><p className="card-kicker">CẢNH BÁO ƯU TIÊN</p><h2>{dashboard?.priorityIncidents?.length || 0} sự cố cần quản lý tiếp nhận</h2></div><button className="button button-secondary" onClick={() => setActiveTab('incidents')}>Xem sự cố</button></div><div className="guard-priority-list">{dashboard?.priorityIncidents?.length ? dashboard.priorityIncidents.map((item) => <article key={item._id} className={item.severity}><div><strong>{item.severity === 'emergency' ? 'KHẨN CẤP' : 'NGHIÊM TRỌNG'} · {item.location}</strong><p>{item.description}</p><small>{dateTimeText(item.createdAt)} · {item.reminderCount || 0} lần nhắc</small></div>{isManager && <button className="button button-primary" disabled={state.saving} onClick={() => acknowledgeIncident(item._id)}>Tôi đã tiếp nhận</button>}</article>) : <p>Không có cảnh báo đang chờ tiếp nhận.</p>}</div></section>
+        <section className="content-card guard-priority-panel"><div className="card-heading"><div><p className="card-kicker">CẢNH BÁO ƯU TIÊN (KHẨN CẤP & NGHIÊM TRỌNG)</p><h2>{priorityCount} sự cố khẩn/nghiêm trọng chờ quản lý tiếp nhận</h2></div><button className="button button-secondary" onClick={() => setActiveTab('incidents')}>Xem sự cố</button></div><div className="guard-priority-list">{priorityCount ? dashboard.priorityIncidents.map((item) => <article key={item._id} className={item.severity}><div><strong>{item.severity === 'emergency' ? 'KHẨN CẤP' : 'NGHIÊM TRỌNG'} · {item.location}</strong><p>{item.description}</p><small>{dateTimeText(item.createdAt)} · {item.reminderCount || 0} lần nhắc</small></div>{isManager && <button className="button button-primary" disabled={state.saving} onClick={() => acknowledgeIncident(item._id)}>Tôi đã tiếp nhận</button>}</article>) : <p>Không có cảnh báo khẩn/nghiêm trọng đang chờ tiếp nhận.</p>}</div></section>
         <section className="guard-metrics">
           <article><span className="purple"><Icon name="users" /></span><div><small>KHÁCH TRONG TRƯỜNG</small><strong>{summary.visitorsInside || 0}</strong><em>đang lưu trú</em></div></article>
-          <article><span className="red"><Icon name="alertCircle" /></span><div><small>SỰ CỐ CHƯA ĐÓNG</small><strong>{summary.openIncidents || 0}</strong><em>cần xử lý / bàn giao</em></div></article>
+          <article><span className="red"><Icon name="alertCircle" /></span><div><small>TỔNG SỰ CỐ CHƯA ĐÓNG</small><strong>{openIncidentCount}</strong><em>mọi mức độ cần xử lý</em></div></article>
           <article><span className="orange"><Icon name="clock" /></span><div><small>BÀN GIAO CA HÔM NAY</small><strong>{handovers.length || 0}</strong><em>biên bản ghi nhận</em></div></article>
-          <article><span className="green"><Icon name="shield" /></span><div><small>AN NINH CỔNG</small><strong>{emergencyMode ? 'CẢNH BÁO KHẨN CẤP' : 'Bình thường'}</strong><em>{emergencyMode ? emergencyMode.level.toUpperCase() : 'Hệ thống an toàn'}</em></div></article>
+          <article><span className={gateSecurityMeta.tone}><Icon name="shield" /></span><div><small>AN NINH CỔNG</small><strong>{gateSecurityMeta.title}</strong><em>{gateSecurityMeta.sub}</em></div></article>
         </section>
         <section className="guard-quick-actions content-card"><div className="card-heading"><div><p className="card-kicker">THAO TÁC NHANH</p><h2>Nhiệm vụ trực cổng</h2></div></div><div>{canOperateGate && <button onClick={() => setActiveTab('gate')}><Icon name="attendance" />Học sinh & QR</button>}<button onClick={() => setActiveTab('visitors')}><Icon name="users" />Đăng ký khách</button><button onClick={() => setActiveTab('deliveries')}><Icon name="card" />Giao nhận hàng</button><button onClick={() => setActiveTab('incidents')}><Icon name="alertCircle" />Báo sự cố</button><button onClick={() => setActiveTab('handover')}><Icon name="clock" />Bàn giao ca</button><button onClick={() => setActiveTab('emergency')}><Icon name="shield" />Xử lý khẩn cấp</button>{canOpenTimekeeping && <Link to="/timekeeping"><Icon name="card" />Trạm Check-in</Link>}</div></section>
         <div className="guard-overview-grid">
@@ -429,7 +495,7 @@ export default function GuardOperations() {
       )}
 
       {activeTab === 'visitors' && <section className="guard-workspace">
-        <form className="content-card student-form guard-form" onSubmit={submitVisitor}><div className="card-heading"><div><p className="card-kicker">KHÁCH VÀO TRƯỜNG</p><h2>Đăng ký lượt khách</h2></div></div><div className="student-form-grid"><label>Họ và tên<input value={visitorForm.fullName} onChange={(event) => setVisitorForm({ ...visitorForm, fullName: event.target.value })} maxLength="120" required /></label><label>Số điện thoại<input value={visitorForm.phone} onChange={(event) => setVisitorForm({ ...visitorForm, phone: event.target.value })} /></label><label>Đơn vị<input value={visitorForm.organization} onChange={(event) => setVisitorForm({ ...visitorForm, organization: event.target.value })} /></label><label>Người cần gặp<input value={visitorForm.hostName} onChange={(event) => setVisitorForm({ ...visitorForm, hostName: event.target.value })} required /></label><label className="form-wide">Mục đích<input value={visitorForm.purpose} onChange={(event) => setVisitorForm({ ...visitorForm, purpose: event.target.value })} required /></label><label>Khu vực được phép đến<input value={visitorForm.allowedArea} onChange={(event) => setVisitorForm({ ...visitorForm, allowedArea: event.target.value })} /></label><label>Số thẻ khách<input value={visitorForm.badgeNumber} onChange={(event) => setVisitorForm({ ...visitorForm, badgeNumber: event.target.value })} /></label><label>4 số cuối giấy tờ<input value={visitorForm.identityLast4} maxLength="4" onChange={(event) => setVisitorForm({ ...visitorForm, identityLast4: event.target.value.replace(/\D/g, '') })} /></label><label>Biển số xe<input value={visitorForm.vehiclePlate} onChange={(event) => setVisitorForm({ ...visitorForm, vehiclePlate: event.target.value })} /></label></div><div className="form-actions"><button className="button button-primary" disabled={state.saving}>Ghi nhận khách vào</button></div></form>
+        <form className="content-card student-form guard-form" onSubmit={submitVisitor}><div className="card-heading"><div><p className="card-kicker">KHÁCH VÀO TRƯỜNG</p><h2>Đăng ký lượt khách</h2></div></div>{state.error && <div className="form-error guard-inline-message">{state.error}</div>}{state.success && <div className="timekeeping-notice success guard-inline-message">{state.success}</div>}<div className="student-form-grid"><label>Họ và tên *<input value={visitorForm.fullName} onChange={(event) => setVisitorForm({ ...visitorForm, fullName: event.target.value })} maxLength="120" required /></label><label>Số điện thoại<input value={visitorForm.phone} onChange={(event) => setVisitorForm({ ...visitorForm, phone: event.target.value })} placeholder="VD: 0912345678" /></label><label>Đơn vị<input value={visitorForm.organization} onChange={(event) => setVisitorForm({ ...visitorForm, organization: event.target.value })} /></label><label>Người cần gặp *<input value={visitorForm.hostName} onChange={(event) => setVisitorForm({ ...visitorForm, hostName: event.target.value })} required /></label><label className="form-wide">Mục đích *<input value={visitorForm.purpose} onChange={(event) => setVisitorForm({ ...visitorForm, purpose: event.target.value })} required /></label><label>Khu vực được phép đến<input value={visitorForm.allowedArea} onChange={(event) => setVisitorForm({ ...visitorForm, allowedArea: event.target.value })} /></label><label>Số thẻ khách<input value={visitorForm.badgeNumber} onChange={(event) => setVisitorForm({ ...visitorForm, badgeNumber: event.target.value })} /></label><label>4 số cuối giấy tờ<input value={visitorForm.identityLast4} maxLength="4" onChange={(event) => setVisitorForm({ ...visitorForm, identityLast4: event.target.value.replace(/\D/g, '') })} /></label><label>Biển số xe<input value={visitorForm.vehiclePlate} onChange={(event) => setVisitorForm({ ...visitorForm, vehiclePlate: event.target.value })} /></label></div><div className="form-actions"><button className="button button-primary" disabled={state.saving}>Ghi nhận khách vào</button></div></form>
         <article className="content-card"><div className="card-heading"><div><p className="card-kicker">SỔ KHÁCH HÔM NAY</p><h2>{visitors.filter((item) => item.status === 'inside').length} khách đang ở trường</h2></div></div><div className="guard-visitor-list">{visitors.length ? visitors.map((item) => <article key={item._id} className={item.status}><div><strong>{item.fullName}</strong><small>{item.organization || 'Khách cá nhân'} · gặp {item.hostName}</small><p>{item.purpose}</p></div><div><span className={`student-status ${item.status === 'inside' ? 'temporarily_absent' : 'enrolled'}`}>{item.status === 'inside' ? 'Đang ở trường' : 'Đã rời trường'}</span><small>Vào {timeText(item.checkInAt)}{item.checkOutAt ? ` · Ra ${timeText(item.checkOutAt)}` : ''}</small>{item.status === 'inside' && <button className="button button-secondary" disabled={state.saving} onClick={() => checkoutVisitor(item._id)}>Xác nhận rời trường</button>}</div></article>) : <div className="empty-state compact">Chưa có khách trong ngày.</div>}</div></article>
       </section>}
 
@@ -451,7 +517,9 @@ export default function GuardOperations() {
 
           <form className="content-card student-form guard-form" onSubmit={submitIncident}>
             <div className="card-heading"><div><p className="card-kicker">AN NINH TRƯỜNG HỌC</p><h2>Ghi nhận sự cố mới</h2></div></div>
-            <div className="student-form-grid"><label>Loại sự cố<select value={incidentForm.category} onChange={(event) => setIncidentForm({ ...incidentForm, category: event.target.value })}>{Object.entries(incidentCategory).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>Mức độ<select value={incidentForm.severity} onChange={(event) => setIncidentForm({ ...incidentForm, severity: event.target.value })}><option value="normal">Thông thường</option><option value="serious">Nghiêm trọng</option><option value="emergency">Khẩn cấp</option></select></label><label className="form-wide">Vị trí<input value={incidentForm.location} onChange={(event) => setIncidentForm({ ...incidentForm, location: event.target.value })} required /></label><label className="form-wide">Nội dung<textarea value={incidentForm.description} onChange={(event) => setIncidentForm({ ...incidentForm, description: event.target.value })} maxLength="2000" required /></label><label className="form-wide">Biện pháp đã thực hiện<textarea value={incidentForm.actionTaken} onChange={(event) => setIncidentForm({ ...incidentForm, actionTaken: event.target.value })} maxLength="1000" /></label></div>
+            {state.error && <div className="form-error guard-inline-message">{state.error}</div>}
+            {state.success && <div className="timekeeping-notice success guard-inline-message">{state.success}</div>}
+            <div className="student-form-grid"><label>Loại sự cố<select value={incidentForm.category} onChange={(event) => setIncidentForm({ ...incidentForm, category: event.target.value })}>{Object.entries(incidentCategory).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>Mức độ<select value={incidentForm.severity} onChange={(event) => setIncidentForm({ ...incidentForm, severity: event.target.value })}><option value="normal">Thông thường</option><option value="serious">Nghiêm trọng</option><option value="emergency">Khẩn cấp</option></select></label><label className="form-wide">Vị trí *<input value={incidentForm.location} onChange={(event) => setIncidentForm({ ...incidentForm, location: event.target.value })} required /></label><label className="form-wide">Nội dung *<textarea value={incidentForm.description} onChange={(event) => setIncidentForm({ ...incidentForm, description: event.target.value })} maxLength="2000" required /></label><label className="form-wide">Biện pháp đã thực hiện<textarea value={incidentForm.actionTaken} onChange={(event) => setIncidentForm({ ...incidentForm, actionTaken: event.target.value })} maxLength="1000" /></label></div>
             <div className="form-actions"><button className={`button ${incidentForm.severity === 'emergency' ? 'button-danger' : 'button-primary'}`} disabled={state.saving}>Gửi báo cáo sự cố</button></div>
           </form>
         </div>
@@ -471,7 +539,7 @@ export default function GuardOperations() {
       </section>}
 
       {activeTab === 'handover' && <section className="guard-workspace">
-        <form className="content-card student-form guard-form" onSubmit={submitHandover}><div className="card-heading"><div><p className="card-kicker">KẾT THÚC CA TRỰC</p><h2>Lập biên bản bàn giao</h2></div></div><div className="guard-handover-snapshot"><span><small>Khách còn trong trường</small><strong>{summary.visitorsInside || 0}</strong></span><span><small>Sự cố chưa đóng</small><strong>{summary.openIncidents || 0}</strong></span></div><div className="student-form-grid"><label>Ca trực<select value={handoverForm.shiftName} onChange={(event) => setHandoverForm({ ...handoverForm, shiftName: event.target.value })}><option value="morning">Ca sáng</option><option value="afternoon">Ca chiều</option><option value="evening">Ca tối</option></select></label><label>Người nhận bàn giao<select value={handoverForm.receiverId} onChange={(event) => setHandoverForm({ ...handoverForm, receiverId: event.target.value })} required><option value="">Chọn bảo vệ hoặc quản lý</option>{receivers.map((receiver) => <option key={receiver._id} value={receiver._id}>{receiver.name} · {receiver.role === 'guard' ? 'Bảo vệ' : receiver.role === 'principal' ? 'Hiệu trưởng' : 'Admin'}</option>)}</select><small>Quản lý có thể nhận bàn giao khi chưa có bảo vệ ca sau.</small></label><label className="form-wide">Chìa khóa và thiết bị<textarea value={handoverForm.keysAndEquipment} onChange={(event) => setHandoverForm({ ...handoverForm, keysAndEquipment: event.target.value })} /></label><label className="form-wide">Ghi chú cần tiếp tục xử lý<textarea value={handoverForm.notes} onChange={(event) => setHandoverForm({ ...handoverForm, notes: event.target.value })} /></label></div><div className="form-actions"><button className="button button-primary" disabled={state.saving || !receivers.length}>Gửi bàn giao ca</button></div></form>
+        <form className="content-card student-form guard-form" onSubmit={submitHandover}><div className="card-heading"><div><p className="card-kicker">KẾT THÚC CA TRỰC</p><h2>Lập biên bản bàn giao</h2></div></div>{state.error && <div className="form-error guard-inline-message">{state.error}</div>}{state.success && <div className="timekeeping-notice success guard-inline-message">{state.success}</div>}<div className="guard-handover-snapshot"><span><small>Khách còn trong trường</small><strong>{summary.visitorsInside || 0}</strong></span><span><small>Tổng sự cố chưa đóng (mọi mức độ)</small><strong>{summary.openIncidents || 0}</strong></span></div><div className="student-form-grid"><label>Ca trực<select value={handoverForm.shiftName} onChange={(event) => setHandoverForm({ ...handoverForm, shiftName: event.target.value })}><option value="morning">Ca sáng</option><option value="afternoon">Ca chiều</option><option value="evening">Ca tối</option></select></label><label>Người nhận bàn giao *<select value={handoverForm.receiverId} onChange={(event) => setHandoverForm({ ...handoverForm, receiverId: event.target.value })} required><option value="">Chọn bảo vệ hoặc quản lý</option>{uniqueReceivers.map((receiver) => <option key={receiver._id} value={receiver._id}>{receiver.name} · {receiver.role === 'guard' ? 'Bảo vệ' : receiver.role === 'principal' ? 'Hiệu trưởng' : 'Admin'}</option>)}</select><small>Quản lý có thể nhận bàn giao khi chưa có bảo vệ ca sau.</small></label><label className="form-wide">Chìa khóa và thiết bị<textarea value={handoverForm.keysAndEquipment} onChange={(event) => setHandoverForm({ ...handoverForm, keysAndEquipment: event.target.value })} /></label><label className="form-wide">Ghi chú cần tiếp tục xử lý<textarea value={handoverForm.notes} onChange={(event) => setHandoverForm({ ...handoverForm, notes: event.target.value })} /></label></div><div className="form-actions"><button className="button button-primary" disabled={state.saving || !uniqueReceivers.length}>Gửi bàn giao ca</button></div></form>
         <article className="content-card"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ BÀN GIAO</p><h2>{handovers.length} biên bản trong ngày</h2></div></div><div className="guard-handover-list">{handovers.length ? handovers.map((item) => <article key={item._id}><header><strong>{shiftText[item.shiftName]}</strong><span>{item.status === 'accepted' ? `Đã nhận ${dateTimeText(item.acceptedAt)}` : item.receiverId ? 'Chờ nhận ca' : 'Biên bản cũ'} · {timeText(item.handedOverAt)}</span></header><p><b>{item.handedOverByName}</b> bàn giao cho <b>{item.receiverName}</b></p><div><span>{item.visitorsRemaining} khách</span><span>{item.openIncidents} sự cố</span></div><details><summary>Chi tiết tại thời điểm bàn giao</summary><p>Chìa khóa / thiết bị: {item.keysAndEquipment || 'Chưa ghi chú'}</p>{item.visitorsSnapshot?.map((visitor) => <p key={visitor.visitorId}>Khách: {visitor.fullName} · gặp {visitor.hostName}</p>)}{item.incidentsSnapshot?.map((incident) => <p key={incident.incidentId}>Sự cố: {incident.location} · {incident.description}</p>)}</details>{item.acceptanceNote && <small>Người nhận ghi chú: {item.acceptanceNote}</small>}{item.status === 'pending' && String(item.receiverId) === String(getStoredUser()._id || getStoredUser().id) && <div className="guard-acceptance"><label>Ghi chú khi nhận ca<textarea maxLength={500} value={acceptanceNotes[item._id] || ''} onChange={(event) => setAcceptanceNotes((old) => ({ ...old, [item._id]: event.target.value }))} /></label><button className="button button-primary" disabled={state.saving} onClick={() => acceptHandover(item._id)}>Xác nhận đã nhận ca</button></div>}{item.notes && <small>{item.notes}</small>}</article>) : <div className="empty-state compact">Chưa có biên bản bàn giao trong ngày.</div>}</div></article>
       </section>}
     </>}

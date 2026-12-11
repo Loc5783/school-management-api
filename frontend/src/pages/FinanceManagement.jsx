@@ -423,9 +423,17 @@ export default function FinanceManagement() {
     () => refundQueue.filter((item) => item.status === 'approved'),
     [refundQueue]
   );
+  const paidRefundRequests = useMemo(
+    () => refundQueue.filter((item) => item.status === 'paid'),
+    [refundQueue]
+  );
   const pendingRefundAmount = useMemo(
     () => pendingRefundRequests.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
     [pendingRefundRequests]
+  );
+  const paidRefundAmount = useMemo(
+    () => paidRefundRequests.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
+    [paidRefundRequests]
   );
 
   // Khi lọc theo 1 lớp cụ thể, ưu tiên lấy số liệu của đúng lớp đó từ report.byClass để các thẻ KPI phản ánh sát lớp đang chọn
@@ -460,7 +468,10 @@ export default function FinanceManagement() {
     const paidAmt = Number(report?.totalPaid) || 0;
     const remainingAmt = report ? Number(report.totalRemaining) || 0 : Number(debtSummary.totalDebt) || 0;
     const rate = totalAmt > 0 ? Math.round((paidAmt / totalAmt) * 100) : 0;
-    const paidStudentsCount = (report?.byClass || []).reduce((sum, item) => sum + (Number(item.paidCount) || 0), 0);
+    const paidStudentsCount = report?.statusCounts?.paid != null
+      ? Number(report.statusCounts.paid) || 0
+      : (report?.byClass || []).reduce((sum, item) => sum + (Number(item.paidCount) || 0), 0);
+    const partialStudentsCount = Number(report?.statusCounts?.partial) || 0;
 
     return {
       totalInvoices: report ? Number(report.totalInvoices) || 0 : Number(invoicePagination.total) || 0,
@@ -468,6 +479,7 @@ export default function FinanceManagement() {
       totalPaid: paidAmt,
       totalRemaining: remainingAmt,
       paidCount: paidStudentsCount,
+      partialCount: partialStudentsCount,
       collectionRate: rate
     };
   }, [selectedClassroomObj, report, debtSummary.totalDebt, invoicePagination.total]);
@@ -1056,7 +1068,7 @@ export default function FinanceManagement() {
             >
               <div className="finance-kpi-top">
                 <span className="finance-kpi-label">2. Đã thực thu vào quỹ</span>
-                <span className="finance-kpi-tag">Đạt {overviewMetrics.collectionRate}%</span>
+                <span className="finance-kpi-tag">Thu đạt {overviewMetrics.collectionRate}% số tiền</span>
               </div>
               <strong className="finance-kpi-value text-emerald">{money(overviewMetrics.totalPaid)}</strong>
               <div className="finance-progress-track" aria-hidden="true">
@@ -1072,7 +1084,8 @@ export default function FinanceManagement() {
                 />
               </div>
               <span className="finance-kpi-sub">
-                {overviewMetrics.paidCount}/{overviewMetrics.totalInvoices} học sinh đã đóng đủ 100%
+                {overviewMetrics.paidCount}/{overviewMetrics.totalInvoices} phiếu đã tất toán đủ
+                {overviewMetrics.partialCount > 0 ? ` (${overviewMetrics.partialCount} phiếu đóng một phần)` : ''}
               </span>
             </button>
 
@@ -1116,7 +1129,9 @@ export default function FinanceManagement() {
                   ? `Tổng tiền chờ Hiệu trưởng duyệt: ${money(pendingRefundAmount)}`
                   : approvedRefundRequests.length > 0
                     ? `${approvedRefundRequests.length} khoản đã duyệt đang chờ Kế toán chi`
-                    : 'Không có đề nghị hoàn phí nào tồn đọng'}
+                    : paidRefundRequests.length > 0
+                      ? `Đã chi hoàn trả ${paidRefundRequests.length} khoản (${money(paidRefundAmount)})`
+                      : 'Không có đề nghị hoàn phí nào tồn đọng'}
               </span>
             </button>
           </section>

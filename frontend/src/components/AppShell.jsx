@@ -572,7 +572,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           setSystemBanner(banner?.enabled && banner?.message ? banner : null);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -1231,6 +1231,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     setShowNotifications(false);
     navigate(`/messages?conversation=${item.conversationId}`);
   };
+
+  // Tự động đưa thanh cuộn lên đầu trang khi người dùng chuyển trang (C-05)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname]);
 
   if (loading) return <div className="page-loader"><span className="loading-orb" /></div>;
 

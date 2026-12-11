@@ -48,6 +48,7 @@ export default function ClassKitchenReportBar({
   const [loading, setLoading] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [localNotice, setLocalNotice] = useState(null);
 
   const loadPlan = useCallback(async () => {
     if (!classroomId) return;
@@ -74,6 +75,7 @@ export default function ClassKitchenReportBar({
   const handleConfirmMorningReport = async () => {
     if (!classroomId || reporting) return;
     setReporting(true);
+    setLocalNotice(null);
     try {
       const res = await confirmMorningClassMealReport(classroomId, { date: effectiveDate });
       if (res.data?.classPlan) {
@@ -81,9 +83,13 @@ export default function ClassKitchenReportBar({
       } else {
         await loadPlan();
       }
-      onFeedback?.('success', res.data?.message || 'Đã chốt sĩ số báo Bếp sáng nay thành công!');
+      const msg = res.data?.message || 'Đã chốt sĩ số báo Bếp sáng nay thành công!';
+      setLocalNotice({ type: 'success', text: msg });
+      onFeedback?.('success', msg);
     } catch (err) {
-      onFeedback?.('error', err.response?.data?.message || 'Không thể chốt báo Bếp lúc này.');
+      const errMsg = err.response?.data?.message || 'Không thể chốt báo Bếp lúc này.';
+      setLocalNotice({ type: 'error', text: errMsg });
+      onFeedback?.('error', errMsg);
     } finally {
       setReporting(false);
     }
@@ -241,9 +247,32 @@ export default function ClassKitchenReportBar({
           </div>
         </div>
 
-        {/* Hiển thị dòng nhắc tự động chốt 08:30 hoặc bổ sung trẻ đi muộn hoặc chi tiết khay riêng / liên hoan */}
-        {(isAutoLocked || lateAdditions > 0 || allergyTrays.length > 0 || bringOwnStudents.length > 0 || activeCancellations.length > 0 || pendingCancellations.length > 0) && (
+        {/* Hiển thị thông báo kết quả chốt báo Bếp trực tiếp trên thanh để giáo viên thấy ngay phản hồi */}
+        {localNotice && (
+          <div
+            role="status"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 10,
+              fontSize: 13,
+              fontWeight: 700,
+              background: localNotice.type === 'error' ? '#FEF2F2' : '#ECFDF5',
+              border: `1px solid ${localNotice.type === 'error' ? '#FECACA' : '#86EFAC'}`,
+              color: localNotice.type === 'error' ? '#991B1B' : '#166534'
+            }}
+          >
+            {localNotice.text}
+          </div>
+        )}
+
+        {/* Hiển thị dòng nhắc tự động chốt 08:30, trạng thái đã chốt chính thức hoặc chi tiết khay riêng / liên hoan */}
+        {(isConfirmed || isAutoLocked || lateAdditions > 0 || allergyTrays.length > 0 || bringOwnStudents.length > 0 || activeCancellations.length > 0 || pendingCancellations.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5, color: '#334155' }}>
+            {isConfirmed && lateAdditions === 0 && (
+              <span style={{ color: '#15803D', fontWeight: 700 }}>
+                Đã xác nhận chốt sĩ số báo Bếp chính thức{report.reportedAt ? ` lúc ${formatTimeVN(report.reportedAt)}` : ''}.
+              </span>
+            )}
             {isAutoLocked && !isConfirmed && (
               <span style={{ color: '#B45309', fontWeight: 700 }}>
                 Đã qua 08:30 sáng: Bếp đang tạm lấy tự động theo số trẻ đã điểm danh ({classPlan?.recommendedServings || 0} suất). Hãy bấm &ldquo;Chốt sĩ số báo Bếp&rdquo; để xác nhận chính thức.

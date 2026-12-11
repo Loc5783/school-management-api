@@ -1035,6 +1035,12 @@ const reviewLeaveRequest = async (req, res) => {
         if (typeof reviewNote !== 'string' || reviewNote.length > 500) {
             return res.status(400).json({ success: false, message: 'Ghi chú phản hồi tối đa 500 ký tự' });
         }
+        if (decision === 'rejected' && reviewNote.trim().length < 5) {
+            return res.status(422).json({
+                success: false,
+                message: 'Vui lòng nhập lý do từ chối đơn xin nghỉ (tối thiểu 5 ký tự) để phụ huynh nắm rõ thông tin.'
+            });
+        }
         const reviewed = await runStudentTransaction(async (session) => {
             const request = await StudentLeaveRequest.findOne({ _id: id, ...tenantFilter }).session(session);
             if (!request) {
@@ -1060,7 +1066,9 @@ const reviewLeaveRequest = async (req, res) => {
                         ...tenantFilter
                     }).session(session).select('month');
                     if (lockedMonth) {
-                        const error = new Error(`Kỳ kế toán tháng ${lockedMonth.month} đã khóa sổ nên không thể ghi nhận nghỉ phép`);
+                        const [ly, lm] = String(lockedMonth.month || '').split('-');
+                        const viLockedMonth = ly && lm ? `${lm}/${ly}` : lockedMonth.month;
+                        const error = new Error(`Kỳ kế toán tháng ${viLockedMonth} đã khóa sổ nên không thể ghi nhận nghỉ phép`);
                         error.statusCode = 409;
                         throw error;
                     }
@@ -1087,7 +1095,10 @@ const reviewLeaveRequest = async (req, res) => {
                 const attendedConflict = matchedExisting.find((item) => ['present', 'late'].includes(item.status));
                 if (attendedConflict) {
                     const conflictKey = attendedConflict.attendanceDateKey || getWorkDate(attendedConflict.attendDate, DEFAULT_SCHOOL_TIMEZONE);
-                    const error = new Error(`Không thể duyệt vì đã có điểm danh vào ngày ${conflictKey}`);
+                    const viConflictDate = /^\d{4}-\d{2}-\d{2}$/.test(String(conflictKey || ''))
+                        ? String(conflictKey).split('-').reverse().join('/')
+                        : conflictKey;
+                    const error = new Error(`Không thể duyệt vì học sinh đã có điểm danh đến lớp vào ngày ${viConflictDate}`);
                     error.statusCode = 409;
                     throw error;
                 }

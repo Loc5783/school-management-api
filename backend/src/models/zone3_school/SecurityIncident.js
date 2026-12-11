@@ -31,7 +31,8 @@ const SecurityIncidentSchema = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now }
   }],
   clientEventId: { type: String, trim: true, maxlength: 100 },
-  payloadFingerprint: { type: String, trim: true, maxlength: 64 }
+  // NOTE: Fingerprint V2 có dạng "v2:<64-char-sha256>" (67 ký tự) nên cần maxlength >= 128 để không gây ValidationError 500
+  payloadFingerprint: { type: String, trim: true, maxlength: 128 }
 }, { timestamps: true });
 
 SecurityIncidentSchema.index({ status: 1, severity: 1, createdAt: -1 });

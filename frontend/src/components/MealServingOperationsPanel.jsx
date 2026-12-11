@@ -18,12 +18,18 @@ const today = () =>
     day: '2-digit'
   }).format(new Date());
 
-export default function MealServingOperationsPanel({ role, date: providedDate, classes: providedClasses }) {
+export default function MealServingOperationsPanel({
+  role,
+  date: providedDate,
+  classes: providedClasses,
+  publishedClassIds = null
+}) {
   const [ownDate, setOwnDate] = useState(today);
   const date = providedDate || ownDate;
   const [classes, setClasses] = useState([]);
   const [records, setRecords] = useState([]);
   const [drafts, setDrafts] = useState({});
+  const [cardFeedback, setCardFeedback] = useState({});
   const [state, setState] = useState({ loading: true, saving: false, error: '', notice: '' });
   const canEdit = date === today();
 
@@ -50,28 +56,37 @@ export default function MealServingOperationsPanel({ role, date: providedDate, c
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const changeDraft = (classroomId, patch) =>
+  const changeDraft = (classroomId, patch) => {
     setDrafts((old) => ({ ...old, [classroomId]: { ...old[classroomId], ...patch } }));
+    setCardFeedback((old) => (old[classroomId] ? { ...old, [classroomId]: null } : old));
+  };
 
   const submit = async (classroomId, action, defaultCount) => {
     const draft = drafts[classroomId] || {};
-    const count = draft.count === undefined ? defaultCount : Number(draft.count);
-    if (draft.count === '' || !Number.isSafeInteger(count) || count < 0) {
-      setState((old) => ({
-        ...old,
-        error: 'Số suất phải là số nguyên không âm; không được để trống.',
-        notice: ''
-      }));
+    const rawStr = draft.count === undefined ? String(defaultCount ?? '') : String(draft.count).trim();
+    const count = Number(rawStr);
+    if (rawStr === '' || !Number.isFinite(count) || !Number.isSafeInteger(count) || count < 0) {
+      const msg = 'Số suất phải là số nguyên không âm (≥ 0) và không được để trống.';
+      setCardFeedback((old) => ({ ...old, [classroomId]: { type: 'error', text: msg } }));
+      setState((old) => ({ ...old, error: msg, notice: '' }));
       return;
     }
     const payload = { date, count, note: String(draft.note || '').trim() };
+    setCardFeedback((old) => ({ ...old, [classroomId]: null }));
     setState((old) => ({ ...old, saving: true, error: '', notice: '' }));
     try {
       if (action === 'cooked') await recordCookedServings(classroomId, payload);
       if (action === 'delivered') await recordDeliveredServings(classroomId, payload);
       if (action === 'received') await confirmReceivedServings(classroomId, payload);
       setDrafts((old) => ({ ...old, [classroomId]: {} }));
-      setState((old) => ({ ...old, loading: true, saving: false, notice: 'Đã xác nhận lưu số suất ăn thành công.' }));
+      const okMsg =
+        action === 'cooked'
+          ? `Đã ghi nhận Bếp nấu ${count} suất cho lớp.`
+          : action === 'delivered'
+            ? `Đã xác nhận giao ${count} suất xuống lớp.`
+            : `Đã xác nhận lớp nhận đủ ${count} suất ăn.`;
+      setCardFeedback((old) => ({ ...old, [classroomId]: { type: 'success', text: okMsg } }));
+      setState((old) => ({ ...old, loading: true, saving: false, notice: okMsg }));
       load().catch(() =>
         setState((old) => ({
           ...old,
@@ -81,10 +96,12 @@ export default function MealServingOperationsPanel({ role, date: providedDate, c
         }))
       );
     } catch (error) {
+      const errMsg = kitchenErrorMessage(error, 'Không thể lưu số suất.');
+      setCardFeedback((old) => ({ ...old, [classroomId]: { type: 'error', text: errMsg } }));
       setState((old) => ({
         ...old,
         saving: false,
-        error: kitchenErrorMessage(error, 'Không thể lưu số suất.'),
+        error: errMsg,
         notice: ''
       }));
     }
@@ -342,16 +359,64 @@ export default function MealServingOperationsPanel({ role, date: providedDate, c
                   </button>
                 )}
 
+                {publishedClassIds instanceof Set && !publishedClassIds.has(id) && isKitchenOperator && (
+                  <p
+                    role="status"
+                    style={{
+                      margin: '8px 0 4px',
+                      padding: '8px 11px',
+                      borderRadius: 9,
+                      background: '#FFFBEB',
+                      border: '1px solid #FCD34D',
+                      color: '#92400E',
+                      fontSize: '13.2px',
+                      fontWeight: 700
+                    }}
+                  >
+                    Lớp {classroom.className} chưa có Thực đơn Tuần đã công bố cho ngày này — cần Ban Giám hiệu phê duyệt thực đơn trước khi chốt suất đã nấu.
+                  </p>
+                )}
+
+                {cardFeedback[id] && (
+                  <div
+                    role={cardFeedback[id].type === 'error' ? 'alert' : 'status'}
+                    style={{
+                      margin: '8px 0 4px',
+                      padding: '8px 12px',
+                      borderRadius: 9,
+                      fontSize: '13.5px',
+                      fontWeight: 700,
+                      background: cardFeedback[id].type === 'error' ? '#FEF2F2' : '#ECFDF5',
+                      border: `1px solid ${cardFeedback[id].type === 'error' ? '#FECACA' : '#86EFAC'}`,
+                      color: cardFeedback[id].type === 'error' ? '#991B1B' : '#166534'
+                    }}
+                  >
+                    {cardFeedback[id].text}
+                  </div>
+                )}
+
                 {canEdit && action && (
                   <div className="meal-serving-form">
                     <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
-                      Số suất thực nhận
+                      {action === 'cooked' ? 'Số suất đã nấu' : action === 'delivered' ? 'Số suất giao xuống lớp' : 'Số suất thực nhận'}
                       <input
                         type="number"
                         min="0"
+                        max="500"
                         step="1"
                         value={draft.count ?? suggested}
-                        onChange={(event) => changeDraft(id, { count: event.target.value })}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (val !== '' && Number(val) < 0) {
+                            setCardFeedback((old) => ({
+                              ...old,
+                              [id]: { type: 'error', text: 'Số suất không được là số âm (phải ≥ 0).' }
+                            }));
+                            changeDraft(id, { count: '0' });
+                            return;
+                          }
+                          changeDraft(id, { count: val });
+                        }}
                         style={{ fontSize: '15px', fontWeight: 700 }}
                       />
                     </label>
