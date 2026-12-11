@@ -58,3 +58,272 @@
 .chef-loading { padding: 30px; color: #667b9d; }
 @media (max-width: 1050px) { .chef-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .chef-toolbar, .chef-toolbar-actions, .chef-section-heading { align-items: stretch; flex-direction: column; }.chef-metrics { grid-template-columns: 1fr 1fr; }.chef-warning-list article { grid-template-columns: 1fr; }.chef-class-list, .chef-menu-list, .chef-meal-list { grid-template-columns: 1fr; } }
+
+/* ============================================================================
+   BÀN LÀM VIỆC BẾP TRƯỞNG — 5 TAB RÕ RÀNG & QUẢN LÝ TỔ BẾP
+   ============================================================================ */
+.chef-metric-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.chef-metric-btn:hover {
+  transform: translateY(-2px);
+  border-color: #2D8E47;
+  box-shadow: 0 8px 18px rgba(27, 107, 50, 0.12);
+}
+
+.chef-metric-team {
+  background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%) !important;
+  border-color: #BFDBFE !important;
+}
+
+.chef-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #FFFDF8;
+  border: 1.5px solid #DFD3B6;
+}
+
+.chef-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #E2D6BA;
+  background: #FFFFFF;
+  color: #1E293B;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.chef-tab-btn:hover {
+  background: #F4FCE6;
+  border-color: #84CC16;
+  color: #166534;
+}
+
+.chef-tab-btn.is-active {
+  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%);
+  border-color: #1F7337;
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(31, 115, 55, 0.22);
+}
+
+.chef-tab-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.chef-late-cancel-box {
+  padding: 16px 20px;
+  background: #FFFBEB;
+  border: 1.5px solid #F59E0B;
+  display: grid;
+  gap: 12px;
+}
+
+.chef-late-cancel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #FCD34D;
+}
+
+.chef-sample-shortcut {
+  padding: 18px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  border: 1.5px solid #BCE784;
+  background: linear-gradient(135deg, #F4FCE6 0%, #FFFDF8 100%);
+}
+
+/* Quản lý Tổ Bếp */
+.chef-team-card {
+  padding: 22px 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.chef-team-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.chef-team-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chef-pill-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #D8CA9E;
+  background: #FFFFFF;
+  color: #1E293B;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chef-pill-btn.is-active {
+  background: #1F7337;
+  border-color: #1F7337;
+  color: #FFFFFF;
+}
+
+.chef-team-search {
+  min-width: 240px;
+  flex: 0 1 320px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 14px;
+}
+
+.chef-team-empty {
+  padding: 36px 24px;
+  text-align: center;
+  border: 1.5px dashed #CBD5E1;
+  border-radius: 14px;
+  background: #F8FAFC;
+  display: grid;
+  gap: 8px;
+  color: #334155;
+}
+
+.chef-team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.chef-member-card {
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1.5px solid #CBD5E1;
+  background: #FFFFFF;
+  display: grid;
+  gap: 12px;
+}
+
+.chef-member-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chef-member-name {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.chef-code-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chef-member-role {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #334155;
+  font-weight: 600;
+}
+
+.chef-status-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chef-member-meta {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  font-size: 13.5px;
+}
+
+.chef-member-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chef-member-meta span {
+  color: #475569;
+  font-weight: 600;
+}
+
+.chef-member-meta strong {
+  color: #0F172A;
+  font-weight: 700;
+}
+
+.cert-tone-ok { color: #166534 !important; }
+.cert-tone-warn { color: #B45309 !important; }
+.cert-tone-danger { color: #B91C1C !important; }
+.cert-tone-muted { color: #64748B !important; }
+
+.chef-task-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chef-task-chip {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #EFFBD9;
+  border: 1px solid #C5E898;
+  color: #166534;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.chef-member-note {
+  margin: 0;
+  font-size: 13.5px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.chef-member-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #E2E8F0;
+}

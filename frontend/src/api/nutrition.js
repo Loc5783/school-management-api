@@ -59,6 +59,7 @@ export const logEquipmentMaintenance = (id, data) => api.post(`/nutrition/equipm
 
 export const getKitchenStaff = () => api.get('/nutrition/staff');
 export const createKitchenStaff = (data) => api.post('/nutrition/staff', data);
+export const updateKitchenStaff = (id, data) => api.put(`/nutrition/staff/${id}`, data);
 
 export const getFoodSamples = (params) => api.get('/nutrition/food-samples', { params });
 export const createFoodSample = (data) => api.post('/nutrition/food-samples', data);
