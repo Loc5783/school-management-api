@@ -154,11 +154,26 @@
   background: linear-gradient(135deg, #F4FCE6 0%, #FFFDF8 100%);
 }
 
-/* Quản lý Tổ Bếp */
+/* Quản lý Tổ Bếp & Thiết bị Bếp */
 .chef-team-card {
   padding: 22px 24px;
   display: grid;
   gap: 16px;
+}
+
+.chef-team-card > .chef-section-heading {
+  padding: 0 0 16px;
+}
+
+.chef-team-card .chef-ingredient-table-wrap {
+  padding: 4px 0 0;
+}
+
+.kitchen-safety-panel > .form-error,
+.kitchen-safety-panel > .timekeeping-notice,
+.meal-serving-operations > .form-error,
+.meal-serving-operations > .timekeeping-notice {
+  margin: 14px 23px 0;
 }
 
 .chef-team-toolbar {

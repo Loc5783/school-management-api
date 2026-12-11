@@ -9,6 +9,46 @@
   gap: 16px;
 }
 
+/* Đảm bảo thẻ content-card chứa bảng Đi chợ Nguyên liệu luôn có khoảng đệm chuẩn, không dính sát viền thẻ */
+.content-card.ksc-stack {
+  padding: 22px 24px;
+}
+
+.ksc-stack .nt-feedback-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ksc-stack .nt-feedback-banner.is-success {
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #065f46;
+}
+
+.ksc-stack .nt-feedback-banner.is-warning {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.ksc-stack .nt-feedback-banner.is-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+@media (max-width: 640px) {
+  .content-card.ksc-stack {
+    padding: 16px;
+  }
+}
+
 .ksc-legal-banner {
   padding: 14px 18px;
   border-radius: 14px;
