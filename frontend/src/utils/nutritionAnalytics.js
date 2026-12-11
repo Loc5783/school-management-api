@@ -469,7 +469,8 @@ export const extractDayMealItems = (day = {}) => {
     ...pickLunch('stirFryDishes', 'stirFryDish'),
     ...pickLunch('soupDishes', 'soupDish'),
     ...pickLunch('desserts', 'dessert'),
-    ...pickSimple(day.afternoonSnack)
+    ...pickSimple(day.afternoonSnack),
+    ...pickSimple(day.dinner)
   ];
 };
 

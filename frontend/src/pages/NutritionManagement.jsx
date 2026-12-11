@@ -214,7 +214,8 @@ const createBlankMenu = (classroomId, startDate) => ({
       soupDishes: [],
       desserts: []
     },
-    afternoonSnack: emptyMeal()
+    afternoonSnack: emptyMeal(),
+    dinner: emptyMeal()
   }))
 });
 
@@ -227,7 +228,8 @@ const mapExistingDaysToForm = (sourceDays = []) =>
         breakfast: emptyMeal(),
         morningSnack: emptyMeal(),
         lunch: { mainDishes: [], stirFryDishes: [], soupDishes: [], desserts: [] },
-        afternoonSnack: emptyMeal()
+        afternoonSnack: emptyMeal(),
+        dinner: emptyMeal()
       };
     }
     const mapSlot = (meal) => {
@@ -253,7 +255,8 @@ const mapExistingDaysToForm = (sourceDays = []) =>
         soupDishes: mapLunch('soupDishes', 'soupDish'),
         desserts: mapLunch('desserts', 'dessert')
       },
-      afternoonSnack: mapSlot(found.afternoonSnack)
+      afternoonSnack: mapSlot(found.afternoonSnack),
+      dinner: mapSlot(found.dinner)
     };
   });
 

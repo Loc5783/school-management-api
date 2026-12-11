@@ -88,6 +88,16 @@ const DayMealSchema = new mongoose.Schema({
         notes: { type: String, default: '' },
         items: [MealItemSchema]
     },
+    dinner: {
+        dishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish' },
+        dishName: { type: String, default: '' },
+        calories: { type: Number, default: 0 },
+        protein: { type: Number, default: 0 },
+        fat: { type: Number, default: 0 },
+        carbs: { type: Number, default: 0 },
+        notes: { type: String, default: '' },
+        items: [MealItemSchema]
+    },
     totalCalories: {
         type: Number,
         default: 0

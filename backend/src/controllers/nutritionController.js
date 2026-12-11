@@ -361,6 +361,7 @@ const prepareMenuDays = async (days, startDate, req = null) => {
         getMealItems(day.breakfast).forEach(collectDishId);
         getMealItems(day.morningSnack).forEach(collectDishId);
         getMealItems(day.afternoonSnack).forEach(collectDishId);
+        getMealItems(day.dinner).forEach(collectDishId);
         [
             ['mainDishes', 'mainDish'],
             ['stirFryDishes', 'stirFryDish'],
@@ -417,6 +418,7 @@ const prepareMenuDays = async (days, startDate, req = null) => {
             const breakfast = summarizeMeal(hydrateItems(getMealItems(day.breakfast)), day.breakfast?.notes);
             const morningSnack = summarizeMeal(hydrateItems(getMealItems(day.morningSnack)), day.morningSnack?.notes);
             const afternoonSnack = summarizeMeal(hydrateItems(getMealItems(day.afternoonSnack)), day.afternoonSnack?.notes);
+            const dinner = summarizeMeal(hydrateItems(getMealItems(day.dinner)), day.dinner?.notes);
             const mainDishes = hydrateItems(getLunchItems(day.lunch, 'mainDishes', 'mainDish'));
             const stirFryDishes = hydrateItems(getLunchItems(day.lunch, 'stirFryDishes', 'stirFryDish'));
             const soupDishes = hydrateItems(getLunchItems(day.lunch, 'soupDishes', 'soupDish'));
@@ -431,7 +433,8 @@ const prepareMenuDays = async (days, startDate, req = null) => {
                 ...(breakfast.items || []),
                 ...(morningSnack.items || []),
                 ...allLunchItems,
-                ...(afternoonSnack.items || [])
+                ...(afternoonSnack.items || []),
+                ...(dinner.items || [])
             ];
 
             return {
@@ -455,10 +458,11 @@ const prepareMenuDays = async (days, startDate, req = null) => {
                     notes: day.lunch?.notes || ''
                 },
                 afternoonSnack,
-                totalCalories: breakfast.calories + morningSnack.calories + lunchCalories + afternoonSnack.calories,
-                totalProtein: roundMacro(breakfast.protein + morningSnack.protein + lunchProtein + afternoonSnack.protein),
-                totalFat: roundMacro(breakfast.fat + morningSnack.fat + lunchFat + afternoonSnack.fat),
-                totalCarbs: roundMacro(breakfast.carbs + morningSnack.carbs + lunchCarbs + afternoonSnack.carbs),
+                dinner,
+                totalCalories: breakfast.calories + morningSnack.calories + lunchCalories + afternoonSnack.calories + dinner.calories,
+                totalProtein: roundMacro(breakfast.protein + morningSnack.protein + lunchProtein + afternoonSnack.protein + dinner.protein),
+                totalFat: roundMacro(breakfast.fat + morningSnack.fat + lunchFat + afternoonSnack.fat + dinner.fat),
+                totalCarbs: roundMacro(breakfast.carbs + morningSnack.carbs + lunchCarbs + afternoonSnack.carbs + dinner.carbs),
                 totalFiber: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.fiber) || 0), 0)),
                 totalCalciumMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.calciumMg) || 0), 0)),
                 totalIronMg: roundMacro(allDayItems.reduce((s, i) => s + (Number(i.ironMg) || 0), 0)),

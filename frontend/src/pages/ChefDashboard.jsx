@@ -77,15 +77,22 @@ const lunchNames = (meal, listKey, legacyKey) => {
   return items.length ? items.join(', ') : meal?.[legacyKey]?.dishName || 'Chưa có món';
 };
 
-const todayMeals = (day) => [
-  ['Bữa sáng', dishNames(day.breakfast)],
-  ['Phụ sáng', dishNames(day.morningSnack)],
-  ['Món chính trưa', lunchNames(day.lunch, 'mainDishes', 'mainDish')],
-  ['Rau / xào', lunchNames(day.lunch, 'stirFryDishes', 'stirFryDish')],
-  ['Canh', lunchNames(day.lunch, 'soupDishes', 'soupDish')],
-  ['Tráng miệng', lunchNames(day.lunch, 'desserts', 'dessert')],
-  ['Bữa phụ chiều', dishNames(day.afternoonSnack)]
-];
+const todayMeals = (day) => {
+  const base = [
+    ['Bữa sáng', dishNames(day.breakfast)],
+    ['Phụ sáng', dishNames(day.morningSnack)],
+    ['Món chính trưa', lunchNames(day.lunch, 'mainDishes', 'mainDish')],
+    ['Rau / xào', lunchNames(day.lunch, 'stirFryDishes', 'stirFryDish')],
+    ['Canh', lunchNames(day.lunch, 'soupDishes', 'soupDish')],
+    ['Tráng miệng', lunchNames(day.lunch, 'desserts', 'dessert')],
+    ['Bữa phụ chiều', dishNames(day.afternoonSnack)]
+  ];
+  const dinnerStr = dishNames(day.dinner);
+  if (dinnerStr && dinnerStr !== 'Chưa có món') {
+    base.push(['Bữa chiều tối', dinnerStr]);
+  }
+  return base;
+};
 
 export default function ChefDashboard() {
   const [date, setDate] = useState(today);
