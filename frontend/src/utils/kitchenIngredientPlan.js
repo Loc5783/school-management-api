@@ -51,7 +51,8 @@ const menuItemsByMeal = (day) => {
         ...lunch('desserts', 'dessert')
       ]
     },
-    { mealKey: 'afternoonSnack', items: meal(day.afternoonSnack) }
+    { mealKey: 'afternoonSnack', items: meal(day.afternoonSnack) },
+    { mealKey: 'dinner', items: meal(day.dinner) }
   ];
 };
 

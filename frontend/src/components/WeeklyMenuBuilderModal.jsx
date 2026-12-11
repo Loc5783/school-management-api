@@ -383,7 +383,7 @@ export default function WeeklyMenuBuilderModal({
       stirFryDishes: getSlotDishIds(dayObj, 'lunch.stirFryDishes'),
       soupDishes: getSlotDishIds(dayObj, 'lunch.soupDishes'),
       desserts: getSlotDishIds(dayObj, 'lunch.desserts'),
-      afternoonSnack: getSlotDishIds(dayObj, 'afternoonSnack')
+      afternoonSnack: [...getSlotDishIds(dayObj, 'afternoonSnack'), ...getSlotDishIds(dayObj, 'dinner')]
     });
 
     if (mode === 'single_day' && singleDayForm) {
@@ -888,6 +888,36 @@ export default function WeeklyMenuBuilderModal({
     }
   };
 
+  const handleToggleDinnerSlot = async () => {
+    if (!enableDinnerSlot) {
+      setEnableDinnerSlot(true);
+      setFocusedSlotKey('dinner');
+      return;
+    }
+    const currentlyHasDinner =
+      mode === 'single_day'
+        ? getSlotDishIds(singleDayForm, 'dinner').length > 0
+        : hasAnyDinnerDishes(menuForm?.days || []);
+    if (currentlyHasDinner) {
+      const ok = await confirmAction(
+        'Hiện đang có món đã xếp trong dòng "Bữa tối". Tắt Bữa tối sẽ xóa các món ở dòng Bữa tối này. Bạn có muốn tiếp tục?'
+      );
+      if (!ok) return;
+      if (mode === 'single_day') {
+        onChangeSingleDaySlot?.('dinner', []);
+      } else {
+        setMenuForm((prev) => ({
+          ...prev,
+          days: prev.days.map((d) => setDaySlotDishIds(d, 'dinner', []))
+        }));
+      }
+    }
+    if (focusedSlotKey === 'dinner') {
+      setFocusedSlotKey('afternoonSnack');
+    }
+    setEnableDinnerSlot(false);
+  };
+
   const handleBackdropMouseDown = (e) => {
     if (e.target === e.currentTarget && !submitting) {
       onClose?.();
@@ -959,9 +989,20 @@ export default function WeeklyMenuBuilderModal({
     <aside className={`wmb-catalog-pane ${mobilePane !== 'catalog' ? 'is-hidden-mobile' : ''}`}>
       <div className="wmb-catalog-header">
         <div className="wmb-target-indicator">
-          Đang gắn cho: <strong>{targetDayLabel} · {focusedSlotMeta.label}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>
+              Đang gắn cho: <strong>{targetDayLabel} · {focusedSlotMeta.label}</strong>
+            </span>
+            <button
+              type="button"
+              className="wmb-mobile-back-btn"
+              onClick={() => setMobilePane('board')}
+            >
+              ← Xem lịch ({targetSlotSelectedSet.size})
+            </button>
+          </div>
           <div style={{ fontSize: 11.5, color: '#047857', marginTop: 2 }}>
-            Kéo món thả sang bảng phải hoặc bấm nút <strong>+ Thêm</strong>
+            Kéo thả sang bảng phải, nhấp đúp hoặc bấm <strong>+ Thêm</strong>
           </div>
         </div>
 
@@ -1027,6 +1068,8 @@ export default function WeeklyMenuBuilderModal({
                 draggable
                 onDragStart={(e) => handleCatalogDragStart(e, dish)}
                 onDragEnd={handleDragEnd}
+                onDoubleClick={() => toggleDishInFocusedSlot(idStr)}
+                title="Kéo thả sang bảng lịch hoặc nhấp đúp chuột để thêm/bỏ nhanh"
               >
                 <span className="wmb-dish-grip" aria-hidden="true" title="Giữ chuột để kéo món thả sang lịch">
                   ⋮⋮
@@ -1099,7 +1142,7 @@ export default function WeeklyMenuBuilderModal({
                   <button
                     type="button"
                     className={`wmb-pill ${enableDinnerSlot ? 'is-active' : ''}`}
-                    onClick={() => setEnableDinnerSlot((v) => !v)}
+                    onClick={handleToggleDinnerSlot}
                   >
                     {enableDinnerSlot ? '✓ Có Bữa tối' : '+ Bữa tối'}
                   </button>
@@ -1390,7 +1433,7 @@ export default function WeeklyMenuBuilderModal({
                 <button
                   type="button"
                   className={`wmb-pill ${enableDinnerSlot ? 'is-active' : ''}`}
-                  onClick={() => setEnableDinnerSlot((v) => !v)}
+                  onClick={handleToggleDinnerSlot}
                   title="Bật thêm dòng Bữa tối cho lớp giữ trẻ đón muộn"
                 >
                   {enableDinnerSlot ? '✓ Có Bữa tối' : '+ Bữa tối'}
@@ -1684,14 +1727,21 @@ export default function WeeklyMenuBuilderModal({
                               .slice(0, 2)
                               .join('/');
                             return (
-                              <th key={d.key} className={`wmb-day-col-head ${done ? 'is-done' : ''}`}>
+                              <th
+                                key={d.key}
+                                className={`wmb-day-col-head ${done ? 'is-done' : ''} ${selectedDayIdx === dayIdx ? 'is-selected-day' : ''}`}
+                                onClick={() => setSelectedDayIdx(dayIdx)}
+                              >
                                 <div className="wmb-day-head-top">
                                   <strong>{d.label} ({dateShort})</strong>
                                   <button
                                     type="button"
                                     className="wmb-day-clear-btn"
                                     title={`Làm trống ${d.label}`}
-                                    onClick={() => clearDayDishes(dayIdx)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void clearDayDishes(dayIdx);
+                                    }}
                                   >
                                     Xóa
                                   </button>
@@ -1706,7 +1756,10 @@ export default function WeeklyMenuBuilderModal({
                                       className="wmb-day-clear-btn"
                                       style={{ color: '#15803D' }}
                                       title="Sao chép thực đơn ngày này sang các ngày còn trống"
-                                      onClick={() => copyDayToEmptyDays(dayIdx)}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        copyDayToEmptyDays(dayIdx);
+                                      }}
                                     >
                                       Chép
                                     </button>

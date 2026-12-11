@@ -457,7 +457,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
     // Thu thập danh sách dishId (bao gồm cả món thay thế nếu có) trong 1 lần truy vấn duy nhất
     const dishIdSet = new Set();
     days.forEach((day) => {
-        ['breakfast', 'morningSnack', 'afternoonSnack'].forEach((meal) => {
+        ['breakfast', 'morningSnack', 'afternoonSnack', 'dinner'].forEach((meal) => {
             toMealItems(day[meal]).forEach((item) => {
                 if (item.dishId) dishIdSet.add(String(item.dishId));
             });
@@ -521,7 +521,8 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
             ...toLunchItems(day.lunch, 'stirFryDishes', 'stirFryDish').map((item) => ({ type: 'lunch.stirFryDish', item })),
             ...toLunchItems(day.lunch, 'soupDishes', 'soupDish').map((item) => ({ type: 'lunch.soupDish', item })),
             ...toLunchItems(day.lunch, 'desserts', 'dessert').map((item) => ({ type: 'lunch.dessert', item })),
-            ...toMealItems(day.afternoonSnack).map((item) => ({ type: 'afternoonSnack', item }))
+            ...toMealItems(day.afternoonSnack).map((item) => ({ type: 'afternoonSnack', item })),
+            ...toMealItems(day.dinner).map((item) => ({ type: 'dinner', item }))
         ];
 
         mealItems.forEach(({ type: mealType, item }) => {

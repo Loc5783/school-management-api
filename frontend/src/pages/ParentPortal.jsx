@@ -1340,6 +1340,11 @@ export default function ParentPortal() {
                         <p>
                           <b>Xế:</b> {dishes(day.afternoonSnack) || "—"}
                         </p>
+                        {dishes(day.dinner) ? (
+                          <p>
+                            <b>Tối:</b> {dishes(day.dinner)}
+                          </p>
+                        ) : null}
                         <div style={{ marginTop: "auto", paddingTop: 6 }}>
                           <NutritionBalanceWidget
                             variant="compact"

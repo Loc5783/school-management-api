@@ -336,7 +336,7 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             if (it?.dishId && isValidObjectId(it.dishId)) dishIdSet.add(String(it.dishId));
             if (it?.dishName) dishNameSet.add(String(it.dishName).trim());
         };
-        ['breakfast', 'morningSnack', 'afternoonSnack'].forEach((m) => toMealItems(dayObj[m]).forEach(collect));
+        ['breakfast', 'morningSnack', 'afternoonSnack', 'dinner'].forEach((m) => toMealItems(dayObj[m]).forEach(collect));
         [
             ['mainDishes', 'mainDish'],
             ['stirFryDishes', 'stirFryDish'],
@@ -415,7 +415,8 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
                     ...toLunchItems(dayObj.lunch, 'desserts', 'dessert')
                 ]
             },
-            { mealKey: 'afternoonSnack', items: toMealItems(dayObj.afternoonSnack) }
+            { mealKey: 'afternoonSnack', items: toMealItems(dayObj.afternoonSnack) },
+            { mealKey: 'dinner', items: toMealItems(dayObj.dinner) }
         ];
 
         const addDishIngredientsForServings = (dish, servingsCount) => {

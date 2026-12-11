@@ -281,6 +281,19 @@
   color: #047857;
 }
 
+.wmb-mobile-back-btn {
+  display: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #059669;
+  background: #FFFFFF;
+  color: #065F46;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .wmb-search-box {
   position: relative;
   display: flex;
@@ -540,6 +553,13 @@
   border: 1.5px solid #DFD1A7;
   text-align: left;
   vertical-align: top;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wmb-matrix-table th.wmb-day-col-head.is-selected-day {
+  border-color: #1F7337;
+  box-shadow: 0 0 0 2px rgba(31, 115, 55, 0.14);
 }
 
 .wmb-matrix-table th.wmb-day-col-head.is-done {
@@ -811,6 +831,11 @@
     display: flex;
   }
 
+  .wmb-mobile-back-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+
   .wmb-studio-body {
     grid-template-columns: 1fr;
   }
@@ -862,3 +887,4 @@
     justify-content: flex-end;
   }
 }
+

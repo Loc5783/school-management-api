@@ -280,7 +280,8 @@ const getDayCalories = (day) =>
   getMealCalories(day.breakfast) +
     getMealCalories(day.morningSnack) +
     getLunchCalories(day.lunch) +
-    getMealCalories(day.afternoonSnack);
+    getMealCalories(day.afternoonSnack) +
+    getMealCalories(day.dinner);
 
 const getDishNames = (meal) => {
   const items = Array.isArray(meal?.items) && meal.items.length ? meal.items : meal?.dishName ? [meal] : [];
@@ -2764,6 +2765,13 @@ export default function NutritionManagement() {
                             <strong>{getDishNames(day.afternoonSnack)}</strong>
                           </div>
 
+                          {Boolean(day.dinner?.items?.length || day.dinner?.dishName) && (
+                            <div className="nt-meal-block">
+                              <span>Bữa tối (17:00)</span>
+                              <strong>{getDishNames(day.dinner)}</strong>
+                            </div>
+                          )}
+
                           <div style={{ marginTop: 4 }}>
                             <NutritionBalanceWidget
                               variant="compact"
@@ -4166,6 +4174,12 @@ export default function NutritionManagement() {
                                   <dt>Xế chiều</dt>
                                   <dd>{getDishNames(day.afternoonSnack)}</dd>
                                 </div>
+                                {Boolean(day.dinner?.items?.length || day.dinner?.dishName) && (
+                                  <div>
+                                    <dt>Bữa tối</dt>
+                                    <dd>{getDishNames(day.dinner)}</dd>
+                                  </div>
+                                )}
                               </dl>
                             </article>
                           ))}
@@ -4507,6 +4521,7 @@ export default function NutritionManagement() {
 
       {/* 2. Modal Sửa nhanh 1 ngày */}
       <WeeklyMenuBuilderModal
+        key={showEditDayModal ? `single-day-${editingDayIndex}-${currentMenu?._id || ''}` : 'single-day-closed'}
         isOpen={showEditDayModal && Boolean(dailyMenuForm)}
         mode="single_day"
         menuForm={
