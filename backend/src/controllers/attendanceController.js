@@ -170,6 +170,12 @@ const automaticCheckIn = async (req, res) => {
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
+        if (
+            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
+            (await isKitchenDayClosedForDate(workDate, tenantFilter))
+        ) {
+            return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
+        }
 
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
         const existing = await StudentAttendance.findOne({
@@ -290,6 +296,12 @@ const createAttendance = async (req, res) => {
         });
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
+        }
+        if (
+            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
+            (await isKitchenDayClosedForDate(workDate, tenantFilter))
+        ) {
+            return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
         if (
             !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
@@ -1151,6 +1163,22 @@ const reviewLeaveRequest = async (req, res) => {
                     }).session(session).select('month');
                     if (lockedMonth) {
                         const error = new Error(buildClosedAccountingPeriodMessage(lockedMonth.month));
+                        error.statusCode = 409;
+                        throw error;
+                    }
+                }
+                if (dates.length > 0) {
+                    const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
+                    const closedKitchenDay = await KitchenDayClosing.findOne({
+                        ...tenantFilter,
+                        dateKey: { $in: dates },
+                        isClosed: { $ne: false }
+                    })
+                        .session(session)
+                        .select('dateKey')
+                        .lean();
+                    if (closedKitchenDay) {
+                        const error = new Error(buildKitchenDayClosedMessage(closedKitchenDay.dateKey));
                         error.statusCode = 409;
                         throw error;
                     }

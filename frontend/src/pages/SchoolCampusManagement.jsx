@@ -263,14 +263,15 @@ export default function SchoolCampusManagement() {
   const totalClasses = campuses.reduce((sum, c) => sum + (c.classCount || 0), 0);
   const totalStudents = campuses.reduce((sum, c) => sum + (c.studentCount || 0), 0);
   const maxCampusesQuota = school?.quotas?.maxCampuses || 3;
+  const activeCampusesCount = campuses.filter((c) => c.isActive !== false && !c.isPlatformLocked).length;
   const maxStudentsQuota = school?.quotas?.maxStudents || 800;
   const maxStaffQuota = school?.quotas?.maxStaff || 200;
 
   const openCreateCampusModal = () => {
-    if (campuses.length >= maxCampusesQuota) {
+    if (activeCampusesCount >= maxCampusesQuota) {
       setNotice({
         type: 'error',
-        text: `Đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu theo gói cấp phép của trường. Vui lòng liên hệ Quản trị hệ thống để nâng hạn mức.`
+        text: `Đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu đang hoạt động theo gói cấp phép của trường. Vui lòng liên hệ Quản trị hệ thống để nâng hạn mức.`
       });
       return;
     }
@@ -529,7 +530,7 @@ export default function SchoolCampusManagement() {
             >
               <div>
                 <p className="card-kicker" style={{ color: '#1B6B32' }}>
-                  HỆ THỐNG PHÂN HIỆU / CƠ SỞ TRỰC THUỘC ({campuses.length} / {maxCampusesQuota} PHÂN HIỆU ĐƯỢC CẤP)
+                  HỆ THỐNG PHÂN HIỆU / CƠ SỞ TRỰC THUỘC ({activeCampusesCount} / {maxCampusesQuota} PHÂN HIỆU ĐANG HOẠT ĐỘNG)
                 </p>
                 <h3 style={{ margin: '4px 0 2px', fontSize: 18, color: '#0f172a' }}>
                   Danh sách Phân hiệu đang vận hành của {school?.name || 'Nhà trường'}
@@ -542,10 +543,10 @@ export default function SchoolCampusManagement() {
               {isAdmin && (
                 <button
                   type="button"
-                  className={campuses.length >= maxCampusesQuota ? 'button button-secondary' : 'button button-primary'}
+                  className={activeCampusesCount >= maxCampusesQuota ? 'button button-secondary' : 'button button-primary'}
                   title={
-                    campuses.length >= maxCampusesQuota
-                      ? `Trường đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu theo gói cấp phép`
+                    activeCampusesCount >= maxCampusesQuota
+                      ? `Trường đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu đang hoạt động theo gói cấp phép`
                       : 'Thêm phân hiệu / cơ sở mới cho trường'
                   }
                   onClick={openCreateCampusModal}
@@ -666,13 +667,13 @@ export default function SchoolCampusManagement() {
                           style={
                             (cp.classCount || 0) > 0 || (cp.staffCount || 0) > 0
                               ? {
-                                  padding: '5px 11px',
-                                  fontSize: 12,
-                                  borderColor: '#FCD34D',
-                                  background: '#FFFBEB',
-                                  color: '#B45309',
-                                  fontWeight: 700
-                                }
+                                padding: '5px 11px',
+                                fontSize: 12,
+                                borderColor: '#FCD34D',
+                                background: '#FFFBEB',
+                                color: '#B45309',
+                                fontWeight: 700
+                              }
                               : { padding: '5px 11px', fontSize: 12 }
                           }
                           disabled={Boolean(busyCampusCode)}

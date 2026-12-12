@@ -890,7 +890,15 @@ const createSchoolWithAdmin = async (req, res) => {
     const safeLicenseExpires =
       parsedLicenseExpires && !Number.isNaN(parsedLicenseExpires.getTime()) ? parsedLicenseExpires : null;
 
-    const quotas = parseQuotasInput(rawQuotas, settings.preschoolStandards);
+    const effectiveRawQuotas =
+      rawQuotas && typeof rawQuotas === 'object'
+        ? rawQuotas
+        : {
+            maxCampuses: req.body?.maxCampuses,
+            maxStudents: req.body?.maxStudents,
+            maxStaff: req.body?.maxStaff
+          };
+    const quotas = parseQuotasInput(effectiveRawQuotas, settings.preschoolStandards);
     const cleanModules = Array.isArray(enabledModules)
       ? sanitizeEnabledModules(enabledModules, { preserveExplicitSelection: true })
       : [...ALL_ENABLED_MODULES];

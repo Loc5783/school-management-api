@@ -49,8 +49,9 @@ const changeMyPassword = async (req, res) => {
     const tenantScope = req.tenantId || req.user?.tenantId
       ? { tenantId: req.tenantId || req.user.tenantId }
       : { tenantId: { $in: [null, undefined] } };
-    const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('passwordHash authVersion');
+    const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('username role tenantId passwordHash authVersion');
     if (!account || !await comparePassword(currentPassword, account.passwordHash)) return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
+    const nextAuthVersion = (account.authVersion || 0) + 1;
     const changed = await User.updateOne({ _id: account._id, ...tenantScope, authVersion: account.authVersion || 0 }, {
       $set: {
         passwordHash: await hashPassword(newPassword),
@@ -60,7 +61,36 @@ const changeMyPassword = async (req, res) => {
       $inc: { authVersion: 1 }
     });
     if (!changed.modifiedCount) return res.status(409).json({ message: 'Tài khoản vừa thay đổi, vui lòng đăng nhập lại' });
-    return res.json({ message: 'Đã đổi mật khẩu. Vui lòng đăng nhập lại.' });
+
+    // Cấp lại JWT mới cho phiên trình duyệt hiện tại (các thiết bị/token cũ mang authVersion cũ vẫn bị thu hồi ngay)
+    let refreshedToken = null;
+    try {
+      if (account.tenantId) {
+        const Tenant = require('../models/zone1_system/Tenant');
+        const { generateSchoolUserToken } = require('../saas/utils/saasJwt');
+        const tenant = await Tenant.findById(account.tenantId).select('_id code authVersion').lean();
+        if (tenant) {
+          refreshedToken = generateSchoolUserToken(
+            { _id: account._id, username: account.username, role: account.role, authVersion: nextAuthVersion },
+            tenant
+          );
+        }
+      } else {
+        refreshedToken = generateToken({
+          _id: account._id,
+          username: account.username,
+          role: account.role,
+          authVersion: nextAuthVersion
+        });
+      }
+    } catch (tokenErr) {
+      console.error('Mint refreshed token after password change failed:', tokenErr.message);
+    }
+
+    return res.json({
+      message: 'Đã đổi mật khẩu thành công.',
+      ...(refreshedToken ? { token: refreshedToken } : {})
+    });
   } catch (error) {
     console.error('Change own password failed:', error.message);
     return res.status(500).json({ message: 'Không thể đổi mật khẩu' });

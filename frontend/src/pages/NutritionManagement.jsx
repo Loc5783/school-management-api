@@ -507,6 +507,8 @@ export default function NutritionManagement() {
   const [dailyMenuForm, setDailyMenuForm] = useState(null);
   const [returnMenuModalOpen, setReturnMenuModalOpen] = useState(false);
   const [returnReasonText, setReturnReasonText] = useState('');
+  const [approveMenuModalOpen, setApproveMenuModalOpen] = useState(false);
+  const [approveNoteText, setApproveNoteText] = useState('');
   const [workflowBusyAction, setWorkflowBusyAction] = useState('');
 
   const [showNewDishModal, setShowNewDishModal] = useState(false);
@@ -1295,13 +1297,19 @@ export default function NutritionManagement() {
   };
 
   // Xử lý trình duyệt / phê duyệt / lưu trữ (hỗ trợ duyệt 1 chạm toàn bộ nhóm Thực đơn Chung qua 1 request gộp)
-  const handleMenuWorkflow = async (action) => {
+  const handleMenuWorkflow = async (action, overrideApproveNote = null) => {
     if (!currentMenu || workflowBusyAction) return;
     if (action === 'return') {
       setReturnReasonText('');
       setReturnMenuModalOpen(true);
       return;
     }
+    if (action === 'approve' && overrideApproveNote === null) {
+      setApproveNoteText('');
+      setApproveMenuModalOpen(true);
+      return;
+    }
+    const cleanApproveNote = String(overrideApproveNote || '').trim();
     if (action === 'archive') {
       const scopeHint =
         !isRegularTeacher && !isParent && menuDisplayMode === 'shared' && activeSharedGroup?.menus?.length > 1
@@ -1326,13 +1334,13 @@ export default function NutritionManagement() {
         const primary = targetMenus[0] || currentMenu;
         if (primary.sharedGroupKey) {
           if (action === 'submit') await submitMenuForApproval(primary._id, { syncSharedGroup: true });
-          if (action === 'approve') await approveMenu(primary._id, { syncSharedGroup: true });
+          if (action === 'approve') await approveMenu(primary._id, { note: cleanApproveNote, syncSharedGroup: true });
           if (action === 'archive') await archiveMenu(primary._id, { syncSharedGroup: true });
         } else {
           await Promise.all(
             targetMenus.map((m) => {
               if (action === 'submit') return submitMenuForApproval(m._id, { syncSharedGroup: false });
-              if (action === 'approve') return approveMenu(m._id, { syncSharedGroup: false });
+              if (action === 'approve') return approveMenu(m._id, { note: cleanApproveNote, syncSharedGroup: false });
               return archiveMenu(m._id, { syncSharedGroup: false });
             })
           );
@@ -1349,9 +1357,13 @@ export default function NutritionManagement() {
       } else {
         let response;
         if (action === 'submit') response = await submitMenuForApproval(currentMenu._id, { syncSharedGroup: false });
-        if (action === 'approve') response = await approveMenu(currentMenu._id, { syncSharedGroup: false });
+        if (action === 'approve') response = await approveMenu(currentMenu._id, { note: cleanApproveNote, syncSharedGroup: false });
         if (action === 'archive') response = await archiveMenu(currentMenu._id, { syncSharedGroup: false });
         showFeedback('success', response?.data?.message || 'Đã cập nhật trạng thái thực đơn.');
+      }
+      if (action === 'approve') {
+        setApproveMenuModalOpen(false);
+        setApproveNoteText('');
       }
       await loadTabData();
     } catch (err) {
@@ -4642,7 +4654,75 @@ export default function NutritionManagement() {
         submitting={submitting}
       />
 
-      {/* 3. Modal Trả thực đơn về Bếp chỉnh sửa */}
+      {/* 3a. Modal Phê duyệt & Công bố Thực đơn tuần (kèm Ghi chú phê duyệt BGH) */}
+      {approveMenuModalOpen &&
+        currentMenu &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !workflowBusyAction) setApproveMenuModalOpen(false);
+            }}
+          >
+            <form
+              className="content-card student-form nt-compact-modal nt-modal-shell"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Phê duyệt và công bố thực đơn tuần"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleMenuWorkflow('approve', approveNoteText);
+              }}
+            >
+              <div className="card-heading nt-modal-header">
+                <div>
+                  <p className="card-kicker">PHÊ DUYỆT &amp; CÔNG BỐ THỰC ĐƠN</p>
+                  <h2>Xác nhận công bố Thực đơn Tuần toàn trường</h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={Boolean(workflowBusyAction)}
+                  onClick={() => setApproveMenuModalOpen(false)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+              <div className="nt-modal-body">
+                <div className="form-grid">
+                  <label className="full-width">
+                    Ghi chú phê duyệt &amp; lưu ý chuyên môn (gửi đồng bộ xuống Bếp, Giáo viên &amp; Cổng Phụ huynh — không bắt buộc)
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={approveNoteText}
+                      onChange={(e) => setApproveNoteText(e.target.value)}
+                      placeholder="Ví dụ: Đạt định mức dinh dưỡng Bộ GD&ĐT, lưu ý tách khay riêng cho bé dị ứng Giáp xác và Sữa bò."
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="form-actions nt-modal-footer">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={Boolean(workflowBusyAction)}
+                  onClick={() => setApproveMenuModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button type="submit" className="button button-approve-solid" disabled={Boolean(workflowBusyAction)}>
+                  {workflowBusyAction === 'approve' ? 'Đang công bố...' : 'Xác nhận Phê duyệt & Công bố'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* 3b. Modal Trả thực đơn về Bếp chỉnh sửa */}
       {returnMenuModalOpen &&
         currentMenu &&
         createPortal(

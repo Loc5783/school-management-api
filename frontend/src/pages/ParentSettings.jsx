@@ -104,10 +104,13 @@ export default function ParentSettings() {
     setPwdSaving(true);
     setPwdState({ error: '', notice: '' });
     try {
-      await api.post('/auth/me/password', {
+      const res = await api.post('/auth/me/password', {
         currentPassword: pwdForm.currentPassword,
         newPassword: pwdForm.newPassword
       });
+      if (res.data?.token) {
+        localStorage.setItem('token', res.data.token);
+      }
       setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setPwdState({ error: '', notice: 'Đã đổi mật khẩu tài khoản Phụ huynh thành công.' });
     } catch (error) {

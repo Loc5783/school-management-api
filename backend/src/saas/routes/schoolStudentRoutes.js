@@ -85,6 +85,7 @@ const mutationGate = (req, res, next) => {
 
 // Excel template & import endpoints (mounted before router.param to avoid shadowing)
 router.get('/excel/template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
+router.get('/import-template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
 router.post('/excel/preview', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), handleUpload, previewExcelImport);
 router.post('/excel/confirm', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), confirmExcelImport);
 

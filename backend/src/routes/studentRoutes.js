@@ -64,6 +64,7 @@ router.use(auth);
 
 // Import Excel endpoints
 router.get('/excel/template', roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
+router.get('/import-template', roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
 router.post('/excel/preview', roleCheck(['admin', 'principal', 'teacher']), handleUpload, previewExcelImport);
 router.post('/excel/confirm', roleCheck(['admin', 'principal', 'teacher']), confirmExcelImport);
 

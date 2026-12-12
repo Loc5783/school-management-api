@@ -2116,7 +2116,7 @@ export default function EmployeeManagement() {
                                 {posOpt.label}
                               </option>
                             ))}
-                            {grp.groupKey === 'leadership' && (
+                            {grp.groupKey === 'leadership' && editingEmployee?.position === 'general_supervisor' && (
                               <option value="general_supervisor">Tổng phụ trách</option>
                             )}
                             {includeLegacyYouthLeader && (
