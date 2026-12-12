@@ -97,6 +97,7 @@ export default function StudentDetail() {
   const canUpdateHealth = ['admin', 'principal', 'teacher'].includes(role);
   const [savingStatus, setSavingStatus] = useState(false);
   const [deletingStudent, setDeletingStudent] = useState(false);
+  const [statusReasonModal, setStatusReasonModal] = useState(null);
 
   const currentYearMonth = getVietnamToday().slice(0, 7);
   const [growthForm, setGrowthForm] = useState({ month: currentYearMonth, weightKg: '', heightCm: '', note: '' });
@@ -124,6 +125,7 @@ export default function StudentDetail() {
   if (prevId !== id) {
     setPrevId(id);
     setShowTransferModal(false);
+    setStatusReasonModal(null);
     setTransferError('');
     setIndeterminateOp(null);
     setRefreshing(false);
@@ -194,27 +196,60 @@ export default function StudentDetail() {
   }, [load]);
 
   useEffect(() => {
-    if (!showTransferModal) return undefined;
+    if (!showTransferModal && !statusReasonModal) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !transferring && !refreshing) {
-        setShowTransferModal(false);
+      if (e.key === 'Escape') {
+        if (showTransferModal && !transferring && !refreshing) {
+          setShowTransferModal(false);
+        }
+        if (statusReasonModal && !savingStatus && !deletingStudent) {
+          setStatusReasonModal(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [showTransferModal, transferring, refreshing]);
+  }, [showTransferModal, transferring, refreshing, statusReasonModal, savingStatus, deletingStudent]);
+
+  const DEFAULT_REASON_BY_STATUS = {
+    temporarily_absent: 'Gia đình xin bảo lưu / tạm nghỉ học ngắn hạn',
+    withdrawn: 'Hồ sơ ngừng theo học theo đề nghị gia đình',
+    transferred: 'Học sinh chuyển trường theo nơi cư trú của gia đình',
+    graduated: 'Hoàn thành chương trình mẫu giáo cuối cấp'
+  };
+
+  const REASON_PRESETS_BY_STATUS = {
+    temporarily_absent: [
+      'Gia đình xin bảo lưu / tạm nghỉ học ngắn hạn',
+      'Nghỉ điều trị sức khỏe dài ngày theo chỉ định bác sĩ',
+      'Theo gia đình đi công tác xa tạm thời'
+    ],
+    withdrawn: [
+      'Hồ sơ ngừng theo học theo đề nghị gia đình',
+      'Gia đình thay đổi kế hoạch gửi trẻ',
+      'Ngừng theo học và đã quyết toán học phí'
+    ],
+    transferred: [
+      'Học sinh chuyển trường theo nơi cư trú của gia đình',
+      'Chuyển sang cơ sở giáo dục khác theo nguyện vọng phụ huynh'
+    ],
+    graduated: [
+      'Hoàn thành chương trình mẫu giáo 5–6 tuổi để vào lớp 1'
+    ]
+  };
 
   const saveStatus = async () => {
     if (savingStatus || deletingStudent) return;
-    const isTerminal = ['withdrawn', 'transferred', 'graduated'].includes(status);
-    if (isTerminal) {
-      const targetLabel = labels[status] || status;
-      const confirmed = (await confirmAction(
-        `Xác nhận chuyển học sinh "${student?.fullName || ''}" sang trạng thái "${targetLabel}"?\n\nLưu ý quan trọng:\n• Trạng thái kết thúc không thể tự động mở lại về đang theo học.\n• Hệ thống sẽ giảm sĩ số lớp, tắt mã nhận diện trên máy chấm công và đóng các lịch đón/đơn nghỉ đang chờ.`
-      ));
-      if (!confirmed) return;
+    if (['temporarily_absent', 'withdrawn', 'transferred', 'graduated'].includes(status)) {
+      setStatusReasonModal({
+        mode: 'status',
+        targetStatus: status,
+        reason: DEFAULT_REASON_BY_STATUS[status] || '',
+        modalError: ''
+      });
+      return;
     }
     setSavingStatus(true);
     setError('');
@@ -226,6 +261,48 @@ export default function StudentDetail() {
       setError(requestError.response?.data?.message || 'Không thể đổi trạng thái.');
     } finally {
       setSavingStatus(false);
+    }
+  };
+
+  const submitStatusReasonModal = async (event) => {
+    event.preventDefault();
+    if (!statusReasonModal || savingStatus || deletingStudent) return;
+    const cleanReason = String(statusReasonModal.reason || '').trim();
+    if (!cleanReason) {
+      setStatusReasonModal((curr) => ({
+        ...curr,
+        modalError: 'Vui lòng nhập lý do chuyển trạng thái để lưu lịch sử hồ sơ.'
+      }));
+      return;
+    }
+
+    const isDeleteMode = statusReasonModal.mode === 'delete';
+    const targetStatus = statusReasonModal.targetStatus;
+    if (isDeleteMode) setDeletingStudent(true);
+    else setSavingStatus(true);
+    setError('');
+
+    try {
+      if (isDeleteMode) {
+        await deleteStudent(id, cleanReason);
+        setNotice('Đã chuyển hồ sơ học sinh sang trạng thái thôi học và dọn sạch các liên kết chờ.');
+      } else {
+        await changeStudentStatus(id, {
+          status: targetStatus,
+          reason: cleanReason,
+          effectiveDate: new Date().toISOString()
+        });
+        setNotice(`Đã chuyển trạng thái hồ sơ học sinh sang "${labels[targetStatus] || targetStatus}".`);
+      }
+      setStatusReasonModal(null);
+      await load();
+    } catch (requestError) {
+      const msg = requestError.response?.data?.message || 'Không thể cập nhật trạng thái hồ sơ.';
+      setStatusReasonModal((curr) => (curr ? { ...curr, modalError: msg } : curr));
+      setError(msg);
+    } finally {
+      if (isDeleteMode) setDeletingStudent(false);
+      else setSavingStatus(false);
     }
   };
 
@@ -391,24 +468,14 @@ export default function StudentDetail() {
     }
   };
 
-  const remove = async () => {
+  const remove = () => {
     if (deletingStudent || savingStatus) return;
-    const reason = window.prompt(
-      `Nhập lý do chuyển học sinh "${student?.fullName || ''}" sang trạng thái Thôi học (lưu trữ hồ sơ an toàn, tự động tắt ánh xạ máy chấm công):`,
-      'Hồ sơ ngừng theo học theo đề nghị gia đình'
-    );
-    if (reason === null) return;
-    setDeletingStudent(true);
-    setError('');
-    try {
-      await deleteStudent(id, String(reason).trim() || 'Hồ sơ ngừng theo học');
-      setNotice('Đã chuyển hồ sơ học sinh sang trạng thái thôi học và dọn sạch các liên kết chờ.');
-      await load();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Không thể xóa hồ sơ.');
-    } finally {
-      setDeletingStudent(false);
-    }
+    setStatusReasonModal({
+      mode: 'delete',
+      targetStatus: 'withdrawn',
+      reason: DEFAULT_REASON_BY_STATUS.withdrawn,
+      modalError: ''
+    });
   };
 
   const handleSaveGrowth = async (e) => {
@@ -1021,6 +1088,142 @@ export default function StudentDetail() {
                   ))}
                 </div>
               </div>
+            )}
+
+            {/* Modal Portal xác nhận lý do chuyển trạng thái nghỉ học / bảo lưu / thôi học */}
+            {statusReasonModal && createPortal(
+              <div
+                className="modal-backdrop"
+                role="presentation"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget && !savingStatus && !deletingStudent) {
+                    setStatusReasonModal(null);
+                  }
+                }}
+              >
+                <form
+                  className="content-card student-form hr-modal handover-modal"
+                  style={{ width: 'min(560px, 95vw)' }}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="student-status-reason-title"
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={submitStatusReasonModal}
+                >
+                  <div className="card-heading">
+                    <div>
+                      <p className="card-kicker">
+                        {statusReasonModal.targetStatus === 'temporarily_absent'
+                          ? 'BẢO LƯU / TẠM NGHỈ HỌC'
+                          : 'XÁC NHẬN CHUYỂN TRẠNG THÁI HỒ SƠ'}
+                      </p>
+                      <h2 id="student-status-reason-title">
+                        Chuyển sang &ldquo;{labels[statusReasonModal.targetStatus] || statusReasonModal.targetStatus}&rdquo; — {student.fullName}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="button button-secondary modal-close-btn"
+                      aria-label="Đóng"
+                      disabled={savingStatus || deletingStudent}
+                      onClick={() => setStatusReasonModal(null)}
+                    >
+                      <Icon name="close" size={18} />
+                    </button>
+                  </div>
+
+                  {statusReasonModal.modalError && (
+                    <div className="form-error" role="alert">{statusReasonModal.modalError}</div>
+                  )}
+
+                  <div
+                    role="note"
+                    style={{
+                      padding: '10px 13px',
+                      borderRadius: 10,
+                      background: ['withdrawn', 'transferred', 'graduated'].includes(statusReasonModal.targetStatus)
+                        ? '#FEF2F2'
+                        : '#FFFBEB',
+                      border: ['withdrawn', 'transferred', 'graduated'].includes(statusReasonModal.targetStatus)
+                        ? '1px solid #FCA5A5'
+                        : '1px solid #FCD34D',
+                      color: ['withdrawn', 'transferred', 'graduated'].includes(statusReasonModal.targetStatus)
+                        ? '#991B1B'
+                        : '#78350F',
+                      fontSize: 13.5,
+                      lineHeight: 1.5,
+                      marginBottom: 12
+                    }}
+                  >
+                    {['withdrawn', 'transferred', 'graduated'].includes(statusReasonModal.targetStatus)
+                      ? 'Lưu ý: Trạng thái kết thúc sẽ giảm sĩ số lớp, tắt mã nhận diện trên máy chấm công và bảo toàn lịch sử điểm danh, học phí để đối soát.'
+                      : 'Hồ sơ chuyển sang Tạm nghỉ / Bảo lưu vẫn giữ thông tin lớp học và có thể kích hoạt lại về Đang theo học khi trẻ quay lại trường.'}
+                  </div>
+
+                  {(REASON_PRESETS_BY_STATUS[statusReasonModal.targetStatus] || []).length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <small style={{ display: 'block', fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                        Chọn nhanh lý do thường gặp:
+                      </small>
+                      <div className="teacher-quick-chips" style={{ marginTop: 0 }}>
+                        {(REASON_PRESETS_BY_STATUS[statusReasonModal.targetStatus] || []).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            className="teacher-quick-chip"
+                            onClick={() =>
+                              setStatusReasonModal((curr) => ({ ...curr, reason: preset, modalError: '' }))
+                            }
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <label className="form-wide" style={{ fontWeight: 700, color: '#0f172a' }}>
+                    Lý do chuyển trạng thái *
+                    <textarea
+                      required
+                      rows={3}
+                      maxLength={500}
+                      disabled={savingStatus || deletingStudent}
+                      value={statusReasonModal.reason}
+                      onChange={(e) =>
+                        setStatusReasonModal((curr) => ({ ...curr, reason: e.target.value, modalError: '' }))
+                      }
+                      placeholder="Nhập lý do nghỉ học, bảo lưu hoặc chuyển trường..."
+                      style={{ marginTop: 6 }}
+                    />
+                  </label>
+
+                  <div className="form-actions" style={{ marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={savingStatus || deletingStudent}
+                      onClick={() => setStatusReasonModal(null)}
+                    >
+                      Hủy bỏ
+                    </button>
+                    <button
+                      type="submit"
+                      className={`button ${
+                        ['withdrawn', 'transferred'].includes(statusReasonModal.targetStatus)
+                          ? 'button-danger'
+                          : 'button-primary'
+                      }`}
+                      disabled={savingStatus || deletingStudent}
+                    >
+                      {savingStatus || deletingStudent
+                        ? 'Đang xử lý...'
+                        : `Xác nhận ${labels[statusReasonModal.targetStatus] || 'lưu trạng thái'}`}
+                    </button>
+                  </div>
+                </form>
+              </div>,
+              document.body
             )}
 
             {/* Transfer Modal */}

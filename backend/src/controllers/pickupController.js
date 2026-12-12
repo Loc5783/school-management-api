@@ -19,6 +19,8 @@ const Notification = require('../models/zone1_system/Notification');
 const StudentGateEvent = require('../models/zone3_school/StudentGateEvent');
 const User = require('../models/zone1_system/User');
 const PickupOtpChallenge = require('../models/zone3_school/PickupOtpChallenge');
+const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfileChangeRequest');
+const { normalizePickerRelation, normalizeVehicleType } = require('../constants/preschoolEnums');
 const { canAccessStudent, getLinkedStudentIds, isParent } = require('../services/studentAccessService');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
@@ -52,17 +54,151 @@ const today = () => getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Nhân viên nhà trường';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const createPickupCode = () => crypto.randomBytes(8).toString('hex').toUpperCase();
+const PENDING_PICKER_NOTE_TAG = '[CHỜ DUYỆT - ĐỐI CHIẾU CCCD GỐC]';
+
+/**
+ * Chuẩn hóa phản hồi lỗi cho phân hệ đón trả trẻ:
+ * - `ValidationError` của Mongoose -> `422` kèm thông báo tiếng Việt rõ ràng
+ * - Xung đột khóa duy nhất `11000` -> `409`
+ */
+const sendPickupError = (res, error, fallbackMessage, duplicateMessage = null) => {
+  if (error?.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: duplicateMessage || 'Dữ liệu lượt đón trả bị trùng lặp trong ngày này'
+    });
+  }
+  if (error?.name === 'ValidationError') {
+    const firstMsg = Object.values(error.errors || {})[0]?.message;
+    return res.status(422).json({
+      success: false,
+      message: firstMsg || 'Dữ liệu đón trả trẻ không đúng định dạng quy định'
+    });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({
+      success: false,
+      message: 'Định dạng mã định danh hoặc tham số không hợp lệ'
+    });
+  }
+  const status = error?.status || error?.statusCode || 500;
+  return res.status(status).json({
+    success: false,
+    message: status < 500 ? (error?.message || fallbackMessage) : fallbackMessage
+  });
+};
+
+const extractLast4 = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 4 ? digits.slice(-4) : digits;
+};
+
+const maskForGuard = (raw) => {
+  const last4 = extractLast4(raw);
+  return last4 ? `***${last4}` : '';
+};
+
+const sanitizePickerForRole = (picker, role) => {
+  if (!picker) return picker;
+  const base = typeof picker.toObject === 'function' ? picker.toObject() : { ...picker };
+  if (role === 'guard') {
+    base.phone = maskForGuard(base.phone);
+    base.identityCardLast4 = maskForGuard(base.identityCardLast4 || base.identityCard);
+    delete base.identityCard;
+  }
+  return base;
+};
+
+const buildParentPickerDirectory = (student, pendingPickers = []) => {
+  const directory = [];
+  const seen = new Set();
+
+  for (let idx = 0; idx < (student?.parents || []).length; idx += 1) {
+    const parent = student.parents[idx];
+    const fullName = String(parent?.fullName || '').trim();
+    if (!fullName) continue;
+    const phone = String(parent?.phone || '').trim();
+    const dedupKey = `${fullName.toLowerCase()}|${phone.replace(/\D/g, '').slice(-4)}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    directory.push({
+      optionValue: `parent:${idx}`,
+      pickerId: '',
+      fullName,
+      phone,
+      relationship: PARENT_RELATIONSHIP_LABEL[parent.relationship] || parent.relationship || 'Phụ huynh',
+      identityCardLast4: '',
+      photoURL: '',
+      vehicleType: '',
+      vehiclePlate: '',
+      isPendingApproval: false,
+      source: 'parent'
+    });
+  }
+
+  for (const picker of student?.authorizedPickers || []) {
+    if (!picker || picker.isActive === false || !String(picker.fullName || '').trim()) continue;
+    const fullName = String(picker.fullName).trim();
+    const phone = String(picker.phone || '').trim();
+    const dedupKey = `${fullName.toLowerCase()}|${phone.replace(/\D/g, '').slice(-4)}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    directory.push({
+      optionValue: String(picker._id),
+      pickerId: String(picker._id),
+      fullName,
+      phone,
+      relationship: picker.relationship || 'Người được ủy quyền',
+      identityCardLast4: extractLast4(picker.identityCard),
+      photoURL: picker.photoURL || '',
+      vehicleType: picker.vehicleType || '',
+      vehiclePlate: picker.vehiclePlate || '',
+      isPendingApproval: false,
+      source: 'approved'
+    });
+  }
+
+  for (let idx = 0; idx < (pendingPickers || []).length; idx += 1) {
+    const pending = pendingPickers[idx];
+    if (!pending || pending.isActive === false || !String(pending.fullName || '').trim()) continue;
+    const fullName = String(pending.fullName).trim();
+    const phone = String(pending.phone || '').trim();
+    const dedupKey = `${fullName.toLowerCase()}|${phone.replace(/\D/g, '').slice(-4)}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    const stableId = pending._id ? String(pending._id) : String(idx);
+    directory.push({
+      optionValue: `pending:${stableId}`,
+      pickerId: isValidObjectId(stableId) ? stableId : '',
+      fullName,
+      phone,
+      relationship: pending.relationship || 'Người thân',
+      identityCardLast4: extractLast4(pending.identityCard),
+      photoURL: pending.photoURL || '',
+      vehicleType: pending.vehicleType || '',
+      vehiclePlate: pending.vehiclePlate || '',
+      isPendingApproval: true,
+      source: 'pending'
+    });
+  }
+
+  return directory;
+};
 
 const accessStudent = async (user, student, req = null) => {
-  if (isParent(user)) return canAccessStudent(user, student._id);
-  if (user.role === 'teacher') return canAccessClassroom(user, student.classroomId, req || user);
-  return ['guard', 'admin', 'principal'].includes(user.role);
+  if (isParent(user)) return canAccessStudent(user, student?._id || student, req);
+  if (user?.role === 'teacher') return canAccessClassroom(user, student?.classroomId, req || user);
+  if (['guard', 'admin', 'principal'].includes(user?.role)) {
+    const resolved = resolveTenantContext(req || user);
+    return Boolean(resolved.isValid);
+  }
+  return false;
 };
 
 const loadStudent = async (studentId, tenantFilter = {}) => {
   if (!isValidObjectId(studentId)) throw fail('ID học sinh không hợp lệ');
   const student = await Student.findOne({ ...tenantFilter, _id: studentId })
-    .select('fullName classroomId currentClassName className authorizedPickers parents status')
+    .select('tenantId studentCode fullName classroomId currentClassName className authorizedPickers parents status')
     .lean();
   if (!student) throw fail('Không tìm thấy học sinh', 404);
   return student;
@@ -140,10 +276,7 @@ const listPickupClassrooms = async (req, res) => {
       .lean();
     return res.json({ success: true, data: classrooms });
   } catch (error) {
-    return res.status(error.status || 500).json({
-      success: false,
-      message: error.message || 'Không thể tải danh sách lớp trả trẻ'
-    });
+    return sendPickupError(res, error, 'Không thể tải danh sách lớp trả trẻ');
   }
 };
 
@@ -158,7 +291,7 @@ const listPickupRecords = async (req, res) => {
     else if (!['guard', 'admin', 'principal'].includes(req.user.role)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón trẻ' });
     if (req.query.studentId) {
       if (!isValidObjectId(req.query.studentId)) return res.status(400).json({ success: false, message: 'ID học sinh không hợp lệ' });
-      if (isParent(req.user) && !canAccessStudent(req.user, req.query.studentId)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón của học sinh này' });
+      if (isParent(req.user) && !canAccessStudent(req.user, req.query.studentId, req)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón của học sinh này' });
       filter.studentId = req.query.studentId;
     }
     if (req.query.classroomId) {
@@ -172,13 +305,77 @@ const listPickupRecords = async (req, res) => {
       filter.classroomId = req.query.classroomId;
     }
     const records = await PickupRecord.find(filter).sort({ expectedPickupTime: 1, createdAt: -1 }).lean();
+    const recordStudentIds = [...new Set(records.map((r) => String(r.studentId)).filter(Boolean))];
+    if (isParent(req.user) && req.query.studentId && !recordStudentIds.includes(String(req.query.studentId))) {
+      recordStudentIds.push(String(req.query.studentId));
+    }
+
+    const [studentDocs, pendingRequests] = recordStudentIds.length
+      ? await Promise.all([
+          Student.find({ ...tenantFilter, _id: { $in: recordStudentIds } })
+            .select('_id parents authorizedPickers')
+            .lean(),
+          StudentProfileChangeRequest.find({
+            ...tenantFilter,
+            studentId: { $in: recordStudentIds },
+            status: 'pending'
+          })
+            .select('studentId changes.authorizedPickers')
+            .lean()
+        ])
+      : [[], []];
+
+    const studentById = new Map(studentDocs.map((s) => [String(s._id), s]));
+    const pendingByStudentId = new Map(
+      pendingRequests.map((r) => [
+        String(r.studentId),
+        Array.isArray(r.changes?.authorizedPickers) ? r.changes.authorizedPickers : []
+      ])
+    );
+
     const data = records.map((record) => {
       const { pickupCode, ...safeRecord } = record;
-      return isParent(req.user) ? { ...safeRecord, pickupQrPayload: pickupCode ? `PICKUP:${pickupCode}` : '' } : safeRecord;
+      const st = studentById.get(String(record.studentId));
+      const isApprovedInStudent =
+        record.authorizationMethod === 'otp' ||
+        Boolean(
+          st?.authorizedPickers?.some(
+            (p) => p.isActive !== false && String(p._id) === String(record.picker?.pickerId)
+          ) ||
+            st?.parents?.some(
+              (p) =>
+                String(p.fullName || '').trim().toLowerCase() ===
+                String(record.picker?.fullName || '').trim().toLowerCase()
+            )
+        );
+      const isPendingPickerApproval =
+        !isApprovedInStudent || String(record.note || '').includes('[CHỜ DUYỆT');
+
+      const formatted = {
+        ...safeRecord,
+        picker: sanitizePickerForRole(safeRecord.picker, req.user.role),
+        isPendingPickerApproval
+      };
+      return isParent(req.user)
+        ? { ...formatted, pickupQrPayload: pickupCode ? `PICKUP:${pickupCode}` : '' }
+        : formatted;
     });
+
+    if (isParent(req.user) && req.query.studentId) {
+      const targetSid = String(req.query.studentId);
+      const stDoc = studentById.get(targetSid);
+      const pendingPickers = pendingByStudentId.get(targetSid) || [];
+      return res.json({
+        success: true,
+        data,
+        pendingAuthorizedPickers: pendingPickers,
+        pickerDirectory: stDoc ? buildParentPickerDirectory(stDoc, pendingPickers) : []
+      });
+    }
+
     return res.json({ success: true, data });
   } catch (error) {
-    return res.status(error.status || 500).json({ success: false, message: error.message || 'Không thể tải lịch đón trẻ' });
+    return sendPickupError(res, error, 'Không thể tải lịch đón trẻ');
   }
 };
 
@@ -276,7 +473,22 @@ const getClassroomPickupRoster = async (req, res) => {
       const departed = Boolean(confirmedPickup || gateDeparture || att?.checkOutTime);
       if (departed) departedCount += 1;
 
-      const pickerOptions = buildStudentPickerOptions(student);
+      const rawPickerOptions = buildStudentPickerOptions(student);
+      const pickerOptions =
+        req.user.role === 'guard'
+          ? rawPickerOptions.map((opt) => ({
+              ...opt,
+              phone: maskForGuard(opt.phone)
+            }))
+          : rawPickerOptions;
+      const safeScheduledPickup =
+        req.user.role === 'guard' && scheduledPickup
+          ? { ...scheduledPickup, picker: sanitizePickerForRole(scheduledPickup.picker, 'guard') }
+          : scheduledPickup;
+      const safeConfirmedPickup =
+        req.user.role === 'guard' && confirmedPickup
+          ? { ...confirmedPickup, picker: sanitizePickerForRole(confirmedPickup.picker, 'guard') }
+          : confirmedPickup;
 
       return {
         studentId: student._id,
@@ -287,8 +499,8 @@ const getClassroomPickupRoster = async (req, res) => {
         isPresentToday,
         checkInTime: att?.checkInTime || null,
         pickerOptions,
-        scheduledPickup,
-        confirmedPickup,
+        scheduledPickup: safeScheduledPickup,
+        confirmedPickup: safeConfirmedPickup,
         confirmedPickupId: confirmedPickup?._id || gateDeparture?.pickupRecordId || null,
         departed,
         departedAt: confirmedPickup?.confirmedAt || gateDeparture?.occurredAt || att?.checkOutTime || null,
@@ -313,10 +525,7 @@ const getClassroomPickupRoster = async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(error.status || 500).json({
-      success: false,
-      message: error.message || 'Không thể tải danh sách trả trẻ của lớp'
-    });
+    return sendPickupError(res, error, 'Không thể tải danh sách trả trẻ của lớp');
   }
 };
 
@@ -330,6 +539,12 @@ const getClassroomPickupRoster = async (req, res) => {
  */
 const directHandover = async (req, res) => {
   try {
+    if (req.user?.role === 'guard') {
+      return res.status(403).json({
+        success: false,
+        message: 'Bảo vệ bắt buộc xác thực Mã QR hoặc Mã OTP hợp lệ trước khi cho trẻ rời trường.'
+      });
+    }
     const {
       studentId,
       pickupDate = today(),
@@ -345,7 +560,10 @@ const directHandover = async (req, res) => {
     if (!isValidWorkDate(pickupDate) || pickupDate !== today()) {
       throw fail('Chỉ xác nhận bàn giao trả trẻ trong đúng ngày hôm nay', 409);
     }
-    const cleanNote = String(note || '').trim();
+    if (note !== undefined && note !== null && typeof note !== 'string') {
+      throw fail('Ghi chú bàn giao phải là chuỗi ký tự hợp lệ');
+    }
+    const cleanNote = typeof note === 'string' ? note.trim() : '';
     if (cleanNote.length > 500) throw fail('Ghi chú bàn giao tối đa 500 ký tự');
 
     const handoverRecord = await runSafeTransaction(async (session) => {
@@ -358,6 +576,9 @@ const directHandover = async (req, res) => {
         .session(session);
       if (!student || student.status !== 'enrolled') {
         throw fail('Học sinh không tồn tại hoặc không còn đang theo học', 404);
+      }
+      if (!student.classroomId) {
+        throw fail('Học sinh chưa được phân lớp nên chưa thể tạo lượt đón trả.', 409);
       }
       if (!(await accessStudent(req.user, student, req)) || !STAFF_PICKUP_ROLES.includes(req.user.role)) {
         throw fail('Bạn không có quyền xác nhận trả trẻ cho học sinh này', 403);
@@ -460,6 +681,9 @@ const directHandover = async (req, res) => {
         .session(session)
         .lean();
 
+      const resolvedClassName = String(student.currentClassName || student.className || '').trim() || 'Lớp học';
+      const resolvedStudentCode = String(student.studentCode || '').trim() || 'HS';
+
       // Bước 3: Nếu phụ huynh đã đặt lịch trước hôm nay thì cập nhật bản ghi đó (thay mới hoàn toàn picker nếu đổi người đón), ngược lại tạo mới
       let savedRecord = null;
       if (scheduledRecord) {
@@ -472,6 +696,8 @@ const directHandover = async (req, res) => {
             relationship: chosen.relationship || 'Phụ huynh'
           };
         }
+        scheduledRecord.classroomId = scheduledRecord.classroomId || student.classroomId;
+        scheduledRecord.className = String(scheduledRecord.className || '').trim() || resolvedClassName;
         scheduledRecord.status = 'confirmed';
         scheduledRecord.confirmedBy = req.user._id;
         scheduledRecord.confirmedByName = staffDisplayName;
@@ -487,7 +713,7 @@ const directHandover = async (req, res) => {
               studentId: student._id,
               studentName: student.fullName,
               classroomId: student.classroomId,
-              className: student.currentClassName || student.className || 'Lớp học',
+              className: resolvedClassName,
               requesterId: parentUsers[0]?._id || req.user._id,
               requesterName: chosen.fullName,
               pickupDate,
@@ -520,9 +746,9 @@ const directHandover = async (req, res) => {
             ...(tenantId ? { tenantId } : {}),
             studentId: student._id,
             studentName: student.fullName,
-            studentCode: student.studentCode,
+            studentCode: resolvedStudentCode,
             classroomId: student.classroomId,
-            className: savedRecord.className,
+            className: String(savedRecord.className || '').trim() || resolvedClassName,
             gateDate: pickupDate,
             direction: 'departure',
             occurredAt: now,
@@ -609,47 +835,265 @@ const directHandover = async (req, res) => {
       data: handoverRecord
     });
   } catch (error) {
-    const status = error.code === 11000 ? 409 : (error.status || 500);
-    const message = error.code === 11000
-      ? 'Học sinh đã được bàn giao trong ngày hôm nay'
-      : (error.message || 'Không thể xác nhận trả trẻ');
-    return res.status(status).json({ success: false, message });
+    return sendPickupError(res, error, 'Không thể xác nhận trả trẻ', 'Học sinh đã được bàn giao trong ngày hôm nay');
   }
+};
+
+const saveParentAuthorizedPickers = async (req, res) => {
+  const { studentId, authorizedPickers } = req.body || {};
+  if (!isValidObjectId(studentId)) throw fail('ID học sinh không hợp lệ');
+  if (!Array.isArray(authorizedPickers) || authorizedPickers.length > 10) {
+    throw fail('Danh sách người đón ủy quyền không hợp lệ (tối đa 10 người)');
+  }
+  const tenantFilter = buildTenantFilter(req);
+  const tenantId = resolveRequestTenantId(req);
+  const student = await Student.findOne({ ...tenantFilter, _id: studentId });
+  if (!student) throw fail('Không tìm thấy học sinh', 404);
+  const canUpdateAuthorizedPickers = req.user?.role === 'admin'
+    ? await accessStudent(req.user, student, req)
+    : (isParent(req.user) && (await accessStudent(req.user, student, req)));
+  if (!canUpdateAuthorizedPickers) {
+    throw fail('Bạn chỉ được cập nhật người đón cho con đã liên kết', 403);
+  }
+  if (!['enrolled', 'temporarily_absent', 'pending_admission'].includes(student.status)) {
+    throw fail('Hồ sơ học sinh không còn ở trạng thái cho phép cập nhật người đón', 409);
+  }
+
+  const existingById = new Map((student.authorizedPickers || []).map((p) => [String(p._id), p]));
+  const normalizedPickers = authorizedPickers.map((item, idx) => {
+    const fullName = String(item?.fullName || '').trim();
+    if (!fullName || fullName.length > 120) {
+      throw fail(`Vui lòng nhập họ tên hợp lệ cho người đón thứ ${idx + 1}`);
+    }
+    const phone = String(item?.phone || '').trim();
+    if (phone && (!/^[0-9+().\s-]{8,20}$/.test(phone) || phone.replace(/\D/g, '').length < 8)) {
+      throw fail(`Số điện thoại của "${fullName}" không hợp lệ (cần 8–15 chữ số)`);
+    }
+    const existingDoc = item?._id && existingById.get(String(item._id));
+    const rawIdCard = String(item?.identityCard ?? existingDoc?.identityCard ?? '').replace(/\s+/g, '').trim();
+    if (rawIdCard && !/^(\d{4}|\d{9}|\d{12})$/.test(rawIdCard)) {
+      throw fail(`Số CCCD của "${fullName}" phải gồm 9 số, 12 số hoặc 4 số cuối`);
+    }
+    const photoURL = String(item?.photoURL || '').trim();
+    if (photoURL && (!/^https?:\/\//i.test(photoURL) || photoURL.length > 1000)) {
+      throw fail(`Đường dẫn ảnh nhận diện của "${fullName}" phải bắt đầu bằng http:// hoặc https://`);
+    }
+    const resolvedId = isValidObjectId(item?._id)
+      ? new mongoose.Types.ObjectId(String(item._id))
+      : new mongoose.Types.ObjectId();
+
+    return {
+      _id: resolvedId,
+      fullName,
+      phone,
+      relationship: normalizePickerRelation(item?.relationship || 'Người thân'),
+      identityCard: rawIdCard,
+      photoURL,
+      vehicleType: normalizeVehicleType(item?.vehicleType || ''),
+      vehiclePlate: String(item?.vehiclePlate || '').trim().toUpperCase().slice(0, 20),
+      isActive: item?.isActive !== false
+    };
+  });
+
+  const existingPending = await StudentProfileChangeRequest.findOne({
+    ...tenantFilter,
+    studentId: student._id,
+    status: 'pending'
+  });
+
+  let savedRequest;
+  if (existingPending) {
+    existingPending.changes = {
+      ...(existingPending.changes || {}),
+      authorizedPickers: normalizedPickers
+    };
+    existingPending.baseUpdatedAt = student.updatedAt;
+    existingPending.markModified('changes');
+    savedRequest = await existingPending.save();
+  } else {
+    savedRequest = await StudentProfileChangeRequest.create({
+      ...(tenantId ? { tenantId } : {}),
+      studentId: student._id,
+      studentName: student.fullName,
+      classroomId: student.classroomId,
+      className: student.currentClassName || student.className || '',
+      requesterId: req.user._id,
+      requesterName: actorName(req.user),
+      changes: { authorizedPickers: normalizedPickers },
+      baseUpdatedAt: student.updatedAt
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    message: 'Đã lưu và gửi nhà trường phê duyệt người đón. Bạn có thể chọn người đón này để tạo Mã QR ngay hôm nay.',
+    data: {
+      requestId: savedRequest._id,
+      authorizedPickers: normalizedPickers,
+      pickerDirectory: buildParentPickerDirectory(student.toObject(), normalizedPickers)
+    }
+  });
 };
 
 const createPickupRecord = async (req, res) => {
   try {
+    if (req.body?.mode === 'save_authorized_pickers' || Array.isArray(req.body?.authorizedPickers)) {
+      return await saveParentAuthorizedPickers(req, res);
+    }
+
     const { studentId, pickerId, pickupDate = today(), expectedPickupTime = '', note = '' } = req.body || {};
-    if (!isValidWorkDate(pickupDate) || pickupDate < today()) throw fail('Chỉ có thể đăng ký đón trẻ từ hôm nay trở đi');
-    if (!isValidObjectId(pickerId)) throw fail('Vui lòng chọn người được ủy quyền đón trẻ');
-    if (expectedPickupTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(expectedPickupTime)) throw fail('Giờ dự kiến phải có dạng HH:mm');
-    if (String(note).trim().length > 500) throw fail('Ghi chú tối đa 500 ký tự');
+    if (typeof pickupDate !== 'string' || !isValidWorkDate(pickupDate) || pickupDate < today()) {
+      throw fail('Chỉ có thể đăng ký đón trẻ từ hôm nay trở đi');
+    }
+    if (pickerId === undefined || pickerId === null || (typeof pickerId !== 'string' && typeof pickerId !== 'number')) {
+      throw fail('Vui lòng chọn người đón trẻ trong danh sách');
+    }
+    const rawPickerKey = String(pickerId).trim();
+    if (!rawPickerKey) throw fail('Vui lòng chọn người đón trẻ trong danh sách');
+    if (expectedPickupTime !== undefined && expectedPickupTime !== null && typeof expectedPickupTime !== 'string') {
+      throw fail('Giờ dự kiến phải là chuỗi định dạng HH:mm');
+    }
+    const cleanExpectedPickupTime = typeof expectedPickupTime === 'string' ? expectedPickupTime.trim() : '';
+    if (cleanExpectedPickupTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanExpectedPickupTime)) {
+      throw fail('Giờ dự kiến phải có dạng HH:mm');
+    }
+    if (note !== undefined && note !== null && typeof note !== 'string') {
+      throw fail('Ghi chú phải là chuỗi ký tự hợp lệ');
+    }
+    const cleanNoteText = typeof note === 'string' ? note.trim() : '';
+    if (cleanNoteText.length > 500) throw fail('Ghi chú tối đa 500 ký tự');
+
     const tenantFilter = buildTenantFilter(req);
     const tenantId = resolveRequestTenantId(req);
     const student = await loadStudent(studentId, tenantFilter);
-    if (!await accessStudent(req.user, student, req) || !isParent(req.user)) throw fail('Bạn chỉ được đăng ký đón cho con đã liên kết', 403);
+    const canRegisterPickup = req.user?.role === 'admin'
+      ? await accessStudent(req.user, student, req)
+      : (isParent(req.user) && (await accessStudent(req.user, student, req)));
+    if (!canRegisterPickup) throw fail('Bạn chỉ được đăng ký đón cho con đã liên kết', 403);
     if (student.status !== 'enrolled') throw fail('Chỉ có thể đăng ký đón cho học sinh đang theo học', 409);
-    const picker = student.authorizedPickers?.find((item) => String(item._id) === String(pickerId) && item.isActive !== false);
-    if (!picker) throw fail('Người này không còn trong danh sách được phép đón trẻ');
+    if (!student.classroomId) throw fail('Học sinh chưa được phân lớp nên chưa thể tạo lượt đón trả.', 409);
+
+    let resolvedPicker = null;
+    let isPendingPickerApproval = false;
+
+    if (rawPickerKey.startsWith('parent:')) {
+      const parentIdx = Number(rawPickerKey.slice(7));
+      const parentItem = Number.isInteger(parentIdx) ? student.parents?.[parentIdx] : null;
+      if (parentItem && String(parentItem.fullName || '').trim()) {
+        resolvedPicker = {
+          _id: new mongoose.Types.ObjectId(),
+          fullName: String(parentItem.fullName).trim(),
+          phone: String(parentItem.phone || '').trim(),
+          relationship: PARENT_RELATIONSHIP_LABEL[parentItem.relationship] || parentItem.relationship || 'Phụ huynh',
+          identityCard: '',
+          photoURL: '',
+          vehicleType: '',
+          vehiclePlate: ''
+        };
+      }
+    } else if (isValidObjectId(rawPickerKey)) {
+      const approved = student.authorizedPickers?.find(
+        (item) => String(item._id) === rawPickerKey && item.isActive !== false
+      );
+      if (approved) {
+        resolvedPicker = approved;
+      }
+    }
+
+    if (!resolvedPicker) {
+      const pendingKey = rawPickerKey.startsWith('pending:') ? rawPickerKey.slice(8) : rawPickerKey;
+      const pendingReq = await StudentProfileChangeRequest.findOne({
+        ...tenantFilter,
+        studentId: student._id,
+        status: 'pending'
+      })
+        .select('changes.authorizedPickers')
+        .lean();
+      const pendingList = Array.isArray(pendingReq?.changes?.authorizedPickers)
+        ? pendingReq.changes.authorizedPickers
+        : [];
+      const matchedPending = pendingList.find(
+        (item, idx) =>
+          item &&
+          item.isActive !== false &&
+          (String(item._id || '') === pendingKey || String(idx) === pendingKey)
+      );
+      if (matchedPending) {
+        resolvedPicker = {
+          ...matchedPending,
+          _id: isValidObjectId(matchedPending._id)
+            ? new mongoose.Types.ObjectId(String(matchedPending._id))
+            : new mongoose.Types.ObjectId()
+        };
+        isPendingPickerApproval = true;
+      }
+    }
+
+    if (!resolvedPicker) throw fail('Người đón đã chọn không hợp lệ hoặc không còn hiệu lực');
+
     const [existing, alreadyDeparted] = await Promise.all([
       PickupRecord.exists({ ...tenantFilter, studentId: student._id, pickupDate, status: { $in: ['scheduled', 'confirmed'] } }),
       StudentGateEvent.exists({ ...tenantFilter, studentId: student._id, gateDate: pickupDate, direction: 'departure' })
     ]);
     if (existing || alreadyDeparted) throw fail('Học sinh đã có lịch đón đang hiệu lực hoặc đã được đón về trong ngày này', 409);
-    const identity = String(picker.identityCard || '');
+
+    const finalNote = isPendingPickerApproval
+      ? `${PENDING_PICKER_NOTE_TAG}${cleanNoteText ? ` ${cleanNoteText}` : ''}`.slice(0, 500)
+      : cleanNoteText;
+    const identityLast4 = extractLast4(resolvedPicker.identityCard);
+    const resolvedClassName = String(student.currentClassName || student.className || '').trim() || 'Lớp học';
+
     const item = await PickupRecord.create({
       ...(tenantId ? { tenantId } : {}),
-      studentId: student._id, studentName: student.fullName, classroomId: student.classroomId,
-      className: student.currentClassName || student.className || '', requesterId: req.user._id,
-      requesterName: actorName(req.user), pickupDate, expectedPickupTime, note: String(note).trim(), pickupCode: createPickupCode(),
-      picker: { pickerId: picker._id, fullName: picker.fullName, phone: picker.phone || '', relationship: picker.relationship || '', identityCardLast4: identity.slice(-4), photoURL: picker.photoURL || '', vehicleType: picker.vehicleType || '', vehiclePlate: picker.vehiclePlate || '' }
+      studentId: student._id,
+      studentName: student.fullName,
+      classroomId: student.classroomId,
+      className: resolvedClassName,
+      requesterId: req.user._id,
+      requesterName: actorName(req.user),
+      pickupDate,
+      expectedPickupTime: cleanExpectedPickupTime,
+      note: finalNote,
+      pickupCode: createPickupCode(),
+      picker: {
+        pickerId: resolvedPicker._id,
+        fullName: resolvedPicker.fullName,
+        phone: resolvedPicker.phone || '',
+        relationship: resolvedPicker.relationship || '',
+        identityCardLast4: identityLast4,
+        photoURL: resolvedPicker.photoURL || '',
+        vehicleType: resolvedPicker.vehicleType || '',
+        vehiclePlate: resolvedPicker.vehiclePlate || ''
+      }
     });
     const guards = await User.find({ ...tenantFilter, role: 'guard', status: 'active' }).select('_id').lean();
-    if (guards.length) await Notification.insertMany(guards.map((guard) => ({ ...(tenantId ? { tenantId } : {}), recipientId: guard._id, title: `Lịch đón mới: ${student.fullName}`, message: `${picker.fullName} dự kiến đón trẻ lúc ${expectedPickupTime || 'chưa xác định giờ'}.`, type: 'info', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: item._id, studentId: student._id } })));
-    const data = item.toObject(); delete data.pickupCode; data.pickupQrPayload = `PICKUP:${item.pickupCode}`;
-    return res.status(201).json({ success: true, message: 'Đã đăng ký người đón trẻ. Giáo viên/bảo vệ sẽ xác nhận khi bàn giao.', data });
+    if (guards.length) {
+      await Notification.insertMany(
+        guards.map((guard) => ({
+          ...(tenantId ? { tenantId } : {}),
+          recipientId: guard._id,
+          title: `Lịch đón mới: ${student.fullName}`,
+          message: `${resolvedPicker.fullName}${isPendingPickerApproval ? ' (Người đón mới chờ duyệt — đối chiếu CCCD gốc)' : ''} dự kiến đón trẻ lúc ${cleanExpectedPickupTime || 'chưa xác định giờ'}.`,
+          type: 'info',
+          link: '/pickups',
+          createdBy: req.user._id,
+          metadata: { pickupRecordId: item._id, studentId: student._id }
+        }))
+      );
+    }
+    const data = item.toObject();
+    delete data.pickupCode;
+    data.pickupQrPayload = `PICKUP:${item.pickupCode}`;
+    data.isPendingPickerApproval = isPendingPickerApproval;
+    return res.status(201).json({
+      success: true,
+      message: isPendingPickerApproval
+        ? 'Đã tạo Mã QR đón trẻ. Lưu ý: Người đón mới đang chờ duyệt nên bắt buộc mang CCCD gốc để đối chiếu tại cổng.'
+        : 'Đã đăng ký người đón trẻ và sinh Mã QR bàn giao.',
+      data
+    });
   } catch (error) {
-    return res.status(error.status || 500).json({ success: false, message: error.message || 'Không thể đăng ký đón trẻ' });
+    return sendPickupError(res, error, 'Không thể đăng ký đón trẻ');
   }
 };
 
@@ -661,7 +1105,13 @@ const createPickupRecord = async (req, res) => {
 const undoHandover = async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) throw fail('ID bàn giao không hợp lệ');
-    const reason = String(req.body?.reason || 'Hoàn tác do bấm nhầm tại lớp').trim().slice(0, 500);
+    const rawReason = req.body?.reason;
+    if (rawReason !== undefined && rawReason !== null && typeof rawReason !== 'string') {
+      throw fail('Lý do hoàn tác phải là chuỗi ký tự hợp lệ');
+    }
+    const reason = (typeof rawReason === 'string' && rawReason.trim())
+      ? rawReason.trim().slice(0, 500)
+      : 'Hoàn tác do bấm nhầm tại lớp';
 
     const reverted = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
@@ -758,10 +1208,7 @@ const undoHandover = async (req, res) => {
       data: reverted
     });
   } catch (error) {
-    return res.status(error.status || 500).json({
-      success: false,
-      message: error.message || 'Không thể hoàn tác bàn giao trẻ'
-    });
+    return sendPickupError(res, error, 'Không thể hoàn tác bàn giao trẻ');
   }
 };
 
@@ -769,7 +1216,12 @@ const confirmPickupRecord = async (req, res) => {
   try {
     const { confirmationNote = '', photoCompared = false, vehicleCompared = false } = req.body || {};
     if (!isValidObjectId(req.params.id)) throw fail('ID lịch đón không hợp lệ');
-    if (String(confirmationNote).trim().length > 500) throw fail('Ghi chú xác nhận tối đa 500 ký tự');
+    if (confirmationNote !== undefined && confirmationNote !== null && typeof confirmationNote !== 'string') {
+      throw fail('Ghi chú xác nhận phải là chuỗi ký tự hợp lệ');
+    }
+    if (typeof confirmationNote === 'string' && confirmationNote.trim().length > 500) {
+      throw fail('Ghi chú xác nhận tối đa 500 ký tự');
+    }
     const result = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
       const tenantFilter = buildTenantFilter(req);
@@ -780,13 +1232,50 @@ const confirmPickupRecord = async (req, res) => {
       if (record.status === 'confirmed') return { record, repeated: true };
       if (record.status !== 'scheduled') throw fail('Lịch đón trẻ này không còn hiệu lực', 409);
       if (record.pickupDate !== today()) throw fail('Chỉ xác nhận bàn giao trong đúng ngày đã đăng ký', 409);
-      const student = await Student.findOne({ ...tenantFilter, _id: record.studentId }).select('studentCode authorizedPickers status').session(session);
+      const student = await Student.findOne({ ...tenantFilter, _id: record.studentId })
+        .select('studentCode classroomId currentClassName className parents authorizedPickers status')
+        .session(session);
       if (!student || student.status !== 'enrolled') throw fail('Học sinh không còn đang theo học', 409);
+      const resolvedClassroomId = record.classroomId || student.classroomId;
+      if (!resolvedClassroomId) {
+        throw fail('Học sinh chưa được phân lớp nên chưa thể tạo lượt đón trả.', 409);
+      }
       if (record.authorizationMethod === 'otp') {
         const challenge = await PickupOtpChallenge.findOne({ ...tenantFilter, _id: record.otpChallengeId, status: 'verified', pickupRecordId: record._id }).session(session);
         if (!challenge) throw fail('Xác nhận OTP của người đón không còn hiệu lực', 409);
-      } else if (!student.authorizedPickers?.some((picker) => String(picker._id) === String(record.picker.pickerId) && picker.isActive !== false)) {
-        throw fail('Người đón đã bị gỡ hoặc ngừng ủy quyền. Hãy liên hệ phụ huynh xác nhận lại.', 409);
+      } else {
+        const inAuthorized = student.authorizedPickers?.some(
+          (picker) => String(picker._id) === String(record.picker.pickerId) && picker.isActive !== false
+        );
+        const inParents = student.parents?.some(
+          (p) =>
+            String(p.fullName || '').trim().toLowerCase() ===
+            String(record.picker?.fullName || '').trim().toLowerCase()
+        );
+        let inPendingRequest = false;
+        if (!inAuthorized && !inParents) {
+          const pendingReq = await StudentProfileChangeRequest.findOne({
+            ...tenantFilter,
+            studentId: record.studentId,
+            status: 'pending'
+          })
+            .select('changes.authorizedPickers')
+            .session(session)
+            .lean();
+          inPendingRequest = Boolean(
+            pendingReq?.changes?.authorizedPickers?.some(
+              (p) =>
+                p &&
+                p.isActive !== false &&
+                (String(p._id || '') === String(record.picker.pickerId) ||
+                  String(p.fullName || '').trim().toLowerCase() ===
+                    String(record.picker?.fullName || '').trim().toLowerCase())
+            )
+          );
+        }
+        if (!inAuthorized && !inParents && !inPendingRequest) {
+          throw fail('Người đón đã bị gỡ hoặc ngừng ủy quyền. Hãy liên hệ phụ huynh xác nhận lại.', 409);
+        }
       }
       if (req.user.role === 'guard' && req.body?.identityVerified !== true) throw fail('Vui lòng xác nhận đã đối chiếu người đón trước khi bàn giao');
       if (record.picker.photoURL && photoCompared !== true) throw fail('Vui lòng đối chiếu ảnh người đón trước khi bàn giao');
@@ -802,9 +1291,13 @@ const confirmPickupRecord = async (req, res) => {
       if (todayAtt && ['absent', 'absent_permission'].includes(todayAtt.status) && req.body?.forceAbsentHandover !== true) {
         throw fail('Học sinh đang được điểm danh Vắng mặt hôm nay. Vui lòng kiểm tra lại điểm danh hoặc xác nhận bàn giao ngoại lệ.', 409);
       }
-      record.status = 'confirmed'; record.confirmedBy = req.user._id; record.confirmedByName = actorName(req.user); record.confirmedAt = new Date(); record.confirmationNote = String(confirmationNote).trim(); record.photoCompared = photoCompared === true; record.vehicleCompared = vehicleCompared === true;
+      const resolvedClassName = String(record.className || student.currentClassName || student.className || '').trim() || 'Lớp học';
+      const resolvedStudentCode = String(student.studentCode || '').trim() || 'HS';
+      record.classroomId = resolvedClassroomId;
+      record.className = resolvedClassName;
+      record.status = 'confirmed'; record.confirmedBy = req.user._id; record.confirmedByName = actorName(req.user); record.confirmedAt = new Date(); record.confirmationNote = typeof confirmationNote === 'string' ? confirmationNote.trim() : ''; record.photoCompared = photoCompared === true; record.vehicleCompared = vehicleCompared === true;
       await record.save(sessionOpt);
-      await StudentGateEvent.create([{ ...(tenantId ? { tenantId } : {}), studentId: record.studentId, studentName: record.studentName, studentCode: student.studentCode, classroomId: record.classroomId, className: record.className, gateDate: record.pickupDate, direction: 'departure', occurredAt: record.confirmedAt, method: 'pickup', note: record.confirmationNote, pickupRecordId: record._id, recordedBy: req.user._id, recordedByName: actorName(req.user) }], sessionOpt);
+      await StudentGateEvent.create([{ ...(tenantId ? { tenantId } : {}), studentId: record.studentId, studentName: record.studentName, studentCode: resolvedStudentCode, classroomId: resolvedClassroomId, className: resolvedClassName, gateDate: record.pickupDate, direction: 'departure', occurredAt: record.confirmedAt, method: 'pickup', note: record.confirmationNote, pickupRecordId: record._id, recordedBy: req.user._id, recordedByName: actorName(req.user) }], sessionOpt);
       const confirmPickerLabel = `${record.picker.fullName}${record.picker.relationship ? ` (${record.picker.relationship})` : ''}`;
       if (todayAtt) {
         const confirmAttSet = {
@@ -849,21 +1342,35 @@ const confirmPickupRecord = async (req, res) => {
       await Notification.create([{ ...(tenantId ? { tenantId } : {}), recipientId: record.requesterId, title: `Đã xác nhận đón trẻ: ${record.studentName}`, message: `${record.picker.fullName} đã đón ${record.studentName} lúc ${record.confirmedAt.toLocaleTimeString('vi-VN', { timeZone: DEFAULT_SCHOOL_TIMEZONE, hour: '2-digit', minute: '2-digit' })}.`, type: 'info', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: record.studentId } }], sessionOpt);
       return { record, repeated: false };
     });
-    return res.json({ success: true, message: result.repeated ? 'Lịch đón trẻ đã được xác nhận trước đó' : 'Đã xác nhận bàn giao trẻ', data: result.record });
+    const safeOut = typeof result.record?.toObject === 'function' ? result.record.toObject() : { ...result.record };
+    delete safeOut.pickupCode;
+    if (req.user?.role === 'guard' && safeOut.picker) {
+      safeOut.picker = sanitizePickerForRole(safeOut.picker, 'guard');
+    }
+    return res.json({ success: true, message: result.repeated ? 'Lịch đón trẻ đã được xác nhận trước đó' : 'Đã xác nhận bàn giao trẻ', data: safeOut });
   } catch (error) {
-    return res.status(error.code === 11000 ? 409 : error.status || 500).json({ success: false, message: error.code === 11000 ? 'Học sinh đã được bàn giao trong ngày này' : error.message || 'Không thể xác nhận bàn giao trẻ' });
+    return sendPickupError(res, error, 'Không thể xác nhận bàn giao trẻ', 'Học sinh đã được bàn giao trong ngày này');
   }
 };
 
 const cancelPickupRecord = async (req, res) => {
   try {
-    const reason = String(req.body?.reason || '').trim();
     if (!isValidObjectId(req.params.id)) throw fail('ID lịch đón không hợp lệ');
+    const rawReason = req.body?.reason;
+    if (rawReason !== undefined && rawReason !== null && typeof rawReason !== 'string') {
+      throw fail('Lý do hủy lịch đón phải là chuỗi ký tự hợp lệ');
+    }
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+    if (reason.length > 500) {
+      throw fail('Lý do hủy lịch đón tối đa 500 ký tự', 422);
+    }
     const tenantFilter = buildTenantFilter(req);
     const tenantId = resolveRequestTenantId(req);
     const record = await PickupRecord.findOne({ ...tenantFilter, _id: req.params.id });
     if (!record) throw fail('Không tìm thấy lịch đón trẻ', 404);
-    if (!isParent(req.user) || !canAccessStudent(req.user, record.studentId)) throw fail('Bạn không có quyền hủy lịch đón này', 403);
+    const isAdminActor = req.user?.role === 'admin' && resolveTenantContext(req).isValid;
+    const canCancel = isAdminActor || (isParent(req.user) && canAccessStudent(req.user, record.studentId, req));
+    if (!canCancel) throw fail('Bạn không có quyền hủy lịch đón này', 403);
     if (record.status !== 'scheduled') throw fail('Chỉ có thể hủy lịch đang chờ bàn giao', 409);
     record.status = 'cancelled'; record.cancelledAt = new Date(); record.cancellationReason = reason;
     await record.save();
@@ -871,7 +1378,7 @@ const cancelPickupRecord = async (req, res) => {
     if (guards.length) await Notification.insertMany(guards.map((guard) => ({ ...(tenantId ? { tenantId } : {}), recipientId: guard._id, title: `Đã hủy lịch đón: ${record.studentName}`, message: `${record.requesterName} đã hủy lịch đón của ${record.studentName}.${reason ? ` Lý do: ${reason}` : ''}`, type: 'warning', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: record.studentId } })));
     return res.json({ success: true, message: 'Đã hủy lịch đón trẻ', data: record });
   } catch (error) {
-    return res.status(error.status || 500).json({ success: false, message: error.message || 'Không thể hủy lịch đón trẻ' });
+    return sendPickupError(res, error, 'Không thể hủy lịch đón trẻ');
   }
 };
 

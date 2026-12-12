@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const AttendanceRecord = require('../models/zone2_hr/AttendanceRecord');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const TimekeepingCorrectionRequest = require('../models/zone2_hr/TimekeepingCorrectionRequest');
@@ -5,7 +6,10 @@ const Employee = require('../models/zone2_hr/Employee');
 const StaffShift = require('../models/zone2_hr/StaffShift');
 const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
 const AttendanceAuditLog = require('../models/zone2_hr/AttendanceAuditLog');
+const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+const AuditLog = require('../models/zone1_system/AuditLog');
 const User = require('../models/zone1_system/User');
+const { sanitizeAuditValue, safeReason } = require('../services/hrAuditSafetyService');
 const { inTransaction, fail } = require('../services/credentialService');
 const { ingestDeviceEvent, kioskCheckInByIdentifier, buildPersonCodeVariants } = require('../services/attendanceDeviceService');
 const { calculateAttendanceForUserDate, recalculateAttendanceForDate } = require('../services/attendanceCalculationService');
@@ -31,17 +35,19 @@ const {
   createDateTime,
   getWorkDate,
   getWorkDateRange,
+  isValidTime,
   isValidWorkDate,
   startOfWorkDate
 } = require('../utils/dateHelpers');
 
 const employeeRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
+const safeBodyOf = (req) => (req?.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
 const sendError = (res, error) => {
   if (error instanceof TimekeepingError) {
     return res.status(error.statusCode).json({ message: error.message, code: error.code });
   }
-  if (error instanceof InvalidTenantContextError) {
+  if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
     return res.status(403).json({ message: 'Không thể truy cập ngoài phạm vi trường học', error: error.message });
   }
   if (error?.statusCode) {
@@ -53,7 +59,12 @@ const sendError = (res, error) => {
       code: 'DUPLICATE_ADJUSTMENT'
     });
   }
-  if (error?.name === 'CastError') return res.status(400).json({ message: 'Mã định danh dữ liệu không hợp lệ' });
+  if (error?.name === 'ValidationError') {
+    return res.status(422).json({ message: error.message || 'Dữ liệu chấm công không hợp lệ' });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ message: 'Mã định danh dữ liệu không hợp lệ' });
+  }
   console.error('Timekeeping error:', error);
   return res.status(500).json({ message: 'Không thể xử lý yêu cầu chấm công lúc này' });
 };
@@ -62,6 +73,8 @@ const manualCheckIn = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const body = safeBodyOf(req);
+    const cleanNote = typeof body.note === 'string' ? body.note.trim() : '';
     const workDateLabel = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
     const workDate = startOfWorkDate(workDateLabel, DEFAULT_SCHOOL_TIMEZONE);
 
@@ -126,7 +139,7 @@ const manualCheckIn = async (req, res) => {
             status: 'incomplete',
             source: 'manual',
             checkInSource: 'manual',
-            note: req.body.note?.trim() || '',
+            note: cleanNote,
             timezone: DEFAULT_SCHOOL_TIMEZONE,
             finalized: false,
             needsRecalculation: true
@@ -164,6 +177,8 @@ const manualCheckOut = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const body = safeBodyOf(req);
+    const cleanNote = typeof body.note === 'string' ? body.note.trim() : '';
     const now = new Date();
     let workDateLabel = getWorkDate(now, DEFAULT_SCHOOL_TIMEZONE);
     let workDate = startOfWorkDate(workDateLabel, DEFAULT_SCHOOL_TIMEZONE);
@@ -268,7 +283,7 @@ const manualCheckOut = async (req, res) => {
             source: before?.source === 'manual' ? 'manual' : 'merged',
             checkInSource: before?.checkInSource || (before?.checkInTime ? 'manual' : 'biometric'),
             checkOutSource: 'manual',
-            note: req.body?.note?.trim() || before?.note || '',
+            note: cleanNote || before?.note || '',
             timezone: DEFAULT_SCHOOL_TIMEZONE,
             finalized: true,
             needsRecalculation: false,
@@ -302,7 +317,8 @@ const manualCheckOut = async (req, res) => {
 const createAdjustmentDraft = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const document = await createDraft(req.user, req.body, tenantContext);
+    const body = safeBodyOf(req);
+    const document = await createDraft(req.user, body, tenantContext);
     return res.status(201).json({ message: 'Đã tạo phiếu nháp', data: document });
   } catch (error) {
     return sendError(res, error);
@@ -312,7 +328,8 @@ const createAdjustmentDraft = async (req, res) => {
 const updateAdjustmentDraft = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const document = await updateDraft(req.user, req.params.id, req.body, tenantContext);
+    const body = safeBodyOf(req);
+    const document = await updateDraft(req.user, req.params.id, body, tenantContext);
     return res.json({ message: 'Đã cập nhật phiếu điều chỉnh', data: document });
   } catch (error) {
     return sendError(res, error);
@@ -322,7 +339,7 @@ const updateAdjustmentDraft = async (req, res) => {
 const submitAdjustmentDraft = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const body = req.body || {};
+    const body = safeBodyOf(req);
     const version = body.version !== undefined ? body.version : body.expectedVersion;
     const document = await submitDraft(req.user, req.params.id, version, tenantContext);
     return res.json({ message: 'Đã gửi phiếu chờ phê duyệt', data: document });
@@ -334,8 +351,10 @@ const submitAdjustmentDraft = async (req, res) => {
 const cancelAdjustment = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const version = req.body.version !== undefined ? req.body.version : req.body.expectedVersion;
-    const reason = req.body.cancelReason || req.body.reason || '';
+    const body = safeBodyOf(req);
+    const version = body.version !== undefined ? body.version : body.expectedVersion;
+    const rawReason = body.cancelReason !== undefined ? body.cancelReason : (body.reason !== undefined ? body.reason : body.note);
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
     const document = await cancelAdjustmentService(req.user, req.params.id, version, reason, tenantContext);
     return res.json({ message: 'Đã hủy phiếu điều chỉnh', data: document });
   } catch (error) {
@@ -347,7 +366,8 @@ const cancelAdjustment = async (req, res) => {
 const createCorrectionRequest = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const document = await createAndSubmitLegacy(req.user, req.body, tenantContext);
+    const body = safeBodyOf(req);
+    const document = await createAndSubmitLegacy(req.user, body, tenantContext);
     return res.status(201).json({
       message: 'Đã gửi đơn chấm công bù. Đơn đang chờ Admin/Principal phê duyệt.',
       data: document
@@ -455,7 +475,7 @@ const getDailyTimekeeping = async (req, res) => {
       const extKey = String(ev.externalPersonId || '').trim().toUpperCase();
       if (!extKey) continue;
       if (!rawEventsByCode.has(extKey)) rawEventsByCode.set(extKey, []);
-      rawEventsByCode.get(extKey).push(ev.occurredAt);
+      rawEventsByCode.get(extKey).push({ occurredAt: ev.occurredAt, eventType: ev.eventType });
     }
 
     const diffMinutes = (left, right) => Math.max(0, Math.floor((new Date(left).getTime() - new Date(right).getTime()) / 60000));
@@ -474,11 +494,14 @@ const getDailyTimekeeping = async (req, res) => {
           if (list?.length) matchedTimes.push(...list);
         }
         if (matchedTimes.length > 0) {
-          matchedTimes.sort((a, b) => new Date(a) - new Date(b));
-          const firstIn = matchedTimes[0];
-          const lastOut = matchedTimes.length > 1 && (new Date(matchedTimes.at(-1)) - new Date(firstIn) >= 5 * 60000)
-            ? matchedTimes.at(-1)
-            : null;
+          matchedTimes.sort((a, b) => new Date(a.occurredAt) - new Date(b.occurredAt));
+          const firstIn = matchedTimes[0].occurredAt;
+          const explicitOut = [...matchedTimes].reverse().find((x) => x.eventType === 'CHECK_OUT');
+          const lastOut = explicitOut
+            ? explicitOut.occurredAt
+            : matchedTimes.length > 1 && (new Date(matchedTimes.at(-1).occurredAt) - new Date(firstIn) >= 5 * 60000)
+              ? matchedTimes.at(-1).occurredAt
+              : null;
           record = {
             checkInTime: firstIn,
             checkOutTime: lastOut,
@@ -590,8 +613,11 @@ const getPendingCorrectionRequests = async (req, res) => {
 const approveCorrectionRequest = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const version = req.body.version !== undefined ? req.body.version : req.body.expectedVersion;
-    const document = await approveAdjustment(req.user, req.params.id, version, req.body.reviewNote || '', tenantContext);
+    const body = safeBodyOf(req);
+    const version = body.version !== undefined ? body.version : body.expectedVersion;
+    const rawReviewNote = body.reviewNote !== undefined ? body.reviewNote : body.note;
+    const reviewNote = typeof rawReviewNote === 'string' ? rawReviewNote.trim() : '';
+    const document = await approveAdjustment(req.user, req.params.id, version, reviewNote, tenantContext);
     // Tính lại ngay lập tức cho đúng nhân sự & ngày công vừa phê duyệt (không phụ thuộc cron hay request phụ từ trình duyệt)
     if (document?.userId && document?.workDate) {
       await calculateAttendanceForUserDate({
@@ -613,8 +639,12 @@ const approveCorrectionRequest = async (req, res) => {
 const rejectCorrectionRequest = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
-    const version = req.body.version !== undefined ? req.body.version : req.body.expectedVersion;
-    const reason = req.body.reviewNote || req.body.reason || req.body.rejectionReason || '';
+    const body = safeBodyOf(req);
+    const version = body.version !== undefined ? body.version : body.expectedVersion;
+    const rawReason = body.reviewNote !== undefined
+      ? body.reviewNote
+      : (body.reason !== undefined ? body.reason : (body.rejectionReason !== undefined ? body.rejectionReason : body.note));
+    const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
     const document = await rejectAdjustment(req.user, req.params.id, version, reason, tenantContext);
     return res.json({ message: 'Đã từ chối đơn chấm công bù', data: document });
   } catch (error) {
@@ -653,22 +683,370 @@ const receiveDeviceEvent = async (req, res) => {
 
 const kioskCheckIn = async (req, res) => {
   try {
-    if (req.body.action && !['check-in', 'check-out'].includes(req.body.action)) {
+    const body = safeBodyOf(req);
+    const _cleanNote = typeof body.note === 'string' ? body.note.trim() : '';
+    if (body.action !== undefined && body.action !== '' && (typeof body.action !== 'string' || !['check-in', 'check-out'].includes(body.action))) {
       return res.status(400).json({ message: 'Loại chấm công không hợp lệ' });
     }
-    if (req.body.eventType && !['CHECK_IN', 'CHECK_OUT'].includes(String(req.body.eventType).toUpperCase())) {
+    if (body.eventType !== undefined && body.eventType !== '' && (typeof body.eventType !== 'string' || !['CHECK_IN', 'CHECK_OUT'].includes(body.eventType.toUpperCase()))) {
       return res.status(400).json({ message: 'Loại chấm công không hợp lệ' });
     }
-    const eventType = (req.body.action === 'check-out' || String(req.body.eventType || '').toUpperCase() === 'CHECK_OUT')
+    if (body.identifier !== undefined && body.identifier !== null && typeof body.identifier !== 'string' && typeof body.identifier !== 'number') {
+      return res.status(400).json({ message: 'Mã định danh chấm công không hợp lệ' });
+    }
+    const cleanIdentifier = typeof body.identifier === 'string'
+      ? body.identifier.trim()
+      : typeof body.identifier === 'number'
+        ? String(body.identifier)
+        : '';
+    const eventType = (body.action === 'check-out' || (typeof body.eventType === 'string' && body.eventType.toUpperCase() === 'CHECK_OUT'))
       ? 'CHECK_OUT'
       : 'CHECK_IN';
-    const result = await kioskCheckInByIdentifier(req.user, req.body.identifier, eventType, assertTenantContext(req));
+    const result = await kioskCheckInByIdentifier(req.user, cleanIdentifier || _cleanNote, eventType, assertTenantContext(req));
     return res.status(result.duplicate ? 200 : 201).json({
       message: result.duplicate
         ? `${result.employee.name} đã ghi nhận ${eventType === 'CHECK_OUT' ? 'giờ ra' : 'giờ vào'} hôm nay`
         : `Đã ghi nhận ${eventType === 'CHECK_OUT' ? 'giờ ra' : 'giờ vào'} cho ${result.employee.name}`,
       alreadyCheckedIn: result.duplicate,
       data: result
+    });
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
+const normalizeHHmmInput = (value) => {
+  if (typeof value !== 'string') return '';
+  const clean = value.trim();
+  if (!clean) return '';
+  if (/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(clean)) return clean.slice(0, 5);
+  return clean;
+};
+
+/**
+ * Hiệu chỉnh giờ vào/ra thủ công cho nhân sự (`POST /timekeeping/manual-override`)
+ * dành cho Quản trị trường, Hiệu trưởng và Nhân sự (`['admin', 'principal', 'hr']`).
+ * - Chặn HTTP 409 nếu kỳ kế toán của tháng công đã khóa sổ (`closed`).
+ * - Tính lại chính xác số phút đi muộn, về sớm, tổng phút làm việc và ngày công.
+ * - Ghi nhận đầy đủ vào `AuditLog` (`MANUAL_TIMEKEEPING_OVERRIDE`) và `AttendanceAuditLog`.
+ */
+const manualTimekeepingOverride = async (req, res) => {
+  try {
+    const tenantContext = assertTenantContext(req);
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+
+    const body = safeBodyOf(req);
+    const { employeeId, workDate, checkInTime, checkOutTime, reason } = body;
+    if (!employeeId || !mongoose.isValidObjectId(employeeId)) {
+      return res.status(400).json({ message: 'Vui lòng chọn nhân viên hợp lệ để hiệu chỉnh chấm công.' });
+    }
+    const cleanWorkDate = typeof workDate === 'string' ? workDate.trim() : '';
+    if (!isValidWorkDate(cleanWorkDate)) {
+      return res.status(400).json({ message: 'Ngày công phải có định dạng YYYY-MM-DD.' });
+    }
+    if (cleanWorkDate > getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE)) {
+      return res.status(422).json({ message: 'Không thể hiệu chỉnh chấm công cho ngày ở tương lai.' });
+    }
+
+    if (typeof reason !== 'string') {
+      return res.status(422).json({ message: 'Lý do hiệu chỉnh chấm công phải là chuỗi ký tự hợp lệ.' });
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) {
+      return res.status(422).json({ message: 'Lý do hiệu chỉnh chấm công phải có ít nhất 5 ký tự.' });
+    }
+
+    if (checkOutTime !== undefined && checkOutTime !== null && typeof checkOutTime !== 'string') {
+      return res.status(422).json({ message: 'Giờ ra ca phải đúng định dạng HH:mm (ví dụ 16:45).' });
+    }
+    const cleanInTime = normalizeHHmmInput(checkInTime);
+    const cleanOutTime = normalizeHHmmInput(checkOutTime);
+    if (!cleanInTime || !isValidTime(cleanInTime)) {
+      return res.status(422).json({ message: 'Vui lòng nhập giờ vào ca hợp lệ (định dạng HH:mm, ví dụ 07:15).' });
+    }
+    if (cleanOutTime && !isValidTime(cleanOutTime)) {
+      return res.status(422).json({ message: 'Giờ ra ca phải đúng định dạng HH:mm (ví dụ 16:45).' });
+    }
+
+    const result = await inTransaction(async (session) => {
+      // Bước 1: Xác minh quyền người thao tác trong session
+      const currentActor = await User.findOne({
+        _id: req.user._id,
+        role: { $in: ['admin', 'principal', 'hr'] },
+        status: 'active',
+        ...tenantFilter
+      }).session(session);
+      if (!currentActor) {
+        throw fail('Tài khoản thực hiện không còn quyền hoặc đã bị khóa/hạ quyền.', 403);
+      }
+
+      // Bước 2 (KT-07): Kiểm tra khóa sổ kỳ kế toán của tháng chấm công
+      const periodMonth = cleanWorkDate.slice(0, 7);
+      const closedPeriod = await AccountingPeriod.findOne({
+        ...tenantFilter,
+        month: periodMonth,
+        status: 'closed'
+      })
+        .select('month status')
+        .session(session)
+        .lean();
+      if (closedPeriod) {
+        const [yyyy, mm] = periodMonth.split('-');
+        throw fail(`Kỳ kế toán tháng ${mm}/${yyyy} đã khóa sổ nên không thể hiệu chỉnh chấm công.`, 409);
+      }
+
+      // Bước 3: Tải hồ sơ nhân sự và ca làm việc theo ngày
+      const employee = await Employee.findOne({
+        _id: employeeId,
+        status: { $ne: 'resigned' },
+        ...tenantFilter
+      })
+        .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
+        .session(session);
+      if (!employee) {
+        throw fail('Không tìm thấy nhân viên đang làm việc trong phạm vi trường.', 404);
+      }
+
+      const weekday = new Date(`${cleanWorkDate}T00:00:00.000Z`).getUTCDay();
+      const activeShift = await StaffShift.findOne({
+        employeeId: employee._id,
+        status: 'active',
+        validFrom: { $lte: cleanWorkDate },
+        validUntil: { $gte: cleanWorkDate },
+        weekdays: weekday,
+        ...tenantFilter
+      })
+        .session(session)
+        .lean();
+
+      const isOvernightShift = Boolean(activeShift && activeShift.endTime <= activeShift.startTime);
+      const workDateObj = startOfWorkDate(cleanWorkDate, DEFAULT_SCHOOL_TIMEZONE);
+      const checkInDate = createDateTime(cleanWorkDate, cleanInTime, DEFAULT_SCHOOL_TIMEZONE);
+      let checkOutDate = null;
+      if (cleanOutTime) {
+        const outDay = isOvernightShift && cleanOutTime <= cleanInTime
+          ? addWorkDays(cleanWorkDate, 1)
+          : cleanWorkDate;
+        checkOutDate = createDateTime(outDay, cleanOutTime, DEFAULT_SCHOOL_TIMEZONE);
+        if (checkOutDate.getTime() <= checkInDate.getTime()) {
+          throw fail('Giờ ra ca phải sau giờ vào ca.', 422);
+        }
+      }
+
+      const scheduledStartTime = activeShift?.startTime || '08:00';
+      const scheduledEndTime = activeShift?.endTime || '17:00';
+      const scheduledStart = createDateTime(cleanWorkDate, scheduledStartTime, DEFAULT_SCHOOL_TIMEZONE);
+      const scheduledEndDay = isOvernightShift ? addWorkDays(cleanWorkDate, 1) : cleanWorkDate;
+      const scheduledEnd = createDateTime(scheduledEndDay, scheduledEndTime, DEFAULT_SCHOOL_TIMEZONE);
+
+      const lateMinutes = Math.max(0, Math.floor((checkInDate.getTime() - scheduledStart.getTime()) / 60000));
+      const earlyLeaveMinutes = checkOutDate
+        ? Math.max(0, Math.floor((scheduledEnd.getTime() - checkOutDate.getTime()) / 60000))
+        : null;
+      const overtimeMinutes = checkOutDate
+        ? Math.max(0, Math.floor((checkOutDate.getTime() - scheduledEnd.getTime()) / 60000))
+        : null;
+      const workingMinutes = checkOutDate
+        ? Math.max(0, Math.floor((checkOutDate.getTime() - checkInDate.getTime()) / 60000))
+        : 0;
+      const isComplete = Boolean(checkInDate && checkOutDate);
+      const now = new Date();
+      const tenantId = tenantContext.tenantId || null;
+
+      let savedRecord = null;
+      let beforeSnapshot = {};
+
+      // Bước 4: Lưu bản ghi chấm công (hỗ trợ cả nhân sự đã gắn tài khoản Web lẫn chưa gắn tài khoản)
+      const linkedUser =
+        employee.userId && String(employee.userId.tenantId || '') === String(employee.tenantId || '')
+          ? employee.userId
+          : null;
+
+      if (linkedUser) {
+        const beforeDoc = await AttendanceRecord.findOne({
+          userId: linkedUser._id,
+          workDate: workDateObj,
+          ...tenantFilter
+        }).session(session);
+        if (beforeDoc) {
+          beforeSnapshot = {
+            checkInTime: beforeDoc.checkInTime || null,
+            checkOutTime: beforeDoc.checkOutTime || null,
+            lateMinutes: beforeDoc.lateMinutes ?? 0,
+            workingMinutes: beforeDoc.workingMinutes ?? 0,
+            workday: beforeDoc.workday ?? 0,
+            status: beforeDoc.status || 'incomplete'
+          };
+        }
+
+        savedRecord = await AttendanceRecord.findOneAndUpdate(
+          { userId: linkedUser._id, workDate: workDateObj, ...tenantFilter },
+          {
+            $set: {
+              tenantId,
+              employeeName: employee.fullName || employeeName(linkedUser),
+              checkInTime: checkInDate,
+              checkOutTime: checkOutDate,
+              scheduledStartTime,
+              lateMinutes,
+              isLate: lateMinutes > 0,
+              workingMinutes,
+              workday: isComplete ? 1 : 0,
+              status: isComplete ? 'present' : 'incomplete',
+              source: 'manual',
+              checkInSource: 'manual',
+              checkOutSource: checkOutDate ? 'manual' : 'unknown',
+              note: cleanReason.slice(0, 500),
+              timezone: DEFAULT_SCHOOL_TIMEZONE,
+              finalized: isComplete,
+              needsRecalculation: false,
+              calculatedAt: now,
+              calculatedBy: 'admin'
+            },
+            $setOnInsert: { userId: linkedUser._id, workDate: workDateObj }
+          },
+          { new: true, upsert: true, setDefaultsOnInsert: true, session }
+        );
+      } else {
+        if (!employee.employeeCode) {
+          throw fail('Nhân sự chưa có tài khoản đăng nhập và chưa cấp mã nhân viên nên không thể ghi công.', 422);
+        }
+        const { start: dayStart, end: dayEnd } = getWorkDateRange(cleanWorkDate, DEFAULT_SCHOOL_TIMEZONE);
+        const variants = typeof buildPersonCodeVariants === 'function'
+          ? buildPersonCodeVariants(String(employee.employeeCode).toUpperCase())
+          : [String(employee.employeeCode).toUpperCase()];
+        const prevEvents = await RawAttendanceEvent.find({
+          userId: null,
+          subjectType: 'EMPLOYEE',
+          externalPersonId: { $in: variants },
+          workDate: { $gte: dayStart, $lt: dayEnd },
+          isValid: true,
+          ...tenantFilter
+        })
+          .sort({ occurredAt: 1 })
+          .session(session)
+          .lean();
+        if (prevEvents.length > 0) {
+          beforeSnapshot = {
+            checkInTime: prevEvents[0]?.occurredAt || null,
+            checkOutTime: prevEvents.length > 1 ? prevEvents.at(-1)?.occurredAt : null
+          };
+          await RawAttendanceEvent.updateMany(
+            { _id: { $in: prevEvents.map((e) => e._id) }, ...tenantFilter },
+            { $set: { isValid: false, invalidReason: `Thay thế bởi hiệu chỉnh giờ công: ${cleanReason.slice(0, 200)}` } },
+            { session }
+          );
+        }
+        const batchKey = `${employee._id}_${cleanWorkDate}_${now.getTime()}_${new mongoose.Types.ObjectId().toString()}`;
+        const newRawDocs = [
+          {
+            tenantId,
+            deviceId: 'MANUAL_OVERRIDE',
+            externalEventId: `OVR_IN_${batchKey}`,
+            externalPersonId: String(employee.employeeCode).trim().toUpperCase(),
+            mappingStatus: 'MAPPED',
+            subjectType: 'EMPLOYEE',
+            userId: null,
+            employeeName: employee.fullName,
+            workDate: workDateObj,
+            eventType: 'CHECK_IN',
+            source: 'MANUAL_CODE',
+            authenticationMethod: 'MANUAL_CODE',
+            occurredAt: checkInDate,
+            timezone: DEFAULT_SCHOOL_TIMEZONE,
+            isValid: true
+          }
+        ];
+        if (checkOutDate) {
+          newRawDocs.push({
+            tenantId,
+            deviceId: 'MANUAL_OVERRIDE',
+            externalEventId: `OVR_OUT_${batchKey}`,
+            externalPersonId: String(employee.employeeCode).trim().toUpperCase(),
+            mappingStatus: 'MAPPED',
+            subjectType: 'EMPLOYEE',
+            userId: null,
+            employeeName: employee.fullName,
+            workDate: workDateObj,
+            eventType: 'CHECK_OUT',
+            source: 'MANUAL_CODE',
+            authenticationMethod: 'MANUAL_CODE',
+            occurredAt: checkOutDate,
+            timezone: DEFAULT_SCHOOL_TIMEZONE,
+            isValid: true
+          });
+        }
+        await RawAttendanceEvent.insertMany(newRawDocs, { session });
+      }
+
+      const afterSnapshot = {
+        employeeId: String(employee._id),
+        employeeCode: employee.employeeCode || '',
+        employeeName: employee.fullName,
+        workDate: cleanWorkDate,
+        checkInTime: checkInDate,
+        checkOutTime: checkOutDate,
+        lateMinutes,
+        earlyLeaveMinutes,
+        overtimeMinutes,
+        workingMinutes,
+        workday: isComplete ? 1 : 0,
+        status: isComplete ? 'present' : 'incomplete'
+      };
+
+      // Bước 5: Ghi nhật ký kiểm toán vào cả AuditLog ('MANUAL_TIMEKEEPING_OVERRIDE') & AttendanceAuditLog
+      const isSupportSession = Boolean(req.isVendorSupport && req.vendorUsername);
+      const cleanVendor = isSupportSession ? String(req.vendorUsername).replace(/^@+/, '').trim() : '';
+      const actorUsername = isSupportSession ? `SuperAdmin @${cleanVendor}` : (currentActor.username || 'staff');
+      const actorName = isSupportSession
+        ? `SuperAdmin @${cleanVendor} (Phiên hỗ trợ)`
+        : (currentActor.profile?.fullName || currentActor.username || 'Nhân sự');
+      const actorRole = isSupportSession ? 'superadmin_support' : currentActor.role;
+
+      const auditDoc = new AuditLog({
+        ...(tenantId ? { tenantId } : {}),
+        actorId: currentActor._id,
+        actorUsername,
+        actorName,
+        actorRole,
+        action: 'MANUAL_TIMEKEEPING_OVERRIDE',
+        targetType: savedRecord ? 'AttendanceRecord' : 'Employee',
+        targetId: savedRecord ? savedRecord._id : employee._id,
+        before: sanitizeAuditValue(beforeSnapshot),
+        after: sanitizeAuditValue(afterSnapshot),
+        reason: safeReason(`${employee.fullName} (${cleanWorkDate}): ${cleanReason}`).slice(0, 500),
+        occurredAt: now
+      });
+
+      await Promise.all([
+        auditDoc.save({ session }),
+        AttendanceAuditLog.create(
+          [
+            {
+              tenantId,
+              actor: currentActor._id,
+              action: 'ATTENDANCE_RECALCULATED',
+              entity: savedRecord ? 'AttendanceRecord' : 'Employee',
+              entityId: savedRecord ? savedRecord._id : employee._id,
+              oldValue: beforeSnapshot,
+              newValue: afterSnapshot,
+              reason: `[Hiệu chỉnh giờ công] ${employee.fullName} (${cleanWorkDate}): ${cleanReason.slice(0, 400)}`
+            }
+          ],
+          { session }
+        )
+      ]);
+
+      return {
+        record: savedRecord || afterSnapshot,
+        metrics: afterSnapshot
+      };
+    });
+
+    return res.status(200).json({
+      message: `Đã hiệu chỉnh giờ công ngày ${cleanWorkDate.split('-').reverse().join('/')} thành công.`,
+      data: result.record,
+      metrics: result.metrics
     });
   } catch (error) {
     return sendError(res, error);
@@ -705,6 +1083,7 @@ module.exports = {
   listMyAdjustments,
   manualCheckIn,
   manualCheckOut,
+  manualTimekeepingOverride,
   receiveDeviceEvent,
   recalculateAttendance,
   rejectCorrectionRequest,

@@ -4,8 +4,19 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
 const controller = require('../../controllers/guardController');
 const { getRequestSaasMode, isPickupAllowed } = require('../utils/saasMode');
+
+const guardOrSupervisor = (allowedRoles) => async (req, res, next) => {
+  try {
+    if (allowedRoles.includes(req.user?.role)) return next();
+    if (await hasSchoolWideReadAccessAsync(req.user, req)) return next();
+    return res.status(403).json({ success: false, message: 'Bạn không có quyền thực hiện thao tác này' });
+  } catch (err) {
+    return next(err);
+  }
+};
 
 // Defense-in-depth: Guard module gating
 router.use((req, res, next) => {
@@ -19,25 +30,25 @@ router.use((req, res, next) => {
 router.use(schoolAuthMiddleware);
 
 // Gate Operations
-router.get('/dashboard', roleCheck(['guard', 'admin', 'principal']), controller.getDashboard);
-router.get('/status', roleCheck(['guard', 'admin', 'principal']), controller.getDashboard);
+router.get('/dashboard', guardOrSupervisor(['guard', 'admin', 'principal']), controller.getDashboard);
+router.get('/status', guardOrSupervisor(['guard', 'admin', 'principal']), controller.getDashboard);
 router.get('/students', roleCheck(['guard', 'admin', 'principal']), controller.searchStudents);
 router.get('/gate-events', roleCheck(['guard', 'admin', 'principal']), controller.listGateEvents);
 router.post('/gate-events', roleCheck(['guard', 'admin', 'principal']), controller.recordGateEvent);
-router.get('/visitors', roleCheck(['guard', 'admin', 'principal']), controller.listVisitors);
+router.get('/visitors', guardOrSupervisor(['guard', 'admin', 'principal']), controller.listVisitors);
 router.post('/visitors', roleCheck(['guard', 'admin', 'principal']), controller.createVisitor);
 router.patch('/visitors/:id/check-out', roleCheck(['guard', 'admin', 'principal']), controller.checkoutVisitor);
 
 // Security Incidents
-router.get('/incidents', roleCheck(['guard', 'admin', 'principal']), controller.listIncidents);
+router.get('/incidents', guardOrSupervisor(['guard', 'admin', 'principal']), controller.listIncidents);
 router.post('/incidents', roleCheck(['guard', 'admin', 'principal']), controller.createIncident);
 router.patch('/incidents/:id', roleCheck(['guard', 'admin', 'principal']), controller.updateIncident);
 router.patch('/incidents/:id/acknowledge', roleCheck(['admin', 'principal']), controller.acknowledgeIncident);
 router.patch('/incidents/:id/management-instruction', roleCheck(['admin', 'principal']), controller.addManagementInstruction);
 
 // Shift Handovers
-router.get('/handovers', roleCheck(['guard', 'admin', 'principal']), controller.listHandovers);
-router.get('/receivers', roleCheck(['guard', 'admin', 'principal']), controller.listReceivers);
+router.get('/handovers', guardOrSupervisor(['guard', 'admin', 'principal']), controller.listHandovers);
+router.get('/receivers', guardOrSupervisor(['guard', 'admin', 'principal']), controller.listReceivers);
 router.post('/handovers', roleCheck(['guard', 'admin', 'principal']), controller.createHandover);
 router.patch('/handovers/:id/accept', roleCheck(['guard', 'admin', 'principal']), controller.acceptHandover);
 
@@ -55,7 +66,7 @@ router.patch('/deliveries/:id/check-out', roleCheck(['guard', 'admin', 'principa
 // Emergency Mode
 router.get('/emergency-mode', roleCheck(['guard', 'admin', 'principal', 'teacher']), controller.getEmergencyMode);
 router.post('/emergency-mode', roleCheck(['guard', 'admin', 'principal']), controller.activateEmergencyMode);
-router.patch('/emergency-mode/:id/resolve', roleCheck(['guard', 'admin', 'principal']), controller.resolveEmergencyMode);
+router.patch('/emergency-mode/:id/resolve', guardOrSupervisor(['admin', 'principal']), controller.resolveEmergencyMode);
 router.get('/reports', roleCheck(['admin', 'principal']), controller.getGuardReport);
 
 module.exports = router;

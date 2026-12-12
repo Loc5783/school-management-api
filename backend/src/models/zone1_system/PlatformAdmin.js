@@ -7,6 +7,19 @@ const PlatformAdminSchema = new mongoose.Schema({
     unique: true,
     trim: true
   },
+  fullName: {
+    type: String,
+    trim: true,
+    maxlength: 120,
+    default: 'Quản trị Tổng Hệ thống (Đa trường)'
+  },
+  email: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    maxlength: 160,
+    default: ''
+  },
   passwordHash: {
     type: String,
     required: true
@@ -40,9 +53,36 @@ const PlatformAdminSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  twoFactorMethod: {
+    type: String,
+    enum: ['totp', 'email'],
+    default: 'totp'
+  },
+  totpEnabled: {
+    type: Boolean,
+    default: false
+  },
+  emailOtpEnabled: {
+    type: Boolean,
+    default: false
+  },
   pendingTotpSecret: {
     type: String,
     default: ''
+  },
+  pendingEmailAddress: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    default: ''
+  },
+  pendingEmailOtpHash: {
+    type: String,
+    default: ''
+  },
+  pendingEmailOtpExpiresAt: {
+    type: Date,
+    default: null
   },
   status: {
     type: String,
@@ -62,6 +102,8 @@ PlatformAdminSchema.set('toJSON', {
     delete ret.totpSecretIv;
     delete ret.totpSecretTag;
     delete ret.pendingTotpSecret;
+    delete ret.pendingEmailOtpHash;
+    delete ret.pendingEmailOtpExpiresAt;
     return ret;
   }
 });
@@ -70,9 +112,14 @@ PlatformAdminSchema.methods.toSafeObject = function() {
   return {
     _id: this._id,
     username: this.username,
+    fullName: this.fullName || 'Quản trị Tổng Hệ thống (Đa trường)',
+    email: this.email || '',
     role: this.role,
     authVersion: this.authVersion,
     twoFactorEnabled: Boolean(this.twoFactorEnabled),
+    twoFactorMethod: this.twoFactorMethod || 'totp',
+    totpEnabled: Boolean(this.totpEnabled || (this.twoFactorEnabled && this.twoFactorMethod !== 'email')),
+    emailOtpEnabled: Boolean(this.emailOtpEnabled || (this.twoFactorEnabled && this.twoFactorMethod === 'email')),
     status: this.status,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt

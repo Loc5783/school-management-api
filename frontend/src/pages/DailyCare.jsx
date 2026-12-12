@@ -564,6 +564,15 @@ export default function DailyCare() {
     }
   };
 
+  useEffect(() => {
+    if (!pendingBroadcast) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !saving) setPendingBroadcast(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingBroadcast, saving]);
+
   const sendAnnouncement = async (event) => {
     event.preventDefault();
     if (saving) return;
@@ -572,7 +581,7 @@ export default function DailyCare() {
       showBanner(
         'warning',
         'Chưa chọn lớp nhận thông báo',
-        'Vui lòng bấm chọn ít nhất 1 lớp học ở khung "Chọn lớp nhận thông báo" trước khi bấm Gửi.'
+        'Vui lòng chọn ít nhất 1 lớp nhận thông báo trước khi gửi.'
       );
       return;
     }
@@ -582,13 +591,13 @@ export default function DailyCare() {
     if (!cleanTitle || !cleanContent) {
       showBanner(
         'warning',
-        'Thiếu tiêu đề hoặc nội dung dặn dò',
-        'Vui lòng nhập đầy đủ cả Tiêu đề và Nội dung thông báo để Phụ huynh dễ theo dõi.'
+        'Thiếu tiêu đề hoặc nội dung',
+        'Vui lòng nhập đủ Tiêu đề và Nội dung thông báo.'
       );
       return;
     }
 
-    if (selectedAnnouncementClassIds.length > 1) {
+    if (selectedAnnouncementClassIds.length >= 1) {
       setPendingBroadcast({
         classIds: [...selectedAnnouncementClassIds],
         classNames: selectedAnnouncementClasses.map((c) => c.name),
@@ -597,10 +606,7 @@ export default function DailyCare() {
         title: cleanTitle,
         content: cleanContent
       });
-      return;
     }
-
-    await executeAnnouncementBroadcast(selectedAnnouncementClassIds, cleanTitle, cleanContent);
   };
 
   return (
@@ -711,7 +717,7 @@ export default function DailyCare() {
                 onClick={() => setActiveMode('care')}
               >
                 <Icon name="attendance" size={19} />
-                <span>1. Ghi Sổ Chăm Sóc Hằng Ngày ({careReports.length} bản đã lưu)</span>
+                <span>1. Nhật ký Ăn ngủ &amp; Sức khỏe</span>
               </button>
 
               <button
@@ -722,7 +728,7 @@ export default function DailyCare() {
                 onClick={() => setActiveMode('announcement')}
               >
                 <Icon name="bell" size={19} />
-                <span>2. Gửi Thông Báo Chung Cho Phụ Huynh ({announcements.length} tin đã gửi)</span>
+                <span>2. Thông báo Phụ huynh lớp</span>
               </button>
             </div>
 
@@ -814,19 +820,18 @@ export default function DailyCare() {
                     {loadedReportMeta && (
                       <div className="dc-inline-alert is-info">
                         <span>
-                          <strong>Đang mở bản ghi đã lưu:</strong> Lớp {activeCareClass?.name} ngày{' '}
-                          {formatDateVN(care.reportDate)} đã được <strong>{loadedReportMeta.recordedByName}</strong> lưu trước đó. Bạn có thể bổ sung thêm nhận xét hoặc gắn lưu ý riêng rồi bấm Lưu cập nhật.
+                          <strong>Đã có bản lưu ngày {formatDateVN(care.reportDate)}</strong> ({loadedReportMeta.recordedByName}). Bạn có thể bổ sung rồi bấm Lưu cập nhật.
                         </span>
                         <button
                           type="button"
                           className="button button-secondary"
-                          style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5 }}
+                          style={{ minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
                           onClick={() => {
                             setCare(createEmptyCare(care.classroomId, care.reportDate));
                             setLoadedReportMeta(null);
                           }}
                         >
-                          Làm trắng để nhập mới
+                          Làm trắng
                         </button>
                       </div>
                     )}
@@ -834,7 +839,7 @@ export default function DailyCare() {
                     {activeCareClass && activeCareClass.studentCount === 0 && !loadingStudents && classStudents.length === 0 && (
                       <div className="dc-inline-alert is-warning">
                         <span>
-                          <strong>Lưu ý sĩ số lớp:</strong> Lớp <strong>{activeCareClass.name}</strong> hiện chưa có học sinh đang theo học. Bạn vẫn có thể lưu sổ nháp cho lớp, nhưng sẽ chưa có Phụ huynh nhận thông báo.
+                          Lớp <strong>{activeCareClass.name}</strong> hiện chưa có học sinh đang theo học.
                         </span>
                       </div>
                     )}
@@ -898,10 +903,10 @@ export default function DailyCare() {
                       >
                         <div>
                           <strong style={{ fontSize: '15px', color: '#92400e', display: 'block' }}>
-                            Lưu ý riêng cho từng học sinh ({classStudents.length} bé trong lớp — chỉ Phụ huynh của bé đó nhìn thấy)
+                            Lưu ý riêng từng học sinh ({classStudents.length} bé — chỉ Phụ huynh bé đó thấy)
                           </strong>
                           <small style={{ fontSize: '13px', color: '#475569' }}>
-                            Dùng khi bé biếng ăn, ho sổ mũi, té xước nhẹ hoặc cần dặn Phụ huynh theo dõi thêm tối nay.
+                            Ghi chú riêng khi trẻ biếng ăn, ho sổ mũi hoặc cần gia đình theo dõi thêm.
                           </small>
                         </div>
                         <button
@@ -1093,12 +1098,10 @@ export default function DailyCare() {
                       })}
                     </div>
 
-                    {/* Thanh tóm tắt đối tượng nhận & Cảnh báo thông minh trước khi gửi */}
+                    {/* Thanh tóm tắt đối tượng nhận gọn gàng trước khi gửi */}
                     {announcementSummary.count === 0 ? (
                       <div className="dc-inline-alert is-error">
-                        <span>
-                          <strong>Chưa chọn lớp nhận tin:</strong> Hãy bấm chọn ít nhất 1 lớp ở trên để mở nút Gửi thông báo.
-                        </span>
+                        <span>Hãy chọn ít nhất 1 lớp học ở trên để gửi thông báo.</span>
                       </div>
                     ) : (
                       <div
@@ -1111,29 +1114,13 @@ export default function DailyCare() {
                         }`}
                       >
                         <span>
-                          <strong>Sẽ gửi tới ({announcementSummary.count} lớp):</strong>{' '}
-                          {selectedAnnouncementClasses.map((c) => c.name).join(', ')} · Tổng cộng{' '}
+                          <strong>Đối tượng nhận ({announcementSummary.count} lớp):</strong>{' '}
+                          {selectedAnnouncementClasses.map((c) => c.name).join(', ')} ·{' '}
                           <strong>{announcementSummary.totalStudents} học sinh</strong>
                           {typeof announcementSummary.totalActiveParents === 'number' && (
-                            <>
-                              {' '}
-                              · <strong>{announcementSummary.totalActiveParents} tài khoản Phụ huynh</strong> nhận thông báo đẩy
-                            </>
+                            <> · <strong>{announcementSummary.totalActiveParents} TK Phụ huynh</strong></>
                           )}
                           .
-                          {announcementSummary.emptyClasses.length > 0 && (
-                            <>
-                              {' '}
-                              (Lưu ý: Lớp{' '}
-                              <strong>{announcementSummary.emptyClasses.map((c) => c.name).join(', ')}</strong> hiện chưa có học sinh nên sẽ chưa có Phụ huynh nhận chuông báo).
-                            </>
-                          )}
-                          {announcementSummary.totalStudents > 0 && announcementSummary.totalActiveParents === 0 && (
-                            <>
-                              {' '}
-                              (Bảng tin vẫn được đăng trên Cổng Phụ huynh, nhưng hiện chưa có tài khoản Phụ huynh nào kích hoạt chuông báo).
-                            </>
-                          )}
                         </span>
                       </div>
                     )}
@@ -1298,7 +1285,7 @@ export default function DailyCare() {
         )}
       </div>
 
-      {/* Hộp thoại xác nhận trước khi phát thông báo đồng loạt nhiều lớp — render qua Portal ra document.body để không bị khóa tương tác bởi ModalInteractionGuard */}
+      {/* Hộp thoại xác nhận trước khi phát thông báo lớp — render qua Portal ra document.body */}
       {pendingBroadcast &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1313,10 +1300,12 @@ export default function DailyCare() {
             <div className="modal-head">
               <div>
                 <p className="card-kicker" style={{ color: '#1B6B32' }}>
-                  XÁC NHẬN PHÁT THÔNG BÁO ĐỒNG LOẠT
+                  XÁC NHẬN PHÁT THÔNG BÁO LỚP
                 </p>
                 <h2 id="dc-broadcast-confirm-title" style={{ margin: '2px 0 0', fontSize: 18 }}>
-                  Gửi thông báo tới {pendingBroadcast.classIds.length} lớp học?
+                  {pendingBroadcast.classIds.length === 1
+                    ? `Gửi thông báo tới Lớp ${pendingBroadcast.classNames[0] || ''}?`
+                    : `Gửi thông báo tới ${pendingBroadcast.classIds.length} lớp học?`}
                 </h2>
               </div>
               <button
@@ -1382,7 +1371,11 @@ export default function DailyCare() {
                   }
                 >
                   <Icon name="send" size={16} />
-                  {saving ? 'Đang gửi...' : `Xác nhận gửi ${pendingBroadcast.classIds.length} lớp`}
+                  {saving
+                    ? 'Đang gửi...'
+                    : pendingBroadcast.classIds.length === 1
+                      ? `Xác nhận gửi Lớp ${pendingBroadcast.classNames[0] || ''}`
+                      : `Xác nhận gửi ${pendingBroadcast.classIds.length} lớp`}
                 </button>
               </div>
             </div>

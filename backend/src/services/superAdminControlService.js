@@ -39,13 +39,14 @@ const { ensureAllPermissions } = require('./defaultAdminBootstrapService');
 const { generateNextPersonCode } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { buildVietnameseSearchRegex, stripVietnameseDiacritics, validateVietnamesePhone } = require('../utils/vietnameseSearch');
+const { encryptSmtpAppPassword } = require('./systemEmailService');
 
 const ALL_MODULE_DEFINITIONS = [
   {
     key: 'classrooms',
     group: 'Lớp học & Học sinh',
-    label: 'Quản lý Lớp học của trường',
-    desc: 'Cho phép trường tự tạo, sửa, xóa lớp học, cấu hình nhóm tuổi, sĩ số & phân công giáo viên đứng lớp',
+    label: 'Quản lý Lớp học',
+    desc: 'Tạo lớp, nhóm tuổi, sĩ số & phân công giáo viên',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -54,8 +55,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'students',
     group: 'Lớp học & Học sinh',
-    label: 'Quản lý Hồ sơ & Y tế Học sinh',
-    desc: 'Tiếp nhận học sinh mới, nhập Excel, theo dõi dị ứng, sức khỏe & điều chuyển lớp trong trường',
+    label: 'Hồ sơ & Y tế Học sinh',
+    desc: 'Tiếp nhận bé, nhập Excel, dị ứng & chuyển lớp',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -64,8 +65,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'attendance',
     group: 'Lớp học & Học sinh',
-    label: 'Điểm danh Lớp & Đơn xin nghỉ',
-    desc: 'Điểm danh đón/trả trẻ hằng ngày, thống kê vắng mặt & duyệt đơn xin nghỉ phép',
+    label: 'Điểm danh & Đơn xin nghỉ',
+    desc: 'Điểm danh hằng ngày, thống kê vắng & duyệt nghỉ phép',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -74,8 +75,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'daily_care',
     group: 'Lớp học & Học sinh',
-    label: 'Sổ chăm sóc bé hằng ngày',
-    desc: 'Cập nhật tình hình ăn, ngủ, vệ sinh, nhận xét cuối ngày gửi cho Phụ huynh',
+    label: 'Sổ chăm sóc hằng ngày',
+    desc: 'Cập nhật ăn, ngủ, vệ sinh gửi Phụ huynh cuối ngày',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
     defaultAddonPrice: 10000,
@@ -84,8 +85,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'pickups',
     group: 'An ninh, Bán trú & Chấm công',
-    label: 'Đón trả trẻ & Xác thực Mã QR',
-    desc: 'Quản lý người đón hợp lệ, cấp mã QR đón trẻ & đối chiếu an toàn bàn giao',
+    label: 'Đón trả trẻ bằng Mã QR',
+    desc: 'Người đón hợp lệ & quét QR bàn giao trẻ an toàn',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
     defaultAddonPrice: 15000,
@@ -94,8 +95,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'guard',
     group: 'An ninh, Bán trú & Chấm công',
-    label: 'An ninh Trực cổng & Khách ra vào',
-    desc: 'Sổ trực cổng bảo vệ, ghi nhận khách thăm, giao nhận thực phẩm & sự cố an ninh',
+    label: 'An ninh Trực cổng',
+    desc: 'Sổ khách ra vào, giao nhận thực phẩm & trực cổng',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
     defaultAddonPrice: 600000,
@@ -104,8 +105,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'nutrition',
     group: 'An ninh, Bán trú & Chấm công',
-    label: 'Bếp ăn Bán trú, Thực đơn & Lưu mẫu 24h',
-    desc: 'Chốt suất nấu theo điểm danh thực tế, thực đơn tuần, kho thực phẩm & lưu mẫu 24h cho Đầu bếp',
+    label: 'Bếp ăn, Thực đơn & Lưu mẫu',
+    desc: 'Thực đơn tuần, suất nấu, kho thực phẩm & lưu mẫu 24h',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
     defaultAddonPrice: 20000,
@@ -114,8 +115,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'timekeeping',
     group: 'An ninh, Bán trú & Chấm công',
-    label: 'Máy chấm công Khuôn mặt & Cầu nối LAN',
-    desc: 'Kết nối máy chấm công Hikvision tại trường, kéo/đẩy ảnh khuôn mặt 2 chiều & Webhook',
+    label: 'Máy chấm công Khuôn mặt',
+    desc: 'Kết nối máy Hikvision, đồng bộ khuôn mặt & Webhook',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
     defaultAddonPrice: 1200000,
@@ -124,8 +125,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'accounts',
     group: 'Nhân sự, Phân quyền & Tài chính',
-    label: 'Cấp phát Tài khoản & Phân quyền nội bộ',
-    desc: 'Cho phép trường tự cấp tài khoản Hiệu trưởng, Giáo viên, Kế toán, HR, Bếp, Nhân viên & Phụ huynh',
+    label: 'Tài khoản & Phân quyền',
+    desc: 'Cấp tài khoản Ban giám hiệu, Giáo viên, Nhân sự & Phụ huynh',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -134,8 +135,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'hr',
     group: 'Nhân sự, Phân quyền & Tài chính',
-    label: 'Hồ sơ Nhân sự, Phân ca & Bảng lương',
-    desc: 'Quản lý hợp đồng lao động, phân công ca trực/dạy thay, đơn nghỉ phép & tính lương tháng',
+    label: 'Nhân sự, Phân ca & Lương',
+    desc: 'Hồ sơ nhân viên, ca trực, nghỉ phép & tính lương tháng',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
     defaultAddonPrice: 1000000,
@@ -144,8 +145,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'finance',
     group: 'Nhân sự, Phân quyền & Tài chính',
-    label: 'Thu Học phí, Kế toán & Sổ quỹ',
-    desc: 'Thiết lập biểu phí, phát hành hóa đơn, gạch nợ, hoàn tiền ăn, chi vận hành & đối soát sổ quỹ',
+    label: 'Học phí, Kế toán & Sổ quỹ',
+    desc: 'Phát hành phiếu thu, gạch nợ, hoàn tiền ăn & sổ quỹ',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
     defaultAddonPrice: 15000,
@@ -154,8 +155,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'procurement',
     group: 'Nhân sự, Phân quyền & Tài chính',
-    label: 'Cơ sở vật chất & Mua sắm vật tư',
-    desc: 'Quản lý danh mục tài sản lớp học/bếp, đề xuất mua sắm học cụ & theo dõi bảo trì',
+    label: 'Tài sản & Mua sắm vật tư',
+    desc: 'Quản lý thiết bị lớp/bếp, đề xuất mua sắm & bảo trì',
     tier: 'addon',
     defaultPricingMode: 'flat_school_year',
     defaultAddonPrice: 600000,
@@ -164,8 +165,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'reports',
     group: 'Điều hành Giám đốc & Tương tác Phụ huynh',
-    label: 'Sổ điều hành Giám đốc & Báo cáo tổng hợp',
-    desc: 'Bảng điều hành Hiệu trưởng, giao việc bộ phận, chỉ đạo nội bộ & báo cáo toàn trường',
+    label: 'Điều hành & Báo cáo trường',
+    desc: 'Bảng điều hành Hiệu trưởng, giao việc & báo cáo tổng hợp',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -174,8 +175,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'chat',
     group: 'Điều hành Giám đốc & Tương tác Phụ huynh',
-    label: 'Tin nhắn trực tiếp Giáo viên – Phụ huynh',
-    desc: 'Kênh nhắn tin trao đổi trực tiếp 1-1 giữa giáo viên lớp và phụ huynh học sinh',
+    label: 'Tin nhắn Giáo viên – Phụ huynh',
+    desc: 'Nhắn tin trao đổi trực tiếp 1-1 giữa giáo viên và phụ huynh',
     tier: 'addon',
     defaultPricingMode: 'per_student_year',
     defaultAddonPrice: 10000,
@@ -184,8 +185,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'feedback',
     group: 'Điều hành Giám đốc & Tương tác Phụ huynh',
-    label: 'Phản hồi Phụ huynh & Duyệt sửa hồ sơ',
-    desc: 'Tiếp nhận góp ý từ phụ huynh và phê duyệt yêu cầu điều chỉnh thông tin học sinh',
+    label: 'Góp ý & Duyệt sửa hồ sơ',
+    desc: 'Tiếp nhận góp ý và duyệt yêu cầu cập nhật từ phụ huynh',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -194,8 +195,8 @@ const ALL_MODULE_DEFINITIONS = [
   {
     key: 'notifications',
     group: 'Điều hành Giám đốc & Tương tác Phụ huynh',
-    label: 'Bảng tin & Thông báo Nội bộ trường',
-    desc: 'Đăng thông báo nội bộ toàn trường và gửi nhắc việc qua chuông thông báo thời gian thực',
+    label: 'Bảng tin & Thông báo trường',
+    desc: 'Đăng bản tin toàn trường và gửi thông báo tự động',
     tier: 'core',
     defaultPricingMode: 'included',
     defaultAddonPrice: 0,
@@ -258,7 +259,31 @@ const DEFAULT_SYSTEM_SETTINGS = {
     coreModules: DEFAULT_CORE_MODULES,
     addonCatalog: DEFAULT_ADDON_CATALOG
   },
+  emailConfig: {
+    enabled: false,
+    provider: 'gmail',
+    smtpHost: 'smtp.gmail.com',
+    smtpPort: 465,
+    secure: true,
+    senderEmail: '',
+    senderName: 'Hệ thống Quản lý Mầm non Kindexa',
+    hasAppPassword: false
+  },
   updatedBy: 'system'
+};
+
+const sanitizePublicEmailConfig = (rawEmailCfg = {}) => {
+  const port = Number.isInteger(Number(rawEmailCfg?.smtpPort)) ? Number(rawEmailCfg.smtpPort) : 465;
+  return {
+    enabled: Boolean(rawEmailCfg?.enabled),
+    provider: rawEmailCfg?.provider === 'custom_smtp' ? 'custom_smtp' : 'gmail',
+    smtpHost: String(rawEmailCfg?.smtpHost || 'smtp.gmail.com').trim() || 'smtp.gmail.com',
+    smtpPort: port,
+    secure: rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : port === 465,
+    senderEmail: String(rawEmailCfg?.senderEmail || '').trim().toLowerCase(),
+    senderName: String(rawEmailCfg?.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
+    hasAppPassword: Boolean(rawEmailCfg?.appPasswordEncrypted || rawEmailCfg?.hasAppPassword)
+  };
 };
 
 /**
@@ -514,7 +539,8 @@ const getSystemSettings = async ({ bypassCache = false } = {}) => {
       maintenanceMode: { ...DEFAULT_SYSTEM_SETTINGS.maintenanceMode, ...(doc.maintenanceMode || {}) },
       preschoolStandards: { ...DEFAULT_SYSTEM_SETTINGS.preschoolStandards, ...(doc.preschoolStandards || {}) },
       securityPolicy: { ...DEFAULT_SYSTEM_SETTINGS.securityPolicy, ...(doc.securityPolicy || {}) },
-      saasPricing: normalizeSaasPricingConfig(doc.saasPricing)
+      saasPricing: normalizeSaasPricingConfig(doc.saasPricing),
+      emailConfig: sanitizePublicEmailConfig(doc.emailConfig)
     };
   }
 
@@ -751,6 +777,87 @@ const updateSystemSettings = async (payload = {}, actor) => {
     });
   }
 
+  // Đọc bản ghi gốc trong DB để bảo toàn mật khẩu ứng dụng Gmail đã mã hóa khi không đổi mật khẩu mới
+  const rawStoredDoc = await SystemSetting.findOne({ key: 'GLOBAL_CONFIG' }).select('emailConfig').lean();
+  const storedEmailCfg = rawStoredDoc?.emailConfig || {};
+  const emailConfigToSave = {
+    enabled: Boolean(storedEmailCfg.enabled),
+    provider: storedEmailCfg.provider === 'custom_smtp' ? 'custom_smtp' : 'gmail',
+    smtpHost: String(storedEmailCfg.smtpHost || 'smtp.gmail.com').trim() || 'smtp.gmail.com',
+    smtpPort: Number(storedEmailCfg.smtpPort) || 465,
+    secure: storedEmailCfg.secure !== undefined ? Boolean(storedEmailCfg.secure) : true,
+    senderEmail: String(storedEmailCfg.senderEmail || '').trim().toLowerCase(),
+    senderName: String(storedEmailCfg.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
+    appPasswordEncrypted: storedEmailCfg.appPasswordEncrypted || '',
+    appPasswordIv: storedEmailCfg.appPasswordIv || '',
+    appPasswordTag: storedEmailCfg.appPasswordTag || ''
+  };
+
+  if (payload.emailConfig && typeof payload.emailConfig === 'object') {
+    const ec = payload.emailConfig;
+    if (ec.enabled !== undefined) {
+      emailConfigToSave.enabled = Boolean(ec.enabled);
+    }
+    if (ec.provider != null) {
+      emailConfigToSave.provider = ec.provider === 'custom_smtp' ? 'custom_smtp' : 'gmail';
+    }
+    if (ec.smtpHost != null) {
+      const host = String(ec.smtpHost).trim();
+      if (!host || host.length > 160 || /\s/.test(host)) {
+        throw Object.assign(new Error('Máy chủ SMTP không hợp lệ (VD: smtp.gmail.com)'), { statusCode: 422 });
+      }
+      emailConfigToSave.smtpHost = host;
+    }
+    if (ec.smtpPort != null) {
+      const port = Number(ec.smtpPort);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw Object.assign(new Error('Cổng SMTP phải là số nguyên từ 1 đến 65535 (Gmail chuẩn là 465 hoặc 587)'), { statusCode: 422 });
+      }
+      emailConfigToSave.smtpPort = port;
+      if (ec.secure === undefined) {
+        emailConfigToSave.secure = port === 465;
+      }
+    }
+    if (ec.secure !== undefined) {
+      emailConfigToSave.secure = Boolean(ec.secure);
+    }
+    if (ec.senderEmail != null) {
+      const cleanSender = String(ec.senderEmail).trim().toLowerCase();
+      if (cleanSender && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanSender)) {
+        throw Object.assign(new Error('Địa chỉ Gmail gửi đi không đúng định dạng email'), { statusCode: 422 });
+      }
+      emailConfigToSave.senderEmail = cleanSender;
+    }
+    if (ec.senderName != null) {
+      const cleanSenderName = String(ec.senderName).trim().slice(0, 160);
+      emailConfigToSave.senderName = cleanSenderName || 'Hệ thống Quản lý Mầm non Kindexa';
+    }
+    if (ec.clearAppPassword === true) {
+      emailConfigToSave.appPasswordEncrypted = '';
+      emailConfigToSave.appPasswordIv = '';
+      emailConfigToSave.appPasswordTag = '';
+    } else if (typeof ec.appPassword === 'string' && ec.appPassword.replace(/\s+/g, '').length > 0) {
+      const cleanAppPass = ec.appPassword.replace(/\s+/g, '');
+      if (cleanAppPass.length < 8 || cleanAppPass.length > 128) {
+        throw Object.assign(
+          new Error('Mật khẩu ứng dụng Gmail phải từ 8 đến 128 ký tự (Google App Password chuẩn gồm 16 ký tự)'),
+          { statusCode: 422 }
+        );
+      }
+      const enc = encryptSmtpAppPassword(cleanAppPass);
+      emailConfigToSave.appPasswordEncrypted = enc.encrypted;
+      emailConfigToSave.appPasswordIv = enc.iv;
+      emailConfigToSave.appPasswordTag = enc.tag;
+    }
+
+    if (emailConfigToSave.enabled && (!emailConfigToSave.senderEmail || !emailConfigToSave.appPasswordEncrypted)) {
+      throw Object.assign(
+        new Error('Để bật dịch vụ gửi Gmail hệ thống, vui lòng nhập đầy đủ Địa chỉ Gmail gửi đi và Mật khẩu ứng dụng 16 ký tự'),
+        { statusCode: 422 }
+      );
+    }
+  }
+
   const updated = await SystemSetting.findOneAndUpdate(
     { key: 'GLOBAL_CONFIG' },
     {
@@ -760,6 +867,7 @@ const updateSystemSettings = async (payload = {}, actor) => {
         maintenanceMode,
         preschoolStandards,
         securityPolicy,
+        emailConfig: emailConfigToSave,
         saasPricing: {
           basePricePerStudentYear: saasPricingToSave.basePricePerStudentYear,
           minBillableStudentsPerSchool: saasPricingToSave.minBillableStudentsPerSchool,
@@ -797,7 +905,8 @@ const updateSystemSettings = async (payload = {}, actor) => {
 
   return {
     ...updated,
-    saasPricing: saasPricingToSave
+    saasPricing: saasPricingToSave,
+    emailConfig: sanitizePublicEmailConfig(emailConfigToSave)
   };
 };
 
@@ -1278,6 +1387,9 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       subscriptionPlan: t.subscriptionPlan || 'professional',
       licenseExpiresAt: t.licenseExpiresAt || null,
       status: t.status,
+      suspendedReason: t.suspendedReason || '',
+      suspendedAt: t.suspendedAt || null,
+      suspendedBy: t.suspendedBy || '',
       enabledModules,
       moduleGateConfigured: Boolean(t.config?.moduleGateConfigured),
       quotas,
@@ -1940,6 +2052,9 @@ const getSchoolDetailedReport = async (tenantId) => {
       subscriptionPlan: tenant.subscriptionPlan || 'professional',
       licenseExpiresAt: tenant.licenseExpiresAt || null,
       status: tenant.status,
+      suspendedReason: tenant.suspendedReason || '',
+      suspendedAt: tenant.suspendedAt || null,
+      suspendedBy: tenant.suspendedBy || '',
       enabledModules,
       quotas: {
         maxCampuses: tenant.quotas?.maxCampuses || settings.preschoolStandards.defaultMaxCampusesPerSchool || 10,
@@ -1994,9 +2109,35 @@ const getSchoolDetailedReport = async (tenantId) => {
 };
 
 /**
+ * Xây dựng điều kiện lọc khoảng ngày (`fromDate` -> `toDate`, định dạng `YYYY-MM-DD`) theo múi giờ Việt Nam (`+07:00`).
+ *
+ * @param {string | undefined} rawFromDate
+ * @param {string | undefined} rawToDate
+ * @returns {{ $gte?: Date, $lte?: Date } | null}
+ */
+const buildVietnamAuditDateRange = (rawFromDate, rawToDate) => {
+  const ymdRegex = /^\d{4}-\d{2}-\d{2}$/;
+  const fromStr = typeof rawFromDate === 'string' && ymdRegex.test(rawFromDate.trim()) ? rawFromDate.trim() : '';
+  const toStr = typeof rawToDate === 'string' && ymdRegex.test(rawToDate.trim()) ? rawToDate.trim() : '';
+  if (!fromStr && !toStr) return null;
+
+  const [effFrom, effTo] = fromStr && toStr && fromStr > toStr ? [toStr, fromStr] : [fromStr, toStr];
+  const range = {};
+  if (effFrom) {
+    const start = new Date(`${effFrom}T00:00:00.000+07:00`);
+    if (!Number.isNaN(start.getTime())) range.$gte = start;
+  }
+  if (effTo) {
+    const end = new Date(`${effTo}T23:59:59.999+07:00`);
+    if (!Number.isNaN(end.getTime())) range.$lte = end;
+  }
+  return Object.keys(range).length > 0 ? range : null;
+};
+
+/**
  * Truy vấn nhật ký thao tác cấp Hệ thống (`PlatformAuditLog`) có phân trang & bộ lọc.
  *
- * @param {{ page?: number, limit?: number, action?: string, search?: string }} query
+ * @param {{ page?: number, limit?: number, action?: string, search?: string, fromDate?: string, toDate?: string }} query
  * @returns {Promise<object>}
  */
 const listPlatformAuditLogs = async (query = {}) => {
@@ -2006,6 +2147,10 @@ const listPlatformAuditLogs = async (query = {}) => {
 
   if (query.action && String(query.action).trim()) {
     filter.action = String(query.action).trim();
+  }
+  const dateRange = buildVietnamAuditDateRange(query.fromDate, query.toDate);
+  if (dateRange) {
+    filter.createdAt = dateRange;
   }
   if (query.search && String(query.search).trim()) {
     const vnPattern = buildVietnameseSearchRegex(query.search);
@@ -2099,11 +2244,16 @@ const listSchoolOperationalLogs = async (query = {}) => {
       ).map((t) => t._id)
       : [];
 
+  const dateRange = buildVietnamAuditDateRange(query.fromDate, query.toDate);
+
   // Nhánh 1: Nhật ký gói tin Webhook máy chấm công & điểm danh học sinh của trường (`TimekeepingWebhookLog`)
   if (logType === 'webhook') {
     const filter = { tenantId: tenantFilter };
     if (query.action && String(query.action).trim()) {
       filter.processingStatus = String(query.action).trim();
+    }
+    if (dateRange) {
+      filter.createdAt = dateRange;
     }
     if (escapedSearch) {
       filter.$or = [
@@ -2159,6 +2309,9 @@ const listSchoolOperationalLogs = async (query = {}) => {
     if (query.action && String(query.action).trim()) {
       filter.action = String(query.action).trim();
     }
+    if (dateRange) {
+      filter.timestamp = dateRange;
+    }
     if (escapedSearch) {
       filter.$or = [
         { actorName: { $regex: escapedSearch, $options: 'i' } },
@@ -2206,6 +2359,9 @@ const listSchoolOperationalLogs = async (query = {}) => {
   const filter = { tenantId: tenantFilter };
   if (query.action && String(query.action).trim()) {
     filter.action = String(query.action).trim();
+  }
+  if (dateRange) {
+    filter.occurredAt = dateRange;
   }
   if (escapedSearch) {
     filter.$or = [
@@ -2870,7 +3026,7 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       const roleToPayrollAndPos = {
         admin: { payrollRole: 'principal', defaultPos: 'principal', allowed: new Set(['principal', 'vice_principal']) },
         principal: { payrollRole: 'principal', defaultPos: 'principal', allowed: new Set(['principal', 'vice_principal']) },
-        teacher: { payrollRole: 'teacher', defaultPos: 'teacher', allowed: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader']) },
+        teacher: { payrollRole: 'teacher', defaultPos: 'teacher', allowed: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader', 'general_supervisor']) },
         accountant: { payrollRole: 'accountant', defaultPos: 'accountant', allowed: new Set(['accountant', 'chief_accountant']) },
         hr: { payrollRole: 'hr', defaultPos: 'hr', allowed: new Set(['hr', 'office_admin']) },
         chef: { payrollRole: 'chef', defaultPos: 'chef', allowed: new Set(['chef', 'head_chef', 'kitchen_helper']) },

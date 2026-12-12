@@ -1,0 +1,159 @@
+/*
+ * Toast thông báo góc dưới bên phải (Kindexa).
+ * NOTE: Chữ tối thiểu 15px, tương phản cao (WCAG AA) để người lớn tuổi / cận thị đọc rõ.
+ * z-index cao hơn mọi modal (tối đa 13000 trong dự án) để không bị lớp phủ che mất.
+ */
+.kx-toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 20000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  width: min(420px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.kx-toast {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 14px 16px 16px;
+  overflow: hidden;
+  border: 1px solid #d6e2d8;
+  border-left: 6px solid #15803d;
+  border-radius: 14px;
+  color: #1f2937;
+  background: #ffffff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+  pointer-events: auto;
+  animation: kx-toast-in 0.24s ease-out;
+}
+
+.kx-toast-icon {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.kx-toast-body {
+  min-width: 0;
+}
+
+.kx-toast-body strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.kx-toast-body p {
+  margin: 0;
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.kx-toast-close {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+}
+
+.kx-toast-close:hover,
+.kx-toast-close:focus-visible {
+  color: #0f172a;
+  background: #f1f5f9;
+  outline: 2px solid transparent;
+}
+
+.kx-toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: left center;
+  background: currentColor;
+  opacity: 0.35;
+  animation-name: kx-toast-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.kx-toast:hover .kx-toast-progress,
+.kx-toast:focus-within .kx-toast-progress {
+  animation-play-state: paused;
+}
+
+/* Bảng màu theo mức độ */
+.kx-toast-success { border-left-color: #15803d; }
+.kx-toast-success .kx-toast-icon { color: #15803d; background: #dcfce7; }
+.kx-toast-success strong, .kx-toast-success .kx-toast-progress { color: #14532d; }
+
+.kx-toast-error { border-color: #fecaca; border-left-color: #dc2626; background: #fffafa; }
+.kx-toast-error .kx-toast-icon { color: #dc2626; background: #fee2e2; }
+.kx-toast-error strong, .kx-toast-error .kx-toast-progress { color: #991b1b; }
+
+.kx-toast-warning { border-color: #fde68a; border-left-color: #d97706; background: #fffdf5; }
+.kx-toast-warning .kx-toast-icon { color: #b45309; background: #fef3c7; }
+.kx-toast-warning strong, .kx-toast-warning .kx-toast-progress { color: #92400e; }
+
+.kx-toast-info { border-left-color: #2563eb; }
+.kx-toast-info .kx-toast-icon { color: #1d4ed8; background: #dbeafe; }
+.kx-toast-info strong, .kx-toast-info .kx-toast-progress { color: #1e3a8a; }
+
+/* Banner gốc đã được chuyển thành toast => ẩn để không lặp thông tin ở đầu modal */
+[data-kx-toasted="hidden"] {
+  display: none !important;
+}
+
+/* Ô nhập bị trình duyệt đánh dấu sai => viền đỏ rõ ràng tới khi người dùng sửa đúng */
+.kx-field-invalid,
+html body .kx-field-invalid {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18) !important;
+}
+
+@keyframes kx-toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes kx-toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (max-width: 640px) {
+  .kx-toast-stack {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kx-toast { animation: none; }
+  .kx-toast-progress { animation: none; display: none; }
+}

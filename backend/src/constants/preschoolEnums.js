@@ -15,6 +15,7 @@
 const STAFF_POSITION_LABELS = Object.freeze({
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó Hiệu trưởng',
+  general_supervisor: 'Tổng phụ trách',
   youth_leader: 'Tổng phụ trách',
   head_teacher: 'Tổ trưởng chuyên môn',
   teacher: 'Giáo viên đứng lớp',
@@ -52,6 +53,7 @@ const DEPARTMENT_ENUM = Object.freeze(['', ...Object.keys(DEPARTMENT_LABELS)]);
 const DEFAULT_DEPARTMENT_BY_POSITION = Object.freeze({
   principal: 'BOARD_OF_DIRECTORS',
   vice_principal: 'BOARD_OF_DIRECTORS',
+  general_supervisor: 'SUBJECT_COORDINATION',
   youth_leader: 'SUBJECT_COORDINATION',
   head_teacher: 'SUBJECT_COORDINATION',
   teacher: 'KINDERGARTEN_BLOCK',

@@ -17,6 +17,7 @@ import {
   createParentAccount,
   getParentAccounts,
   linkParentStudents,
+  previewAutoSyncParentAccounts,
   reissueAccountHandoverPassword,
   updateParentStatus
 } from '../api/systemUsers';
@@ -56,6 +57,9 @@ export default function ParentAccountManagement({
   const [syncSummary, setSyncSummary] = useState(null);
   const [classrooms, setClassrooms] = useState([]);
   const [syncClassroomId, setSyncClassroomId] = useState('');
+  const [previewingSync, setPreviewingSync] = useState(false);
+  const [syncPreviewData, setSyncPreviewData] = useState(null);
+  const [syncModalError, setSyncModalError] = useState('');
   const [syncingAuto, setSyncingAuto] = useState(false);
 
   const [parentSearch, setParentSearch] = useState('');
@@ -275,26 +279,53 @@ export default function ParentAccountManagement({
   }, [load, loadClassrooms]);
 
   useEffect(() => {
-    if (!showCreateModal) return undefined;
+    if (!showCreateModal && !syncPreviewData) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleEsc = (e) => {
-      if (e.key === 'Escape' && !creating) setShowCreateModal(false);
+      if (e.key !== 'Escape') return;
+      if (syncPreviewData && !syncingAuto) {
+        setSyncModalError('');
+        setSyncPreviewData(null);
+      } else if (showCreateModal && !creating) {
+        setShowCreateModal(false);
+      }
     };
     window.addEventListener('keydown', handleEsc);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [showCreateModal, creating]);
+  }, [showCreateModal, creating, syncPreviewData, syncingAuto]);
 
-  const handleAutoSync = async () => {
+  const handleOpenSyncPreview = async () => {
+    if (previewingSync || syncingAuto) return;
+    setPreviewingSync(true);
+    setSyncModalError('');
+    setNotice(null);
+    try {
+      const res = await previewAutoSyncParentAccounts(syncClassroomId);
+      setSyncPreviewData(res.data?.data || {});
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        text: error.response?.data?.message || 'Không thể tải thông tin xem trước đồng bộ tài khoản phụ huynh.'
+      });
+    } finally {
+      setPreviewingSync(false);
+    }
+  };
+
+  const handleConfirmAutoSync = async () => {
     if (syncingAuto) return;
     setSyncingAuto(true);
+    setSyncModalError('');
     setNotice(null);
     try {
       const res = await autoSyncParentAccounts(syncClassroomId);
       const result = res.data?.data || {};
+      setSyncModalError('');
+      setSyncPreviewData(null);
       if (typeof onAccountIssued === 'function') {
         onAccountIssued(null);
       }
@@ -305,9 +336,11 @@ export default function ParentAccountManagement({
         showHandoverCta: Boolean(onOpenHandoverTab && (result.createdCount > 0 || result.linkedCount > 0))
       });
     } catch (error) {
+      const errMsg = error.response?.data?.message || 'Không thể tự động tạo tài khoản phụ huynh.';
+      setSyncModalError(errMsg);
       setNotice({
         type: 'error',
-        text: error.response?.data?.message || 'Không thể tự động tạo tài khoản phụ huynh.'
+        text: errMsg
       });
     } finally {
       setSyncingAuto(false);
@@ -369,6 +402,7 @@ export default function ParentAccountManagement({
   };
 
   const toggleSuspendStatus = async () => {
+    if (saving) return;
     if (!selectedParent) return;
     const nextStatus = selectedParent.status === 'suspended' ? 'active' : 'suspended';
     if (
@@ -401,6 +435,7 @@ export default function ParentAccountManagement({
   };
 
   const handleResetDefaultPassword = async () => {
+    if (saving) return;
     if (!selectedParent) return;
     if (
       !(await confirmAction(
@@ -455,6 +490,7 @@ export default function ParentAccountManagement({
 
   const submitCreateParent = async (event) => {
     event.preventDefault();
+    if (creating) return;
     setCreating(true);
     setCreateError('');
 
@@ -679,16 +715,16 @@ export default function ParentAccountManagement({
             <button
               type="button"
               className="button button-primary"
-              disabled={syncingAuto}
-              onClick={handleAutoSync}
+              disabled={previewingSync || syncingAuto}
+              onClick={handleOpenSyncPreview}
               style={{ justifyContent: 'center' }}
             >
               <Icon name="users" size={16} />
-              {syncingAuto
-                ? 'Đang tạo & gộp tài khoản...'
+              {previewingSync
+                ? 'Đang kiểm tra đồng bộ...'
                 : unlinkedReadyCount > 0
-                  ? `Tự tạo & Gộp ngay (${unlinkedReadyCount} HS)`
-                  : 'Đồng bộ lại TK Phụ huynh từ DS Học sinh'}
+                  ? `Đồng bộ TK Phụ huynh (${unlinkedReadyCount} HS)`
+                  : 'Đồng bộ TK Phụ huynh'}
             </button>
           </div>
         </div>
@@ -818,7 +854,7 @@ export default function ParentAccountManagement({
               ) : (
                 <p className="history-empty">
                   {parents.length === 0
-                    ? 'Chưa có tài khoản phụ huynh nào. Bấm nút "Tự tạo & Gộp ngay" ở khung phía trên để tạo tự động từ danh sách học sinh.'
+                    ? 'Chưa có tài khoản phụ huynh nào. Bấm nút "Đồng bộ TK Phụ huynh" ở khung phía trên để xem trước và tạo tự động từ danh sách học sinh.'
                     : 'Không tìm thấy tài khoản phụ huynh phù hợp với từ khóa lọc.'}
                 </p>
               )}
@@ -1057,13 +1093,191 @@ export default function ParentAccountManagement({
             ) : (
               <div className="empty-state">
                 <strong>
-                  Chọn một tài khoản phụ huynh bên trái hoặc bấm &ldquo;Tự tạo &amp; Gộp ngay&rdquo; để hệ thống cấp tài khoản tự động theo danh sách học sinh
+                  Chọn một tài khoản phụ huynh bên trái hoặc bấm &ldquo;Đồng bộ TK Phụ huynh&rdquo; để xem trước và cấp tài khoản tự động theo danh sách học sinh
                 </strong>
               </div>
             )}
           </article>
         </section>
       )}
+
+      {/* MODAL XEM TRƯỚC KẾT QUẢ ĐỒNG BỘ TÀI KHOẢN PHỤ HUYNH (ADM-07) */}
+      {syncPreviewData &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !syncingAuto) {
+                setSyncModalError('');
+                setSyncPreviewData(null);
+              }
+            }}
+          >
+            <section
+              className="content-card student-form hr-modal"
+              style={{ width: 'min(580px, 100%)', maxHeight: '90vh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="parent-sync-preview-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">XEM TRƯỚC KẾT QUẢ ĐỒNG BỘ (CHƯA GHI DỮ LIỆU)</p>
+                  <h2 id="parent-sync-preview-title">Đồng bộ Tài khoản Phụ huynh</h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={syncingAuto}
+                  onClick={() => {
+                    setSyncModalError('');
+                    setSyncPreviewData(null);
+                  }}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              {syncModalError && (
+                <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                  {syncModalError}
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: '#FAF3DF',
+                  border: '1px solid #DFD3B6',
+                  fontSize: 13,
+                  color: '#0f172a',
+                  marginBottom: 14
+                }}
+              >
+                Phạm vi quét:{' '}
+                <strong>
+                  {syncClassroomId
+                    ? `Lớp ${classrooms.find((c) => String(c._id) === String(syncClassroomId))?.name || ''}`
+                    : 'Toàn trường (Tất cả học sinh đang học)'}
+                </strong>{' '}
+                · Tổng quét: <strong>{syncPreviewData.totalStudentsScanned || 0}</strong> học sinh (đã có TK:{' '}
+                <strong>{syncPreviewData.alreadyLinkedStudentCount || 0}</strong> HS).
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+                  gap: 10,
+                  marginBottom: 14
+                }}
+              >
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: '#F2FCE2',
+                    border: '1.5px solid #BCE784'
+                  }}
+                >
+                  <small style={{ display: 'block', color: '#165B2B', fontWeight: 700 }}>
+                    TK Phụ huynh sẽ tạo mới
+                  </small>
+                  <strong style={{ fontSize: 22, color: '#14532d' }}>
+                    {syncPreviewData.estimatedNewAccountsCount || 0}
+                  </strong>
+                  <span style={{ display: 'block', fontSize: 12, color: '#334155' }}>tài khoản mới</span>
+                </div>
+
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: '#ecfdf5',
+                    border: '1.5px solid #6ee7b7'
+                  }}
+                >
+                  <small style={{ display: 'block', color: '#065f46', fontWeight: 700 }}>
+                    Liên kết thêm con
+                  </small>
+                  <strong style={{ fontSize: 22, color: '#065f46' }}>
+                    {syncPreviewData.estimatedMergeIntoExistingCount || 0}
+                  </strong>
+                  <span style={{ display: 'block', fontSize: 12, color: '#334155' }}>học sinh gộp vào TK đã có</span>
+                </div>
+
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: '#fffbeb',
+                    border: '1.5px solid #fcd34d'
+                  }}
+                >
+                  <small style={{ display: 'block', color: '#92400e', fontWeight: 700 }}>
+                    Mật khẩu mặc định cấp mới
+                  </small>
+                  <code
+                    style={{
+                      display: 'inline-block',
+                      marginTop: 4,
+                      fontSize: 18,
+                      fontWeight: 800,
+                      color: '#92400e'
+                    }}
+                  >
+                    {syncPreviewData.defaultPassword || '12345678'}
+                  </code>
+                  <span style={{ display: 'block', fontSize: 12, color: '#334155' }}>không đổi MK tài khoản cũ</span>
+                </div>
+              </div>
+
+              {(syncPreviewData.missingContactCount || 0) > 0 && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#fff7ed',
+                    border: '1px solid #fed7aa',
+                    fontSize: 12.5,
+                    color: '#9a3412',
+                    marginBottom: 14
+                  }}
+                >
+                  Lưu ý: Có <strong>{syncPreviewData.missingContactCount}</strong> học sinh chưa khai báo Số điện thoại hoặc Email Phụ huynh nên chưa thể tự cấp tài khoản.
+                </div>
+              )}
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={syncingAuto}
+                  onClick={() => {
+                    setSyncModalError('');
+                    setSyncPreviewData(null);
+                  }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={syncingAuto}
+                  onClick={handleConfirmAutoSync}
+                >
+                  <Icon name="check" size={15} />
+                  {syncingAuto ? 'Đang thực thi đồng bộ...' : 'Xác nhận đồng bộ'}
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL CẤP LẺ / GỘP THÊM CON VÀO TÀI KHOẢN PHỤ HUYNH */}
       {showCreateModal &&

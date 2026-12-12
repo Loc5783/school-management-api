@@ -164,27 +164,34 @@ api.interceptors.response.use(
               syncStoredTenantModules(meRes.data.tenant);
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     }
 
-    // 3. Xử lý hết hạn phiên 401 an toàn giữa Admin Tổng Đa Trường và Tài khoản từng Trường
-    // Không bao giờ đăng xuất tài khoản Web nếu lỗi 401 đến từ mật khẩu máy chấm công vật lý (DEVICE_AUTH_FAILED)
+    // 3. Xử lý hết hạn phiên 401 & thu hồi phiên trường tạm ngưng 403 an toàn
+    // Không bao giờ đăng xuất tài khoản Web nếu lỗi 401 đến từ mật khẩu máy chấm công hoặc bước xác nhận mật khẩu / OTP 2FA
     const errCode = String(error.response.data?.code || '').toUpperCase();
     const isAuthAttemptOrPasswordCheck =
       errCode === 'DEVICE_AUTH_FAILED' ||
       reqUrl.includes('/auth/login') ||
       reqUrl.includes('/multi-school/login') ||
+      reqUrl.includes('/verify-mfa') ||
+      reqUrl.includes('/mfa/send-email') ||
+      reqUrl.includes('/me/2fa') ||
       reqUrl.includes('/auth/change-password') ||
       reqUrl.includes('/auth/me/password') ||
       reqUrl.includes('/multi-school/me/password');
 
-    if (error.response.status === 401 && !isAuthAttemptOrPasswordCheck) {
+    const isTenantRevokedOrSuspended =
+      error.response.status === 403 &&
+      ['TENANT_SUSPENDED', 'TENANT_TERMINATED', 'TENANT_AUTH_REVOKED'].includes(errCode);
+
+    if ((error.response.status === 401 || isTenantRevokedOrSuspended) && !isAuthAttemptOrPasswordCheck) {
       const currentToken = localStorage.getItem('token');
       const superToken = localStorage.getItem('superadmin_token');
       const isMultiSchoolEndpoint = reqUrl.startsWith('/multi-school');
 
-      // Nếu Admin Tổng đang vào quản lý 1 trường mà phiên 4h của trường hết hạn -> quay về trang Đa Trường êm ái
+      // Nếu Admin Tổng đang vào phiên hỗ trợ 1 trường mà trường bị tạm ngưng hoặc hết phiên -> quay về trang Đa Trường êm ái
       if (!isMultiSchoolEndpoint && superToken && currentToken && superToken !== currentToken) {
         localStorage.setItem('token', superToken);
         const superUser = localStorage.getItem('superadmin_user');
@@ -195,6 +202,25 @@ api.interceptors.response.use(
           window.location.assign('/multi-school');
         }
         return Promise.reject(error);
+      }
+
+      if (
+        typeof sessionStorage !== 'undefined' &&
+        error.response.data?.message &&
+        [
+          'TENANT_SUSPENDED',
+          'TENANT_TERMINATED',
+          'TENANT_AUTH_REVOKED',
+          'USER_INACTIVE',
+          'AUTH_VERSION_MISMATCH',
+          'SESSION_REVOKED'
+        ].includes(errCode)
+      ) {
+        try {
+          sessionStorage.setItem('kindexa_auth_kick_reason', String(error.response.data.message));
+        } catch {
+          // Bỏ qua nếu trình duyệt khóa sessionStorage
+        }
       }
 
       clearAuthSession();

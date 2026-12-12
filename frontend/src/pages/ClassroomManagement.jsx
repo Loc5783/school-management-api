@@ -18,7 +18,14 @@ import { syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 import { matchesVietnameseKeyword } from '../utils/vietnameseSearch';
 
-const EXCLUDED_TEACHER_POSITIONS = new Set(['principal', 'vice_principal', 'admin']);
+const EXCLUDED_TEACHER_POSITIONS = new Set([
+  'principal',
+  'vice_principal',
+  'admin',
+  'general_supervisor',
+  'head_teacher',
+  'youth_leader'
+]);
 
 const DEFAULT_CAMPUS = 'Cơ sở chính';
 
@@ -456,24 +463,22 @@ export default function ClassroomManagement() {
             <div
               role="note"
               style={{
-                padding: '12px 14px',
-                borderRadius: 12,
+                padding: '8px 12px',
+                borderRadius: 10,
                 background: '#FFFBEB',
-                border: '1.5px solid #F59E0B',
+                border: '1px solid #FCD34D',
                 color: '#78350F',
-                fontSize: 13.5,
-                lineHeight: 1.5,
+                fontSize: 13,
                 display: 'flex',
-                alignItems: 'flex-start',
-                gap: 10
+                alignItems: 'center',
+                gap: 8
               }}
             >
-              <Icon name="alertCircle" size={18} />
+              <Icon name="alertCircle" size={16} />
               <span>
-                <strong>Lưu ý tác động dữ liệu:</strong>{' '}
                 {editingId
-                  ? 'Thay đổi mã lớp, tên lớp, phân hiệu, nhóm tuổi hoặc sĩ số tối đa sẽ cập nhật ngay trên Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí Học phí của học sinh trong lớp.'
-                  : 'Lớp học mới sau khi tạo sẽ xuất hiện ngay để xếp học sinh, nhập từ Excel, gán Giáo viên chủ nhiệm và lập thực đơn bán trú.'}
+                  ? 'Cập nhật lớp sẽ đồng bộ ngay sang Điểm danh, Sổ chăm sóc, Suất ăn Bếp và Biểu phí.'
+                  : 'Lớp mới sẽ hiển thị ngay để xếp học sinh, gán giáo viên và lập thực đơn bán trú.'}
               </span>
             </div>
             <div className="classroom-form-fields">
@@ -593,22 +598,21 @@ export default function ClassroomManagement() {
               <div
                 role="note"
                 style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
+                  padding: '8px 12px',
+                  borderRadius: 10,
                   background: '#FFFBEB',
-                  border: '1.5px solid #F59E0B',
+                  border: '1px solid #FCD34D',
                   color: '#78350F',
-                  fontSize: 13.5,
-                  lineHeight: 1.5,
+                  fontSize: 13,
                   display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                  marginBottom: 14
+                  alignItems: 'center',
+                  gap: 8,
+                  marginBottom: 12
                 }}
               >
-                <Icon name="alertCircle" size={18} />
+                <Icon name="alertCircle" size={16} />
                 <span>
-                  <strong>Quy định phân công lớp:</strong> Chỉ hiển thị đội ngũ <strong>Giáo viên / Bảo mẫu</strong> đang làm việc. <strong>Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường</strong> không kiêm nhiệm chủ nhiệm/phụ lớp.
+                  Chỉ phân công Giáo viên / Bảo mẫu trực tiếp đứng lớp (không gán BGH hoặc Tổng phụ trách).
                 </span>
               </div>
 

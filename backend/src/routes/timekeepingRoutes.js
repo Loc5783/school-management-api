@@ -13,6 +13,7 @@ const {
   listMyAdjustments,
   manualCheckIn,
   manualCheckOut,
+  manualTimekeepingOverride,
   receiveDeviceEvent,
   recalculateAttendance,
   rejectCorrectionRequest,
@@ -52,6 +53,7 @@ router.post('/adjustments/:id/cancel', roleCheck(employeeRoles), cancelAdjustmen
 router.post('/corrections', roleCheck(adjustmentRoles), createCorrectionRequest);
 router.get('/me', roleCheck(employeeRoles), getMyTimekeeping);
 router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeeping);
+router.post('/manual-override', roleCheck(['admin', 'principal', 'hr']), manualTimekeepingOverride);
 router.post('/overtime', roleCheck(['chef', 'guard']), overtime.createOvertime);
 router.get('/overtime/me', roleCheck(employeeRoles), overtime.myOvertime);
 router.get('/overtime', roleCheck(['admin', 'principal', 'hr']), overtime.listOvertime);

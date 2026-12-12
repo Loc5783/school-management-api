@@ -12,6 +12,8 @@ const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WO
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: isTestEnv ? 1000 : 20,
+  // Bỏ qua không cộng dồn các lượt đăng nhập thành công (2xx/3xx) để Tester/Người dùng đổi vai trò liên tục không bị chặn 429
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: {
@@ -59,6 +61,7 @@ const deviceIngestLimiter = rateLimit({
 
 module.exports = {
   authLimiter,
+  loginLimiter: authLimiter,
   mfaVerifyLimiter,
   apiGeneralLimiter,
   deviceIngestLimiter

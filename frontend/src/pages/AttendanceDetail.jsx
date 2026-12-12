@@ -930,14 +930,20 @@ export default function AttendanceDetail() {
             </Link>
           )}
           {hasNutrition && ['admin', 'principal', 'teacher', 'chef'].includes(role) && (
-            <Link className="akb-hub-pill" to="/nutrition">
-              <Icon name="nutrition" size={16} />
-              Bán trú &amp; Thực đơn
-            </Link>
+            <>
+              <Link className="akb-hub-pill" to="/nutrition">
+                <Icon name="nutrition" size={16} />
+                Bán trú &amp; Thực đơn
+              </Link>
+              <Link className="akb-hub-pill" to="/nutrition?tab=servings">
+                <Icon name="utensils" size={16} />
+                Xác nhận Suất ăn Lớp
+              </Link>
+            </>
           )}
           {canMessageParent && (
             <Link className="akb-hub-pill" to="/messages">
-              <Icon name="bell" size={16} />
+              <Icon name="chat" size={16} />
               Tương tác Phụ huynh
             </Link>
           )}

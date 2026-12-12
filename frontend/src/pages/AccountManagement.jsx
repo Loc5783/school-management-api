@@ -625,6 +625,18 @@ export default function AccountManagement() {
   };
 
   const deactivate = async (account) => {
+    const isCurrentLoggedInAdmin =
+      isAdmin &&
+      (String(account._id) === String(currentUserId) ||
+        (storedUser.username && account.username === storedUser.username));
+    if (isCurrentLoggedInAdmin) {
+      setNotice({
+        type: 'error',
+        text: 'Không thể tự thu hồi hoặc khóa tài khoản Quản trị viên đang đăng nhập.'
+      });
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (!(await confirmAction(`Thu hồi quyền đăng nhập của @${account.username} (${account.profile?.fullName || ''})? Hồ sơ nhân sự và lịch sử chấm công vẫn được giữ nguyên.`))) {
       return;
     }
@@ -1054,12 +1066,17 @@ export default function AccountManagement() {
                                   disabled={
                                     saving ||
                                     account.status === 'inactive' ||
-                                    account.role === 'admin' ||
-                                    String(account._id) === String(currentUserId) ||
-                                    (currentRole === 'principal' && account.role === 'principal') ||
-                                    (currentRole === 'hr' &&
-                                      account.role === 'principal' &&
-                                      getEffectivePosition(account) !== 'vice_principal')
+                                    (!(
+                                      isAdmin &&
+                                      (String(account._id) === String(currentUserId) ||
+                                        (storedUser.username && account.username === storedUser.username))
+                                    ) &&
+                                      (account.role === 'admin' ||
+                                        String(account._id) === String(currentUserId) ||
+                                        (currentRole === 'principal' && account.role === 'principal') ||
+                                        (currentRole === 'hr' &&
+                                          account.role === 'principal' &&
+                                          getEffectivePosition(account) !== 'vice_principal')))
                                   }
                                 >
                                   Thu hồi

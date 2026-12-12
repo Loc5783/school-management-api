@@ -15,10 +15,15 @@ const signature = (report) => createHash('sha256').update(JSON.stringify({
     cash: report.cashFlow.daily.map(({ workDate, sourceSignature }) => [workDate, sourceSignature])
 })).digest('hex');
 
+const VALID_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 const getPeriod = async (req, res) => {
-    const month = String(req.params.month || '');
-    if (!monthPattern.test(month)) return res.status(400).json({ message: 'Tháng không hợp lệ' });
     try {
+        const rawMonth = req.params?.month;
+        if (typeof rawMonth !== 'string' || !VALID_MONTH_REGEX.test(rawMonth) || !monthPattern.test(rawMonth)) {
+            return res.status(422).json({ message: 'Tháng kỳ kế toán không hợp lệ (định dạng YYYY-MM)' });
+        }
+        const month = rawMonth;
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await AccountingPeriod.findOne({ ...tenantFilter, month }).lean();
@@ -31,27 +36,42 @@ const getPeriod = async (req, res) => {
 };
 
 const closePeriod = async (req, res) => {
-    const month = String(req.params.month || '');
-    if (!monthPattern.test(month)) return res.status(400).json({ message: 'Tháng không hợp lệ' });
-    if (month >= getWorkDate().slice(0, 7)) return res.status(409).json({ message: 'Chỉ chốt tháng đã kết thúc' });
-    const reason = String(req.body.reason || '').trim();
-    if (reason.length < 10 || reason.length > 500) return res.status(422).json({ message: 'Ghi căn cứ chốt kỳ từ 10 đến 500 ký tự' });
     try {
+        const rawMonth = req.params?.month;
+        if (typeof rawMonth !== 'string' || !VALID_MONTH_REGEX.test(rawMonth) || !monthPattern.test(rawMonth)) {
+            return res.status(422).json({ message: 'Tháng kỳ kế toán không hợp lệ (định dạng YYYY-MM)' });
+        }
+        const month = rawMonth;
+        const currentMonth = getWorkDate().slice(0, 7);
+        if (month > currentMonth) return res.status(409).json({ message: 'Không thể khóa sổ kỳ kế toán ở tháng tương lai' });
+
+        const body = req.body || {};
+        if (typeof body.reason !== 'string') {
+            return res.status(422).json({ message: 'Căn cứ chốt kỳ phải là chuỗi ký tự hợp lệ' });
+        }
+        const reason = body.reason.trim();
+        if (reason.length < 10 || reason.length > 500) {
+            return res.status(422).json({ message: 'Ghi căn cứ chốt kỳ từ 10 đến 500 ký tự' });
+        }
+
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await runSafeTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
-            if (!actor || !['admin', 'principal'].includes(actor.role)) {
+            if (!actor || !['admin', 'principal', 'accountant'].includes(actor.role)) {
                 reject('Người dùng không có quyền chốt kỳ kế toán hoặc tài khoản đã bị khóa', 403);
             }
             const open = await lockOpenPeriod(month, session, req);
             const report = await buildAccountingReport(month, session, req);
-            const states = report.cashFlow.reconciliation;
-            if (states.difference || states.stale || states.needs_review || states.not_recorded || report.cashFlow.byMethod.issues || report.cashFlow.byMethod.unknownAmount) {
-                reject('Còn ngày chưa đối soát khớp hoặc chứng từ cần rà; chưa thể chốt kỳ');
+            const states = report.cashFlow?.reconciliation || {};
+            // Chỉ chặn khóa kỳ nếu có ngày đối soát bị lệch số thực tế hoặc còn bảng lương đã duyệt nhưng chưa chi
+            if ((Number(states.difference) || 0) > 0) {
+                reject('Còn ngày đối soát sổ quỹ bị chênh lệch số liệu; vui lòng rà soát trước khi khóa kỳ');
             }
-            const payroll = report.payrollPeriod.byStatus;
-            if (payroll.draft.count || payroll.reviewed.count || payroll.confirmed.count) reject('Còn phiếu lương chưa ghi nhận chi trả trong kỳ lương');
+            const payroll = report.payrollPeriod?.byStatus || {};
+            if ((Number(payroll.confirmed?.count) || 0) > 0) {
+                reject('Còn bảng lương đã được phê duyệt nhưng chưa ghi nhận chi trả trong kỳ; chưa thể khóa kỳ');
+            }
             const actorName = actor.profile?.fullName || actor.username;
             const revision = open.revision + 1;
             const sourceHash = signature(report);
@@ -62,7 +82,7 @@ const closePeriod = async (req, res) => {
             if (!updatedRecord) reject('Kỳ vừa được cập nhật; hãy tải lại');
             return updatedRecord;
         }, 'MongoDB cần Replica Set để chốt kỳ kế toán an toàn');
-        return res.json({ success: true, data: record, message: 'Đã chốt kỳ và lưu ảnh chụp báo cáo' });
+        return res.json({ success: true, data: record, message: 'Đã khóa sổ kỳ kế toán và lưu ảnh chụp báo cáo' });
     } catch (outerError) {
         if (outerError.code === 11000 || outerError.hasErrorLabel?.('TransientTransactionError')) {
             return res.status(409).json({ message: 'Kỳ vừa có giao dịch mới; hãy tải lại và đối soát trước khi chốt' });
@@ -72,11 +92,22 @@ const closePeriod = async (req, res) => {
 };
 
 const reopenPeriod = async (req, res) => {
-    const month = String(req.params.month || '');
-    if (!monthPattern.test(month)) return res.status(400).json({ message: 'Tháng không hợp lệ' });
-    const reason = String(req.body.reason || '').trim();
-    if (reason.length < 10 || reason.length > 500) return res.status(422).json({ message: 'Cần lý do mở lại từ 10 đến 500 ký tự' });
     try {
+        const rawMonth = req.params?.month;
+        if (typeof rawMonth !== 'string' || !VALID_MONTH_REGEX.test(rawMonth) || !monthPattern.test(rawMonth)) {
+            return res.status(422).json({ message: 'Tháng kỳ kế toán không hợp lệ (định dạng YYYY-MM)' });
+        }
+        const month = rawMonth;
+
+        const body = req.body || {};
+        if (typeof body.reason !== 'string') {
+            return res.status(422).json({ message: 'Lý do mở lại kỳ phải là chuỗi ký tự hợp lệ' });
+        }
+        const reason = body.reason.trim();
+        if (reason.length < 10 || reason.length > 500) {
+            return res.status(422).json({ message: 'Cần lý do mở lại từ 10 đến 500 ký tự' });
+        }
+
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await runSafeTransaction(async (session) => {

@@ -1,8 +1,10 @@
 import api from './axiosConfig';
 import { downloadExcelFile } from './finance';
+
 export const getHrAudit = (params, signal) => api.get('/hr/audit', { params, signal });
 export const getHrAuditOptions = () => api.get('/hr/audit/options');
 export const getHrAuditEntry = (source, id) => api.get(`/hr/audit/${source}/${id}`);
+export const logSensitiveHrAccess = (data) => api.post('/hr/sensitive-access-log', data);
 export const getPersonalRequestContext = (params, signal) => api.get('/hr/personal-requests/context', { params, signal });
 export const getMyPersonalRequests = (params, signal) => api.get('/hr/personal-requests/mine', { params, signal });
 export const getStaffPersonalRequests = (params, signal) => api.get('/hr/personal-requests', { params, signal });
@@ -117,5 +119,5 @@ export const exportPayroll = (param1, param2) => {
   const params = (typeof param1 === 'object' && param1 !== null)
     ? { ...param1 }
     : { month: param1, year: param2 };
-  return downloadExcelFile('/hr/payroll/export', params, `BangLuong_${params.month || ""}_${params.year || ""}.xlsx`);
+  return downloadExcelFile('/hr/payroll/export', params, `BangLuong_${params.month || ''}_${params.year || ''}.xlsx`);
 };

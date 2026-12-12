@@ -18,6 +18,7 @@ export const POSITION_LABELS = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó Hiệu trưởng',
   head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
+  general_supervisor: 'Quản lý Chuyên môn / Tổng phụ trách',
   youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
@@ -39,6 +40,7 @@ export const ACCOUNT_ROLE_BY_POSITION = {
   principal: 'principal',
   vice_principal: 'principal',
   head_teacher: 'teacher',
+  general_supervisor: 'teacher',
   youth_leader: 'teacher',
   teacher: 'teacher',
   assistant_teacher: 'teacher',
@@ -126,7 +128,7 @@ export const PROVISIONING_ROLE_GROUPS = [
         role: 'teacher',
         adminOnly: false,
         label: 'Quản lý Chuyên môn / Tổng phụ trách',
-        homeLabel: 'Bàn điều phối Chuyên môn & Nề nếp (/staff-workspace)',
+        homeLabel: 'Bàn làm việc Tổng phụ trách (/dashboard)',
         duty: 'Điều phối chuyên môn khối lớp, phê duyệt thực đơn bán trú tuần cùng Ban Giám hiệu, theo dõi nề nếp chuyên cần & sự kiện nhà trường.',
         allowedModules: [
           'Phê duyệt & công bố Thực đơn tuần, kiểm tra Lưu mẫu 24h',
@@ -354,7 +356,7 @@ export function isNonSecuritySupportStaff(userOrAccount) {
 export function isGeneralSupervisorTeacher(userOrAccount) {
   if (!userOrAccount || userOrAccount.role !== 'teacher') return false;
   const pos = getEffectivePosition(userOrAccount);
-  return pos === 'youth_leader' || pos === 'head_teacher';
+  return pos === 'youth_leader' || pos === 'head_teacher' || pos === 'general_supervisor';
 }
 
 export function getHomePathForUser(userOrAccount, tenantObj = undefined) {
@@ -373,8 +375,8 @@ export function getHomePathForUser(userOrAccount, tenantObj = undefined) {
       case 'principal':
         return ['/principal', '/dashboard', '/students', '/classrooms', '/campuses', '/profile'];
       case 'teacher':
-        return pos === 'youth_leader' || pos === 'head_teacher'
-          ? ['/staff-workspace', '/dashboard', '/attendance', '/students', '/profile']
+        return pos === 'youth_leader' || pos === 'head_teacher' || pos === 'general_supervisor'
+          ? ['/dashboard', '/attendance', '/classrooms', '/students', '/staff-workspace', '/profile']
           : ['/dashboard', '/attendance', '/students', '/staff-workspace', '/profile'];
       case 'chef':
         return ['/kitchen', '/nutrition', '/staff-workspace', '/profile'];
@@ -429,21 +431,21 @@ export function filterRoleGroupsByTenantModules(
         (p) => canAssignPrincipal || !p.adminOnly || p.value === currentEditingPosition
       );
 
-      // Tương thích ngược nếu đang chỉnh sửa tài khoản cũ mang chức danh youth_leader
+      // Tương thích ngược nếu đang chỉnh sửa tài khoản cũ mang chức danh youth_leader / general_supervisor
       if (
         group.groupKey === 'leadership' &&
-        currentEditingPosition === 'youth_leader' &&
-        !nextPositions.some((p) => p.value === 'youth_leader')
+        (currentEditingPosition === 'youth_leader' || currentEditingPosition === 'general_supervisor') &&
+        !nextPositions.some((p) => p.value === currentEditingPosition)
       ) {
         nextPositions = [
           ...nextPositions,
           {
-            value: 'youth_leader',
+            value: currentEditingPosition,
             role: 'teacher',
             adminOnly: false,
-            label: 'Tổng phụ trách (Nề nếp & Sự kiện)',
-            homeLabel: 'Bàn điều phối Chuyên môn & Nề nếp (/staff-workspace)',
-            duty: 'Theo dõi chuyên cần các lớp, điều phối hoạt động sự kiện ngoại khóa, truyền thông nội bộ & đề xuất vật tư.'
+            label: 'Quản lý Chuyên môn / Tổng phụ trách',
+            homeLabel: 'Bàn làm việc Tổng phụ trách (/dashboard)',
+            duty: 'Theo dõi chuyên cần các lớp, duyệt thực đơn bán trú, điều phối sự kiện & nề nếp toàn trường.'
           }
         ];
       }
@@ -533,7 +535,7 @@ export function getWorkspaceSummaryForAccount(account) {
       groupKey: 'leadership'
     };
   }
-  if (account.role === 'teacher' && (pos === 'youth_leader' || pos === 'head_teacher')) {
+  if (account.role === 'teacher' && (pos === 'youth_leader' || pos === 'head_teacher' || pos === 'general_supervisor')) {
     return {
       badgeLabel,
       workspaceLabel: pos === 'youth_leader'
@@ -619,7 +621,7 @@ export function getWorkspaceSummaryForAccount(account) {
 
 export function resolveGroupKeyFromRoleAndPosition(role, position) {
   if (role === 'principal') return 'leadership';
-  if (role === 'teacher' && (position === 'youth_leader' || position === 'head_teacher')) {
+  if (role === 'teacher' && (position === 'youth_leader' || position === 'head_teacher' || position === 'general_supervisor')) {
     return 'leadership';
   }
   if (role === 'teacher') return 'teacher';
@@ -650,6 +652,7 @@ export function suggestUsernameFromFullName(fullName = '', position = '') {
     principal: 'ht',
     vice_principal: 'pht',
     youth_leader: 'tpt',
+    general_supervisor: 'tpt',
     head_teacher: 'ttcm',
     teacher: 'gv',
     assistant_teacher: 'bm',

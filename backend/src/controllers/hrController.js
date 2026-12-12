@@ -14,6 +14,7 @@ const Department = require('../models/zone2_hr/Department');
 const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
 const {
+    DEPARTMENT_LABELS,
     normalizeDepartmentCode,
     getDepartmentLabel,
     resolveValidTenantCampus,
@@ -39,8 +40,11 @@ const Classroom = require('../models/zone3_school/Classroom');
 const { buildPersonCodeVariants } = require('../services/personCodeService');
 const OvertimeRequest = require('../models/zone2_hr/OvertimeRequest');
 const OvertimeRate = require('../models/zone2_hr/OvertimeRate');
+const HrAccessLog = require('../models/zone2_hr/HrAccessLog');
+const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
 const Notification = require('../models/zone1_system/Notification');
 const AuditLog = require('../models/zone1_system/AuditLog');
+const { sanitizeAuditValue, safeReason } = require('../services/hrAuditSafetyService');
 const { datesBetween, scheduledLeaveDates, leaveDatesInYear } = require('../services/staffLeaveService');
 const { getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { getStaffingSnapshot } = require('../services/staffingService');
@@ -65,7 +69,7 @@ const STAFF_ACCOUNT_ROLES = ['admin', 'principal', 'teacher', 'accountant', 'che
 const ROLE_POSITIONS = {
     admin: new Set(['principal', 'vice_principal']),
     principal: new Set(['principal', 'vice_principal']),
-    teacher: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader']),
+    teacher: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader', 'general_supervisor']),
     accountant: new Set(['accountant', 'chief_accountant']),
     chef: new Set(['head_chef', 'chef', 'kitchen_helper']),
     guard: new Set(['security', 'nurse', 'cleaner', 'maintenance', 'driver']),
@@ -158,10 +162,28 @@ const normalizeProfileDates = (data) => {
     if (Object.hasOwn(data, 'ethnicity')) {
         data.ethnicity = normalizeEthnicity(data.ethnicity);
     }
+    if (Object.hasOwn(data, 'idCard')) {
+        data.idCard = String(data.idCard || '').trim();
+    }
     if (Object.hasOwn(data, 'idCardIssuePlace')) {
         data.idCardIssuePlace = normalizeIdCardIssuePlace(data.idCardIssuePlace);
     }
-    if (data.qualification && typeof data.qualification === 'object') {
+    if (Object.hasOwn(data, 'employeeCode') && data.employeeCode !== null && data.employeeCode !== undefined && typeof data.employeeCode !== 'string') {
+        throw httpError('Mã nhân viên không hợp lệ', 422);
+    }
+    if (Object.hasOwn(data, 'fullName') && data.fullName !== null && data.fullName !== undefined && typeof data.fullName !== 'string') {
+        throw httpError('Họ và tên nhân viên không hợp lệ', 422);
+    }
+    if (Object.hasOwn(data, 'phone') && data.phone !== null && data.phone !== undefined && typeof data.phone !== 'string') {
+        throw httpError('Số điện thoại không hợp lệ', 422);
+    }
+    if (Object.hasOwn(data, 'email') && data.email !== null && data.email !== undefined && typeof data.email !== 'string') {
+        throw httpError('Email không hợp lệ', 422);
+    }
+    if (Object.hasOwn(data, 'qualification') && data.qualification !== null && data.qualification !== undefined && !isPlainObject(data.qualification)) {
+        throw httpError('Thông tin trình độ chuyên môn không hợp lệ', 422);
+    }
+    if (isPlainObject(data.qualification)) {
         data.qualification = {
             ...data.qualification,
             degree: normalizeDegreeCode(data.qualification.degree),
@@ -171,7 +193,10 @@ const normalizeProfileDates = (data) => {
             certificatesNote: String(data.qualification.certificatesNote || '').trim().slice(0, 500)
         };
     }
-    if (data.healthCheck && typeof data.healthCheck === 'object') {
+    if (Object.hasOwn(data, 'healthCheck') && data.healthCheck !== null && data.healthCheck !== undefined && !isPlainObject(data.healthCheck)) {
+        throw httpError('Thông tin khám sức khỏe không hợp lệ', 422);
+    }
+    if (isPlainObject(data.healthCheck)) {
         const nextHealth = { ...data.healthCheck };
         for (const hKey of ['lastCheckDate', 'expiryDate']) {
             if (!Object.hasOwn(nextHealth, hKey)) continue;
@@ -195,18 +220,29 @@ const normalizeProfileDates = (data) => {
         data.healthCheck = nextHealth;
     }
     if (Object.hasOwn(data, 'notes')) {
-        data.notes = String(data.notes || '').trim().slice(0, 1000);
+        data.notes = typeof data.notes === 'string' ? data.notes.trim().slice(0, 1000) : '';
     }
     if (Object.hasOwn(data, 'avatarUrl')) {
-        data.avatarUrl = String(data.avatarUrl || '').trim().slice(0, 1000);
+        data.avatarUrl = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim().slice(0, 1000) : '';
     }
-    if (data.familyInfo && typeof data.familyInfo === 'object') {
+    if (Object.hasOwn(data, 'familyInfo') && data.familyInfo !== null && data.familyInfo !== undefined && !isPlainObject(data.familyInfo)) {
+        throw httpError('Thông tin gia đình không hợp lệ', 422);
+    }
+    if (isPlainObject(data.familyInfo)) {
         data.familyInfo = {
             ...data.familyInfo,
             emergencyContactRelation: normalizeFamilyRelationCode(data.familyInfo.emergencyContactRelation)
         };
     }
-    if (data.salaryConfig?.bankAccount && typeof data.salaryConfig.bankAccount === 'object') {
+    if (Object.hasOwn(data, 'salaryConfig')) {
+        if (!isPlainObject(data.salaryConfig)) {
+            throw httpError('Cấu hình lương (salaryConfig) phải là đối tượng hợp lệ', 422);
+        }
+        if (Object.hasOwn(data.salaryConfig, 'bankAccount') && data.salaryConfig.bankAccount !== null && data.salaryConfig.bankAccount !== undefined && !isPlainObject(data.salaryConfig.bankAccount)) {
+            throw httpError('Thông tin tài khoản ngân hàng không hợp lệ', 422);
+        }
+    }
+    if (isPlainObject(data.salaryConfig?.bankAccount)) {
         data.salaryConfig = {
             ...data.salaryConfig,
             bankAccount: {
@@ -219,11 +255,25 @@ const normalizeProfileDates = (data) => {
 
 const httpError = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const isValidObjectId = (value) => mongoose.isValidObjectId(value);
-const pickEmployeeFields = (body = {}) => Object.fromEntries(EMPLOYEE_FIELDS.filter((field) => Object.hasOwn(body, field)).map((field) => [field, body[field]]));
+const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const safeBodyOf = (req) => (isPlainObject(req?.body) ? req.body : {});
+const resolveHrErrorStatus = (error, fallbackStatus = 500) => (
+    error?.statusCode
+    || (error?.code === 11000 ? 409
+        : error?.name === 'ValidationError' ? 422
+        : error?.name === 'CastError' ? 400
+        : error?.name === 'InvalidTenantContextError' ? 403
+        : fallbackStatus)
+);
+const pickEmployeeFields = (body = {}) => {
+    const safeBody = isPlainObject(body) ? body : {};
+    return Object.fromEntries(EMPLOYEE_FIELDS.filter((field) => Object.hasOwn(safeBody, field)).map((field) => [field, safeBody[field]]));
+};
 const PAYROLL_ROLES = new Set(['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
 const ACCOUNT_ROLE_BY_POSITION = Object.freeze({
     principal: 'principal',
     vice_principal: 'principal',
+    general_supervisor: 'teacher',
     youth_leader: 'teacher',
     head_teacher: 'teacher',
     teacher: 'teacher',
@@ -271,8 +321,8 @@ const validateEmployeeData = (data, linkedUser = null, { allowRoleSync = false }
     }
     if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email))) throw httpError('Email không hợp lệ', 422);
     if (data.phone && !/^[0-9+().\s-]{8,20}$/.test(String(data.phone))) throw httpError('Số điện thoại không hợp lệ', 422);
-    if (data.idCard && !/^[0-9A-Za-z]{8,15}$/.test(String(data.idCard).trim())) {
-        throw httpError('Số CCCD / CMND phải từ 8 đến 15 ký tự chữ hoặc số', 422);
+    if (data.idCard && !/^(?:\d{9}|\d{12})$/.test(String(data.idCard).trim())) {
+        throw httpError('Số CCCD/CMND phải gồm đúng 9 hoặc 12 chữ số.', 422);
     }
     if (data.gender && !['male', 'female', 'other'].includes(String(data.gender))) {
         throw httpError('Giới tính không hợp lệ', 422);
@@ -430,10 +480,14 @@ const createDepartment = async (req, res) => {
     try {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { code, name, description } = req.body;
-        if (!code || !name) {
-            return res.status(400).json({ message: 'Mã và tên tổ/bộ phận là bắt buộc' });
+        const body = safeBodyOf(req);
+        const { code, name, description } = body;
+        if (typeof code !== 'string' || !code.trim() || typeof name !== 'string' || !name.trim()) {
+            return res.status(400).json({ message: 'Mã và tên tổ/bộ phận là bắt buộc và phải là chuỗi ký tự hợp lệ' });
         }
+        const cleanCode = code.trim().toUpperCase();
+        const cleanName = name.trim();
+        const cleanDescription = typeof description === 'string' ? description.trim() : '';
         const dept = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
@@ -444,15 +498,15 @@ const createDepartment = async (req, res) => {
             if (!currentActor) {
                 throw httpError('Tài khoản thực hiện không còn quyền hoặc đã bị khóa/hạ quyền', 403);
             }
-            const existing = await Department.findOne({ code: code.toUpperCase(), ...tenantFilter }).session(session);
+            const existing = await Department.findOne({ code: cleanCode, ...tenantFilter }).session(session);
             if (existing) {
                 throw httpError('Mã tổ/bộ phận đã tồn tại', 400);
             }
             const created = (await Department.create([{
-                code: code.toUpperCase(),
-                categoryCode: normalizeDepartmentCode(req.body?.categoryCode || name || code),
-                name,
-                description,
+                code: cleanCode,
+                categoryCode: normalizeDepartmentCode(typeof body.categoryCode === 'string' ? body.categoryCode : (cleanName || cleanCode)),
+                name: cleanName,
+                description: cleanDescription,
                 tenantId: tenantContext.tenantId || null
             }], { session }))[0];
             return created;
@@ -462,8 +516,8 @@ const createDepartment = async (req, res) => {
         if (error.code === 11000) {
             return res.status(409).json({ message: 'Mã tổ/bộ phận đã tồn tại trên hệ thống' });
         }
-        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
-        res.status(status).json({ message: error.message || 'Lỗi máy chủ', error: error.message });
+        const status = resolveHrErrorStatus(error);
+        res.status(status).json({ message: status < 500 ? (error.message || 'Dữ liệu tổ/bộ phận không hợp lệ') : 'Lỗi máy chủ', error: error.message });
     }
 };
 
@@ -471,16 +525,32 @@ const updateDepartment = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID tổ/bộ phận không hợp lệ' });
+        const body = safeBodyOf(req);
         const allowedFields = ['name', 'description', 'status', 'categoryCode'];
         const updateData = {};
         for (const field of allowedFields) {
-            if (Object.hasOwn(req.body, field)) updateData[field] = req.body[field];
+            if (Object.hasOwn(body, field)) updateData[field] = body[field];
+        }
+        if (Object.hasOwn(updateData, 'name')) {
+            if (typeof updateData.name !== 'string' || !updateData.name.trim()) {
+                return res.status(400).json({ message: 'Tên tổ/bộ phận không hợp lệ' });
+            }
+            updateData.name = updateData.name.trim();
+        }
+        if (Object.hasOwn(updateData, 'description') && updateData.description !== undefined) {
+            if (updateData.description !== null && typeof updateData.description !== 'string') {
+                return res.status(400).json({ message: 'Mô tả tổ/bộ phận không hợp lệ' });
+            }
+            updateData.description = updateData.description ? updateData.description.trim() : '';
         }
         if (Object.hasOwn(updateData, 'categoryCode')) {
-            updateData.categoryCode = normalizeDepartmentCode(updateData.categoryCode || updateData.name);
+            updateData.categoryCode = normalizeDepartmentCode(typeof updateData.categoryCode === 'string' ? updateData.categoryCode : updateData.name);
         }
-        if (Object.hasOwn(req.body, 'code') && req.body.code) {
-            updateData.code = String(req.body.code).trim().toUpperCase();
+        if (Object.hasOwn(body, 'code') && body.code !== undefined && body.code !== null && body.code !== '') {
+            if (typeof body.code !== 'string' || !body.code.trim()) {
+                return res.status(400).json({ message: 'Mã tổ/bộ phận phải là chuỗi ký tự hợp lệ' });
+            }
+            updateData.code = body.code.trim().toUpperCase();
         }
         const dept = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
@@ -530,8 +600,8 @@ const updateDepartment = async (req, res) => {
         if (error.code === 11000) {
             return res.status(409).json({ message: 'Mã tổ/bộ phận đã tồn tại trên hệ thống' });
         }
-        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
-        res.status(status).json({ message: error.message || 'Lỗi máy chủ', error: error.message });
+        const status = resolveHrErrorStatus(error);
+        res.status(status).json({ message: status < 500 ? (error.message || 'Dữ liệu tổ/bộ phận không hợp lệ') : 'Lỗi máy chủ', error: error.message });
     }
 };
 
@@ -932,11 +1002,12 @@ const employeeView = (employee, role) => {
 const getEmployees = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { status, position, payrollRole, departmentId, search, campus } = req.query;
+        const { status, position, payrollRole, departmentId, departmentCode, search, campus } = req.query;
         if (
             (status !== undefined && typeof status !== 'string') ||
             (position !== undefined && typeof position !== 'string') ||
             (payrollRole !== undefined && typeof payrollRole !== 'string') ||
+            (departmentCode !== undefined && typeof departmentCode !== 'string') ||
             (search !== undefined && typeof search !== 'string') ||
             (campus !== undefined && typeof campus !== 'string')
         ) {
@@ -946,6 +1017,28 @@ const getEmployees = async (req, res) => {
         if (status) filter.status = status;
         if (position) filter.position = position;
         if (payrollRole) filter.payrollRole = payrollRole;
+
+        let targetDepartmentCode = '';
+        if (departmentCode && departmentCode.trim() && departmentCode.trim() !== 'all') {
+            const rawDept = departmentCode.trim();
+            targetDepartmentCode = Object.hasOwn(DEPARTMENT_LABELS, rawDept)
+                ? rawDept
+                : normalizeDepartmentCode(rawDept);
+            if (!targetDepartmentCode) {
+                return res.json({ message: 'Lấy danh sách nhân viên thành công', data: [] });
+            }
+            filter.$and = [
+                ...(filter.$and || []),
+                {
+                    $or: [
+                        { departmentCode: targetDepartmentCode },
+                        { departmentCode: { $in: ['', null] } },
+                        { departmentCode: { $exists: false } }
+                    ]
+                }
+            ];
+        }
+
         if (campus && campus.trim() && campus.trim() !== 'all') {
             const cleanCampus = campus.trim();
             if (cleanCampus === 'Cơ sở chính') {
@@ -979,7 +1072,7 @@ const getEmployees = async (req, res) => {
             .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
             .sort({ fullName: 1 })
             .lean();
-        const data = employees.map((employee) => {
+        const mapped = employees.map((employee) => {
             const item = { ...employee };
             if (!item.departmentId || String(item.departmentId.tenantId || '') !== String(employee.tenantId || '')) {
                 item.departmentId = null;
@@ -991,6 +1084,15 @@ const getEmployees = async (req, res) => {
             if (linkedRole) item.payrollRole = linkedRole;
             return employeeView(item, req.user.role);
         });
+        const data = targetDepartmentCode
+            ? mapped.filter(
+                (item) =>
+                    normalizeDepartmentCode(
+                        item.departmentCode || item.departmentName || item.departmentId?.name,
+                        item.position
+                    ) === targetDepartmentCode
+            )
+            : mapped;
         res.json({ message: 'Lấy danh sách nhân viên thành công', data });
     } catch (error) {
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
@@ -1021,6 +1123,124 @@ const getEmployeeById = async (req, res) => {
     }
 };
 
+/**
+ * Ghi nhận nhật ký bảo mật khi Quản trị / Hiệu trưởng / HR bấm mở xem dữ liệu nhạy cảm
+ * (`POST /hr/sensitive-access-log`) vào cả `HrAccessLog` và `AuditLog` (`REVEAL_SENSITIVE_HR_DATA`).
+ */
+const logSensitiveHrAccess = async (req, res) => {
+    try {
+        const tenantContext = assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        if (!req.user || !['admin', 'principal', 'hr'].includes(req.user.role)) {
+            return res.status(403).json({ message: 'Bạn không có quyền truy cập thông tin nhân sự nhạy cảm.' });
+        }
+
+        const body = safeBodyOf(req);
+        const rawScope = typeof body.scope === 'string' ? body.scope.trim() : 'table';
+        const cleanScope = ['table', 'row', 'detail_modal', 'detail_salary'].includes(rawScope)
+            ? rawScope
+            : 'table';
+        const rawEmployeeId = typeof body.employeeId === 'string' ? body.employeeId.trim() : '';
+
+        let targetEmployee = null;
+        if (rawEmployeeId) {
+            if (!isValidObjectId(rawEmployeeId)) {
+                return res.status(400).json({ message: 'ID nhân viên không hợp lệ.' });
+            }
+            targetEmployee = await Employee.findOne({ _id: rawEmployeeId, ...tenantFilter })
+                .select('_id employeeCode fullName position departmentName')
+                .lean();
+            if (!targetEmployee) {
+                return res.status(404).json({ message: 'Không tìm thấy hồ sơ nhân sự trong phạm vi trường.' });
+            }
+        }
+
+        let description = 'Bật hiển thị thông tin nhạy cảm (CCCD, SĐT, Email, Lương cơ bản) trên bảng Hồ sơ nhân sự';
+        if (targetEmployee) {
+            const empLabel = `${targetEmployee.fullName} (${targetEmployee.employeeCode || 'Chưa cấp mã'})`;
+            if (cleanScope === 'detail_salary') {
+                description = `Mở xem số lương & tài khoản ngân hàng của nhân sự ${empLabel}`;
+            } else if (cleanScope === 'detail_modal') {
+                description = `Mở xem thông tin nhạy cảm (CCCD, SĐT, Lương, STK) trong hồ sơ ${empLabel}`;
+            } else {
+                description = `Mở xem nhanh thông tin nhạy cảm trên dòng nhân sự ${empLabel}`;
+            }
+        }
+
+        const isSupportSession = Boolean(req.isVendorSupport && req.vendorUsername);
+        const cleanVendor = isSupportSession ? String(req.vendorUsername).replace(/^@+/, '').trim() : '';
+        const actorUsername = isSupportSession ? `SuperAdmin @${cleanVendor}` : (req.user.username || 'staff');
+        const actorName = isSupportSession
+            ? `SuperAdmin @${cleanVendor} (Phiên hỗ trợ)`
+            : (req.user.profile?.fullName || req.user.username || 'Nhân sự');
+        const actorRole = isSupportSession ? 'superadmin_support' : req.user.role;
+        const tenantId = tenantContext.tenantId || null;
+        const now = new Date();
+
+        const auditDoc = new AuditLog({
+            ...(tenantId ? { tenantId } : {}),
+            actorId: req.user._id,
+            actorUsername,
+            actorName,
+            actorRole,
+            action: 'REVEAL_SENSITIVE_HR_DATA',
+            targetType: 'Employee',
+            targetId: targetEmployee ? targetEmployee._id : req.user._id,
+            before: sanitizeAuditValue({ masked: true }),
+            after: sanitizeAuditValue({
+                masked: false,
+                viewScope: cleanScope,
+                ...(targetEmployee
+                    ? {
+                        employeeCode: targetEmployee.employeeCode,
+                        fullName: targetEmployee.fullName
+                    }
+                    : { target: 'Bảng danh sách nhân sự' })
+            }),
+            reason: safeReason(description).slice(0, 500),
+            occurredAt: now
+        });
+
+        const [accessLog] = await Promise.all([
+            HrAccessLog.create({
+                ...(tenantId ? { tenantId } : {}),
+                actorId: req.user._id,
+                actorUsername,
+                actorName,
+                actorRole,
+                category: 'profile',
+                operation: 'read',
+                result: 'allowed',
+                method: 'POST',
+                route: `${req.baseUrl || '/api/hr'}/sensitive-access-log`,
+                scope: 'management',
+                targetType: 'Employee',
+                targetLabel: description.slice(0, 200),
+                recordIds: targetEmployee ? [targetEmployee._id] : [],
+                filters: {
+                    action: 'REVEAL_SENSITIVE_HR_DATA',
+                    viewScope: cleanScope
+                },
+                statusCode: 201,
+                occurredAt: now
+            }),
+            auditDoc.save()
+        ]);
+
+        return res.status(201).json({
+            success: true,
+            message: 'Đã ghi nhận nhật ký xem thông tin nhạy cảm.',
+            data: { logged: true, accessLogId: accessLog._id }
+        });
+    } catch (error) {
+        const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
+        return res.status(status).json({
+            success: false,
+            message: status < 500 ? error.message : 'Không thể ghi nhận nhật ký truy cập dữ liệu nhạy cảm.'
+        });
+    }
+};
+
 const getEmployeeHistory = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
@@ -1042,9 +1262,13 @@ const createEmployee = async (req, res) => {
     try {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const data = pickEmployeeFields(req.body);
+        const body = safeBodyOf(req);
+        if (Object.hasOwn(body, 'salaryConfig') && !isPlainObject(body.salaryConfig)) {
+            return res.status(422).json({ message: 'Cấu hình lương (salaryConfig) phải là đối tượng hợp lệ' });
+        }
+        const data = pickEmployeeFields(body);
         normalizeProfileDates(data);
-        const requestedUserId = Object.hasOwn(req.body, 'userId') ? req.body.userId : null;
+        const requestedUserId = Object.hasOwn(body, 'userId') ? body.userId : null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
@@ -1058,10 +1282,12 @@ const createEmployee = async (req, res) => {
             let linkedUser = await resolveStaffAccount(requestedUserId, null, session, tenantFilter);
 
             // Hỗ trợ luồng 1 bước: Tạo đồng thời Tài khoản đăng nhập & Hồ sơ Nhân sự ngay trong cùng 1 form
-            if (!linkedUser && req.body?.createAccount === true) {
-                const cleanUsername = String(req.body.accountUsername || '').trim();
-                const cleanPassword = String(req.body.accountPassword || '123456');
-                const requestedAccountRole = String(req.body.accountRole || data.payrollRole || 'teacher').trim();
+            if (!linkedUser && body.createAccount === true) {
+                const cleanUsername = typeof body.accountUsername === 'string' ? body.accountUsername.trim() : '';
+                const cleanPassword = typeof body.accountPassword === 'string' && body.accountPassword ? body.accountPassword : '123456';
+                const requestedAccountRole = typeof body.accountRole === 'string' && body.accountRole.trim()
+                    ? body.accountRole.trim()
+                    : String(data.payrollRole || 'teacher').trim();
                 const allowedAccountRoles = ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
 
                 if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 50 || /\s/.test(cleanUsername)) {
@@ -1153,7 +1379,7 @@ const createEmployee = async (req, res) => {
                 const tenantDoc = await Tenant.findById(tenantContext.tenantId).select('name campuses').session(session).lean();
                 const resolvedCampus = resolveValidTenantCampus(
                     tenantDoc,
-                    Object.hasOwn(req.body || {}, 'campus') ? data.campus : (req.body?.campusCode || ''),
+                    Object.hasOwn(body, 'campus') ? data.campus : (typeof body.campusCode === 'string' ? body.campusCode : ''),
                     { strict: true }
                 );
                 data.campus = resolvedCampus.campusName;
@@ -1181,8 +1407,15 @@ const createEmployee = async (req, res) => {
         });
         res.status(201).json({ message: 'Tạo nhân viên thành công', data: employee });
     } catch (error) {
-        const status = error.statusCode || (error.code === 11000 ? 409 : (error.name === 'InvalidTenantContextError' ? 403 : 500));
-        res.status(status).json({ message: error.code === 11000 ? 'Mã nhân viên đã tồn tại' : (error.message || 'Không thể tạo hồ sơ nhân viên') });
+        const status = resolveHrErrorStatus(error);
+        const message = error.code === 11000
+            ? 'Mã nhân viên đã tồn tại'
+            : error.name === 'CastError'
+                ? 'Định dạng dữ liệu hoặc mã định danh không hợp lệ'
+                : status < 500
+                    ? (error.message || 'Dữ liệu hồ sơ nhân viên không hợp lệ')
+                    : 'Không thể tạo hồ sơ nhân viên';
+        res.status(status).json({ message });
     }
 };
 
@@ -1190,10 +1423,14 @@ const updateEmployee = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
-        const fields = pickEmployeeFields(req.body);
+        const body = safeBodyOf(req);
+        if (Object.hasOwn(body, 'salaryConfig') && !isPlainObject(body.salaryConfig)) {
+            return res.status(422).json({ message: 'Cấu hình lương (salaryConfig) phải là đối tượng hợp lệ' });
+        }
+        const fields = pickEmployeeFields(body);
         normalizeProfileDates(fields);
-        const userIdWasProvided = Object.hasOwn(req.body, 'userId');
-        const shouldReleaseClassrooms = req.body?.releaseClassroomAssignments === true;
+        const userIdWasProvided = Object.hasOwn(body, 'userId');
+        const shouldReleaseClassrooms = body.releaseClassroomAssignments === true;
         let promotionNotification = null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
@@ -1207,10 +1444,10 @@ const updateEmployee = async (req, res) => {
             }
             const current = await Employee.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!current) throw httpError('Không tìm thấy nhân viên', 404);
-            if (await StaffHandover.exists({ employeeId: req.params.id, status: 'scheduled' }).session(session)) throw httpError('Hồ sơ đang chờ bàn giao có hiệu lực. Hãy hủy lịch bàn giao trước khi sửa.', 409);
+            if (await StaffHandover.exists({ employeeId: req.params.id, status: 'scheduled', ...tenantFilter }).session(session)) throw httpError('Hồ sơ đang chờ bàn giao có hiệu lực. Hãy hủy lịch bàn giao trước khi sửa.', 409);
             const formerLinkedUser = current.userId ? await User.findOne({ _id: current.userId, ...tenantFilter }).session(session) : null;
             const linkedUser = userIdWasProvided
-                ? (req.body.userId ? await resolveStaffAccount(req.body.userId, current._id, session, tenantFilter) : null)
+                ? (body.userId ? await resolveStaffAccount(body.userId, current._id, session, tenantFilter) : null)
                 : formerLinkedUser;
 
             // Kiểm soát phân quyền theo cấp bậc thực tế: HR không được sửa Hiệu trưởng/Admin hoặc tự bổ nhiệm Hiệu trưởng
@@ -1294,11 +1531,11 @@ const updateEmployee = async (req, res) => {
                 }
             }
 
-            if ((Object.hasOwn(fields, 'campus') || Object.hasOwn(req.body || {}, 'campusCode')) && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
+            if ((Object.hasOwn(fields, 'campus') || Object.hasOwn(body, 'campusCode')) && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
                 const tenantDoc = await Tenant.findById(current.tenantId).select('name campuses').session(session).lean();
                 const resolvedCampus = resolveValidTenantCampus(
                     tenantDoc,
-                    Object.hasOwn(fields, 'campus') ? fields.campus : req.body?.campusCode,
+                    Object.hasOwn(fields, 'campus') ? fields.campus : (typeof body.campusCode === 'string' ? body.campusCode : ''),
                     { strict: true }
                 );
                 fields.campus = resolvedCampus.campusName;
@@ -1322,7 +1559,7 @@ const updateEmployee = async (req, res) => {
                 update.$unset = { ...(update.$unset || {}), departmentId: 1 };
             }
             if (userIdWasProvided) {
-                if (req.body.userId) update.$set.userId = linkedUser._id;
+                if (body.userId) update.$set.userId = linkedUser._id;
                 else update.$unset = { ...(update.$unset || {}), userId: 1 };
             }
             const updated = await Employee.findOneAndUpdate({ _id: current._id, ...tenantFilter }, update, { new: true, runValidators: true, session });
@@ -1388,7 +1625,7 @@ const updateEmployee = async (req, res) => {
             const changes = changedSnapshot(profileSnapshot(current), profileSnapshot(updated));
             if (Object.keys(changes.after).length) await AuditLog.create([{ ...(updated.tenantId ? { tenantId: updated.tenantId } : {}), actorId: currentActor._id, actorUsername: currentActor.username,
                 action: 'EMPLOYEE_UPDATED', targetType: 'Employee', targetId: updated._id,
-                reason: String(req.body?.promotionNote || '').trim(),
+                reason: typeof body.promotionNote === 'string' ? body.promotionNote.trim() : '',
                 before: changes.before, after: changes.after }], { session });
 
             if (linkedUser && current.position !== updated.position && String(linkedUser._id) !== String(currentActor._id)) {
@@ -1409,8 +1646,15 @@ const updateEmployee = async (req, res) => {
         }
         res.json({ message: 'Cập nhật nhân viên thành công', data: employee });
     } catch (error) {
-        const status = error.statusCode || (error.code === 11000 ? 409 : (error.name === 'InvalidTenantContextError' ? 403 : 500));
-        res.status(status).json({ message: error.code === 11000 ? 'Mã nhân viên đã tồn tại' : (error.message || 'Không thể cập nhật hồ sơ nhân viên') });
+        const status = resolveHrErrorStatus(error);
+        const message = error.code === 11000
+            ? 'Mã nhân viên đã tồn tại'
+            : error.name === 'CastError'
+                ? 'Định dạng dữ liệu hoặc mã định danh không hợp lệ'
+                : status < 500
+                    ? (error.message || 'Dữ liệu hồ sơ nhân viên không hợp lệ')
+                    : 'Không thể cập nhật hồ sơ nhân viên';
+        res.status(status).json({ message });
     }
 };
 
@@ -1439,15 +1683,19 @@ const createLeaveRequest = async (req, res) => {
     try {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { employeeId, leaveType, startDate, endDate, reason } = req.body;
+        const body = safeBodyOf(req);
+        const { employeeId, leaveType, startDate, endDate, reason } = body;
         if (!employeeId || !leaveType || !startDate || !endDate || !reason) {
             return res.status(400).json({ message: 'Thiếu thông tin đơn xin nghỉ phép' });
+        }
+        if (typeof reason !== 'string') {
+            return res.status(422).json({ message: 'Lý do xin nghỉ phép không hợp lệ' });
         }
         if (!isValidObjectId(employeeId) || !isValidWorkDate(startDate) || !isValidWorkDate(endDate) || !datesBetween(startDate, endDate)) {
             return res.status(422).json({ message: 'Khoảng ngày nghỉ không hợp lệ hoặc dài quá 366 ngày' });
         }
         if (!['annual', 'sick', 'maternity', 'personal', 'unpaid', 'compensatory'].includes(leaveType)) return res.status(422).json({ message: 'Loại nghỉ không hợp lệ' });
-        const cleanReason = String(reason).trim();
+        const cleanReason = reason.trim();
         if (cleanReason.length < 5 || cleanReason.length > 500) return res.status(422).json({ message: 'Lý do phải từ 5 đến 500 ký tự' });
 
         const { leaveRequest, employee, workDates, actor } = await runHrTransaction(async (session) => {
@@ -1519,7 +1767,7 @@ const createLeaveRequest = async (req, res) => {
         });
 
         try {
-            const reviewers = await User.find({ role: { $in: ['admin', 'principal'] }, status: 'active', _id: { $ne: actor._id }, ...tenantFilter }).select('_id').lean();
+            const reviewers = await User.find({ role: { $in: ['admin', 'principal', 'hr'] }, status: 'active', _id: { $ne: actor._id }, ...tenantFilter }).select('_id').lean();
             if (reviewers.length) {
                 await Notification.insertMany(reviewers.map((reviewer) => ({
                     ...(tenantContext.tenantId ? { tenantId: tenantContext.tenantId } : {}),
@@ -1583,19 +1831,52 @@ const getLeaveRequests = async (req, res) => {
     }
 };
 
+/**
+ * Thu thập toàn bộ các kỳ tháng (`YYYY-MM`) nằm trong khoảng ngày nghỉ phép của nhân sự
+ * để đối chiếu trạng thái khóa sổ kế toán (`AccountingPeriod`).
+ */
+const collectLeaveAccountingMonths = (leaveRequest) => {
+    const months = new Set();
+    if (Array.isArray(leaveRequest?.workDates)) {
+        for (const wd of leaveRequest.workDates) {
+            const ym = String(wd || '').slice(0, 7);
+            if (/^\d{4}-\d{2}$/.test(ym)) months.add(ym);
+        }
+    }
+    const startYmd = leaveRequest?.startDate ? getWorkDate(leaveRequest.startDate) : '';
+    const endYmd = leaveRequest?.endDate ? getWorkDate(leaveRequest.endDate) : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startYmd) && /^\d{4}-\d{2}-\d{2}$/.test(endYmd)) {
+        let [y, m] = startYmd.slice(0, 7).split('-').map(Number);
+        const [endY, endM] = endYmd.slice(0, 7).split('-').map(Number);
+        let guard = 0;
+        while ((y < endY || (y === endY && m <= endM)) && guard < 24) {
+            months.add(`${y}-${String(m).padStart(2, '0')}`);
+            m += 1;
+            if (m > 12) {
+                m = 1;
+                y += 1;
+            }
+            guard += 1;
+        }
+    }
+    return [...months].sort();
+};
+
 const processLeaveRequest = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { approved, rejectionReason } = req.body;
+        const body = safeBodyOf(req);
+        const { approved, rejectionReason } = body;
         if (typeof approved !== 'boolean') return res.status(422).json({ message: 'Quyết định duyệt phải là đúng hoặc sai' });
-        if (!approved && String(rejectionReason || '').trim().length < 5) return res.status(422).json({ message: 'Cần ghi lý do từ chối ít nhất 5 ký tự' });
+        const cleanRejectionReason = typeof rejectionReason === 'string' ? rejectionReason.trim() : '';
+        if (!approved && cleanRejectionReason.length < 5) return res.status(422).json({ message: 'Cần ghi lý do từ chối ít nhất 5 ký tự' });
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID đơn nghỉ phép không hợp lệ' });
 
         const updated = await runHrTransaction(async (session) => {
-            // 1. Re-verify actor in transaction: must be active and in ['admin', 'principal']
+            // Bước 1: Xác minh người duyệt còn hoạt động và thuộc ['admin', 'principal', 'hr']
             const currentActor = await User.findOne({
                 _id: req.user._id,
-                role: { $in: ['admin', 'principal'] },
+                role: { $in: ['admin', 'principal', 'hr'] },
                 status: 'active',
                 ...tenantFilter
             }).session(session);
@@ -1606,9 +1887,53 @@ const processLeaveRequest = async (req, res) => {
             if (leaveRequest.status !== 'pending') {
                 throw httpError('Đơn này đã được xử lý', 409);
             }
-            const employee = await Employee.findOne({ _id: leaveRequest.employeeId, ...tenantFilter }).select('userId status tenantId').session(session);
+
+            // Bước 2: Đối chiếu nhân sự và phân quyền cấp bậc (HR không tự duyệt đơn của mình hoặc của Hiệu trưởng / Phó Hiệu trưởng)
+            const employee = await Employee.findOne({ _id: leaveRequest.employeeId, ...tenantFilter })
+                .select('userId position payrollRole status tenantId')
+                .populate({ path: 'userId', match: tenantFilter, select: 'role employeeInfo tenantId' })
+                .session(session);
             if (!employee || employee.status === 'resigned') throw httpError('Nhân viên đã nghỉ việc, không thể duyệt đơn', 409);
-            if (String(employee.userId) === String(currentActor._id)) throw httpError('Không được tự duyệt đơn nghỉ của mình', 403);
+
+            const empUserId = employee.userId?._id || employee.userId || null;
+            if (empUserId && String(empUserId) === String(currentActor._id)) {
+                throw httpError('Không được tự duyệt đơn nghỉ phép của chính mình', 403);
+            }
+            if (currentActor.role === 'hr') {
+                if (leaveRequest.requestedBy && String(leaveRequest.requestedBy) === String(currentActor._id)) {
+                    throw httpError('Nhân sự (HR) không được tự duyệt đơn nghỉ phép của chính mình', 403);
+                }
+                const targetLinkedRole = employee.userId?.role || '';
+                const targetPos = employee.position || employee.userId?.employeeInfo?.position || '';
+                const isLeadershipTarget =
+                    ['admin', 'principal'].includes(targetLinkedRole) ||
+                    ['principal', 'vice_principal'].includes(targetPos) ||
+                    employee.payrollRole === 'principal';
+                if (isLeadershipTarget) {
+                    throw httpError('Nhân sự (HR) không có quyền duyệt hoặc từ chối đơn nghỉ phép của Hiệu trưởng / Phó Hiệu trưởng', 403);
+                }
+            }
+
+            // Bước 3 (KT-07): Kiểm tra khóa sổ kỳ kế toán của các tháng nằm trong khoảng ngày nghỉ
+            const leaveMonths = collectLeaveAccountingMonths(leaveRequest);
+            if (leaveMonths.length > 0) {
+                const closedPeriod = await AccountingPeriod.findOne({
+                    ...tenantFilter,
+                    month: { $in: leaveMonths },
+                    status: 'closed'
+                })
+                    .select('month status')
+                    .sort({ month: 1 })
+                    .session(session)
+                    .lean();
+                if (closedPeriod) {
+                    const [yyyy, mm] = String(closedPeriod.month).split('-');
+                    throw httpError(
+                        `Kỳ kế toán tháng ${mm}/${yyyy} đã khóa sổ nên không thể duyệt hoặc thay đổi đơn nghỉ phép thuộc kỳ này.`,
+                        409
+                    );
+                }
+            }
 
             // Write skew coordination: touch employee
             await Employee.findOneAndUpdate({ _id: leaveRequest.employeeId, status: { $ne: 'resigned' }, ...tenantFilter }, { $inc: { __v: 1 } }, { session });
@@ -1631,13 +1956,15 @@ const processLeaveRequest = async (req, res) => {
                     approvedBy: currentActor._id,
                     approvedByName: currentActor.profile?.fullName || currentActor.username || '',
                     approvedAt: new Date(),
-                    rejectionReason: approved ? '' : String(rejectionReason).trim().slice(0, 500)
+                    rejectionReason: approved ? '' : cleanRejectionReason.slice(0, 500)
                 } },
                 { new: true, session }
             );
             if (!result) throw httpError('Đơn đã được người khác xử lý', 409);
 
+            const auditTenantId = employee.tenantId || req.tenantId || req.user?.tenantId || null;
             await AuditLog.create([{
+                ...(auditTenantId ? { tenantId: auditTenantId } : {}),
                 actorId: currentActor._id,
                 actorUsername: currentActor.username || 'staff',
                 action: approved ? 'EMPLOYEE_LEAVE_APPROVED' : 'EMPLOYEE_LEAVE_REJECTED',
@@ -1652,9 +1979,10 @@ const processLeaveRequest = async (req, res) => {
         });
 
         // Verify recipient User belongs to same tenant before sending notification!
-        if (updated.employee?.userId) {
+        const recipientUserId = updated.employee?.userId?._id || updated.employee?.userId || null;
+        if (recipientUserId) {
             const notifTenantId = req.tenantId || req.user?.tenantId || updated.employee?.tenantId || null;
-            const validRecipient = await User.findOne({ _id: updated.employee.userId, ...tenantFilter }).select('_id').lean();
+            const validRecipient = await User.findOne({ _id: recipientUserId, ...tenantFilter }).select('_id').lean();
             if (validRecipient) {
                 await Notification.create({
                     ...(notifTenantId ? { tenantId: notifTenantId } : {}),
@@ -1695,8 +2023,16 @@ const processLeaveRequest = async (req, res) => {
 
 const generateMonthlyPayroll = async (req, res) => {
     try {
-        const { month, year } = req.body;
-        if (!Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12 || !Number.isInteger(Number(year)) || Number(year) < 2000 || Number(year) > 2100) return res.status(400).json({ message: 'Tháng và năm không hợp lệ' });
+        const body = safeBodyOf(req);
+        const { month, year } = body;
+        if (
+            month === undefined || month === null || month === '' || typeof month === 'boolean' || typeof month === 'object'
+            || year === undefined || year === null || year === '' || typeof year === 'boolean' || typeof year === 'object'
+            || !Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12
+            || !Number.isInteger(Number(year)) || Number(year) < 2000 || Number(year) > 2100
+        ) {
+            return res.status(400).json({ message: 'Tháng và năm không hợp lệ' });
+        }
 
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const tenantId = req.tenantId || req.user?.tenantId || null;
@@ -2112,7 +2448,8 @@ const updatePayrollStatus = async (req, res) => {
         if (!isValidObjectId(req.params.id)) {
             return res.status(400).json({ message: 'ID bảng lương không hợp lệ' });
         }
-        const { status } = req.body || {};
+        const body = safeBodyOf(req);
+        const { status } = body;
         if (!['reviewed', 'confirmed', 'paid'].includes(status)) {
             return res.status(400).json({ message: 'Trạng thái không hợp lệ (reviewed | confirmed | paid)' });
         }
@@ -2121,11 +2458,28 @@ const updatePayrollStatus = async (req, res) => {
         if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
         if (payroll.status === 'paid') return res.status(400).json({ message: 'Bảng lương đã thanh toán, không thể thay đổi' });
 
+        let nextInsuranceConfirmed = Boolean(payroll.insuranceConfirmed);
+        let nextInsuranceBasisNote = String(payroll.insuranceBasisNote || '').trim();
         if (status === 'reviewed') {
+            if (body.insuranceConfirmed !== undefined) {
+                if (typeof body.insuranceConfirmed !== 'boolean') {
+                    return res.status(422).json({ message: 'Xác nhận bảo hiểm không hợp lệ.' });
+                }
+                nextInsuranceConfirmed = body.insuranceConfirmed;
+            }
+            if (body.insuranceBasisNote !== undefined) {
+                if (typeof body.insuranceBasisNote !== 'string') {
+                    return res.status(422).json({ message: 'Căn cứ đối soát bảo hiểm không hợp lệ.' });
+                }
+                nextInsuranceBasisNote = body.insuranceBasisNote.trim().slice(0, 500);
+            }
+            if (nextInsuranceConfirmed && !nextInsuranceBasisNote) {
+                nextInsuranceBasisNote = 'Đối chiếu đúng cấu hình BHXH hợp đồng';
+            }
             const profile = await Employee.findOne({ _id: payroll.employeeId, ...tenantFilter }).select('salaryConfig');
             if (isUnverifiedLowMonthlySalary(profile?.salaryConfig) || (payroll.baseSalary > 0 && payroll.baseSalary < REVIEW_MONTHLY_SALARY_BELOW && Number(profile?.salaryConfig?.baseSalary) !== payroll.baseSalary)) return res.status(409).json({ message: 'Mức lương tháng trên phiếu dễ nhầm với tiền một công. HR cần xác minh hồ sơ và tính lại bản nháp trước khi kế toán đối soát.' });
             if (!['admin', 'accountant'].includes(req.user.role) || payroll.status !== 'draft') return res.status(403).json({ message: 'Chỉ kế toán được đối soát bảng lương nháp' });
-            if (!payroll.insuranceConfirmed || !payroll.insuranceBasisNote?.trim()) return res.status(409).json({ message: 'Cần đối soát khoản bảo hiểm, ghi căn cứ và xác nhận trước khi duyệt lương.' });
+            if (!nextInsuranceConfirmed || !nextInsuranceBasisNote) return res.status(409).json({ message: 'Cần đối soát khoản bảo hiểm, ghi căn cứ và xác nhận trước khi duyệt lương.' });
             if (payroll.deductionShortfall > 0) return res.status(409).json({ message: 'Tổng khấu trừ vượt lương gộp. Hãy điều chỉnh bảng lương nháp trước khi xác nhận.' });
         }
         if (status === 'confirmed') {
@@ -2141,17 +2495,23 @@ const updatePayrollStatus = async (req, res) => {
             if (payroll.overtimeMinutes !== minutes || payroll.overtimePay !== amount || (payroll.overtimeHourlyAmount || 0) !== (rate?.hourlyAmount || 0)) return res.status(409).json({ message: 'Giờ hoặc đơn giá làm thêm đã thay đổi. Hãy tính lại bảng lương nháp trước khi xác nhận.' });
         }
         if (status === 'paid' && (payroll.status !== 'confirmed' || !['admin', 'accountant'].includes(req.user.role))) return res.status(403).json({ message: 'Kế toán chỉ đánh dấu chi trả sau khi Ban giám hiệu xác nhận' });
-        const paymentReference = String(req.body.paymentReference || '').trim();
+        const paymentReference = typeof body.paymentReference === 'string' ? body.paymentReference.trim() : '';
         if (status === 'paid' && !paymentReference) return res.status(422).json({ message: 'Cần nhập số chứng từ hoặc mã giao dịch trước khi ghi nhận chi trả.' });
         if (status === 'paid' && paymentReference.length > 120) return res.status(422).json({ message: 'Số chứng từ tối đa 120 ký tự.' });
-        const paymentMethod = String(req.body.paymentMethod || '');
-        const paidDate = String(req.body.paidDate || '');
+        const paymentMethod = typeof body.paymentMethod === 'string' ? body.paymentMethod : '';
+        const paidDate = typeof body.paidDate === 'string' ? body.paidDate : '';
         if (status === 'paid' && !['cash', 'bank_transfer'].includes(paymentMethod)) return res.status(422).json({ message: 'Chọn hình thức chi trả lương.' });
         if (status === 'paid' && (!isValidWorkDate(paidDate) || paidDate > getWorkDate())) return res.status(422).json({ message: 'Ngày chi trả không hợp lệ hoặc ở tương lai.' });
 
-        const before = { status: payroll.status };
+        const before = { status: payroll.status, insuranceConfirmed: payroll.insuranceConfirmed, insuranceBasisNote: payroll.insuranceBasisNote };
         const fields = status === 'reviewed'
-            ? { status, reviewedAt: new Date(), reviewedBy: req.user._id }
+            ? {
+                status,
+                reviewedAt: new Date(),
+                reviewedBy: req.user._id,
+                insuranceConfirmed: nextInsuranceConfirmed,
+                insuranceBasisNote: nextInsuranceBasisNote
+            }
             : status === 'confirmed'
                 ? { status, confirmedAt: new Date(), confirmedBy: req.user._id }
                 : { status, paidAt: new Date(`${paidDate}T12:00:00+07:00`), paidBy: req.user._id, paymentMethod, paymentReference };
@@ -2175,7 +2535,8 @@ const updatePayrollStatus = async (req, res) => {
 const reopenConfirmedPayroll = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) return res.status(422).json({ message: 'Mã phiếu lương không hợp lệ.' });
-        const reason = String(req.body?.reason || '').trim();
+        const body = safeBodyOf(req);
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
         if (reason.length < 10 || reason.length > 500) return res.status(422).json({ message: 'Cần ghi lý do mở lại phiếu từ 10 đến 500 ký tự.' });
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const tenantId = req.tenantId || req.user?.tenantId || null;
@@ -2212,21 +2573,38 @@ const updatePayrollAdjustment = async (req, res) => {
         if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
         if (payroll.status !== 'draft') return res.status(409).json({ message: 'Chỉ được điều chỉnh bảng lương nháp; bảng lương đã xác nhận hoặc chi trả không thể sửa trực tiếp' });
 
-        const { allowances, deductions, note, insuranceConfirmed, insuranceBasisNote } = req.body;
+        const body = safeBodyOf(req);
+        const { allowances, deductions, note, insuranceConfirmed, insuranceBasisNote } = body;
+        if (allowances !== undefined && !isPlainObject(allowances)) {
+            return res.status(422).json({ message: 'Khoản phụ cấp điều chỉnh không hợp lệ' });
+        }
+        if (deductions !== undefined && !isPlainObject(deductions)) {
+            return res.status(422).json({ message: 'Khoản khấu trừ điều chỉnh không hợp lệ' });
+        }
+        if (note !== undefined && typeof note !== 'string') {
+            return res.status(422).json({ message: 'Ghi chú điều chỉnh lương không hợp lệ' });
+        }
+        if (insuranceBasisNote !== undefined && typeof insuranceBasisNote !== 'string') {
+            return res.status(422).json({ message: 'Căn cứ đối soát bảo hiểm không hợp lệ' });
+        }
         const allowedAllowanceFields = ['other'];
         const allowedDeductionFields = ['insurance', 'advancePayment', 'other'];
         const normalizeMoneyFields = (source, allowedFields) => Object.fromEntries(allowedFields
             .filter((field) => Object.hasOwn(source || {}, field))
             .map((field) => {
-                const value = Number(source[field]);
+                const rawVal = source[field];
+                if (rawVal === null || rawVal === '' || typeof rawVal === 'boolean' || typeof rawVal === 'object') {
+                    throw Object.assign(new Error(`${field} phải là số không âm`), { statusCode: 422 });
+                }
+                const value = Number(rawVal);
                 if (!Number.isFinite(value) || value < 0) throw Object.assign(new Error(`${field} phải là số không âm`), { statusCode: 422 });
                 return [field, Math.round(value)];
             }));
         const before = { allowances: payroll.allowances.toObject(), deductions: payroll.deductions.toObject(), insuranceConfirmed: payroll.insuranceConfirmed, insuranceBasisNote: payroll.insuranceBasisNote, note: payroll.note, grossSalary: payroll.grossSalary, netSalary: payroll.netSalary, deductionShortfall: payroll.deductionShortfall };
         if (allowances) payroll.allowances = { ...payroll.allowances.toObject(), ...normalizeMoneyFields(allowances, allowedAllowanceFields) };
         if (deductions) payroll.deductions = { ...payroll.deductions.toObject(), ...normalizeMoneyFields(deductions, allowedDeductionFields) };
-        if (note !== undefined) payroll.note = String(note).trim().slice(0, 1000);
-        if (insuranceBasisNote !== undefined) payroll.insuranceBasisNote = String(insuranceBasisNote).trim().slice(0, 500);
+        if (note !== undefined) payroll.note = note.trim().slice(0, 1000);
+        if (insuranceBasisNote !== undefined) payroll.insuranceBasisNote = insuranceBasisNote.trim().slice(0, 500);
         if (insuranceConfirmed !== undefined) {
             if (typeof insuranceConfirmed !== 'boolean') return res.status(422).json({ message: 'Xác nhận bảo hiểm không hợp lệ.' });
             payroll.insuranceConfirmed = insuranceConfirmed;
@@ -2325,6 +2703,7 @@ module.exports = {
     getEmployees,
     getEmployeeById,
     getEmployeeHistory,
+    logSensitiveHrAccess,
     createEmployee,
     updateEmployee,
     deleteEmployee,

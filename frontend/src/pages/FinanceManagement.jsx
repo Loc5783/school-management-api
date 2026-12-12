@@ -133,7 +133,7 @@ export default function FinanceManagement() {
   const currentUser = getStoredUser();
   const role = currentUser?.role || '';
   const isPrincipalRole = role === 'principal';
-  const canCancel = ['admin', 'principal'].includes(role);
+  const canCancel = ['admin', 'principal', 'accountant'].includes(role);
   const canReviewRefund = ['admin', 'principal'].includes(role);
   const canManageInvoices = ['admin', 'accountant'].includes(role);
   const canCollect = canManageInvoices;
@@ -158,7 +158,7 @@ export default function FinanceManagement() {
   const [invoices, setInvoices] = useState([]);
   const [invoicePagination, setInvoicePagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [debts, setDebts] = useState([]);
-  const [debtSummary, setDebtSummary] = useState({ invoices: 0, totalDebt: 0, overdueDebt: 0 });
+  const [debtSummary, setDebtSummary] = useState({ invoices: 0, partialInvoices: 0, totalDebt: 0, overdueDebt: 0 });
   const [report, setReport] = useState(null);
   const [debtPagination, setDebtPagination] = useState({ page: 1, total: 0, totalPages: 1 });
   const [debtSubFilter, setDebtSubFilter] = useState('all'); // 'all' | 'overdue'
@@ -206,6 +206,7 @@ export default function FinanceManagement() {
 
   const [filters, setFilters] = useState(() => ({
     period: initialFinanceView().period,
+    campus: '',
     classroomId: '',
     status: '',
     search: '',
@@ -282,6 +283,7 @@ export default function FinanceManagement() {
         getInvoices({ ...nextFilters, limit: 20 }),
         getDebtReport({
           period: nextFilters.period,
+          campus: nextFilters.campus,
           classroomId: nextFilters.classroomId,
           page: nextFilters.debtPage,
           limit: 15
@@ -293,7 +295,7 @@ export default function FinanceManagement() {
       setInvoices(invoiceRes.data.data || []);
       setInvoicePagination(invoiceRes.data.pagination || { page: 1, limit: 20, total: 0, totalPages: 1 });
       setDebts(debtRes.data.data || []);
-      setDebtSummary(debtRes.data.summary || { invoices: 0, totalDebt: 0, overdueDebt: 0 });
+      setDebtSummary(debtRes.data.summary || { invoices: 0, partialInvoices: 0, totalDebt: 0, overdueDebt: 0 });
       setDebtPagination(debtRes.data.pagination || { page: 1, total: 0, totalPages: 1 });
       setReport(reportRes.data?.data || null);
       setRefundQueue(refundRes.data?.data || []);
@@ -342,7 +344,7 @@ export default function FinanceManagement() {
     setExporting(true);
     setError('');
     try {
-      await exportDebts({ period: filters.period, classroomId: filters.classroomId });
+      await exportDebts({ period: filters.period, campus: filters.campus, classroomId: filters.classroomId });
     } catch (err) {
       setError(err.message || 'Không thể xuất Excel công nợ.');
     } finally {
@@ -410,22 +412,67 @@ export default function FinanceManagement() {
       .catch(() => setSingleStudentsList([]));
   }, [tab, form.scopeMode, form.classroomId, canManageInvoices]);
 
+  const updateSharedCampus = (campus) => {
+    setFilters((current) => ({ ...current, campus, classroomId: '', page: 1, debtPage: 1 }));
+  };
+
   const updateSharedClassroom = (classroomId) => {
     setFilters((current) => ({ ...current, classroomId, page: 1, debtPage: 1 }));
   };
 
+  const campusOptions = useMemo(() => {
+    const list = [...new Set(classrooms.map((c) => String(c?.campus || 'Cơ sở chính').trim()).filter(Boolean))];
+    return list.length ? list : ['Cơ sở chính'];
+  }, [classrooms]);
+
+  const filteredClassroomsByCampus = useMemo(() => {
+    if (!filters.campus) return classrooms;
+    return classrooms.filter((c) => String(c?.campus || 'Cơ sở chính').trim() === filters.campus);
+  }, [classrooms, filters.campus]);
+
+  // Khi lọc theo 1 lớp cụ thể, ưu tiên lấy số liệu của đúng lớp đó từ report.byClass để các thẻ KPI phản ánh sát lớp đang chọn
+  const selectedClassroomObj = useMemo(
+    () => classrooms.find((c) => String(c._id) === String(filters.classroomId)) || null,
+    [classrooms, filters.classroomId]
+  );
+
+  // Lọc danh sách hoàn phí đồng bộ theo kỳ thu (filters.period), phân hiệu và lớp đang chọn (KT-02)
+  const scopedRefundQueue = useMemo(() => {
+    return refundQueue.filter((item) => {
+      if (filters.period && item.invoice?.period && item.invoice.period !== filters.period) {
+        return false;
+      }
+      if (selectedClassroomObj && item.invoice?.className) {
+        const invCls = String(item.invoice.className).trim().toUpperCase();
+        const selName = String(selectedClassroomObj.name || '').trim().toUpperCase();
+        const selCode = String(selectedClassroomObj.code || '').trim().toUpperCase();
+        if (invCls !== selName && (!selCode || invCls !== selCode)) return false;
+      } else if (filters.campus && item.invoice?.className) {
+        const allowedNames = new Set(
+          filteredClassroomsByCampus
+            .flatMap((c) => [String(c.name || '').trim().toUpperCase(), String(c.code || '').trim().toUpperCase()])
+            .filter(Boolean)
+        );
+        if (allowedNames.size > 0 && !allowedNames.has(String(item.invoice.className).trim().toUpperCase())) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [refundQueue, filters.period, filters.campus, selectedClassroomObj, filteredClassroomsByCampus]);
+
   // Tổng hợp số liệu đồng bộ trên 4 thẻ KPI đầu trang
   const pendingRefundRequests = useMemo(
-    () => refundQueue.filter((item) => item.status === 'pending'),
-    [refundQueue]
+    () => scopedRefundQueue.filter((item) => item.status === 'pending'),
+    [scopedRefundQueue]
   );
   const approvedRefundRequests = useMemo(
-    () => refundQueue.filter((item) => item.status === 'approved'),
-    [refundQueue]
+    () => scopedRefundQueue.filter((item) => item.status === 'approved'),
+    [scopedRefundQueue]
   );
   const paidRefundRequests = useMemo(
-    () => refundQueue.filter((item) => item.status === 'paid'),
-    [refundQueue]
+    () => scopedRefundQueue.filter((item) => item.status === 'paid'),
+    [scopedRefundQueue]
   );
   const pendingRefundAmount = useMemo(
     () => pendingRefundRequests.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
@@ -434,12 +481,6 @@ export default function FinanceManagement() {
   const paidRefundAmount = useMemo(
     () => paidRefundRequests.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
     [paidRefundRequests]
-  );
-
-  // Khi lọc theo 1 lớp cụ thể, ưu tiên lấy số liệu của đúng lớp đó từ report.byClass để các thẻ KPI phản ánh sát lớp đang chọn
-  const selectedClassroomObj = useMemo(
-    () => classrooms.find((c) => String(c._id) === String(filters.classroomId)) || null,
-    [classrooms, filters.classroomId]
   );
 
   const overviewMetrics = useMemo(() => {
@@ -453,15 +494,46 @@ export default function FinanceManagement() {
         const totalAmt = Number(matchedRow.totalAmount) || 0;
         const paidAmt = Number(matchedRow.paidAmount) || 0;
         const rate = totalAmt > 0 ? Math.round((paidAmt / totalAmt) * 100) : 0;
+        const partialCountForClass =
+          matchedRow.partialCount != null
+            ? Number(matchedRow.partialCount) || 0
+            : Number(debtSummary.partialInvoices) || 0;
         return {
           totalInvoices: Number(matchedRow.totalStudents) || 0,
           totalAmount: totalAmt,
           totalPaid: paidAmt,
           totalRemaining: Math.max(0, totalAmt - paidAmt),
           paidCount: Number(matchedRow.paidCount) || 0,
+          partialCount: partialCountForClass,
           collectionRate: rate
         };
       }
+    }
+
+    if (filters.campus && report?.byClass?.length) {
+      const campusClassIdSet = new Set(filteredClassroomsByCampus.map((c) => String(c._id)));
+      const campusClassNameSet = new Set(
+        filteredClassroomsByCampus
+          .flatMap((c) => [String(c.name || '').trim().toUpperCase(), String(c.code || '').trim().toUpperCase()])
+          .filter(Boolean)
+      );
+      const campusRows = report.byClass.filter(
+        (r) => campusClassIdSet.has(String(r._id)) || campusClassNameSet.has(String(r.className || '').trim().toUpperCase())
+      );
+      const totalInvoices = campusRows.reduce((sum, r) => sum + (Number(r.totalStudents) || 0), 0);
+      const totalAmt = campusRows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+      const paidAmt = campusRows.reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
+      const paidCount = campusRows.reduce((sum, r) => sum + (Number(r.paidCount) || 0), 0);
+      const rate = totalAmt > 0 ? Math.round((paidAmt / totalAmt) * 100) : 0;
+      return {
+        totalInvoices,
+        totalAmount: totalAmt,
+        totalPaid: paidAmt,
+        totalRemaining: Math.max(0, totalAmt - paidAmt),
+        paidCount,
+        partialCount: Number(debtSummary.partialInvoices) || 0,
+        collectionRate: rate
+      };
     }
 
     const totalAmt = Number(report?.totalAmount) || 0;
@@ -482,7 +554,7 @@ export default function FinanceManagement() {
       partialCount: partialStudentsCount,
       collectionRate: rate
     };
-  }, [selectedClassroomObj, report, debtSummary.totalDebt, invoicePagination.total]);
+  }, [selectedClassroomObj, filters.campus, filteredClassroomsByCampus, report, debtSummary.totalDebt, debtSummary.partialInvoices, invoicePagination.total]);
 
   const filteredDebts = useMemo(() => {
     const keyword = debtSearch.trim().toLowerCase();
@@ -496,18 +568,31 @@ export default function FinanceManagement() {
   const visibleRefundQueue = useMemo(() => {
     if (refundStatusFilter === 'pending') return pendingRefundRequests;
     if (refundStatusFilter === 'approved') return approvedRefundRequests;
-    return refundQueue;
-  }, [refundQueue, refundStatusFilter, pendingRefundRequests, approvedRefundRequests]);
+    return scopedRefundQueue;
+  }, [scopedRefundQueue, refundStatusFilter, pendingRefundRequests, approvedRefundRequests]);
 
   const filteredClassReportRows = useMemo(() => {
     const rows = report?.byClass || [];
-    if (!selectedClassroomObj) return rows;
-    return rows.filter(
-      (r) =>
-        String(r._id) === String(selectedClassroomObj._id) ||
-        String(r.className).trim().toUpperCase() === String(selectedClassroomObj.code || selectedClassroomObj.name).trim().toUpperCase()
-    );
-  }, [report, selectedClassroomObj]);
+    if (selectedClassroomObj) {
+      return rows.filter(
+        (r) =>
+          String(r._id) === String(selectedClassroomObj._id) ||
+          String(r.className).trim().toUpperCase() === String(selectedClassroomObj.code || selectedClassroomObj.name).trim().toUpperCase()
+      );
+    }
+    if (filters.campus) {
+      const campusClassIdSet = new Set(filteredClassroomsByCampus.map((c) => String(c._id)));
+      const campusClassNameSet = new Set(
+        filteredClassroomsByCampus
+          .flatMap((c) => [String(c.name || '').trim().toUpperCase(), String(c.code || '').trim().toUpperCase()])
+          .filter(Boolean)
+      );
+      return rows.filter(
+        (r) => campusClassIdSet.has(String(r._id)) || campusClassNameSet.has(String(r.className || '').trim().toUpperCase())
+      );
+    }
+    return rows;
+  }, [report, selectedClassroomObj, filters.campus, filteredClassroomsByCampus]);
 
   const baseInvoicePayload = () => ({
     classroomId: form.applyToAll ? undefined : form.classroomId,
@@ -666,12 +751,16 @@ export default function FinanceManagement() {
       additionalItems: current.additionalItems.filter((_, itemIndex) => itemIndex !== index)
     }));
 
-  const openBulkItem = () => setBulkItem({ period: filters.period, classroomId: filters.classroomId, name: '', amount: '', reason: '' });
+  const openBulkItem = () => {
+    setError('');
+    setBulkItem({ period: filters.period, classroomId: filters.classroomId, name: '', amount: '', reason: '' });
+  };
   const submitBulkItem = async (event) => {
     event.preventDefault();
     if (bulkSubmitting) return;
     if (!(await confirmAction(`Thêm khoản “${bulkItem.name}” vào tất cả hóa đơn chưa hủy của ${bulkItem.classroomId ? 'lớp đã chọn' : 'toàn bộ các lớp'} trong kỳ ${bulkItem.period}?`))) return;
     setBulkSubmitting(true);
+    setError('');
     try {
       const res = await addBulkInvoiceItem({ ...bulkItem, amount: Number(bulkItem.amount) });
       setNotice(res.data.message || 'Đã bổ sung khoản thu.');
@@ -883,36 +972,43 @@ export default function FinanceManagement() {
   };
 
   const [cancellingId, setCancellingId] = useState('');
+  const [cancelModal, setCancelModal] = useState({ invoice: null, reason: '', error: '' });
   const [remindingDebts, setRemindingDebts] = useState(false);
 
-  const handleCancel = async (invoice) => {
-    if (cancellingId) return;
-    const reason = window.prompt(
-      `Xác nhận HỦY phiếu học phí của học sinh "${invoice.studentName}" (kỳ ${invoice.period})?\n\nLưu ý: Chỉ hủy được khi phiếu chưa phát sinh thanh toán, điều chỉnh hoặc yêu cầu hoàn phí.\nVui lòng nhập lý do hủy (tối thiểu 5 ký tự):`
-    );
-    if (reason === null) return;
-    if (reason.trim().length < 5) {
-      const msg = 'Vui lòng nhập lý do hủy phiếu rõ ràng (ít nhất 5 ký tự).';
-      setError(msg);
-      if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
-        (await alertDialog(msg));
-      }
+  const handleRequestCancel = async (invoice) => {
+    if (cancellingId || !invoice) return;
+    if (invoice.status === 'paid' || invoice.status === 'partial' || Number(invoice.paidAmount) > 0) {
+      const blockedMsg = 'Không thể hủy hóa đơn đã phát sinh giao dịch thu tiền. Vui lòng sử dụng chức năng Điều chỉnh / Hoàn phí.';
+      setError(blockedMsg);
+      await alertDialog(blockedMsg);
       return;
     }
-    setCancellingId(invoice._id);
+    setCancelModal({ invoice, reason: '', error: '' });
+  };
+
+  const submitCancelInvoice = async (event) => {
+    event.preventDefault();
+    const targetInvoice = cancelModal.invoice;
+    if (!targetInvoice || cancellingId) return;
+    const trimmedReason = cancelModal.reason.trim();
+    if (trimmedReason.length < 5) {
+      setCancelModal((prev) => ({ ...prev, error: 'Vui lòng nhập lý do hủy phiếu rõ ràng (ít nhất 5 ký tự).' }));
+      return;
+    }
+    setCancellingId(targetInvoice._id);
+    setCancelModal((prev) => ({ ...prev, error: '' }));
     try {
-      const res = await cancelInvoice(invoice._id, reason.trim());
+      const res = await cancelInvoice(targetInvoice._id, trimmedReason);
       setNotice(res.data.message || 'Đã hủy phiếu học phí.');
-      if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
+      setCancelModal({ invoice: null, reason: '', error: '' });
+      if (invoiceDetail && String(invoiceDetail._id) === String(targetInvoice._id)) {
         setInvoiceDetail(null);
       }
       await load();
     } catch (err) {
       const errMsg = err.response?.data?.message || 'Không thể hủy phiếu học phí.';
+      setCancelModal((prev) => ({ ...prev, error: errMsg }));
       setError(errMsg);
-      if (invoiceDetail && String(invoiceDetail._id) === String(invoice._id)) {
-        (await alertDialog(errMsg));
-      }
     } finally {
       setCancellingId('');
     }
@@ -1009,14 +1105,32 @@ export default function FinanceManagement() {
               </div>
 
               <label className="finance-control-group">
+                <span>Phân hiệu</span>
+                <select
+                  className="finance-class-select"
+                  aria-label="Lọc theo phân hiệu"
+                  value={filters.campus}
+                  onChange={(e) => updateSharedCampus(e.target.value)}
+                  style={{ minWidth: 175 }}
+                >
+                  <option value="">Tất cả phân hiệu ({campusOptions.length})</option>
+                  {campusOptions.map((campusName) => (
+                    <option key={campusName} value={campusName}>
+                      {campusName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="finance-control-group">
                 <span>Phạm vi lớp học</span>
                 <select
                   className="finance-class-select"
                   value={filters.classroomId}
                   onChange={(e) => updateSharedClassroom(e.target.value)}
                 >
-                  <option value="">Tất cả các lớp ({classrooms.length} lớp)</option>
-                  {classrooms.map((item) => (
+                  <option value="">Tất cả các lớp ({filteredClassroomsByCampus.length} lớp)</option>
+                  {filteredClassroomsByCampus.map((item) => (
                     <option key={item._id} value={item._id}>
                       {item.code && item.name !== item.code ? `${item.name} (${item.code})` : item.name}
                     </option>
@@ -1026,11 +1140,11 @@ export default function FinanceManagement() {
             </div>
 
             <div className="finance-shared-actions">
-              {(filters.classroomId || filters.status || filters.search) && (
+              {(filters.campus || filters.classroomId || filters.status || filters.search) && (
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={() => setFilters((curr) => ({ ...curr, classroomId: '', status: '', search: '', page: 1, debtPage: 1 }))}
+                  onClick={() => setFilters((curr) => ({ ...curr, campus: '', classroomId: '', status: '', search: '', page: 1, debtPage: 1 }))}
                 >
                   Xóa lọc lớp / tìm kiếm
                 </button>
@@ -1265,8 +1379,8 @@ export default function FinanceManagement() {
                 className="finance-search-input"
                 value={filters.search}
                 onChange={(e) => setFilters((curr) => ({ ...curr, search: e.target.value, page: 1 }))}
-                placeholder="Tìm nhanh theo họ tên học sinh..."
-                aria-label="Tìm học sinh theo tên"
+                placeholder="Tìm theo tên học sinh (có/không dấu) hoặc mã HS..."
+                aria-label="Tìm học sinh theo tên hoặc mã học sinh"
               />
             </div>
 
@@ -1287,7 +1401,7 @@ export default function FinanceManagement() {
                         <th>Đã nộp</th>
                         <th>Còn nợ</th>
                         <th>Trạng thái</th>
-                        <th>Thao tác</th>
+                        <th className="col-actions-sticky">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1300,8 +1414,9 @@ export default function FinanceManagement() {
                                 <div className="finance-student-cell">
                                   <strong>{item.studentName}</strong>
                                   <span>
+                                    {item.studentCode ? `${item.studentCode} · ` : ''}
                                     {formatClassLabel(item.className, item.classroomId)}
-                                    {item.additionalItems?.length ? ` · Có ${item.additionalItems.length} khoản thu thêm` : ''}
+                                    {item.additionalItems?.length ? ` · +${item.additionalItems.length} khoản` : ''}
                                   </span>
                                 </div>
                               </td>
@@ -1326,19 +1441,24 @@ export default function FinanceManagement() {
                                   {STATUS_LABELS[item.status] || item.status}
                                 </span>
                               </td>
-                              <td>
-                                <div className="classroom-actions">
+                              <td className="col-actions-sticky">
+                                <div
+                                  className="classroom-actions"
+                                  style={{ gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}
+                                >
                                   <button
                                     type="button"
                                     className="button button-secondary"
+                                    style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                     onClick={() => setInvoiceDetail(item)}
                                   >
-                                    Xem phiếu thu
+                                    Chi tiết
                                   </button>
                                   {canCollect && item.status !== 'paid' && item.status !== 'cancelled' && (
                                     <button
                                       type="button"
                                       className="button button-primary"
+                                      style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                       onClick={() => openPayment(item)}
                                     >
                                       Thu tiền
@@ -1348,19 +1468,20 @@ export default function FinanceManagement() {
                                     <button
                                       type="button"
                                       className="button button-secondary"
+                                      style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                       onClick={() => openAdjustment(item)}
                                     >
-                                      {canManageInvoices ? 'Điều chỉnh / Hoàn phí' : 'Lịch sử điều chỉnh'}
+                                      {canManageInvoices ? 'Điều chỉnh' : 'LS điều chỉnh'}
                                     </button>
                                   )}
-                                  {/* Admin vẫn có thể hủy nhanh nếu cần; Hiệu trưởng thực hiện hủy an toàn bên trong cửa sổ Xem phiếu thu để tránh bấm nhầm */}
-                                  {role === 'admin' && item.status === 'unpaid' && (
+                                  {canCancel && item.status !== 'cancelled' && (
                                     <button
                                       type="button"
                                       className="button button-danger"
+                                      style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                       disabled={Boolean(cancellingId)}
                                       aria-busy={cancellingId === item._id}
-                                      onClick={() => handleCancel(item)}
+                                      onClick={() => handleRequestCancel(item)}
                                     >
                                       {cancellingId === item._id ? 'Đang hủy...' : 'Hủy phiếu'}
                                     </button>
@@ -1543,7 +1664,7 @@ export default function FinanceManagement() {
                         <th>Đã nộp</th>
                         <th>Số tiền còn nợ</th>
                         <th>Tình trạng hạn</th>
-                        <th>Thao tác</th>
+                        <th className="col-actions-sticky">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1576,19 +1697,21 @@ export default function FinanceManagement() {
                                 {item.overdue ? 'Đã quá hạn nộp' : 'Đang trong hạn'}
                               </span>
                             </td>
-                            <td>
-                              <div className="classroom-actions">
+                            <td className="col-actions-sticky">
+                              <div className="classroom-actions" style={{ gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                                 <button
                                   type="button"
                                   className="button button-secondary"
+                                  style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                   onClick={() => setInvoiceDetail(item)}
                                 >
-                                  Xem phiếu thu
+                                  Chi tiết
                                 </button>
                                 {canCollect && (
                                   <button
                                     type="button"
                                     className="button button-primary"
+                                    style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
                                     onClick={() => openPayment(item)}
                                   >
                                     Thu tiền
@@ -1704,7 +1827,7 @@ export default function FinanceManagement() {
                   className={`finance-filter-pill ${refundStatusFilter === 'all' ? 'is-active' : ''}`}
                   onClick={() => setRefundStatusFilter('all')}
                 >
-                  Tất cả đang xử lý ({refundQueue.length})
+                  Tất cả đang xử lý ({scopedRefundQueue.length})
                 </button>
               </div>
             </div>
@@ -2097,7 +2220,8 @@ export default function FinanceManagement() {
                 }}
               />
             ) : (
-              <div className="form-error">Vui lòng chọn tháng thu hợp lệ.</div>
+              // NOTE: Giữ hiển thị tại chỗ (không chuyển toast) vì đây là nội dung thay thế cho cả khu biểu phí.
+              <div className="form-error" data-toast="off">Vui lòng chọn tháng thu hợp lệ.</div>
             )}
           </>
         )}
@@ -2673,7 +2797,7 @@ export default function FinanceManagement() {
                   </tr>
                 </thead>
                 <tbody>
-                  {activePreview.byClass.map((item) => (
+                  {(activePreview?.byClass || []).map((item) => (
                     <tr key={item.classroomId}>
                       <td>
                         <strong>{item.name}</strong>
@@ -2860,10 +2984,20 @@ export default function FinanceManagement() {
                   <h2>Thêm vào các phiếu học phí đã lập</h2>
                   <p>Khoản thu được cộng trực tiếp vào phiếu học phí chưa hủy, không tạo trùng phiếu mới.</p>
                 </div>
-                <button type="button" className="button button-secondary" onClick={() => setBulkItem(null)}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={bulkSubmitting}
+                  onClick={() => setBulkItem(null)}
+                >
                   Đóng
                 </button>
               </div>
+              {error && (
+                <div className="form-error" role="alert">
+                  {error}
+                </div>
+              )}
               <div className="student-form-grid">
                 <label>
                   Tháng thu
@@ -2923,6 +3057,14 @@ export default function FinanceManagement() {
                 </label>
               </div>
               <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={bulkSubmitting}
+                  onClick={() => setBulkItem(null)}
+                >
+                  Hủy
+                </button>
                 <button className="button button-primary" disabled={bulkSubmitting}>
                   {bulkSubmitting ? 'Đang bổ sung...' : 'Thêm vào phiếu thu phù hợp'}
                 </button>
@@ -3009,21 +3151,104 @@ export default function FinanceManagement() {
                 </p>
               )}
 
-              {/* Khu vực hủy phiếu an toàn dành cho Hiệu trưởng / Admin (chỉ hiện với phiếu chưa thu đồng nào) */}
-              {canCancel && invoiceDetail.status === 'unpaid' && (
+              {/* Khu vực hủy phiếu an toàn dành cho Admin, Ban Giám hiệu và Kế toán */}
+              {canCancel && invoiceDetail.status !== 'cancelled' && (
                 <div className="finance-modal-danger-zone">
-                  <p>Phiếu này chưa phát sinh thu tiền. Nếu lập nhầm đối tượng, bạn có thể hủy phiếu tại đây.</p>
+                  <p>
+                    {invoiceDetail.status === 'unpaid' && !(Number(invoiceDetail.paidAmount) > 0)
+                      ? 'Phiếu này chưa phát sinh thu tiền. Nếu lập nhầm đối tượng, bạn có thể hủy phiếu tại đây.'
+                      : 'Phiếu này đã phát sinh giao dịch thu tiền nên không thể hủy trực tiếp; vui lòng sử dụng chức năng Điều chỉnh / Hoàn phí.'}
+                  </p>
                   <button
                     type="button"
                     className="button button-danger"
                     disabled={Boolean(cancellingId)}
-                    onClick={() => handleCancel(invoiceDetail)}
+                    onClick={() => handleRequestCancel(invoiceDetail)}
                   >
                     {cancellingId === invoiceDetail._id ? 'Đang hủy phiếu...' : 'Hủy phiếu thu này'}
                   </button>
                 </div>
               )}
             </section>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Portal nhập lý do Hủy phiếu học phí (KT-11) */}
+      {cancelModal.invoice &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-invoice-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !cancellingId) {
+                setCancelModal({ invoice: null, reason: '', error: '' });
+              }
+            }}
+          >
+            <form
+              className="content-card student-form finance-invoice-detail"
+              style={{ width: 'min(520px, calc(100% - 28px))' }}
+              onSubmit={submitCancelInvoice}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">XÁC NHẬN HỦY PHIẾU HỌC PHÍ</p>
+                  <h2 id="cancel-invoice-modal-title">
+                    {cancelModal.invoice.studentName} · Kỳ {cancelModal.invoice.period}
+                  </h2>
+                  <p>
+                    Chỉ hủy được phiếu chưa phát sinh thu tiền, điều chỉnh hoặc yêu cầu hoàn phí. Lý do hủy sẽ được lưu vào nhật ký kiểm toán.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={Boolean(cancellingId)}
+                  onClick={() => setCancelModal({ invoice: null, reason: '', error: '' })}
+                >
+                  Đóng
+                </button>
+              </div>
+
+              {cancelModal.error && (
+                <div className="form-error" role="alert">
+                  {cancelModal.error}
+                </div>
+              )}
+
+              <div className="student-form-grid">
+                <label className="form-wide">
+                  Lý do hủy phiếu học phí * (tối thiểu 5 ký tự)
+                  <textarea
+                    rows={3}
+                    minLength={5}
+                    maxLength={500}
+                    required
+                    value={cancelModal.reason}
+                    onChange={(e) => setCancelModal((prev) => ({ ...prev, reason: e.target.value, error: '' }))}
+                    placeholder="Ví dụ: Lập nhầm biểu phí học sinh mới nhập học giữa tháng..."
+                  />
+                </label>
+              </div>
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={Boolean(cancellingId)}
+                  onClick={() => setCancelModal({ invoice: null, reason: '', error: '' })}
+                >
+                  Giữ lại phiếu
+                </button>
+                <button type="submit" className="button button-danger" disabled={Boolean(cancellingId)}>
+                  {cancellingId ? 'Đang hủy phiếu...' : 'Xác nhận hủy phiếu'}
+                </button>
+              </div>
+            </form>
           </div>,
           document.body
         )}

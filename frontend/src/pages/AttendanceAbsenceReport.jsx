@@ -70,6 +70,14 @@ export default function AttendanceAbsenceReport() {
   };
 
   const currentPage = Math.min(page, Math.max(1, Math.ceil((report?.students?.length || 0) / 10)));
+  const totalRecords = Number(report?.totals?.totalRecords ?? 0);
+  const attendedCount = Number(report?.totals?.attended ?? 0);
+  const attendanceRate =
+    typeof report?.totals?.attendanceRate === 'number'
+      ? report.totals.attendanceRate
+      : totalRecords > 0
+        ? Math.round((attendedCount / totalRecords) * 1000) / 10
+        : 0;
 
   return (
     <AppShell
@@ -174,6 +182,17 @@ export default function AttendanceAbsenceReport() {
         ) : (
           <>
             <div className="parent-summary-grid" style={{ marginBottom: 16 }}>
+              <article style={{ border: '1.5px solid #86efac', background: '#ecfdf5' }}>
+                <div>
+                  <small style={{ color: '#14532d', fontWeight: 700, fontSize: 13 }}>Tỷ lệ chuyên cần</small>
+                  <strong style={{ color: '#15803d', fontSize: 22 }}>{attendanceRate}%</strong>
+                  <small style={{ display: 'block', color: '#166534', fontSize: 12, marginTop: 2 }}>
+                    {totalRecords > 0
+                      ? `${attendedCount}/${totalRecords} lượt có mặt`
+                      : 'Chưa phát sinh lượt điểm danh'}
+                  </small>
+                </div>
+              </article>
               <article style={{ border: '1.5px solid #fecaca', background: '#fef2f2' }}>
                 <div>
                   <small style={{ color: '#991b1b', fontWeight: 700, fontSize: 13 }}>Vắng không phép</small>

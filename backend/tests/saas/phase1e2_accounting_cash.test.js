@@ -535,7 +535,7 @@ describe('SaaS Phase 1E.2 — Cách Ly Kỳ Kế Toán Và Sổ Quỹ Theo Trư�
 
       // Tenant A gọi assertOpen('2026-01') phải ném lỗi 409
       await expect(assertOpen('2026-01', null, reqA)).rejects.toThrow(
-        'Kỳ kế toán đã chốt. Cần hiệu trưởng hoặc admin mở lại và ghi lý do trước khi sửa.'
+        'Kỳ kế toán tháng 01/2026 đã khóa sổ.'
       );
 
       // Tenant B gọi assertOpen('2026-01') phải thành công bình thường (không ném lỗi)
@@ -1406,7 +1406,7 @@ describe('SaaS Phase 1E.2 — Cách Ly Kỳ Kế Toán Và Sổ Quỹ Theo Trư�
 
       // Assert: Bị từ chối HTTP 409 vì kỳ đã chốt
       expect(resSave.statusCode).toBe(409);
-      expect(resSave.body.message).toContain('Kỳ kế toán đã chốt. Cần hiệu trưởng hoặc admin mở lại và ghi lý do trước khi sửa.');
+      expect(resSave.body.message).toContain('đã khóa sổ');
 
       // Assert: Không có bản ghi đối soát nào được tạo cho ngày này
       const reconCount = await DailyCashReconciliation.countDocuments({ workDate });
@@ -1572,10 +1572,10 @@ describe('SaaS Phase 1E.2 — Cách Ly Kỳ Kế Toán Và Sổ Quỹ Theo Trư�
         // Assert kết quả xử lý cạnh tranh
         expect(resClose.statusCode).toBe(200);
         expect(resClose.body.success).toBe(true);
-        expect(resClose.body.message).toContain('Đã chốt kỳ');
+        expect(resClose.body.message).toMatch(/Đã (chốt|khóa sổ) kỳ/);
 
         expect(resSave.statusCode).toBe(409);
-        expect(resSave.body.message).toContain('Kỳ kế toán đã chốt. Cần hiệu trưởng hoặc admin mở lại và ghi lý do trước khi sửa.');
+        expect(resSave.body.message).toContain('đã khóa sổ');
 
         // Assert trạng thái database cuối cùng - Xác định rõ ràng, không dùng nhánh if
         const finalPeriod = await AccountingPeriod.findOne({ tenantId: tenantA._id, month });

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
 const hrAccessAudit = require('../../middlewares/hrAccessAuditMiddleware');
 const hrController = require('../../controllers/hrController');
 const hrAuditController = require('../../controllers/hrAuditController');
@@ -72,14 +73,15 @@ router.put('/departments/:id', roleCheck(['admin']), hrController.updateDepartme
 router.get('/staff-accounts', roleCheck(['admin', 'principal', 'hr']), hrController.getStaffAccounts);
 router.post('/staff-accounts/sync', roleCheck(['admin', 'hr']), hrController.syncStaffAccounts);
 
-// 3. Employees & HR Multimedia (10 endpoints)
+// 3. Employees & HR Multimedia (11 endpoints)
+router.post('/sensitive-access-log', roleCheck(['admin', 'principal', 'hr']), hrController.logSensitiveHrAccess);
 router.post('/employees/merge-duplicates', roleCheck(['admin', 'principal', 'hr']), hrController.mergeDuplicateEmployees);
-router.get('/employees', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployees);
+router.get('/employees', roleCheck(['admin', 'principal', 'hr']), hrController.getEmployees);
 router.get('/employees/:id/history', roleCheck(['admin', 'principal', 'hr']), hrController.getEmployeeHistory);
 router.post('/employees/:id/media', roleCheck(['admin', 'hr']), hrController.uploadEmployeeMediaMiddleware, hrController.addEmployeeMedia);
 router.get('/employees/:id/media/:mediaId/file', roleCheck(['admin', 'principal', 'hr', 'accountant', 'teacher', 'chef', 'guard']), hrController.getEmployeeMediaFile);
 router.delete('/employees/:id/media/:mediaId', roleCheck(['admin', 'hr']), hrController.deleteEmployeeMedia);
-router.get('/employees/:id', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getEmployeeById);
+router.get('/employees/:id', roleCheck(['admin', 'principal', 'hr']), hrController.getEmployeeById);
 router.post('/employees', roleCheck(['admin', 'hr']), hrController.createEmployee);
 router.put('/employees/:id', roleCheck(['admin', 'hr']), hrController.updateEmployee);
 router.delete('/employees/:id', roleCheck(['admin', 'hr']), hrController.deleteEmployee);
@@ -99,7 +101,7 @@ router.post('/leave-requests', roleCheck(['admin', 'principal', 'teacher', 'acco
 router.get('/my-leave-requests', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), hrController.getMyLeaveRequests);
 router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), hrController.getLeaveOverview);
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), hrController.getLeaveRequests);
-router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal']), hrController.processLeaveRequest);
+router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), hrController.processLeaveRequest);
 
 // 6. Payroll (7 endpoints)
 router.post('/payroll/generate', roleCheck(['admin', 'hr']), accountingPeriodOpen.byPayrollBody, hrController.generateMonthlyPayroll);
@@ -111,8 +113,25 @@ router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), accountin
 router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), accountingPeriodOpen.byPayroll, hrController.updatePayrollAdjustment);
 
 // 7. Internal Communication / Staff Notices & Timesheets (7 endpoints)
-router.get('/internal', roleCheck(['admin', 'principal', 'hr']), internalCommunicationController.overview);
-router.post('/internal/announcements', roleCheck(['admin', 'principal', 'hr']), internalCommunicationController.sendAnnouncement);
+const internalNoticeAccess = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+    if (['admin', 'principal', 'hr'].includes(req.user.role)) {
+      return next();
+    }
+    if (await hasSchoolWideReadAccessAsync(req.user, req)) {
+      return next();
+    }
+    return res.status(403).json({ message: 'Bạn không có quyền thực hiện hành động này' });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+router.get('/internal', internalNoticeAccess, internalCommunicationController.overview);
+router.post('/internal/announcements', internalNoticeAccess, internalCommunicationController.sendAnnouncement);
 router.get('/internal/announcements/:id/receipts', roleCheck(['admin', 'principal', 'hr']), internalCommunicationController.getAnnouncementReceipts);
 router.get('/internal/my-announcements', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internalCommunicationController.myAnnouncements);
 router.post('/internal/timesheets', roleCheck(['admin', 'hr']), internalCommunicationController.publishTimesheet);
@@ -120,9 +139,9 @@ router.get('/internal/my-timesheets', roleCheck(['admin', 'principal', 'hr', 'te
 router.patch('/internal/timesheets/:id/respond', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internalCommunicationController.respondTimesheet);
 
 // 8. HR Access & Change Audit Journal (Tenant-scoped in controller)
-router.get('/audit/options', roleCheck(['admin', 'principal', 'hr', 'accountant']), hrAuditController.options);
-router.get('/audit', roleCheck(['admin', 'principal', 'hr', 'accountant']), hrAuditController.list);
-router.get('/audit/:source/:id', roleCheck(['admin', 'principal', 'hr', 'accountant']), hrAuditController.detail);
+router.get('/audit/options', roleCheck(['admin', 'principal', 'hr']), hrAuditController.options);
+router.get('/audit', roleCheck(['admin', 'principal', 'hr']), hrAuditController.list);
+router.get('/audit/:source/:id', roleCheck(['admin', 'principal', 'hr']), hrAuditController.detail);
 
 // Catch-all: Any unhandled sub-route in /hr falls through to tenantFeatureGate (501)
 router.use((req, res, next) => {

@@ -20,6 +20,17 @@ const todayIso = () =>
   }).format(new Date());
 
 const POSITION_THEME_META = {
+  general_supervisor: {
+    kicker: 'QUẢN LÝ CHUYÊN MÔN & ĐIỀU PHỐI TOÀN TRƯỜNG',
+    heading: 'Bàn làm việc Tổng Phụ Trách',
+    subtitle: 'Giám sát chuyên cần toàn trường, quản lý khung lớp học, duyệt thực đơn bán trú và điều phối hoạt động.',
+    checklistTitle: 'Trọng tâm điều phối chuyên môn & nề nếp hôm nay',
+    checklist: [
+      'Kiểm tra tỷ lệ chuyên cần và danh sách học sinh vắng mặt tại các lớp đầu giờ sáng.',
+      'Rà soát khung lớp học, phân công giáo viên đứng lớp và hỗ trợ dạy thay khi cần.',
+      'Phối hợp kiểm tra thực đơn tuần, lưu mẫu thức ăn 24h và kế hoạch sự kiện nhà trường.'
+    ]
+  },
   youth_leader: {
     kicker: 'ĐIỀU PHỐI NỀ NẾP & HOẠT ĐỘNG ĐOÀN THỂ',
     heading: 'Bàn làm việc Tổng Phụ Trách',
@@ -138,7 +149,9 @@ export default function StaffOperationalWorkspace() {
     };
   }, [today, hasHr, hasNotifications]);
 
-  const meta = POSITION_THEME_META[position] || POSITION_THEME_META.cleaner;
+  const meta =
+    POSITION_THEME_META[position] ||
+    (isSupervisor ? POSITION_THEME_META.general_supervisor : POSITION_THEME_META.cleaner);
   const fullName = user?.profile?.fullName || user?.username || 'Nhân viên';
   const empCode = user?.employeeInfo?.employeeId || '';
   const campusName = user?.employeeInfo?.campus || tenant?.name || 'Cơ sở chính';
@@ -167,7 +180,15 @@ export default function StaffOperationalWorkspace() {
           tone: '#237B3D',
           bg: '#EFFBD9',
           title: 'Báo cáo Chuyên cần & Vắng mặt',
-          desc: 'Tổng hợp danh sách trẻ nghỉ có phép, không phép và đi muộn'
+          desc: 'Tổng hợp tỷ lệ chuyên cần, trẻ nghỉ có phép, không phép và đi muộn'
+        },
+        {
+          to: '/nutrition',
+          icon: 'utensils',
+          tone: '#b45309',
+          bg: '#fffbeb',
+          title: 'Duyệt Thực đơn & Lưu mẫu',
+          desc: 'Kiểm tra thực đơn bán trú tuần, cảnh báo dị ứng và lưu mẫu thức ăn 24h'
         },
         {
           to: '/students',

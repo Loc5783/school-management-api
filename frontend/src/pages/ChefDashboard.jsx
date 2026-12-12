@@ -1,12 +1,13 @@
 /**
  * @fileoverview Bàn làm việc Bếp trưởng Bán trú (`/kitchen`).
  *
- * Thiết kế theo 5 thẻ công việc trực quan, nhìn vào biết ngay thao tác theo đúng trình tự trong ngày:
- * 1. Suất nấu & Thực đơn hôm nay (sĩ số báo bếp, thực đơn theo lớp, cảnh báo dị ứng)
- * 2. Đi chợ & Định lượng (tách Đồ tươi vào Bếp / Đồ khô vào Kho + đối chiếu công thức)
- * 3. Chia ăn & Giao lớp (xác nhận nấu xong → giao lớp → cô giáo nhận khay)
- * 4. ATTP & Chốt ngày (kiểm thực 3 bước + chốt đối chiếu cuối ngày + lối tắt Sổ Lưu mẫu 24h)
- * 5. Tổ Bếp & Phân công (quản lý thành viên bếp, ca trực, đầu việc, hạn VSATTP & Khám sức khỏe)
+ * Vận hành bếp bán trú 6 bước trong ngày:
+ * 1. Suất nấu & Thực đơn hôm nay
+ * 2. Đi chợ & Định lượng
+ * 3. Chia ăn & Giao lớp
+ * 4. ATTP & Chốt ngày
+ * 5. Tổ Bếp & Phân công
+ * 6. Thiết bị & Đề xuất
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -386,7 +387,7 @@ export default function ChefDashboard() {
   return (
     <AppShell
       title="Bàn làm việc Bếp trưởng"
-      subtitle="Điều phối suất nấu, đi chợ, chia ăn, an toàn thực phẩm và Tổ Bếp theo 5 bước rõ ràng"
+      subtitle="Vận hành bếp bán trú 6 bước trong ngày"
       actions={
         <div className="toolbar-buttons">
           <Link className="button button-primary" to="/nutrition?tab=menus">
@@ -406,7 +407,7 @@ export default function ChefDashboard() {
           <div>
             <p className="card-kicker">VẬN HÀNH BẾP BÁN TRÚ</p>
             <h2>Kế hoạch ngày {date.split('-').reverse().join('/')}</h2>
-            <p>Chọn ngày phục vụ để xem đúng sĩ số báo bếp, thực đơn, định lượng đi chợ và phân công Tổ Bếp.</p>
+            <p>Đối chiếu sĩ số báo bếp, thực đơn, đi chợ và ca trực theo ngày.</p>
           </div>
           <div className="chef-toolbar-actions">
             <label>
@@ -562,7 +563,7 @@ export default function ChefDashboard() {
               <div className="chef-tab-panel">
                 {plan.totalUnmarkedStudents > 0 && (
                   <div className="chef-attendance-note" role="status">
-                    <strong>Điểm danh chưa hoàn tất:</strong> Số suất hiện mới tính trẻ đã xác nhận có mặt hoặc đi muộn. Hãy bấm <strong>Làm mới</strong> trước khi chốt lượng nấu.
+                    <strong>Còn {plan.totalUnmarkedStudents} trẻ chưa điểm danh sáng:</strong> Bấm <strong>Làm mới</strong> trước khi chốt lượng nấu.
                   </div>
                 )}
 
@@ -646,8 +647,8 @@ export default function ChefDashboard() {
                           {!day ? (
                             <p className="chef-menu-status">
                               {menu && menu.status !== 'published'
-                                ? 'Thực đơn tuần chưa được phê duyệt, không dùng bản nháp để nấu.'
-                                : 'Chưa có thực đơn đã công bố cho ngày này. Hãy lập hoặc trình duyệt Thực đơn Tuần trước khi nấu.'}
+                                ? 'Thực đơn tuần đang chờ duyệt (chưa công bố).'
+                                : 'Chưa có thực đơn công bố cho ngày này.'}
                             </p>
                           ) : (
                             <>
@@ -680,7 +681,7 @@ export default function ChefDashboard() {
                                         `${warning.dishName} (${formatAllergenLabelVi(warning.allergenCode || warning.allergenMatched)} · ${warning.studentName})`
                                     )
                                     .join('; ')}
-                                  . Không chế biến món liên quan cho lớp này; báo người phụ trách điều chỉnh thực đơn.
+                                  . Cần tách khay riêng và báo điều chỉnh thực đơn.
                                 </p>
                               )}
                             </>
@@ -752,12 +753,12 @@ export default function ChefDashboard() {
                   ) : (
                     <p className="chef-empty">
                       {totalEnrolledAllergyStudents > 0
-                        ? `Hiện chưa có trẻ thuộc diện dị ứng/chế độ ăn riêng được điểm danh có mặt (toàn trường có ${totalEnrolledAllergyStudents} trẻ có hồ sơ lưu ý ăn uống — hãy bấm Làm mới sau khi các lớp hoàn tất điểm danh sáng).`
-                        : 'Không có lưu ý ăn uống của trẻ đã điểm danh có mặt. Vẫn đối chiếu thực đơn được duyệt trước khi nấu.'}
+                        ? `Chưa có trẻ thuộc diện dị ứng được điểm danh có mặt (toàn trường có ${totalEnrolledAllergyStudents} hồ sơ lưu ý).`
+                        : 'Không có lưu ý dị ứng trong số trẻ có mặt hôm nay.'}
                     </p>
                   )}
                   <p className="chef-safety-note">
-                    Không tự thay đổi chế độ ăn theo ghi chú bệnh lý; luôn xác nhận với y tế trường và Ban Giám hiệu.
+                    Lưu ý bệnh lý cần xác nhận với Y tế trường &amp; Ban Giám hiệu trước khi đổi chế độ ăn.
                   </p>
                 </section>
               </div>

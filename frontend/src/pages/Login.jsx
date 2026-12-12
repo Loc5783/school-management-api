@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
-import { getPublicSystemMeta } from '../api/multiSchool';
+import { getPublicSystemMeta, sendSuperAdminLoginMfaEmail } from '../api/multiSchool';
 import Icon from '../components/Icon';
 import LegalComplianceModal from '../components/LegalComplianceModal';
 import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
@@ -14,9 +14,23 @@ export default function Login() {
   const [showSchoolCodeField, setShowSchoolCodeField] = useState(false);
   const [hpWebsite, setHpWebsite] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    try {
+      return typeof sessionStorage !== 'undefined'
+        ? sessionStorage.getItem('kindexa_auth_kick_reason') || ''
+        : '';
+    } catch {
+      return '';
+    }
+  });
   const [loading, setLoading] = useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = useState('');
+  const [mfaMethod, setMfaMethod] = useState('totp');
+  const [mfaAvailableMethods, setMfaAvailableMethods] = useState([]);
+  const [mfaMaskedEmail, setMfaMaskedEmail] = useState('');
+  const [mfaInfoMessage, setMfaInfoMessage] = useState('');
+  const [mfaResendCooldown, setMfaResendCooldown] = useState(0);
+  const [mfaSendingEmail, setMfaSendingEmail] = useState(false);
   const [mfaOtpCode, setMfaOtpCode] = useState('');
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [publicMeta, setPublicMeta] = useState({
@@ -27,6 +41,12 @@ export default function Login() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    try {
+      sessionStorage.removeItem('kindexa_auth_kick_reason');
+    } catch {
+      // Bỏ qua nếu trình duyệt chặn sessionStorage
+    }
+
     let cancelled = false;
     getPublicSystemMeta()
       .then((res) => {
@@ -43,6 +63,31 @@ export default function Login() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (mfaResendCooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setMfaResendCooldown((sec) => (sec > 1 ? sec - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [mfaResendCooldown]);
+
+  const handleSendMfaEmailCode = async () => {
+    if (!mfaChallengeToken || mfaSendingEmail || mfaResendCooldown > 0) return;
+    setMfaSendingEmail(true);
+    setError('');
+    try {
+      const res = await sendSuperAdminLoginMfaEmail(mfaChallengeToken);
+      setMfaMethod('email');
+      if (res.data?.maskedEmail) setMfaMaskedEmail(res.data.maskedEmail);
+      setMfaInfoMessage(res.data?.message || 'Đã gửi mã xác thực 6 chữ số mới tới hộp thư Gmail của bạn.');
+      setMfaResendCooldown(30);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Không thể gửi mã xác thực về Gmail.');
+    } finally {
+      setMfaSendingEmail(false);
+    }
+  };
 
   const trimmedSchoolCode = schoolCode.trim().toUpperCase();
 
@@ -65,13 +110,19 @@ export default function Login() {
       const res = mfaChallengeToken
         ? await api.post(
           '/auth/verify-mfa',
-          { totpCode: mfaOtpCode.trim() },
+          { totpCode: mfaOtpCode.trim(), method: mfaMethod },
           { headers: { Authorization: `Bearer ${mfaChallengeToken}` } }
         )
         : await api.post('/auth/login', payload);
 
       if (res.data?.mfaRequired && res.data?.challengeToken) {
+        const nextMethod = res.data.mfaMethod || 'totp';
         setMfaChallengeToken(res.data.challengeToken);
+        setMfaMethod(nextMethod);
+        setMfaAvailableMethods(Array.isArray(res.data.availableMethods) ? res.data.availableMethods : [nextMethod]);
+        setMfaMaskedEmail(res.data.maskedEmail || '');
+        setMfaInfoMessage(res.data.message || '');
+        setMfaResendCooldown(nextMethod === 'email' ? 30 : 0);
         setMfaOtpCode('');
         setError('');
         return;
@@ -118,7 +169,13 @@ export default function Login() {
         return;
       }
       const errCode = err.response?.data?.code;
-      if (mfaChallengeToken && err.response?.status === 401 && errCode && errCode !== 'INVALID_OTP') {
+      if (
+        mfaChallengeToken &&
+        err.response?.status === 401 &&
+        errCode &&
+        errCode !== 'INVALID_OTP' &&
+        errCode !== 'INVALID_TOTP_CODE'
+      ) {
         setMfaChallengeToken('');
         setMfaOtpCode('');
         setError(err.response?.data?.message || 'Phiên xác thực 2 lớp đã hết hạn. Vui lòng đăng nhập lại.');
@@ -368,18 +425,23 @@ export default function Login() {
             {mfaChallengeToken && (
               <div
                 style={{
-                  padding: '12px 14px',
+                  padding: '14px 16px',
                   borderRadius: '12px',
                   background: '#EFFBD9',
                   border: '1.5px solid #237B3D',
                   marginBottom: '12px'
                 }}
               >
-                <div style={{ fontSize: '13px', fontWeight: 800, color: '#1B6B32', marginBottom: '6px' }}>
-                  Xác thực 2 lớp Quản trị Tổng (2FA Authenticator)
+                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#1B6B32', marginBottom: '5px' }}>
+                  {mfaMethod === 'email'
+                    ? 'Xác thực 2 lớp qua Gmail (Mã OTP 6 chữ số)'
+                    : 'Xác thực 2 lớp Quản trị Tổng (2FA Authenticator)'}
                 </div>
-                <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#334155' }}>
-                  Mở ứng dụng Google Authenticator / Microsoft Authenticator và nhập mã 6 chữ số hiện tại:
+                <p style={{ margin: '0 0 8px', fontSize: '12.5px', color: '#334155', lineHeight: 1.5 }}>
+                  {mfaMethod === 'email'
+                    ? mfaInfoMessage ||
+                      `Mã xác thực 6 chữ số đã được gửi tới Gmail ${mfaMaskedEmail || 'của bạn'}. Vui lòng nhập mã bên dưới:`
+                    : 'Mở ứng dụng Google Authenticator / Microsoft Authenticator và nhập mã 6 chữ số hiện tại:'}
                 </p>
                 <input
                   type="text"
@@ -402,30 +464,92 @@ export default function Login() {
                     fontSize: '16px',
                     fontWeight: 800,
                     letterSpacing: '0.2em',
-                    textAlign: 'center'
+                    textAlign: 'center',
+                    background: '#FFFFFF'
                   }}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMfaChallengeToken('');
-                    setMfaOtpCode('');
-                    setError('');
-                  }}
+                <div
                   style={{
-                    marginTop: '8px',
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: '#475569',
-                    textDecoration: 'underline',
-                    cursor: 'pointer'
+                    marginTop: '10px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px'
                   }}
                 >
-                  ← Quay lại bước nhập mật khẩu
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaChallengeToken('');
+                      setMfaOtpCode('');
+                      setMfaInfoMessage('');
+                      setError('');
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#475569',
+                      textDecoration: 'underline',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ← Quay lại bước nhập mật khẩu
+                  </button>
+
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {(mfaMethod === 'email' || mfaAvailableMethods.includes('email')) && (
+                      <button
+                        type="button"
+                        disabled={mfaSendingEmail || mfaResendCooldown > 0}
+                        onClick={() => void handleSendMfaEmailCode()}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          color: mfaResendCooldown > 0 ? '#64748B' : '#15803D',
+                          textDecoration: 'underline',
+                          cursor: mfaResendCooldown > 0 ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        {mfaSendingEmail
+                          ? 'Đang gửi mã...'
+                          : mfaResendCooldown > 0
+                            ? `Gửi lại mã Gmail (${mfaResendCooldown}s)`
+                            : mfaMethod === 'email'
+                              ? 'Gửi lại mã về Gmail'
+                              : 'Nhận mã qua Gmail'}
+                      </button>
+                    )}
+
+                    {mfaMethod === 'email' && mfaAvailableMethods.includes('totp') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMfaMethod('totp');
+                          setError('');
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          color: '#1D4ED8',
+                          textDecoration: 'underline',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Dùng mã Authenticator
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 

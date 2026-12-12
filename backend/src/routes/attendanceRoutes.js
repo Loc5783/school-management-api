@@ -52,15 +52,15 @@ router.post('/check-in', roleCheck(['teacher', 'admin', 'principal', 'guard', 'h
 // Đơn xin nghỉ và báo cáo vắng mặt. Các kiểm tra liên kết phụ huynh/lớp giáo
 // viên tiếp tục nằm ở controller để không tin tưởng riêng vào giao diện.
 router.post('/leave-requests', roleCheck(['parent']), createLeaveRequest);
-router.get('/leave-requests', getLeaveRequests);
+router.get('/leave-requests', roleCheck(['parent', 'teacher', 'admin', 'principal']), getLeaveRequests);
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal']), reviewLeaveRequest);
 router.patch('/leave-requests/:id/cancel', roleCheck(['parent']), cancelLeaveRequest);
 router.get('/reports/absence', roleCheck(['teacher', 'admin', 'principal']), getAbsenceReport);
 router.get('/reports/daily-overview', roleCheck(['teacher', 'admin', 'principal']), getDailyClassAttendanceOverview);
 
 // Xem danh sách
-router.get('/student/:studentId', getAttendanceByStudent);
-router.get('/class/:classroomId', getAttendanceByClass);
+router.get('/student/:studentId', roleCheck(['parent', 'teacher', 'admin', 'principal']), getAttendanceByStudent);
+router.get('/class/:classroomId', roleCheck(['teacher', 'admin', 'principal']), getAttendanceByClass);
 
 // Giáo viên chỉ được cập nhật bản ghi thuộc lớp được phân công (controller kiểm tra scope).
 // Xóa chỉ dành cho admin để tránh mất lịch sử điểm danh.

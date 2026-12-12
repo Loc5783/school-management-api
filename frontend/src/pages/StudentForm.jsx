@@ -134,6 +134,7 @@ export default function StudentForm() {
   const editing = Boolean(id);
   const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
   const [hadExistingConsent, setHadExistingConsent] = useState(false);
+  const [hasSpecialDietOrAllergy, setHasSpecialDietOrAllergy] = useState(false);
 
   const storedUser = (() => {
     try {
@@ -209,6 +210,15 @@ export default function StudentForm() {
           setGuardianConsentConfirmed(true);
           setHadExistingConsent(true);
         }
+        const existingDietList = Array.isArray(data.dietaryRestrictions) ? data.dietaryRestrictions : [];
+        const hasExistingSpecialDiet =
+          standardCodes.length > 0 ||
+          otherNotes.length > 0 ||
+          existingDietList.length > 0 ||
+          Boolean(String(data.dietaryNote || "").trim()) ||
+          (data.foodTexture && data.foodTexture !== "regular") ||
+          (data.mealProvisionMode && data.mealProvisionMode !== "school_kitchen");
+        setHasSpecialDietOrAllergy(hasExistingSpecialDiet);
         setForm((old) => ({
           ...old,
           ...data,
@@ -397,6 +407,15 @@ export default function StudentForm() {
       setSaving(false);
     }
   };
+
+  const hasAnyAllergyOrDietData =
+    form.allergens.length > 0 ||
+    Boolean(String(form.allergyNote || "").trim()) ||
+    (Array.isArray(form.dietaryRestrictions) && form.dietaryRestrictions.length > 0) ||
+    Boolean(String(form.dietaryNote || "").trim()) ||
+    (form.foodTexture && form.foodTexture !== "regular") ||
+    (form.mealProvisionMode && form.mealProvisionMode !== "school_kitchen");
+  const showAllergyAndDietSection = hasSpecialDietOrAllergy || hasAnyAllergyOrDietData;
 
   return (
     <AppShell
@@ -649,142 +668,206 @@ export default function StudentForm() {
                     onChange={(e) => set("birthPlace", e.target.value)}
                   />
                 </label>
-                <fieldset className="student-allergy-fieldset form-wide">
-                  <legend>1. Dị ứng thực phẩm &amp; Mức độ phản ứng</legend>
-                  <p>
-                    Chọn dị nguyên và mức độ phản ứng (Nhẹ / Vừa / Nặng / Từng sốc phản vệ) để hệ thống đối chiếu trực tiếp với thực đơn bán trú và gắn cờ Y tế.
-                  </p>
-                  <div className="student-allergen-options">
-                    {ALLERGEN_OPTIONS.map((allergen) => {
-                      const isChecked = form.allergens.includes(allergen.value);
-                      return (
-                        <div key={allergen.value} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => toggleAllergen(allergen.value)}
-                            />
-                            {allergen.label}
-                          </label>
-                          {isChecked && (
-                            <select
-                              aria-label={`Mức độ dị ứng ${allergen.label}`}
-                              value={form.allergenSeverities?.[allergen.value] || "moderate"}
-                              onChange={(e) => {
-                                setIsDirty(true);
-                                setForm((prev) => ({
-                                  ...prev,
-                                  allergenSeverities: {
-                                    ...(prev.allergenSeverities || {}),
-                                    [allergen.value]: e.target.value,
-                                  },
-                                }));
-                              }}
-                              style={{ fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
-                            >
-                              {SEVERITY_OPTIONS.map((sv) => (
-                                <option key={sv.value} value={sv.value}>
-                                  {sv.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <label className="student-allergy-note">
-                    Dị nguyên thực phẩm / thuốc đặc hiệu khác (nếu ngoài 10 nhóm trên)
-                    <textarea
-                      value={form.allergyNote}
-                      onChange={(e) => set("allergyNote", e.target.value)}
-                      placeholder="Ví dụ: Dị ứng kiwi, dị ứng kháng sinh nhóm Penicillin..."
-                      maxLength="500"
+                <div
+                  className="form-wide"
+                  style={{
+                    padding: "12px 16px",
+                    borderRadius: 12,
+                    background: showAllergyAndDietSection ? "#FFFBEB" : "#FAF7F0",
+                    border: showAllergyAndDietSection ? "1.5px solid #F59E0B" : "1px solid #DFD3B6",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap"
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      margin: 0,
+                      cursor: "pointer",
+                      fontWeight: 800,
+                      fontSize: 14.5,
+                      color: "#0F172A"
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-checked={showAllergyAndDietSection}
+                      checked={showAllergyAndDietSection}
+                      onChange={(e) => {
+                        const nextChecked = e.target.checked;
+                        setHasSpecialDietOrAllergy(nextChecked);
+                        if (!nextChecked && hasAnyAllergyOrDietData) {
+                          setIsDirty(true);
+                          setForm((prev) => ({
+                            ...prev,
+                            allergens: [],
+                            allergenSeverities: {},
+                            allergyNote: "",
+                            dietaryRestrictions: [],
+                            dietaryNote: "",
+                            foodTexture: "regular",
+                            mealProvisionMode: "school_kitchen"
+                          }));
+                        }
+                      }}
+                      style={{ width: 18, height: 18, margin: 0, accentColor: "#D97706" }}
                     />
+                    <span>Trẻ có dị ứng / kiêng ăn đặc biệt</span>
                   </label>
-                  {form.allergens.length > 0 && (
-                    <small className="student-allergy-selection">
-                      Đã chọn dị ứng:{" "}
-                      {form.allergens
-                        .map(
-                          (code) =>
-                            `${labelAllergen(code)} (${
-                              SEVERITY_OPTIONS.find((s) => s.value === (form.allergenSeverities?.[code] || "moderate"))
-                                ?.label || "Vừa"
-                            })`
-                        )
-                        .join(" · ")}
-                    </small>
-                  )}
-                </fieldset>
+                  <small style={{ color: "#475569", fontSize: 12.5 }}>
+                    {showAllergyAndDietSection
+                      ? "Đang bật khai báo dị ứng thực phẩm & chế độ ăn riêng cho Bếp bán trú"
+                      : "Mặc định ăn suất tiêu chuẩn theo lớp — bật nếu trẻ có dị ứng hoặc kiêng ăn"}
+                  </small>
+                </div>
 
-                <fieldset className="student-allergy-fieldset form-wide">
-                  <legend>2. Chế độ ăn kiêng riêng &amp; Độ mềm thức ăn (Tách biệt với Dị ứng)</legend>
-                  <p>
-                    Ghi nhận dưới dạng chế độ ăn trung lập (tuân thủ bảo vệ dữ liệu nhạy cảm theo Nghị định 356/2025/NĐ-CP) để Bếp tự động kiểm tra thực đơn tuần và chuẩn bị khay riêng.
-                  </p>
-                  <div className="student-allergen-options">
-                    {DIETARY_RESTRICTION_OPTIONS.map((opt) => {
-                      const checked = (form.dietaryRestrictions || []).includes(opt.value);
-                      return (
-                        <label key={opt.value}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => {
-                              setIsDirty(true);
-                              setForm((prev) => {
-                                const cur = prev.dietaryRestrictions || [];
-                                return {
-                                  ...prev,
-                                  dietaryRestrictions: checked
-                                    ? cur.filter((x) => x !== opt.value)
-                                    : [...cur, opt.value],
-                                };
-                              });
-                            }}
-                          />
-                          {opt.label}
+                {showAllergyAndDietSection && (
+                  <>
+                    <fieldset className="student-allergy-fieldset form-wide">
+                      <legend>1. Dị ứng thực phẩm &amp; Mức độ phản ứng</legend>
+                      <p>
+                        Chọn dị nguyên và mức độ phản ứng để đối chiếu trực tiếp với thực đơn bán trú và gắn cờ Y tế.
+                      </p>
+                      <div className="student-allergen-options">
+                        {ALLERGEN_OPTIONS.map((allergen) => {
+                          const isChecked = form.allergens.includes(allergen.value);
+                          return (
+                            <div key={allergen.value} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => toggleAllergen(allergen.value)}
+                                />
+                                {allergen.label}
+                              </label>
+                              {isChecked && (
+                                <select
+                                  aria-label={`Mức độ dị ứng ${allergen.label}`}
+                                  value={form.allergenSeverities?.[allergen.value] || "moderate"}
+                                  onChange={(e) => {
+                                    setIsDirty(true);
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      allergenSeverities: {
+                                        ...(prev.allergenSeverities || {}),
+                                        [allergen.value]: e.target.value,
+                                      },
+                                    }));
+                                  }}
+                                  style={{ fontSize: 12, padding: "5px 8px", borderRadius: 8 }}
+                                >
+                                  {SEVERITY_OPTIONS.map((sv) => (
+                                    <option key={sv.value} value={sv.value}>
+                                      {sv.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <label className="student-allergy-note">
+                        Dị nguyên thực phẩm / thuốc đặc hiệu khác (nếu ngoài 10 nhóm trên)
+                        <textarea
+                          value={form.allergyNote}
+                          onChange={(e) => set("allergyNote", e.target.value)}
+                          placeholder="Ví dụ: Dị ứng kiwi, dị ứng kháng sinh nhóm Penicillin..."
+                          maxLength="500"
+                        />
+                      </label>
+                      {form.allergens.length > 0 && (
+                        <small className="student-allergy-selection">
+                          Đã chọn dị ứng:{" "}
+                          {form.allergens
+                            .map(
+                              (code) =>
+                                `${labelAllergen(code)} (${
+                                  SEVERITY_OPTIONS.find((s) => s.value === (form.allergenSeverities?.[code] || "moderate"))
+                                    ?.label || "Vừa"
+                                })`
+                            )
+                            .join(" · ")}
+                        </small>
+                      )}
+                    </fieldset>
+
+                    <fieldset className="student-allergy-fieldset form-wide">
+                      <legend>2. Chế độ ăn kiêng riêng &amp; Độ mềm thức ăn</legend>
+                      <p>
+                        Ghi nhận chế độ ăn riêng (tuân thủ Nghị định 356/2025/NĐ-CP) để Bếp kiểm tra thực đơn tuần và chuẩn bị khay riêng.
+                      </p>
+                      <div className="student-allergen-options">
+                        {DIETARY_RESTRICTION_OPTIONS.map((opt) => {
+                          const checked = (form.dietaryRestrictions || []).includes(opt.value);
+                          return (
+                            <label key={opt.value}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setIsDirty(true);
+                                  setForm((prev) => {
+                                    const cur = prev.dietaryRestrictions || [];
+                                    return {
+                                      ...prev,
+                                      dietaryRestrictions: checked
+                                        ? cur.filter((x) => x !== opt.value)
+                                        : [...cur, opt.value],
+                                    };
+                                  });
+                                }}
+                              />
+                              {opt.label}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
+                        <label>
+                          Độ mềm / kết cấu suất ăn của trẻ
+                          <select
+                            value={form.foodTexture || "regular"}
+                            onChange={(e) => set("foodTexture", e.target.value)}
+                          >
+                            {FOOD_TEXTURE_OPTIONS.map((tx) => (
+                              <option key={tx.value} value={tx.value}>
+                                {tx.label}
+                              </option>
+                            ))}
+                          </select>
                         </label>
-                      );
-                    })}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 10 }}>
-                    <label>
-                      Độ mềm / kết cấu suất ăn của trẻ
-                      <select
-                        value={form.foodTexture || "regular"}
-                        onChange={(e) => set("foodTexture", e.target.value)}
-                      >
-                        {FOOD_TEXTURE_OPTIONS.map((tx) => (
-                          <option key={tx.value} value={tx.value}>
-                            {tx.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Nguồn chuẩn bị suất ăn (Báo Bếp)
-                      <select
-                        value={form.mealProvisionMode || "school_kitchen"}
-                        onChange={(e) => set("mealProvisionMode", e.target.value)}
-                      >
-                        <option value="school_kitchen">Ăn suất Bếp bán trú (Tách khay riêng khi trúng dị ứng)</option>
-                        <option value="bring_own_meal">Bé tự mang đồ ăn gia đình — Cắt khỏi suất Bếp nấu</option>
-                      </select>
-                    </label>
-                    <label>
-                      Ghi chú chế độ ăn thêm cho Bếp
-                      <input
-                        maxLength={500}
-                        value={form.dietaryNote || ""}
-                        onChange={(e) => set("dietaryNote", e.target.value)}
-                        placeholder="VD: Cắt nhỏ thịt, múc riêng trước khi nêm hành..."
-                      />
-                    </label>
-                  </div>
-                </fieldset>
+                        <label>
+                          Nguồn chuẩn bị suất ăn (Báo Bếp)
+                          <select
+                            value={form.mealProvisionMode || "school_kitchen"}
+                            onChange={(e) => set("mealProvisionMode", e.target.value)}
+                          >
+                            <option value="school_kitchen">Ăn suất Bếp bán trú (Tách khay riêng khi trúng dị ứng)</option>
+                            <option value="bring_own_meal">Bé tự mang đồ ăn gia đình — Cắt khỏi suất Bếp nấu</option>
+                          </select>
+                        </label>
+                        <label>
+                          Ghi chú chế độ ăn thêm cho Bếp
+                          <input
+                            maxLength={500}
+                            value={form.dietaryNote || ""}
+                            onChange={(e) => set("dietaryNote", e.target.value)}
+                            placeholder="VD: Cắt nhỏ thịt, múc riêng trước khi nêm hành..."
+                          />
+                        </label>
+                      </div>
+                    </fieldset>
+                  </>
+                )}
                 <label>
                   Bệnh lý cần lưu ý
                   <input

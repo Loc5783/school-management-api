@@ -9,15 +9,38 @@ const User = require('../models/zone1_system/User');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { fail, checkId, text, inTransaction, audit } = require('../services/credentialService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
+
+/**
+ * Kiểm tra quyền quản lý & phát thông báo nội bộ:
+ * Cho phép `['admin', 'principal', 'hr']` HOẶC Giáo viên giữ vai trò Tổng phụ trách / Quản lý chuyên môn.
+ */
+const ensureInternalNoticeAccess = async (req) => {
+  if (['admin', 'principal', 'hr'].includes(req.user?.role)) return;
+  if (await hasSchoolWideReadAccessAsync(req.user, req)) return;
+  throw fail('Bạn không có quyền thực hiện hành động này', 403);
+};
+
+const safeBodyOf = (req) => (req?.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (error) {
     const conflict = error.code === 11000 || error.code === 112 || error instanceof mongoose.Error.VersionError;
-    res.status(conflict ? 409 : error.statusCode || 500).json({ message: conflict ? 'Thông tin đã tồn tại hoặc vừa thay đổi. Hãy tải lại.' : error.statusCode ? error.message : 'Không thể xử lý thông báo nội bộ.' });
+    const status = conflict
+      ? 409
+      : error.statusCode
+        || (error.name === 'ValidationError' ? 422 : error.name === 'CastError' ? 400 : 500);
+    res.status(status).json({
+      message: conflict
+        ? 'Thông tin đã tồn tại hoặc vừa thay đổi. Hãy tải lại.'
+        : status < 500
+          ? (error.message || 'Yêu cầu thông báo nội bộ không hợp lệ.')
+          : 'Không thể xử lý thông báo nội bộ.'
+    });
   }
 };
 const periodBounds = (period) => {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period || '') || period >= getWorkDate().slice(0, 7)) throw fail('Chỉ lập bảng công cho tháng đã kết thúc (YYYY-MM)');
+  if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || period >= getWorkDate().slice(0, 7)) throw fail('Chỉ lập bảng công cho tháng đã kết thúc (YYYY-MM)');
   const [year, month] = period.split('-').map(Number);
   const next = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
   return { start: startOfWorkDate(`${period}-01`), end: startOfWorkDate(next) };
@@ -26,6 +49,7 @@ const versionOf = (item, version) => { if (!Number.isInteger(version) || version
 const periodOf = (date) => getWorkDate(date);
 
 const overview = handle(async (req, res) => {
+  await ensureInternalNoticeAccess(req);
   const tenantFilter = buildTenantFilter(req);
   const announcementPage = Math.max(1, Number(req.query.announcementPage) || 1);
   const timesheetPage = Math.max(1, Number(req.query.timesheetPage) || 1);
@@ -40,23 +64,25 @@ const overview = handle(async (req, res) => {
     timesheetPagination: { page: timesheetPage, total: timesheetCount, totalPages: Math.max(1, Math.ceil(timesheetCount / 10)) } } });
 });
 const sendAnnouncement = handle(async (req, res) => {
-  if (!['shift', 'meeting', 'general', 'directive'].includes(req.body.category)) throw fail('Loại thông báo không hợp lệ');
-  if (req.body.category === 'directive' && !['admin', 'principal'].includes(req.user.role)) {
+  await ensureInternalNoticeAccess(req);
+  const body = safeBodyOf(req);
+  if (!['shift', 'meeting', 'general', 'directive'].includes(body.category)) throw fail('Loại thông báo không hợp lệ');
+  if (body.category === 'directive' && !['admin', 'principal'].includes(req.user.role)) {
     throw fail('Chỉ hiệu trưởng hoặc quản trị viên mới được gửi thông báo chỉ đạo', 403);
   }
-  const priority = ['normal', 'high', 'urgent'].includes(req.body.priority) ? req.body.priority : 'normal';
+  const priority = ['normal', 'high', 'urgent'].includes(body.priority) ? body.priority : 'normal';
   if (['high', 'urgent'].includes(priority) && !['admin', 'principal'].includes(req.user.role)) {
     throw fail('Chỉ hiệu trưởng hoặc quản trị viên mới được gửi thông báo mức độ khẩn cấp/cao', 403);
   }
-  const title = text(req.body.title, 160, 'Tiêu đề', true);
-  const message = text(req.body.message, 2000, 'Nội dung', true);
-  const requestId = text(req.body.requestId, 100, 'Mã lần gửi', true);
-  const location = text(req.body.location || '', 160, 'Địa điểm');
-  const eventAt = req.body.eventAt ? new Date(req.body.eventAt) : null;
+  const title = text(body.title, 160, 'Tiêu đề', true);
+  const message = text(body.message, 2000, 'Nội dung', true);
+  const requestId = text(body.requestId, 100, 'Mã lần gửi', true);
+  const location = text(body.location || '', 160, 'Địa điểm');
+  const eventAt = body.eventAt ? new Date(body.eventAt) : null;
   if (eventAt && (!Number.isFinite(eventAt.getTime()) || eventAt <= new Date())) throw fail('Thời điểm họp/ca phải ở tương lai');
-  if (['meeting', 'shift'].includes(req.body.category) && !eventAt) throw fail('Cần nhập thời gian họp hoặc ca làm');
-  const employeeIds = Array.isArray(req.body.employeeIds) ? [...new Set(req.body.employeeIds)] : [];
-  const roles = Array.isArray(req.body.roles) ? [...new Set(req.body.roles)] : [];
+  if (['meeting', 'shift'].includes(body.category) && !eventAt) throw fail('Cần nhập thời gian họp hoặc ca làm');
+  const employeeIds = Array.isArray(body.employeeIds) ? [...new Set(body.employeeIds)] : [];
+  const roles = Array.isArray(body.roles) ? [...new Set(body.roles)] : [];
   const allowedRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
   if (employeeIds.some((id) => !mongoose.isValidObjectId(id)) || roles.some((role) => !allowedRoles.includes(role)) || (!employeeIds.length && !roles.length)) throw fail('Cần chọn nhân viên hoặc vai trò nhận thông báo');
   const tenantFilter = buildTenantFilter(req);
@@ -66,7 +92,7 @@ const sendAnnouncement = handle(async (req, res) => {
     const selected = employees.filter((employee) => employee.userId?.status === 'active' && (employeeIds.includes(String(employee._id)) || roles.includes(employee.userId.role)));
     if (!selected.length || selected.length > 1000 || employeeIds.some((id) => !selected.some((employee) => String(employee._id) === id))) throw fail('Danh sách người nhận không hợp lệ hoặc vượt 1.000 người');
     const recipientIds = [...new Set(selected.map((employee) => String(employee.userId._id)))];
-    const announcementDoc = { category: req.body.category, title, message, priority, targetRoles: roles, eventAt, location, recipientIds, requestId, createdBy: req.user._id };
+    const announcementDoc = { category: body.category, title, message, priority, targetRoles: roles, eventAt, location, recipientIds, requestId, createdBy: req.user._id };
     if (tenantId) announcementDoc.tenantId = tenantId;
     const [announcement] = await Announcement.create([announcementDoc], { session });
     await Notification.insertMany(recipientIds.map((recipientId) => {
@@ -88,13 +114,14 @@ const myAnnouncements = handle(async (req, res) => {
   res.json({ data: rows, pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
 });
 const publishTimesheet = handle(async (req, res) => {
-  checkId(req.body.employeeId);
-  const period = req.body.period;
+  const body = safeBodyOf(req);
+  checkId(body.employeeId);
+  const period = body.period;
   const { start, end } = periodBounds(period);
   const tenantFilter = buildTenantFilter(req);
   const tenantId = req.tenantId || req.user?.tenantId;
   const data = await inTransaction(async (session) => {
-    const employee = await Employee.findOne({ _id: req.body.employeeId, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).populate('userId', 'status role').session(session);
+    const employee = await Employee.findOne({ _id: body.employeeId, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).populate('userId', 'status role').session(session);
     if (!employee || employee.userId?.status !== 'active') throw fail('Nhân viên chưa có tài khoản đang hoạt động');
     const pendingCorrection = await Correction.exists({ userId: employee.userId._id, workDate: { $gte: start, $lt: end }, status: { $in: ['DRAFT', 'PENDING'] }, ...tenantFilter }).session(session);
     if (pendingCorrection) throw fail('Còn đơn điều chỉnh công chưa xử lý trong tháng. Hãy xử lý trước khi gửi bảng công.', 409);
@@ -143,16 +170,17 @@ const myTimesheets = handle(async (req, res) => {
   res.json({ data: sanitized, pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
 });
 const respondTimesheet = handle(async (req, res) => {
+  const body = safeBodyOf(req);
   checkId(req.params.id);
-  if (!['confirmed', 'disputed'].includes(req.body.status)) throw fail('Trạng thái xác nhận không hợp lệ');
-  const note = text(req.body.note || '', 1000, 'Phản hồi bảng công', req.body.status === 'disputed');
+  if (!['confirmed', 'disputed'].includes(body.status)) throw fail('Trạng thái xác nhận không hợp lệ');
+  const note = text(body.note || '', 1000, 'Phản hồi bảng công', body.status === 'disputed');
   const tenantFilter = buildTenantFilter(req);
   const data = await inTransaction(async (session) => {
     const sheet = await Timesheet.findOne({ _id: req.params.id, userId: req.user._id, ...tenantFilter }).session(session);
     if (!sheet) throw fail('Không tìm thấy bảng công của bạn', 404);
-    versionOf(sheet, req.body.version);
+    versionOf(sheet, body.version);
     if (sheet.status !== 'pending') throw fail('Bảng công đã được phản hồi', 409);
-    sheet.set({ status: req.body.status, employeeNote: note, respondedAt: new Date() }); await sheet.save({ session });
+    sheet.set({ status: body.status, employeeNote: note, respondedAt: new Date() }); await sheet.save({ session });
     await audit(req.user, 'MONTHLY_TIMESHEET_RESPONDED', 'MonthlyTimesheet', sheet._id, { status: 'pending' }, { status: sheet.status, note }, session);
     if (sheet.status === 'disputed') {
       const tenantId = req.tenantId || req.user?.tenantId;
@@ -178,7 +206,7 @@ const respondTimesheet = handle(async (req, res) => {
     }
     return sheet;
   });
-  res.json({ message: req.body.status === 'confirmed' ? 'Đã xác nhận bảng công' : 'Đã gửi phản hồi tới HR', data });
+  res.json({ message: body.status === 'confirmed' ? 'Đã xác nhận bảng công' : 'Đã gửi phản hồi tới HR', data });
 });
 
 const getAnnouncementReceipts = handle(async (req, res) => {

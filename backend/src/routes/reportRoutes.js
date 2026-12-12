@@ -33,7 +33,7 @@ router.get('/principal-tasks', roleCheck(['principal', 'admin', 'hr', 'accountan
 router.post('/principal-tasks', roleCheck(['principal', 'admin']), createTask);
 router.patch('/principal-tasks/:id/status', roleCheck(['principal', 'admin', 'hr', 'accountant', 'chef', 'guard', 'teacher']), updateTaskStatus);
 router.get('/class-quality', roleCheck(['admin', 'principal']), getClassQualityReport);
-router.get('/class/:classroomId', roleCheck(['admin', 'principal', 'teacher']), getClassReport);
+router.get('/class/:classroomId', roleCheck(['admin', 'principal', 'teacher', 'accountant']), getClassReport);
 router.get('/finance', roleCheck(['admin', 'principal', 'accountant']), getFinanceReport);
 router.get('/accounting-summary', roleCheck(['admin', 'principal', 'accountant']), getAccountingReport);
 

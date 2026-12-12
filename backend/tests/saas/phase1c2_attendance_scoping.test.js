@@ -1308,7 +1308,7 @@ describe('Task 1C.2 - Attendance & Leave Scoping by Trusted Tenant Context', () 
       await reviewLeaveRequest(req, res);
 
       expect(res.statusCode).toBe(409);
-      expect(res.body.message).toMatch(/Không thể duyệt vì đã có điểm danh vào ngày/);
+      expect(res.body.message).toMatch(/Không thể duyệt vì( học sinh)? đã có điểm danh/);
 
       // Request remains pending because transaction rolled back
       const leaveCheck = await StudentLeaveRequest.findById(leaveA._id);

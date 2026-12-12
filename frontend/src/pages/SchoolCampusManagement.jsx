@@ -267,6 +267,13 @@ export default function SchoolCampusManagement() {
   const maxStaffQuota = school?.quotas?.maxStaff || 200;
 
   const openCreateCampusModal = () => {
+    if (campuses.length >= maxCampusesQuota) {
+      setNotice({
+        type: 'error',
+        text: `Đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu theo gói cấp phép của trường. Vui lòng liên hệ Quản trị hệ thống để nâng hạn mức.`
+      });
+      return;
+    }
     setCampusModalError('');
     setCampusModal({
       mode: 'create',
@@ -352,6 +359,12 @@ export default function SchoolCampusManagement() {
       setNotice({ type: 'error', text: 'Không thể tạm ngưng phân hiệu gốc của nhà trường.' });
       return;
     }
+    const confirmed = await confirmAction(
+      nextActive
+        ? `Xác nhận kích hoạt mở lại phân hiệu "${cp.name}" (${cp.code})?`
+        : `Xác nhận tạm ngưng phân hiệu "${cp.name}" (${cp.code})?\n\nLưu ý: Khi phân hiệu tạm ngưng, hệ thống sẽ chặn mở lớp mới hoặc bổ nhiệm thêm nhân sự vào cơ sở này.`
+    );
+    if (!confirmed) return;
     setBusyCampusCode(cp.code);
     try {
       await updateCampus(cp.code, { ...cp, isActive: nextActive });
@@ -369,6 +382,20 @@ export default function SchoolCampusManagement() {
 
   const handleDeleteCampus = async (cp) => {
     if (!isAdmin || cp.code === 'CS-CHINH' || busyCampusCode) return;
+    if ((cp.classCount || 0) > 0) {
+      setNotice({
+        type: 'error',
+        text: `Không thể xóa phân hiệu đang có ${cp.classCount} lớp học hoạt động. Vui lòng chuyển lớp sang phân hiệu khác hoặc dùng nút Tạm ngưng.`
+      });
+      return;
+    }
+    if ((cp.staffCount || 0) > 0) {
+      setNotice({
+        type: 'error',
+        text: `Không thể xóa phân hiệu đang có ${cp.staffCount} nhân sự đang làm việc. Vui lòng chuyển nhân sự sang phân hiệu khác hoặc dùng nút Tạm ngưng.`
+      });
+      return;
+    }
     if (!(await confirmAction(`Xác nhận xóa phân hiệu "${cp.name}"? (Chỉ xóa được khi chưa có lớp học hoặc nhân sự gắn vào phân hiệu này)`))) {
       return;
     }
@@ -515,21 +542,16 @@ export default function SchoolCampusManagement() {
               {isAdmin && (
                 <button
                   type="button"
-                  className="button button-primary"
-                  disabled={campuses.length >= maxCampusesQuota}
+                  className={campuses.length >= maxCampusesQuota ? 'button button-secondary' : 'button button-primary'}
                   title={
                     campuses.length >= maxCampusesQuota
-                      ? `Trường đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu theo gói cấp phép của SuperAdmin`
+                      ? `Trường đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu theo gói cấp phép`
                       : 'Thêm phân hiệu / cơ sở mới cho trường'
                   }
                   onClick={openCreateCampusModal}
                 >
                   <Icon name="plus" size={16} />
-                  <span>
-                    {campuses.length >= maxCampusesQuota
-                      ? `Đã đạt hạn mức (${campuses.length}/${maxCampusesQuota} phân hiệu)`
-                      : '+ Thêm Phân hiệu mới'}
-                  </span>
+                  <span>+ Thêm Phân hiệu mới</span>
                 </button>
               )}
             </div>
@@ -632,11 +654,22 @@ export default function SchoolCampusManagement() {
                           {cp.isActive === false ? 'Kích hoạt lại' : 'Tạm ngưng'}
                         </button>
                       )}
-                      {cp.code !== 'CS-CHINH' && (cp.classCount || 0) === 0 && (cp.staffCount || 0) === 0 && (
+                      {cp.code !== 'CS-CHINH' && (
                         <button
                           type="button"
-                          className="button button-danger"
-                          style={{ padding: '5px 11px', fontSize: 12 }}
+                          className={(cp.classCount || 0) > 0 || (cp.staffCount || 0) > 0 ? 'button button-secondary' : 'button button-danger'}
+                          style={
+                            (cp.classCount || 0) > 0 || (cp.staffCount || 0) > 0
+                              ? {
+                                  padding: '5px 11px',
+                                  fontSize: 12,
+                                  borderColor: '#FCD34D',
+                                  background: '#FFFBEB',
+                                  color: '#B45309',
+                                  fontWeight: 700
+                                }
+                              : { padding: '5px 11px', fontSize: 12 }
+                          }
                           disabled={Boolean(busyCampusCode)}
                           onClick={() => handleDeleteCampus(cp)}
                         >

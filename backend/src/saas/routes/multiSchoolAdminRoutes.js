@@ -10,10 +10,15 @@ const { authLimiter } = require('../middlewares/rateLimiterMiddleware');
 const {
   getPublicSystemMeta,
   loginSuperAdmin,
+  sendLoginMfaEmailCodeHandler,
   verifySuperAdminMfaLoginHandler,
   getSuperAdminMe,
+  updateSuperAdminPersonalProfile,
   setupSuperAdmin2fa,
   enableSuperAdmin2fa,
+  setupSuperAdminEmail2fa,
+  enableSuperAdminEmail2fa,
+  switchSuperAdmin2faMethodHandler,
   disableSuperAdmin2fa,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
@@ -22,12 +27,14 @@ const {
   getSchoolDetailedReportHandler,
   getSystemSettingsHandler,
   updateSystemSettingsHandler,
+  testSystemEmailHandler,
   listPlatformAuditLogsHandler,
   listSchoolOperationalLogsHandler,
   dispatchSchoolNotificationHandler,
   testSchoolWebhookBySuperAdmin,
   createSchoolWithAdmin,
   updateSchoolAndAdmin,
+  toggleSchoolStatusHandler,
   enterSchoolWorkspace,
   listSchoolAccountsHandler,
   createSchoolAccountHandler,
@@ -53,12 +60,17 @@ const {
 
 router.get('/public-meta', getPublicSystemMeta);
 router.post('/login', authLimiter, loginSuperAdmin);
+router.post('/mfa/send-email', authLimiter, sendLoginMfaEmailCodeHandler);
 router.post('/verify-mfa', authLimiter, verifySuperAdminMfaLoginHandler);
 
 router.use(platformAuthMiddleware);
 router.get('/me', getSuperAdminMe);
+router.put('/me/profile', authLimiter, updateSuperAdminPersonalProfile);
 router.post('/me/2fa/setup', authLimiter, setupSuperAdmin2fa);
 router.post('/me/2fa/enable', authLimiter, enableSuperAdmin2fa);
+router.post('/me/2fa/email/setup', authLimiter, setupSuperAdminEmail2fa);
+router.post('/me/2fa/email/enable', authLimiter, enableSuperAdminEmail2fa);
+router.patch('/me/2fa/method', authLimiter, switchSuperAdmin2faMethodHandler);
 router.post('/me/2fa/disable', authLimiter, disableSuperAdmin2fa);
 router.post('/me/password', authLimiter, changeSuperAdminPassword);
 router.get('/schools/lookup', searchSchoolsLookupHandler);
@@ -71,9 +83,11 @@ router.patch('/schools/:id/accounts/:accountId', requirePlatformRole(['platform_
 router.post('/schools/:id/test-webhook', requirePlatformRole(['platform_lead']), testSchoolWebhookBySuperAdmin);
 router.post('/schools', requirePlatformRole(['platform_lead']), createSchoolWithAdmin);
 router.put('/schools/:id', requirePlatformRole(['platform_lead']), updateSchoolAndAdmin);
+router.patch('/schools/:id/status', requirePlatformRole(['platform_lead']), toggleSchoolStatusHandler);
 router.post('/schools/:id/enter', requirePlatformRole(['platform_lead']), enterSchoolWorkspace);
 router.get('/settings', getSystemSettingsHandler);
 router.put('/settings', requirePlatformRole(['platform_lead']), updateSystemSettingsHandler);
+router.post('/settings/test-email', requirePlatformRole(['platform_lead']), testSystemEmailHandler);
 router.get('/audit-logs', listPlatformAuditLogsHandler);
 router.get('/school-logs', listSchoolOperationalLogsHandler);
 router.post('/notifications/dispatch', requirePlatformRole(['platform_lead']), dispatchSchoolNotificationHandler);

@@ -78,7 +78,8 @@ const ensureHomeroomAssignmentIndex = (tenantId = null) => {
 
 const createClassroom = async (req, res) => {
   try {
-    const data = pick(req.body);
+    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    const data = pick(body);
     data.name = String(data.name || '').replace(/\s+/g, ' ').trim();
     if (data.fullName != null) data.fullName = String(data.fullName).replace(/\s+/g, ' ').trim();
     data.campus = String(data.campus || '').replace(/\s+/g, ' ').trim() || DEFAULT_CAMPUS;
@@ -91,7 +92,7 @@ const createClassroom = async (req, res) => {
       if (tenantDoc) {
         const resolvedCampus = resolveValidTenantCampus(
           tenantDoc,
-          Object.hasOwn(req.body || {}, 'campus') ? req.body.campus : (req.body?.campusCode || ''),
+          Object.hasOwn(body, 'campus') ? body.campus : (body.campusCode || ''),
           { strict: true }
         );
         data.campus = resolvedCampus.campusName;
@@ -123,7 +124,7 @@ const getAllClassrooms = async (req, res) => {
     if (typeof req.query.schoolYear === 'string' && req.query.schoolYear.trim()) {
       filter.schoolYear = req.query.schoolYear.trim();
     }
-    if (typeof req.query.campus === 'string' && req.query.campus.trim()) {
+    if (typeof req.query.campus === 'string' && req.query.campus.trim() && req.query.campus.trim().toLowerCase() !== 'all') {
       const requestedCampus = req.query.campus.trim();
       if (requestedCampus === DEFAULT_CAMPUS) {
         filter.$or = [{ campus: DEFAULT_CAMPUS }, { campus: { $exists: false } }, { campus: '' }];
@@ -159,19 +160,20 @@ const getClassroomById = async (req, res) => {
 const updateClassroom = async (req, res) => {
   try {
     if (!isId(req.params.id)) throw error('ID lớp học không hợp lệ', 400);
+    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
     const tenantFilter = buildTenantFilter(req);
     const current = await Classroom.findOne({ _id: req.params.id, ...tenantFilter }); if (!current) throw error('Không tìm thấy lớp học', 404);
     if (current.status === 'archived') throw error('Không thể chỉnh sửa lớp học đã lưu trữ', 409);
-    let resolvedCampus = Object.hasOwn(req.body, 'campus')
-      ? (String(req.body.campus || '').trim() || DEFAULT_CAMPUS)
+    let resolvedCampus = Object.hasOwn(body, 'campus')
+      ? (String(body.campus || '').trim() || DEFAULT_CAMPUS)
       : (current.campus || DEFAULT_CAMPUS);
     let resolvedCampusCode = current.campusCode || 'CS-CHINH';
-    if ((Object.hasOwn(req.body || {}, 'campus') || Object.hasOwn(req.body || {}, 'campusCode')) && current.tenantId && isId(current.tenantId)) {
+    if ((Object.hasOwn(body, 'campus') || Object.hasOwn(body, 'campusCode')) && current.tenantId && isId(current.tenantId)) {
       const tenantDoc = await Tenant.findById(current.tenantId).select('name campuses').lean();
       if (tenantDoc) {
         const validated = resolveValidTenantCampus(
           tenantDoc,
-          Object.hasOwn(req.body, 'campus') ? req.body.campus : req.body.campusCode,
+          Object.hasOwn(body, 'campus') ? body.campus : body.campusCode,
           { strict: true }
         );
         resolvedCampus = validated.campusName;
@@ -179,14 +181,14 @@ const updateClassroom = async (req, res) => {
       }
     }
     const data = {
-      ...pick(req.body),
-      name: Object.hasOwn(req.body, 'name') ? String(req.body.name || '').trim() : current.name,
+      ...pick(body),
+      name: Object.hasOwn(body, 'name') ? String(body.name || '').trim() : current.name,
       campus: resolvedCampus,
       campusCode: resolvedCampusCode,
-      subject: Object.hasOwn(req.body, 'subject') ? String(req.body.subject || '').trim() : current.subject || '',
-      ageGroup: req.body.ageGroup || current.ageGroup,
-      maxSize: Object.hasOwn(req.body, 'maxSize') ? Number(req.body.maxSize) : current.maxSize,
-      schoolYear: req.body.schoolYear || current.schoolYear
+      subject: Object.hasOwn(body, 'subject') ? String(body.subject || '').trim() : current.subject || '',
+      ageGroup: body.ageGroup || current.ageGroup,
+      maxSize: Object.hasOwn(body, 'maxSize') ? Number(body.maxSize) : current.maxSize,
+      schoolYear: body.schoolYear || current.schoolYear
     };
     validate(data);
     const currentHeadcount = Number(current.statistics?.currentStudents || 0);
@@ -272,7 +274,7 @@ const assignHomeroomTeacher = async (req, res) => {
           { _id: teacherId, role: 'teacher', status: 'active', ...tenantFilter },
           { $inc: { assignmentVersion: 1 } },
           { ...(session ? { session } : {}), returnDocument: 'after' }
-        ).select('profile.fullName username');
+        ).select('profile.fullName username role employeeInfo.position');
 
         let employee = null;
         let canonicalTeacherId = null;
@@ -295,7 +297,7 @@ const assignHomeroomTeacher = async (req, res) => {
             throw error('Chỉ phân công giáo viên đang làm việc (active) và có tài khoản hợp lệ', 422);
           }
           if (isExcludedFromClassroomAssignment(teacher, employee)) {
-            throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên chủ nhiệm lớp', 422);
+            throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp chủ nhiệm lớp', 422);
           }
           canonicalTeacherId = teacher._id;
           canonicalTeacherName = teacher.profile?.fullName || employee.fullName || teacher.username;
@@ -305,16 +307,19 @@ const assignHomeroomTeacher = async (req, res) => {
             throw error('Chỉ có thể chọn tài khoản giáo viên đang hoạt động hoặc hồ sơ giáo viên hợp lệ', 422);
           }
           if (isExcludedFromClassroomAssignment(null, directEmp)) {
-            throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên chủ nhiệm lớp', 422);
+            throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp chủ nhiệm lớp', 422);
           }
           if (directEmp.userId) {
             const linkedTeacherUser = await User.findOneAndUpdate(
               { _id: directEmp.userId, role: 'teacher', status: 'active', ...tenantFilter },
               { $inc: { assignmentVersion: 1 } },
               { ...(session ? { session } : {}), returnDocument: 'after' }
-            ).select('profile.fullName username');
+            ).select('profile.fullName username role employeeInfo.position');
             if (!linkedTeacherUser) {
               throw error('Tài khoản liên kết của nhân sự này không phải giáo viên đang hoạt động', 422);
+            }
+            if (isExcludedFromClassroomAssignment(linkedTeacherUser, directEmp)) {
+              throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp chủ nhiệm lớp', 422);
             }
             employee = directEmp;
             canonicalTeacherId = linkedTeacherUser._id;
@@ -322,7 +327,7 @@ const assignHomeroomTeacher = async (req, res) => {
           } else {
             const isTeachingProfile =
               directEmp.payrollRole === 'teacher' ||
-              ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(directEmp.position);
+              ['teacher', 'assistant_teacher'].includes(directEmp.position);
             if (!isTeachingProfile) {
               throw error('Chỉ có thể phân công nhân sự thuộc nhóm Giáo viên / Bảo mẫu đứng lớp', 422);
             }
@@ -396,7 +401,7 @@ const assignHomeroomTeacher = async (req, res) => {
               status: 'active',
               ...tenantFilter
             })
-              .select('_id profile.fullName username')
+              .select('_id profile.fullName username role employeeInfo.position')
               .session(session)
               .lean(),
             Employee.find({
@@ -428,7 +433,7 @@ const assignHomeroomTeacher = async (req, res) => {
               const e = empByUserId.get(sid);
               if (!e) throw error('Giáo viên phụ lớp phải có hồ sơ nhân sự đang làm việc (active)', 422);
               if (isExcludedFromClassroomAssignment(u, e)) {
-                throw error('Hiệu trưởng, Phó Hiệu trưởng và Quản trị trường không kiêm nhiệm làm Giáo viên phụ lớp', 422);
+                throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp phụ trách đứng lớp', 422);
               }
               involvedEmpIds.push(e._id);
               resolvedSupportMap.set(String(u._id), {
@@ -437,19 +442,25 @@ const assignHomeroomTeacher = async (req, res) => {
               });
             } else if (empById.has(sid)) {
               const e = empById.get(sid);
+              if (isExcludedFromClassroomAssignment(null, e)) {
+                throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp phụ trách đứng lớp', 422);
+              }
               if (e.userId) {
                 const linkedU = await User.findOne({ _id: e.userId, role: 'teacher', status: 'active', ...tenantFilter })
-                  .select('_id profile.fullName username')
+                  .select('_id profile.fullName username role employeeInfo.position')
                   .session(session)
                   .lean();
                 if (!linkedU) throw error('Tài khoản của giáo viên phụ lớp không hoạt động hợp lệ', 422);
+                if (isExcludedFromClassroomAssignment(linkedU, e)) {
+                  throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp phụ trách đứng lớp', 422);
+                }
                 involvedEmpIds.push(e._id);
                 resolvedSupportMap.set(String(linkedU._id), {
                   teacherId: linkedU._id,
                   teacherName: linkedU.profile?.fullName || e.fullName || linkedU.username
                 });
               } else {
-                const isTeaching = e.payrollRole === 'teacher' || ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(e.position);
+                const isTeaching = e.payrollRole === 'teacher' || ['teacher', 'assistant_teacher'].includes(e.position);
                 if (!isTeaching) throw error('Chỉ có thể chọn nhân sự Giáo viên / Bảo mẫu làm phụ lớp', 422);
                 involvedEmpIds.push(e._id);
                 resolvedSupportMap.set(String(e._id), {
@@ -545,7 +556,14 @@ const deleteClassroom = async (req, res) => {
   } catch (err) { console.error(err); respond(res, err); }
 };
 
-const EXCLUDED_CLASSROOM_TEACHER_POSITIONS = new Set(['principal', 'vice_principal', 'admin']);
+const EXCLUDED_CLASSROOM_TEACHER_POSITIONS = new Set([
+  'principal',
+  'vice_principal',
+  'admin',
+  'general_supervisor',
+  'head_teacher',
+  'youth_leader'
+]);
 
 const isExcludedFromClassroomAssignment = (userDoc, empDoc) => {
   const role = String(userDoc?.role || '').trim().toLowerCase();
@@ -614,7 +632,7 @@ const listTeacherCandidates = async (req, res) => {
           !emp.userId &&
           !isExcludedFromClassroomAssignment(null, emp) &&
           (emp.payrollRole === 'teacher' ||
-            ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(emp.position))
+            ['teacher', 'assistant_teacher'].includes(emp.position))
       )
       .map((emp) => ({
         _id: emp._id,

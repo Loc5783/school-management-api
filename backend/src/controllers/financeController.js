@@ -12,7 +12,9 @@ const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancel
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const FeeSchedule = require('../models/zone4_finance/FeeSchedule');
-const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
+const OperatingExpense = require('../models/zone4_finance/OperatingExpense');
+const OperatingExpenseRequest = require('../models/zone4_finance/OperatingExpenseRequest');
+const { getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { canAccessStudent, isParent, isValidStudentId } = require('../services/studentAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
@@ -50,9 +52,31 @@ const validateAdditionalItems = (rawItems) => {
         return { name, amount };
     });
 };
-const validateInvoiceInput = ({ period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, additionalItems }) => {
-    if (!PERIOD_PATTERN.test(String(period || ''))) { const error = new Error('Kỳ thu phải có dạng MM-YYYY'); error.statusCode = 400; throw error; }
-    const amounts = { tuitionBase: parseMoney(tuitionBase, 'Học phí chính'), mealFee: parseMoney(mealFee, 'Tiền ăn'), busFee: parseMoney(busFee, 'Tiền xe'), extraFee: parseMoney(extraFee, 'Khoản thu khác'), discount: parseMoney(discount, 'Giảm trừ') };
+const validateInvoiceInput = (rawInput = {}) => {
+    const { period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, additionalItems } = rawInput || {};
+    if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
+        const error = new Error('Kỳ thu phải có dạng MM-YYYY'); error.statusCode = 400; throw error;
+    }
+    const amounts = {
+        tuitionBase: parseMoney(tuitionBase, 'Học phí chính'),
+        mealFee: parseMoney(mealFee, 'Tiền ăn'),
+        busFee: parseMoney(busFee, 'Tiền xe'),
+        extraFee: parseMoney(extraFee, 'Khoản thu khác'),
+        discount: parseMoney(discount, 'Giảm trừ')
+    };
+    if (dueDate === null || dueDate === undefined || dueDate === '' || typeof dueDate === 'boolean' || (typeof dueDate === 'object' && !(dueDate instanceof Date))) {
+        const error = new Error('Hạn thanh toán không hợp lệ'); error.statusCode = 400; throw error;
+    }
+    if (typeof dueDate === 'string') {
+        const trimmedDue = dueDate.trim();
+        if (!trimmedDue) {
+            const error = new Error('Hạn thanh toán không hợp lệ'); error.statusCode = 400; throw error;
+        }
+        const datePrefixMatch = /^(\d{4}-\d{2}-\d{2})(?:$|T|\s)/.exec(trimmedDue);
+        if (datePrefixMatch && !isValidWorkDate(datePrefixMatch[1])) {
+            const error = new Error('Hạn thanh toán không phải ngày lịch hợp lệ (YYYY-MM-DD)'); error.statusCode = 400; throw error;
+        }
+    }
     const due = new Date(dueDate);
     if (Number.isNaN(due.getTime())) { const error = new Error('Hạn thanh toán không hợp lệ'); error.statusCode = 400; throw error; }
     const normalizedAdditionalItems = validateAdditionalItems(additionalItems);
@@ -272,11 +296,42 @@ const invoiceScope = async (req, invoice) => {
     return canAccessStudent(req.user, student, req);
 };
 
+const buildCampusMatchCondition = (rawCampus) => {
+    const cleanCampus = String(rawCampus || '').trim();
+    if (!cleanCampus || cleanCampus.toLowerCase() === 'all') return null;
+    if (cleanCampus === 'Cơ sở chính') {
+        return {
+            $or: [
+                { campus: 'Cơ sở chính' },
+                { campus: '' },
+                { campus: null },
+                { campus: { $exists: false } }
+            ]
+        };
+    }
+    return { campus: cleanCampus };
+};
+
+/**
+ * Chuẩn hóa phân trang nguyên dương an toàn (1 <= safePage <= 100000, 1 <= safeLimit <= 200)
+ * chống tràn số thực / Infinity truyền xuống MongoDB `.skip()`.
+ */
+const normalizeSafePagination = (rawPage, rawLimit, defaultLimit = 20) => {
+    const parsedPage = Number.parseInt(String(rawPage ?? '1'), 10);
+    const parsedLimit = Number.parseInt(String(rawLimit ?? String(defaultLimit)), 10);
+    const safePage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? Math.min(100000, parsedPage) : 1;
+    const safeLimit = Number.isSafeInteger(parsedLimit) && parsedLimit > 0 ? Math.min(200, parsedLimit) : defaultLimit;
+    return { safePage, safeLimit };
+};
+
 const getFinanceClassrooms = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const data = await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name ageGroup').sort({ name: 1 }).lean();
+        const data = await Classroom.find({ status: 'active', ...tenantFilter })
+            .select('_id name fullName ageGroup campus campusCode')
+            .sort({ campus: 1, name: 1 })
+            .lean();
         return res.json({ success: true, data });
     } catch (error) {
         return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể tải danh sách lớp cho kỳ thu' });
@@ -448,8 +503,10 @@ const sortPeriodsChronologicallyDesc = (a, b) => {
 };
 
 const getFeeSchedules = async (req, res) => {
-    const period = String(req.query.period || '');
-    if (!PERIOD_PATTERN.test(period)) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+    if (typeof req.query?.period !== 'string' || !PERIOD_PATTERN.test(req.query.period.trim())) {
+        return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+    }
+    const period = req.query.period.trim();
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
@@ -480,12 +537,16 @@ const saveFeeSchedule = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
-        const { classroomId, period, note } = req.body;
-        const input = validateInvoiceInput(req.body);
+        const body = req.body || {};
+        const { classroomId, period, note } = body;
+        const input = validateInvoiceInput(body);
         if (classroomId && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         const classroom = classroomId ? await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('name') : null;
         if (classroomId && !classroom) return res.status(404).json({ message: 'Không tìm thấy lớp đang hoạt động' });
-        const normalizedNote = String(note || '').trim();
+        if (note !== undefined && note !== null && typeof note !== 'string') {
+            return res.status(422).json({ message: 'Ghi chú mức thu phải là chuỗi ký tự' });
+        }
+        const normalizedNote = typeof note === 'string' ? note.trim() : '';
         if (normalizedNote.length > 1000) return res.status(422).json({ message: 'Ghi chú tối đa 1000 ký tự' });
         const scope = { period, classroomId: classroom?._id || null, ...tenantFilter };
         const data = await runStudentTransaction(async (session) => {
@@ -568,6 +629,7 @@ const createTuitionFee = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
+        const body = req.body || {};
         const {
             studentId,
             period,
@@ -583,7 +645,7 @@ const createTuitionFee = async (req, res) => {
             creditPeriod = '',
             dailyMealCreditRate,
             notifyParents = false
-        } = req.body;
+        } = body;
         const input = validateInvoiceInput({ period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, additionalItems });
 
         if (!isValidStudentId(studentId)) {
@@ -690,6 +752,7 @@ const createBulkTuitionFees = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
+        const body = req.body || {};
         const {
             classroomId,
             applyToAll = false,
@@ -709,7 +772,7 @@ const createBulkTuitionFees = async (req, res) => {
             creditPeriod = '',
             dailyMealCreditRate,
             studentCreditOverrides = null
-        } = req.body;
+        } = body;
         const input = validateInvoiceInput({ period, tuitionBase, mealFee, busFee, extraFee, discount, dueDate, additionalItems });
 
         if (!applyToAll && !isValidObjectId(classroomId)) {
@@ -899,6 +962,7 @@ const previewBulkTuitionFees = async (req, res) => {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
 
+        const body = req.body || {};
         const {
             classroomId,
             applyToAll = false,
@@ -908,8 +972,8 @@ const previewBulkTuitionFees = async (req, res) => {
             creditPeriod = '',
             dailyMealCreditRate,
             studentCreditOverrides = null
-        } = req.body;
-        const input = validateInvoiceInput(req.body);
+        } = body;
+        const input = validateInvoiceInput(body);
         if (!applyToAll && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'Vui lòng chọn lớp hợp lệ' });
         const classrooms = applyToAll
             ? await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name').lean()
@@ -931,8 +995,8 @@ const previewBulkTuitionFees = async (req, res) => {
                             busFee: sch.busFee,
                             extraFee: sch.extraFee,
                             discount: sch.discount,
-                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : req.body.dueDate,
-                            additionalItems: sch.additionalItems || req.body.additionalItems
+                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : body.dueDate,
+                            additionalItems: sch.additionalItems || body.additionalItems
                         }));
                     } catch {
                         // Dùng mức thu chung nếu bản mẫu lớp lỗi
@@ -1054,8 +1118,9 @@ const makePayment = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const idempotencyKey = req.get('Idempotency-Key') || req.body.idempotencyKey || req.body.txnRef;
-        const { payment, invoice, replayed } = await recordPayment(req.body, req.user, idempotencyKey, req);
+        const body = req.body || {};
+        const idempotencyKey = req.get('Idempotency-Key') || body.idempotencyKey || body.txnRef;
+        const { payment, invoice, replayed } = await recordPayment(body, req.user, idempotencyKey, req);
         if (!replayed) {
             // Thanh toán đã commit trong transaction riêng. Thông báo là tác vụ
             // phụ; không được để lỗi thông báo biến một khoản thu thành lỗi giả.
@@ -1157,9 +1222,11 @@ const getTuitionByClass = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
         }
         const filter = { classroomId, ...tenantFilter };
-        if (period) {
-            if (!PERIOD_PATTERN.test(period)) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
-            filter.period = period;
+        if (period !== undefined && period !== '') {
+            if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
+                return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+            }
+            filter.period = period.trim();
         }
 
         const fees = await TuitionFee.find(filter).sort({ studentName: 1 }).limit(300).lean();
@@ -1172,28 +1239,72 @@ const getTuitionByClass = async (req, res) => {
     }
 };
 
-// Danh sách nghiệp vụ cho kế toán: lọc, tìm và phân trang phía server.
+// Danh sách nghiệp vụ cho kế toán: lọc, tìm (không dấu + mã HS) và phân trang phía server.
 const getInvoices = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { classroomId, period, status, search = '', page = 1, limit = 20 } = req.query;
-        const safePage = Math.max(1, Number(page) || 1); const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+        const { classroomId, campus, period, status, search = '', page = 1, limit = 20 } = req.query;
+        const { safePage, safeLimit } = normalizeSafePagination(page, limit, 20);
         const filter = { ...tenantFilter };
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
-            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
             filter.classroomId = new mongoose.Types.ObjectId(classroomId);
+        } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
+            const campusCond = buildCampusMatchCondition(campus);
+            if (campusCond) {
+                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+                filter.classroomId = { $in: campusClasses.map((cls) => cls._id) };
+            }
         }
-        if (period) { if (!PERIOD_PATTERN.test(period)) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' }); filter.period = period; }
-        if (status) { if (!['unpaid', 'partial', 'paid', 'cancelled'].includes(status)) return res.status(400).json({ message: 'Trạng thái hóa đơn không hợp lệ' }); filter.status = status; }
+        if (period !== undefined && period !== '') {
+            if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
+                return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+            }
+            filter.period = period.trim();
+        }
+        if (status !== undefined && status !== '') {
+            if (typeof status !== 'string' || !['unpaid', 'partial', 'paid', 'cancelled'].includes(status.trim())) {
+                return res.status(400).json({ message: 'Trạng thái hóa đơn không hợp lệ' });
+            }
+            filter.status = status.trim();
+        }
         if (search !== undefined && typeof search !== 'string') return res.status(400).json({ message: 'Từ khóa tìm kiếm hóa đơn không hợp lệ' });
         if (typeof search === 'string' && search.trim()) {
-            const safeRegex = new RegExp(escapeRegex(search.trim().slice(0, 120)), 'i');
-            filter.$or = [{ studentName: safeRegex }, { className: safeRegex }];
+            const trimmed = search.trim().slice(0, 120);
+            const vnPattern = buildVietnameseSearchRegex(trimmed);
+            const safeRegex = new RegExp(vnPattern || escapeRegex(trimmed), 'i');
+            const codeRegex = new RegExp(escapeRegex(trimmed), 'i');
+            const matchedStudents = await Student.find({
+                ...tenantFilter,
+                $or: [
+                    { fullName: safeRegex },
+                    { studentCode: codeRegex },
+                    { nickname: safeRegex }
+                ]
+            }).select('_id').limit(300).lean();
+            filter.$or = [
+                { studentName: safeRegex },
+                { studentCode: safeRegex },
+                { className: safeRegex },
+                ...(matchedStudents.length ? [{ studentId: { $in: matchedStudents.map((st) => st._id) } }] : [])
+            ];
         }
-        const [data, total] = await Promise.all([TuitionFee.find(filter).sort({ dueDate: 1, studentName: 1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(), TuitionFee.countDocuments(filter)]);
+        const [rawInvoices, total] = await Promise.all([
+            TuitionFee.find(filter).sort({ dueDate: 1, studentName: 1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(),
+            TuitionFee.countDocuments(filter)
+        ]);
+        const studentIds = [...new Set(rawInvoices.map((inv) => inv.studentId).filter(Boolean))];
+        const studentDocs = studentIds.length
+            ? await Student.find({ _id: { $in: studentIds }, ...tenantFilter }).select('_id studentCode').lean()
+            : [];
+        const codeByStudentId = new Map(studentDocs.map((st) => [String(st._id), st.studentCode || '']));
+        const data = rawInvoices.map((inv) => ({
+            ...inv,
+            studentCode: inv.studentCode || codeByStudentId.get(String(inv.studentId)) || ''
+        }));
         return res.json({ success: true, data, pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) } });
     } catch (err) { return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể lấy danh sách hóa đơn' }); }
 };
@@ -1202,29 +1313,49 @@ const getDebtReport = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { classroomId, period } = req.query;
+        const { classroomId, campus, period, status } = req.query;
+        if (status !== undefined && status !== '' && typeof status !== 'string') {
+            return res.status(400).json({ message: 'Trạng thái công nợ không hợp lệ' });
+        }
         const filter = { status: { $in: ['unpaid', 'partial'] }, ...tenantFilter };
+        if (typeof status === 'string' && status.trim()) {
+            if (!['unpaid', 'partial'].includes(status.trim())) {
+                return res.status(400).json({ message: 'Trạng thái công nợ không hợp lệ' });
+            }
+            filter.status = status.trim();
+        }
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
-            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
             filter.classroomId = new mongoose.Types.ObjectId(classroomId);
+        } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
+            const campusCond = buildCampusMatchCondition(campus);
+            if (campusCond) {
+                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+                filter.classroomId = { $in: campusClasses.map((cls) => cls._id) };
+            }
         }
-        if (period) { if (!PERIOD_PATTERN.test(period)) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' }); filter.period = period; }
-        const page = Number(req.query.page || 1);
-        const limit = Number(req.query.limit || 10);
-        if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({ message: 'Phân trang công nợ không hợp lệ' });
+        if (period !== undefined && period !== '') {
+            if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
+                return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+            }
+            filter.period = period.trim();
+        }
+        const { safePage: page, safeLimit: limit } = normalizeSafePagination(req.query.page, req.query.limit, 10);
         const overdueBefore = new Date(`${getWorkDate()}T00:00:00.000Z`);
         const [data, totals] = await Promise.all([
             TuitionFee.find(filter).sort({ dueDate: 1, studentName: 1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean(),
             TuitionFee.aggregate([{ $match: filter }, { $project: {
-                remaining: { $max: [0, { $subtract: ['$totalAmount', '$paidAmount'] }] }, dueDate: 1
-            } }, { $group: { _id: null, invoices: { $sum: 1 }, totalDebt: { $sum: '$remaining' },
+                remaining: { $max: [0, { $subtract: ['$totalAmount', '$paidAmount'] }] },
+                dueDate: 1,
+                isPartial: { $cond: [{ $eq: ['$status', 'partial'] }, 1, 0] }
+            } }, { $group: { _id: null, invoices: { $sum: 1 }, partialInvoices: { $sum: '$isPartial' }, totalDebt: { $sum: '$remaining' },
                 overdueDebt: { $sum: { $cond: [{ $lt: ['$dueDate', overdueBefore] }, '$remaining', 0] } } } }])
         ]);
-        const summary = totals[0] || { invoices: 0, totalDebt: 0, overdueDebt: 0 };
+        const summary = totals[0] || { invoices: 0, partialInvoices: 0, totalDebt: 0, overdueDebt: 0 };
         const debts = data.map((invoice) => ({ ...invoice, remainingAmount: Math.max(0, invoice.totalAmount - invoice.paidAmount), overdue: invoice.dueDate < overdueBefore }));
-        return res.json({ success: true, data: debts, summary: { invoices: summary.invoices, totalDebt: summary.totalDebt, overdueDebt: summary.overdueDebt },
+        return res.json({ success: true, data: debts, summary: { invoices: summary.invoices, partialInvoices: summary.partialInvoices || 0, totalDebt: summary.totalDebt, overdueDebt: summary.overdueDebt },
             pagination: { page, limit, total: summary.invoices, totalPages: Math.max(1, Math.ceil(summary.invoices / limit)) } });
     } catch (err) { return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể lập báo cáo công nợ' }); }
 };
@@ -1269,7 +1400,7 @@ const getReceipt = async (req, res) => {
 };
 
 // ==============================
-// 7. Hủy hóa đơn (chỉ admin)
+// 7. Hủy hóa đơn chưa thu (admin, principal, accountant)
 // ==============================
 const cancelTuitionFee = async (req, res) => {
     try {
@@ -1279,8 +1410,14 @@ const cancelTuitionFee = async (req, res) => {
         if (!isValidObjectId(id)) {
             return res.status(400).json({ message: 'ID hóa đơn không hợp lệ' });
         }
-        const reason = String(req.body.reason || '').trim();
-        if (reason.length < 5) return res.status(422).json({ message: 'Vui lòng nhập lý do hủy hóa đơn (ít nhất 5 ký tự)' });
+        const body = req.body || {};
+        if (typeof body.reason !== 'string') {
+            return res.status(422).json({ message: 'Lý do hủy hóa đơn phải là chuỗi ký tự hợp lệ' });
+        }
+        const reason = body.reason.trim();
+        if (reason.length < 5 || reason.length > 1000) {
+            return res.status(422).json({ message: 'Vui lòng nhập lý do hủy hóa đơn (từ 5 đến 1000 ký tự)' });
+        }
         const current = await TuitionFee.findOne({ _id: id, ...tenantFilter });
         if (!current) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
         if (current.status === 'cancelled') return res.status(409).json({ message: 'Hóa đơn đã được hủy trước đó' });
@@ -1289,22 +1426,28 @@ const cancelTuitionFee = async (req, res) => {
             TuitionRefundRequest.exists({ invoiceId: current._id, status: { $in: ['pending', 'approved', 'paid'] }, ...tenantFilter }),
             InvoiceAdjustment.exists({ invoiceId: current._id, ...tenantFilter })
         ]);
-        if (current.paidAmount > 0 || hasPayment || hasRefund || hasAdjustment) {
-            return res.status(409).json({ message: 'Hóa đơn đã phát sinh giao dịch thu tiền, điều chỉnh hoặc yêu cầu hoàn phí trên sổ quỹ; hãy dùng nghiệp vụ hoàn tiền hoặc điều chỉnh thay vì hủy' });
+        if (current.paidAmount > 0 || hasPayment) {
+            return res.status(409).json({ message: 'Không thể hủy hóa đơn đã phát sinh giao dịch thu tiền. Vui lòng sử dụng chức năng Điều chỉnh / Hoàn phí.' });
         }
-        // Conditional update prevents a concurrent payment from leaving us with
-        // a paid invoice that was nevertheless cancelled.
+        if (hasRefund || hasAdjustment) {
+            return res.status(409).json({ message: 'Hóa đơn đã phát sinh điều chỉnh hoặc yêu cầu hoàn phí trên sổ quỹ; hãy dùng nghiệp vụ hoàn tiền hoặc điều chỉnh thay vì hủy.' });
+        }
         const fee = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
-            if (!actor || !['admin', 'principal'].includes(actor.role)) {
-                const err = new Error('Chỉ Ban giám hiệu hoặc quản trị viên mới có quyền hủy hóa đơn');
+            if (!actor || !['admin', 'principal', 'accountant'].includes(actor.role)) {
+                const err = new Error('Chỉ Quản trị trường, Ban Giám hiệu hoặc Kế toán mới có quyền hủy hóa đơn');
                 err.statusCode = 403;
                 throw err;
             }
             const txPayment = await Payment.exists({ invoiceId: current._id, ...tenantFilter }).session(session);
             const txRefund = await TuitionRefundRequest.exists({ invoiceId: current._id, status: { $in: ['pending', 'approved', 'paid'] }, ...tenantFilter }).session(session);
             const txAdjust = await InvoiceAdjustment.exists({ invoiceId: current._id, ...tenantFilter }).session(session);
-            if (txPayment || txRefund || txAdjust) {
+            if (txPayment) {
+                const err = new Error('Không thể hủy hóa đơn đã phát sinh giao dịch thu tiền. Vui lòng sử dụng chức năng Điều chỉnh / Hoàn phí.');
+                err.statusCode = 409;
+                throw err;
+            }
+            if (txRefund || txAdjust) {
                 const err = new Error('Hóa đơn đã phát sinh chứng từ liên kết trên sổ quỹ nên không thể hủy');
                 err.statusCode = 409;
                 throw err;
@@ -1332,8 +1475,9 @@ const sendDebtReminders = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
-        const { period, classroomId, overdueOnly = false } = req.body;
-        if (!PERIOD_PATTERN.test(String(period || ''))) return res.status(400).json({ message: 'Chọn kỳ thu trước khi nhắc công nợ' });
+        const body = req.body || {};
+        const { period, classroomId, overdueOnly = false } = body;
+        if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) return res.status(400).json({ message: 'Chọn kỳ thu trước khi nhắc công nợ' });
         const filter = { status: { $in: ['unpaid', 'partial'] }, ...tenantFilter };
         filter.period = period;
         if (classroomId) {
@@ -1455,13 +1599,22 @@ const adjustTuitionFee = async (req, res) => {
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
         const { id } = req.params;
-        const { type, amount, reason } = req.body;
+        const body = req.body || {};
+        const { type, amount, reason } = body;
         if (!isValidObjectId(id)) return res.status(400).json({ message: 'ID hóa đơn không hợp lệ' });
         if (type === 'refund') return res.status(409).json({ message: 'Hoàn tiền phải qua yêu cầu phê duyệt trước khi ghi chi' });
         if (!['discount', 'surcharge'].includes(type)) return res.status(400).json({ message: 'Loại điều chỉnh không hợp lệ' });
+        if (typeof amount === 'boolean' || amount === '' || amount === null || amount === undefined || typeof amount === 'object') {
+            return res.status(422).json({ message: 'Số tiền điều chỉnh phải là số nguyên VND lớn hơn 0' });
+        }
         const value = Number(amount);
-        if (!Number.isFinite(value) || value <= 0) return res.status(422).json({ message: 'Số tiền điều chỉnh phải lớn hơn 0' });
-        const normalizedReason = String(reason || '').trim();
+        if (!Number.isSafeInteger(value) || value <= 0) {
+            return res.status(422).json({ message: 'Số tiền điều chỉnh phải là số nguyên VND lớn hơn 0' });
+        }
+        if (typeof reason !== 'string') {
+            return res.status(422).json({ message: 'Lý do điều chỉnh phải là chuỗi ký tự hợp lệ' });
+        }
+        const normalizedReason = reason.trim();
         if (normalizedReason.length < 5) return res.status(422).json({ message: 'Vui lòng nhập lý do điều chỉnh (ít nhất 5 ký tự)' });
         if (normalizedReason.length > 1000) return res.status(422).json({ message: 'Lý do tối đa 1000 ký tự' });
         const result = await runStudentTransaction(async (session) => {
@@ -1511,15 +1664,20 @@ const addBulkInvoiceItem = async (req, res) => {
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
 
-        const { period, classroomId, name, amount, reason } = req.body;
-        if (!PERIOD_PATTERN.test(String(period || ''))) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
+        const body = req.body || {};
+        const { period, classroomId, name, amount, reason } = body;
+        if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
         if (classroomId && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         if (classroomId) {
             const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
         }
+        if (typeof name !== 'string') return res.status(422).json({ message: 'Tên khoản thu bổ sung phải là chuỗi ký tự hợp lệ' });
+        if (reason !== undefined && reason !== null && typeof reason !== 'string') {
+            return res.status(422).json({ message: 'Lý do bổ sung phải là chuỗi ký tự hợp lệ' });
+        }
         const [item] = validateAdditionalItems([{ name, amount }]);
-        const normalizedReason = String(reason || `Bổ sung khoản thu: ${item.name}`).trim();
+        const normalizedReason = (typeof reason === 'string' && reason.trim()) ? reason.trim() : `Bổ sung khoản thu: ${item.name}`;
         if (normalizedReason.length < 5 || normalizedReason.length > 1000) return res.status(422).json({ message: 'Lý do bổ sung phải có từ 5 đến 1000 ký tự' });
         const filter = { period, status: { $ne: 'cancelled' }, ...tenantFilter };
         if (classroomId) filter.classroomId = classroomId;
@@ -1566,6 +1724,136 @@ const addBulkInvoiceItem = async (req, res) => {
     }
 };
 
+/**
+ * Ghi phiếu chi vận hành trực tiếp 1 bước dành cho Ban Giám hiệu / Quản trị trường (`admin`, `principal`):
+ * Tạo đồng bộ đề nghị đã duyệt + phiếu chi vận hành ghi thẳng vào sổ quỹ trong cùng 1 MongoDB Transaction.
+ */
+const recordDirectOperatingExpense = async (req, res) => {
+    const rejectExpense = (msg, statusCode = 422) => {
+        const err = new Error(msg);
+        err.statusCode = statusCode;
+        throw err;
+    };
+    try {
+        assertTenantContext(req);
+        const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const resolved = resolveTenantContext(req);
+        const body = req.body || {};
+        const { category, paidAt, method } = body;
+        if (typeof body.payee !== 'string') rejectExpense('Đơn vị/người nhận tiền phải là chuỗi ký tự hợp lệ');
+        if (typeof body.description !== 'string') rejectExpense('Nội dung chi phải là chuỗi ký tự hợp lệ');
+        if (typeof body.documentNumber !== 'string') rejectExpense('Số chứng từ chi phải là chuỗi ký tự hợp lệ');
+        if (body.transactionRef !== undefined && body.transactionRef !== null && typeof body.transactionRef !== 'string') {
+            rejectExpense('Mã giao dịch ngân hàng phải là chuỗi ký tự hợp lệ');
+        }
+        if (body.note !== undefined && body.note !== null && typeof body.note !== 'string') {
+            rejectExpense('Ghi chú phải là chuỗi ký tự hợp lệ');
+        }
+        const rawHeaderIdem = req.get('Idempotency-Key');
+        if (rawHeaderIdem === undefined && body.idempotencyKey !== undefined && body.idempotencyKey !== null && typeof body.idempotencyKey !== 'string') {
+            rejectExpense('Mã yêu cầu chống ghi trùng không hợp lệ', 400);
+        }
+
+        const payee = body.payee.trim();
+        const description = body.description.trim();
+        const amount = (typeof body.amount === 'boolean' || body.amount === '' || body.amount === null || typeof body.amount === 'object')
+            ? NaN
+            : Number(body.amount);
+        const documentNumber = body.documentNumber.trim();
+        const transactionRef = method === 'cash' ? '' : (typeof body.transactionRef === 'string' ? body.transactionRef.trim() : '');
+        const note = typeof body.note === 'string' ? body.note.trim() : '';
+        const idempotencyKey = typeof rawHeaderIdem === 'string' && rawHeaderIdem.trim()
+            ? rawHeaderIdem.trim()
+            : (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
+
+        if (!['utilities', 'rent', 'maintenance', 'services', 'other'].includes(category)) rejectExpense('Nhóm chi không hợp lệ');
+        if (!payee || payee.length > 160) rejectExpense('Nhập đơn vị/người nhận tiền (tối đa 160 ký tự)');
+        if (!description || description.length > 500) rejectExpense('Nhập nội dung chi (tối đa 500 ký tự)');
+        if (!Number.isSafeInteger(amount) || amount <= 0) rejectExpense('Số tiền chi phải là số nguyên VND dương');
+        if (typeof paidAt !== 'string' || !isValidWorkDate(paidAt) || paidAt > getWorkDate()) rejectExpense('Ngày chi không hợp lệ hoặc ở tương lai');
+        if (!['cash', 'bank_transfer'].includes(method)) rejectExpense('Phương thức chi không hợp lệ');
+        if (!documentNumber || documentNumber.length > 120) rejectExpense('Cần nhập số chứng từ chi (tối đa 120 ký tự)');
+        if (transactionRef.length > 120 || (method === 'bank_transfer' && !transactionRef)) rejectExpense('Chuyển khoản cần mã giao dịch ngân hàng (tối đa 120 ký tự)');
+        if (note.length > 500) rejectExpense('Ghi chú tối đa 500 ký tự');
+        if (!idempotencyKey || idempotencyKey.length > 100) rejectExpense('Thiếu mã yêu cầu chống ghi trùng hoặc vượt quá 100 ký tự', 400);
+
+        const result = await runStudentTransaction(async (session) => {
+            const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
+            if (!actor || !['admin', 'principal'].includes(actor.role)) {
+                rejectExpense('Chỉ Hiệu trưởng hoặc Quản trị trường mới được ghi phiếu chi trực tiếp 1 bước', 403);
+            }
+            const existingExpense = await OperatingExpense.findOne({ idempotencyKey, ...tenantFilter }).session(session);
+            if (existingExpense) {
+                return { expense: existingExpense, replayed: true };
+            }
+
+            await lockOpenPeriod(paidAt.slice(0, 7), session, req);
+            const actorDisplayName = actor.profile?.fullName || actor.username;
+            const now = new Date();
+            const paidDateObj = new Date(`${paidAt}T05:00:00.000Z`);
+
+            const reqPayload = {
+                ...(resolved.isSaaS ? { tenantId: resolved.tenantId } : {}),
+                category,
+                payee,
+                description,
+                amount,
+                status: 'paid',
+                requestKey: `DIRECT:${idempotencyKey}`.slice(0, 120),
+                requestedBy: actor._id,
+                requestedByName: actorDisplayName,
+                reviewedBy: actor._id,
+                reviewedByName: actorDisplayName,
+                reviewedAt: now,
+                reviewNote: 'Ghi phiếu chi trực tiếp bởi Ban Giám hiệu',
+                paidBy: actor._id,
+                paidByName: actorDisplayName,
+                paidAt: paidDateObj,
+                paymentKey: idempotencyKey
+            };
+            const [createdReq] = await OperatingExpenseRequest.create([reqPayload], { session });
+
+            const expensePayload = {
+                ...(resolved.isSaaS ? { tenantId: resolved.tenantId } : {}),
+                category,
+                payee,
+                description,
+                amount,
+                paidAt: paidDateObj,
+                method,
+                transactionRef: transactionRef || undefined,
+                documentNumber,
+                approvalReference: `DX-${createdReq._id}`,
+                approvalRequestId: createdReq._id,
+                note,
+                idempotencyKey,
+                recordedBy: actor._id,
+                recordedByName: actorDisplayName
+            };
+            const [createdExpense] = await OperatingExpense.create([expensePayload], { session });
+            createdReq.expenseId = createdExpense._id;
+            await createdReq.save({ session });
+
+            return { expense: createdExpense, replayed: false };
+        });
+
+        return res.status(result.replayed ? 200 : 201).json({
+            success: true,
+            message: result.replayed ? 'Phiếu chi đã được ghi nhận trước đó' : 'Đã tạo, phê duyệt và ghi phiếu chi vận hành trực tiếp vào sổ quỹ',
+            data: result.expense
+        });
+    } catch (err) {
+        if (err.name === 'ValidationError') {
+            const firstMsg = Object.values(err.errors || {})[0]?.message;
+            return res.status(422).json({ message: firstMsg || 'Dữ liệu phiếu chi vận hành không hợp lệ' });
+        }
+        if (err.code === 11000 || err.hasErrorLabel?.('TransientTransactionError')) {
+            return res.status(409).json({ message: 'Số chứng từ chi hoặc mã giao dịch ngân hàng bị trùng lặp. Vui lòng kiểm tra lại.' });
+        }
+        return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể ghi phiếu chi vận hành trực tiếp' });
+    }
+};
+
 const getInvoiceAdjustments = async (req, res) => {
     try {
         assertTenantContext(req);
@@ -1603,5 +1891,6 @@ module.exports = {
     getInvoiceAdjustments,
     getFinanceClassrooms,
     getFinanceStudents,
-    getAccountingProcurementOverview
+    getAccountingProcurementOverview,
+    recordDirectOperatingExpense
 };

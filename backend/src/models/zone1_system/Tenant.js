@@ -19,6 +19,22 @@ const TenantSchema = new mongoose.Schema({
     enum: ['onboarding', 'active', 'suspended', 'terminated'],
     default: 'active'
   },
+  // Lý do & thời điểm tạm ngưng hoạt động trường để truy vết kiểm toán và thông báo rõ cho người dùng trường
+  suspendedReason: {
+    type: String,
+    trim: true,
+    maxlength: 300,
+    default: ''
+  },
+  suspendedAt: {
+    type: Date,
+    default: null
+  },
+  suspendedBy: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   authVersion: {
     type: Number,
     default: 0

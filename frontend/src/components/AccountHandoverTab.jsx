@@ -33,13 +33,19 @@ const shiftDaysYmd = (baseYmd, deltaDays) => {
 
 const formatDateTimeVN = (val) => {
   if (!val) return '—';
-  return new Date(val).toLocaleString('vi-VN', {
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
     hour: '2-digit',
     minute: '2-digit',
     day: '2-digit',
     month: '2-digit',
-    year: 'numeric'
-  });
+    year: 'numeric',
+    hour12: false
+  }).formatToParts(d);
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('hour')}:${get('minute')} ${get('day')}/${get('month')}/${get('year')}`;
 };
 
 const ISSUE_TYPE_LABELS = {
@@ -95,9 +101,9 @@ export default function AccountHandoverTab({
   onFeedback
 }) {
   const todayYmd = useMemo(() => getLocalYmd(), []);
-  const [fromDate, setFromDate] = useState(() => getLocalYmd());
-  const [toDate, setToDate] = useState(() => getLocalYmd());
-  const [activePreset, setActivePreset] = useState('today'); // 'today' | '3d' | '7d' | 'month' | 'all' | 'custom'
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [activePreset, setActivePreset] = useState('all'); // 'today' | '3d' | '7d' | 'month' | 'all' | 'custom'
   const [accountType, setAccountType] = useState('all'); // 'all' | 'staff' | 'parent'
   const [deliveryStatus, setDeliveryStatus] = useState('all'); // 'all' | 'undelivered' | 'delivered'
   const [searchInput, setSearchInput] = useState('');
@@ -518,7 +524,9 @@ export default function AccountHandoverTab({
                       </div>
 
                       <span className={`handover-badge ${isDelivered ? 'delivered' : 'pending'}`}>
-                        {isDelivered ? '✓ Đã bàn giao' : 'Chờ bàn giao'}
+                        {isDelivered
+                          ? `✓ Đã giao bởi ${item.deliveredByName || 'Nhà trường'} · ${formatDateTimeVN(item.deliveredAt)}`
+                          : 'Chờ bàn giao'}
                       </span>
                     </header>
 

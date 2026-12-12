@@ -22,12 +22,18 @@ const Student = require('../../models/zone3_school/Student');
 const Employee = require('../../models/zone2_hr/Employee');
 const { validateVietnamesePhone } = require('../../utils/vietnameseSearch');
 const {
+  buildSuperAdminUserDto,
   issueSuperAdminMfaChallenge,
+  sendLoginMfaEmailCodeHandler,
   verifySuperAdminMfaLoginHandler,
   prepareAdminPending2faSecret,
   activateAdminPending2faSecret,
+  prepareAdminEmail2faSetup,
+  activateAdminEmail2fa,
+  switchAdmin2faMethod,
   disableAdmin2fa
 } = require('../../services/superAdmin2faService');
+const { sendTestSystemEmail } = require('../../services/systemEmailService');
 const { ensureAllPermissions } = require('../../services/defaultAdminBootstrapService');
 const {
   ALL_ENABLED_MODULES,
@@ -200,7 +206,10 @@ const loginSuperAdmin = async (req, res) => {
       });
     }
 
-    const admin = await PlatformAdmin.findOne({ username });
+    const adminLookup = username.includes('@')
+      ? { $or: [{ username }, { email: username.toLowerCase() }] }
+      : { username };
+    const admin = await PlatformAdmin.findOne(adminLookup);
     if (!admin || admin.status !== 'active') {
       return res.status(401).json({
         success: false,
@@ -227,18 +236,16 @@ const loginSuperAdmin = async (req, res) => {
       message: 'Đăng nhập Quản trị Tổng Hệ thống thành công',
       isSuperAdmin: true,
       token,
-      user: {
-        _id: admin._id,
-        username: admin.username,
-        role: 'superadmin',
-        platformRole: admin.role,
-        twoFactorEnabled: Boolean(admin.twoFactorEnabled),
-        profile: {
-          fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
-        }
-      }
+      user: buildSuperAdminUserDto(admin)
     });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({
+        success: false,
+        code: err.code,
+        message: err.message
+      });
+    }
     console.error('Lỗi đăng nhập Quản trị Tổng:', err);
     return res.status(500).json({
       success: false,
@@ -248,19 +255,13 @@ const loginSuperAdmin = async (req, res) => {
 };
 
 const getSuperAdminMe = async (req, res) => {
-  const freshAdmin = await PlatformAdmin.findById(req.platformAdmin._id).select('username role twoFactorEnabled').lean();
+  const freshAdmin = await PlatformAdmin.findById(req.platformAdmin._id).lean();
+  if (!freshAdmin) {
+    return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+  }
   return res.status(200).json({
     success: true,
-    data: {
-      _id: req.platformAdmin._id,
-      username: freshAdmin?.username || req.platformAdmin.username,
-      role: 'superadmin',
-      platformRole: freshAdmin?.role || req.platformAdmin.role,
-      twoFactorEnabled: Boolean(freshAdmin?.twoFactorEnabled),
-      profile: {
-        fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
-      }
-    }
+    data: buildSuperAdminUserDto(freshAdmin)
   });
 };
 
@@ -295,14 +296,89 @@ const enableSuperAdmin2fa = async (req, res) => {
     if (!admin || admin.status !== 'active') {
       return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
     }
-    await activateAdminPending2faSecret(admin, req.body?.totpCode);
+    const updatedUser = await activateAdminPending2faSecret(admin, req.body?.totpCode);
     return res.status(200).json({
       success: true,
-      message: 'Đã bật Xác thực 2 lớp (2FA) cho tài khoản Quản trị Tổng thành công',
-      data: { twoFactorEnabled: true }
+      message: 'Đã bật Xác thực 2 lớp (2FA) qua ứng dụng Authenticator thành công',
+      data: { twoFactorEnabled: true, twoFactorMethod: 'totp', user: updatedUser }
     });
   } catch (err) {
     return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Không thể kích hoạt 2FA' });
+  }
+};
+
+const setupSuperAdminEmail2fa = async (req, res) => {
+  try {
+    const { currentPassword, email } = req.body || {};
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng nhập mật khẩu hiện tại của bạn để gửi mã xác thực 2FA về Gmail'
+      });
+    }
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    const ok = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!ok) {
+      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
+    }
+    const out = await prepareAdminEmail2faSetup(admin, email);
+    return res.status(200).json({
+      success: true,
+      message: `Đã gửi mã xác thực gồm 6 chữ số tới Gmail ${out.email}. Vui lòng mở hộp thư và nhập mã để bật 2FA.`,
+      data: out
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      code: err.code,
+      message: err.message || 'Không thể gửi mã xác thực về Gmail'
+    });
+  }
+};
+
+const enableSuperAdminEmail2fa = async (req, res) => {
+  try {
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    const updatedUser = await activateAdminEmail2fa(admin, req.body?.otpCode || req.body?.totpCode);
+    return res.status(200).json({
+      success: true,
+      message: 'Đã bật Xác thực 2 lớp (2FA) gửi mã về Gmail thành công!',
+      data: { twoFactorEnabled: true, twoFactorMethod: 'email', user: updatedUser }
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      success: false,
+      message: err.message || 'Không thể kích hoạt 2FA qua Gmail'
+    });
+  }
+};
+
+const switchSuperAdmin2faMethodHandler = async (req, res) => {
+  try {
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+    const updatedUser = await switchAdmin2faMethod(admin, String(req.body?.method || '').trim());
+    return res.status(200).json({
+      success: true,
+      message:
+        updatedUser.twoFactorMethod === 'email'
+          ? 'Đã đặt phương thức 2FA mặc định là Gửi mã 6 số về Gmail'
+          : 'Đã đặt phương thức 2FA mặc định là Ứng dụng Authenticator (QR)',
+      data: { user: updatedUser }
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      success: false,
+      message: err.message || 'Không thể đổi phương thức 2FA'
+    });
   }
 };
 
@@ -320,11 +396,11 @@ const disableSuperAdmin2fa = async (req, res) => {
     if (!ok) {
       return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
     }
-    await disableAdmin2fa(admin, totpCode);
+    const updatedUser = await disableAdmin2fa(admin, totpCode);
     return res.status(200).json({
       success: true,
       message: 'Đã tắt Xác thực 2 lớp (2FA) cho tài khoản Quản trị Tổng',
-      data: { twoFactorEnabled: false }
+      data: { twoFactorEnabled: false, user: updatedUser }
     });
   } catch (err) {
     return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Không thể tắt 2FA' });
@@ -407,23 +483,127 @@ const changeSuperAdminPassword = async (req, res) => {
     const freshToken = generatePlatformAdminToken(admin);
     return res.status(200).json({
       success: true,
-      message: 'Đã cập nhật thông tin bảo mật tài khoản Admin Tổng thành công',
+      message: 'Đã cập nhật mật khẩu bảo mật cá nhân thành công',
       token: freshToken,
-      user: {
-        _id: admin._id,
-        username: admin.username,
-        role: 'superadmin',
-        platformRole: admin.role,
-        profile: {
-          fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
-        }
-      }
+      user: buildSuperAdminUserDto(admin)
     });
   } catch (err) {
     console.error('Lỗi đổi mật khẩu Admin Tổng:', err);
     return res.status(500).json({
       success: false,
       message: 'Không thể cập nhật mật khẩu Admin Tổng'
+    });
+  }
+};
+
+/**
+ * Cập nhật Hồ sơ Cá nhân của tài khoản Quản trị Tổng (Họ tên, Tên đăng nhập, Gmail cá nhân nhận mã OTP)
+ * tách độc lập hoàn toàn với Đổi mật khẩu và Cấu hình chung Hệ thống.
+ */
+const updateSuperAdminPersonalProfile = async (req, res) => {
+  try {
+    const { currentPassword, username, fullName, email } = req.body || {};
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng nhập mật khẩu hiện tại để xác nhận thay đổi hồ sơ cá nhân'
+      });
+    }
+
+    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
+    if (!admin || admin.status !== 'active') {
+      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
+    }
+
+    if (username != null && String(username).trim() && String(username).trim() !== admin.username) {
+      const cleanNewUser = String(username).trim();
+      if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanNewUser)) {
+        return res.status(422).json({
+          success: false,
+          message: 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
+        });
+      }
+      const duplicate = await PlatformAdmin.exists({
+        username: cleanNewUser,
+        _id: { $ne: admin._id }
+      });
+      if (duplicate) {
+        return res.status(409).json({
+          success: false,
+          message: `Tên đăng nhập "${cleanNewUser}" đã được sử dụng`
+        });
+      }
+      admin.username = cleanNewUser;
+    }
+
+    if (fullName != null) {
+      const cleanFullName = String(fullName).trim().slice(0, 120);
+      if (cleanFullName.length < 2) {
+        return res.status(422).json({
+          success: false,
+          message: 'Họ tên hiển thị phải từ 2 ký tự trở lên'
+        });
+      }
+      admin.fullName = cleanFullName;
+    }
+
+    if (email !== undefined) {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(422).json({
+          success: false,
+          message: 'Địa chỉ Gmail cá nhân chưa đúng định dạng (VD: tenban@gmail.com)'
+        });
+      }
+      if (!cleanEmail && admin.twoFactorEnabled && admin.twoFactorMethod === 'email') {
+        return res.status(422).json({
+          success: false,
+          message: 'Không thể xóa trống địa chỉ Gmail khi đang bật Xác thực 2 lớp qua Gmail'
+        });
+      }
+      if (cleanEmail) {
+        const dupEmail = await PlatformAdmin.exists({
+          email: cleanEmail,
+          _id: { $ne: admin._id }
+        });
+        if (dupEmail) {
+          return res.status(409).json({
+            success: false,
+            message: 'Địa chỉ Gmail này đã gắn cho tài khoản Quản trị Tổng khác'
+          });
+        }
+      }
+      admin.email = cleanEmail;
+    }
+
+    await admin.save();
+
+    await PlatformAuditLog.create({
+      actorId: admin._id,
+      actorUsername: admin.username,
+      action: 'UPDATE_SUPERADMIN_PROFILE',
+      targetType: 'platform_admin',
+      targetId: String(admin._id),
+      details: { username: admin.username, email: admin.email || '' }
+    });
+
+    const freshToken = generatePlatformAdminToken(admin);
+    return res.status(200).json({
+      success: true,
+      message: 'Đã lưu thông tin tài khoản & Gmail cá nhân thành công',
+      token: freshToken,
+      user: buildSuperAdminUserDto(admin)
+    });
+  } catch (err) {
+    console.error('Lỗi cập nhật hồ sơ cá nhân SuperAdmin:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Không thể cập nhật thông tin tài khoản cá nhân'
     });
   }
 };
@@ -531,6 +711,37 @@ const updateSystemSettingsHandler = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Không thể lưu cấu hình chung hệ thống'
+    });
+  }
+};
+
+/**
+ * Kiểm tra gửi thử Email từ cấu hình Máy chủ Gmail SMTP Hệ thống.
+ */
+const testSystemEmailHandler = async (req, res) => {
+  try {
+    const { recipientEmail, emailConfig } = req.body || {};
+    const targetEmail = String(recipientEmail || req.platformAdmin?.email || '').trim().toLowerCase();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      return res.status(422).json({
+        success: false,
+        message: 'Vui lòng nhập địa chỉ Gmail nhận thử hợp lệ để kiểm tra kết nối'
+      });
+    }
+    await sendTestSystemEmail({
+      toEmail: targetEmail,
+      draftConfig: emailConfig || null,
+      actorUsername: req.platformAdmin?.username || 'admin'
+    });
+    return res.status(200).json({
+      success: true,
+      message: `Kết nối thành công! Đã gửi email kiểm tra tới ${targetEmail}. Vui lòng kiểm tra hộp thư đến.`
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 422).json({
+      success: false,
+      code: err.code,
+      message: err.message || 'Gửi email kiểm tra thất bại'
     });
   }
 };
@@ -922,6 +1133,7 @@ const updateSchoolAndAdmin = async (req, res) => {
       subscriptionPlan,
       licenseExpiresAt,
       status,
+      suspendedReason,
       adminUsername,
       adminFullName,
       adminPhone,
@@ -1002,9 +1214,27 @@ const updateSchoolAndAdmin = async (req, res) => {
         if (!['active', 'suspended', 'terminated'].includes(status)) {
           throw Object.assign(new Error('Trạng thái trường không hợp lệ'), { statusCode: 422 });
         }
+        const cleanSuspendReason = suspendedReason != null ? String(suspendedReason).trim().slice(0, 300) : '';
         if (tenant.status !== status) {
+          if (status === 'suspended' && cleanSuspendReason.length < 5) {
+            throw Object.assign(
+              new Error('Vui lòng nhập lý do tạm ngưng trường học (tối thiểu 5 ký tự) để lưu nhật ký kiểm toán'),
+              { statusCode: 422 }
+            );
+          }
           tenant.status = status;
           tenant.authVersion = (tenant.authVersion || 0) + 1;
+          if (status === 'suspended') {
+            tenant.suspendedReason = cleanSuspendReason;
+            tenant.suspendedAt = new Date();
+            tenant.suspendedBy = req.platformAdmin?.username || 'admin';
+          } else if (status === 'active') {
+            tenant.suspendedReason = '';
+            tenant.suspendedAt = null;
+            tenant.suspendedBy = '';
+          }
+        } else if (status === 'suspended' && cleanSuspendReason.length >= 5) {
+          tenant.suspendedReason = cleanSuspendReason;
         }
       }
       if (Array.isArray(enabledModules)) {
@@ -1419,13 +1649,131 @@ const updateSchoolAccountHandler = async (req, res) => {
   }
 };
 
+/**
+ * Tạm ngưng hoặc Kích hoạt mở lại hoạt động của một Trường học độc lập (`SA-06`).
+ * Khi chuyển sang `suspended`:
+ * - Bắt buộc có `reason` tối thiểu 5 ký tự để đảm bảo kiểm toán minh bạch.
+ * - Tăng `tenant.authVersion` để thu hồi ngay lập tức toàn bộ phiên JWT đang mở của mọi tài khoản thuộc trường đó.
+ */
+const toggleSchoolStatusHandler = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'ID trường học không hợp lệ' });
+    }
+
+    const nextStatus = String(req.body?.status || '').trim();
+    const cleanReason = String(req.body?.reason || '').trim().slice(0, 300);
+
+    if (!['active', 'suspended'].includes(nextStatus)) {
+      return res.status(422).json({
+        success: false,
+        message: 'Trạng thái cập nhật chỉ nhận "active" (Hoạt động) hoặc "suspended" (Tạm ngưng)'
+      });
+    }
+
+    if (nextStatus === 'suspended' && cleanReason.length < 5) {
+      return res.status(422).json({
+        success: false,
+        message: 'Vui lòng nhập lý do tạm ngưng trường học (tối thiểu 5 ký tự) để lưu nhật ký kiểm toán'
+      });
+    }
+
+    const updatedSchool = await runSafeTransaction(async (session) => {
+      const sessionOpt = session ? { session } : undefined;
+      const tenant = await Tenant.findById(id).session(session);
+      if (!tenant) {
+        throw Object.assign(new Error('Không tìm thấy đơn vị trường học'), { statusCode: 404 });
+      }
+
+      const prevStatus = tenant.status;
+      const prevReason = tenant.suspendedReason || '';
+
+      tenant.status = nextStatus;
+      if (prevStatus !== nextStatus || nextStatus === 'suspended') {
+        // NOTE: Tăng authVersion cấp trường để thu hồi ngay toàn bộ token JWT đang đăng nhập của trường đó
+        tenant.authVersion = (tenant.authVersion || 0) + 1;
+      }
+
+      if (nextStatus === 'suspended') {
+        tenant.suspendedReason = cleanReason;
+        tenant.suspendedAt = new Date();
+        tenant.suspendedBy = req.platformAdmin?.username || 'admin';
+      } else {
+        tenant.suspendedReason = '';
+        tenant.suspendedAt = null;
+        tenant.suspendedBy = '';
+      }
+
+      await tenant.save(sessionOpt);
+
+      await PlatformAuditLog.create(
+        [
+          {
+            actorId: req.platformAdmin._id,
+            actorUsername: req.platformAdmin.username,
+            action: nextStatus === 'suspended' ? 'SUSPEND_SCHOOL' : 'REACTIVATE_SCHOOL',
+            targetType: 'tenant',
+            targetId: String(tenant._id),
+            details: {
+              code: tenant.code,
+              name: tenant.name,
+              status: nextStatus,
+              reason: nextStatus === 'suspended' ? cleanReason : (cleanReason || `Mở lại sau khi tạm ngưng (${prevReason || 'Theo quyết định SuperAdmin'})`),
+              changes: [
+                {
+                  field: 'status',
+                  label: 'Trạng thái trường',
+                  before: prevStatus === 'active' ? 'Đang hoạt động' : 'Tạm ngưng',
+                  after: nextStatus === 'active' ? 'Đang hoạt động' : 'Tạm ngưng'
+                }
+              ]
+            }
+          }
+        ],
+        sessionOpt
+      );
+
+      return tenant;
+    });
+
+    invalidatePlatformDashboardCache();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        nextStatus === 'suspended'
+          ? `Đã tạm ngưng hoạt động trường "${updatedSchool.name}" (${updatedSchool.code}) và thu hồi ngay toàn bộ phiên đăng nhập của trường.`
+          : `Đã kích hoạt mở lại trường "${updatedSchool.name}" (${updatedSchool.code}). Các tài khoản của trường có thể đăng nhập lại bình thường.`,
+      data: {
+        _id: updatedSchool._id,
+        code: updatedSchool.code,
+        name: updatedSchool.name,
+        status: updatedSchool.status,
+        suspendedReason: updatedSchool.suspendedReason || '',
+        suspendedAt: updatedSchool.suspendedAt || null
+      }
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Không thể cập nhật trạng thái hoạt động của trường'
+    });
+  }
+};
+
 module.exports = {
   getPublicSystemMeta,
   loginSuperAdmin,
+  sendLoginMfaEmailCodeHandler,
   verifySuperAdminMfaLoginHandler,
   getSuperAdminMe,
+  updateSuperAdminPersonalProfile,
   setupSuperAdmin2fa,
   enableSuperAdmin2fa,
+  setupSuperAdminEmail2fa,
+  enableSuperAdminEmail2fa,
+  switchSuperAdmin2faMethodHandler,
   disableSuperAdmin2fa,
   changeSuperAdminPassword,
   listAllSchoolsOverview,
@@ -1434,12 +1782,14 @@ module.exports = {
   getSchoolDetailedReportHandler,
   getSystemSettingsHandler,
   updateSystemSettingsHandler,
+  testSystemEmailHandler,
   listPlatformAuditLogsHandler,
   listSchoolOperationalLogsHandler,
   dispatchSchoolNotificationHandler,
   testSchoolWebhookBySuperAdmin,
   createSchoolWithAdmin,
   updateSchoolAndAdmin,
+  toggleSchoolStatusHandler,
   enterSchoolWorkspace,
   listSchoolAccountsHandler,
   createSchoolAccountHandler,

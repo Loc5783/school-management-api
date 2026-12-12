@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -6,6 +6,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import QrCodeImage from '../components/QrCodeImage';
+import QrScanner from '../components/QrScanner';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 import { PICKER_RELATION_OPTIONS, VEHICLE_TYPE_OPTIONS, formatPickerRelationLabel } from '../utils/preschoolOptions';
@@ -18,6 +19,7 @@ import {
   getPickupClassrooms,
   getPickups,
   requestGuardPickupOtp,
+  saveParentAuthorizedPickers,
   searchGuardStudents,
   undoHandoverPickup,
   verifyGuardPickupOtp
@@ -41,13 +43,27 @@ const attendanceBadgeText = {
   unmarked: 'Chưa điểm danh sáng'
 };
 const CUSTOM_PICKER_KEY = '__CUSTOM__';
-const emptyPicker = { fullName: '', phone: '', relationship: '', photoURL: '', vehicleType: '', vehiclePlate: '', isActive: true };
+const emptyPicker = {
+  fullName: '',
+  phone: '',
+  relationship: '',
+  identityCard: '',
+  photoURL: '',
+  vehicleType: '',
+  vehiclePlate: '',
+  isActive: true
+};
 const emptyOtpPicker = { studentId: '', fullName: '', phone: '', relationship: '', identityCardLast4: '', photoURL: '', vehicleType: '', vehiclePlate: '' };
+const maskLast4Display = (raw) => {
+  const digits = String(raw || '').replace(/^\*+/, '').replace(/\D/g, '');
+  return digits ? `***${digits.slice(-4)}` : 'Chưa cập nhật';
+};
 
 export default function PickupManagement({ embedded = false, classroomId = '', filterDate = '' }) {
   const [searchParams] = useSearchParams();
-  const role = getStoredUser().role;
+  const role = getStoredUser()?.role || '';
   const isParent = role === 'parent';
+  const isGuard = role === 'guard';
 
   const [students, setStudents] = useState([]);
   const [selectedId, setSelectedId] = useState('');
@@ -55,6 +71,9 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const [records, setRecords] = useState([]);
   const [recordPage, setRecordPage] = useState(1);
   const [pickers, setPickers] = useState([]);
+  const [pickerDirectory, setPickerDirectory] = useState([]);
+  const [verifiedQrRecordIds, setVerifiedQrRecordIds] = useState(() => new Set());
+  const [guardQrStudentHint, setGuardQrStudentHint] = useState(null);
   const [form, setForm] = useState({ pickerId: '', expectedPickupTime: '', note: '' });
   const [pickerForm, setPickerForm] = useState(emptyPicker);
   const [pickerToRemove, setPickerToRemove] = useState(null);
@@ -83,6 +102,12 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const [selectedPickerByStudent, setSelectedPickerByStudent] = useState({});
   const [customPickerByStudent, setCustomPickerByStudent] = useState({});
   const [handoverStudentId, setHandoverStudentId] = useState('');
+  const recordsReqRef = useRef(0);
+  const studentsRef = useRef(students);
+
+  useEffect(() => {
+    studentsRef.current = students;
+  }, [students]);
 
   const selected = useMemo(() => students.find((item) => item._id === selectedId), [students, selectedId]);
   const activeClassId = classroomId || selectedClassId;
@@ -101,19 +126,19 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   }, [classroomId]);
 
   const loadClassroomsForStaff = useCallback(async () => {
-    if (isParent || classroomId) return;
+    if (isParent || isGuard || classroomId) return;
     try {
       const res = await getPickupClassrooms();
       const list = res.data?.data || [];
       setClassrooms(list);
       setSelectedClassId((prev) => prev || list[0]?._id || '');
     } catch {
-      // Không chặn trang nếu nhân sự (như bảo vệ ở một số chế độ) không có danh sách lớp riêng
+      // Không chặn trang nếu nhân sự không có danh sách lớp riêng
     }
-  }, [isParent, classroomId]);
+  }, [isParent, isGuard, classroomId]);
 
   const loadRoster = useCallback(async (targetClassroomId) => {
-    if (isParent || !targetClassroomId) {
+    if (isParent || isGuard || !targetClassroomId) {
       setRosterData(null);
       return;
     }
@@ -128,14 +153,15 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
           for (const item of data.roster) {
             const sid = String(item.studentId);
             if (next[sid]) continue;
+            const pickerOpts = Array.isArray(item?.pickerOptions) ? item.pickerOptions : [];
             if (item.scheduledPickup?.picker?.pickerId) {
-              const matched = item.pickerOptions.find((opt) => opt.pickerId === String(item.scheduledPickup.picker.pickerId));
+              const matched = pickerOpts.find((opt) => opt.pickerId === String(item.scheduledPickup.picker.pickerId));
               if (matched) {
                 next[sid] = matched.key;
                 continue;
               }
             }
-            next[sid] = item.pickerOptions[0]?.key || CUSTOM_PICKER_KEY;
+            next[sid] = pickerOpts[0]?.key || CUSTOM_PICKER_KEY;
           }
           return next;
         });
@@ -145,7 +171,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     } finally {
       setRosterLoading(false);
     }
-  }, [isParent, pickupDate]);
+  }, [isParent, isGuard, pickupDate]);
 
   const loadStudents = useCallback(async () => {
     if (!isParent) return;
@@ -170,26 +196,51 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   }, [isParent]);
 
   const loadRecords = useCallback(async () => {
+    const reqSeq = ++recordsReqRef.current;
+    const targetStudentId = isParent ? selectedId : '';
     const response = await getPickups({
       pickupDate,
-      ...(activeClassId && !isParent ? { classroomId: activeClassId } : {}),
-      ...(isParent && selectedId ? { studentId: selectedId } : {})
+      ...(activeClassId && !isParent && !isGuard ? { classroomId: activeClassId } : {}),
+      ...(isParent && targetStudentId ? { studentId: targetStudentId } : {})
     });
+    if (reqSeq !== recordsReqRef.current) return;
     setRecords(response.data.data || []);
-  }, [isParent, pickupDate, selectedId, activeClassId]);
+    if (isParent) {
+      if (Array.isArray(response.data?.pickerDirectory)) {
+        setPickerDirectory(response.data.pickerDirectory);
+      } else {
+        setPickerDirectory([]);
+      }
+      const pendingList = response.data?.pendingAuthorizedPickers;
+      if (Array.isArray(pendingList) && pendingList.length > 0) {
+        setPickers(
+          pendingList.map((p) => ({
+            ...p,
+            _forStudentId: targetStudentId,
+            isPendingApproval: true
+          }))
+        );
+      } else {
+        // NOTE: Đồng bộ sạch danh sách người đón theo đúng học sinh đang chọn khi pendingAuthorizedPickers rỗng,
+        // tránh giữ nhầm người đón chờ duyệt của con trước sang con sau.
+        const currentStudent = studentsRef.current.find((st) => String(st._id) === String(targetStudentId));
+        setPickers(Array.isArray(currentStudent?.authorizedPickers) ? currentStudent.authorizedPickers : []);
+      }
+    }
+  }, [isParent, isGuard, pickupDate, selectedId, activeClassId]);
 
   const load = useCallback(async () => {
     try {
       setState((old) => ({ ...old, loading: true, error: '' }));
       await Promise.all([loadStudents(), loadClassroomsForStaff(), loadRecords()]);
-      if (!isParent && activeClassId) {
+      if (!isParent && !isGuard && activeClassId) {
         await loadRoster(activeClassId);
       }
       setState((old) => ({ ...old, loading: false }));
     } catch (error) {
       setState({ loading: false, saving: false, success: '', error: error.response?.data?.message || 'Không thể tải lịch đón trẻ.' });
     }
-  }, [loadRecords, loadStudents, loadClassroomsForStaff, loadRoster, isParent, activeClassId]);
+  }, [loadRecords, loadStudents, loadClassroomsForStaff, loadRoster, isParent, isGuard, activeClassId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -236,7 +287,18 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   }, [isParent, selectedId, students]);
 
   useEffect(() => {
-    if (selected) setPickers(selected.authorizedPickers || []);
+    if (selected) {
+      setPickers((curr) => {
+        // Giữ danh sách chờ duyệt mới nhất chỉ khi thuộc đúng học sinh đang chọn
+        if (
+          curr.length > 0 &&
+          curr.some((item) => item.isPendingApproval && String(item._forStudentId) === String(selected._id))
+        ) {
+          return curr;
+        }
+        return selected.authorizedPickers || [];
+      });
+    }
   }, [selected]);
 
   // Khóa cuộn trang bên ngoài và hỗ trợ phím Esc cho cả 3 hộp thoại Modal trong màn hình Đón trả trẻ
@@ -261,7 +323,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const handleDirectHandover = async (rosterItem) => {
     const sid = String(rosterItem.studentId);
     if (handoverStudentId) return;
-    const optionsList = Array.isArray(rosterItem.pickerOptions) ? rosterItem.pickerOptions : [];
+    const optionsList = Array.isArray(rosterItem?.pickerOptions) ? rosterItem.pickerOptions : [];
     const chosenKey = selectedPickerByStudent[sid] || optionsList[0]?.key || CUSTOM_PICKER_KEY;
     const chosenOption = optionsList.find((opt) => opt.key === chosenKey);
     const customInfo = customPickerByStudent[sid] || { fullName: '', relationship: 'Người thân', phone: '' };
@@ -341,76 +403,222 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     }
   };
 
-  const savePickers = async () => {
-    if (!selected) return;
+  const persistPickersImmediately = async (nextPickers, successMsg, autoSelectNewPicker = false) => {
+    if (!selected) return false;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-      const authorizedPickers = pickers.map((picker) => {
-        const { _id, ...rest } = picker;
-        return String(_id || '').startsWith('new-') ? rest : { _id, ...rest };
+      const cleanList = nextPickers.map((picker) => {
+        const rest = { ...picker };
+        const rawId = rest._id;
+        delete rest._id;
+        delete rest.isPendingApproval;
+        delete rest._forStudentId;
+        return String(rawId || '').startsWith('new-') ? rest : { _id: rawId, ...rest };
       });
-      await api.post('/student-profile-change-requests', { studentId: selected._id, changes: { authorizedPickers } });
-      setState({ loading: false, saving: false, error: '', success: 'Đã gửi thay đổi danh sách người đón để nhà trường phê duyệt.' });
+      const res = await saveParentAuthorizedPickers(selected._id, cleanList);
+      const savedPickers = (res.data?.data?.authorizedPickers || cleanList).map((p) => ({
+        ...p,
+        _forStudentId: selected._id,
+        isPendingApproval: true
+      }));
+      setPickers(savedPickers);
+      if (Array.isArray(res.data?.data?.pickerDirectory)) {
+        const dir = res.data.data.pickerDirectory;
+        setPickerDirectory(dir);
+        if (autoSelectNewPicker) {
+          const newestPending = [...dir].reverse().find((opt) => opt.isPendingApproval);
+          if (newestPending) {
+            setForm((prev) => ({ ...prev, pickerId: newestPending.optionValue }));
+          }
+        }
+      } else {
+        await loadRecords();
+      }
+      setState({
+        loading: false,
+        saving: false,
+        error: '',
+        success: res.data?.message || successMsg
+      });
+      return true;
     } catch (error) {
-      setState((old) => ({ ...old, saving: false, error: error.response?.data?.message || 'Không thể lưu người được ủy quyền.', success: '' }));
+      setState((old) => ({
+        ...old,
+        saving: false,
+        error: error.response?.data?.message || 'Không thể lưu người được ủy quyền.',
+        success: ''
+      }));
+      return false;
     }
   };
 
-  const addPicker = () => {
+  const addAndSubmitPicker = async () => {
+    if (state.saving || !selected) return;
     if (!pickerForm.fullName.trim()) {
-      return setState((old) => ({ ...old, error: 'Vui lòng nhập họ tên người được ủy quyền đón bé.', success: '' }));
+      setState((old) => ({ ...old, error: 'Vui lòng nhập họ tên người được ủy quyền đón bé.', success: '' }));
+      return;
     }
     const cleanPhone = String(pickerForm.phone || '').trim();
     if (!cleanPhone || !/^[0-9+().\s-]{8,20}$/.test(cleanPhone) || cleanPhone.replace(/\D/g, '').length < 8) {
-      return setState((old) => ({ ...old, error: 'Vui lòng nhập số điện thoại hợp lệ (từ 8–15 chữ số) của người đón.', success: '' }));
+      setState((old) => ({ ...old, error: 'Vui lòng nhập số điện thoại hợp lệ (từ 8–15 chữ số) của người đón.', success: '' }));
+      return;
     }
     if (!String(pickerForm.relationship || '').trim()) {
-      return setState((old) => ({ ...old, error: 'Vui lòng chọn mối quan hệ của người đón với bé.', success: '' }));
+      setState((old) => ({ ...old, error: 'Vui lòng chọn mối quan hệ của người đón với bé.', success: '' }));
+      return;
     }
-    setPickers((items) => [...items, { ...pickerForm, fullName: pickerForm.fullName.trim(), phone: cleanPhone, _id: `new-${Date.now()}` }]);
-    setPickerForm(emptyPicker);
-    setState((old) => ({ ...old, error: '', success: 'Đã thêm người đón vào danh sách tạm — hãy bấm "Lưu danh sách người đón" để gửi nhà trường duyệt.' }));
+    const cleanIdCard = String(pickerForm.identityCard || '').replace(/\s+/g, '').trim();
+    if (!cleanIdCard || !/^(\d{4}|\d{9}|\d{12})$/.test(cleanIdCard)) {
+      setState((old) => ({
+        ...old,
+        error: 'Vui lòng nhập Số CCCD hợp lệ của người đón (9 số, 12 số hoặc 4 số cuối).',
+        success: ''
+      }));
+      return;
+    }
+
+    const nextPickers = [
+      ...pickers,
+      {
+        ...pickerForm,
+        fullName: pickerForm.fullName.trim(),
+        phone: cleanPhone,
+        identityCard: cleanIdCard,
+        _id: `new-${Date.now()}`
+      }
+    ];
+    const ok = await persistPickersImmediately(
+      nextPickers,
+      'Đã lưu và gửi nhà trường phê duyệt người đón mới. Bạn có thể tạo Mã QR đón trẻ ngay bên phải.',
+      true
+    );
+    if (ok) {
+      setPickerForm(emptyPicker);
+    }
+  };
+
+  const togglePickerActive = async (index, isActive) => {
+    const updated = pickers.map((entry, idx) => (idx === index ? { ...entry, isActive } : entry));
+    setPickers(updated);
+    await persistPickersImmediately(updated, 'Đã cập nhật trạng thái người đón và gửi nhà trường phê duyệt.');
   };
 
   const removePicker = async () => {
-    if (pickerToRemove == null) return;
+    if (state.saving) return;
+    if (pickerToRemove == null || !selected) return;
     const remaining = pickers.filter((_, index) => index !== pickerToRemove);
-    try {
-      setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-      const authorizedPickers = remaining.map((picker) => {
-        const { _id, ...rest } = picker;
-        return String(_id || '').startsWith('new-') ? rest : { _id, ...rest };
-      });
+    const ok = await persistPickersImmediately(
+      remaining,
+      'Đã gửi yêu cầu xóa người được ủy quyền để nhà trường phê duyệt.'
+    );
+    if (ok) {
       setPickerToRemove(null);
-      await api.post('/student-profile-change-requests', { studentId: selected._id, changes: { authorizedPickers } });
-      setState({ loading: false, saving: false, error: '', success: 'Đã gửi yêu cầu xóa người được ủy quyền để nhà trường phê duyệt.' });
-    } catch (error) {
-      setState((old) => ({ ...old, saving: false, error: error.response?.data?.message || 'Không thể xóa người được ủy quyền.', success: '' }));
     }
   };
 
+  const handleGuardResolveQr = async (code) => {
+    if (!code || state.saving) return;
+    setState((old) => ({ ...old, saving: true, error: '', success: '' }));
+    setGuardQrStudentHint(null);
+    try {
+      const response = await api.post('/guard/qr/resolve', { code });
+      const resolved = response.data?.data;
+      if (resolved?.type === 'pickup' && resolved.pickup) {
+        setVerifiedQrRecordIds((prev) => {
+          const next = new Set(prev);
+          next.add(String(resolved.pickup._id));
+          return next;
+        });
+        setConfirmationRecord(resolved.pickup);
+        setIdentityVerified(false);
+        setPhotoCompared(false);
+        setVehicleCompared(false);
+        setConfirmationNote('');
+        setState((old) => ({
+          ...old,
+          saving: false,
+          success: `Mã QR hợp lệ cho bé ${resolved.pickup.studentName}. Vui lòng đối chiếu thông tin người đón trước khi xác nhận bàn giao.`
+        }));
+      } else if (resolved?.type === 'student' && resolved.student) {
+        setGuardQrStudentHint(resolved.student);
+        setState((old) => ({
+          ...old,
+          saving: false,
+          success: `Đã nhận diện Mã QR học sinh ${resolved.student.fullName} (${resolved.student.studentCode}). Nếu người đón chưa có Mã QR hẹn đón hôm nay, hãy bấm "Xác thực OTP Phụ huynh".`
+        }));
+      } else {
+        setState((old) => ({ ...old, saving: false, error: 'Không nhận diện được Mã QR đón trẻ.' }));
+      }
+    } catch (error) {
+      setState((old) => ({
+        ...old,
+        saving: false,
+        error: error.response?.data?.message || 'Mã QR không hợp lệ hoặc đã hết hiệu lực.'
+      }));
+    }
+  };
+
+  const parentSelectablePickers = useMemo(() => {
+    if (pickerDirectory.length > 0) return pickerDirectory;
+    const fallback = [];
+    const seen = new Set();
+    for (let idx = 0; idx < (selected?.parents || []).length; idx += 1) {
+      const p = selected.parents[idx];
+      if (!p?.fullName) continue;
+      const key = `${p.fullName.toLowerCase()}|${String(p.phone || '').slice(-4)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fallback.push({
+        optionValue: `parent:${idx}`,
+        fullName: p.fullName,
+        relationship: p.relationship === 'father' ? 'Bố' : p.relationship === 'mother' ? 'Mẹ' : 'Phụ huynh',
+        isPendingApproval: false
+      });
+    }
+    for (const pk of pickers) {
+      if (!pk || pk.isActive === false || !pk.fullName) continue;
+      const key = `${pk.fullName.toLowerCase()}|${String(pk.phone || '').slice(-4)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fallback.push({
+        optionValue: pk.isPendingApproval ? `pending:${pk._id}` : String(pk._id),
+        fullName: pk.fullName,
+        relationship: pk.relationship || 'Người được ủy quyền',
+        isPendingApproval: Boolean(pk.isPendingApproval)
+      });
+    }
+    return fallback;
+  }, [pickerDirectory, selected, pickers]);
+
   const submitPickup = async (event) => {
     event.preventDefault();
+    if (state.saving) return;
     if (!selected) {
       setState((old) => ({ ...old, error: 'Vui lòng chọn học sinh cần đăng ký đón.', success: '' }));
       return;
     }
     if (!form.pickerId) {
-      setState((old) => ({ ...old, error: 'Vui lòng chọn người đón đã được ủy quyền trong danh sách.', success: '' }));
+      setState((old) => ({ ...old, error: 'Vui lòng chọn người đón hôm nay trong danh sách.', success: '' }));
       return;
     }
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-      await createPickupRequest({ studentId: selected._id, pickupDate, ...form });
+      const res = await createPickupRequest({ studentId: selected._id, pickupDate, ...form });
       setForm({ pickerId: '', expectedPickupTime: '', note: '' });
       await loadRecords();
-      setState({ loading: false, saving: false, error: '', success: 'Đã gửi đăng ký đón trẻ. Vui lòng nhắc người đón mang giấy tờ tùy thân.' });
+      setState({
+        loading: false,
+        saving: false,
+        error: '',
+        success: res.data?.message || 'Đã tạo lịch đón trẻ và sinh Mã QR bàn giao hôm nay.'
+      });
     } catch (error) {
       setState((old) => ({ ...old, saving: false, error: error.response?.data?.message || 'Không thể đăng ký đón trẻ.', success: '' }));
     }
   };
 
   const confirm = async (id) => {
+    if (state.saving) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       await confirmScheduledPickup(id, { identityVerified, confirmationNote, photoCompared, vehicleCompared });
@@ -433,6 +641,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
 
   const requestOtp = async (event) => {
     event.preventDefault();
+    if (state.saving) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       const response = await requestGuardPickupOtp(otpForm);
@@ -444,6 +653,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   };
 
   const verifyOtp = async () => {
+    if (state.saving) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       await verifyGuardPickupOtp(otpChallenge.challengeId, otpCode);
@@ -459,6 +669,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   };
 
   const cancel = async (id) => {
+    if (state.saving) return;
     if (!(await confirmAction('Xác nhận hủy lịch đón trẻ đã đăng ký này? Mã QR đón trẻ gắn với lịch này cũng sẽ hết hiệu lực.'))) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
@@ -508,10 +719,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               onChange={(event) => {
                 setPickupDate(event.target.value);
                 setRecordPage(1);
+                setState((old) => ({ ...old, error: '', success: '' }));
               }}
             />
           </label>
-          {!isParent && classrooms.length > 0 && (
+          {!isParent && !isGuard && classrooms.length > 0 && (
             <label>
               Lớp trả trẻ nhanh
               <select
@@ -519,6 +731,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 onChange={(event) => {
                   setSelectedClassId(event.target.value);
                   setRecordPage(1);
+                  setState((old) => ({ ...old, error: '', success: '' }));
                 }}
               >
                 {classrooms.map((cls) => (
@@ -537,6 +750,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 onChange={(event) => {
                   setSelectedId(event.target.value);
                   setRecordPage(1);
+                  setPickers([]);
+                  setPickerDirectory([]);
+                  setForm({ pickerId: '', expectedPickupTime: '', note: '' });
+                  setPickerForm(emptyPicker);
+                  setState((old) => ({ ...old, error: '', success: '' }));
                 }}
               >
                 {students.map((student) => (
@@ -561,15 +779,93 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   void searchOtpStudents();
                 }}
               >
-                <Icon name="phone" size={16} /> Người đón lạ (OTP)
+                <Icon name="phone" size={16} /> Xác thực OTP Phụ huynh
               </button>
             </div>
           )}
         </section>
       )}
 
-      {/* BẢNG TRẢ TRẺ 1 CHẠM TẠI LỚP CHO GIÁO VIÊN / BẢO VỆ / BAN GIÁM HIỆU */}
-      {!isParent && activeClassId && (
+      {/* KHU VỰC BẮT BUỘC XÁC THỰC MÃ QR HOẶC OTP DÀNH RIÊNG CHO BẢO VỆ TRỰC CỔNG (BV-06) */}
+      {isGuard && (
+        <section className="content-card" style={{ marginBottom: '18px' }}>
+          <div className="card-heading" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <p className="card-kicker">AN NINH CỔNG TRƯỜNG · XÁC THỰC BẮT BUỘC</p>
+              <h2>Quét / Nhập Mã QR hoặc Xác thực OTP Đón trả trẻ</h2>
+              <p>
+                Theo quy định an toàn trường mầm non, Bảo vệ không trả trẻ thủ công khi chưa quét Mã QR hợp lệ hoặc xác thực Mã OTP 6 số từ Phụ huynh.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={!isTodaySelected || state.saving}
+              onClick={() => {
+                setShowOtpModal(true);
+                setOtpChallenge(null);
+                void searchOtpStudents();
+              }}
+            >
+              <Icon name="phone" size={16} /> Gửi & Xác thực Mã OTP
+            </button>
+          </div>
+
+          <div style={{ padding: '0 22px 20px', display: 'grid', gap: 14 }}>
+            <QrScanner onResult={handleGuardResolveQr} disabled={state.saving || !isTodaySelected} />
+            {guardQrStudentHint && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: '#F8FAFC',
+                  border: '1.5px solid #CBD5E1',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12
+                }}
+              >
+                <div>
+                  <strong>
+                    Học sinh: {guardQrStudentHint.fullName} ({guardQrStudentHint.studentCode}) · {guardQrStudentHint.className}
+                  </strong>
+                  {guardQrStudentHint.authorizedPickers?.length > 0 && (
+                    <div style={{ marginTop: 6, fontSize: 13, color: '#334155' }}>
+                      {guardQrStudentHint.authorizedPickers.map((pk, idx) => (
+                        <div key={pk._id || idx}>
+                          • <b>{pk.fullName}</b> ({pk.relationship}) — SĐT: {maskLast4Display(pk.phoneLast4)} · CCCD: {maskLast4Display(pk.identityCardLast4)}
+                          {pk.isPendingApproval && (
+                            <span style={{ marginLeft: 6, color: '#92400E', fontWeight: 700 }}>
+                              [Người đón mới chờ duyệt — Bắt buộc đối chiếu CCCD gốc tại cổng]
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="button button-soft-violet"
+                  onClick={() => {
+                    setOtpStudents([guardQrStudentHint]);
+                    setOtpForm({ ...emptyOtpPicker, studentId: guardQrStudentHint._id });
+                    setOtpChallenge(null);
+                    setShowOtpModal(true);
+                  }}
+                >
+                  <Icon name="phone" size={16} /> Xác thực OTP cho bé này
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* BẢNG TRẢ TRẺ 1 CHẠM TẠI LỚP CHO GIÁO VIÊN & BAN GIÁM HIỆU (ẨN HOÀN TOÀN ĐỐI VỚI BẢO VỆ - BV-06) */}
+      {!isParent && !isGuard && activeClassId && (
         <section className="content-card student-list-card" style={{ marginBottom: '18px' }}>
           <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div>
@@ -645,7 +941,8 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 <tbody>
                   {visibleRoster.map((item) => {
                     const sid = String(item.studentId);
-                    const selectedKey = selectedPickerByStudent[sid] || item.pickerOptions[0]?.key || CUSTOM_PICKER_KEY;
+                    const pickerOpts = Array.isArray(item?.pickerOptions) ? item.pickerOptions : [];
+                    const selectedKey = selectedPickerByStudent[sid] || pickerOpts[0]?.key || CUSTOM_PICKER_KEY;
                     const isCustom = selectedKey === CUSTOM_PICKER_KEY;
                     const customVal = customPickerByStudent[sid] || { fullName: '', relationship: 'Người thân', phone: '' };
                     const isSubmittingThis = handoverStudentId === sid;
@@ -682,7 +979,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                 onChange={(e) => setSelectedPickerByStudent((prev) => ({ ...prev, [sid]: e.target.value }))}
                                 style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #DFD3B6' }}
                               >
-                                {item.pickerOptions.map((opt) => (
+                                {pickerOpts.map((opt) => (
                                   <option key={opt.key} value={opt.key}>
                                     {opt.relationship}: {opt.fullName}{opt.phone ? ` · ${opt.phone}` : ''}
                                   </option>
@@ -798,25 +1095,58 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 <article key={picker._id || index}>
                   {picker.photoURL ? <img className="pickup-picker-avatar" src={picker.photoURL} alt={picker.fullName} /> : <span className="student-avatar">{picker.fullName?.charAt(0) || 'N'}</span>}
                   <div>
-                    <strong>{picker.fullName}</strong>
-                    <small>{formatPickerRelationLabel(picker.relationship) || 'Người được ủy quyền'} {picker.phone ? `· ${picker.phone}` : ''}</small>
+                    <strong>
+                      {picker.fullName}
+                      {picker.isPendingApproval && (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            marginLeft: 8,
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            background: '#FEF3C7',
+                            color: '#92400E',
+                            fontSize: 11.5,
+                            fontWeight: 700
+                          }}
+                        >
+                          Chờ duyệt · Đối chiếu CCCD gốc
+                        </span>
+                      )}
+                    </strong>
+                    <small>
+                      {formatPickerRelationLabel(picker.relationship) || 'Người được ủy quyền'}
+                      {picker.phone ? ` · SĐT: ${picker.phone}` : ''}
+                      {picker.identityCard ? ` · CCCD: ***${String(picker.identityCard).replace(/\D/g, '').slice(-4)}` : ''}
+                    </small>
                     {(picker.vehicleType || picker.vehiclePlate) && <small>{picker.vehicleType || 'Phương tiện'} · {picker.vehiclePlate || 'Chưa có biển số'}</small>}
                   </div>
                   <label className="pickup-active">
                     <input
                       type="checkbox"
+                      disabled={state.saving}
                       checked={picker.isActive !== false}
-                      onChange={(event) => setPickers((items) => items.map((entry, current) => current === index ? { ...entry, isActive: event.target.checked } : entry))}
+                      onChange={(event) => togglePickerActive(index, event.target.checked)}
                     /> Hoạt động
                   </label>
-                  <button type="button" aria-label={`Xóa ${picker.fullName}`} onClick={() => setPickerToRemove(index)}>×</button>
+                  <button
+                    type="button"
+                    disabled={state.saving}
+                    aria-label={`Xóa ${picker.fullName}`}
+                    onClick={() => {
+                      setState((old) => (old.error ? { ...old, error: '' } : old));
+                      setPickerToRemove(index);
+                    }}
+                  >
+                    ×
+                  </button>
                 </article>
-              )) : <div className="empty-state compact">Chưa khai báo người được phép đón.</div>}
+              )) : <div className="empty-state compact">Chưa khai báo thêm người đón ủy quyền (Bố/Mẹ trong hồ sơ đã có sẵn bên phải).</div>}
             </div>
             <div className="pickup-picker-form">
-              <label>Họ và tên<input value={pickerForm.fullName} maxLength="120" onChange={(event) => setPickerForm({ ...pickerForm, fullName: event.target.value })} placeholder="Ví dụ: Nguyễn Văn B" /></label>
+              <label>Họ và tên *<input value={pickerForm.fullName} maxLength="120" onChange={(event) => setPickerForm({ ...pickerForm, fullName: event.target.value })} placeholder="Ví dụ: Nguyễn Văn Hùng" /></label>
               <label>
-                Quan hệ
+                Quan hệ *
                 <select value={pickerForm.relationship} onChange={(event) => setPickerForm({ ...pickerForm, relationship: event.target.value })}>
                   <option value="">Chọn quan hệ</option>
                   {PICKER_RELATION_OPTIONS.map((rel) => (
@@ -824,8 +1154,18 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   ))}
                 </select>
               </label>
-              <label>Số điện thoại<input value={pickerForm.phone} maxLength="15" onChange={(event) => setPickerForm({ ...pickerForm, phone: event.target.value })} placeholder="0901 234 567" /></label>
-              <label>URL ảnh nhận diện<input type="url" value={pickerForm.photoURL} maxLength="1000" onChange={(event) => setPickerForm({ ...pickerForm, photoURL: event.target.value })} placeholder="https://..." /></label>
+              <label>Số điện thoại *<input value={pickerForm.phone} maxLength="15" onChange={(event) => setPickerForm({ ...pickerForm, phone: event.target.value })} placeholder="0901 234 567" /></label>
+              <label>
+                Số CCCD (9, 12 số hoặc 4 số cuối) *
+                <input
+                  inputMode="numeric"
+                  maxLength="12"
+                  value={pickerForm.identityCard}
+                  onChange={(event) => setPickerForm({ ...pickerForm, identityCard: event.target.value.replace(/\D/g, '') })}
+                  placeholder="Nhập 12 số hoặc 4 số cuối CCCD"
+                />
+              </label>
+              <label>URL ảnh nhận diện (tùy chọn)<input type="url" value={pickerForm.photoURL} maxLength="1000" onChange={(event) => setPickerForm({ ...pickerForm, photoURL: event.target.value })} placeholder="https://..." /></label>
               <label>
                 Phương tiện
                 <select value={pickerForm.vehicleType} onChange={(event) => setPickerForm({ ...pickerForm, vehicleType: event.target.value })}>
@@ -835,41 +1175,48 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 </select>
               </label>
               <label>Biển số xe<input value={pickerForm.vehiclePlate} maxLength="20" onChange={(event) => setPickerForm({ ...pickerForm, vehiclePlate: event.target.value.toUpperCase() })} /></label>
-              <button type="button" className="button button-secondary" onClick={addPicker}><Icon name="plus" size={15} /> Thêm vào danh sách</button>
-              <p className="pickup-add-help">Thay đổi này chỉ có hiệu lực sau khi nhà trường phê duyệt.</p>
-            </div>
-            <div className="form-actions">
-              <button type="button" className="button button-primary" disabled={state.saving} onClick={savePickers}>Gửi nhà trường phê duyệt</button>
+              <div className="form-actions" style={{ gridColumn: '1 / -1', marginTop: 4 }}>
+                <button type="button" className="button button-primary" disabled={state.saving} onClick={addAndSubmitPicker}>
+                  <Icon name="check" size={16} />
+                  {state.saving ? 'Đang lưu & gửi duyệt...' : 'Lưu & Gửi duyệt người đón'}
+                </button>
+              </div>
+              <p className="pickup-add-help" style={{ gridColumn: '1 / -1' }}>
+                Lưu 1 chạm lên hệ thống. Trong thời gian chờ nhà trường duyệt hồ sơ, bạn vẫn có thể chọn người đón này để sinh Mã QR ngay bên phải (Bảo vệ sẽ đối chiếu CCCD gốc tại cổng).
+              </p>
             </div>
           </article>
 
           <article className="content-card pickup-card">
             <div className="card-heading">
               <div>
-                <p className="card-kicker">BÁO TRƯỚC NGƯỜI ĐÓN (TÙY CHỌN)</p>
-                <h2>Ai sẽ đón bé hôm nay?</h2>
+                <p className="card-kicker">ĐẶT LỊCH ĐÓN & NHẬN MÃ QR</p>
+                <h2>Người đón hôm nay</h2>
               </div>
             </div>
             <form className="student-form-grid pickup-request-form" onSubmit={submitPickup}>
               <label className="form-wide">
-                Người đón
+                Người đón hôm nay
                 <select value={form.pickerId} onChange={(event) => setForm({ ...form, pickerId: event.target.value })} required>
-                  <option value="">Chọn người trong danh sách ủy quyền</option>
-                  {pickers.filter((item) => item.isActive !== false && !String(item._id || '').startsWith('new-')).map((picker) => (
-                    <option key={picker._id} value={picker._id}>{picker.fullName} · {formatPickerRelationLabel(picker.relationship) || 'Người được ủy quyền'}</option>
+                  <option value="">-- Chọn Bố/Mẹ hoặc người đón ủy quyền --</option>
+                  {parentSelectablePickers.map((opt) => (
+                    <option key={opt.optionValue} value={opt.optionValue}>
+                      {opt.fullName} · {formatPickerRelationLabel(opt.relationship) || 'Người đón'}
+                      {opt.isPendingApproval ? ' [Chờ duyệt — Đối chiếu CCCD gốc tại cổng]' : ''}
+                    </option>
                   ))}
                 </select>
               </label>
               <label>
                 Giờ dự kiến (24 giờ)
                 <input type="time" lang="vi" step="60" value={form.expectedPickupTime} onChange={(event) => setForm({ ...form, expectedPickupTime: event.target.value })} />
-                <small>Ví dụ: 17:00 (chỉ cần báo trước khi đổi người đón khác thường ngày).</small>
+                <small>Ví dụ: 17:00 (tùy chọn).</small>
               </label>
               <label>Ngày đón<input value={dateText(pickupDate)} readOnly /></label>
-              <label className="form-wide">Ghi chú cho giáo viên<textarea value={form.note} maxLength="500" onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: Hôm nay Ông ngoại đón bé sớm lúc 16h30." /></label>
+              <label className="form-wide">Ghi chú cho giáo viên & bảo vệ<textarea value={form.note} maxLength="500" onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: Hôm nay Ông ngoại đón bé lúc 16h30." /></label>
               <div className="form-actions form-wide">
-                <button className="button button-primary" disabled={state.saving || !pickers.some((item) => item.isActive !== false && !String(item._id || '').startsWith('new-'))}>
-                  Gửi báo trước người đón
+                <button className="button button-primary" disabled={state.saving || !parentSelectablePickers.length}>
+                  {state.saving ? 'Đang tạo Mã QR...' : 'Tạo lịch đón & Sinh Mã QR'}
                 </button>
               </div>
             </form>
@@ -927,14 +1274,36 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     <small>
                       {record.className} · Người đón: <b>{record.picker?.fullName}</b>
                       {record.picker?.relationship ? ` (${formatPickerRelationLabel(record.picker.relationship)})` : ''}
+                      {isGuard && record.picker?.phone ? ` · SĐT: ${maskLast4Display(record.picker.phone)}` : ''}
+                      {isGuard && record.picker?.identityCardLast4 ? ` · CCCD: ${maskLast4Display(record.picker.identityCardLast4)}` : ''}
                     </small>
+                    {record.isPendingPickerApproval && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '6px 10px',
+                          borderRadius: 8,
+                          background: '#FEF3C7',
+                          border: '1.5px solid #F59E0B',
+                          color: '#92400E',
+                          fontSize: 12.5,
+                          fontWeight: 800
+                        }}
+                      >
+                        Người đón mới chờ duyệt — Bắt buộc đối chiếu CCCD gốc tại cổng
+                      </div>
+                    )}
                     {record.note && <em>{record.note}</em>}
                     {isParent && record.status === 'scheduled' && record.pickupQrPayload && (
                       <div className="pickup-qr-ticket">
                         <QrCodeImage value={record.pickupQrPayload} size={112} label={`QR đón ${record.studentName}`} />
                         <span>
-                          <strong>QR bàn giao hôm nay</strong>
-                          <small>Người đón đưa mã này cho bảo vệ quét. Không gửi cho người không được ủy quyền.</small>
+                          <strong>QR bàn giao hôm nay ({record.pickupQrPayload})</strong>
+                          <small>
+                            {record.isPendingPickerApproval
+                              ? 'Người đón mới chờ duyệt — Bắt buộc mang theo CCCD gốc để đối chiếu cùng Mã QR này tại cổng trường.'
+                              : 'Người đón đưa mã này cho bảo vệ quét tại cổng. Không chia sẻ cho người không được ủy quyền.'}
+                          </small>
                         </span>
                       </div>
                     )}
@@ -956,20 +1325,38 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     </button>
                   )}
                   {record.status === 'scheduled' && !isParent && (
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      disabled={state.saving || !isTodaySelected}
-                      onClick={() => {
-                        setConfirmationRecord(record);
-                        setIdentityVerified(false);
-                        setPhotoCompared(false);
-                        setVehicleCompared(false);
-                        setConfirmationNote('');
-                      }}
-                    >
-                      Xác nhận bàn giao
-                    </button>
+                    !isGuard ||
+                    record.authorizationMethod === 'otp' ||
+                    verifiedQrRecordIds.has(String(record._id)) ||
+                    searchParams.get('qrVerified') === '1' ? (
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={state.saving || !isTodaySelected}
+                        onClick={() => {
+                          setConfirmationRecord(record);
+                          setIdentityVerified(false);
+                          setPhotoCompared(false);
+                          setVehicleCompared(false);
+                          setConfirmationNote('');
+                        }}
+                      >
+                        Xác nhận bàn giao
+                      </button>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: '#0369A1',
+                          padding: '5px 10px',
+                          borderRadius: 8,
+                          background: '#E0F2FE'
+                        }}
+                      >
+                        Quét Mã QR ở trên để bàn giao
+                      </span>
+                    )
                   )}
                   {record.status === 'confirmed' && (
                     <small>{record.confirmedByName}</small>
@@ -1011,6 +1398,22 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               </button>
             </div>
             <p style={{ fontSize: '15px', color: '#0f172a' }}>Học sinh: <strong>{confirmationRecord.studentName}</strong> · {confirmationRecord.className}</p>
+            {confirmationRecord.isPendingPickerApproval && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: '#FEF3C7',
+                  border: '2px solid #F59E0B',
+                  color: '#92400E',
+                  fontSize: 13.5,
+                  fontWeight: 800
+                }}
+              >
+                ⚠ Người đón mới chờ duyệt — Bắt buộc đối chiếu CCCD gốc tại cổng
+              </div>
+            )}
             <div className="pickup-identity-grid">
               <div>
                 {confirmationRecord.picker?.photoURL
@@ -1019,11 +1422,15 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               </div>
               <div>
                 <p>Người đón: <strong>{confirmationRecord.picker?.fullName}</strong> · {formatPickerRelationLabel(confirmationRecord.picker?.relationship) || 'Người được ủy quyền'}</p>
-                <p>Điện thoại: {confirmationRecord.picker?.phone || 'Chưa khai báo'}</p>
-                <p>Giấy tờ (4 số cuối): {confirmationRecord.picker?.identityCardLast4 || 'Chưa khai báo'}</p>
+                <p>Điện thoại: {isGuard ? maskLast4Display(confirmationRecord.picker?.phone) : (confirmationRecord.picker?.phone || 'Chưa khai báo')}</p>
+                <p>CCCD (4 số cuối): {isGuard ? maskLast4Display(confirmationRecord.picker?.identityCardLast4) : (confirmationRecord.picker?.identityCardLast4 || 'Chưa khai báo')}</p>
                 <p>Phương tiện: {confirmationRecord.picker?.vehicleType || 'Chưa khai báo'} · <strong>{confirmationRecord.picker?.vehiclePlate || 'Không có biển số'}</strong></p>
-                <span className="student-status enrolled">
-                  {confirmationRecord.authorizationMethod === 'otp' ? 'Đã được phụ huynh xác nhận OTP' : 'Người đón đã đăng ký'}
+                <span className={`student-status ${confirmationRecord.isPendingPickerApproval ? 'temporarily_absent' : 'enrolled'}`}>
+                  {confirmationRecord.authorizationMethod === 'otp'
+                    ? 'Đã được phụ huynh xác nhận OTP'
+                    : confirmationRecord.isPendingPickerApproval
+                      ? 'Người đón mới chờ duyệt · Đối chiếu CCCD gốc'
+                      : 'Người đón đã đăng ký hợp lệ'}
                 </span>
               </div>
             </div>
@@ -1157,6 +1564,11 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
             <p className="card-kicker">XÁC NHẬN XÓA</p>
             <h2 id="remove-picker-title">Xóa người được ủy quyền?</h2>
             <p>{pickers[pickerToRemove]?.fullName} sẽ bị xóa khỏi danh sách ủy quyền ngay sau khi bạn xác nhận.</p>
+            {state.error && (
+              <div className="form-error" role="alert">
+                {state.error}
+              </div>
+            )}
             <div className="form-actions">
               <button type="button" className="button button-secondary" disabled={state.saving} onClick={() => setPickerToRemove(null)}>Giữ lại</button>
               <button type="button" className="button button-danger" disabled={state.saving} onClick={removePicker}>{state.saving ? 'Đang xóa...' : 'Xóa người này'}</button>

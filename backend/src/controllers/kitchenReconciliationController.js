@@ -3,38 +3,123 @@ const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing')
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Classroom = require('../models/zone3_school/Classroom');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
+const Menu = require('../models/zone5_nutrition/Menu');
 const { expectedDishes } = require('./kitchenSafetyController');
 const { calculateDailyServingPlan } = require('../services/nutritionService');
 const { getWorkDate, isValidWorkDate, startOfWorkDate, addWorkDays } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 
+const MIN_CLOSING_EXPLANATION_LENGTH = 5;
+const CLOSING_WARNING_MARKER = '\n[Biên bản cảnh báo khi chốt ngày: ';
+
+/**
+ * Ghép lý do giải trình của Bếp trưởng và danh sách cảnh báo tại thời điểm chốt ngày vào trường `note` (tối đa 2000 ký tự).
+ */
+const composeClosingNote = (explanation = '', warnings = []) => {
+    const cleanExplanation = String(explanation || '').trim();
+    if (!Array.isArray(warnings) || warnings.length === 0) {
+        return cleanExplanation.slice(0, 2000);
+    }
+    const suffix = `${CLOSING_WARNING_MARKER}${warnings.join(' | ')}]`;
+    const maxExpLen = Math.max(0, 2000 - suffix.length);
+    if (maxExpLen === 0) {
+        return `${cleanExplanation.slice(0, 1200)}${suffix}`.slice(0, 2000);
+    }
+    return `${cleanExplanation.slice(0, maxExpLen)}${suffix}`;
+};
+
+/**
+ * Tách phần ghi chú giải trình và danh sách cảnh báo đã lưu trong biên bản `KitchenDayClosing`.
+ */
+const hydrateClosingRecord = (closingDoc) => {
+    if (!closingDoc) return null;
+    const raw = typeof closingDoc.toObject === 'function' ? closingDoc.toObject() : { ...closingDoc };
+    const rawNote = String(raw.note || '');
+    const markerIdx = rawNote.indexOf(CLOSING_WARNING_MARKER);
+    if (markerIdx === -1) {
+        return {
+            ...raw,
+            explanationNote: rawNote,
+            recordedWarnings: []
+        };
+    }
+    const explanationNote = rawNote.slice(0, markerIdx).trim();
+    const warningBody = rawNote
+        .slice(markerIdx + CLOSING_WARNING_MARKER.length)
+        .replace(/\]\s*$/, '')
+        .trim();
+    const recordedWarnings = warningBody
+        ? warningBody.split(' | ').map((item) => item.trim()).filter(Boolean)
+        : [];
+    return {
+        ...raw,
+        explanationNote,
+        recordedWarnings
+    };
+};
+
+/**
+ * Tổng hợp báo cáo đối chiếu suất ăn & sổ kho cuối ngày của Bếp (`E2E-17`).
+ * // NOTE: Chỉ kiểm tra điều kiện suất ăn bắt buộc trên các lớp có thực đơn đã công bố trong ngày (hoặc đã phát sinh nấu)
+ *          để lớp mới tạo chưa áp thực đơn không làm kẹt chốt sổ toàn trường.
+ */
 const loadReport = async (dateKey, req = null) => {
     const start = startOfWorkDate(dateKey);
     const end = startOfWorkDate(addWorkDays(dateKey, 1));
     const tenantFilter = req ? buildTenantFilter(req) : {};
     const tenantId = req?.tenantId || req?.user?.tenantId;
-    const [plan, servings, movements, closing, safetyDishes, inspections] = await Promise.all([
+    const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
+        new Date(`${dateKey}T00:00:00.000Z`).getUTCDay()
+    ];
+
+    const [plan, servings, movements, rawClosing, safetyDishes, inspections, publishedMenus] = await Promise.all([
         calculateDailyServingPlan(dateKey, null, tenantId),
         MealServing.find({ dateKey, ...tenantFilter }).lean(),
-        InventoryTransaction.find({ type: { $in: ['export', 'return', 'spoilage', 'adjustment'] }, ...tenantFilter, createdAt: { $gte: start, $lt: end } }).sort({ createdAt: 1 }).lean(),
+        InventoryTransaction.find({
+            type: { $in: ['export', 'return', 'spoilage', 'adjustment'] },
+            ...tenantFilter,
+            createdAt: { $gte: start, $lt: end }
+        }).sort({ createdAt: 1 }).lean(),
         KitchenDayClosing.findOne({ dateKey, ...tenantFilter }).lean(),
         expectedDishes(dateKey, req),
-        FoodInspection.find({ mealDateKey: dateKey, ...tenantFilter }).select('mealType stage').lean()
+        FoodInspection.find({ mealDateKey: dateKey, ...tenantFilter }).select('mealType stage').lean(),
+        Menu.find({
+            ...tenantFilter,
+            status: 'published',
+            startDate: { $lt: end },
+            endDate: { $gte: start }
+        })
+            .select('classroomId days')
+            .lean()
     ]);
+
+    const publishedClassIds = new Set(
+        publishedMenus
+            .filter((menu) => (menu.days || []).some((day) => day.dayOfWeek === weekday))
+            .map((menu) => String(menu.classroomId))
+    );
+
     const servingByClass = new Map(servings.map((item) => [String(item.classroomId), item]));
     const planByClass = new Map(plan.classBreakdown.map((item) => [String(item.classroomId), item]));
     const missingIds = servings.map((item) => item.classroomId).filter((id) => !planByClass.has(String(id)));
-    const oldClasses = missingIds.length ? await Classroom.find({ _id: { $in: missingIds }, ...tenantFilter }).select('name fullName').lean() : [];
+    const oldClasses = missingIds.length
+        ? await Classroom.find({ _id: { $in: missingIds }, ...tenantFilter }).select('name fullName').lean()
+        : [];
     const oldClassNames = new Map(oldClasses.map((item) => [String(item._id), item.name || item.fullName]));
     const ids = new Set([...planByClass.keys(), ...servingByClass.keys()]);
+
     const rows = [...ids].map((id) => {
         const planned = planByClass.get(id);
         const serving = servingByClass.get(id);
+        const hasPublishedMenu = publishedClassIds.has(id);
+        const isScopedForMenu = hasPublishedMenu || (serving?.cookedCount !== null && serving?.cookedCount !== undefined);
         return {
             classroomId: id,
             className: planned?.className || oldClassNames.get(id) || 'Lớp đã lưu trữ',
-            planned: planned?.recommendedServings || 0,
-            unmarked: planned?.unmarkedCount || 0,
+            hasPublishedMenu,
+            isScopedForMenu,
+            planned: isScopedForMenu ? (planned?.recommendedServings || 0) : 0,
+            unmarked: isScopedForMenu ? (planned?.unmarkedCount || 0) : 0,
             cooked: serving?.cookedCount ?? null,
             delivered: serving?.deliveredCount ?? null,
             received: serving?.receivedCount ?? null,
@@ -43,81 +128,215 @@ const loadReport = async (dateKey, req = null) => {
             receivedAt: serving?.receivedAt || null,
             notes: (serving?.history || []).filter((item) => item.note).map((item) => ({ action: item.action, note: item.note }))
         };
-    }).sort((a, b) => a.className.localeCompare(b.className, 'vi'));
+    }).sort((a, b) => String(a.className || '').localeCompare(String(b.className || ''), 'vi'));
+
+    const scopedRows = rows.filter((row) => row.isScopedForMenu);
+    const skippedUnpublishedClasses = rows
+        .filter((row) => !row.isScopedForMenu)
+        .map((row) => row.className);
+
     const stockMap = new Map();
     for (const item of movements) {
         const key = `${item.ingredientId}:${item.unit}`;
-        if (!stockMap.has(key)) stockMap.set(key, { ingredientId: item.ingredientId, ingredientName: item.ingredientName, unit: item.unit, exported: 0, returned: 0, spoiled: 0, adjusted: 0 });
+        if (!stockMap.has(key)) {
+            stockMap.set(key, {
+                ingredientId: item.ingredientId,
+                ingredientName: item.ingredientName,
+                unit: item.unit,
+                exported: 0,
+                returned: 0,
+                spoiled: 0,
+                adjusted: 0
+            });
+        }
         const column = { export: 'exported', return: 'returned', spoilage: 'spoiled', adjustment: 'adjusted' }[item.type];
         const quantity = Number(item.quantity) || 0;
         stockMap.get(key)[column] += item.type === 'spoilage' ? Math.abs(quantity) : quantity;
     }
-    const stockMovements = [...stockMap.values()].sort((a, b) => a.ingredientName.localeCompare(b.ingredientName, 'vi'));
+    const stockMovements = [...stockMap.values()].sort((a, b) =>
+        String(a.ingredientName || '').localeCompare(String(b.ingredientName || ''), 'vi')
+    );
     const stockTransactions = movements.map((item) => ({
-        transactionId: item._id, type: item.type, ingredientName: item.ingredientName,
-        quantity: item.quantity, unit: item.unit, batchNumber: item.batchNumber || '',
+        transactionId: item._id,
+        type: item.type,
+        ingredientName: item.ingredientName,
+        quantity: item.quantity,
+        unit: item.unit,
+        batchNumber: item.batchNumber || '',
         sourceExportTransactionId: item.sourceExportTransactionId || null,
-        lotAllocations: (item.lotAllocations || []).map((lot) => ({ batchNumber: lot.batchNumber, quantity: lot.quantity, unit: lot.unit })),
-        reason: item.reason || '', createdAt: item.createdAt
+        lotAllocations: (item.lotAllocations || []).map((lot) => ({
+            batchNumber: lot.batchNumber,
+            quantity: lot.quantity,
+            unit: lot.unit
+        })),
+        reason: item.reason || '',
+        createdAt: item.createdAt
     }));
+
+    const safety = Object.entries(safetyDishes.expected)
+        .filter(([, dishes]) => dishes.length)
+        .map(([mealType, dishes]) => ({
+            mealType,
+            dishes: dishes.length,
+            ready: inspections.some((item) => item.mealType === mealType && item.stage === 'ready'),
+            allergyConflicts: safetyDishes.allergyConflicts[mealType] || 0
+        }));
+
     const blockers = [];
-    if (!rows.some((row) => row.planned > 0 || row.cooked !== null)) blockers.push('Chưa có suất ăn để đối chiếu.');
-    if (rows.some((row) => row.unmarked > 0)) blockers.push('Còn học sinh chưa được điểm danh.');
-    if (rows.some((row) => row.planned > 0 && row.cooked === null)) blockers.push('Có lớp chưa ghi nhận nấu suất.');
-    if (rows.some((row) => row.cooked !== null && (row.delivered === null || row.received === null))) blockers.push('Có lớp chưa hoàn tất giao hoặc xác nhận nhận suất.');
-    if (safetyDishes.missingMenus) blockers.push('Có lớp thiếu thực đơn đã công bố.');
-    const safety = Object.entries(safetyDishes.expected).filter(([, dishes]) => dishes.length).map(([mealType, dishes]) => ({
-        mealType, dishes: dishes.length,
-        ready: inspections.some((item) => item.mealType === mealType && item.stage === 'ready'),
-        allergyConflicts: safetyDishes.allergyConflicts[mealType] || 0
-    }));
-    if (safety.some((item) => !item.ready)) blockers.push('Còn bữa ăn chưa hoàn tất kiểm thực và lưu mẫu.');
-    if (safety.some((item) => item.allergyConflicts > 0)) blockers.push('Thực đơn còn xung đột dị ứng.');
-    const hasVariance = rows.some((row) => row.cooked !== null && (row.planned !== row.cooked || row.cooked !== row.delivered || row.delivered !== row.received));
-    const totals = rows.reduce((sum, row) => ({
-        planned: sum.planned + row.planned,
-        cooked: sum.cooked + (row.cooked || 0),
-        delivered: sum.delivered + (row.delivered || 0),
-        received: sum.received + (row.received || 0)
-    }), { planned: 0, cooked: 0, delivered: 0, received: 0 });
-    return { dateKey, rows, stockMovements, stockTransactions, safety, blockers, hasVariance, totals, closing };
+    const warnings = [];
+
+    if (scopedRows.length === 0) {
+        blockers.push('Chưa có lớp nào có thực đơn đã công bố hoặc phát sinh suất nấu trong ngày.');
+    } else {
+        if (!scopedRows.some((row) => row.planned > 0 || row.cooked !== null)) {
+            warnings.push('Các lớp có thực đơn công bố hôm nay chưa phát sinh suất ăn theo điểm danh hoặc suất đã nấu.');
+        }
+        const unmarkedClasses = scopedRows.filter((row) => row.unmarked > 0).map((row) => row.className);
+        if (unmarkedClasses.length > 0) {
+            warnings.push(`Còn học sinh chưa hoàn tất điểm danh sáng (${unmarkedClasses.join(', ')}).`);
+        }
+        const uncookedClasses = scopedRows.filter((row) => row.planned > 0 && row.cooked === null).map((row) => row.className);
+        if (uncookedClasses.length > 0) {
+            warnings.push(`Còn ${uncookedClasses.length} lớp có thực đơn công bố chưa ghi nhận suất nấu (${uncookedClasses.join(', ')}).`);
+        }
+        const unconfirmedClasses = scopedRows
+            .filter((row) => row.cooked !== null && (row.delivered === null || row.received === null))
+            .map((row) => row.className);
+        if (unconfirmedClasses.length > 0) {
+            warnings.push(`Còn ${unconfirmedClasses.length} lớp chưa hoàn tất giao hoặc xác nhận nhận suất (${unconfirmedClasses.join(', ')}).`);
+        }
+        if (safety.some((item) => !item.ready)) {
+            warnings.push('Còn bữa ăn chưa hoàn tất đủ Kiểm thực 3 bước & Lưu mẫu 24h.');
+        }
+        if (safety.some((item) => item.allergyConflicts > 0)) {
+            warnings.push('Thực đơn trong ngày có lưu ý dị ứng cần ghi rõ phương án xử lý trong biên bản chốt.');
+        }
+    }
+
+    const hasVariance = scopedRows.some(
+        (row) =>
+            row.cooked !== null &&
+            (row.planned !== row.cooked || row.cooked !== row.delivered || row.delivered !== row.received)
+    );
+    const totals = scopedRows.reduce(
+        (sum, row) => ({
+            planned: sum.planned + row.planned,
+            cooked: sum.cooked + (row.cooked || 0),
+            delivered: sum.delivered + (row.delivered || 0),
+            received: sum.received + (row.received || 0)
+        }),
+        { planned: 0, cooked: 0, delivered: 0, received: 0 }
+    );
+
+    const closing = hydrateClosingRecord(rawClosing);
+    return {
+        dateKey,
+        rows,
+        scopedClassesCount: scopedRows.length,
+        skippedUnpublishedClasses,
+        stockMovements,
+        stockTransactions,
+        safety,
+        blockers,
+        warnings,
+        hasVariance,
+        totals,
+        closing
+    };
 };
 
 const getReconciliation = async (req, res) => {
-    const dateKey = req.query.date || getWorkDate();
+    const rawDate = req.query?.date;
+    if (rawDate !== undefined && typeof rawDate !== 'string') {
+        return res.status(400).json({ message: 'Ngày đối chiếu không hợp lệ' });
+    }
+    const dateKey = rawDate ? rawDate.trim() : getWorkDate();
     if (!isValidWorkDate(dateKey)) return res.status(400).json({ message: 'Ngày đối chiếu không hợp lệ' });
     try {
-        res.json({ success: true, data: await loadReport(dateKey, req) });
+        return res.json({ success: true, data: await loadReport(dateKey, req) });
     } catch (error) {
-        res.status(500).json({ message: 'Không thể tải đối chiếu cuối ngày' });
+        if (error?.name === 'ValidationError') {
+            const firstMsg = Object.values(error.errors || {})[0]?.message;
+            return res.status(422).json({ message: firstMsg || 'Dữ liệu đối chiếu cuối ngày không hợp lệ' });
+        }
+        return res.status(error?.statusCode || 500).json({
+            message: error?.statusCode ? error.message : 'Không thể tải đối chiếu cuối ngày'
+        });
     }
 };
 
 const closeReconciliation = async (req, res) => {
-    const dateKey = req.body?.date;
-    const noteInput = req.body?.note ?? '';
+    const body = req.body || {};
+    const rawDate = body.date;
+    if (typeof rawDate !== 'string') {
+        return res.status(400).json({ message: 'Ngày chốt đối chiếu không hợp lệ' });
+    }
+    const dateKey = rawDate.trim();
+    const noteInput = body.note ?? '';
     const note = typeof noteInput === 'string' ? noteInput.trim() : '';
-    const leftoverCookedCount = req.body?.leftoverCookedCount;
-    const disposedCookedCount = req.body?.disposedCookedCount;
-    if (!isValidWorkDate(dateKey) || dateKey !== getWorkDate()) return res.status(409).json({ message: 'Chỉ được chốt ngày phục vụ hiện tại' });
-    if (typeof noteInput !== 'string' || note.length > 2000) return res.status(400).json({ message: 'Ghi chú không hợp lệ hoặc quá dài' });
-    if (![leftoverCookedCount, disposedCookedCount].every((value) => Number.isInteger(value) && value >= 0)) return res.status(400).json({ message: 'Số suất còn lại/hủy phải là số nguyên không âm' });
+    const leftoverCookedCount = body.leftoverCookedCount;
+    const disposedCookedCount = body.disposedCookedCount;
+    if (!isValidWorkDate(dateKey) || dateKey !== getWorkDate()) {
+        return res.status(409).json({ message: 'Chỉ được chốt ngày phục vụ hiện tại' });
+    }
+    if (typeof noteInput !== 'string' || note.length > 2000) {
+        return res.status(400).json({ message: 'Ghi chú không hợp lệ hoặc quá dài' });
+    }
+    if (![leftoverCookedCount, disposedCookedCount].every((value) => Number.isInteger(value) && value >= 0)) {
+        return res.status(400).json({ message: 'Số suất còn lại/hủy phải là số nguyên không âm' });
+    }
     try {
         const report = await loadReport(dateKey, req);
         if (report.closing) return res.status(409).json({ message: 'Ngày này đã được chốt' });
         if (report.blockers.length) return res.status(409).json({ message: report.blockers.join(' ') });
-        if (report.hasVariance && !note) return res.status(409).json({ message: 'Có chênh lệch suất; cần ghi rõ lý do trước khi chốt' });
-        if (leftoverCookedCount + disposedCookedCount !== report.totals.cooked - report.totals.delivered) return res.status(409).json({ message: 'Suất nấu chưa giao phải được ghi đủ là suất còn lại hoặc đã hủy' });
-        if (disposedCookedCount > 0 && !note) return res.status(409).json({ message: 'Có suất đã hủy; cần ghi rõ nguyên nhân' });
+
+        const undeliveredCooked = Math.max(0, report.totals.cooked - report.totals.delivered);
+        if (leftoverCookedCount + disposedCookedCount !== undeliveredCooked) {
+            return res.status(409).json({ message: 'Suất nấu chưa giao phải được ghi đủ là suất còn lại hoặc đã hủy' });
+        }
+
+        const requiresExplanation =
+            report.warnings.length > 0 || report.hasVariance || disposedCookedCount > 0;
+        if (requiresExplanation && note.length < MIN_CLOSING_EXPLANATION_LENGTH) {
+            return res.status(422).json({
+                message: `Còn cảnh báo kiểm thực / đối chiếu hoặc chênh lệch suất ăn; vui lòng nhập Lý do giải trình chốt ngày (tối thiểu ${MIN_CLOSING_EXPLANATION_LENGTH} ký tự).`
+            });
+        }
+
+        const persistedNote = composeClosingNote(note, report.warnings);
         const closing = await KitchenDayClosing.create({
             tenantId: req.tenantId || req.user?.tenantId,
-            dateKey, note, closedBy: req.user._id, leftoverCookedCount, disposedCookedCount,
-            rows: report.rows.map((row) => ({ classroomId: row.classroomId, className: row.className, planned: row.planned, cooked: row.cooked, delivered: row.delivered, received: row.received, notes: row.notes })),
-            stockMovements: report.stockMovements, stockTransactions: report.stockTransactions
+            dateKey,
+            note: persistedNote,
+            closedBy: req.user._id,
+            leftoverCookedCount,
+            disposedCookedCount,
+            rows: report.rows.map((row) => ({
+                classroomId: row.classroomId,
+                className: row.className,
+                planned: row.planned,
+                cooked: row.cooked,
+                delivered: row.delivered,
+                received: row.received,
+                notes: row.isScopedForMenu
+                    ? row.notes
+                    : [...(row.notes || []), { action: 'skipped_unpublished', note: 'Chưa áp thực đơn công bố' }]
+            })),
+            stockMovements: report.stockMovements,
+            stockTransactions: report.stockTransactions
         });
-        res.status(201).json({ success: true, data: closing });
+        res.status(201).json({ success: true, data: hydrateClosingRecord(closing) });
     } catch (error) {
-        res.status(error.code === 11000 ? 409 : 500).json({ message: error.code === 11000 ? 'Ngày này vừa được chốt ở phiên khác' : 'Không thể chốt đối chiếu cuối ngày' });
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: 'Ngày này vừa được chốt ở phiên khác' });
+        }
+        if (error?.name === 'ValidationError') {
+            const firstMsg = Object.values(error.errors || {})[0]?.message;
+            return res.status(422).json({ message: firstMsg || 'Dữ liệu chốt đối chiếu cuối ngày không hợp lệ' });
+        }
+        return res.status(error?.statusCode || 500).json({
+            message: error?.statusCode ? error.message : 'Không thể chốt đối chiếu cuối ngày'
+        });
     }
 };
 

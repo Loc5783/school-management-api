@@ -817,7 +817,16 @@ const receiveDailyProcurementBatch = async ({
         }
     });
 
-    const userCtx = { ...actorUser, tenantId: tenantId || actorUser?.tenantId || null };
+    // NOTE: `req.user` có thể là Mongoose Document — spread trực tiếp `{ ...doc }` sẽ làm mất
+    // `_id`/`profile` (nằm trong `_doc`), khiến tầng kho trả 401. Chuẩn hóa về object thuần trước.
+    const plainActor = typeof actorUser?.toObject === 'function'
+        ? actorUser.toObject()
+        : (actorUser?._doc ? { ...actorUser._doc } : { ...(actorUser || {}) });
+    const userCtx = {
+        ...plainActor,
+        _id: actorUser?._id || plainActor._id,
+        tenantId: tenantId || actorUser?.tenantId || plainActor.tenantId || null
+    };
     const importedResults = [];
     const directExportTransactions = [];
     const orderBucketBySupplier = new Map();

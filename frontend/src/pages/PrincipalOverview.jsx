@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getExecutiveSummary } from '../api/reports';
+import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isVicePrincipal } from '../utils/roleWorkspaceConfig';
-import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
+import { isRouteAllowedByTenant, isTenantModuleEnabled, syncStoredTenantModules } from '../utils/tenantModules';
+import { buildCampusOptions } from '../utils/preschoolOptions';
 import './PrincipalOverview.css';
 
 const formatMoney = (value) =>
@@ -63,6 +65,8 @@ export default function PrincipalOverview() {
   const initialIsVP = isVicePrincipal(storedUser);
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonthValue);
+  const [selectedCampus, setSelectedCampus] = useState('all');
+  const [campusesList, setCampusesList] = useState([]);
   const [summaryData, setSummaryData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -82,11 +86,31 @@ export default function PrincipalOverview() {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    getSchoolCampuses()
+      .then((res) => {
+        if (!alive) return;
+        if (res.data?.data?.school) {
+          syncStoredTenantModules(res.data.data.school);
+        }
+        setCampusesList(res.data?.data?.campuses || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const fetchSummary = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await getExecutiveSummary({ month: selectedMonth });
+      const params = {
+        month: selectedMonth,
+        ...(selectedCampus !== 'all' ? { campus: selectedCampus } : {})
+      };
+      const res = await getExecutiveSummary(params);
       setSummaryData(res.data?.data || null);
     } catch (err) {
       setError(
@@ -96,7 +120,7 @@ export default function PrincipalOverview() {
     } finally {
       setLoading(false);
     }
-  }, [selectedMonth]);
+  }, [selectedMonth, selectedCampus]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -104,6 +128,32 @@ export default function PrincipalOverview() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [fetchSummary]);
+
+  const campusPills = useMemo(() => {
+    const serverCampuses = Array.isArray(summaryData?.campuses) ? summaryData.campuses : [];
+    const fallbackNames = buildCampusOptions(tenant, campusesList);
+    const map = new Map();
+    serverCampuses.forEach((cp) => {
+      const name = String(cp?.name || '').trim();
+      if (name) {
+        map.set(name.toLowerCase(), {
+          name,
+          classCount: typeof cp.classCount === 'number' ? cp.classCount : null
+        });
+      }
+    });
+    fallbackNames.forEach((rawName) => {
+      const name = String(rawName || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, classCount: null });
+      }
+    });
+    return [...map.values()];
+  }, [summaryData, tenant, campusesList]);
+
+  const totalClassesAllCampuses =
+    summaryData?.totalClassroomsAllCampuses ??
+    campusPills.reduce((sum, cp) => sum + (cp.classCount || 0), 0);
 
   const isVPMode = summaryData
     ? summaryData.workspaceMode === 'vice_principal'
@@ -114,8 +164,8 @@ export default function PrincipalOverview() {
     : 'Điều hành & Phê duyệt';
 
   const pageSubtitle = isVPMode
-    ? 'Theo dõi điểm danh các lớp, sổ chăm sóc bé, thực đơn – lưu mẫu 24h, lịch giáo viên và phản hồi phụ huynh trong ngày.'
-    : 'Bức tranh toàn cảnh về Thu – Chi – Công nợ, Sĩ số chuyên cần, Quỹ lương, An toàn bán trú và các hồ sơ chờ Hiệu trưởng phê duyệt.';
+    ? 'Giám sát điểm danh, sổ chăm sóc, thực đơn lưu mẫu 24h và phản hồi phụ huynh.'
+    : 'Tổng hợp Thu – Chi, Sĩ số chuyên cần, Quỹ lương, Bán trú và hồ sơ chờ phê duyệt.';
 
   return (
     <AppShell
@@ -165,6 +215,113 @@ export default function PrincipalOverview() {
           <button type="button" className="button button-secondary" onClick={fetchSummary}>
             Thử lại
           </button>
+        </div>
+      )}
+
+      {campusPills.length > 0 && (
+        <div
+          role="region"
+          aria-label="Lọc dữ liệu theo phân hiệu"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '10px 16px',
+            marginBottom: 14,
+            borderRadius: 12,
+            background: 'linear-gradient(135deg, #F6FDE9 0%, #FFFDF6 100%)',
+            border: '1px solid #CFE8B4'
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 13.5,
+                fontWeight: 800,
+                color: '#14532D',
+                marginRight: 2
+              }}
+            >
+              <Icon name="building" size={15} />
+              <span>Phân hiệu:</span>
+            </span>
+            <button
+              type="button"
+              data-no-progress="true"
+              onClick={() => setSelectedCampus('all')}
+              style={{
+                padding: '6px 13px',
+                borderRadius: 999,
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+                border: selectedCampus === 'all' ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
+                background: selectedCampus === 'all' ? '#237B3D' : '#FFFFFF',
+                color: selectedCampus === 'all' ? '#FFFFFF' : '#1E293B'
+              }}
+            >
+              Toàn trường{totalClassesAllCampuses > 0 ? ` (${totalClassesAllCampuses} lớp)` : ''}
+            </button>
+            {campusPills.map((cp) => {
+              const isActive =
+                selectedCampus !== 'all' &&
+                selectedCampus.toLowerCase() === cp.name.toLowerCase();
+              return (
+                <button
+                  key={cp.name}
+                  type="button"
+                  data-no-progress="true"
+                  onClick={() => setSelectedCampus(isActive ? 'all' : cp.name)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '6px 13px',
+                    borderRadius: 999,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: isActive ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
+                    background: isActive ? '#237B3D' : '#FFFFFF',
+                    color: isActive ? '#FFFFFF' : '#1E293B'
+                  }}
+                >
+                  <Icon name="mapPin" size={13} />
+                  <span>
+                    {cp.name}
+                    {cp.classCount !== null ? ` (${cp.classCount})` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {storedUser?.role === 'admin' && (
+            <Link
+              to="/campuses"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 13,
+                fontWeight: 800,
+                color: '#14532D',
+                textDecoration: 'none',
+                padding: '6px 12px',
+                borderRadius: 9,
+                background: '#EBF8DA',
+                border: '1px solid #A8DB6A',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Icon name="settings" size={14} />
+              <span>Quản lý Phân hiệu</span>
+            </Link>
+          )}
         </div>
       )}
 
@@ -261,8 +418,9 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
     }
   ];
 
-  const [monthYear, monthNum] = String(data.selectedMonth || '').split('-');
-  const displayMonthLabel = monthNum && monthYear ? `Tháng ${monthNum}/${monthYear}` : data.selectedMonth;
+  const [monthYear, monthNum] = String(data?.selectedMonth || '').split('-');
+  const displayMonthLabel =
+    monthNum && monthYear ? `Tháng ${monthNum}/${monthYear}` : String(data?.selectedMonth || 'Kỳ hiện tại');
   const financePeriodLink = monthNum && monthYear ? `/finance?period=${monthNum}-${monthYear}` : '/finance';
 
   return (
@@ -272,22 +430,21 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
         <section className="bgh-section-card bgh-approval-strip-card" aria-label="Hàng đợi phê duyệt của Hiệu trưởng">
           <div className="bgh-section-head">
             <div>
-              <span className="bgh-kicker">THẨM QUYỀN HIỆU TRƯỞNG</span>
+              <span className="bgh-kicker">VIỆC CHỜ HIỆU TRƯỞNG PHÊ DUYỆT</span>
               <h2>
-                Hồ sơ chờ phê duyệt chốt cuối
+                Hàng đợi phê duyệt
                 {totalPendingApprovals > 0 ? (
-                  <span className="bgh-badge warning">{totalPendingApprovals} cần duyệt</span>
+                  <span className="bgh-badge warning">{totalPendingApprovals} chờ duyệt</span>
                 ) : (
                   <span className="bgh-badge emerald">Đã xử lý hết</span>
                 )}
               </h2>
             </div>
-            <span className="bgh-updated-hint">Bấm trực tiếp vào từng mục để mở và phê duyệt ngay</span>
           </div>
 
           <div
             className="bgh-approval-grid-4"
-            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}
+            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}
           >
             {approvals.map((item) => {
               const hasPending = item.count > 0;
@@ -1032,7 +1189,7 @@ function VicePrincipalOperationsWorkspace({ data, classFilter, setClassFilter, t
                   <div className="bgh-allergy-tags">
                     {kit.allergyStudents.slice(0, 8).map((st) => (
                       <span key={String(st.studentId)} className="bgh-allergy-chip">
-                        <b>{st.studentName}</b> ({st.className}): {st.allergens.join(', ')}
+                        <b>{st.studentName}</b> ({st.className}): {(st.allergens || []).join(', ')}
                       </span>
                     ))}
                   </div>

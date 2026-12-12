@@ -556,7 +556,7 @@ const resolveTenantAndDevice = async ({
       }
     }
     if (deviceDoc?.tenantId) {
-      tenantDoc = await Tenant.findById(deviceDoc.tenantId).select('_id code').lean();
+      tenantDoc = await Tenant.findOne({ _id: deviceDoc.tenantId, status: 'active' }).select('_id code').lean();
     }
   }
 

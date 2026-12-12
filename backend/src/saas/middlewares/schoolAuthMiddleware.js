@@ -202,10 +202,11 @@ const schoolAuthMiddleware = async (req, res, next) => {
     }
 
     if (tenant.status === 'suspended' || tenant.status === 'terminated') {
+      const reasonSuffix = tenant.suspendedReason ? ` (Lý do: ${tenant.suspendedReason})` : '';
       return res.status(403).json({
         success: false,
         code: 'TENANT_SUSPENDED',
-        message: 'Trường học đã bị tạm ngưng hoạt động'
+        message: `Trường học (${tenant.code}) đang tạm ngưng hoạt động${reasonSuffix}. Vui lòng liên hệ Quản trị hệ thống.`
       });
     }
 
@@ -213,7 +214,7 @@ const schoolAuthMiddleware = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         code: 'TENANT_AUTH_REVOKED',
-        message: 'Phiên làm việc của trường đã bị thu hồi'
+        message: 'Phiên làm việc của trường đã hết hiệu lực bảo mật. Vui lòng đăng nhập lại.'
       });
     }
 

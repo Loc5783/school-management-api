@@ -194,11 +194,13 @@ export default function TimekeepingDevicePanel() {
   const [connectModalTarget, setConnectModalTarget] = useState(null);
   const [connectForm, setConnectForm] = useState({
     name: '',
+    campus: 'Cơ sở chính',
     location: 'Sảnh đón trẻ',
     username: 'admin',
     password: '',
     showPassword: false
   });
+  const [showBridgeGuide, setShowBridgeGuide] = useState(false);
   const [connectModalError, setConnectModalError] = useState('');
   const [connectingDiscovered, setConnectingDiscovered] = useState(false);
   const [connectStepLabel, setConnectStepLabel] = useState('');
@@ -440,14 +442,19 @@ export default function TimekeepingDevicePanel() {
     if (!confirmState && !activeModal && !connectModalTarget) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
+        if (connectModalTarget) {
+          if (!connectingDiscovered) {
+            setConnectModalTarget(null);
+          }
+          return;
+        }
         setConfirmState(null);
         setActiveModal(null);
-        setConnectModalTarget(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmState, activeModal, connectModalTarget]);
+  }, [confirmState, activeModal, connectModalTarget, connectingDiscovered]);
 
   const ensureAuxiliaryListsLoaded = async () => {
     if (employees.length > 0 && students.length > 0) return { employees, students };
@@ -592,11 +599,13 @@ export default function TimekeepingDevicePanel() {
       );
       return;
     }
+    const defaultTargetCampus = selectedCampus !== 'ALL' ? selectedCampus : (campuses[0] || 'Cơ sở chính');
     setConnectModalError('');
     setConnectStepLabel('');
     setConnectModalTarget(item);
     setConnectForm({
       name: `Máy chấm công (${item.host})`,
+      campus: defaultTargetCampus,
       location: 'Sảnh đón trẻ',
       username: 'admin',
       password: '',
@@ -613,7 +622,12 @@ export default function TimekeepingDevicePanel() {
     }
 
     const item = connectModalTarget;
-    const targetCampus = selectedCampus !== 'ALL' ? selectedCampus : (campuses[0] || 'Cơ sở chính');
+    const targetCampus =
+      connectForm.campus && connectForm.campus !== 'ALL'
+        ? connectForm.campus
+        : selectedCampus !== 'ALL'
+          ? selectedCampus
+          : (campuses[0] || 'Cơ sở chính');
     setConnectingDiscovered(true);
     setConnectModalError('');
     setConnectStepLabel('Bước 1/3: Đang xác thực mật khẩu máy chấm công...');
@@ -1518,18 +1532,20 @@ export default function TimekeepingDevicePanel() {
     setActiveModal('simulate_webhook');
   };
 
-  const openWebhookLogs = async () => {
+  const loadWebhookLogs = async () => {
     setActiveModal('webhook_logs');
     setWebhookLogsLoading(true);
     try {
       const res = await getSchoolWebhookLogs({ page: 1, limit: 30 });
       setWebhookLogs(res.data?.data || []);
-    } catch {
+    } catch (err) {
       setWebhookLogs([]);
+      showToast(toFriendlyVietnameseNotice(err, 'Không thể tải nhật ký gói tin Webhook từ máy chủ.'), 'error');
     } finally {
       setWebhookLogsLoading(false);
     }
   };
+  const openWebhookLogs = loadWebhookLogs;
 
   const handleRunWebhookSimulation = async (e) => {
     e.preventDefault();
@@ -1551,7 +1567,7 @@ export default function TimekeepingDevicePanel() {
     }
   };
 
-  const openMappingsModal = async (dev) => {
+  const loadMappings = async (dev) => {
     setSelectedDevice(dev);
     setActiveModal('mappings');
     setMappingLoading(true);
@@ -1568,12 +1584,14 @@ export default function TimekeepingDevicePanel() {
         subjectId: firstUid,
         displayName: ''
       });
-    } catch {
+    } catch (err) {
       setMappings([]);
+      showToast(toFriendlyVietnameseNotice(err, 'Không thể tải danh sách ánh xạ mã người dùng của máy.'), 'error');
     } finally {
       setMappingLoading(false);
     }
   };
+  const openMappingsModal = loadMappings;
 
   const handleSaveMapping = async (e) => {
     e.preventDefault();
@@ -1604,33 +1622,37 @@ export default function TimekeepingDevicePanel() {
     }
   };
 
-  const openDeviceLogsModal = async (dev) => {
+  const loadSyncLogs = async (dev) => {
     setSelectedDevice(dev);
     setActiveModal('logs');
     setLogsLoading(true);
     try {
       const res = await getTimekeepingDeviceSyncLogs(dev._id);
       setSyncLogs(res.data?.data || []);
-    } catch {
+    } catch (err) {
       setSyncLogs([]);
+      showToast(toFriendlyVietnameseNotice(err, 'Không thể tải nhật ký đồng bộ của máy chấm công.'), 'error');
     } finally {
       setLogsLoading(false);
     }
   };
+  const openDeviceLogsModal = loadSyncLogs;
 
-  const openUnmappedModal = async (dev) => {
+  const loadUnmappedEvents = async (dev) => {
     setSelectedDevice(dev);
     setActiveModal('unmapped');
     setUnmappedLoading(true);
     try {
       const res = await getUnmappedDeviceEvents(dev.deviceCode);
       setUnmappedEvents(res.data?.data || []);
-    } catch {
+    } catch (err) {
       setUnmappedEvents([]);
+      showToast(toFriendlyVietnameseNotice(err, 'Không thể tải danh sách sự kiện chưa ánh xạ từ máy chủ.'), 'error');
     } finally {
       setUnmappedLoading(false);
     }
   };
+  const openUnmappedModal = loadUnmappedEvents;
 
   const deviceStoredCountMap = useMemo(() => {
     const map = new Map();
@@ -1696,7 +1718,7 @@ export default function TimekeepingDevicePanel() {
           document.body
         )}
 
-      {/* ─── DẢI TRẠNG THÁI CẦU NỐI NỘI BỘ 127.0.0.1:18686 TẠI MÁY TÍNH PHÂN HIỆU ─── */}
+      {/* ─── DẢI TRẠNG THÁI CẦU NỐI NỘI BỘ 127.0.0.1:18686 TẠI MÁY TÍNH PHÂN HIỆU (TINH GỌN) ─── */}
       <section
         className={`hik-connector-banner ${
           connectorHealth.online && !connectorHealth.needsUpdate ? 'online' : 'offline'
@@ -1708,37 +1730,65 @@ export default function TimekeepingDevicePanel() {
               <span style={{ fontWeight: 800, fontSize: 13, display: 'inline-flex', alignItems: 'center' }}>
                 <span className="hik-inline-dot" />
                 <span>
-                  Máy tính đã nối thông mạng nội bộ trường ({connectorHealth.lanIps.join(', ') || 'Sẵn sàng'} · v{connectorHealth.version})
+                  Cầu nối LAN trực tuyến ({connectorHealth.lanIps.join(', ') || 'Sẵn sàng'} · v{connectorHealth.version})
                 </span>
               </span>
               <span style={{ fontSize: 12.5, color: '#475569' }}>
-                • Khóa bảo mật phần cứng theo phân hiệu <strong>{resolvedSchoolCode || 'hiện tại'}</strong>
+                • Phân hiệu <strong>{resolvedSchoolCode || 'hiện tại'}</strong>
               </span>
             </div>
-          ) : connectorHealth.online && connectorHealth.needsUpdate ? (
-            <>
-              <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 2, display: 'flex', alignItems: 'center' }}>
-                <span className="hik-inline-dot amber" />
-                <span>
-                  Bộ kết nối trên máy tính này đang ở bản cũ (v{connectorHealth.version || '2.0.0'}) — Hãy cập nhật để quét đủ tất cả máy chấm công trong mạng!
-                </span>
-              </div>
-              <div style={{ fontSize: 12.5 }}>
-                Bấm <strong>&ldquo;Cập Nhật Bộ Kết Nối 1 Chạm (.zip)&rdquo;</strong> bên phải, giải nén và mở tệp <code>1-Bat-Ket-Noi-1-Cham.bat</code> (tệp này sẽ tự đóng bản cũ và bật bản mới <code>v{RECOMMENDED_CONNECTOR_VERSION}</code> nhận diện 100% máy chấm công).
-              </div>
-            </>
           ) : (
-            <>
-              <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 2, display: 'flex', alignItems: 'center' }}>
-                <span className="hik-inline-dot amber" />
-                <span>
-                  Để quét và đồng bộ máy chấm công lắp trong mạng trường, hãy bật &ldquo;Bộ kết nối 1 chạm&rdquo; trên máy tính này
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 12px' }}>
+                <span style={{ fontWeight: 800, fontSize: 13, display: 'inline-flex', alignItems: 'center' }}>
+                  <span className="hik-inline-dot amber" />
+                  <span>
+                    {connectorHealth.online && connectorHealth.needsUpdate
+                      ? `Cầu nối LAN cần cập nhật (v${connectorHealth.version || '2.0.0'} → v${RECOMMENDED_CONNECTOR_VERSION})`
+                      : 'Cầu nối LAN trên máy tính này chưa bật (cần bật khi quét máy chấm công nội bộ)'}
+                  </span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setShowBridgeGuide((v) => !v)}
+                  aria-expanded={showBridgeGuide}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid #d97706',
+                    borderRadius: 999,
+                    padding: '2px 10px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#92400e',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4
+                  }}
+                >
+                  <Icon name={showBridgeGuide ? 'chevronUp' : 'chevronDown'} size={13} />
+                  <span>Hướng dẫn cài Cầu nối LAN (.bat)</span>
+                </button>
               </div>
-              <div style={{ fontSize: 12.5 }}>
-                Lần đầu sử dụng trên máy tính văn phòng trường, bạn bấm <strong>&ldquo;Tải Bộ Kết Nối 1 Chạm&rdquo;</strong>, giải nén và mở tệp <code>1-Bat-Ket-Noi-1-Cham.bat</code> (tự khởi động cùng Windows và tự nhận mọi tên miền mới).
-              </div>
-            </>
+
+              {showBridgeGuide && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 12px',
+                    borderRadius: 9,
+                    background: '#fffdf7',
+                    border: '1px solid #fde68a',
+                    fontSize: 12.5,
+                    color: '#334155',
+                    lineHeight: 1.5
+                  }}
+                >
+                  1. Bấm <strong>&ldquo;Tải Bộ Kết Nối (.zip)&rdquo;</strong> bên phải và giải nén ra máy tính văn phòng trường.<br />
+                  2. Nhấp đúp chạy <code>1-Bat-Ket-Noi-1-Cham.bat</code> (chỉ làm 1 lần đầu, tự khởi động cùng Windows), rồi bấm <strong>&ldquo;Kiểm tra kết nối&rdquo;</strong>.
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -1763,10 +1813,10 @@ export default function TimekeepingDevicePanel() {
             <Icon name={downloadingConnector ? 'refresh' : 'download'} size={13} className={downloadingConnector ? 'hik-spin' : ''} />
             <span>
               {downloadingConnector
-                ? 'Đang đóng gói...'
+                ? 'Đang tải...'
                 : connectorHealth.needsUpdate
-                  ? 'Cập Nhật Bộ Kết Nối 1 Chạm (.zip)'
-                  : 'Tải Bộ Kết Nối 1 Chạm (.zip)'}
+                  ? 'Cập Nhật Bộ Kết Nối (.zip)'
+                  : 'Tải Bộ Kết Nối (.zip)'}
             </span>
           </button>
         </div>
@@ -1874,11 +1924,11 @@ export default function TimekeepingDevicePanel() {
           </div>
         </div>
 
-        {/* Thanh định danh Phân hiệu đang thao tác */}
+        {/* Thanh định danh & lọc theo Phân hiệu cho cả Admin trường và phiên hỗ trợ khi có từ 2 phân hiệu */}
         <div className="hik-campus-bar">
           <div className="hik-campus-tabs">
             <span className="hik-campus-label">Phân hiệu đang quản lý:</span>
-            {campuses.length > 1 && isVendorSupport ? (
+            {campuses.length > 1 && (isAdmin || isVendorSupport || canManageSync) ? (
               <>
                 <button
                   type="button"
@@ -4190,6 +4240,22 @@ export default function TimekeepingDevicePanel() {
                     onChange={(e) => setConnectForm({ ...connectForm, name: e.target.value })}
                     placeholder="VD: Máy chấm công Cổng chính"
                   />
+                </label>
+
+                <label className="form-wide">
+                  Phân hiệu / Cơ sở lắp đặt *
+                  <select
+                    required
+                    disabled={connectingDiscovered}
+                    value={connectForm.campus || campuses[0] || 'Cơ sở chính'}
+                    onChange={(e) => setConnectForm({ ...connectForm, campus: e.target.value })}
+                  >
+                    {campuses.map((cName) => (
+                      <option key={cName} value={cName}>
+                        {cName}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label>

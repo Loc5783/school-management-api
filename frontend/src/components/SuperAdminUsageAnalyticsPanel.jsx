@@ -99,6 +99,7 @@ export default function SuperAdminUsageAnalyticsPanel({
   onOpenReport,
   onOpenConfig,
   onOpenAccounts,
+  onToggleStatus,
   onEnterSchool,
   onPricingSaved
 }) {
@@ -858,6 +859,15 @@ export default function SuperAdminUsageAnalyticsPanel({
                               onClick={() => onOpenReport(s._id)}
                             >
                               Chi tiết 360°
+                            </button>
+                          )}
+                          {onToggleStatus && (
+                            <button
+                              type="button"
+                              className={`button ${s.status === 'active' ? 'button-danger' : 'button-primary'}`}
+                              onClick={() => onToggleStatus(s)}
+                            >
+                              {s.status === 'active' ? 'Tạm ngưng' : 'Kích hoạt lại'}
                             </button>
                           )}
                           {s.status === 'active' && onEnterSchool && (

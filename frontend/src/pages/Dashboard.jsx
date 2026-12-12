@@ -5,6 +5,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
 
 const formatMoney = (value) => new Intl.NumberFormat('vi-VN').format(value || 0) + 'đ';
@@ -16,10 +17,13 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [principalWork, setPrincipalWork] = useState(null);
   const [principalWorkError, setPrincipalWorkError] = useState('');
+  const [supervisorOverview, setSupervisorOverview] = useState(null);
   const [attendancePage, setAttendancePage] = useState(1);
   const navigate = useNavigate();
-  const role = getStoredUser().role;
-  const isTeacher = role === 'teacher';
+  const storedUser = getStoredUser() || {};
+  const role = storedUser.role;
+  const isSupervisor = isGeneralSupervisorTeacher(storedUser);
+  const isTeacher = role === 'teacher' && !isSupervisor;
   const isPrincipal = role === 'principal';
 
   useEffect(() => {
@@ -32,8 +36,16 @@ export default function Dashboard() {
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
-        const res = await api.get('/reports/dashboard', { params: { page: attendancePage, limit: 10 } });
+        const [res, supRes] = await Promise.all([
+          api.get('/reports/dashboard', { params: { page: attendancePage, limit: 10 } }),
+          isSupervisor
+            ? api.get('/attendance/reports/daily-overview').catch(() => null)
+            : Promise.resolve(null)
+        ]);
         setData(res.data.data);
+        if (supRes?.data?.data) {
+          setSupervisorOverview(supRes.data.data);
+        }
       } catch (err) {
         if (err.response?.status === 401) {
           localStorage.removeItem('token');
@@ -47,16 +59,31 @@ export default function Dashboard() {
       }
     };
     fetchDashboard();
-  }, [navigate, attendancePage]);
+  }, [navigate, attendancePage, isSupervisor]);
 
   const todayText = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const headerProps = {
-    title: isPrincipal ? 'Tổng quan hiệu trưởng' : isTeacher ? 'Tổng quan Lớp học của tôi' : 'Tổng quan',
-    subtitle: `Hôm nay là ${todayText}.`,
+    title: isPrincipal
+      ? 'Tổng quan hiệu trưởng'
+      : isSupervisor
+        ? 'Bàn làm việc Tổng phụ trách'
+        : isTeacher
+          ? 'Tổng quan Lớp học của tôi'
+          : 'Tổng quan',
+    subtitle: isSupervisor
+      ? `Điều phối chuyên môn, khung lớp học & chuyên cần toàn trường · ${todayText}.`
+      : `Hôm nay là ${todayText}.`,
     actions: (
-      <Link className={`button ${isPrincipal ? 'button-primary' : 'button-emerald'}`} to={isPrincipal ? '/reports' : '/attendance'}>
-        <Icon name={isPrincipal ? 'chart' : 'attendance'} size={18} />
-        {isPrincipal ? 'Xem báo cáo trường' : 'Điểm danh & Trả trẻ ngay'}
+      <Link
+        className={`button ${isPrincipal ? 'button-primary' : 'button-emerald'}`}
+        to={isPrincipal ? '/reports' : isSupervisor ? '/attendance/reports' : '/attendance'}
+      >
+        <Icon name={isPrincipal || isSupervisor ? 'chart' : 'attendance'} size={18} />
+        {isPrincipal
+          ? 'Xem báo cáo trường'
+          : isSupervisor
+            ? 'Báo cáo chuyên cần'
+            : 'Điểm danh & Trả trẻ ngay'}
       </Link>
     )
   };
@@ -124,7 +151,87 @@ export default function Dashboard() {
     .filter((item) => isRouteAllowedByTenant(item.to, tenant))
     .map((item, idx) => ({ ...item, step: `Bước ${idx + 1}` }));
 
-  const cards = (isTeacher ? [
+  const supSchool = supervisorOverview?.schoolSummary || {};
+  const supTotalClasses = supSchool.totalClasses ?? summary.totalClassrooms ?? 0;
+  const supTotalStudents = supSchool.totalStudents ?? summary.totalStudents ?? 0;
+  const supArrived = supSchool.arrivedCount ?? summary.attendedToday ?? 0;
+  const supAttendanceRate = supTotalStudents > 0 ? Math.round((supArrived / supTotalStudents) * 1000) / 10 : 0;
+  const supPermittedAbsent = supSchool.absentPermissionCount ?? 0;
+  const supUnexcusedAbsent = supSchool.absentUnexcusedCount ?? 0;
+  const supTotalAbsent = supSchool.absentCount ?? (supPermittedAbsent + supUnexcusedAbsent);
+
+  const supervisorShortcuts = [
+    {
+      title: 'Quản lý Khung Lớp học',
+      desc: `${supTotalClasses} lớp · Sĩ số & phân công GV đứng lớp`,
+      cta: 'Mở Lớp học →',
+      btnCls: 'button-primary',
+      bg: '#EFF6FF',
+      border: '#93C5FD',
+      to: '/classrooms',
+      icon: 'classes'
+    },
+    {
+      title: 'Điểm danh các lớp',
+      desc: `Có mặt ${supArrived}/${supTotalStudents} bé (${supAttendanceRate}%)`,
+      cta: 'Điểm danh lớp →',
+      btnCls: 'button-emerald',
+      bg: '#ecfdf5',
+      border: '#34d399',
+      to: '/attendance',
+      icon: 'attendance'
+    },
+    {
+      title: 'Báo cáo chuyên cần',
+      desc: `Nghỉ phép: ${supPermittedAbsent} · Không phép: ${supUnexcusedAbsent}`,
+      cta: 'Xem Báo cáo →',
+      btnCls: 'button-primary',
+      bg: '#F2FCE2',
+      border: '#82D62E',
+      to: '/attendance/reports',
+      icon: 'chart'
+    },
+    {
+      title: 'Duyệt Thực đơn & Lưu mẫu',
+      desc: 'Kiểm soát thực đơn tuần, dị ứng & lưu mẫu 24h',
+      cta: 'Mở Bán trú →',
+      btnCls: 'button-amber',
+      bg: '#fffbeb',
+      border: '#fbbf24',
+      to: '/nutrition',
+      icon: 'utensils'
+    }
+  ].filter((item) => isRouteAllowedByTenant(item.to, tenant));
+
+  const cards = (isSupervisor ? [
+    {
+      label: 'Tổng số lớp toàn trường',
+      value: `${supTotalClasses} lớp`,
+      note: `${supTotalStudents} học sinh đang xếp lớp`,
+      icon: 'classes',
+      tone: 'orange',
+      to: '/classrooms',
+      detailLabel: 'Quản lý khung lớp học'
+    },
+    {
+      label: 'Có mặt & % Chuyên cần hôm nay',
+      value: `${supArrived}/${supTotalStudents} (${supAttendanceRate}%)`,
+      note: `Tỷ lệ chuyên cần hôm nay: ${supAttendanceRate}%`,
+      icon: 'attendance',
+      tone: 'green',
+      to: '/attendance',
+      detailLabel: 'Theo dõi điểm danh các lớp'
+    },
+    {
+      label: 'Nghỉ có phép / Không phép',
+      value: `${supPermittedAbsent} phép / ${supUnexcusedAbsent} không phép`,
+      note: `Tổng học sinh vắng hôm nay: ${supTotalAbsent}`,
+      icon: 'chart',
+      tone: 'blue',
+      to: '/attendance/reports',
+      detailLabel: 'Mở báo cáo chuyên cần'
+    }
+  ] : isTeacher ? [
     { label: 'Học sinh lớp tôi', value: summary.totalStudents || 0, note: 'Đang theo học', icon: 'students', tone: 'blue', to: '/students', detailLabel: 'Xem học sinh được phân công' },
     { label: 'Lớp được phân công', value: summary.totalClassrooms || 0, note: 'Đang hoạt động', icon: 'classes', tone: 'orange', to: '/attendance', detailLabel: 'Điểm danh lớp ngay' },
     { label: 'Có mặt hôm nay', value: summary.attendedToday || 0, note: 'Theo điểm danh của lớp', icon: 'attendance', tone: 'green', to: '/attendance', detailLabel: 'Điểm danh lớp' },
@@ -141,7 +248,15 @@ export default function Dashboard() {
 
   const attendance = data?.recentAttendance || [];
   const attendancePagination = data?.recentAttendancePagination || {};
-  const attendanceOverview = data?.attendanceSummary || {};
+  const attendanceOverview = isSupervisor && supervisorOverview?.schoolSummary
+    ? {
+        total: supArrived + supTotalAbsent,
+        present: (supervisorOverview.classes || []).reduce((s, c) => s + (c.presentCount || 0), 0),
+        late: (supervisorOverview.classes || []).reduce((s, c) => s + (c.lateCount || 0), 0),
+        absent: supUnexcusedAbsent,
+        absent_permission: supPermittedAbsent
+      }
+    : data?.attendanceSummary || {};
   const attendanceBreakdown = [
     { key: 'present', label: 'Có mặt', color: '#35b783', count: attendanceOverview.present || 0 },
     { key: 'late', label: 'Đi muộn', color: '#f0a44b', count: attendanceOverview.late || 0 },
@@ -218,7 +333,56 @@ export default function Dashboard() {
         </section>
       )}
 
-      {isTeacher ? (
+      {isSupervisor ? (
+        <section
+          className="content-card"
+          aria-label="Lối tắt điều phối Tổng phụ trách"
+          style={{ padding: '18px 22px', marginBottom: '18px' }}
+        >
+          <div style={{ marginBottom: 14 }}>
+            <p className="card-kicker" style={{ marginBottom: 2, color: '#1B6B32', fontWeight: 800 }}>
+              ĐIỀU PHỐI CHUYÊN MÔN &amp; NỀ NẾP TOÀN TRƯỜNG · {tenant?.name || 'KINDEXA'}
+            </p>
+            <h2 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>
+              Lối tắt nhanh dành cho Tổng phụ trách
+            </h2>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+            {supervisorShortcuts.map((item) => (
+              <article
+                key={item.to}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '15px 16px',
+                  border: `1.5px solid ${item.border}`,
+                  borderRadius: 14,
+                  background: item.bg
+                }}
+              >
+                <div>
+                  <strong style={{ display: 'block', fontSize: 15.5, color: '#0f172a', marginBottom: 3 }}>
+                    {item.title}
+                  </strong>
+                  <p style={{ margin: 0, fontSize: 13.5, color: '#334155', lineHeight: 1.4 }}>
+                    {item.desc}
+                  </p>
+                </div>
+                <Link
+                  to={item.to}
+                  className={`button ${item.btnCls}`}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  <Icon name={item.icon} size={16} />
+                  {item.cta}
+                </Link>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : isTeacher ? (
         <>
           <section className="hn-teacher-meadow-banner" aria-label="Chào mừng giáo viên lớp học">
             <div>
@@ -410,11 +574,11 @@ export default function Dashboard() {
         <section className={`content-card dashboard-staffing-alert ${staffing.missingTeacherTotal ? 'has-shortage' : ''}`}>
           <div>
             <p className="card-kicker">PHÂN CÔNG HÔM NAY · {staffing.date}</p>
-            <h2>{staffing.missingTeacherTotal ? `Thiếu ${staffing.missingTeacherTotal} giáo viên tại ${staffing.teacherShortages.length} lớp` : 'Các lớp đủ giáo viên theo định mức'}</h2>
+            <h2>{staffing.missingTeacherTotal ? `Thiếu ${staffing.missingTeacherTotal} giáo viên tại ${(staffing?.teacherShortages || []).length} lớp` : 'Các lớp đủ giáo viên theo định mức'}</h2>
             {staffing.uncoveredShifts > 0 && <p>Còn {staffing.uncoveredShifts} ca bếp/bảo vệ chưa có người trực hoặc người thay.</p>}
           </div>
           <div className="dashboard-staffing-list">
-            {staffing.teacherShortages.map((item) => (
+            {(staffing?.teacherShortages || []).map((item) => (
               <span key={item._id}><strong>{item.name}</strong> · thiếu {item.missingTeachers} người ({item.presentTeachers}/{item.requiredTeachers})</span>
             ))}
           </div>
@@ -443,7 +607,38 @@ export default function Dashboard() {
               ))}
             </ul>
           </section>
-          {attendance.length ? (
+          {isSupervisor && Array.isArray(supervisorOverview?.classes) && supervisorOverview.classes.length > 0 ? (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Lớp học</th>
+                    <th>Có mặt / Sĩ số</th>
+                    <th>Nghỉ phép / Không phép</th>
+                    <th>Chưa điểm danh</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {supervisorOverview.classes.slice(0, 10).map((cls) => (
+                    <tr key={cls.classroomId}>
+                      <td>
+                        <Link to={`/attendance/class/${cls.classroomId}`} style={{ fontWeight: 700, color: '#1B6B32', textDecoration: 'none' }}>
+                          {cls.name}
+                        </Link>
+                      </td>
+                      <td>
+                        <strong>{cls.arrivedCount}</strong>/{cls.totalStudents} học sinh
+                      </td>
+                      <td>
+                        {cls.absentPermissionCount || 0} phép · {cls.absentUnexcusedCount || 0} không phép
+                      </td>
+                      <td>{cls.unmarkedCount || 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : attendance.length ? (
             <>
               <div className="table-wrap">
                 <table className="data-table">
@@ -481,8 +676,8 @@ export default function Dashboard() {
 
         <aside className="quick-panel">
           <p className="card-kicker">TIỆN ÍCH &amp; CHẾ ĐỘ CÁ NHÂN</p>
-          <h2>{isTeacher ? 'Công việc & Chế độ của tôi' : 'Công việc hôm nay'}</h2>
-          {!isTeacher && isRouteAllowedByTenant('/attendance', tenant) && (
+          <h2>{isTeacher || isSupervisor ? 'Công việc & Chế độ của tôi' : 'Công việc hôm nay'}</h2>
+          {!isTeacher && !isSupervisor && isRouteAllowedByTenant('/attendance', tenant) && (
             <Link to="/attendance" className="quick-action">
               <span className="quick-icon blue"><Icon name="attendance" /></span>
               <span>
@@ -492,7 +687,50 @@ export default function Dashboard() {
               <Icon name="chevronRight" size={18} />
             </Link>
           )}
-          {isTeacher ? (
+          {isSupervisor ? (
+            <>
+              {isRouteAllowedByTenant('/internal-notices', tenant) && (
+                <Link to="/internal-notices" className="quick-action">
+                  <span className="quick-icon orange"><Icon name="bell" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Thông báo nội bộ trường</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Phát và theo dõi thông báo chuyên môn, sự kiện</small>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/students', tenant) && (
+                <Link to="/students" className="quick-action">
+                  <span className="quick-icon blue"><Icon name="students" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Hồ sơ Học sinh toàn trường</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Tra cứu danh sách học sinh và thông tin y tế</small>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/assets', tenant) && (
+                <Link to="/assets" className="quick-action">
+                  <span className="quick-icon green"><Icon name="settings" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Đề xuất vật tư &amp; học cụ</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Xin cấp trang thiết bị sự kiện và khối lớp</small>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+              {isRouteAllowedByTenant('/profile', tenant) && (
+                <Link to="/profile" className="quick-action">
+                  <span className="quick-icon violet"><Icon name="clock" /></span>
+                  <span>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Chấm công &amp; Hồ sơ cá nhân</strong>
+                    <small style={{ fontSize: '13.5px', color: '#334155' }}>Chấm công, nghỉ phép và phiếu lương cá nhân</small>
+                  </span>
+                  <Icon name="chevronRight" size={18} />
+                </Link>
+              )}
+            </>
+          ) : isTeacher ? (
             <>
               {isRouteAllowedByTenant('/attendance/leave-requests', tenant) && (
                 <Link to="/attendance/leave-requests" className="quick-action">

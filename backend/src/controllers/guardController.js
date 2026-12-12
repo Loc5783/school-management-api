@@ -10,11 +10,17 @@ const GuardShiftHandover = require('../models/zone3_school/GuardShiftHandover');
 const PickupOtpChallenge = require('../models/zone3_school/PickupOtpChallenge');
 const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const GuardEmergencyMode = require('../models/zone3_school/GuardEmergencyMode');
+const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfileChangeRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const crypto = require('crypto');
 const { isValidObjectId } = require('../utils/idValidation');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const { buildTenantFilter } = require('../services/tenantFilterService');
-const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
+const {
+  canAccessClassroom,
+  getTeacherClassroomIds,
+  hasSchoolWideReadAccessAsync
+} = require('../services/schoolDataAccessService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const {
   DEFAULT_SCHOOL_TIMEZONE,
@@ -208,25 +214,152 @@ const getDashboard = async (req, res) => {
   } catch (error) { return sendError(res, error, 'Không thể tải tổng quan trực cổng'); }
 };
 
+const PARENT_RELATION_LABELS = {
+  father: 'Bố',
+  mother: 'Mẹ',
+  guardian: 'Người giám hộ'
+};
+
+const extractLast4Digits = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 4 ? digits.slice(-4) : digits;
+};
+
+const buildMaskedStudentPickers = (student, pendingPickers = []) => {
+  const result = [];
+  const seen = new Set();
+
+  for (const picker of student?.authorizedPickers || []) {
+    if (!picker || picker.isActive === false || !String(picker.fullName || '').trim()) continue;
+    const name = String(picker.fullName).trim();
+    const phoneLast4 = extractLast4Digits(picker.phone);
+    const key = `${name.toLowerCase()}|${phoneLast4}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      _id: picker._id,
+      fullName: name,
+      relationship: picker.relationship || 'Người được ủy quyền',
+      phoneLast4,
+      identityCardLast4: extractLast4Digits(picker.identityCard),
+      photoURL: picker.photoURL || '',
+      vehicleType: picker.vehicleType || '',
+      vehiclePlate: picker.vehiclePlate || '',
+      isPendingApproval: false
+    });
+  }
+
+  for (let idx = 0; idx < (student?.parents || []).length; idx += 1) {
+    const parent = student.parents[idx];
+    const name = String(parent?.fullName || '').trim();
+    if (!name) continue;
+    const phoneLast4 = extractLast4Digits(parent?.phone);
+    const key = `${name.toLowerCase()}|${phoneLast4}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      _id: `parent-${idx}`,
+      fullName: name,
+      relationship: PARENT_RELATION_LABELS[parent.relationship] || parent.relationship || 'Phụ huynh',
+      phoneLast4,
+      identityCardLast4: '',
+      photoURL: '',
+      vehicleType: '',
+      vehiclePlate: '',
+      isPendingApproval: false
+    });
+  }
+
+  for (const pending of pendingPickers || []) {
+    if (!pending || pending.isActive === false || !String(pending.fullName || '').trim()) continue;
+    const name = String(pending.fullName).trim();
+    const phoneLast4 = extractLast4Digits(pending.phone);
+    const key = `${name.toLowerCase()}|${phoneLast4}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      _id: pending._id || `pending-${name}`,
+      fullName: name,
+      relationship: pending.relationship || 'Người thân',
+      phoneLast4,
+      identityCardLast4: extractLast4Digits(pending.identityCard),
+      photoURL: pending.photoURL || '',
+      vehicleType: pending.vehicleType || '',
+      vehiclePlate: pending.vehiclePlate || '',
+      isPendingApproval: true
+    });
+  }
+
+  return result;
+};
+
 const searchStudents = async (req, res) => {
   try {
+    if (req.query.search !== undefined && typeof req.query.search !== 'string') {
+      throw fail('Từ khóa tìm kiếm không hợp lệ');
+    }
+    if (req.query.page !== undefined && typeof req.query.page !== 'string' && typeof req.query.page !== 'number') {
+      throw fail('Trang tìm kiếm không hợp lệ');
+    }
     const query = clean(req.query.search, 80);
     const page = Number(req.query.page || 1);
-    if (!Number.isSafeInteger(page) || page < 1) throw fail('Trang tìm kiếm không hợp lệ');
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw fail('Trang tìm kiếm không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
     const filter = { status: 'enrolled', ...tenantFilter };
-    if (req.user?.role === 'teacher') {
+    if (req.user?.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
       const teacherClassIds = await getTeacherClassroomIds(req.user, req);
       filter.classroomId = { $in: teacherClassIds };
     }
-    if (query) filter.$or = [{ fullName: { $regex: escapeRegex(query), $options: 'i' } }, { studentCode: { $regex: escapeRegex(query), $options: 'i' } }, { attendanceCardId: query.toUpperCase() }];
+    if (query) {
+      const vnPattern = buildVietnameseSearchRegex(query);
+      const safeEscaped = escapeRegex(query);
+      filter.$or = [
+        ...(vnPattern
+          ? [
+              { fullName: { $regex: vnPattern, $options: 'i' } },
+              { nickname: { $regex: vnPattern, $options: 'i' } }
+            ]
+          : []),
+        { studentCode: { $regex: safeEscaped, $options: 'i' } },
+        { attendanceCardId: query.toUpperCase() }
+      ];
+    }
     const total = await Student.countDocuments(filter);
-    const students = await Student.find(filter).select('fullName studentCode avatar classroomId className authorizedPickers emergencyContact attendanceCardId').sort({ fullName: 1, _id: 1 }).skip((page - 1) * 10).limit(10).lean();
+    const students = await Student.find(filter)
+      .select('fullName nickname studentCode avatar classroomId className parents authorizedPickers emergencyContact attendanceCardId')
+      .sort({ fullName: 1, _id: 1 })
+      .skip((page - 1) * 10)
+      .limit(10)
+      .lean();
+    const studentIds = students.map((s) => s._id);
+    const pendingReqs = studentIds.length
+      ? await StudentProfileChangeRequest.find({
+          ...tenantFilter,
+          studentId: { $in: studentIds },
+          status: 'pending'
+        })
+          .select('studentId changes.authorizedPickers')
+          .lean()
+      : [];
+    const pendingMap = new Map(
+      pendingReqs.map((r) => [String(r.studentId), Array.isArray(r.changes?.authorizedPickers) ? r.changes.authorizedPickers : []])
+    );
+
     const data = students.map((student) => ({
-      _id: student._id, fullName: student.fullName, studentCode: student.studentCode, avatar: student.avatar,
-      classroomId: student.classroomId, className: student.className,
-      emergencyContact: student.emergencyContact?.phone ? { name: student.emergencyContact.name, relationship: student.emergencyContact.relationship, phoneLast4: String(student.emergencyContact.phone).slice(-4) } : null,
-      authorizedPickers: (student.authorizedPickers || []).filter((picker) => picker.isActive !== false).map((picker) => ({ _id: picker._id, fullName: picker.fullName, relationship: picker.relationship, phoneLast4: String(picker.phone || '').slice(-4), identityCardLast4: String(picker.identityCard || '').slice(-4), photoURL: picker.photoURL || '', vehicleType: picker.vehicleType || '', vehiclePlate: picker.vehiclePlate || '' }))
+      _id: student._id,
+      fullName: student.fullName,
+      studentCode: student.studentCode,
+      avatar: student.avatar,
+      classroomId: student.classroomId,
+      className: student.className,
+      emergencyContact: student.emergencyContact?.phone
+        ? {
+            name: student.emergencyContact.name,
+            relationship: student.emergencyContact.relationship,
+            phoneLast4: extractLast4Digits(student.emergencyContact.phone)
+          }
+        : null,
+      authorizedPickers: buildMaskedStudentPickers(student, pendingMap.get(String(student._id)) || [])
     }));
     return res.json({ success: true, data, pagination: { page, limit: 10, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
   } catch (error) { return sendError(res, error, 'Không thể tìm học sinh'); }
@@ -288,6 +421,7 @@ const recordGateEvent = async (req, res) => {
     const { start: dayStart, end: dayEnd } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName studentCode classroomId className');
     if (!student) throw fail('Không tìm thấy học sinh đang theo học', 404);
+    if (!student.classroomId) throw fail('Học sinh chưa được phân lớp nên chưa thể ghi nhận qua cổng', 409);
     const opposite = direction === 'arrival' ? 'departure' : 'arrival';
     const oppositeEvent = await StudentGateEvent.exists({ studentId, gateDate, direction: opposite, ...tenantFilter });
     const todayAtt = await StudentAttendance.findOne({
@@ -300,7 +434,7 @@ const recordGateEvent = async (req, res) => {
     if (direction === 'departure' && !oppositeEvent && !(todayAtt && ['present', 'late'].includes(todayAtt.status))) {
       throw fail('Chưa có ghi nhận học sinh vào trường hôm nay', 409);
     }
-    const event = await StudentGateEvent.create({ ...(tenantId ? { tenantId } : {}), studentId: student._id, studentName: student.fullName, studentCode: student.studentCode, classroomId: student.classroomId, className: student.className || '', gateDate, direction, occurredAt: dateObj, method, note: clean(note), ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
+    const event = await StudentGateEvent.create({ ...(tenantId ? { tenantId } : {}), studentId: student._id, studentName: student.fullName, studentCode: String(student.studentCode || '').trim() || 'HS', classroomId: student.classroomId, className: student.className || 'Lớp học', gateDate, direction, occurredAt: dateObj, method, note: clean(note), ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
 
     // Liên thông hai chiều giữa Quét cổng (GateEvent) và Điểm danh lớp / Bếp ăn (StudentAttendance)
     if (direction === 'arrival' && student.classroomId && (!todayAtt || !todayAtt.checkInTime)) {
@@ -854,13 +988,65 @@ const resolveQrCode = async (req, res) => {
     const pickup = await PickupRecord.findOne({ pickupCode, pickupDate: today(), status: 'scheduled', ...tenantFilter }).lean();
     if (pickup) {
       const { pickupCode: hidden, ...safePickup } = pickup;
-      return res.json({ success: true, data: { type: 'pickup', pickup: safePickup } });
+      const studentDoc = await Student.findOne({ _id: pickup.studentId, ...tenantFilter })
+        .select('parents authorizedPickers')
+        .lean();
+      const isApprovedPicker =
+        pickup.authorizationMethod === 'otp' ||
+        Boolean(
+          studentDoc?.authorizedPickers?.some(
+            (p) => p.isActive !== false && String(p._id) === String(pickup.picker?.pickerId)
+          ) ||
+            studentDoc?.parents?.some(
+              (p) =>
+                String(p.fullName || '').trim().toLowerCase() ===
+                String(pickup.picker?.fullName || '').trim().toLowerCase()
+            )
+        );
+      const isPendingPickerApproval =
+        !isApprovedPicker || String(pickup.note || '').includes('[CHỜ DUYỆT');
+      if (req.user?.role === 'guard' && safePickup.picker) {
+        const pLast4 = extractLast4Digits(safePickup.picker.phone);
+        const idLast4 = extractLast4Digits(safePickup.picker.identityCardLast4);
+        safePickup.picker = {
+          ...safePickup.picker,
+          phone: pLast4 ? `***${pLast4}` : '',
+          identityCardLast4: idLast4 ? `***${idLast4}` : ''
+        };
+      }
+      return res.json({
+        success: true,
+        data: {
+          type: 'pickup',
+          pickup: { ...safePickup, isPendingPickerApproval }
+        }
+      });
     }
     const studentCode = rawCode.startsWith('STUDENT:') ? rawCode.slice(8) : rawCode;
-    const student = await Student.findOne({ status: 'enrolled', $or: [{ studentCode }, { attendanceCardId: studentCode }], ...tenantFilter }).select('fullName studentCode avatar classroomId className attendanceCardId authorizedPickers').lean();
+    const student = await Student.findOne({ status: 'enrolled', $or: [{ studentCode }, { attendanceCardId: studentCode }], ...tenantFilter })
+      .select('fullName studentCode avatar classroomId className attendanceCardId parents authorizedPickers')
+      .lean();
     if (!student) throw fail('Mã QR không hợp lệ hoặc không còn hiệu lực', 404);
-    const latest = await StudentGateEvent.findOne({ studentId: student._id, gateDate: today(), ...tenantFilter }).sort({ occurredAt: -1 }).lean();
-    return res.json({ success: true, data: { type: 'student', student: { _id: student._id, fullName: student.fullName, studentCode: student.studentCode, avatar: student.avatar, classroomId: student.classroomId, className: student.className, gateStatus: latest?.direction || 'not_recorded' } } });
+    const [latest, pendingReq] = await Promise.all([
+      StudentGateEvent.findOne({ studentId: student._id, gateDate: today(), ...tenantFilter }).sort({ occurredAt: -1 }).lean(),
+      StudentProfileChangeRequest.findOne({ studentId: student._id, status: 'pending', ...tenantFilter }).select('changes.authorizedPickers').lean()
+    ]);
+    return res.json({
+      success: true,
+      data: {
+        type: 'student',
+        student: {
+          _id: student._id,
+          fullName: student.fullName,
+          studentCode: student.studentCode,
+          avatar: student.avatar,
+          classroomId: student.classroomId,
+          className: student.className,
+          gateStatus: latest?.direction || 'not_recorded',
+          authorizedPickers: buildMaskedStudentPickers(student, pendingReq?.changes?.authorizedPickers || [])
+        }
+      }
+    });
   } catch (error) { return sendError(res, error, 'Không thể đọc mã QR'); }
 };
 
@@ -1122,7 +1308,12 @@ const activateEmergencyMode = async (req, res) => {
 
 const resolveEmergencyMode = async (req, res) => {
   try {
-    if (!['admin', 'principal'].includes(req.user.role)) throw fail('Chỉ hiệu trưởng hoặc quản trị viên được kết thúc chế độ khẩn cấp', 403);
+    const canResolve =
+      ['admin', 'principal'].includes(req.user?.role) ||
+      (await hasSchoolWideReadAccessAsync(req.user, req));
+    if (!canResolve) {
+      throw fail('Chỉ Hiệu trưởng, Quản trị trường hoặc Tổng phụ trách được kết thúc chế độ khẩn cấp', 403);
+    }
     if (!isValidObjectId(req.params.id)) throw fail('ID tình huống khẩn cấp không hợp lệ');
     const note = clean(req.body?.resolutionNote, 1000);
     if (!note) throw fail('Vui lòng nhập kết quả xử lý');

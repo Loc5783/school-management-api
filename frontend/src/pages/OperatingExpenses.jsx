@@ -7,6 +7,7 @@ import {
   createOperatingExpenseRequest,
   getOperatingExpenseRequests,
   getOperatingExpenses,
+  recordDirectOperatingExpense,
   recordOperatingExpense,
   reviewOperatingExpenseRequest,
   exportOperatingExpenses
@@ -55,6 +56,11 @@ const blankRequest = () => ({
   payee: '',
   description: '',
   amount: '',
+  paidAt: todaySchool(),
+  method: 'bank_transfer',
+  transactionRef: '',
+  documentNumber: '',
+  note: '',
   requestKey: generateClientId()
 });
 
@@ -72,10 +78,12 @@ export default function OperatingExpenses() {
   const role = getStoredUser()?.role || '';
   const isPrincipalRole = role === 'principal';
   const canCreateOrPay = ['admin', 'accountant'].includes(role);
+  const canDirectRecord = ['admin', 'principal'].includes(role);
   const canReviewExpense = ['admin', 'principal'].includes(role);
 
   const [month, setMonth] = useState(() => todaySchool().slice(0, 7));
   const [page, setPage] = useState(1);
+  const [directMode, setDirectMode] = useState(() => role === 'principal');
   const [requestForm, setRequestForm] = useState(blankRequest);
   const [paymentForm, setPaymentForm] = useState(blankPayment);
   const [requestFilter, setRequestFilter] = useState('active');
@@ -148,7 +156,12 @@ export default function OperatingExpenses() {
 
   const changeRequest = (key, value) => {
     setError('');
-    setRequestForm((current) => ({ ...current, [key]: value, requestKey: generateClientId() }));
+    setRequestForm((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === 'method' && value === 'cash' ? { transactionRef: '' } : {}),
+      requestKey: generateClientId()
+    }));
   };
 
   const changePayment = (key, value) => {
@@ -164,6 +177,44 @@ export default function OperatingExpenses() {
   const submitRequest = async (event) => {
     event.preventDefault();
     if (saving) return;
+    if (canDirectRecord && directMode) {
+      if (
+        !(await confirmAction(
+          `Xác nhận GHI PHIẾU CHI TRỰC TIẾP ${money(requestForm.amount)} cho "${requestForm.payee.trim()}" vào sổ quỹ (tạo + duyệt + ghi sổ trong 1 bước)?`
+        ))
+      ) {
+        return;
+      }
+      setSaving(true);
+      setError('');
+      setNotice('');
+      try {
+        const response = await recordDirectOperatingExpense(
+          {
+            category: requestForm.category,
+            payee: requestForm.payee.trim(),
+            description: requestForm.description.trim(),
+            amount: Number(requestForm.amount),
+            paidAt: requestForm.paidAt,
+            method: requestForm.method,
+            documentNumber: requestForm.documentNumber.trim(),
+            transactionRef: requestForm.method === 'cash' ? '' : requestForm.transactionRef.trim(),
+            note: requestForm.note.trim()
+          },
+          requestForm.requestKey
+        );
+        setNotice(response.data.message || 'Đã tạo, duyệt và ghi phiếu chi vận hành trực tiếp vào sổ quỹ.');
+        setRequestForm(blankRequest());
+        setPage(1);
+        await load();
+      } catch (requestError) {
+        setError(requestError.response?.data?.message || 'Không thể ghi phiếu chi trực tiếp. Vui lòng kiểm tra lại.');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     setSaving(true);
     setError('');
     setNotice('');
@@ -387,17 +438,52 @@ export default function OperatingExpenses() {
           </div>
         </section>
 
-        {/* Bước 1 (Chỉ Kế toán / Admin): Lập đề nghị chi */}
-        {canCreateOrPay && (
+        {/* Bước 1: Lập đề nghị chi (Kế toán) hoặc Ghi phiếu chi trực tiếp 1 bước (Admin / Hiệu trưởng) */}
+        {(canCreateOrPay || canDirectRecord) && (
           <section className="content-card student-form">
-            <div className="card-heading">
+            <div className="card-heading" style={{ flexWrap: 'wrap', gap: 12 }}>
               <div>
-                <p className="card-kicker">BƯỚC 1 · LẬP ĐỀ NGHỊ CHI TRÌNH DUYỆT</p>
-                <h2>Gửi Hiệu trưởng xét duyệt khoản chi</h2>
+                <p className="card-kicker">
+                  {canDirectRecord && directMode
+                    ? 'GHI PHIẾU CHI TRỰC TIẾP · BAN GIÁM HIỆU'
+                    : 'BƯỚC 1 · LẬP ĐỀ NGHỊ CHI TRÌNH DUYỆT'}
+                </p>
+                <h2>
+                  {canDirectRecord && directMode
+                    ? 'Ghi phiếu chi vận hành trực tiếp vào sổ quỹ'
+                    : 'Gửi Hiệu trưởng xét duyệt khoản chi'}
+                </h2>
                 <p>
-                  Đề nghị chỉ ghi vào sổ chi thực tế sau khi được Hiệu trưởng duyệt và Kế toán hoàn tất thanh toán.
+                  {canDirectRecord && directMode
+                    ? 'Tạo đề nghị, phê duyệt và ghi chứng từ chi vận hành vào sổ quỹ ngay trong 1 bước.'
+                    : 'Đề nghị chỉ ghi vào sổ chi thực tế sau khi được Hiệu trưởng duyệt và Kế toán hoàn tất thanh toán.'}
                 </p>
               </div>
+              {canDirectRecord && (
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 14px',
+                    borderRadius: 10,
+                    background: directMode ? '#EFFBD9' : '#F8FAFC',
+                    border: `1.5px solid ${directMode ? '#4EB33A' : '#CBD5E1'}`,
+                    fontWeight: 700,
+                    fontSize: 13.5,
+                    color: '#0F172A',
+                    cursor: isPrincipalRole ? 'default' : 'pointer'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={directMode}
+                    disabled={isPrincipalRole}
+                    onChange={(e) => setDirectMode(e.target.checked)}
+                  />
+                  Ghi phiếu chi trực tiếp (1 bước)
+                </label>
+              )}
             </div>
             <form className="student-form-grid" onSubmit={submitRequest}>
               <label>
@@ -434,7 +520,7 @@ export default function OperatingExpenses() {
                 />
               </label>
               <label>
-                Số tiền đề nghị chi (VNĐ) *
+                Số tiền chi (VNĐ) *
                 <input
                   required
                   type="number"
@@ -444,10 +530,80 @@ export default function OperatingExpenses() {
                   onChange={(event) => changeRequest('amount', event.target.value)}
                 />
               </label>
-              <div className="form-actions form-wide">
+
+              {canDirectRecord && directMode && (
+                <>
+                  <label>
+                    Ngày thực chi *
+                    <input
+                      required
+                      type="date"
+                      max={todaySchool()}
+                      value={requestForm.paidAt}
+                      onChange={(event) => changeRequest('paidAt', event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Hình thức thanh toán
+                    <select
+                      value={requestForm.method}
+                      onChange={(event) => changeRequest('method', event.target.value)}
+                    >
+                      <option value="bank_transfer">Chuyển khoản ngân hàng</option>
+                      <option value="cash">Tiền mặt</option>
+                    </select>
+                  </label>
+                  <label>
+                    Số chứng từ chi *
+                    <input
+                      required
+                      maxLength="120"
+                      value={requestForm.documentNumber}
+                      onChange={(event) => changeRequest('documentNumber', event.target.value)}
+                      placeholder="VD: PC-2026-001"
+                    />
+                  </label>
+                  {requestForm.method === 'bank_transfer' && (
+                    <label>
+                      Mã giao dịch ngân hàng *
+                      <input
+                        required
+                        maxLength="120"
+                        value={requestForm.transactionRef}
+                        onChange={(event) => changeRequest('transactionRef', event.target.value)}
+                        placeholder="Mã giao dịch trên sao kê"
+                      />
+                    </label>
+                  )}
+                  <label className="form-wide">
+                    Ghi chú bổ sung
+                    <input
+                      maxLength="500"
+                      value={requestForm.note}
+                      onChange={(event) => changeRequest('note', event.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+
+              <div className="form-actions form-wide" style={{ gap: 10 }}>
                 <button className="button button-primary" disabled={saving}>
-                  {saving ? 'Đang gửi...' : 'Gửi trình Hiệu trưởng phê duyệt'}
+                  {saving
+                    ? 'Đang xử lý...'
+                    : canDirectRecord && directMode
+                      ? 'Ghi phiếu chi trực tiếp'
+                      : 'Gửi trình Hiệu trưởng phê duyệt'}
                 </button>
+                {canDirectRecord && !directMode && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={saving}
+                    onClick={() => setDirectMode(true)}
+                  >
+                    Chuyển sang Ghi phiếu chi trực tiếp
+                  </button>
+                )}
               </div>
             </form>
           </section>

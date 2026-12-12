@@ -12,6 +12,7 @@ export const getPurchaseExpenses = (period, page = 1) => api.get('/finance/expen
 export const recordPurchaseExpense = (data, idempotencyKey) => api.post('/finance/expenses', data, { headers: { 'Idempotency-Key': idempotencyKey } });
 export const getOperatingExpenses = (month, page = 1) => api.get('/finance/operating-expenses', { params: { month, page } });
 export const recordOperatingExpense = (data, idempotencyKey) => api.post('/finance/operating-expenses', data, { headers: { 'Idempotency-Key': idempotencyKey } });
+export const recordDirectOperatingExpense = (data, idempotencyKey) => api.post('/finance/operating-expenses/direct', data, { headers: { 'Idempotency-Key': idempotencyKey } });
 export const getOperatingExpenseRequests = (status = 'active', page = 1) => api.get('/finance/operating-expense-requests', { params: { status, page } });
 export const createOperatingExpenseRequest = (data, key) => api.post('/finance/operating-expense-requests', data, { headers: { 'Idempotency-Key': key } });
 export const reviewOperatingExpenseRequest = (id, decision, reviewNote) => api.patch(`/finance/operating-expense-requests/${id}/review`, { decision, reviewNote });

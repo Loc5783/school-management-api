@@ -136,6 +136,30 @@ const INGREDIENT_CATEGORY_LABELS = {
   other: 'Khác'
 };
 
+const HIGH_RISK_VSATTP_CATEGORIES = new Set([
+  'meat',
+  'seafood',
+  'egg',
+  'milk',
+  'dairy',
+  'fresh',
+  'vegetable'
+]);
+
+const HIGH_RISK_VSATTP_NAME_RE = /trứng|sữa|thịt|cá|tôm|cua|mực|ngao|nghêu|hải sản|rau|đậu phụ/i;
+
+/**
+ * Kiểm tra nguyên liệu thuộc nhóm thực phẩm tươi sống / rủi ro cao bắt buộc chọn Đối tác NCC còn hạn VSATTP (DB-06 & DB-12).
+ */
+const isHighRiskVsattpIngredient = (ingredient, policy = null) => {
+  if (!ingredient) return true;
+  const stType = String(policy?.storageType || ingredient.storageType || '').toLowerCase();
+  if (stType === 'fresh') return true;
+  const cat = String(ingredient.category || '').toLowerCase();
+  if (HIGH_RISK_VSATTP_CATEGORIES.has(cat)) return true;
+  return HIGH_RISK_VSATTP_NAME_RE.test(String(ingredient.name || ''));
+};
+
 const MENU_STATUS_META = {
   draft: { label: 'Bản nháp (Chưa gửi duyệt)', cls: 'is-draft', short: 'Nháp' },
   pending_approval: { label: 'Chờ phê duyệt', cls: 'is-partial', short: 'Chờ duyệt' },
@@ -970,54 +994,54 @@ export default function NutritionManagement() {
     })
     .filter((allocation) => allocation.remainingQuantity > 0);
 
-  // Cấu hình danh sách Tab hợp lý theo từng vai trò
+  // Cấu hình danh sách 6 Tab gọn đẹp, không bị rớt dòng (DB-01)
   const roleTabs = useMemo(() => {
     if (isParent) {
-      return [{ key: 'menus', label: 'Thực đơn Tuần của Bé', icon: 'utensils' }];
+      return [{ key: 'menus', label: 'Thực đơn Tuần', icon: 'utensils' }];
     }
     if (isRegularTeacher) {
       return [
-        { key: 'menus', label: 'Thực đơn Tuần của Lớp', icon: 'utensils' },
-        { key: 'servings', label: 'Xác nhận Suất ăn Lớp', icon: 'attendance' }
+        { key: 'menus', label: 'Thực đơn Tuần', icon: 'utensils' },
+        { key: 'servings', label: 'Xác nhận Suất ăn', icon: 'attendance' }
       ];
     }
     if (isExecutiveOrSupervisor) {
       return [
         {
           key: 'menus',
-          label: 'Duyệt Thực đơn Tuần',
+          label: 'Thực đơn Tuần',
           icon: 'check',
           badge: pendingWeekMenus.length > 0 ? pendingWeekMenus.length : null
         },
-        { key: 'dishes', label: 'Thư viện Món ăn (Bộ Y tế)', icon: 'menu' },
-        { key: 'samples', label: 'Lưu mẫu 24h (QĐ 1246/BYT)', icon: 'shield' },
+        { key: 'dishes', label: 'Thư viện Món ăn', icon: 'menu' },
+        { key: 'samples', label: 'Lưu mẫu 24h', icon: 'shield' },
         {
           key: 'inventory',
-          label: 'Giám sát Kho & Hạn dùng',
+          label: 'Kho & Hạn dùng',
           icon: 'grid',
           badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
         },
-        { key: 'suppliers', label: 'Đối tác NCC (VSATTP)', icon: 'shieldCheck' },
-        { key: 'menuArchive', label: 'Lưu trữ Thực đơn & Suất ăn', icon: 'calendar' }
+        { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
+        { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
       ];
     }
     return [
       {
         key: 'menus',
-        label: 'Thực đơn Tuần (Làm trước 1 tuần)',
+        label: 'Thực đơn Tuần',
         icon: 'utensils',
         badge: pendingWeekMenus.length > 0 ? pendingWeekMenus.length : null
       },
-      { key: 'samples', label: 'Lưu mẫu 24h (QĐ 1246/BYT)', icon: 'shield' },
+      { key: 'dishes', label: 'Thư viện Món ăn', icon: 'menu' },
+      { key: 'samples', label: 'Lưu mẫu 24h', icon: 'shield' },
       {
         key: 'inventory',
-        label: 'Kho Thực phẩm & Hạn dùng',
+        label: 'Kho & Hạn dùng',
         icon: 'grid',
         badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
       },
-      { key: 'suppliers', label: 'Đối tác NCC (VSATTP)', icon: 'shieldCheck' },
-      { key: 'dishes', label: 'Thư viện Món ăn (Bộ Y tế)', icon: 'menu' },
-      { key: 'menuArchive', label: 'Lưu trữ Thực đơn & Thiết bị', icon: 'calendar' }
+      { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
+      { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
     ];
   }, [isParent, isRegularTeacher, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
 
@@ -1595,6 +1619,16 @@ export default function NutritionManagement() {
     [selectedImportIngredient, importStockForm.storageMode]
   );
 
+  const selectedImportRequiresVsattp = useMemo(
+    () => isHighRiskVsattpIngredient(selectedImportIngredient, selectedImportPolicy),
+    [selectedImportIngredient, selectedImportPolicy]
+  );
+
+  const eligibleVsattpSuppliersCount = useMemo(
+    () => suppliers.filter((s) => s.vsattpCompliance?.isEligibleForImport !== false).length,
+    [suppliers]
+  );
+
   const openImportModalForIngredient = (ingredientId = '') => {
     const foundIng = ingredientId
       ? availableRecipeIngredients.find((ing) => String(ing._id) === String(ingredientId))
@@ -1632,6 +1666,13 @@ export default function NutritionManagement() {
       importStockForm.supplierId && importStockForm.supplierId !== '__manual__'
         ? importStockForm.supplierId
         : undefined;
+    if (selectedImportRequiresVsattp && !cleanSupplierId) {
+      showFeedback(
+        'error',
+        `Nhóm thực phẩm tươi sống / rủi ro cao "${cleanFoodLabel(selectedImportIngredient?.name || '')}" bắt buộc chọn Đối tác NCC còn hạn VSATTP (không cho phép nhập NCC lẻ).`
+      );
+      return;
+    }
     if (!cleanSupplierId && !String(importStockForm.supplierName || '').trim()) {
       showFeedback('error', 'Vui lòng chọn Đối tác Nhà cung cấp đạt chuẩn VSATTP hoặc nhập tên đơn vị giao hàng.');
       return;
@@ -1973,12 +2014,12 @@ export default function NutritionManagement() {
         : 'Bếp ăn Bán trú, Thực đơn Tuần & Lưu mẫu 24h';
 
   const pageSubtitle = isExecutiveOrSupervisor
-    ? 'Phê duyệt thực đơn tuần gửi thông báo tự động xuống các bộ phận, kiểm tra sổ lưu mẫu QĐ 1246/BYT và tồn kho thực phẩm'
+    ? 'Phê duyệt thực đơn tuần, giám sát sổ lưu mẫu 24h và kiểm soát kho thực phẩm'
     : isParent
-      ? 'Theo dõi khẩu phần ăn bán trú hàng ngày đã được Ban Giám hiệu phê duyệt'
+      ? 'Khẩu phần ăn bán trú hàng ngày đã được Ban Giám hiệu phê duyệt'
       : isRegularTeacher
-        ? 'Xem nhanh món ăn từng bữa, danh sách học sinh dị ứng thực phẩm trong lớp và xác nhận số suất ăn lớp đã nhận'
-        : 'Trưởng bếp / Phó bếp lập thực đơn trước 1 tuần trình duyệt, niêm phong mẫu lưu 24h (QĐ 1246/BYT) và quản lý kho';
+        ? 'Xem thực đơn từng bữa, lưu ý dị ứng của lớp và xác nhận số suất ăn đã nhận'
+        : 'Lập thực đơn tuần, lưu mẫu 24h (QĐ 1246/QĐ-BYT), quản lý kho FEFO và đối tác VSATTP';
 
   return (
     <AppShell
@@ -2044,22 +2085,30 @@ export default function NutritionManagement() {
       }
     >
       <div className="finance-workspace nutrition-module">
-        {/* Dải tóm tắt quy trình 3 bước ngắn gọn cho Lãnh đạo / Tổng phụ trách / Trưởng-Phó bếp */}
-        {(isExecutiveOrSupervisor || canManageMenuContent) && (
+        {/* Dải quy trình 3 bước thu gọn 1 dòng tinh tế khi đang ở tab Thực đơn Tuần */}
+        {activeTab === 'menus' && (isExecutiveOrSupervisor || canManageMenuContent) && (
           <div className="nt-role-strip">
             <div className="nt-role-steps">
+              <strong style={{ fontSize: 12.5, color: '#14532D' }}>Quy trình:</strong>
               <span className={`nt-step-pill ${canManageMenuContent ? 'is-mine' : ''}`}>
-                1. Trưởng / Phó bếp: Lập trước 1 tuần &amp; Gửi trình duyệt
+                1. Bếp lập trước 1 tuần
               </span>
               <span>→</span>
               <span className={`nt-step-pill ${canApproveMenus ? 'is-mine' : ''}`}>
-                2. Hiệu trưởng / Tổng phụ trách: Phê duyệt &amp; Công bố
+                2. BGH / Tổng phụ trách duyệt
               </span>
               <span>→</span>
               <span className="nt-step-pill">
-                3. Tự động báo xuống Bếp, Giáo viên lớp &amp; Phụ huynh
+                3. Tự động báo Bếp · Lớp · Phụ huynh
               </span>
             </div>
+            <button
+              type="button"
+              className="nt-inline-law-btn"
+              onClick={() => setLegalModalOpen(true)}
+            >
+              Xem quy định
+            </button>
           </div>
         )}
 
@@ -2806,43 +2855,17 @@ export default function NutritionManagement() {
                   })}
                 </div>
 
-                {/* Khung Căn cứ Pháp lý niêm yết công khai phục vụ đoàn kiểm tra & bảng tin Phụ huynh */}
-                <section
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: 12,
-                    background: '#F8FCF3',
-                    border: '1px solid #CFE8B4',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                    fontSize: 12.5,
-                    color: '#1E3A2F'
-                  }}
-                >
-                  <div>
-                    <strong style={{ color: '#1E6A34' }}>CĂN CỨ PHÁP LÝ ĐỊNH LƯỢNG &amp; AN TOÀN THỰC PHẨM:</strong>{' '}
-                    {currentMenu.legalCitationSummary ||
-                      'Áp dụng Văn bản hợp nhất 01/VBHN-BGDĐT (13/04/2021), Thông tư 51/2020/TT-BGDĐT, Quyết định 2195/QĐ-BGDĐT, Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017), Thông tư 43/2014/TT-BYT & Quy trình kiểm thực 3 bước – Lưu mẫu 24h theo Quyết định 1246/QĐ-BYT.'}
-                  </div>
+                {/* Thanh Căn cứ Pháp lý thu gọn 1 dòng tinh tế */}
+                <section className="nt-slim-law-bar">
+                  <span>
+                    <strong style={{ color: '#1E6A34' }}>Căn cứ pháp lý:</strong> VBHN 01/VBHN-BGDĐT · Bảng TPTP Bộ Y tế 2017 · Kiểm thực 3 bước &amp; Lưu mẫu 24h (QĐ 1246/QĐ-BYT)
+                  </span>
                   <button
                     type="button"
+                    className="nt-inline-law-btn"
                     onClick={() => setLegalModalOpen(true)}
-                    style={{
-                      padding: '5px 12px',
-                      borderRadius: 999,
-                      border: '1px solid #237B3D',
-                      background: '#FFFFFF',
-                      color: '#1E6A34',
-                      fontWeight: 800,
-                      fontSize: 12,
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap'
-                    }}
                   >
-                    Xem chi tiết 8 Văn bản Pháp quy →
+                    Xem quy định
                   </button>
                 </section>
               </>
@@ -2880,39 +2903,38 @@ export default function NutritionManagement() {
          * ===================================================================== */}
         {activeTab === 'inventory' && !loading && (
           <div className="nt-stack">
-            {/* Thanh tóm tắt Quy chuẩn Lưu kho gọn gàng (bấm mở bảng định mức khi cần tra cứu) */}
+            {/* Thanh tóm tắt Quy chuẩn Lưu kho 1 dòng tinh tế + nút Xem quy định */}
             <section
-              style={{
-                padding: '12px 18px',
-                borderRadius: 14,
-                background: '#F8FCF3',
-                border: '1.5px solid #CFE8B4',
-                color: '#0F172A'
-              }}
+              className="nt-slim-law-bar"
               aria-label="Quy định pháp luật bảo quản kho đồ tươi, đồ khô và tiêu hủy thực phẩm"
             >
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <Icon name="shieldCheck" size={18} />
-                  <strong style={{ fontSize: 14.5, color: '#166534' }}>
-                    Quy chuẩn Lưu kho &amp; Tiêu hủy (Luật ATTP · QĐ 1246/BYT · xuất FEFO)
-                  </strong>
-                  <span style={{ fontSize: 13.5, color: '#334155' }}>
-                    Đồ tươi ≤1 ngày · Rau lá ≤2 ngày · Trứng ≤10 ngày · Đồ khô 90–180 ngày
-                  </span>
-                </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Icon name="shieldCheck" size={16} />
+                <strong style={{ color: '#166534' }}>Quy chuẩn lưu kho FEFO:</strong>
+                <span>Đồ tươi ≤ 1 ngày · Rau lá ≤ 2 ngày · Trứng ≤ 10 ngày · Đồ khô 90–180 ngày</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <button
                   type="button"
-                  className="button button-secondary"
-                  style={{ fontSize: 13, padding: '6px 14px' }}
+                  className="nt-inline-law-btn"
                   onClick={() => setShowStorageLawTable((prev) => !prev)}
                 >
-                  {showStorageLawTable ? 'Thu gọn bảng định mức' : 'Xem bảng định mức chi tiết'}
+                  {showStorageLawTable ? 'Thu gọn' : 'Xem quy định'}
                 </button>
               </div>
 
               {showStorageLawTable && (
-                <div style={{ marginTop: 12, overflowX: 'auto', background: '#FFFFFF', borderRadius: 10, border: '1px solid #D9E8C8' }}>
+                <div style={{ width: '100%', marginTop: 8, overflowX: 'auto', background: '#FFFFFF', borderRadius: 10, border: '1px solid #D9E8C8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderBottom: '1px solid #E2E8F0', fontSize: 12.5 }}>
+                    <strong>Định mức bảo quản tối đa (Luật ATTP 55/2010/QH12 &amp; QĐ 1246/QĐ-BYT)</strong>
+                    <button
+                      type="button"
+                      className="nt-inline-law-btn"
+                      onClick={() => setLegalModalOpen(true)}
+                    >
+                      Hồ sơ 8 văn bản pháp quy →
+                    </button>
+                  </div>
                   <table className="finance-table" style={{ fontSize: 12.5 }}>
                     <thead>
                       <tr>
@@ -2942,21 +2964,15 @@ export default function NutritionManagement() {
               )}
             </section>
 
-            {/* Dải báo động & Nút 1 chạm Gửi cảnh báo + Tiêu hủy khẩn lô quá hạn */}
-            {(tierCounts.critical > 0 || tierCounts.warning > 0 || storageLotCounts.expiredOnly > 0 || canManageInventory) && (
+            {/* Dải báo động khẩn cấp (chỉ hiển thị khi thực sự có lô quá hạn hoặc sắp hết để đẩy bảng dữ liệu lên ngay tầm mắt) */}
+            {(tierCounts.critical > 0 || tierCounts.warning > 0 || storageLotCounts.expiredOnly > 0) && (
               <section className="nt-urgent-alert-banner">
                 <div>
-                  <strong style={{ display: 'block', fontSize: 15.5, color: '#7c2d12', fontWeight: 800 }}>
+                  <strong style={{ display: 'block', fontSize: 14.5, color: '#7c2d12', fontWeight: 800 }}>
                     {storageLotCounts.expiredOnly > 0
-                      ? `CẢNH BÁO ĐỎ: Có ${storageLotCounts.expiredOnly} lô thực phẩm đã quá hạn sử dụng — Tuyệt đối không xuất nấu, phải lập biên bản tiêu hủy ngay!`
-                      : tierCounts.critical + tierCounts.warning > 0
-                        ? `Phát hiện ${tierCounts.critical} mặt hàng đã cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn!`
-                        : 'Tồn kho đang ổn định — Hệ thống tự động theo dõi hạn lưu Đồ tươi & Đồ khô hàng ngày'}
+                      ? `CẢNH BÁO ĐỎ: Có ${storageLotCounts.expiredOnly} lô thực phẩm quá hạn sử dụng — Phải lập biên bản tiêu hủy ngay!`
+                      : `Phát hiện ${tierCounts.critical} mặt hàng cạn/quá hạn và ${tierCounts.warning} mặt hàng sắp hết/cận hạn.`}
                   </strong>
-                  <span style={{ fontSize: 13.5, color: '#334155', fontWeight: 600 }}>
-                    Hệ thống tự động khóa xuất FEFO đối với mọi lô đã quá hạn và bắn chuông cảnh báo tới{' '}
-                    <strong>Hiệu trưởng, Kế toán, Quản trị trường &amp; Bếp trưởng</strong>.
-                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {canExportOrDisposeInventory && storageLotCounts.expiredOnly > 0 && (
@@ -2976,7 +2992,7 @@ export default function NutritionManagement() {
                         setShowDisposeLotModal(true);
                       }}
                     >
-                      <Icon name="alertTriangle" size={15} /> Lập biên bản tiêu hủy {storageLotCounts.expiredOnly} lô quá hạn
+                      <Icon name="alertTriangle" size={15} /> Tiêu hủy {storageLotCounts.expiredOnly} lô quá hạn
                     </button>
                   )}
                   {(tierCounts.critical > 0 || tierCounts.warning > 0) && (
@@ -2988,8 +3004,8 @@ export default function NutritionManagement() {
                     >
                       <Icon name="bell" size={16} />
                       {reportingShortage
-                        ? 'Đang gửi cảnh báo & lập phiếu...'
-                        : `Báo sắp hết & Đề xuất nhập kho khẩn (${tierCounts.critical + tierCounts.warning})`}
+                        ? 'Đang gửi...'
+                        : `Báo nhập khẩn (${tierCounts.critical + tierCounts.warning})`}
                     </button>
                   )}
                 </div>
@@ -3491,7 +3507,7 @@ export default function NutritionManagement() {
                                   </span>
                                 </td>
                                 {canManageInventory && (
-                                  <td>
+                                  <td className="col-actions-sticky">
                                     <div className="classroom-actions">
                                       {canExportOrDisposeInventory &&
                                         inv.quantity > 0 &&
@@ -5061,14 +5077,32 @@ export default function NutritionManagement() {
                         const nextId = e.target.value;
                         const found = availableRecipeIngredients.find((ing) => String(ing._id) === String(nextId));
                         const pol = found ? inferClientIngredientStoragePolicy(found) : null;
-                        setImportStockForm((prev) => ({
-                          ...prev,
-                          ingredientId: nextId,
-                          storageMode: 'standard',
-                          costPerUnit: found?.standardPrice || prev.costPerUnit,
-                          expiryDate: pol ? computeSuggestedExpiryYmd(pol.maxStorageDays) : prev.expiryDate,
-                          storageLocation: pol?.defaultLocation || prev.storageLocation
-                        }));
+                        const nextMustVsattp = isHighRiskVsattpIngredient(found, pol);
+                        const autoMatchedSup = nextMustVsattp
+                          ? suppliers.find(
+                              (s) =>
+                                s.vsattpCompliance?.isEligibleForImport !== false &&
+                                (!found?.category || (s.categories || []).includes(found.category))
+                            ) || suppliers.find((s) => s.vsattpCompliance?.isEligibleForImport !== false)
+                          : null;
+                        setImportStockForm((prev) => {
+                          const clearManual = nextMustVsattp && prev.supplierId === '__manual__';
+                          const resolvedSupId = clearManual
+                            ? autoMatchedSup?._id || ''
+                            : prev.supplierId || autoMatchedSup?._id || '';
+                          return {
+                            ...prev,
+                            ingredientId: nextId,
+                            supplierId: resolvedSupId,
+                            supplierName: clearManual
+                              ? autoMatchedSup?.name || ''
+                              : prev.supplierName || autoMatchedSup?.name || '',
+                            storageMode: 'standard',
+                            costPerUnit: found?.standardPrice || prev.costPerUnit,
+                            expiryDate: pol ? computeSuggestedExpiryYmd(pol.maxStorageDays) : prev.expiryDate,
+                            storageLocation: pol?.defaultLocation || prev.storageLocation
+                          };
+                        });
                       }}
                     >
                       <option value="">-- Chọn nguyên liệu --</option>
@@ -5209,10 +5243,17 @@ export default function NutritionManagement() {
                       </button>
                     </span>
                     <select
-                      value={importStockForm.supplierId || (suppliers.length === 0 ? '__manual__' : '')}
+                      required={selectedImportRequiresVsattp}
+                      value={
+                        selectedImportRequiresVsattp
+                          ? importStockForm.supplierId === '__manual__'
+                            ? ''
+                            : importStockForm.supplierId || ''
+                          : importStockForm.supplierId || (suppliers.length === 0 ? '__manual__' : '')
+                      }
                       onChange={(e) => {
                         const val = e.target.value;
-                        if (val === '__manual__') {
+                        if (val === '__manual__' && !selectedImportRequiresVsattp) {
                           setImportStockForm({ ...importStockForm, supplierId: '__manual__', supplierName: '' });
                           return;
                         }
@@ -5233,22 +5274,30 @@ export default function NutritionManagement() {
                           </option>
                         );
                       })}
-                      <option value="__manual__">+ Nhập tên nhà cung cấp lẻ khác...</option>
+                      {!selectedImportRequiresVsattp && (
+                        <option value="__manual__">+ Nhập tên nhà cung cấp lẻ khác...</option>
+                      )}
                     </select>
+                    {selectedImportRequiresVsattp && eligibleVsattpSuppliersCount === 0 && (
+                      <small role="alert" style={{ color: '#B91C1C', fontWeight: 700, fontSize: 12 }}>
+                        Nhóm thực phẩm tươi sống / rủi ro cao bắt buộc chọn Đối tác có Giấy chứng nhận VSATTP còn hạn. Vui lòng thêm hoặc gia hạn tại tab Đối tác VSATTP.
+                      </small>
+                    )}
                   </label>
 
-                  {(suppliers.length === 0 || importStockForm.supplierId === '__manual__') && (
-                    <label className="full-width">
-                      Tên đơn vị cung cấp thực phẩm (Kiểm thực Bước 1 đạt) *
-                      <input
-                        type="text"
-                        required
-                        value={importStockForm.supplierName}
-                        onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
-                        placeholder="Tên đơn vị cung ứng thực phẩm sạch"
-                      />
-                    </label>
-                  )}
+                  {!selectedImportRequiresVsattp &&
+                    (suppliers.length === 0 || importStockForm.supplierId === '__manual__') && (
+                      <label className="full-width">
+                        Tên đơn vị cung cấp thực phẩm (Kiểm thực Bước 1 đạt) *
+                        <input
+                          type="text"
+                          required
+                          value={importStockForm.supplierName}
+                          onChange={(e) => setImportStockForm({ ...importStockForm, supplierName: e.target.value })}
+                          placeholder="Tên đơn vị cung ứng thực phẩm sạch"
+                        />
+                      </label>
+                    )}
 
                   <label className="full-width">
                     Khu vực / Tủ bảo quản theo quy định *

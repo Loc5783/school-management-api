@@ -1,6 +1,7 @@
 const express = require('express');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const controller = require('../controllers/hrController');
 const staffing = require('../controllers/staffingController');
 const credentials = require('../controllers/credentialController');
@@ -14,10 +15,11 @@ const router = express.Router();
 router.use(auth);
 router.use(require('../middlewares/hrAccessAuditMiddleware')('hr'));
 const journal = require('../controllers/hrAuditController');
-const journalRoles = roleCheck(['admin']);
+const journalRoles = roleCheck(['admin', 'principal', 'hr']);
 router.get('/audit/options', journalRoles, journal.options);
 router.get('/audit', journalRoles, journal.list);
 router.get('/audit/:source/:id', journalRoles, journal.detail);
+router.post('/sensitive-access-log', roleCheck(['admin', 'principal', 'hr']), controller.logSensitiveHrAccess);
 const staffRoles = ['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard'];
 router.get('/personal-requests/context', roleCheck(staffRoles), personal.context);
 router.get('/personal-requests/mine', roleCheck(staffRoles), personal.myRequests);
@@ -29,13 +31,30 @@ router.patch('/personal-requests/:id/process', roleCheck(['admin', 'hr', 'accoun
 router.get('/reports', roleCheck(['admin', 'principal', 'hr']), reports.overview);
 router.get('/reports/export', roleCheck(['admin', 'principal', 'hr']), reports.exportCsv);
 
-router.get('/internal', roleCheck(['admin', 'principal', 'hr']), internal.overview);
-router.post('/internal/announcements', roleCheck(['admin', 'principal', 'hr']), internal.sendAnnouncement);
+const internalNoticeAccess = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+    if (['admin', 'principal', 'hr'].includes(req.user.role)) {
+      return next();
+    }
+    if (await hasSchoolWideReadAccessAsync(req.user, req)) {
+      return next();
+    }
+    return res.status(403).json({ message: 'Bạn không có quyền thực hiện hành động này' });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+router.get('/internal', internalNoticeAccess, internal.overview);
+router.post('/internal/announcements', internalNoticeAccess, internal.sendAnnouncement);
 router.get('/internal/announcements/:id/receipts', roleCheck(['admin', 'principal', 'hr']), internal.getAnnouncementReceipts);
 router.get('/internal/my-announcements', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internal.myAnnouncements);
 router.post('/internal/timesheets', roleCheck(['admin', 'hr']), internal.publishTimesheet);
 router.get('/internal/my-timesheets', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internal.myTimesheets);
-router.patch('/internal/timesheets/:id/respond', roleCheck(['admin', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internal.respondTimesheet);
+router.patch('/internal/timesheets/:id/respond', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), internal.respondTimesheet);
 
 router.get('/handovers', roleCheck(['admin', 'principal', 'hr']), handover.overview);
 router.get('/my-handovers', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), handover.myHandovers);
@@ -93,8 +112,8 @@ router.put('/departments/:id', roleCheck(['admin']), controller.updateDepartment
 router.get('/staff-accounts', roleCheck(['admin', 'principal', 'hr']), controller.getStaffAccounts);
 router.post('/staff-accounts/sync', roleCheck(['admin', 'hr']), controller.syncStaffAccounts);
 router.post('/employees/merge-duplicates', roleCheck(['admin', 'principal', 'hr']), controller.mergeDuplicateEmployees);
-router.get('/employees', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getEmployees);
-router.get('/employees/:id', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getEmployeeById);
+router.get('/employees', roleCheck(['admin', 'principal', 'hr']), controller.getEmployees);
+router.get('/employees/:id', roleCheck(['admin', 'principal', 'hr']), controller.getEmployeeById);
 router.get('/employees/:id/history', roleCheck(['admin', 'principal', 'hr']), controller.getEmployeeHistory);
 router.post('/employees/:id/media', roleCheck(['admin', 'hr']), controller.uploadEmployeeMediaMiddleware, controller.addEmployeeMedia);
 router.get('/employees/:id/media/:mediaId/file', roleCheck(['admin', 'principal', 'hr', 'accountant', 'teacher', 'chef', 'guard']), controller.getEmployeeMediaFile);
@@ -106,7 +125,7 @@ router.post('/leave-requests', roleCheck(['admin', 'principal', 'teacher', 'acco
 router.get('/my-leave-requests', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.getMyLeaveRequests);
 router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveOverview);
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveRequests);
-router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal']), controller.processLeaveRequest);
+router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), controller.processLeaveRequest);
 router.post('/payroll/generate', roleCheck(['admin', 'hr']), accountingPeriodOpen.byPayrollBody, controller.generateMonthlyPayroll);
 router.get('/my-payroll', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.getMyPayroll);
 router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getPayrollByMonth);

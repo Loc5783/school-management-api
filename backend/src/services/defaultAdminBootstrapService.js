@@ -25,8 +25,8 @@ const { generateTotpSecret, encryptTotpSecret } = require('../saas/utils/totpHel
 
 const DEFAULT_ADMIN_USERNAME = 'admin';
 const DEFAULT_ADMIN_PASSWORD = '123456';
-const DEFAULT_SCHOOL_CODE = 'HOANANG-A';
-const DEFAULT_SCHOOL_NAME = 'Trường Mầm non Hoa Nắng - Cơ sở A';
+const DEFAULT_SCHOOL_CODE = 'KINDEXA-A';
+const DEFAULT_SCHOOL_NAME = 'Trường Mầm non Kindexa - Cơ sở A';
 const BCRYPT_SALT_ROUNDS = 10;
 
 // Danh mục đầy đủ 29 quyền chuẩn toàn hệ thống để cấp cho các tài khoản quản trị trường
@@ -328,7 +328,7 @@ const ensureDefaultAdminAccount = async (options = {}) => {
             profile: {
               fullName: `Quản trị viên ${targetTenant.name}`,
               phone: '0900000000',
-              email: 'admin@hoanang.edu.vn'
+              email: 'admin@kindexa.edu.vn'
             },
             status: 'active',
             authVersion: 0

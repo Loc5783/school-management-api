@@ -24,6 +24,7 @@ const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { generateSchoolUserToken, generatePlatformAdminToken } = require('../utils/saasJwt');
 const {
+  buildSuperAdminUserDto,
   issueSuperAdminMfaChallenge,
   verifySuperAdminMfaLoginHandler
 } = require('../../services/superAdmin2faService');
@@ -49,16 +50,7 @@ const buildSuperAdminPayload = (platformAdmin) => ({
   isSuperAdmin: true,
   token: generatePlatformAdminToken(platformAdmin),
   tenant: null,
-  user: {
-    _id: platformAdmin._id,
-    username: platformAdmin.username,
-    role: 'superadmin',
-    platformRole: platformAdmin.role,
-    twoFactorEnabled: Boolean(platformAdmin.twoFactorEnabled),
-    profile: {
-      fullName: 'Quản trị Tổng Hệ thống (Đa trường)'
-    }
-  }
+  user: buildSuperAdminUserDto(platformAdmin)
 });
 
 const resolveEnrichedEmployeeInfo = async (user) => {
@@ -73,10 +65,16 @@ const resolveEnrichedEmployeeInfo = async (user) => {
   if (!linkedEmp) {
     return baseInfo;
   }
+  const resolvedPosition =
+    user.role === 'teacher'
+    && baseInfo.position === 'general_supervisor'
+    && (!linkedEmp.position || ['general_supervisor', 'youth_leader', 'head_teacher'].includes(linkedEmp.position))
+      ? 'general_supervisor'
+      : linkedEmp.position || baseInfo.position || '';
   return {
     ...baseInfo,
     employeeId: linkedEmp.employeeCode || baseInfo.employeeId || '',
-    position: linkedEmp.position || baseInfo.position || '',
+    position: resolvedPosition,
     campus: linkedEmp.campus || baseInfo.campus || '',
     departmentName: linkedEmp.departmentName || baseInfo.departmentName || ''
   };
@@ -139,6 +137,12 @@ const buildSchoolUserPayload = async (user, tenant) => {
 const isTenantSuspended = (tenant) =>
   !tenant || tenant.status === 'suspended' || tenant.status === 'terminated';
 
+const buildTenantSuspendedMessage = (tenant) => {
+  const codeLabel = tenant?.code ? ` (${tenant.code})` : '';
+  const reasonSuffix = tenant?.suspendedReason ? ` (Lý do: ${tenant.suspendedReason})` : '';
+  return `Trường học${codeLabel} đang tạm ngưng hoạt động${reasonSuffix}. Vui lòng liên hệ Quản trị hệ thống.`;
+};
+
 const isUserLockedOrExpired = (user, now = new Date()) =>
   user.status !== 'active' || Boolean(user.accessEndsAt && user.accessEndsAt <= now);
 
@@ -162,6 +166,7 @@ const login = async (req, res) => {
     }
 
     const cleanUsername = normalizeLoginUsername(username, { stripLeadingAt: true });
+    const cleanLogin = cleanUsername || username.trim();
     const candidateAdminNames = [...new Set([
       username.trim(),
       cleanUsername,
@@ -174,10 +179,12 @@ const login = async (req, res) => {
     // LUỒNG 1: KHÔNG NHẬP MÃ TRƯỜNG -> TỰ ĐỘNG NHẬN DIỆN VAI TRÒ & TRƯỜNG HỌC
     // =========================================================================
     if (!hasSchoolCode) {
-      // Bước 1A: Kiểm tra tài khoản Quản trị Tổng Đa Trường (PlatformAdmin)
-      const platformAdmin = await PlatformAdmin.findOne({
-        username: { $in: candidateAdminNames }
-      });
+      // Bước 1A: Kiểm tra tài khoản Quản trị Tổng Đa Trường (PlatformAdmin) theo cả username hoặc Gmail cá nhân
+      const adminOrQuery = [
+        { username: { $in: candidateAdminNames } },
+        ...(cleanLogin.includes('@') ? [{ email: cleanLogin.toLowerCase() }] : [])
+      ];
+      const platformAdmin = await PlatformAdmin.findOne({ $or: adminOrQuery });
 
       if (platformAdmin) {
         const isAdminMatch = await bcrypt.compare(password, platformAdmin.passwordHash);
@@ -240,7 +247,7 @@ const login = async (req, res) => {
             return res.status(403).json({
               success: false,
               code: 'TENANT_SUSPENDED',
-              message: 'Trường học đã bị tạm ngưng hoạt động'
+              message: buildTenantSuspendedMessage(matchedEntries[0].tenant)
             });
           }
           return res.status(401).json({
@@ -319,7 +326,7 @@ const login = async (req, res) => {
             return res.status(403).json({
               success: false,
               code: 'TENANT_SUSPENDED',
-              message: 'Trường học đã bị tạm ngưng hoạt động'
+              message: buildTenantSuspendedMessage(tenant)
             });
           }
           if (isUserLockedOrExpired(schoolUser, now)) {
@@ -334,14 +341,14 @@ const login = async (req, res) => {
           return res.status(200).json(payload);
         }
       }
-      if (!schoolUser && schoolCandidates.length === 1) {
-        schoolUser = schoolCandidates[0];
-      }
     }
 
-    // Fallback thông minh: nếu trình duyệt còn lưu mã trường cũ nhưng người dùng đăng nhập bằng tài khoản Admin Tổng
+    // Fallback thông minh: nếu trình duyệt còn lưu mã trường cũ nhưng người dùng đăng nhập bằng tài khoản Admin Tổng (theo username hoặc Gmail)
     const platformAdminFallback = await PlatformAdmin.findOne({
-      username: { $in: candidateAdminNames }
+      $or: [
+        { username: { $in: candidateAdminNames } },
+        ...(cleanLogin.includes('@') ? [{ email: cleanLogin.toLowerCase() }] : [])
+      ]
     });
     if (platformAdminFallback) {
       const isFallbackAdminMatch = await bcrypt.compare(password, platformAdminFallback.passwordHash);
@@ -367,22 +374,8 @@ const login = async (req, res) => {
       });
     }
 
-    if (isTenantSuspended(tenant)) {
-      return res.status(403).json({
-        success: false,
-        code: 'TENANT_SUSPENDED',
-        message: 'Trường học đã bị tạm ngưng hoạt động'
-      });
-    }
-
-    if (schoolUser && isUserLockedOrExpired(schoolUser, now)) {
-      return res.status(401).json({
-        success: false,
-        code: 'ACCOUNT_LOCKED',
-        message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
-      });
-    }
-
+    // NOTE (ADM-09): Chỉ trả `ACCOUNT_LOCKED` / `TENANT_SUSPENDED` bên trong nhánh đã khớp mật khẩu ở trên;
+    // khi mật khẩu không khớp, luôn trả thông báo chung để không làm lộ trạng thái khóa tài khoản.
     return res.status(401).json({
       success: false,
       message: 'Thông tin đăng nhập không chính xác'
@@ -410,8 +403,8 @@ const getMe = async (req, res) => {
 
     const resolvedModules = req.tenant
       ? (req.tenant.config?.moduleGateConfigured
-          ? sanitizeEnabledModules(req.tenant.enabledModules)
-          : [...ALL_ENABLED_MODULES])
+        ? sanitizeEnabledModules(req.tenant.enabledModules)
+        : [...ALL_ENABLED_MODULES])
       : null;
 
     return res.status(200).json({

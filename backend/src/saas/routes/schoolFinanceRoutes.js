@@ -28,7 +28,8 @@ const {
   getAccountingProcurementOverview,
   getFeeSchedules,
   saveFeeSchedule,
-  deleteFeeSchedule
+  deleteFeeSchedule,
+  recordDirectOperatingExpense
 } = require('../../controllers/financeController');
 
 const {
@@ -134,7 +135,7 @@ router.post('/debts/remind', roleCheck(['admin', 'principal', 'accountant']), se
 router.post('/tuition/notify-period', roleCheck(['admin', 'principal', 'accountant']), notifyBillingPeriod);
 router.get('/tuition/student/:studentId', roleCheck(['admin', 'principal', 'accountant', 'parent']), getTuitionByStudent);
 router.get('/tuition/class/:classroomId', roleCheck(['admin', 'principal', 'accountant']), getTuitionByClass);
-router.put('/tuition/cancel/:id', roleCheck(['admin', 'principal']), periodOpen.byInvoice, cancelTuitionFee);
+router.put('/tuition/cancel/:id', roleCheck(['admin', 'principal', 'accountant']), periodOpen.byInvoice, cancelTuitionFee);
 router.post('/tuition/:id/adjustments', roleCheck(['admin', 'accountant']), periodOpen.byInvoice, adjustTuitionFee);
 router.get('/tuition/:id/adjustments', roleCheck(['admin', 'principal', 'accountant', 'parent']), getInvoiceAdjustments);
 
@@ -153,13 +154,14 @@ router.get('/operating-expenses', roleCheck(['admin', 'principal', 'accountant']
 router.get('/operating-expense-requests', roleCheck(['admin', 'principal', 'accountant']), operating.listOperatingExpenseRequests);
 router.post('/operating-expense-requests', roleCheck(['admin', 'accountant']), operating.createOperatingExpenseRequest);
 router.patch('/operating-expense-requests/:id/review', roleCheck(['admin', 'principal']), operating.reviewOperatingExpenseRequest);
+router.post('/operating-expenses/direct', roleCheck(['admin', 'principal']), periodOpen.byPaidDate, recordDirectOperatingExpense);
 router.post('/operating-expenses', roleCheck(['admin', 'accountant']), periodOpen.byPaidDate, operating.recordOperatingExpense);
 
 // --- G. Cashbook & Accounting Period (5 endpoints) ---
 router.get('/cashbook', roleCheck(['admin', 'principal', 'accountant']), getCashbook);
 router.put('/cashbook/reconciliation', roleCheck(['admin', 'accountant']), periodOpen.byWorkDate, saveDailyReconciliation);
 router.get('/accounting-period/:month', roleCheck(['admin', 'principal', 'accountant']), accountingPeriod.getPeriod);
-router.post('/accounting-period/:month/close', roleCheck(['admin', 'principal']), accountingPeriod.closePeriod);
+router.post('/accounting-period/:month/close', roleCheck(['admin', 'principal', 'accountant']), accountingPeriod.closePeriod);
 router.post('/accounting-period/:month/reopen', roleCheck(['admin', 'principal']), accountingPeriod.reopenPeriod);
 
 // --- H. Tuition Refund Requests (4 endpoints - TUYỆT ĐỐI KHÔNG MỞ CHO PARENT) ---

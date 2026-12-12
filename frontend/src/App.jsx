@@ -4,6 +4,8 @@ import AppShell, { PersistentAppShell } from './components/AppShell';
 import Icon from './components/Icon';
 import ModalInteractionGuard from './components/ModalInteractionGuard';
 import ConfirmDialogHost from './components/ConfirmDialogHost';
+import ToastHost from './components/ToastHost';
+import FeedbackToastBridge from './components/FeedbackToastBridge';
 import Login from './pages/Login';
 import { getStoredSuperAdminUser, getStoredTenant, getStoredUser } from './utils/storage';
 import {
@@ -310,6 +312,14 @@ function ProfileRequestsRoute({ children }) {
   return <Navigate to={getRoleHomePath(user)} replace />;
 }
 
+function GuardAccessRoute({ children }) {
+  const user = getStoredUser();
+  if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
+  return ['admin', 'guard', 'principal'].includes(user.role) || isGeneralSupervisorTeacher(user)
+    ? children
+    : <Navigate to={getRoleHomePath(user)} replace />;
+}
+
 /**
  * Ngăn nhân viên Y tế / Lao công / Kỹ thuật / Tài xế (cùng dùng nhóm role `guard` cho chấm công)
  * bị mở nhầm vào màn hình Trực cổng QR của Bảo vệ: tự động chuyển sang Không gian Nhân viên riêng.
@@ -347,6 +357,7 @@ function App() {
             <Route path="/attendance" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceClassList /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/class/:classroomId" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceDetail /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/reports" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceAbsenceReport /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/attendance/absence-report" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceAbsenceReport /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/leave-requests" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="attendance"><AttendanceLeaveManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/attendance/leaves" element={<Navigate to="/attendance/leave-requests" replace />} />
             <Route path="/daily-care" element={<TeacherRoute><ModuleGateRoute moduleKey="daily_care"><DailyCare /></ModuleGateRoute></TeacherRoute>} />
@@ -365,13 +376,13 @@ function App() {
             <Route
               path="/guard"
               element={
-                <RoleRoute roles={['admin', 'guard', 'principal']}>
+                <GuardAccessRoute>
                   <GuardWorkspaceGate>
                     <ModuleGateRoute moduleKey="guard">
                       <GuardOperations />
                     </ModuleGateRoute>
                   </GuardWorkspaceGate>
-                </RoleRoute>
+                </GuardAccessRoute>
               }
             />
             <Route path="/staff-workspace" element={<SalariedStaffRoute><StaffOperationalWorkspace /></SalariedStaffRoute>} />
@@ -382,6 +393,7 @@ function App() {
             <Route path="/accounting/operating-expenses" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><OperatingExpenses /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/accounting/cashbook" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><AccountingCashbook /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/accounting/report" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><AccountingReport /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
+            <Route path="/accounting/reports" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><AccountingReport /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/finance" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><FinanceManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/reports" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="reports"><Reports /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
 
@@ -398,6 +410,7 @@ function App() {
 
             {/* 7. Thông báo nội bộ, Hồ sơ cá nhân & Cài đặt tài khoản */}
             <Route path="/internal-notices" element={<InternalAccountRoute><ModuleGateRoute moduleKey="notifications"><InternalNotices /></ModuleGateRoute></InternalAccountRoute>} />
+            <Route path="/notices" element={<InternalAccountRoute><ModuleGateRoute moduleKey="notifications"><InternalNotices /></ModuleGateRoute></InternalAccountRoute>} />
             <Route path="/profile" element={<InternalAccountRoute><PersonalProfile /></InternalAccountRoute>} />
             <Route path="/staff-settings" element={<InternalAccountRoute><Navigate to="/profile?tab=security" replace /></InternalAccountRoute>} />
             <Route path="/my-handovers" element={<HomeRedirect />} />
@@ -416,6 +429,9 @@ function App() {
       </Suspense>
       <ModalInteractionGuard />
       <ConfirmDialogHost />
+      {/* NOTE: Toast góc dưới bên phải + cầu nối tự chuyển banner lỗi/thành công thành toast. */}
+      <ToastHost />
+      <FeedbackToastBridge />
     </BrowserRouter>
   );
 }

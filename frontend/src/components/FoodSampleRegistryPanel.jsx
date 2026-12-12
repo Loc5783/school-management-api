@@ -215,6 +215,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
   const [disposeTarget, setDisposeTarget] = useState(null);
   const [showBulkDisposeModal, setShowBulkDisposeModal] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [showSampleLawDetails, setShowSampleLawDetails] = useState(false);
   const [disposeForm, setDisposeForm] = useState({
     status: 'disposed_normal',
@@ -233,6 +234,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     showCreateModal || showBulkCreateModal || Boolean(disposeTarget) || showBulkDisposeModal,
     () => {
       if (submitting) return;
+      setModalError('');
       if (showCreateModal) setShowCreateModal(false);
       else if (showBulkCreateModal) setShowBulkCreateModal(false);
       else if (disposeTarget) setDisposeTarget(null);
@@ -362,6 +364,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   }, [enrichedSamples, statusFilter]);
 
   const openQuickSampleModal = (preset = {}) => {
+    setModalError('');
     setSampleForm(createInitialSampleForm(preset));
     setShowCreateModal(true);
   };
@@ -369,19 +372,54 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   const handleSubmitSample = async (event) => {
     event.preventDefault();
     if (submitting) return;
+    setModalError('');
+
+    if (!String(sampleForm.dishName || '').trim()) {
+      setModalError('Vui lòng nhập tên món ăn trong thực đơn cần lưu mẫu.');
+      return;
+    }
+    if (!String(sampleForm.sampleCode || '').trim()) {
+      setModalError('Vui lòng nhập mã số mẫu / mã tem niêm phong.');
+      return;
+    }
+    const rawWeight = String(sampleForm.sampleWeightGram ?? '').trim();
+    const weightNum = Number(rawWeight);
+    const minRequiredWeight = sampleForm.sampleUnit === 'ml' ? 150 : 100;
+    if (rawWeight === '' || !Number.isFinite(weightNum) || weightNum <= 0 || weightNum < minRequiredWeight) {
+      setModalError(
+        `Định lượng mẫu thực tế phải lớn hơn 0 và đạt tối thiểu ≥ ${minRequiredWeight} ${sampleForm.sampleUnit} theo QĐ 1246/QĐ-BYT.`
+      );
+      return;
+    }
+    const rawTemp = String(sampleForm.storageTemperature ?? '').trim();
+    const tempNum = Number(rawTemp);
+    if (rawTemp === '' || !Number.isFinite(tempNum) || tempNum < 2 || tempNum > 8) {
+      setModalError('Nhiệt độ bảo quản tủ lưu mẫu phải nằm trong ngưỡng chuẩn từ 2°C đến 8°C.');
+      return;
+    }
+    const rawServings = String(sampleForm.servingsCount ?? '').trim();
+    const servingsNum = Number(rawServings);
+    if (rawServings === '' || !Number.isFinite(servingsNum) || !Number.isInteger(servingsNum) || servingsNum <= 0) {
+      setModalError('Số suất ăn phục vụ của bữa phải là số nguyên lớn hơn 0.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await createFoodSample({
         ...sampleForm,
-        sampleWeightGram: Number(sampleForm.sampleWeightGram),
-        storageTemperature: Number(sampleForm.storageTemperature),
-        servingsCount: Number(sampleForm.servingsCount) || 30
+        sampleWeightGram: weightNum,
+        storageTemperature: tempNum,
+        servingsCount: servingsNum
       });
       onFeedback?.('success', res.data?.message || `Đã niêm phong lưu mẫu 24h món "${sampleForm.dishName}".`);
+      setModalError('');
       setShowCreateModal(false);
       await loadData();
     } catch (err) {
-      onFeedback?.('error', err.response?.data?.message || 'Không thể lưu mẫu thức ăn.');
+      const errMsg = err.response?.data?.message || 'Không thể lưu mẫu thức ăn.';
+      setModalError(errMsg);
+      onFeedback?.('error', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -390,6 +428,21 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   const handleBulkCreateSamples = async (event) => {
     event.preventDefault();
     if (submitting || todayExpectedSummary.missing.length === 0) return;
+    setModalError('');
+
+    const rawTemp = String(bulkCreateForm.storageTemperature ?? '').trim();
+    const tempNum = Number(rawTemp);
+    if (rawTemp === '' || !Number.isFinite(tempNum) || tempNum < 2 || tempNum > 8) {
+      setModalError('Nhiệt độ bảo quản tủ lưu mẫu phải nằm trong ngưỡng chuẩn từ 2°C đến 8°C.');
+      return;
+    }
+    const rawServings = String(bulkCreateForm.servingsCount ?? '').trim();
+    const servingsNum = Number(rawServings);
+    if (rawServings === '' || !Number.isFinite(servingsNum) || !Number.isInteger(servingsNum) || servingsNum <= 0) {
+      setModalError('Số suất ăn phục vụ phải là số nguyên lớn hơn 0.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const itemsPayload = todayExpectedSummary.missing.map((it) => {
@@ -403,17 +456,20 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       });
       const res = await bulkCreateFoodSamples({
         items: itemsPayload,
-        storageTemperature: Number(bulkCreateForm.storageTemperature) || 4,
+        storageTemperature: tempNum,
         storageFridge: bulkCreateForm.storageFridge,
         witnessName: bulkCreateForm.witnessName,
-        servingsCount: Number(bulkCreateForm.servingsCount) || 35,
+        servingsCount: servingsNum,
         notes: bulkCreateForm.notes
       });
       onFeedback?.('success', res.data?.message || 'Đã niêm phong lưu mẫu 24h đồng loạt thành công.');
+      setModalError('');
       setShowBulkCreateModal(false);
       await loadData();
     } catch (err) {
-      onFeedback?.('error', err.response?.data?.message || 'Không thể lưu mẫu đồng loạt.');
+      const errMsg = err.response?.data?.message || 'Không thể lưu mẫu đồng loạt.';
+      setModalError(errMsg);
+      onFeedback?.('error', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -422,6 +478,11 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
   const handleConfirmDispose = async (event) => {
     event.preventDefault();
     if ((!disposeTarget && !showBulkDisposeModal) || submitting) return;
+    setModalError('');
+    if (!String(disposeForm.notes || '').trim()) {
+      setModalError('Vui lòng nhập ghi chú tình trạng mẫu khi hủy hoặc xử lý.');
+      return;
+    }
     setSubmitting(true);
     try {
       if (showBulkDisposeModal) {
@@ -431,15 +492,19 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
           notes: disposeForm.notes
         });
         onFeedback?.('success', res.data?.message || 'Đã hủy đồng loạt các mẫu đủ ≥ 24 giờ.');
+        setModalError('');
         setShowBulkDisposeModal(false);
       } else {
         const res = await disposeFoodSample(disposeTarget._id, disposeForm);
         onFeedback?.('success', res.data?.message || 'Đã cập nhật trạng thái mẫu lưu.');
+        setModalError('');
         setDisposeTarget(null);
       }
       await loadData();
     } catch (err) {
-      onFeedback?.('error', err.response?.data?.message || 'Không thể xử lý hủy mẫu lưu.');
+      const errMsg = err.response?.data?.message || 'Không thể xử lý hủy mẫu lưu.';
+      setModalError(errMsg);
+      onFeedback?.('error', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -504,6 +569,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               type="button"
               className="button button-danger"
               onClick={() => {
+                setModalError('');
                 setDisposeForm({
                   status: 'disposed_normal',
                   disposeWitnessName: '',
@@ -583,7 +649,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               type="button"
               className="button button-approve-solid"
               disabled={submitting}
-              onClick={() => setShowBulkCreateModal(true)}
+              onClick={() => {
+                setModalError('');
+                setShowBulkCreateModal(true);
+              }}
             >
               <Icon name="clipboardCheck" size={15} />
               Niêm phong lưu mẫu đồng loạt ({todayExpectedSummary.missing.length} món)
@@ -648,6 +717,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 type="button"
                 className="button button-approve-solid"
                 onClick={() => {
+                  setModalError('');
                   setDisposeForm({
                     status: 'disposed_normal',
                     disposeWitnessName: '',
@@ -801,6 +871,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                     : 'Theo QĐ 1246/QĐ-BYT, nghiêm cấm hủy mẫu bình thường khi chưa đủ 24 giờ lưu'
                                 }
                                 onClick={() => {
+                                  setModalError('');
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'disposed_normal',
@@ -817,6 +888,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                 type="button"
                                 className="button button-danger"
                                 onClick={() => {
+                                  setModalError('');
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'investigating',
@@ -834,6 +906,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                               type="button"
                               className="button button-primary"
                               onClick={() => {
+                                setModalError('');
                                 setDisposeTarget(sample);
                                 setDisposeForm({
                                   status: 'sent_to_lab',
@@ -882,11 +955,20 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   className="button button-secondary modal-close-btn"
                   aria-label="Đóng cửa sổ lưu mẫu"
                   disabled={submitting}
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => {
+                    setModalError('');
+                    setShowCreateModal(false);
+                  }}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
+
+              {modalError && (
+                <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                  {modalError}
+                </div>
+              )}
 
               {todayExpectedSummary.missing.length > 0 && (
                 <div className="nt-modal-dish-picks">
@@ -1068,7 +1150,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   type="button"
                   className="button button-secondary"
                   disabled={submitting}
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => {
+                    setModalError('');
+                    setShowCreateModal(false);
+                  }}
                 >
                   Hủy bỏ
                 </button>
@@ -1102,11 +1187,20 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   type="button"
                   className="button button-secondary modal-close-btn"
                   disabled={submitting}
-                  onClick={() => setShowBulkCreateModal(false)}
+                  onClick={() => {
+                    setModalError('');
+                    setShowBulkCreateModal(false);
+                  }}
                 >
                   <Icon name="close" size={18} />
                 </button>
               </div>
+
+              {modalError && (
+                <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                  {modalError}
+                </div>
+              )}
 
               <div
                 style={{
@@ -1186,7 +1280,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   type="button"
                   className="button button-secondary"
                   disabled={submitting}
-                  onClick={() => setShowBulkCreateModal(false)}
+                  onClick={() => {
+                    setModalError('');
+                    setShowBulkCreateModal(false);
+                  }}
                 >
                   Hủy
                 </button>
@@ -1234,6 +1331,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   aria-label="Đóng cửa sổ xử lý mẫu"
                   disabled={submitting}
                   onClick={() => {
+                    setModalError('');
                     setDisposeTarget(null);
                     setShowBulkDisposeModal(false);
                   }}
@@ -1241,6 +1339,12 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   <Icon name="close" size={18} />
                 </button>
               </div>
+
+              {modalError && (
+                <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                  {modalError}
+                </div>
+              )}
 
               <div className="student-form-grid">
                 {!showBulkDisposeModal && disposeTarget && (
@@ -1287,6 +1391,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   className="button button-secondary"
                   disabled={submitting}
                   onClick={() => {
+                    setModalError('');
                     setDisposeTarget(null);
                     setShowBulkDisposeModal(false);
                   }}

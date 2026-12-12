@@ -15,6 +15,7 @@
  *    tuyệt đối không phát sinh truy vấn lặp N+1 và luôn đặt điều kiện cô lập `tenantId`.
  */
 
+const Tenant = require('../models/zone1_system/Tenant');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
@@ -34,6 +35,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const MealServing = require('../models/zone5_nutrition/MealServing');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const Inventory = require('../models/zone5_nutrition/Inventory');
+const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const { buildAccountingReport } = require('../controllers/accountingReportController');
 const { getStaffingSnapshot } = require('./staffingService');
 const { buildTenantFilter, assertTenantContext } = require('./tenantFilterService');
@@ -44,6 +46,9 @@ const {
 } = require('../utils/dateHelpers');
 
 const MONTH_PATTERN = /^(20\d{2})-(0[1-9]|1[0-2])$/;
+const DEFAULT_CAMPUS = 'Cơ sở chính';
+
+const normalizeCampusName = (value) => String(value || '').trim() || DEFAULT_CAMPUS;
 
 const AGE_GROUP_BUCKET = (ageGroup = '') => {
   const val = String(ageGroup || '').trim();
@@ -83,6 +88,15 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     ? String(options.month).trim()
     : defaultMonth;
 
+  const rawCampus = options.campus !== undefined ? options.campus : req.query?.campus;
+  const selectedCampus =
+    typeof rawCampus === 'string' && rawCampus.trim() && rawCampus.trim().toLowerCase() !== 'all'
+      ? rawCampus.trim()
+      : 'all';
+  const matchesSelectedCampus = (campusVal) =>
+    selectedCampus === 'all' ||
+    normalizeCampusName(campusVal).toLowerCase() === selectedCampus.toLowerCase();
+
   const [year, monthNumber] = selectedMonth.split('-').map(Number);
   const tuitionPeriod = `${String(monthNumber).padStart(2, '0')}-${year}`;
   const monthStart = new Date(Date.UTC(year, monthNumber - 1, 1, 0, 0, 0));
@@ -101,17 +115,20 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
   const workspaceMode = isVicePrincipal ? 'vice_principal' : 'principal';
 
   // Bước 1: Chạy song song toàn bộ truy vấn đọc dữ liệu nghiệp vụ (0 lỗi N+1)
+  const tenantId = req.tenantId || req.user?.tenantId || null;
   const [
-    classrooms,
-    allStudents,
+    tenantDoc,
+    allActiveClassrooms,
+    allStudentsRaw,
     todayAttendances,
     confirmedPickups,
     todayCareReports,
-    staffEmployees,
-    staffAttendancesToday,
+    allStaffEmployees,
+    allStaffAttendancesToday,
     staffingSnapshot,
     menusToday,
-    mealServingsToday,
+    pendingApprovalMenus,
+    allMealServingsToday,
     inspectionsToday,
     nearExpiryItems,
     pendingLeaves,
@@ -123,18 +140,22 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     recentFeedbacks,
     openIncidents,
     accountingData,
-    monthInvoices,
+    allMonthInvoices,
     monthPayrolls,
     pendingRefunds,
-    pendingOperatingExpenses
+    pendingOperatingExpenses,
+    pendingProcurementRequests
   ] = await Promise.all([
+    tenantId
+      ? Tenant.findById(tenantId).select('name campuses').lean()
+      : Promise.resolve(null),
     Classroom.find({ status: 'active', ...tenantFilter })
       .select('name fullName ageGroup campus schoolYear maxSize teachers homeroomTeacherId')
       .populate({ path: 'homeroomTeacherId', match: tenantFilter, select: 'username profile.fullName' })
       .sort({ campus: 1, ageGroup: 1, name: 1 })
       .lean(),
     Student.find({ ...tenantFilter })
-      .select('fullName studentCode classroomId className status admissionDate enrollmentDate exitDate allergies')
+      .select('fullName studentCode classroomId className campus status admissionDate enrollmentDate exitDate allergies')
       .lean(),
     StudentAttendance.find({
       ...tenantFilter,
@@ -173,6 +194,9 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     })
       .select('name className weekNumber schoolYear startDate endDate status')
       .limit(3)
+      .lean(),
+    Menu.find({ status: 'pending_approval', ...tenantFilter })
+      .select('_id sharedGroupKey')
       .lean(),
     MealServing.find({ dateKey: today, ...tenantFilter })
       .select('classroomId plannedAtCook cookedCount deliveredCount receivedCount')
@@ -226,7 +250,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       : Promise.resolve(null),
     !isVicePrincipal
       ? TuitionFee.find({ period: tuitionPeriod, status: { $ne: 'cancelled' }, ...tenantFilter })
-          .select('status totalAmount paidAmount')
+          .select('classroomId status totalAmount paidAmount')
           .lean()
       : Promise.resolve([]),
     !isVicePrincipal
@@ -248,8 +272,93 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           .sort({ createdAt: -1 })
           .limit(20)
           .lean()
+      : Promise.resolve([]),
+    !isVicePrincipal
+      ? ProcurementRequest.find({ status: 'pending', ...tenantFilter })
+          .select('totalEstimatedCost')
+          .lean()
       : Promise.resolve([])
   ]);
+
+  // Tổng hợp danh mục Phân hiệu của trường kèm số lớp đang hoạt động theo từng phân hiệu
+  const campusMap = new Map();
+  if (Array.isArray(tenantDoc?.campuses)) {
+    for (const cp of tenantDoc.campuses) {
+      const cpName = normalizeCampusName(cp?.name);
+      const key = cpName.toLowerCase();
+      if (!campusMap.has(key)) {
+        campusMap.set(key, {
+          code: cp?.code || cpName,
+          name: cpName,
+          isActive: cp?.isActive !== false,
+          classCount: 0
+        });
+      }
+    }
+  }
+  for (const cls of allActiveClassrooms) {
+    const cpName = normalizeCampusName(cls.campus);
+    const key = cpName.toLowerCase();
+    if (!campusMap.has(key)) {
+      campusMap.set(key, { code: cpName, name: cpName, isActive: true, classCount: 0 });
+    }
+    campusMap.get(key).classCount += 1;
+  }
+  if (campusMap.size === 0) {
+    campusMap.set(DEFAULT_CAMPUS.toLowerCase(), {
+      code: 'CS-CHINH',
+      name: DEFAULT_CAMPUS,
+      isActive: true,
+      classCount: 0
+    });
+  }
+  const campuses = [...campusMap.values()];
+
+  // Lọc dữ liệu Lớp học, Học sinh, Điểm danh, Suất ăn và Nhân sự theo Phân hiệu đang chọn
+  const classrooms =
+    selectedCampus === 'all'
+      ? allActiveClassrooms
+      : allActiveClassrooms.filter((cls) => matchesSelectedCampus(cls.campus));
+  const scopedClassroomIdSet = new Set(classrooms.map((cls) => String(cls._id)));
+  const allClassCampusById = new Map(
+    allActiveClassrooms.map((cls) => [String(cls._id), normalizeCampusName(cls.campus)])
+  );
+
+  const allStudents =
+    selectedCampus === 'all'
+      ? allStudentsRaw
+      : allStudentsRaw.filter((st) => {
+          if (st.classroomId) {
+            if (scopedClassroomIdSet.has(String(st.classroomId))) return true;
+            const knownClassCampus = allClassCampusById.get(String(st.classroomId));
+            if (knownClassCampus) return matchesSelectedCampus(knownClassCampus);
+          }
+          return st.campus ? matchesSelectedCampus(st.campus) : false;
+        });
+
+  const mealServingsToday =
+    selectedCampus === 'all'
+      ? allMealServingsToday
+      : allMealServingsToday.filter((ms) => scopedClassroomIdSet.has(String(ms.classroomId)));
+
+  const staffEmployees =
+    selectedCampus === 'all'
+      ? allStaffEmployees
+      : allStaffEmployees.filter((emp) => matchesSelectedCampus(emp.campus));
+  const scopedStaffUserIdSet = new Set(
+    staffEmployees.map((emp) => (emp.userId ? String(emp.userId) : '')).filter(Boolean)
+  );
+  const staffAttendancesToday =
+    selectedCampus === 'all'
+      ? allStaffAttendancesToday
+      : allStaffAttendancesToday.filter((att) => scopedStaffUserIdSet.has(String(att.userId)));
+
+  const monthInvoices =
+    selectedCampus === 'all'
+      ? allMonthInvoices
+      : allMonthInvoices.filter(
+          (inv) => inv.classroomId && scopedClassroomIdSet.has(String(inv.classroomId))
+        );
 
   // Bước 2: Tổng hợp Sĩ số, Biến động Học sinh & Điểm danh từng lớp hôm nay
   const enrolledStudents = [];
@@ -431,13 +540,19 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
   const checkedInStaffToday = checkedInStaffSet.size;
   const lateStaffToday = staffAttendancesToday.filter((a) => a.isLate).length;
 
-  const teacherShortages = (staffingSnapshot?.teacherShortages || []).map((item) => ({
-    classroomId: item._id,
-    className: item.name,
-    requiredTeachers: item.requiredTeachers,
-    presentTeachers: item.presentTeachers,
-    missingTeachers: item.missingTeachers
-  }));
+  const teacherShortages = (staffingSnapshot?.teacherShortages || [])
+    .filter((item) => selectedCampus === 'all' || scopedClassroomIdSet.has(String(item._id)))
+    .map((item) => ({
+      classroomId: item._id,
+      className: item.name,
+      requiredTeachers: item.requiredTeachers,
+      presentTeachers: item.presentTeachers,
+      missingTeachers: item.missingTeachers
+    }));
+  const scopedMissingTeacherTotal =
+    selectedCampus === 'all'
+      ? staffingSnapshot?.missingTeacherTotal || 0
+      : teacherShortages.reduce((sum, item) => sum + (Number(item.missingTeachers) || 0), 0);
 
   let payrollSummary = null;
   if (!isVicePrincipal) {
@@ -470,16 +585,23 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     const invPartial = monthInvoices.filter((i) => i.status === 'partial').length;
     const invUnpaid = monthInvoices.filter((i) => i.status === 'unpaid').length;
 
-    const totalBilled = accountingData?.invoicePeriod?.billed
-      ?? monthInvoices.reduce((s, i) => s + (Number(i.totalAmount) || 0), 0);
-    const totalCollected = accountingData?.invoicePeriod?.paidToDate
-      ?? monthInvoices.reduce((s, i) => s + (Number(i.paidAmount) || 0), 0);
+    const totalBilled =
+      selectedCampus === 'all'
+        ? accountingData?.invoicePeriod?.billed ??
+          monthInvoices.reduce((s, i) => s + (Number(i.totalAmount) || 0), 0)
+        : monthInvoices.reduce((s, i) => s + (Number(i.totalAmount) || 0), 0);
+    const totalCollected =
+      selectedCampus === 'all'
+        ? accountingData?.invoicePeriod?.paidToDate ??
+          monthInvoices.reduce((s, i) => s + (Number(i.paidAmount) || 0), 0)
+        : monthInvoices.reduce((s, i) => s + (Number(i.paidAmount) || 0), 0);
     const totalRemaining = Math.max(0, totalBilled - totalCollected);
-    const overdueDebt = accountingData?.invoicePeriod?.overdue || 0;
+    const overdueDebt = selectedCampus === 'all' ? accountingData?.invoicePeriod?.overdue || 0 : 0;
     const collectionRate = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0;
 
     const cf = accountingData?.cashFlow || {};
-    const tuitionIncome = Number(cf.tuitionIncome || totalCollected || 0);
+    const tuitionIncome =
+      selectedCampus === 'all' ? Number(cf.tuitionIncome || totalCollected || 0) : totalCollected;
     const payrollOutflow = Number(cf.payrollOutflow || 0);
     const operatingOutflow = Number(cf.operatingOutflow || 0);
     const purchaseOutflow = Number(cf.purchaseOutflow || 0);
@@ -487,15 +609,21 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     const totalOutflow = payrollOutflow + operatingOutflow + purchaseOutflow + refundOutflow;
     const netCashflow = tuitionIncome - totalOutflow;
 
-    const byClassFinance = (accountingData?.invoicePeriod?.byClass || []).map((cls) => ({
-      classroomId: cls.classroomId,
-      className: cls.className || 'Chưa xếp lớp',
-      invoices: cls.invoices || 0,
-      billed: cls.billed || 0,
-      paidToDate: cls.paidToDate || 0,
-      remaining: cls.remaining || 0,
-      collectionRate: cls.billed > 0 ? Math.round((cls.paidToDate / cls.billed) * 100) : 0
-    }));
+    const byClassFinance = (accountingData?.invoicePeriod?.byClass || [])
+      .filter(
+        (cls) =>
+          selectedCampus === 'all' ||
+          (cls.classroomId && scopedClassroomIdSet.has(String(cls.classroomId)))
+      )
+      .map((cls) => ({
+        classroomId: cls.classroomId,
+        className: cls.className || 'Chưa xếp lớp',
+        invoices: cls.invoices || 0,
+        billed: cls.billed || 0,
+        paidToDate: cls.paidToDate || 0,
+        remaining: cls.remaining || 0,
+        collectionRate: cls.billed > 0 ? Math.round((cls.paidToDate / cls.billed) * 100) : 0
+      }));
 
     financeSummary = {
       month: selectedMonth,
@@ -578,6 +706,15 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
   });
   const pendingRefundAmount = pendingRefunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const pendingExpenseAmount = pendingOperatingExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const pendingProcurementAmount = pendingProcurementRequests.reduce(
+    (s, r) => s + (Number(r.totalEstimatedCost) || 0),
+    0
+  );
+  const pendingMenusCount = new Set(
+    pendingApprovalMenus.map((m) =>
+      m.sharedGroupKey ? `grp:${m.sharedGroupKey}` : `doc:${String(m._id)}`
+    )
+  ).size;
   const emergencyIncidentsCount = openIncidents.filter((inc) =>
     ['serious', 'emergency'].includes(inc.severity)
   ).length;
@@ -586,30 +723,57 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     ? [
         {
           key: 'payroll',
-          label: 'Duyệt Bảng lương tháng',
+          label: 'Bảng lương chờ duyệt',
           count: payrollSummary?.pendingApprovalCount || 0,
           amount: payrollSummary?.pendingApprovalAmount || 0,
           to: '/payroll?tab=approvals',
           tone: 'violet',
-          desc: 'Bảng lương HR đã rà soát chờ Hiệu trưởng chốt chi trả'
-        },
-        {
-          key: 'refunds',
-          label: 'Duyệt Hoàn học phí / Tiền ăn',
-          count: pendingRefunds.length,
-          amount: pendingRefundAmount,
-          to: '/finance?tab=refunds',
-          tone: 'emerald',
-          desc: 'Hoàn tiền ăn nghỉ phép hoặc quyết toán thôi học'
+          desc: 'HR đã rà soát, chờ chốt chi trả'
         },
         {
           key: 'operatingExpenses',
-          label: 'Duyệt Đề nghị chi vận hành',
+          label: 'Chi vận hành chờ duyệt',
           count: pendingOperatingExpenses.length,
           amount: pendingExpenseAmount,
           to: '/accounting/operating-expenses',
           tone: 'amber',
-          desc: 'Các khoản chi mua sắm, sửa chữa, sự kiện nhà trường'
+          desc: 'Đề nghị chi sửa chữa, sự kiện trường'
+        },
+        {
+          key: 'refunds',
+          label: 'Hoàn phí chờ duyệt',
+          count: pendingRefunds.length,
+          amount: pendingRefundAmount,
+          to: '/finance?tab=refunds',
+          tone: 'emerald',
+          desc: 'Hoàn tiền ăn nghỉ phép, thôi học'
+        },
+        {
+          key: 'weeklyMenus',
+          label: 'Thực đơn tuần chờ duyệt',
+          count: pendingMenusCount,
+          amount: null,
+          to: '/nutrition',
+          tone: 'teal',
+          desc: 'Thực đơn bán trú tuần mới từ Bếp'
+        },
+        {
+          key: 'procurementRequests',
+          label: 'Đề xuất mua sắm chờ duyệt',
+          count: pendingProcurementRequests.length,
+          amount: pendingProcurementAmount,
+          to: '/assets',
+          tone: 'blue',
+          desc: 'Học cụ, thiết bị & vật tư các bộ phận'
+        },
+        {
+          key: 'profileChanges',
+          label: 'Yêu cầu sửa hồ sơ học sinh',
+          count: pendingProfileChangesCount,
+          amount: null,
+          to: '/student-profile-change-requests',
+          tone: 'indigo',
+          desc: 'Cập nhật người đón hoặc thông tin y tế'
         },
         {
           key: 'leave',
@@ -618,7 +782,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           amount: null,
           to: '/hr?tab=leave',
           tone: 'blue',
-          desc: 'Đơn xin nghỉ của giáo viên và nhân viên các bộ phận'
+          desc: 'Đơn xin nghỉ của giáo viên & nhân viên'
         },
         {
           key: 'studentLeave',
@@ -626,50 +790,61 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           count: pendingStudentLeaveCount,
           amount: null,
           to: '/attendance/leave-requests',
-          tone: 'teal',
-          desc: 'Đơn xin nghỉ phép do phụ huynh gửi chờ nhà trường duyệt'
+          tone: 'rose',
+          desc: 'Đơn xin nghỉ phép do phụ huynh gửi'
         }
       ]
     : [];
 
   const academicCareApprovals = [
     {
+      key: 'weeklyMenus',
+      label: 'Thực đơn tuần chờ duyệt',
+      count: pendingMenusCount,
+      to: '/nutrition',
+      tone: 'amber',
+      desc: 'Kiểm tra thực đơn bán trú & dị ứng'
+    },
+    {
       key: 'leave',
-      label: 'Duyệt nghỉ phép Giáo viên',
+      label: 'Nghỉ phép Giáo viên',
       count: pendingLeaveCount,
       to: '/hr?tab=leave',
       tone: 'blue',
-      desc: 'Xem xét đơn nghỉ & bố trí giáo viên dạy thay lớp'
+      desc: 'Duyệt đơn nghỉ & bố trí dạy thay'
     },
     {
       key: 'studentLeave',
-      label: 'Duyệt đơn xin nghỉ Học sinh',
+      label: 'Đơn xin nghỉ Học sinh',
       count: pendingStudentLeaveCount,
       to: '/attendance/leave-requests',
       tone: 'teal',
-      desc: 'Xác nhận nghỉ có phép cho học sinh để chốt suất ăn bếp'
+      desc: 'Xác nhận nghỉ phép để chốt suất bếp'
     },
     {
       key: 'profileChanges',
-      label: 'Duyệt cập nhật Hồ sơ bé',
+      label: 'Yêu cầu sửa hồ sơ bé',
       count: pendingProfileChangesCount,
       to: '/student-profile-change-requests',
       tone: 'indigo',
-      desc: 'Phụ huynh xin đổi người đón ủy quyền hoặc thông tin y tế'
+      desc: 'Đổi người đón hoặc thông tin y tế'
     },
     {
       key: 'parentFeedback',
-      label: 'Phản hồi Phụ huynh chờ xử lý',
+      label: 'Góp ý Phụ huynh chờ xử lý',
       count: pendingFeedbackCount,
       to: '/parent-feedback',
       tone: 'rose',
-      desc: 'Ý kiến góp ý về chăm sóc, bữa ăn và giảng dạy tại lớp'
+      desc: 'Phản hồi chăm sóc, bữa ăn tại lớp'
     }
   ];
 
   return {
     workspaceMode,
     selectedMonth,
+    selectedCampus,
+    campuses,
+    totalClassroomsAllCampuses: allActiveClassrooms.length,
     today,
     generatedAt: new Date().toISOString(),
     actor: {
@@ -721,7 +896,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       checkedInStaffToday,
       lateStaffToday,
       shortageClassCount: teacherShortages.length,
-      missingTeacherTotal: staffingSnapshot?.missingTeacherTotal || 0,
+      missingTeacherTotal: scopedMissingTeacherTotal,
       teacherShortages,
       pendingLeaveCount,
       pendingLeaves,

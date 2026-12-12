@@ -16,6 +16,13 @@ const {
   markHandoverSlipsDelivered,
   reissueHandoverPassword
 } = require('../controllers/systemUserController');
+const {
+  listCampuses,
+  createCampus,
+  updateCampus,
+  updateCurrentSchoolInfo,
+  deleteCampus
+} = require('../controllers/campusController');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
 
@@ -23,6 +30,14 @@ const router = express.Router();
 
 router.use(auth);
 router.use(require('../middlewares/hrAccessAuditMiddleware')('accounts'));
+
+// Quản lý Thông tin trường & Phân hiệu / Cơ sở (khớp schoolSystemUserRoutes.js)
+router.get('/campuses', roleCheck(['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard']), listCampuses);
+router.post('/campuses', roleCheck(['admin']), createCampus);
+router.put('/campuses/:campusCode', roleCheck(['admin']), updateCampus);
+router.delete('/campuses/:campusCode', roleCheck(['admin']), deleteCampus);
+router.put('/school-info', roleCheck(['admin']), updateCurrentSchoolInfo);
+
 // Quản lý & tự động cấp tài khoản Phụ huynh từ danh sách Học sinh (bỏ bước chờ duyệt thủ công)
 router.get('/parents/auto-sync-preview', roleCheck(['admin', 'principal']), previewAutoSyncParentAccounts);
 router.post('/parents/auto-sync', roleCheck(['admin', 'principal']), autoSyncParentAccounts);

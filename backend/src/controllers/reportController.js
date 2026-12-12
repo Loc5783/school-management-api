@@ -31,7 +31,7 @@ const getDashboardStats = async (req, res) => {
     try {
         const requestedPage = Number.parseInt(req.query.page, 10);
         const requestedLimit = Number.parseInt(req.query.limit, 10);
-        const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+        const page = Number.isInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
         const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 20) : 5;
         const { start: today, end: tomorrow } = getWorkDateRange(
             getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE),
@@ -167,6 +167,9 @@ const getClassReport = async (req, res) => {
     try {
         const { classroomId } = req.params;
         const { date } = req.query; // ngày cụ thể, nếu không có thì lấy hôm nay
+        if (date !== undefined && typeof date !== 'string') {
+            return res.status(400).json({ message: 'Ngày báo cáo không hợp lệ' });
+        }
 
         if (!isValidObjectId(classroomId)) {
             return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
@@ -235,13 +238,14 @@ const getClassReport = async (req, res) => {
 const getFinanceReport = async (req, res) => {
     try {
         const { period } = req.query; // '08-2026'
-        if (!period) {
-            return res.status(400).json({ message: 'Vui lòng cung cấp period (MM-YYYY)' });
+        if (!period || typeof period !== 'string' || !period.trim()) {
+            return res.status(400).json({ message: 'Vui lòng cung cấp period hợp lệ (MM-YYYY)' });
         }
+        const cleanPeriod = period.trim();
 
         const tenantFilter = buildTenantFilter(req);
         // Tất cả hóa đơn trong kỳ
-        const invoices = await TuitionFee.find({ period, status: { $ne: 'cancelled' }, ...tenantFilter })
+        const invoices = await TuitionFee.find({ period: cleanPeriod, status: { $ne: 'cancelled' }, ...tenantFilter })
             .select('totalAmount paidAmount status')
             .lean();
 
@@ -256,7 +260,7 @@ const getFinanceReport = async (req, res) => {
 
         // Chi tiết theo lớp
         const byClass = await TuitionFee.aggregate([
-            { $match: { period, status: { $ne: 'cancelled' }, ...tenantFilter } },
+            { $match: { period: cleanPeriod, status: { $ne: 'cancelled' }, ...tenantFilter } },
             {
                 $group: {
                     _id: '$classroomId',
@@ -274,7 +278,7 @@ const getFinanceReport = async (req, res) => {
         res.json({
             message: 'Lấy báo cáo tài chính thành công',
             data: {
-                period,
+                period: cleanPeriod,
                 totalInvoices,
                 totalAmount,
                 totalPaid,
@@ -341,14 +345,23 @@ const saveReport = async (req, res) => {
 const getReports = async (req, res) => {
     try {
         const { reportType, period, limit = 20 } = req.query;
+        if (reportType !== undefined && typeof reportType !== 'string') {
+            return res.status(400).json({ message: 'Loại báo cáo (reportType) không hợp lệ' });
+        }
+        if (period !== undefined && typeof period !== 'string') {
+            return res.status(400).json({ message: 'Kỳ báo cáo (period) không hợp lệ' });
+        }
         const tenantFilter = buildTenantFilter(req);
         const filter = { ...tenantFilter };
-        if (reportType) filter.reportType = reportType;
-        if (period) filter.period = period;
+        if (typeof reportType === 'string' && reportType.trim()) filter.reportType = reportType.trim();
+        if (typeof period === 'string' && period.trim()) filter.period = period.trim();
+
+        const parsedLimit = Number.parseInt(String(limit ?? '20'), 10);
+        const safeLimit = Number.isSafeInteger(parsedLimit) && parsedLimit > 0 ? Math.min(100, parsedLimit) : 20;
 
         const reports = await Report.find(filter)
             .sort({ generatedAt: -1 })
-            .limit(Math.min(100, Math.max(1, parseInt(limit, 10) || 20)))
+            .limit(safeLimit)
             .lean();
 
         res.json({

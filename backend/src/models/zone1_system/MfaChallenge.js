@@ -28,6 +28,19 @@ const MfaChallengeSchema = new mongoose.Schema({
     required: true,
     default: 0
   },
+  method: {
+    type: String,
+    enum: ['totp', 'email'],
+    default: 'totp'
+  },
+  emailOtpHash: {
+    type: String,
+    default: ''
+  },
+  lastEmailSentAt: {
+    type: Date,
+    default: null
+  },
   usedAt: {
     type: Date,
     default: null

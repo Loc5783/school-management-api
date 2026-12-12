@@ -17,6 +17,7 @@ const { assertTenantContext, buildTenantFilter, resolveTenantContext } = require
 const { getCashbookData } = require('./cashbookController');
 const { buildAccountingReport } = require('./accountingReportController');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
+const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 
 const exportService = require('../services/financeExcelExportService');
 const importService = require('../services/financeExcelImportService');
@@ -220,7 +221,7 @@ const exportInvoices = async (req, res) => {
     assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
 
-    const { classroomId, status, search } = req.query;
+    const { classroomId, campus, status, search } = req.query;
     const filter = { ...tenantFilter };
     const my = parseMonthYearFilter(req.query);
     if (my) {
@@ -237,8 +238,19 @@ const exportInvoices = async (req, res) => {
       }
       filter.classroomId = classroomId;
       className = cls.name;
+    } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
+      const cleanCampus = campus.trim();
+      const campusCond = cleanCampus === 'Cơ sở chính'
+        ? { $or: [{ campus: 'Cơ sở chính' }, { campus: '' }, { campus: null }, { campus: { $exists: false } }] }
+        : { campus: cleanCampus };
+      const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+      filter.classroomId = { $in: campusClasses.map((c) => c._id) };
+      className = cleanCampus;
     }
-    if (status) {
+    if (status !== undefined && status !== '') {
+      if (typeof status !== 'string') {
+        throw httpError('Trạng thái hóa đơn không hợp lệ.', 400);
+      }
       const validStatuses = ['unpaid', 'partial', 'paid', 'cancelled'];
       if (!validStatuses.includes(status)) {
         throw httpError(`Trạng thái "${status}" không hợp lệ.`, 400);
@@ -246,8 +258,20 @@ const exportInvoices = async (req, res) => {
       filter.status = status;
     }
     if (search && String(search).trim()) {
-      const escaped = escapeRegExp(String(search).trim());
-      filter.studentName = { $regex: escaped, $options: 'i' };
+      const trimmedSearch = String(search).trim().slice(0, 120);
+      const vnPattern = buildVietnameseSearchRegex(trimmedSearch);
+      const safeRegex = new RegExp(vnPattern || escapeRegExp(trimmedSearch), 'i');
+      const codeRegex = new RegExp(escapeRegExp(trimmedSearch), 'i');
+      const matchedStudents = await Student.find({
+        ...tenantFilter,
+        $or: [{ fullName: safeRegex }, { studentCode: codeRegex }, { nickname: safeRegex }]
+      }).select('_id').limit(1000).lean();
+      filter.$or = [
+        { studentName: safeRegex },
+        { studentCode: safeRegex },
+        { className: safeRegex },
+        ...(matchedStudents.length ? [{ studentId: { $in: matchedStudents.map((st) => st._id) } }] : [])
+      ];
     }
 
     const invoices = await TuitionFee.find(filter)
@@ -286,7 +310,7 @@ const exportDebts = async (req, res) => {
     assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
 
-    const { classroomId, overdueOnly } = req.query;
+    const { classroomId, campus, overdueOnly } = req.query;
     const filter = {
       status: { $in: ['unpaid', 'partial'] },
       ...tenantFilter
@@ -306,6 +330,14 @@ const exportDebts = async (req, res) => {
       }
       filter.classroomId = classroomId;
       className = cls.name;
+    } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
+      const cleanCampus = campus.trim();
+      const campusCond = cleanCampus === 'Cơ sở chính'
+        ? { $or: [{ campus: 'Cơ sở chính' }, { campus: '' }, { campus: null }, { campus: { $exists: false } }] }
+        : { campus: cleanCampus };
+      const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+      filter.classroomId = { $in: campusClasses.map((c) => c._id) };
+      className = cleanCampus;
     }
 
     const invoices = await TuitionFee.find(filter)

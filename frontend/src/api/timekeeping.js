@@ -13,6 +13,7 @@ export const getPendingCorrections = () => api.get('/timekeeping/corrections/pen
 export const approveCorrection = (id, version, reviewNote = '') => api.patch(`/timekeeping/corrections/${id}/approve`, { version, reviewNote });
 export const rejectCorrection = (id, version, reason) => api.patch(`/timekeeping/corrections/${id}/reject`, { version, reason });
 export const recalculateAttendance = (date) => api.post(`/timekeeping/recalculate/${date}`);
+export const manualTimekeepingOverride = (data) => api.post('/timekeeping/manual-override', data);
 export const createOvertimeRequest = (data) => api.post('/timekeeping/overtime', data);
 export const getMyOvertime = () => api.get('/timekeeping/overtime/me');
 export const getOvertimeRequests = () => api.get('/timekeeping/overtime');

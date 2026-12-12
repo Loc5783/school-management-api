@@ -2,12 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 import { formatFullVnd } from '../utils/currencyFormatters';
 import {
-  changeSuperAdminPassword,
-  disableSuperAdmin2fa,
-  enableSuperAdmin2fa,
-  getSuperAdminMe,
   getSuperAdminSystemSettings,
-  setupSuperAdmin2fa,
+  testSuperAdminSystemEmail,
   updateSuperAdminSystemSettings
 } from '../api/multiSchool';
 
@@ -61,6 +57,17 @@ const emptySettings = {
     basePricePerStudentYear: 100000,
     minBillableStudentsPerSchool: 30,
     allModulePricing: []
+  },
+  emailConfig: {
+    enabled: false,
+    provider: 'gmail',
+    smtpHost: 'smtp.gmail.com',
+    smtpPort: 465,
+    secure: true,
+    senderEmail: '',
+    senderName: 'Hệ thống Quản lý Mầm non Kindexa',
+    hasAppPassword: false,
+    appPassword: ''
   }
 };
 
@@ -71,6 +78,7 @@ const mergeWithDefaults = (raw) => {
     : Array.isArray(raw.saasPricing?.addonCatalog)
       ? raw.saasPricing.addonCatalog
       : [];
+  const rawEmail = raw.emailConfig || {};
   return {
     branding: { ...emptySettings.branding, ...(raw.branding || {}) },
     systemBanner: {
@@ -96,6 +104,17 @@ const mergeWithDefaults = (raw) => {
         pricingMode: m.pricingMode || 'per_student_year',
         price: m.pricingMode === 'included' ? 0 : Math.max(0, Number(m.price) || 0)
       }))
+    },
+    emailConfig: {
+      enabled: Boolean(rawEmail.enabled),
+      provider: rawEmail.provider === 'custom_smtp' ? 'custom_smtp' : 'gmail',
+      smtpHost: rawEmail.smtpHost || 'smtp.gmail.com',
+      smtpPort: Number(rawEmail.smtpPort) || 465,
+      secure: rawEmail.secure !== undefined ? Boolean(rawEmail.secure) : (Number(rawEmail.smtpPort) || 465) === 465,
+      senderEmail: rawEmail.senderEmail || '',
+      senderName: rawEmail.senderName || 'Hệ thống Quản lý Mầm non Kindexa',
+      hasAppPassword: Boolean(rawEmail.hasAppPassword),
+      appPassword: ''
     }
   };
 };
@@ -118,7 +137,6 @@ export default function SuperAdminSettingsPanel({
   schools = [],
   superUser = null,
   onSaved,
-  onSuperUserUpdated,
   onNavigateSection
 }) {
   const [form, setForm] = useState(() => mergeWithDefaults(initialSettings));
@@ -128,34 +146,13 @@ export default function SuperAdminSettingsPanel({
   const savingLockRef = useRef(false);
   const [notice, setNotice] = useState(null);
 
-  // Form đổi mật khẩu & tài khoản SuperAdmin ngay tại trang Cài đặt Hệ thống
-  const [secForm, setSecForm] = useState({
-    newUsername: null,
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
-  const [savingSec, setSavingSec] = useState(false);
-  const savingSecLockRef = useRef(false);
-  const [secNotice, setSecNotice] = useState(null);
-  const [showSecPwd, setShowSecPwd] = useState({ current: false, next: false, confirm: false });
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(superUser?.twoFactorEnabled));
-  const [twoFactorPwd, setTwoFactorPwd] = useState('');
-  const [twoFactorSetupData, setTwoFactorSetupData] = useState(null);
-  const [twoFactorOtp, setTwoFactorOtp] = useState('');
-  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
-
-  const effectiveSecUsername = secForm.newUsername ?? (superUser?.username || 'admin');
-
-  useEffect(() => {
-    getSuperAdminMe()
-      .then((res) => {
-        if (res.data?.data) {
-          setTwoFactorEnabled(Boolean(res.data.data.twoFactorEnabled));
-        }
-      })
-      .catch(() => {});
-  }, []);
+  // Trạng thái hiển thị & gửi thử Máy chủ Gmail SMTP Hệ thống
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [testRecipient, setTestRecipient] = useState(
+    superUser?.email || superUser?.profile?.email || ''
+  );
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailNotice, setTestEmailNotice] = useState(null);
 
   useEffect(() => {
     if (initialSettings) return undefined;
@@ -314,6 +311,22 @@ export default function SuperAdminSettingsPanel({
       return;
     }
 
+    const cleanSenderGmail = String(form.emailConfig.senderEmail || '').trim().toLowerCase();
+    if (cleanSenderGmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanSenderGmail)) {
+      setNotice({ type: 'error', text: 'Địa chỉ Gmail hệ thống gửi đi chưa đúng định dạng email.' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const hasNewAppPass = String(form.emailConfig.appPassword || '').replace(/\s+/g, '').length > 0;
+    if (form.emailConfig.enabled && (!cleanSenderGmail || (!form.emailConfig.hasAppPassword && !hasNewAppPass))) {
+      setNotice({
+        type: 'error',
+        text: 'Để bật dịch vụ gửi Gmail hệ thống, vui lòng nhập đầy đủ Địa chỉ Gmail gửi đi và Mật khẩu ứng dụng 16 ký tự.'
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     savingLockRef.current = true;
     setSaving(true);
     setNotice(null);
@@ -340,47 +353,30 @@ export default function SuperAdminSettingsPanel({
     }
   };
 
-  const handleSaveSuperAdminCredentials = async (e) => {
-    e.preventDefault();
-    if (savingSecLockRef.current || savingSec) return;
-    if (secForm.newPassword.length < 12) {
-      setSecNotice({ type: 'error', text: 'Mật khẩu mới của SuperAdmin bắt buộc tối thiểu 12 ký tự để đảm bảo an toàn.' });
+  const handleSendTestEmail = async () => {
+    const cleanTarget = String(testRecipient || '').trim().toLowerCase();
+    if (!cleanTarget || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget)) {
+      setTestEmailNotice({ type: 'error', text: 'Vui lòng nhập địa chỉ Gmail người nhận hợp lệ để gửi thử.' });
       return;
     }
-    if (secForm.newPassword !== secForm.confirmPassword) {
-      setSecNotice({ type: 'error', text: 'Mật khẩu xác nhận chưa trùng khớp với mật khẩu mới.' });
-      return;
-    }
-
-    savingSecLockRef.current = true;
-    setSavingSec(true);
-    setSecNotice(null);
+    setTestingEmail(true);
+    setTestEmailNotice(null);
     try {
-      const res = await changeSuperAdminPassword({
-        newUsername: effectiveSecUsername.trim(),
-        currentPassword: secForm.currentPassword,
-        newPassword: secForm.newPassword
+      const res = await testSuperAdminSystemEmail({
+        recipientEmail: cleanTarget,
+        emailConfig: form.emailConfig
       });
-      if (res.data?.token && res.data?.user) {
-        localStorage.setItem('superadmin_token', res.data.token);
-        localStorage.setItem('superadmin_user', JSON.stringify(res.data.user));
-        localStorage.setItem('token', res.data.token);
-        localStorage.setItem('user', JSON.stringify(res.data.user));
-        onSuperUserUpdated?.(res.data.user);
-      }
-      setSecForm({ newUsername: res.data?.user?.username ?? effectiveSecUsername.trim(), currentPassword: '', newPassword: '', confirmPassword: '' });
-      setSecNotice({
+      setTestEmailNotice({
         type: 'success',
-        text: 'Đã cập nhật tài khoản & mật khẩu Quản trị Tổng thành công (các phiên đăng nhập cũ đã được thu hồi).'
+        text: res.data?.message || `Đã gửi email kiểm tra thành công tới ${cleanTarget}!`
       });
     } catch (err) {
-      setSecNotice({
+      setTestEmailNotice({
         type: 'error',
-        text: err.response?.data?.message || 'Không thể cập nhật mật khẩu SuperAdmin. Vui lòng kiểm tra mật khẩu hiện tại.'
+        text: err.response?.data?.message || 'Không thể gửi email kiểm tra. Vui lòng kiểm tra lại cấu hình Gmail.'
       });
     } finally {
-      savingSecLockRef.current = false;
-      setSavingSec(false);
+      setTestingEmail(false);
     }
   };
 
@@ -1008,6 +1004,232 @@ export default function SuperAdminSettingsPanel({
             </div>
           </section>
 
+          {/* KHỐI 5: CẤU HÌNH MÁY CHỦ GMAIL / EMAIL HỆ THỐNG (SMTP DÙNG CHUNG TOÀN NỀN TẢNG) */}
+          <section className="hn-form-section-card">
+            <div className="hn-section-head">
+              <span className="hn-section-icon green">
+                <Icon name="mail" size={20} />
+              </span>
+              <div>
+                <h3>5. Cấu hình Máy chủ Gmail / Email Hệ thống (SMTP)</h3>
+                <p>
+                  Kênh gửi email tự động cấp hệ thống (gửi mã xác thực 2FA 6 chữ số về Gmail, thông báo bảo mật và cảnh báo quản trị). Mật khẩu ứng dụng được mã hóa AES-256-GCM trên máy chủ.
+                </p>
+              </div>
+            </div>
+
+            <div className="hn-fields-stack">
+              <label className={`hn-switch-card ${form.emailConfig.enabled ? 'is-on' : ''}`}>
+                <div className="hn-switch-copy">
+                  <strong>Bật Dịch vụ Gửi Email / Gmail Tự động Toàn Hệ thống</strong>
+                  <span>
+                    Cho phép hệ thống gửi mã bảo mật 6 chữ số (2FA qua Gmail) và thông báo vận hành từ địa chỉ Gmail chính thức bên dưới.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  className="hn-switch-input"
+                  checked={form.emailConfig.enabled}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      emailConfig: { ...form.emailConfig, enabled: e.target.checked }
+                    })
+                  }
+                />
+                <span className="hn-switch-pill" aria-hidden="true" />
+              </label>
+
+              <div className="hn-grid-2">
+                <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-smtp-sender-email">
+                    Địa chỉ Gmail hệ thống gửi đi <span className="hn-field-req">*</span>
+                  </label>
+                  <input
+                    id="sa-smtp-sender-email"
+                    type="email"
+                    placeholder="VD: hethong.kindexa@gmail.com"
+                    value={form.emailConfig.senderEmail}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        emailConfig: { ...form.emailConfig, senderEmail: e.target.value }
+                      })
+                    }
+                  />
+                  <span className="hn-field-hint">Tài khoản Gmail hoặc Google Workspace dùng làm hộp thư gửi đi</span>
+                </div>
+
+                <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-smtp-sender-name">
+                    Tên người gửi hiển thị trong hộp thư đến
+                  </label>
+                  <input
+                    id="sa-smtp-sender-name"
+                    placeholder="Hệ thống Quản lý Mầm non Kindexa"
+                    value={form.emailConfig.senderName}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        emailConfig: { ...form.emailConfig, senderName: e.target.value }
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="hn-grid-2">
+                <div className="hn-field">
+                  <label className="hn-field-label" htmlFor="sa-smtp-app-pwd">
+                    Mật khẩu ứng dụng Gmail (16 ký tự — Google App Password){' '}
+                    {!form.emailConfig.hasAppPassword && <span className="hn-field-req">*</span>}
+                  </label>
+                  <div className="sa-password-input-wrap">
+                    <input
+                      id="sa-smtp-app-pwd"
+                      type={showSmtpPass ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder={
+                        form.emailConfig.hasAppPassword
+                          ? '•••• •••• •••• •••• (Để trống nếu giữ nguyên mật khẩu đã lưu)'
+                          : 'Nhập 16 ký tự Mật khẩu ứng dụng Google (VD: abcd efgh ijkl mnop)'
+                      }
+                      value={form.emailConfig.appPassword}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailConfig: { ...form.emailConfig, appPassword: e.target.value }
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="sa-password-eye-btn"
+                      data-no-progress="true"
+                      onClick={() => setShowSmtpPass((v) => !v)}
+                    >
+                      {showSmtpPass ? 'Ẩn' : 'Hiện'}
+                    </button>
+                  </div>
+                  <span className="hn-field-hint" style={{ color: form.emailConfig.hasAppPassword ? '#15803d' : '#64748b' }}>
+                    {form.emailConfig.hasAppPassword
+                      ? '✓ Máy chủ đã lưu khóa mã hóa Mật khẩu ứng dụng. Chỉ nhập lại khi bạn muốn thay khóa mới.'
+                      : 'Hệ thống tự động bỏ khoảng trắng khi bạn dán mã 16 ký tự từ Google.'}
+                  </span>
+                </div>
+
+                <div className="hn-grid-2" style={{ gap: 10 }}>
+                  <div className="hn-field">
+                    <label className="hn-field-label" htmlFor="sa-smtp-host">
+                      Máy chủ SMTP
+                    </label>
+                    <input
+                      id="sa-smtp-host"
+                      value={form.emailConfig.smtpHost}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          emailConfig: { ...form.emailConfig, smtpHost: e.target.value }
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="hn-field">
+                    <label className="hn-field-label" htmlFor="sa-smtp-port">
+                      Cổng &amp; Chuẩn bảo mật
+                    </label>
+                    <select
+                      id="sa-smtp-port"
+                      value={String(form.emailConfig.smtpPort)}
+                      onChange={(e) => {
+                        const port = Number(e.target.value) || 465;
+                        setForm({
+                          ...form,
+                          emailConfig: {
+                            ...form.emailConfig,
+                            smtpPort: port,
+                            secure: port === 465
+                          }
+                        });
+                      }}
+                    >
+                      <option value="465">465 (SSL/TLS — Khuyên dùng)</option>
+                      <option value="587">587 (STARTTLS)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* HƯỚNG DẪN TẠO GOOGLE APP PASSWORD 3 BƯỚC NGẮN GỌN */}
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 11,
+                  background: '#F8FAFC',
+                  border: '1px solid #CBD5E1',
+                  fontSize: 12.8,
+                  color: '#334155',
+                  lineHeight: 1.55
+                }}
+              >
+                <strong style={{ color: '#0F172A', display: 'block', marginBottom: 3 }}>
+                  Hướng dẫn lấy Mật khẩu ứng dụng Gmail (16 ký tự) trong 30 giây:
+                </strong>
+                1. Đăng nhập Gmail gửi đi → Mở <strong>Quản lý Tài khoản Google → Bảo mật</strong> và bật <strong>Xác minh 2 bước</strong>.<br />
+                2. Tìm mục <strong>Mật khẩu ứng dụng (App Passwords)</strong> → Đặt tên <em>&quot;Kindexa&quot;</em> → Bấm <strong>Tạo</strong>.<br />
+                3. Sao chép chuỗi <strong>16 ký tự</strong> Google cấp và dán vào ô Mật khẩu ứng dụng ở trên (không dùng mật khẩu đăng nhập Gmail thông thường).
+              </div>
+
+              {/* KHUNG GỬI THỬ EMAIL KIỂM TRA KẾT NỐI TRỰC TIẾP */}
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: '#F0FDF4',
+                  border: '1.5px solid #86EFAC',
+                  display: 'grid',
+                  gap: 10
+                }}
+              >
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: '#14532D' }}>
+                  Kiểm tra kết nối Máy chủ Gmail ngay tại đây (có thể thử trước hoặc sau khi Lưu)
+                </div>
+
+                {testEmailNotice && (
+                  <div
+                    className={testEmailNotice.type === 'error' ? 'form-error' : 'timekeeping-notice success'}
+                    role="status"
+                    style={{ margin: 0 }}
+                  >
+                    <Icon name={testEmailNotice.type === 'error' ? 'alertCircle' : 'check'} size={15} />
+                    <span>{testEmailNotice.text}</span>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="email"
+                    placeholder="Nhập địa chỉ Gmail nhận thử (VD: gmailcuaban@gmail.com)"
+                    value={testRecipient}
+                    onChange={(e) => setTestRecipient(e.target.value)}
+                    style={{ flex: '1 1 260px', minWidth: 0, background: '#FFFFFF' }}
+                  />
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    data-no-progress="true"
+                    disabled={testingEmail || !testRecipient.trim()}
+                    onClick={() => void handleSendTestEmail()}
+                  >
+                    <Icon name="send" size={15} />
+                    <span>{testingEmail ? 'Đang kết nối Gmail...' : 'Gửi Email kiểm tra kết nối'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* THANH LƯU CẤU HÌNH NỀN TẢNG */}
           <div className="hn-settings-save-bar">
             <div className={`hn-save-status ${hasUnsavedChanges ? 'dirty' : ''}`}>
@@ -1042,309 +1264,6 @@ export default function SuperAdminSettingsPanel({
             </div>
           </div>
         </form>
-
-        {/* KHỐI 5: BẢO MẬT TÀI KHOẢN QUẢN TRỊ TỔNG (SUPERADMIN CREDENTIALS) */}
-        <form className="hn-form-section-card" autoComplete="off" noValidate onSubmit={handleSaveSuperAdminCredentials}>
-          <div className="hn-section-head">
-            <span className="hn-section-icon purple">
-              <Icon name="users" size={20} />
-            </span>
-            <div>
-              <h3>5. Bảo mật Tài khoản Quản trị Tổng (@{superUser?.username || effectiveSecUsername || 'admin'})</h3>
-              <p>
-                Đổi tên đăng nhập hoặc mật khẩu của Tổng Admin. Sau khi lưu, hệ thống tự động nâng khóa phiên để đăng xuất các thiết bị lạ.
-              </p>
-            </div>
-          </div>
-
-          {secNotice && (
-            <div
-              className={secNotice.type === 'error' ? 'form-error' : 'timekeeping-notice success'}
-              role="status"
-              style={{ marginBottom: 16 }}
-            >
-              <Icon name={secNotice.type === 'error' ? 'alertCircle' : 'check'} size={16} />
-              <span>{secNotice.text}</span>
-            </div>
-          )}
-
-          <div className="hn-fields-stack">
-            <div className="hn-grid-2">
-              <div className="hn-field">
-                <label className="hn-field-label" htmlFor="sa-sec-username">
-                  Tên đăng nhập SuperAdmin <span className="hn-field-req">*</span>
-                </label>
-                <input
-                  id="sa-sec-username"
-                  required
-                  autoComplete="off"
-                  value={effectiveSecUsername}
-                  onChange={(e) => setSecForm({ ...secForm, newUsername: e.target.value })}
-                />
-              </div>
-
-              <div className="hn-field">
-                <label className="hn-field-label" htmlFor="sa-sec-cur-pwd">
-                  Mật khẩu hiện tại <span className="hn-field-req">*</span>
-                </label>
-                <div className="sa-password-input-wrap">
-                  <input
-                    id="sa-sec-cur-pwd"
-                    type={showSecPwd.current ? 'text' : 'password'}
-                    required
-                    autoComplete="current-password"
-                    placeholder="Nhập mật khẩu đang dùng"
-                    value={secForm.currentPassword}
-                    onChange={(e) => setSecForm({ ...secForm, currentPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="sa-password-eye-btn"
-                    data-no-progress="true"
-                    onClick={() => setShowSecPwd((p) => ({ ...p, current: !p.current }))}
-                  >
-                    {showSecPwd.current ? 'Ẩn' : 'Hiện'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="hn-grid-2">
-              <div className="hn-field">
-                <label className="hn-field-label" htmlFor="sa-sec-new-pwd">
-                  Mật khẩu mới <span className="hn-field-req">*</span>
-                </label>
-                <div className="sa-password-input-wrap">
-                  <input
-                    id="sa-sec-new-pwd"
-                    type={showSecPwd.next ? 'text' : 'password'}
-                    required
-                    minLength={12}
-                    autoComplete="new-password"
-                    placeholder="Tối thiểu 12 ký tự"
-                    value={secForm.newPassword}
-                    onChange={(e) => setSecForm({ ...secForm, newPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="sa-password-eye-btn"
-                    data-no-progress="true"
-                    onClick={() => setShowSecPwd((p) => ({ ...p, next: !p.next }))}
-                  >
-                    {showSecPwd.next ? 'Ẩn' : 'Hiện'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="hn-field">
-                <label className="hn-field-label" htmlFor="sa-sec-confirm-pwd">
-                  Xác nhận mật khẩu mới <span className="hn-field-req">*</span>
-                </label>
-                <div className="sa-password-input-wrap">
-                  <input
-                    id="sa-sec-confirm-pwd"
-                    type={showSecPwd.confirm ? 'text' : 'password'}
-                    required
-                    minLength={12}
-                    autoComplete="new-password"
-                    placeholder="Nhập lại mật khẩu mới (>= 12 ký tự)"
-                    value={secForm.confirmPassword}
-                    onChange={(e) => setSecForm({ ...secForm, confirmPassword: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="sa-password-eye-btn"
-                    data-no-progress="true"
-                    onClick={() => setShowSecPwd((p) => ({ ...p, confirm: !p.confirm }))}
-                  >
-                    {showSecPwd.confirm ? 'Ẩn' : 'Hiện'}
-                  </button>
-                </div>
-                {secForm.confirmPassword && (
-                  <span
-                    className="hn-field-hint"
-                    style={{
-                      color: secForm.newPassword === secForm.confirmPassword ? '#15803d' : '#dc2626',
-                      fontWeight: 600
-                    }}
-                  >
-                    {secForm.newPassword === secForm.confirmPassword
-                      ? 'Mật khẩu xác nhận đã khớp'
-                      : 'Mật khẩu xác nhận chưa trùng khớp'}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-              <button
-                type="submit"
-                className="button button-primary"
-                disabled={savingSec}
-                aria-busy={savingSec}
-              >
-                <Icon name="lock" size={15} />
-                <span>{savingSec ? 'Đang cập nhật bảo mật...' : 'Cập nhật Tài khoản & Mật khẩu SuperAdmin'}</span>
-              </button>
-            </div>
-          </div>
-        </form>
-
-        {/* KHỐI 6: XÁC THỰC 2 LỚP (2FA TOTP GOOGLE / MICROSOFT AUTHENTICATOR) CHO SUPERADMIN */}
-        <div className="hn-form-section-card">
-          <div className="hn-section-head">
-            <span className="hn-section-icon green">
-              <Icon name="shield" size={20} />
-            </span>
-            <div>
-              <h3>6. Xác thực 2 lớp (2FA Authenticator) — Quản trị Tổng</h3>
-              <p>
-                Bảo vệ tuyệt đối tài khoản SuperAdmin bằng mã OTP 6 chữ số thay đổi mỗi 30 giây. Trạng thái hiện tại:{' '}
-                <strong style={{ color: twoFactorEnabled ? '#15803d' : '#b45309' }}>
-                  {twoFactorEnabled ? '✓ Đang BẬT 2FA' : '○ Đang TẮT (Chủ động bật khi cần)'}
-                </strong>
-              </p>
-            </div>
-          </div>
-
-          <div className="hn-fields-stack">
-            {!twoFactorEnabled ? (
-              <>
-                <div className="hn-grid-2">
-                  <div className="hn-field">
-                    <label className="hn-field-label">Nhập mật khẩu hiện tại để tạo khóa 2FA</label>
-                    <input
-                      type="password"
-                      placeholder="Mật khẩu SuperAdmin hiện tại"
-                      value={twoFactorPwd}
-                      onChange={(e) => setTwoFactorPwd(e.target.value)}
-                    />
-                  </div>
-                  <div className="hn-field" style={{ display: 'flex', alignItems: 'flex-end' }}>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      disabled={twoFactorBusy || !twoFactorPwd}
-                      onClick={async () => {
-                        setTwoFactorBusy(true);
-                        setSecNotice(null);
-                        try {
-                          const res = await setupSuperAdmin2fa({ currentPassword: twoFactorPwd });
-                          setTwoFactorSetupData(res.data?.data || null);
-                          setSecNotice({ type: 'success', text: 'Đã tạo khóa 2FA. Hãy nhập khóa vào ứng dụng Authenticator và xác nhận mã 6 số.' });
-                        } catch (err) {
-                          setSecNotice({ type: 'error', text: err.response?.data?.message || 'Không thể khởi tạo 2FA.' });
-                        } finally {
-                          setTwoFactorBusy(false);
-                        }
-                      }}
-                    >
-                      <Icon name="lock" size={15} /> Khởi tạo khóa 2FA (Authenticator)
-                    </button>
-                  </div>
-                </div>
-
-                {twoFactorSetupData && (
-                  <div style={{ padding: 14, borderRadius: 12, background: '#EFFBD9', border: '1px solid #BFE3C6' }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: '#1B6B32', marginBottom: 6 }}>
-                      Bước 2: Nhập khóa Base32 dưới đây vào Google Authenticator / Authy:
-                    </div>
-                    <code style={{ display: 'inline-block', padding: '6px 10px', borderRadius: 8, background: '#FFF', border: '1px solid #CBD5E1', fontSize: 14, fontWeight: 800 }}>
-                      {twoFactorSetupData.secret}
-                    </code>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        placeholder="Nhập mã 6 chữ số"
-                        value={twoFactorOtp}
-                        onChange={(e) => setTwoFactorOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        style={{ maxWidth: 180 }}
-                      />
-                      <button
-                        type="button"
-                        className="button button-primary"
-                        disabled={twoFactorBusy || twoFactorOtp.length !== 6}
-                        onClick={async () => {
-                          setTwoFactorBusy(true);
-                          try {
-                            await enableSuperAdmin2fa({ totpCode: twoFactorOtp });
-                            setTwoFactorEnabled(true);
-                            setTwoFactorSetupData(null);
-                            setTwoFactorOtp('');
-                            setTwoFactorPwd('');
-                            if (superUser) {
-                              const nextUser = { ...superUser, twoFactorEnabled: true };
-                              localStorage.setItem('superadmin_user', JSON.stringify(nextUser));
-                              onSuperUserUpdated?.(nextUser);
-                            }
-                            setSecNotice({ type: 'success', text: 'Đã BẬT Xác thực 2 lớp (2FA) thành công!' });
-                          } catch (err) {
-                            setSecNotice({ type: 'error', text: err.response?.data?.message || 'Mã OTP không chính xác.' });
-                          } finally {
-                            setTwoFactorBusy(false);
-                          }
-                        }}
-                      >
-                        ✓ Xác nhận &amp; Bật 2FA
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="hn-grid-2">
-                <div className="hn-field">
-                  <label className="hn-field-label">Mật khẩu hiện tại (để tắt 2FA nếu cần)</label>
-                  <input
-                    type="password"
-                    placeholder="Nhập mật khẩu SuperAdmin"
-                    value={twoFactorPwd}
-                    onChange={(e) => setTwoFactorPwd(e.target.value)}
-                  />
-                </div>
-                <div className="hn-field" style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="Mã 6 số 2FA"
-                    value={twoFactorOtp}
-                    onChange={(e) => setTwoFactorOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    style={{ maxWidth: 130 }}
-                  />
-                  <button
-                    type="button"
-                    className="button button-danger"
-                    disabled={twoFactorBusy || !twoFactorPwd}
-                    onClick={async () => {
-                      setTwoFactorBusy(true);
-                      try {
-                        await disableSuperAdmin2fa({ currentPassword: twoFactorPwd, totpCode: twoFactorOtp });
-                        setTwoFactorEnabled(false);
-                        setTwoFactorPwd('');
-                        setTwoFactorOtp('');
-                        if (superUser) {
-                          const nextUser = { ...superUser, twoFactorEnabled: false };
-                          localStorage.setItem('superadmin_user', JSON.stringify(nextUser));
-                          onSuperUserUpdated?.(nextUser);
-                        }
-                        setSecNotice({ type: 'success', text: 'Đã tắt Xác thực 2 lớp (2FA).' });
-                      } catch (err) {
-                        setSecNotice({ type: 'error', text: err.response?.data?.message || 'Không thể tắt 2FA.' });
-                      } finally {
-                        setTwoFactorBusy(false);
-                      }
-                    }}
-                  >
-                    Tắt 2FA
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI — LUÔN PHẢN ÁNH ĐÚNG TRẠNG THÁI ĐÃ LƯU TRÊN MÁY CHỦ (V-02) */}
@@ -1430,13 +1349,44 @@ export default function SuperAdminSettingsPanel({
                 {savedSnapshot.securityPolicy.antiBotShieldEnabled ? 'Đang bảo vệ' : 'Đang tắt'}
               </strong>
             </div>
+            <div className="hn-summary-row">
+              <span>Máy chủ Gmail SMTP</span>
+              <strong style={{ color: savedSnapshot.emailConfig?.enabled ? '#15803d' : '#b45309' }}>
+                {savedSnapshot.emailConfig?.enabled
+                  ? `Đang bật (${savedSnapshot.emailConfig.senderEmail || 'SMTP'})`
+                  : 'Chưa bật'}
+              </strong>
+            </div>
           </div>
         </div>
 
         {onNavigateSection && (
           <div className="hn-summary-card" style={{ background: '#FFFDF7', borderColor: '#DFD3B6' }}>
-            <p className="card-kicker">LỐI TẮT ĐIỀU HÀNH NHANH</p>
+            <p className="card-kicker">LỐI TẮT ĐIỀU HÀNH &amp; CÁ NHÂN</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                data-no-progress="true"
+                onClick={() => onNavigateSection('profile')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 12px',
+                  borderRadius: 11,
+                  background: '#ECFDF5',
+                  border: '1.5px solid #86EFAC',
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: '#14532D',
+                  cursor: 'pointer'
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Icon name="shieldCheck" size={15} /> Tài khoản &amp; Bảo mật Cá nhân (@{superUser?.username || 'admin'})
+                </span>
+                <Icon name="chevronRight" size={15} />
+              </button>
               <button
                 type="button"
                 data-no-progress="true"

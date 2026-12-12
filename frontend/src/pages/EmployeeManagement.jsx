@@ -20,6 +20,7 @@ import {
   getEmployees,
   getEmployeeHistory,
   getStaffAccounts,
+  logSensitiveHrAccess,
   mergeDuplicateEmployees,
   syncStaffAccounts,
   updateEmployee,
@@ -77,6 +78,7 @@ const salaryInMonth = (form) => Number(form.baseSalary || 0) * (form.salaryUnit 
 const positionText = {
   principal: 'Hiệu trưởng',
   vice_principal: 'Phó hiệu trưởng',
+  general_supervisor: 'Tổng phụ trách',
   head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
   youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
@@ -129,16 +131,6 @@ const payrollRoleFromAccountRole = (role) => ({
   guard: 'guard',
   hr: 'hr'
 }[role] || 'teacher');
-
-const defaultPositionByAccountRole = (accountRole) => ({
-  admin: 'principal',
-  principal: 'principal',
-  teacher: 'teacher',
-  accountant: 'accountant',
-  chef: 'chef',
-  guard: 'security',
-  hr: 'hr'
-}[accountRole] || 'teacher');
 
 const suggestNextSequentialEmployeeCode = (employeeList = []) => {
   const used = new Set();
@@ -193,7 +185,7 @@ const emptyEmployeeForm = {
   email: '',
   address: '',
   campus: 'Cơ sở chính',
-  departmentCode: 'KINDERGARTEN_BLOCK',
+  departmentCode: '',
   position: '',
   payrollRole: 'teacher',
   status: 'active',
@@ -356,8 +348,8 @@ const formatHistoryFieldValue = (key, rawVal) => {
 export default function EmployeeManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const initialUser = getStoredUser();
-  const userRole = initialUser.role || '';
+  const initialUser = getStoredUser() || {};
+  const userRole = initialUser?.role || '';
   const hasTimekeeping = isTenantModuleEnabled('timekeeping');
   const hasStudentTransfer = isTenantModuleEnabled('students') && isTenantModuleEnabled('classrooms');
   const hasNotifications = isTenantModuleEnabled('notifications');
@@ -369,7 +361,7 @@ export default function EmployeeManagement() {
     ...(hasTimekeeping ? ['timekeeping', 'devices'] : []),
     'leave',
     ...(hasNotifications ? ['internal'] : []),
-    ...(userRole === 'admin' ? ['audit'] : [])
+    ...(['admin', 'principal', 'hr'].includes(userRole) ? ['audit'] : [])
   ];
   const [tab, setTab] = useState(validTabs.includes(initialTab) ? initialTab : 'employees');
 
@@ -404,12 +396,23 @@ export default function EmployeeManagement() {
   // Bộ lọc tìm kiếm nhanh, chế độ che thông tin nhạy cảm (***) & phân trang ngay trên bảng Nhân sự
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [departmentFilter, setDepartmentFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
   const [empPage, setEmpPage] = useState(1);
   const [mergingDuplicates, setMergingDuplicates] = useState(false);
   const [showSensitiveTable, setShowSensitiveTable] = useState(false);
   const [revealedRowIds, setRevealedRowIds] = useState(() => new Set());
+
+  // Modal từ chối đơn chấm công bù (thay thế hoàn toàn window.prompt trình duyệt)
+  const [rejectingCorrection, setRejectingCorrection] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejectSaving, setRejectSaving] = useState(false);
+
+  // Modal tóm tắt Phiếu bàn giao tài khoản mới ngay sau khi tạo nhân sự cấp TK thành công
+  const [handoverSummary, setHandoverSummary] = useState(null);
+  const [copiedHandover, setCopiedHandover] = useState(false);
 
   // Trạng thái chọn Ảnh thẻ & Tệp đa phương tiện chờ tải lên trong Modal Thêm/Sửa
   const [pendingAvatarFile, setPendingAvatarFile] = useState(null);
@@ -418,12 +421,22 @@ export default function EmployeeManagement() {
   const [draftMediaCategory, setDraftMediaCategory] = useState('DEGREE_CERT');
   const [draftMediaTitle, setDraftMediaTitle] = useState('');
 
-  const toggleRowSensitive = useCallback((empId) => {
+  const toggleRowSensitive = useCallback((emp) => {
+    const empId = emp?._id || emp;
+    const key = String(empId);
     setRevealedRowIds((prev) => {
       const next = new Set(prev);
-      const key = String(empId);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+        logSensitiveHrAccess({
+          scope: 'row',
+          employeeId: key,
+          employeeCode: emp?.employeeCode || '',
+          employeeName: emp?.fullName || ''
+        }).catch(() => {});
+      }
       return next;
     });
   }, []);
@@ -504,7 +517,7 @@ export default function EmployeeManagement() {
       'employees',
       ...(hasTimekeeping ? ['timekeeping'] : []),
       ...(canReviewHr && hasTimekeeping ? ['devices'] : []),
-      ...(role === 'admin' ? ['audit'] : []),
+      ...(canReviewHr ? ['audit'] : []),
       ...(canReviewHr ? ['staffing'] : []),
       ...(canManageHr && hasStudentTransfer ? ['transfers'] : []),
       ...(canManageHr && hasNotifications ? ['internal'] : []),
@@ -537,6 +550,12 @@ export default function EmployeeManagement() {
       if (!/^[0-9+().\s-]{8,20}$/.test(String(form.phone || '').trim()) || cleanPhoneDigits.length < 9 || cleanPhoneDigits.length > 15) {
         setModalSection('identity');
         setFormError('Số điện thoại nhân sự không hợp lệ (cần từ 9–15 chữ số).');
+        return;
+      }
+      const cleanIdCard = String(form.idCard || '').trim();
+      if (cleanIdCard && !/^(?:\d{9}|\d{12})$/.test(cleanIdCard)) {
+        setModalSection('identity');
+        setFormError('Số CCCD/CMND phải gồm đúng 9 hoặc 12 chữ số.');
         return;
       }
       const monthlySalary = salaryInMonth(form);
@@ -680,6 +699,16 @@ export default function EmployeeManagement() {
       if (pendingAvatarPreview) {
         URL.revokeObjectURL(pendingAvatarPreview);
       }
+      const createdLoginSnapshot = isCreatingAccountInline
+        ? {
+            fullName: savedRes?.data?.data?.fullName || String(form.fullName || '').trim(),
+            employeeCode: savedRes?.data?.data?.employeeCode || String(form.employeeCode || '').trim(),
+            positionLabel: positionText[form.position] || form.position || '',
+            username: String(form.accountUsername || '').trim(),
+            password: String(form.accountPassword || '')
+          }
+        : null;
+
       setPendingAvatarFile(null);
       setPendingAvatarPreview('');
       setPendingMediaQueue([]);
@@ -687,6 +716,10 @@ export default function EmployeeManagement() {
       setFormError('');
       setEditingEmployee(null);
       setForm(emptyEmployeeForm);
+      if (createdLoginSnapshot) {
+        setCopiedHandover(false);
+        setHandoverSummary(createdLoginSnapshot);
+      }
       await load();
       setNotice({
         type: 'success',
@@ -738,6 +771,8 @@ export default function EmployeeManagement() {
     setEditingEmployee(employee);
     setShowInitialPassword(false);
     const suggestedCode = !employee && !linkedAccount ? suggestNextSequentialEmployeeCode(employees) : '';
+    const initialPos = employee?.position || linkedAccount?.employeeInfo?.position || linkedAccount?.suggestedPosition || '';
+    const rawInitialDept = employee?.departmentCode || employee?.departmentName || linkedAccount?.employeeInfo?.departmentCode || '';
     setForm({
       accountMode: employee || linkedAccount ? 'link_existing' : 'create_new',
       accountUsername: '',
@@ -760,10 +795,7 @@ export default function EmployeeManagement() {
       email: employee?.email || linkedAccount?.profile?.email || '',
       address: employee?.address || linkedAccount?.profile?.address || '',
       campus: employee?.campus || campusOptions[0] || 'Cơ sở chính',
-      departmentCode: resolveDepartmentCode(
-        employee?.departmentCode || employee?.departmentName || linkedAccount?.employeeInfo?.departmentCode,
-        employee?.position || linkedAccount?.employeeInfo?.position || 'teacher'
-      ),
+      departmentCode: rawInitialDept || initialPos ? resolveDepartmentCode(rawInitialDept, initialPos) : '',
       status: employee?.status || 'active',
       degree: qual.degree || '',
       major: qual.major || '',
@@ -790,7 +822,7 @@ export default function EmployeeManagement() {
       contractSignedDate: profileDate(employee?.contractSignedDate),
       contractStartDate: profileDate(employee?.contractStartDate),
       endDate: profileDate(employee?.endDate),
-      position: employee?.position || linkedAccount?.employeeInfo?.position || linkedAccount?.suggestedPosition || '',
+      position: initialPos,
       payrollRole: linkedAccount?.role
         ? payrollRoleFromAccountRole(linkedAccount.role)
         : (employee?.payrollRole || linkedAccount?.suggestedPayrollRole || 'teacher'),
@@ -864,20 +896,61 @@ export default function EmployeeManagement() {
     }
   };
 
-  const handleRejectCorrection = async (id) => {
-    const reason = window.prompt('Nhập lý do từ chối đơn chấm công bù:');
-    if (reason === null) return;
-    if (!reason.trim()) {
-      setNotice({ type: 'error', text: 'Vui lòng nhập lý do từ chối rõ ràng.' });
+  const openRejectCorrectionModal = (id) => {
+    const request = pendingCorrections.find((item) => item._id === id);
+    if (!request) return;
+    setRejectingCorrection(request);
+    setRejectReason('');
+    setRejectError('');
+  };
+
+  const submitRejectCorrection = async (event) => {
+    event.preventDefault();
+    if (!rejectingCorrection || rejectSaving) return;
+    const cleanReason = rejectReason.trim();
+    if (cleanReason.length < 5) {
+      setRejectError('Vui lòng nhập lý do từ chối ít nhất 5 ký tự.');
       return;
     }
+    setRejectSaving(true);
+    setRejectError('');
     try {
-      const request = pendingCorrections.find((item) => item._id === id);
-      await rejectCorrection(id, request?.version, reason.trim());
+      await rejectCorrection(rejectingCorrection._id, rejectingCorrection.version, cleanReason);
+      setRejectingCorrection(null);
+      setRejectReason('');
       await load();
       setNotice({ type: 'success', text: 'Đã từ chối đơn chấm công bù.' });
     } catch (err) {
-      setNotice({ type: 'error', text: err.response?.data?.message || 'Lỗi khi từ chối đơn chấm công.' });
+      setRejectError(err.response?.data?.message || 'Lỗi khi từ chối đơn chấm công.');
+    } finally {
+      setRejectSaving(false);
+    }
+  };
+
+  const handleCopyHandoverInfo = async () => {
+    if (!handoverSummary) return;
+    const content = [
+      'PHIẾU BÀN GIAO TÀI KHOẢN NHÂN SỰ MỚI',
+      `Họ và tên: ${handoverSummary.fullName}`,
+      `Mã nhân viên: ${handoverSummary.employeeCode || '—'}`,
+      ...(handoverSummary.positionLabel ? [`Chức vụ: ${handoverSummary.positionLabel}`] : []),
+      `Tên đăng nhập: ${handoverSummary.username}`,
+      `Mật khẩu khởi tạo: ${handoverSummary.password}`
+    ].join('\n');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = content;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+      }
+      setCopiedHandover(true);
+    } catch {
+      setNotice({ type: 'error', text: 'Không thể tự động sao chép, vui lòng bôi đen để chép thông tin.' });
     }
   };
 
@@ -966,6 +1039,13 @@ export default function EmployeeManagement() {
       }
       const effectiveRole = item.userId?.role ? payrollRoleFromAccountRole(item.userId.role) : item.payrollRole;
       if (roleFilter !== 'all' && effectiveRole !== roleFilter) return false;
+      if (departmentFilter !== 'all') {
+        const empDeptCode = resolveDepartmentCode(
+          item.departmentCode || item.departmentName || item.departmentId?.name,
+          item.position
+        );
+        if (empDeptCode !== departmentFilter) return false;
+      }
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (accountFilter === 'linked' && !item.userId) return false;
       if (accountFilter === 'unlinked' && item.userId) return false;
@@ -978,7 +1058,7 @@ export default function EmployeeManagement() {
         String(item.userId?.username || '').toLowerCase().includes(q)
       );
     });
-  }, [employees, campusFilter, searchQuery, roleFilter, statusFilter, accountFilter]);
+  }, [employees, campusFilter, searchQuery, roleFilter, departmentFilter, statusFilter, accountFilter]);
 
   const EMP_PAGE_SIZE = 12;
   const currentEmpPage = Math.min(empPage, Math.max(1, Math.ceil(filteredEmployees.length / EMP_PAGE_SIZE)));
@@ -986,7 +1066,13 @@ export default function EmployeeManagement() {
     () => filteredEmployees.slice((currentEmpPage - 1) * EMP_PAGE_SIZE, currentEmpPage * EMP_PAGE_SIZE),
     [filteredEmployees, currentEmpPage]
   );
-  const hasActiveEmpFilters = Boolean(searchQuery.trim() || roleFilter !== 'all' || statusFilter !== 'all' || accountFilter !== 'all');
+  const hasActiveEmpFilters = Boolean(
+    searchQuery.trim() ||
+      roleFilter !== 'all' ||
+      departmentFilter !== 'all' ||
+      statusFilter !== 'all' ||
+      accountFilter !== 'all'
+  );
 
   const activeCount = employees.filter((item) => item.status === 'active').length;
 
@@ -1060,7 +1146,7 @@ export default function EmployeeManagement() {
               ...(canReviewHr && hasTimekeeping ? [['devices', 'Máy chấm công (ISAPI)', 'shield']] : []),
               ...(canReviewHr ? [['leave', 'Nghỉ phép nhân viên', 'calendar']] : []),
               ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
-              ...(role === 'admin' ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
+              ...(canReviewHr ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
             ].map(([key, label, icon]) => (
               <button
                 type="button"
@@ -1093,8 +1179,12 @@ export default function EmployeeManagement() {
                   data-no-progress="true"
                   className={`hr-privacy-toggle-btn ${showSensitiveTable ? 'is-revealed' : ''}`}
                   onClick={() => {
-                    setShowSensitiveTable((prev) => !prev);
+                    const willReveal = !showSensitiveTable;
+                    setShowSensitiveTable(willReveal);
                     setRevealedRowIds(new Set());
+                    if (willReveal) {
+                      logSensitiveHrAccess({ scope: 'table' }).catch(() => {});
+                    }
                   }}
                 >
                   <Icon name={showSensitiveTable ? 'eyeOff' : 'eye'} size={15} />
@@ -1116,6 +1206,25 @@ export default function EmployeeManagement() {
                   placeholder="Tìm theo họ tên, mã nhân viên, SĐT, email hoặc tài khoản..."
                 />
               </label>
+              <select
+                aria-label="Lọc theo bộ phận chuyên môn"
+                value={departmentFilter}
+                onChange={(e) => {
+                  setDepartmentFilter(e.target.value);
+                  setEmpPage(1);
+                }}
+              >
+                <option value="all">Tất cả bộ phận</option>
+                <option value="BOARD_OF_DIRECTORS">Ban Giám hiệu</option>
+                <option value="NURSERY_BLOCK">Tổ Nhà trẻ</option>
+                <option value="KINDERGARTEN_BLOCK">Tổ Mẫu giáo</option>
+                <option value="SUBJECT_COORDINATION">Tổ Chuyên môn &amp; Sự kiện</option>
+                <option value="FINANCE_ACCOUNTING">Tổ Tài chính – Kế toán</option>
+                <option value="HR_ADMINISTRATION">Tổ Nhân sự – Hành chính</option>
+                <option value="BOARDING_KITCHEN">Tổ Bếp ăn Bán trú</option>
+                <option value="HEALTH_MEDICAL">Tổ Y tế</option>
+                <option value="SECURITY_OPERATIONS">Tổ An ninh &amp; Vận hành</option>
+              </select>
               <select
                 value={roleFilter}
                 onChange={(e) => {
@@ -1161,6 +1270,7 @@ export default function EmployeeManagement() {
                   data-no-progress="true"
                   onClick={() => {
                     setSearchQuery('');
+                    setDepartmentFilter('all');
                     setRoleFilter('all');
                     setAccountFilter('all');
                     setStatusFilter('all');
@@ -1319,7 +1429,7 @@ export default function EmployeeManagement() {
                                       type="button"
                                       data-no-progress="true"
                                       className={`hr-row-eye-btn ${revealedRowIds.has(String(item._id)) ? 'active' : ''}`}
-                                      onClick={() => toggleRowSensitive(item._id)}
+                                      onClick={() => toggleRowSensitive(item)}
                                       title={revealedRowIds.has(String(item._id)) ? 'Ẩn lại lương & SĐT dòng này' : 'Xem nhanh lương & SĐT dòng này'}
                                     >
                                       <Icon name={revealedRowIds.has(String(item._id)) ? 'eyeOff' : 'eye'} size={15} />
@@ -1403,10 +1513,10 @@ export default function EmployeeManagement() {
         {tab === 'staffing' && canReviewHr && <StaffingPanel employees={employees} initialDate={staffingDate} />}
         {tab === 'transfers' && canManageHr && <StudentTransferPanel />}
         {tab === 'internal' && canManageHr && <InternalCommunicationPanel />}
-        {tab === 'audit' && role === 'admin' && <HrAuditJournalPanel />}
+        {tab === 'audit' && canReviewHr && <HrAuditJournalPanel />}
         {tab === 'leave' && canReviewHr && (
           <EmployeeLeavePanel
-            canApprove={canApproveTimekeeping}
+            canApprove={canReviewHr}
             onOpenStaffing={(date) => { setStaffingDate(date); changeTab('staffing'); }}
           />
         )}
@@ -1453,7 +1563,7 @@ export default function EmployeeManagement() {
                                 <button type="button" className="button button-primary" onClick={() => handleApproveCorrection(req._id)}>
                                   <Icon name="check" size={16} /> Duyệt
                                 </button>
-                                <button type="button" className="button button-secondary" onClick={() => handleRejectCorrection(req._id)}>
+                                <button type="button" className="button button-secondary" onClick={() => openRejectCorrectionModal(req._id)}>
                                   <Icon name="x" size={16} /> Từ chối
                                 </button>
                               </div>
@@ -1522,8 +1632,18 @@ export default function EmployeeManagement() {
                     <p className="card-kicker" style={{ margin: 0 }}>HỒ SƠ NHÂN SỰ, PHÁP LÝ &amp; ĐA PHƯƠNG TIỆN</p>
                     <h2>{editingEmployee ? `Cập nhật hồ sơ: ${editingEmployee.fullName}` : 'Thêm nhân sự mới vào trường'}</h2>
                     <div className="hr-modern-badges">
-                      <span className="hr-pill blue">{positionText[form.position] || 'Giáo viên'}</span>
-                      <span className="hr-pill">{getDepartmentLabel(form.departmentCode, form.position) || 'Tổ Mẫu giáo'}</span>
+                      {form.position ? (
+                        <>
+                          <span className="hr-pill blue">{positionText[form.position] || form.position}</span>
+                          <span className="hr-pill">
+                            {getDepartmentLabel(form.departmentCode, form.position) || 'Chưa phân tổ'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="hr-pill amber">
+                          Chưa chọn chức vụ · Vui lòng chọn vị trí bổ nhiệm
+                        </span>
+                      )}
                       <span className="hr-pill">{form.campus || 'Cơ sở chính'}</span>
                     </div>
                   </div>
@@ -1589,12 +1709,12 @@ export default function EmployeeManagement() {
                         className="hr-emp-avatar-sm"
                       />
                     )}
-                    <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ flex: 1, minWidth: 180 }}>
                       <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>
-                        Ảnh thẻ chân dung nhân sự (JPG, PNG, WebP)
+                        Ảnh thẻ nhân sự
                       </strong>
                       <small style={{ color: '#64748b' }}>
-                        Hiển thị trên bảng Nhân sự, Hồ sơ cá nhân và đối chiếu nhận diện.
+                        JPG, PNG, WebP (tối đa 15MB).
                       </small>
                     </div>
                     <label
@@ -1621,7 +1741,7 @@ export default function EmployeeManagement() {
 
                   {!editingEmployee && (
                     <label className="form-wide">
-                      Phương thức cấp tài khoản đăng nhập
+                      Phương thức tài khoản đăng nhập
                       <select
                         value={form.accountMode}
                         onChange={(e) => {
@@ -1630,18 +1750,17 @@ export default function EmployeeManagement() {
                             ...prev,
                             accountMode: nextMode,
                             userId: nextMode === 'link_existing' ? prev.userId : '',
-                            ...(nextMode === 'create_new'
+                            ...(nextMode === 'create_new' && prev.position
                               ? {
-                                  payrollRole: payrollRoleFromAccountRole(prev.accountRole),
-                                  position: defaultPositionByAccountRole(prev.accountRole)
+                                  payrollRole: ACCOUNT_ROLE_BY_POSITION[prev.position] || payrollRoleFromAccountRole(prev.accountRole)
                                 }
                               : {})
                           }));
                         }}
                       >
-                        <option value="create_new">Tạo mới đồng thời Hồ sơ &amp; Tài khoản đăng nhập (Khuyên dùng)</option>
-                        <option value="link_existing">Gắn với tài khoản nội bộ đã tạo trước đó</option>
-                        <option value="none">Chỉ lưu hồ sơ nhân sự (chưa cấp tài khoản đăng nhập)</option>
+                        <option value="create_new">Tạo đồng thời Hồ sơ &amp; Tài khoản đăng nhập (Khuyên dùng)</option>
+                        <option value="link_existing">Gắn với tài khoản nội bộ có sẵn</option>
+                        <option value="none">Chỉ lưu hồ sơ (chưa cấp tài khoản)</option>
                       </select>
                     </label>
                   )}
@@ -1678,6 +1797,9 @@ export default function EmployeeManagement() {
                                     {posOpt.label}
                                   </option>
                                 ))}
+                                {grp.groupKey === 'leadership' && (
+                                  <option value="general_supervisor">Tổng phụ trách</option>
+                                )}
                               </optgroup>
                             );
                           })}
@@ -1811,12 +1933,13 @@ export default function EmployeeManagement() {
                   </label>
 
                   <label>
-                    Số Căn cước công dân (CCCD)
+                    Số CCCD / CMND (9 hoặc 12 số)
                     <input
-                      maxLength={15}
+                      maxLength={12}
+                      inputMode="numeric"
                       value={form.idCard}
-                      onChange={(e) => setForm({ ...form, idCard: e.target.value })}
-                      placeholder="VD: 001095012345"
+                      onChange={(e) => setForm({ ...form, idCard: e.target.value.replace(/\s+/g, '') })}
+                      placeholder="9 hoặc 12 chữ số (VD: 001095012345)"
                     />
                   </label>
                   <label>
@@ -1895,7 +2018,7 @@ export default function EmployeeManagement() {
               {modalSection === 'work' && (
                 <div className="student-form-grid">
                   <label>
-                    Chức vụ / Vị trí công tác (Bổ nhiệm / Thăng chức) *
+                    Chức vụ / Vị trí bổ nhiệm *
                     <select
                       value={form.position}
                       required
@@ -1911,7 +2034,7 @@ export default function EmployeeManagement() {
                         });
                       }}
                     >
-                      <option value="">-- Chọn chức vụ / vị trí công tác --</option>
+                      <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
                       {PROVISIONING_ROLE_GROUPS.map((grp) => {
                         const visiblePositions = grp.positions.filter(
                           (p) => role === 'admin' || !p.adminOnly || editingEmployee?.position === p.value
@@ -1926,6 +2049,9 @@ export default function EmployeeManagement() {
                                 {posOpt.label}
                               </option>
                             ))}
+                            {grp.groupKey === 'leadership' && (
+                              <option value="general_supervisor">Tổng phụ trách</option>
+                            )}
                             {includeLegacyYouthLeader && (
                               <option value="youth_leader">Tổng phụ trách (Nề nếp &amp; Sự kiện)</option>
                             )}
@@ -1935,7 +2061,7 @@ export default function EmployeeManagement() {
                     </select>
                   </label>
                   <label>
-                    Phân hiệu / Cơ sở làm việc *
+                    Phân hiệu / Cơ sở *
                     <select
                       value={form.campus || campusOptions[0] || 'Cơ sở chính'}
                       onChange={(e) => setForm({ ...form, campus: e.target.value })}
@@ -1948,11 +2074,15 @@ export default function EmployeeManagement() {
                     </select>
                   </label>
                   <label>
-                    Nhóm vai trò hệ thống &amp; Bảng lương (tự động đồng bộ)
+                    Nhóm tính lương (tự động)
                     <input
                       readOnly
-                      value={payrollRoleText[ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole] || 'Giáo viên'}
-                      style={{ background: '#FAF3DF', fontWeight: 700, color: '#165B2B' }}
+                      value={
+                        form.position
+                          ? payrollRoleText[ACCOUNT_ROLE_BY_POSITION[form.position] || form.payrollRole] || 'Giáo viên'
+                          : 'Tự động theo chức vụ'
+                      }
+                      style={{ background: '#FAF3DF', fontWeight: 700, color: form.position ? '#165B2B' : '#64748b' }}
                     />
                   </label>
 
@@ -2200,11 +2330,11 @@ export default function EmployeeManagement() {
                   </label>
 
                   <label className="form-wide">
-                    Cơ sở y tế khám SK / Ghi chú chuyên môn nhân sự
+                    Ghi chú sức khỏe &amp; chuyên môn
                     <input
                       value={form.notes}
                       onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                      placeholder="VD: Khám sức khỏe tại BV Đa khoa Hồng Ngọc · Giáo viên giỏi cấp Quận..."
+                      placeholder="VD: Khám SK tại BV Hồng Ngọc · Giáo viên giỏi..."
                     />
                   </label>
                 </div>
@@ -2280,11 +2410,11 @@ export default function EmployeeManagement() {
                   </label>
 
                   <label className="form-wide">
-                    Ghi chú hoàn cảnh gia đình / giảm trừ gia cảnh
+                    Ghi chú gia đình / giảm trừ
                     <input
                       value={form.familyNote}
                       onChange={(e) => setForm({ ...form, familyNote: e.target.value })}
-                      placeholder="VD: Nuôi con nhỏ dưới 12 tháng, giảm trừ 1 người phụ thuộc..."
+                      placeholder="VD: Giảm trừ 1 người phụ thuộc..."
                     />
                   </label>
                 </div>
@@ -2346,8 +2476,8 @@ export default function EmployeeManagement() {
                     />
                     <small>
                       {form.salaryUnit === 'daily'
-                        ? `Quy đổi: ${money(salaryInMonth(form))}/tháng = ${money(form.baseSalary)} × ${form.standardWorkDays} công.`
-                        : `${money(form.baseSalary)}/tháng (~${money(Number(form.baseSalary || 0) / Number(form.standardWorkDays || 26))}/công).`}
+                        ? `Quy đổi: ${money(salaryInMonth(form))}/tháng`
+                        : `~${money(Number(form.baseSalary || 0) / Number(form.standardWorkDays || 26))}/công`}
                     </small>
                   </label>
 
@@ -2438,10 +2568,10 @@ export default function EmployeeManagement() {
                 <div>
                   <div className="hr-media-upload-box">
                     <strong style={{ display: 'block', fontSize: 14, color: '#0f172a', marginBottom: 4 }}>
-                      <Icon name="upload" size={15} /> Thêm tệp đa phương tiện đính kèm hồ sơ
+                      <Icon name="upload" size={15} /> Đính kèm tệp minh chứng hồ sơ
                     </strong>
-                    <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#475569' }}>
-                      Chọn Ảnh CCCD 2 mặt, Bằng cấp, Chứng chỉ Sư phạm/VSATTP, Giấy khám sức khỏe, Hợp đồng PDF hoặc Video/Audio tiết dạy mẫu (tối đa 15MB/tệp). Các tệp sẽ được tải lên tự động ngay khi bấm <strong>Lưu hồ sơ</strong>.
+                    <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#475569' }}>
+                      Hỗ trợ Ảnh, PDF, Video, Audio (tối đa 15MB/tệp) — tự tải lên khi bấm Lưu.
                     </p>
                     <div className="hr-media-upload-grid">
                       <label style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
@@ -2599,8 +2729,8 @@ export default function EmployeeManagement() {
             <footer className="hr-modern-footer">
               <span style={{ fontSize: 12.5, color: '#64748b' }}>
                 {pendingAvatarFile || pendingMediaQueue.length > 0
-                  ? `Sẵn sàng lưu kèm ${(pendingAvatarFile ? 1 : 0) + pendingMediaQueue.length} tệp đa phương tiện mới`
-                  : 'Mọi thông tin nhạy cảm sẽ được bảo vệ bằng dấu *** trên màn hình tra cứu chung'}
+                  ? `Lưu kèm ${(pendingAvatarFile ? 1 : 0) + pendingMediaQueue.length} tệp đính kèm mới`
+                  : 'Thông tin nhạy cảm tự động ẩn (***) trên bảng chung'}
               </span>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button
@@ -2625,6 +2755,185 @@ export default function EmployeeManagement() {
         </div>,
         document.body
       )}
+
+      {/* MODAL TỪ CHỐI ĐƠN CHẤM CÔNG BÙ (THAY THẾ WINDOW.PROMPT) */}
+      {rejectingCorrection &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !rejectSaving) {
+                setRejectingCorrection(null);
+              }
+            }}
+          >
+            <form
+              className="content-card student-form hr-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={submitRejectCorrection}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">TỪ CHỐI ĐƠN CHẤM CÔNG BÙ</p>
+                  <h2>{rejectingCorrection.employeeName}</h2>
+                  <p>
+                    Ngày công:{' '}
+                    {new Date(rejectingCorrection.workDate).toLocaleDateString('vi-VN', {
+                      timeZone: 'Asia/Ho_Chi_Minh'
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={rejectSaving}
+                  onClick={() => setRejectingCorrection(null)}
+                >
+                  Đóng
+                </button>
+              </div>
+              {rejectError && (
+                <div className="form-error" role="alert">
+                  {rejectError}
+                </div>
+              )}
+              <label className="form-wide" style={{ padding: '0 20px' }}>
+                Lý do từ chối (tối thiểu 5 ký tự) *
+                <textarea
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  rows={3}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Nhập lý do từ chối đơn chấm công bù để nhân sự nắm rõ..."
+                />
+              </label>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={rejectSaving}
+                  onClick={() => setRejectingCorrection(null)}
+                >
+                  Hủy
+                </button>
+                <button type="submit" className="button button-primary" disabled={rejectSaving}>
+                  {rejectSaving ? 'Đang xử lý...' : 'Xác nhận từ chối'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* MODAL PHIẾU BÀN GIAO TÀI KHOẢN MỚI SAU KHI TẠO NHÂN SỰ CẤP TÀI KHOẢN */}
+      {handoverSummary &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setHandoverSummary(null);
+            }}
+          >
+            <section
+              className="content-card student-form hr-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Phiếu bàn giao tài khoản mới"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">CẤP TÀI KHOẢN ĐĂNG NHẬP THÀNH CÔNG</p>
+                  <h2>Phiếu bàn giao tài khoản mới</h2>
+                  <p>Sao chép thông tin đăng nhập để gửi nhân sự hoặc in tại Sổ bàn giao tài khoản.</p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setHandoverSummary(null)}
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <div
+                style={{
+                  margin: '0 22px 16px',
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: '#FAF3DF',
+                  border: '1px solid #DFD3B6',
+                  display: 'grid',
+                  gap: 10,
+                  fontSize: 14
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: '#475569' }}>Họ và tên</span>
+                  <strong>{handoverSummary.fullName}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: '#475569' }}>Mã nhân viên</span>
+                  <strong>{handoverSummary.employeeCode || '—'}</strong>
+                </div>
+                {handoverSummary.positionLabel && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span style={{ color: '#475569' }}>Chức vụ</span>
+                    <strong>{handoverSummary.positionLabel}</strong>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: '#475569' }}>Tên đăng nhập</span>
+                  <strong style={{ color: '#165B2B' }}>{handoverSummary.username}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                  <span style={{ color: '#475569' }}>Mật khẩu khởi tạo</span>
+                  <code
+                    style={{
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                      background: '#fff',
+                      border: '1px solid #cbd5e1',
+                      fontWeight: 700,
+                      color: '#0f172a'
+                    }}
+                  >
+                    {handoverSummary.password}
+                  </code>
+                </div>
+              </div>
+
+              <div className="form-actions" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={handleCopyHandoverInfo}
+                >
+                  <Icon name={copiedHandover ? 'check' : 'fileText'} size={15} />
+                  {copiedHandover ? 'Đã sao chép thông tin' : 'Sao chép thông tin'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => {
+                    setHandoverSummary(null);
+                    navigate('/accounts?tab=handover');
+                  }}
+                >
+                  <Icon name="shield" size={15} />
+                  Mở Sổ bàn giao tài khoản
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL XEM CHI TIẾT HỒ SƠ, ĐA PHƯƠNG TIỆN & LỊCH SỬ (BẤM RA NGOÀI LÀ TẮT) */}
       <EmployeeDetailModal

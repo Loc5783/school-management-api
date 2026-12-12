@@ -1,7 +1,8 @@
-.chef-dashboard { display: grid; gap: 18px; }
-.chef-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 24px; }
-.chef-toolbar h2, .chef-section-heading h2 { margin: 4px 0 7px; color: #21365A; font-size: 22px; }
-.chef-toolbar p:last-child { margin: 0; color: #58677E; }
+.chef-dashboard { display: grid; gap: 16px; }
+.chef-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 22px; }
+.chef-toolbar h2, .chef-section-heading h2 { margin: 3px 0 4px; color: #21365A; font-size: 20px; }
+.chef-toolbar p:last-child { margin: 0; color: #58677E; font-size: 13.5px; }
+.chef-dashboard .content-card.ksc-stack { padding: 20px 24px; }
 .chef-toolbar-actions { display: flex; align-items: flex-end; gap: 10px; }
 .chef-toolbar-actions label { display: grid; gap: 6px; color: #52616E; font-size: 12px; font-weight: 700; }
 .chef-toolbar-actions input { height: 43px; padding: 0 12px; border: 1px solid #DECFA8; border-radius: 11px; color: #21365A; background: #FFFDF8; }

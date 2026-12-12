@@ -184,24 +184,24 @@ describe('Parent Account Auto-Provisioning, Phone/Email Login & Multi-Child Merg
     expect(String(child1Doc.parents[0].userId)).toBe(String(hungAccount._id));
     expect(child1Doc.authorizedPickers.length).toBe(2); // Cả Bố và Mẹ đều nằm trong danh sách đón trẻ hợp lệ
 
-    // Đăng nhập tài khoản Hùng bằng SỐ ĐIỆN THOẠI + 123456
+    // Đăng nhập tài khoản Hùng bằng SỐ ĐIỆN THOẠI + 12345678
     const loginByPhoneRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: '0901112222', password: '123456' })
+      .send({ username: '0901112222', password: '12345678' })
       .expect(200);
     expect(loginByPhoneRes.body.user.role).toBe('parent');
 
-    // Đăng nhập tài khoản Hùng bằng EMAIL + 123456 (linh hoạt trên cùng 1 tài khoản!)
+    // Đăng nhập tài khoản Hùng bằng EMAIL + 12345678 (linh hoạt trên cùng 1 tài khoản!)
     const loginByEmailRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'HUNG.NGUYEN@family.vn', password: '123456' })
+      .send({ username: 'HUNG.NGUYEN@family.vn', password: '12345678' })
       .expect(200);
     expect(String(loginByEmailRes.body.user._id)).toBe(String(hungAccount._id));
 
-    // Đăng nhập tài khoản Lan (chỉ có Email) + 123456
+    // Đăng nhập tài khoản Lan (chỉ có Email) + 12345678
     const loginEmailOnlyRes = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'lan.lehoang@gmail.com', password: '123456' })
+      .send({ username: 'lan.lehoang@gmail.com', password: '12345678' })
       .expect(200);
     expect(String(loginEmailOnlyRes.body.user._id)).toBe(String(lanEmailAccount._id));
   });
@@ -213,7 +213,7 @@ describe('Parent Account Auto-Provisioning, Phone/Email Login & Multi-Child Merg
     await request(app)
       .post('/api/auth/me/password')
       .set('Authorization', `Bearer ${hungToken}`)
-      .send({ currentPassword: '123456', newPassword: 'GiaDinhHung@2026' })
+      .send({ currentPassword: '12345678', newPassword: 'GiaDinhHung@2026' })
       .expect(200);
 
     // Nhập học thêm bé thứ 2 (em ruột Gia Bảo) học lớp Mầm 1 với cùng SĐT Phụ huynh 1 `0901112222`

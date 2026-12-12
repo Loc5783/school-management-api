@@ -25,6 +25,30 @@ const formatVnd = (amount) => `${Math.round(Number(amount) || 0).toLocaleString(
 
 const formatDateVi = (ymd) => (ymd ? String(ymd).split('-').reverse().join('/') : '');
 
+const HIGH_RISK_VSATTP_CATEGORIES = new Set([
+  'meat',
+  'seafood',
+  'egg',
+  'milk',
+  'dairy',
+  'fresh',
+  'vegetable'
+]);
+
+const HIGH_RISK_VSATTP_NAME_RE = /trứng|sữa|thịt|cá|tôm|cua|mực|ngao|nghêu|hải sản|rau|đậu phụ/i;
+
+/**
+ * Xác định mặt hàng thuộc nhóm thực phẩm tươi sống / rủi ro cao bắt buộc Đối tác NCC còn hạn VSATTP
+ * (không cho phép lách qua lựa chọn `__manual__` NCC lẻ).
+ */
+const requiresCertifiedVsattpSupplier = (item = {}, variant = '') => {
+  if (variant === 'fresh' || item.procurementChannel === 'fresh_daily') return true;
+  if (String(item.storageType || '').toLowerCase() === 'fresh') return true;
+  const cat = String(item.supplierCategory || item.category || '').toLowerCase();
+  if (HIGH_RISK_VSATTP_CATEGORIES.has(cat)) return true;
+  return HIGH_RISK_VSATTP_NAME_RE.test(String(item.ingredientName || item.name || ''));
+};
+
 /**
  * Không gian Đi chợ Nguyên liệu Theo Ngày & Trữ đông (`UC-09` — Sơ đồ Bảng trắng Nhánh KHOA):
  * `Thực đơn tuần đã duyệt → Mua N.liệu theo ngày (Trữ đông) → [Nhánh 1: Đồ tươi vào thẳng Bếp] & [Nhánh 2: Đồ lạnh/Đồ khô vào Kho]`.
@@ -93,11 +117,14 @@ export default function DailyIngredientProcurementPanel({
           item.defaultDestination === 'direct_kitchen_use' && activeDate === todayKey
             ? 'direct_kitchen_use'
             : 'warehouse_storage';
+        const mustUseCertifiedSupplier = requiresCertifiedVsattpSupplier(item);
         nextDraft[key] = {
           selected: hasShortage,
           quantity: hasShortage ? item.suggestedOrderQuantity : item.requiredQuantity,
           costPerUnit: item.unitPrice || 0,
-          supplierId: item.suggestedSupplierId || (data?.suppliers?.length ? '' : '__manual__'),
+          supplierId:
+            item.suggestedSupplierId ||
+            (mustUseCertifiedSupplier ? '' : data?.suppliers?.length ? '' : '__manual__'),
           manualSupplierName: '',
           dispatchMode:
             defaultDest === 'direct_kitchen_use'
@@ -303,9 +330,20 @@ export default function DailyIngredientProcurementPanel({
       const qty = Number(line.quantity);
       if (!Number.isFinite(qty) || qty <= 0) continue;
 
+      const isDirectKitchen = line.dispatchMode === 'direct_kitchen' && activeDate === todayKey;
+      const isFrozen = line.dispatchMode === 'warehouse_frozen';
+      const mustUseCertifiedSupplier = isDirectKitchen || requiresCertifiedVsattpSupplier(item);
       const cleanSupplierId =
         line.supplierId && line.supplierId !== '__manual__' ? line.supplierId : undefined;
       const manualName = String(line.manualSupplierName || '').trim();
+
+      if (mustUseCertifiedSupplier && !cleanSupplierId) {
+        emitFeedback(
+          'error',
+          `Mặt hàng tươi sống / rủi ro cao "${item.ingredientName}" bắt buộc phải chọn Đối tác Nhà cung cấp còn hạn VSATTP (không nhập NCC lẻ).`
+        );
+        return;
+      }
 
       if (!cleanSupplierId && !manualName) {
         emitFeedback(
@@ -314,9 +352,6 @@ export default function DailyIngredientProcurementPanel({
         );
         return;
       }
-
-      const isDirectKitchen = line.dispatchMode === 'direct_kitchen' && activeDate === todayKey;
-      const isFrozen = line.dispatchMode === 'warehouse_frozen';
 
       itemsPayload.push({
         ingredientId: item.ingredientId,
@@ -488,38 +523,57 @@ export default function DailyIngredientProcurementPanel({
                     )}
 
                     <td data-label="Đối tác NCC (VSATTP)">
-                      {canReceiveForDate ? (
-                        <div style={{ display: 'grid', gap: 6, minWidth: 195 }}>
-                          <select
-                            className="ksc-select"
-                            aria-label={`Nhà cung cấp cho ${item.ingredientName}`}
-                            value={line.supplierId || ''}
-                            onChange={(e) => updateLine(key, { supplierId: e.target.value })}
-                          >
-                            <option value="">-- Chọn NCC đạt VSATTP --</option>
-                            {suppliers.map((sup) => {
-                              const eligible = sup.vsattpCompliance?.isEligibleForImport !== false;
-                              return (
-                                <option key={sup._id} value={sup._id} disabled={!eligible}>
-                                  {eligible ? '[Đạt VSATTP]' : '[Khóa]'} [{sup.code}] {sup.name}
-                                </option>
-                              );
-                            })}
-                            <option value="__manual__">+ Nhập tên NCC lẻ...</option>
-                          </select>
-                          {line.supplierId === '__manual__' && (
-                            <input
-                              type="text"
-                              className="ksc-input"
-                              placeholder="Nhập tên đơn vị giao hàng..."
-                              value={line.manualSupplierName || ''}
-                              onChange={(e) =>
-                                updateLine(key, { manualSupplierName: e.target.value })
-                              }
-                            />
-                          )}
-                        </div>
-                      ) : (
+                      {canReceiveForDate ? (() => {
+                        const mustUseCertified =
+                          requiresCertifiedVsattpSupplier(item, variant) ||
+                          (line.dispatchMode === 'direct_kitchen' && activeDate === todayKey);
+                        const currentSupVal =
+                          mustUseCertified && line.supplierId === '__manual__'
+                            ? ''
+                            : line.supplierId || '';
+                        const hasEligibleSup = suppliers.some(
+                          (sup) => sup.vsattpCompliance?.isEligibleForImport !== false
+                        );
+                        return (
+                          <div style={{ display: 'grid', gap: 6, minWidth: 195 }}>
+                            <select
+                              className="ksc-select"
+                              aria-label={`Nhà cung cấp cho ${item.ingredientName}`}
+                              value={currentSupVal}
+                              onChange={(e) => updateLine(key, { supplierId: e.target.value })}
+                            >
+                              <option value="">-- Chọn NCC đạt VSATTP --</option>
+                              {suppliers.map((sup) => {
+                                const eligible = sup.vsattpCompliance?.isEligibleForImport !== false;
+                                return (
+                                  <option key={sup._id} value={sup._id} disabled={!eligible}>
+                                    {eligible ? '[Đạt VSATTP]' : '[Khóa]'} [{sup.code}] {sup.name}
+                                  </option>
+                                );
+                              })}
+                              {!mustUseCertified && (
+                                <option value="__manual__">+ Nhập tên NCC lẻ...</option>
+                              )}
+                            </select>
+                            {!mustUseCertified && line.supplierId === '__manual__' && (
+                              <input
+                                type="text"
+                                className="ksc-input"
+                                placeholder="Nhập tên đơn vị giao hàng..."
+                                value={line.manualSupplierName || ''}
+                                onChange={(e) =>
+                                  updateLine(key, { manualSupplierName: e.target.value })
+                                }
+                              />
+                            )}
+                            {mustUseCertified && !hasEligibleSup && (
+                              <small style={{ color: '#B91C1C', fontWeight: 700, fontSize: 11.8 }}>
+                                Bắt buộc có NCC còn hạn VSATTP (thêm tại mục Đối tác VSATTP)
+                              </small>
+                            )}
+                          </div>
+                        );
+                      })() : (
                         <span style={{ fontSize: 12.5 }}>
                           {item.suggestedSupplierName || 'Theo đối tác chuẩn'}
                         </span>
@@ -578,16 +632,18 @@ export default function DailyIngredientProcurementPanel({
   };
 
   return (
-    <section className="content-card ksc-stack">
+    <section className="content-card ksc-stack" style={{ padding: '20px 24px' }}>
       {/* Header & chọn ngày đi chợ */}
       <div className="ksc-toolbar">
         <div>
-          <p className="card-kicker">CHUỖI CUNG ỨNG ĐẦU VÀO BẾP · ĐI CHỢ THEO NGÀY &amp; TRỮ ĐÔNG</p>
-          <h2 style={{ margin: '2px 0 4px' }}>
-            Mua Nguyên liệu Ngày {formatDateVi(activeDate)} (Đồ tươi vào Bếp · Đồ lạnh/Khô vào Kho)
+          <p className="card-kicker" style={{ margin: '0 0 4px' }}>
+            CHUỖI CUNG ỨNG ĐẦU VÀO BẾP · ĐI CHỢ THEO NGÀY
+          </p>
+          <h2 style={{ margin: '0 0 4px' }}>
+            Dự trù &amp; Nghiệm thu Nguyên liệu Ngày {formatDateVi(activeDate)}
           </h2>
           <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
-            Tự động tính từ Thực đơn đã công bố × Số suất từng bữa (tách riêng món thay thế khay dị ứng, trừ trẻ nghỉ phép &amp; lớp cắt suất) trừ tồn kho còn hạn.
+            Thực đơn công bố × Sĩ số ăn thực tế − Tồn kho còn hạn (đã tách khay dị ứng &amp; trừ cắt suất).
           </p>
         </div>
 
@@ -755,18 +811,18 @@ export default function DailyIngredientProcurementPanel({
             <div className="ksc-stack">
               {renderChannelTable(
                 'fresh',
-                'NHÁNH 1: ĐỒ TƯƠI ĐI CHỢ THEO NGÀY (Thịt, cá, tôm, đậu phụ, rau lá...) → ĐƯA THẲNG VÀO BẾP',
+                'NHÁNH 1: ĐỒ TƯƠI THEO NGÀY → ĐƯA THẲNG VÀO BẾP',
                 activeDate === todayKey
-                  ? 'Nghiệm thu sáng sớm (Mẫu số 1 QĐ 1246/QĐ-BYT): Hệ thống ghi lô truy xuất, ghi Sổ Kiểm thực Bước 1 và tự động xuất thẳng lượng nấu hôm nay vào ca Bếp.'
-                  : 'Chuẩn bị trước cho ca bếp tới: Hệ thống nhập lô bảo quản tủ mát (0–4°C) hoặc cấp đông (-18°C) chờ xuất chế biến.',
+                  ? 'Ghi lô truy xuất, Sổ Kiểm thực Bước 1 và xuất thẳng lượng nấu hôm nay vào ca Bếp.'
+                  : 'Chuẩn bị trước cho ca bếp tới: bảo quản tủ mát (0–4°C) hoặc cấp đông (-18°C).',
                 '#9A3412',
                 visibleFreshItems
               )}
 
               {renderChannelTable(
                 'storage',
-                'NHÁNH 2: ĐỒ LẠNH TRỮ ĐÔNG & ĐỒ KHÔ (Sữa, mì, gạo, củ quả, thịt cấp đông...) → NHẬP KHO LẠNH / KHÔ',
-                'Nhập lưu trữ vào Kho Đồ lạnh / Kho Đồ khô theo đúng hạn bảo quản pháp lý để xuất dần theo nguyên tắc FEFO.',
+                'NHÁNH 2: ĐỒ LẠNH & ĐỒ KHÔ → NHẬP KHO XUẤT FEFO',
+                'Nhập lưu trữ vào Kho Đồ lạnh / Kho Đồ khô theo hạn bảo quản để xuất dần FEFO.',
                 '#1E3A8A',
                 visibleStorageItems
               )}
@@ -859,9 +915,7 @@ export default function DailyIngredientProcurementPanel({
                   disabled={submitting || selectedSummary.selectedCount === 0 || !allStep1Passed}
                   onClick={handleReceiveBatch}
                 >
-                  {submitting
-                    ? 'Đang nghiệm thu & ghi Sổ Bước 1...'
-                    : '✓ Nghiệm thu nhận hàng 1 chạm (Bếp · Kho · Bước 1 · Kế toán)'}
+                  {submitting ? 'Đang nghiệm thu...' : '✓ Nghiệm thu & Nhập kho'}
                 </button>
               </div>
             </div>

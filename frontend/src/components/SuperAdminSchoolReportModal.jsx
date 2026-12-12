@@ -46,7 +46,8 @@ export default function SuperAdminSchoolReportModal({
   moduleCatalog = [],
   onClose,
   onEnterWorkspace,
-  onOpenConfig
+  onOpenConfig,
+  onToggleStatus
 }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
@@ -126,6 +127,7 @@ export default function SuperAdminSchoolReportModal({
                 <strong style={{ color: school.status === 'active' ? '#15803d' : '#b91c1c' }}>
                   {school.status === 'active' ? 'Đang hoạt động' : 'Tạm ngưng'}
                 </strong>
+                {school.status === 'suspended' && school.suspendedReason ? ` (${school.suspendedReason})` : ''}
                 {school.contactPhone ? ` · SĐT: ${school.contactPhone}` : ''}
                 {school.contactEmail ? ` · Email: ${school.contactEmail}` : ''}
               </p>
@@ -133,6 +135,19 @@ export default function SuperAdminSchoolReportModal({
           </div>
 
           <div className="classroom-actions" style={{ flexWrap: 'wrap' }}>
+            {school && onToggleStatus && (
+              <button
+                type="button"
+                className={`button ${school.status === 'active' ? 'button-danger' : 'button-primary'}`}
+                onClick={() => {
+                  onClose?.();
+                  onToggleStatus(school);
+                }}
+              >
+                <Icon name={school.status === 'active' ? 'lock' : 'unlock'} size={15} />{' '}
+                {school.status === 'active' ? 'Tạm ngưng trường' : 'Kích hoạt lại'}
+              </button>
+            )}
             {school && onOpenConfig && (
               <button
                 type="button"

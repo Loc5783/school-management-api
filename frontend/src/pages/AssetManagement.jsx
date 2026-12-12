@@ -69,6 +69,8 @@ export default function AssetManagement() {
   const [orderDraft, setOrderDraft] = useState(null);
   const [suppliers, setSuppliers] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
+  const [liquidateModal, setLiquidateModal] = useState({ open: false, assetId: '', assetName: '', reason: '' });
+  const [rejectModal, setRejectModal] = useState({ open: false, requestId: '', requestReason: '', reason: 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.' });
   const [newAssetForm, setNewAssetForm] = useState({
     itemId: '', name: '', category: 'equipment', originalCost: 5000000, location: '', serialNumber: ''
   });
@@ -174,19 +176,26 @@ export default function AssetManagement() {
     }
   };
 
-  const handleLiquidate = async (assetId) => {
+  const openLiquidateModal = (asset) => {
     if (submitting) return;
-    const reason = window.prompt(
-      'Xác nhận THANH LÝ tài sản này (thao tác không thể hoàn tác).\nVui lòng nhập lý do thanh lý:'
-    );
-    if (reason === null) return;
-    if (!reason.trim()) {
+    setLiquidateModal({ open: true, assetId: asset._id, assetName: asset.name || '', reason: '' });
+  };
+
+  const handleConfirmLiquidate = async (event) => {
+    event.preventDefault();
+    if (submitting || !liquidateModal.assetId) return;
+    if (!liquidateModal.reason.trim()) {
       feedback('error', 'Vui lòng nhập lý do thanh lý tài sản.');
       return;
     }
     setSubmitting(true);
     try {
-      await liquidateAsset(assetId, { liquidationValue: 0, reason: reason.trim(), note: 'Thanh lý theo biên bản nhà trường' });
+      await liquidateAsset(liquidateModal.assetId, {
+        liquidationValue: 0,
+        reason: liquidateModal.reason.trim(),
+        note: 'Thanh lý theo biên bản nhà trường'
+      });
+      setLiquidateModal({ open: false, assetId: '', assetName: '', reason: '' });
       feedback('success', 'Tài sản đã được chuyển sang trạng thái thanh lý.');
       await loadData();
     } catch (err) {
@@ -263,27 +272,45 @@ export default function AssetManagement() {
     }
   };
 
-  const reviewRequest = async (id, approved) => {
+  const reviewRequest = async (id, approved, reqReason = '') => {
     if (submitting) return;
-    let rejectionReason = '';
     if (!approved) {
-      const inputReason = window.prompt('Nhập lý do từ chối đề xuất mua sắm:', 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.');
-      if (inputReason === null) return;
-      rejectionReason = inputReason.trim();
-      if (!rejectionReason) {
-        feedback('error', 'Vui lòng nhập lý do từ chối đề xuất.');
-        return;
-      }
+      setRejectModal({
+        open: true,
+        requestId: id,
+        requestReason: reqReason,
+        reason: 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.'
+      });
+      return;
     }
     setSubmitting(true);
     try {
-      await approveProcurementRequest(id, approved
-        ? { level: 2, status: 'approved' }
-        : { status: 'rejected', rejectionReason });
-      feedback('success', approved ? 'Đã duyệt đề xuất mua sắm.' : 'Đã từ chối đề xuất mua sắm.');
+      await approveProcurementRequest(id, { level: 2, status: 'approved' });
+      feedback('success', 'Đã duyệt đề xuất mua sắm.');
       await loadData();
     } catch (err) {
       feedback('error', err.response?.data?.message || 'Không thể xử lý đề xuất.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmRejectRequest = async (event) => {
+    event.preventDefault();
+    if (submitting || !rejectModal.requestId) return;
+    const rejectionReason = rejectModal.reason.trim();
+    if (!rejectionReason) {
+      feedback('error', 'Vui lòng nhập lý do từ chối đề xuất.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await approveProcurementRequest(rejectModal.requestId, { status: 'rejected', rejectionReason });
+      setRejectModal({ open: false, requestId: '', requestReason: '', reason: '' });
+      feedback('success', 'Đã từ chối đề xuất mua sắm.');
+      await loadData();
+    } catch (err) {
+      feedback('error', err.response?.data?.message || 'Không thể từ chối đề xuất.');
     } finally {
       setSubmitting(false);
     }
@@ -461,7 +488,7 @@ export default function AssetManagement() {
         {loading ? <section className="asset-panel asset-loading"><span className="loading-orb" /> Đang cập nhật dữ liệu vận hành...</section> : <>
           {activeTab === 'assets' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">DANH MỤC TRUNG TÂM</p><h2>Tài sản & thiết bị</h2><p>Mỗi tài sản có vị trí sử dụng, trạng thái và nhật ký bảo trì riêng.</p></div><span className="history-count">{assets.length} tài sản</span></div>
-            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); const canHardDelete = role === 'admin' && !asset.purchaseOrderId && !(asset.maintenanceHistory?.length > 0); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => handleLiquidate(asset._id)}>Thanh lý</button>{canHardDelete && <button className="danger" disabled={submitting} onClick={() => handleDeleteAsset(asset)}>Xóa</button>}</> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
+            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); const canHardDelete = role === 'admin' && !asset.purchaseOrderId && !(asset.maintenanceHistory?.length > 0); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => openLiquidateModal(asset)}>Thanh lý</button>{canHardDelete && <button className="danger" disabled={submitting} onClick={() => handleDeleteAsset(asset)}>Xóa</button>}</> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
           </section>}
 
           {activeTab === 'requests' && <section className="asset-panel">
@@ -586,6 +613,78 @@ export default function AssetManagement() {
           </form>
         </Modal>
       )}
+
+      {liquidateModal.open && (
+        <Modal
+          title="Xác nhận thanh lý tài sản"
+          subtitle={`Tài sản: ${liquidateModal.assetName || 'Thiết bị nhà trường'}. Thao tác này không thể hoàn tác.`}
+          onClose={() => {
+            if (!submitting) setLiquidateModal({ open: false, assetId: '', assetName: '', reason: '' });
+          }}
+        >
+          <form className="asset-form" onSubmit={handleConfirmLiquidate}>
+            <Field label="Lý do thanh lý tài sản *" hint="Ví dụ: Thiết bị hư hỏng nặng không thể sửa chữa theo biên bản kiểm kê">
+              <textarea
+                rows="3"
+                maxLength="500"
+                value={liquidateModal.reason}
+                onChange={(e) => setLiquidateModal((prev) => ({ ...prev, reason: e.target.value }))}
+                placeholder="Nhập lý do thanh lý tài sản..."
+                required
+              />
+            </Field>
+            <div className="asset-modal-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={submitting}
+                onClick={() => setLiquidateModal({ open: false, assetId: '', assetName: '', reason: '' })}
+              >
+                Hủy bỏ
+              </button>
+              <button type="submit" className="button button-danger" disabled={submitting}>
+                {submitting ? 'Đang xử lý...' : 'Xác nhận thanh lý'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {rejectModal.open && (
+        <Modal
+          title="Từ chối đề xuất mua sắm"
+          subtitle={rejectModal.requestReason ? `Đề xuất: ${rejectModal.requestReason}` : 'Nhập lý do từ chối để bộ phận đề xuất nắm rõ.'}
+          onClose={() => {
+            if (!submitting) setRejectModal({ open: false, requestId: '', requestReason: '', reason: '' });
+          }}
+        >
+          <form className="asset-form" onSubmit={handleConfirmRejectRequest}>
+            <Field label="Lý do từ chối đề xuất *" hint="Thông tin này sẽ hiển thị cho người lập đề xuất">
+              <textarea
+                rows="3"
+                maxLength="500"
+                value={rejectModal.reason}
+                onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
+                placeholder="Nhập lý do từ chối đề xuất mua sắm..."
+                required
+              />
+            </Field>
+            <div className="asset-modal-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={submitting}
+                onClick={() => setRejectModal({ open: false, requestId: '', requestReason: '', reason: '' })}
+              >
+                Quay lại
+              </button>
+              <button type="submit" className="button button-danger" disabled={submitting}>
+                {submitting ? 'Đang lưu...' : 'Xác nhận từ chối'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </AppShell>
   );
 }
@@ -597,17 +696,27 @@ function EmptyState({ icon, title, text, action, onAction }) {
 function RequestCard({ request, canReview, canManage, submitting, onReview, onCreateOrder }) {
   const [label, tone] = requestStatus(request.status);
   const estimate = request.items?.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.estimatedPrice || 0), 0);
-  const itemText = request.items?.map((item) => {
-    const unit = String(item.unit || '').trim() || 'sản phẩm';
-    return `${item.itemName || 'Mặt hàng'} × ${item.quantity || 0} ${unit}`;
-  }).join(' · ') || 'Chưa có hạng mục';
 
   return (
     <article className="request-card">
       <div className="request-card-main">
         <span className={`asset-badge ${tone}`}>{label}</span>
         <h3>{request.reason}</h3>
-        <p>{itemText}</p>
+        {request.items?.length ? (
+          <ul style={{ margin: '6px 0 8px', paddingLeft: 16, display: 'grid', gap: 4, fontSize: 13, color: '#334155' }}>
+            {request.items.map((item, idx) => {
+              const unit = String(item.unit || '').trim() || 'sản phẩm';
+              return (
+                <li key={`${item.itemName || 'item'}-${idx}`}>
+                  <strong>{item.itemName || 'Mặt hàng'}</strong> × {item.quantity || 0} {unit} ·{' '}
+                  <span style={{ color: '#0f172a', fontWeight: 600 }}>Đơn giá: {money(item.estimatedPrice || 0)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p>Chưa có hạng mục</p>
+        )}
         <small>Người đề xuất: <b>{request.requesterName || 'Chưa cập nhật'}</b></small>
         <small>Lập ngày {new Date(request.createdAt).toLocaleDateString('vi-VN')}</small>
       </div>
@@ -616,8 +725,8 @@ function RequestCard({ request, canReview, canManage, submitting, onReview, onCr
         <strong>{money(request.totalEstimatedCost || estimate)}</strong>
         {['pending', 'approved_l1'].includes(request.status) && (canReview ? (
           <div>
-            <button className="button button-primary" disabled={submitting} onClick={() => onReview(request._id, true)}>Duyệt</button>
-            <button className="button button-secondary" disabled={submitting} onClick={() => onReview(request._id, false)}>Từ chối</button>
+            <button className="button button-primary" disabled={submitting} onClick={() => onReview(request._id, true, request.reason)}>Duyệt</button>
+            <button className="button button-secondary" disabled={submitting} onClick={() => onReview(request._id, false, request.reason)}>Từ chối</button>
           </div>
         ) : <small className="request-waiting-note">Chờ phê duyệt</small>)}
         {request.status === 'approved_l2' && canManage && <button className="button button-primary" disabled={submitting} onClick={() => onCreateOrder(request)}><Icon name="money" size={14} />Tạo đơn</button>}

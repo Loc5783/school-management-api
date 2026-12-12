@@ -13,15 +13,29 @@ export const getPublicSystemMeta = (schoolCode) =>
 
 // API dành cho Admin Tổng Hệ thống Đa Trường (SuperAdmin)
 export const loginSuperAdmin = (data) => api.post('/multi-school/login', data);
-export const verifySuperAdminMfa = (challengeToken, totpCode) =>
+export const sendSuperAdminLoginMfaEmail = (challengeToken) =>
+  api.post(
+    '/auth/mfa/send-email',
+    {},
+    { headers: challengeToken ? { Authorization: `Bearer ${challengeToken}` } : {} }
+  );
+export const verifySuperAdminMfa = (challengeToken, totpCode, method) =>
   api.post(
     '/multi-school/verify-mfa',
-    { totpCode },
+    { totpCode, ...(method ? { method } : {}) },
     { headers: challengeToken ? { Authorization: `Bearer ${challengeToken}` } : {} }
   );
 export const getSuperAdminMe = () => api.get('/multi-school/me', { headers: superAdminHeaders() });
+export const updateSuperAdminProfile = (data) =>
+  api.put('/multi-school/me/profile', data, { headers: superAdminHeaders() });
 export const setupSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/setup', data, { headers: superAdminHeaders() });
 export const enableSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/enable', data, { headers: superAdminHeaders() });
+export const setupSuperAdminEmail2fa = (data) =>
+  api.post('/multi-school/me/2fa/email/setup', data, { headers: superAdminHeaders() });
+export const enableSuperAdminEmail2fa = (data) =>
+  api.post('/multi-school/me/2fa/email/enable', data, { headers: superAdminHeaders() });
+export const switchSuperAdmin2faMethod = (method) =>
+  api.patch('/multi-school/me/2fa/method', { method }, { headers: superAdminHeaders() });
 export const disableSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/disable', data, { headers: superAdminHeaders() });
 export const changeSuperAdminPassword = (data) => api.post('/multi-school/me/password', data, { headers: superAdminHeaders() });
 export const getSuperAdminSchools = (params = {}) =>
@@ -42,10 +56,14 @@ export const updateSuperAdminSchoolAccount = (schoolId, accountId, data) =>
   api.patch(`/multi-school/schools/${schoolId}/accounts/${accountId}`, data, { headers: superAdminHeaders() });
 export const createSchoolWithAdmin = (data) => api.post('/multi-school/schools', data, { headers: superAdminHeaders() });
 export const updateSchoolAndAdmin = (id, data) => api.put(`/multi-school/schools/${id}`, data, { headers: superAdminHeaders() });
+export const toggleSuperAdminSchoolStatus = (id, data) =>
+  api.patch(`/multi-school/schools/${id}/status`, data, { headers: superAdminHeaders() });
 export const enterSchoolWorkspace = (id, data = {}) =>
   api.post(`/multi-school/schools/${id}/enter`, data, { headers: superAdminHeaders() });
 export const getSuperAdminSystemSettings = () => api.get('/multi-school/settings', { headers: superAdminHeaders() });
 export const updateSuperAdminSystemSettings = (data) => api.put('/multi-school/settings', data, { headers: superAdminHeaders() });
+export const testSuperAdminSystemEmail = (data) =>
+  api.post('/multi-school/settings/test-email', data, { headers: superAdminHeaders() });
 export const getSuperAdminAuditLogs = (params = {}) => api.get('/multi-school/audit-logs', { params, headers: superAdminHeaders() });
 export const getSuperAdminSchoolLogs = (params = {}) => api.get('/multi-school/school-logs', { params, headers: superAdminHeaders() });
 export const testSuperAdminSchoolWebhook = (id, data) => api.post(`/multi-school/schools/${id}/test-webhook`, data, { headers: superAdminHeaders() });

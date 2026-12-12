@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
 const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
 const Notification = require('../models/zone1_system/Notification');
@@ -18,7 +19,8 @@ const {
 const {
     canAccessClassroom,
     getTeacherClassroomIds,
-    hasSchoolWideReadAccess
+    hasSchoolWideReadAccess,
+    hasSchoolWideReadAccessAsync
 } = require('../services/schoolDataAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
 const {
@@ -50,6 +52,44 @@ const parseWorkDate = (value) => {
 const isDuplicateKeyError = (error) => error?.code === 11000;
 const SCHOOL_WIDE_ATTENDANCE_ROLES = new Set(['admin', 'principal']);
 
+const formatWorkDateVi = (dateValue) => {
+    const raw = String(dateValue || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const [y, m, d] = raw.split('-');
+        return `${d}/${m}/${y}`;
+    }
+    const parsed = new Date(dateValue);
+    if (!Number.isNaN(parsed.getTime())) {
+        const ymd = getWorkDate(parsed, DEFAULT_SCHOOL_TIMEZONE);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+            const [y, m, d] = ymd.split('-');
+            return `${d}/${m}/${y}`;
+        }
+    }
+    return raw;
+};
+
+const buildClosedAccountingPeriodMessage = (dateKeyOrMonth) => {
+    const ym = String(dateKeyOrMonth || '').slice(0, 7);
+    const [y, m] = ym.split('-');
+    const mmYyyy = y && m ? `${m}/${y}` : ym;
+    return `Kỳ kế toán tháng ${mmYyyy} đã khóa sổ nên không thể chỉnh sửa điểm danh.`;
+};
+
+const buildKitchenDayClosedMessage = (dateKey) =>
+    `Sổ suất ăn Bếp ngày ${formatWorkDateVi(dateKey)} đã chốt nên không thể thay đổi điểm danh. Vui lòng liên hệ Ban Giám hiệu nếu cần điều chỉnh.`;
+
+const isKitchenDayClosedForDate = async (dateKey, tenantFilter) => {
+    const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
+    return Boolean(
+        await KitchenDayClosing.exists({
+            ...tenantFilter,
+            dateKey,
+            isClosed: { $ne: false }
+        })
+    );
+};
+
 const getWeekdayDateKeys = (startDate, endDate) => {
     const dates = [];
     for (let date = startDate; date <= endDate; date = addWorkDays(date, 1)) {
@@ -76,9 +116,7 @@ const notifyParentsOfAttendance = async (attendance, actorId, context) => {
     if (!parents.length) return;
     const statusText = attendanceStatusText[attendance.status] || attendance.status;
     const eventKey = `${attendance._id}:${attendance.status}`;
-    const formattedDate = new Date(attendance.attendDate).toLocaleDateString('vi-VN', {
-        timeZone: DEFAULT_SCHOOL_TIMEZONE
-    });
+    const formattedDate = formatWorkDateVi(attendance.attendanceDateKey || attendance.attendDate);
     await Promise.all(parents.map((parent) => Notification.updateOne(
         { recipientId: parent._id, 'metadata.attendanceEventKey': eventKey, ...(tenantId ? { tenantId } : {}) },
         { $setOnInsert: {
@@ -128,7 +166,7 @@ const automaticCheckIn = async (req, res) => {
             ...tenantFilter
         });
         if (closedPeriod) {
-            return res.status(409).json({ message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể ghi nhận điểm danh.' });
+            return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
 
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
@@ -249,7 +287,13 @@ const createAttendance = async (req, res) => {
             ...tenantFilter
         });
         if (closedPeriod) {
-            return res.status(409).json({ message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể tạo điểm danh.' });
+            return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
+        }
+        if (
+            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
+            await isKitchenDayClosedForDate(workDate, tenantFilter)
+        ) {
+            return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
         const existing = await StudentAttendance.findOne({
@@ -369,7 +413,15 @@ const createBulkAttendance = async (req, res) => {
         });
         if (closedBulkPeriod) {
             return res.status(409).json({
-                message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể tạo mới hoặc ghi đè điểm danh.'
+                message: buildClosedAccountingPeriodMessage(workDate)
+            });
+        }
+        if (
+            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
+            await isKitchenDayClosedForDate(workDate, tenantFilter)
+        ) {
+            return res.status(409).json({
+                message: buildKitchenDayClosedMessage(workDate)
             });
         }
 
@@ -564,7 +616,7 @@ const getAttendanceByStudent = async (req, res) => {
             if (!await canAccessClassroom(req.user, student.classroomId, req)) {
                 return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh của học sinh này' });
             }
-        } else if (!hasSchoolWideReadAccess(req.user)) {
+        } else if (!await hasSchoolWideReadAccessAsync(req.user, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh' });
         }
 
@@ -696,15 +748,24 @@ const updateAttendance = async (req, res) => {
 
         // Cho phép Giáo viên / Hiệu trưởng / Admin hoàn tác bản ghi điểm danh bấm nhầm về lại cột "Chưa điểm danh"
         if (req.body?.resetToUnmarked === true) {
-            const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
             const [closedPeriodForReset, closedKitchen, confirmedPickup] = await Promise.all([
                 AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
-                KitchenDayClosing.exists({ dateKey, ...tenantFilter }),
+                isKitchenDayClosedForDate(dateKey, tenantFilter),
                 PickupRecord.exists({ studentId: record.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
             ]);
-            if (closedPeriodForReset || closedKitchen || confirmedPickup) {
+            if (closedPeriodForReset) {
                 return res.status(409).json({
-                    message: 'Không thể hoàn tác về Chưa điểm danh khi ngày học đã chốt suất bếp, đã khóa kỳ kế toán hoặc trẻ đã được bàn giao đón về.'
+                    message: buildClosedAccountingPeriodMessage(dateKey)
+                });
+            }
+            if (closedKitchen && !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role)) {
+                return res.status(409).json({
+                    message: buildKitchenDayClosedMessage(dateKey)
+                });
+            }
+            if (closedKitchen || confirmedPickup) {
+                return res.status(409).json({
+                    message: 'Không thể hoàn tác về Chưa điểm danh khi ngày học đã chốt suất bếp hoặc trẻ đã được bàn giao đón về.'
                 });
             }
             if (req.user.role !== 'admin' && ['face', 'card'].includes(record.attendanceMethod)) {
@@ -739,7 +800,15 @@ const updateAttendance = async (req, res) => {
         });
         if (closedPeriod) {
             return res.status(409).json({
-                message: 'Kỳ kế toán của tháng này đã khóa sổ, không thể chỉnh sửa điểm danh.'
+                message: buildClosedAccountingPeriodMessage(dateKey)
+            });
+        }
+        if (
+            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
+            await isKitchenDayClosedForDate(dateKey, tenantFilter)
+        ) {
+            return res.status(409).json({
+                message: buildKitchenDayClosedMessage(dateKey)
             });
         }
         if (updates.status && ['absent', 'absent_permission'].includes(updates.status)) {
@@ -813,16 +882,20 @@ const deleteAttendance = async (req, res) => {
         }
         const dateKey = current.attendanceDateKey || getWorkDate(current.attendDate);
         const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
-        const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
         const PickupRecord = require('../models/zone3_school/PickupRecord');
         const [closedPeriod, closedKitchen, confirmedPickup] = await Promise.all([
             AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
-            KitchenDayClosing.exists({ dateKey, ...tenantFilter }),
+            isKitchenDayClosedForDate(dateKey, tenantFilter),
             PickupRecord.exists({ studentId: current.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
         ]);
-        if (closedPeriod || closedKitchen || confirmedPickup) {
+        if (closedPeriod) {
             return res.status(409).json({
-                message: 'Không thể xóa điểm danh khi ngày học đã chốt suất ăn bếp, đã khóa kỳ kế toán hoặc trẻ đã được bàn giao đón về.'
+                message: buildClosedAccountingPeriodMessage(dateKey)
+            });
+        }
+        if (closedKitchen || confirmedPickup) {
+            return res.status(409).json({
+                message: 'Không thể xóa điểm danh khi ngày học đã chốt suất ăn bếp hoặc trẻ đã được bàn giao đón về.'
             });
         }
         await current.deleteOne();
@@ -940,12 +1013,15 @@ const createLeaveRequest = async (req, res) => {
 
             if (managers.length > 0) {
                 const notifTenantId = tenantContext.tenantId || student.tenantId || null;
+                const startVi = formatWorkDateVi(start);
+                const endVi = formatWorkDateVi(end);
+                const dateRangeText = startVi === endVi ? startVi : `${startVi} – ${endVi}`;
                 await Notification.insertMany(
                     managers.map((recipient) => ({
                         ...(notifTenantId ? { tenantId: notifTenantId } : {}),
                         recipientId: recipient._id,
                         title: `Đơn xin nghỉ mới: ${student.fullName}`,
-                        message: `Phụ huynh xin nghỉ cho bé ${student.fullName} (${start} → ${end}): ${reason.trim().slice(0, 120)}`,
+                        message: `Phụ huynh xin nghỉ cho bé ${student.fullName} (${dateRangeText}): ${reason.trim().slice(0, 120)}`,
                         type: 'leave_request',
                         link: '/attendance/leave-requests',
                         createdBy: req.user._id,
@@ -986,12 +1062,16 @@ const getLeaveRequests = async (req, res) => {
         } else if (SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role)) {
             if (classroomId) filter.classroomId = classroomId;
         } else if (req.user.role === 'teacher') {
-            const classroomIds = await getTeacherClassroomIds(req.user, req);
-            if (classroomId) {
-                const allowedSet = new Set(classroomIds.map(String));
-                filter.classroomId = allowedSet.has(String(classroomId)) ? classroomId : { $in: [] };
+            if (await hasSchoolWideReadAccessAsync(req.user, req)) {
+                if (classroomId) filter.classroomId = classroomId;
             } else {
-                filter.classroomId = { $in: classroomIds };
+                const classroomIds = await getTeacherClassroomIds(req.user, req);
+                if (classroomId) {
+                    const allowedSet = new Set(classroomIds.map(String));
+                    filter.classroomId = allowedSet.has(String(classroomId)) ? classroomId : { $in: [] };
+                } else {
+                    filter.classroomId = { $in: classroomIds };
+                }
             }
         } else {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xem đơn xin nghỉ' });
@@ -1066,9 +1146,7 @@ const reviewLeaveRequest = async (req, res) => {
                         ...tenantFilter
                     }).session(session).select('month');
                     if (lockedMonth) {
-                        const [ly, lm] = String(lockedMonth.month || '').split('-');
-                        const viLockedMonth = ly && lm ? `${lm}/${ly}` : lockedMonth.month;
-                        const error = new Error(`Kỳ kế toán tháng ${viLockedMonth} đã khóa sổ nên không thể ghi nhận nghỉ phép`);
+                        const error = new Error(buildClosedAccountingPeriodMessage(lockedMonth.month));
                         error.statusCode = 409;
                         throw error;
                     }
@@ -1181,36 +1259,115 @@ const getAbsenceReport = async (req, res) => {
         if (spanDays > 366) {
             return res.status(400).json({ success: false, message: 'Khoảng thời gian báo cáo tối đa 366 ngày mỗi lần tra cứu' });
         }
-        const filter = {
-            attendDate: { $gte: getWorkDateRange(startDate, DEFAULT_SCHOOL_TIMEZONE).start, $lt: getWorkDateRange(endDate, DEFAULT_SCHOOL_TIMEZONE).end },
-            status: { $in: ['absent', 'absent_permission', 'late'] },
+        const baseRangeFilter = {
+            attendDate: {
+                $gte: getWorkDateRange(startDate, DEFAULT_SCHOOL_TIMEZONE).start,
+                $lt: getWorkDateRange(endDate, DEFAULT_SCHOOL_TIMEZONE).end
+            },
             ...tenantFilter
         };
+        const hasSchoolWideRead =
+            req.user.role === 'teacher'
+                ? await hasSchoolWideReadAccessAsync(req.user, req)
+                : SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role);
+
         if (req.query.classroomId) {
-            if (!isValidObjectId(req.query.classroomId)) return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
-            const classroom = await Classroom.findOne({ _id: req.query.classroomId, ...tenantFilter });
+            if (!isValidObjectId(req.query.classroomId)) {
+                return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
+            }
+            const classroom = await Classroom.findOne({ _id: req.query.classroomId, ...tenantFilter })
+                .select('_id name')
+                .lean();
             if (!classroom) {
                 return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học' });
             }
-            if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, classroom._id, req)) {
+            if (req.user.role === 'teacher' && !hasSchoolWideRead && !await canAccessClassroom(req.user, classroom._id, req)) {
                 return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lớp này' });
             }
-            filter.classroomId = classroom._id;
-        } else if (req.user.role === 'teacher') {
+            baseRangeFilter.classroomId = classroom._id;
+        } else if (req.user.role === 'teacher' && !hasSchoolWideRead) {
             const teacherClassroomIds = await getTeacherClassroomIds(req.user, req);
-            filter.classroomId = { $in: teacherClassroomIds };
+            const castClassroomIds = teacherClassroomIds
+                .filter((cid) => isValidObjectId(cid))
+                .map((cid) => new mongoose.Types.ObjectId(String(cid)));
+            baseRangeFilter.classroomId = { $in: castClassroomIds };
         }
-        const records = await StudentAttendance.find(filter).sort({ attendDate: -1, studentName: 1 }).limit(5000).lean();
+
+        // Chuyển đổi tenantId sang ObjectId nếu đang ở dạng chuỗi để $match trong aggregate khớp chính xác 100%
+        const aggregateMatchFilter = { ...baseRangeFilter };
+        if (typeof aggregateMatchFilter.tenantId === 'string' && isValidObjectId(aggregateMatchFilter.tenantId)) {
+            aggregateMatchFilter.tenantId = new mongoose.Types.ObjectId(aggregateMatchFilter.tenantId);
+        }
+
+        const absenceFilter = {
+            ...baseRangeFilter,
+            status: { $in: ['absent', 'absent_permission', 'late'] }
+        };
+
+        const [records, statusAgg] = await Promise.all([
+            StudentAttendance.find(absenceFilter)
+                .sort({ attendDate: -1, studentName: 1 })
+                .limit(5000)
+                .lean(),
+            StudentAttendance.aggregate([
+                { $match: aggregateMatchFilter },
+                { $group: { _id: '$status', count: { $sum: 1 } } }
+            ])
+        ]);
+
+        const statusCountMap = statusAgg.reduce((acc, row) => {
+            acc[row._id] = Number(row.count) || 0;
+            return acc;
+        }, {});
+        const presentTotal = statusCountMap.present || 0;
+        const lateTotal = statusCountMap.late || 0;
+        const absentTotal = statusCountMap.absent || 0;
+        const permittedTotal = statusCountMap.absent_permission || 0;
+        const attendedTotal = presentTotal + lateTotal;
+        const totalRecords = attendedTotal + absentTotal + permittedTotal;
+        const attendanceRate = totalRecords > 0 ? Math.round((attendedTotal / totalRecords) * 1000) / 10 : 0;
+
         const summary = new Map();
         records.forEach((item) => {
             const key = item.studentId.toString();
-            if (!summary.has(key)) summary.set(key, { studentId: item.studentId, studentName: item.studentName, className: item.className, absent: 0, permitted: 0, late: 0, total: 0 });
-            const row = summary.get(key); row.total += 1;
+            if (!summary.has(key)) {
+                summary.set(key, {
+                    studentId: item.studentId,
+                    studentName: item.studentName,
+                    className: item.className,
+                    absent: 0,
+                    permitted: 0,
+                    late: 0,
+                    total: 0
+                });
+            }
+            const row = summary.get(key);
+            row.total += 1;
             if (item.status === 'absent') row.absent += 1;
             if (item.status === 'absent_permission') row.permitted += 1;
             if (item.status === 'late') row.late += 1;
         });
-        return res.json({ success: true, data: { startDate, endDate, totals: { absent: records.filter((r) => r.status === 'absent').length, permitted: records.filter((r) => r.status === 'absent_permission').length, late: records.filter((r) => r.status === 'late').length }, students: [...summary.values()].sort((a, b) => b.total - a.total || a.studentName.localeCompare(b.studentName, 'vi')), records } });
+
+        return res.json({
+            success: true,
+            data: {
+                startDate,
+                endDate,
+                totals: {
+                    present: presentTotal,
+                    attended: attendedTotal,
+                    absent: absentTotal,
+                    permitted: permittedTotal,
+                    late: lateTotal,
+                    totalRecords,
+                    attendanceRate
+                },
+                students: [...summary.values()].sort(
+                    (a, b) => b.total - a.total || a.studentName.localeCompare(b.studentName, 'vi')
+                ),
+                records
+            }
+        });
     } catch (err) {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
@@ -1286,7 +1443,7 @@ const getDailyClassAttendanceOverview = async (req, res) => {
         }
 
         let classroomFilter = { status: 'active', ...tenantFilter };
-        if (req.user.role === 'teacher' && !hasSchoolWideReadAccess(req.user)) {
+        if (req.user.role === 'teacher' && !await hasSchoolWideReadAccessAsync(req.user, req)) {
             const teacherClassIds = await getTeacherClassroomIds(req.user, req);
             classroomFilter._id = { $in: teacherClassIds };
         }
@@ -1428,6 +1585,8 @@ const getDailyClassAttendanceOverview = async (req, res) => {
                 checkedOutCount: acc.checkedOutCount + cls.checkedOutCount,
                 stayingCount: acc.stayingCount + cls.stayingCount,
                 absentCount: acc.absentCount + cls.absentCount,
+                absentPermissionCount: acc.absentPermissionCount + cls.absentPermissionCount,
+                absentUnexcusedCount: acc.absentUnexcusedCount + cls.absentUnexcusedCount,
                 pendingLeaveCount: acc.pendingLeaveCount + cls.pendingLeaveCount
             }),
             {
@@ -1438,6 +1597,8 @@ const getDailyClassAttendanceOverview = async (req, res) => {
                 checkedOutCount: 0,
                 stayingCount: 0,
                 absentCount: 0,
+                absentPermissionCount: 0,
+                absentUnexcusedCount: 0,
                 pendingLeaveCount: 0
             }
         );

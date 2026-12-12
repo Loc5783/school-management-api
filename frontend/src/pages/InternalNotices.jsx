@@ -4,9 +4,48 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import { getMyInternalAnnouncements, getMyTimesheets, respondMonthlyTimesheet } from '../api/hr';
+import {
+  getInternalOverview,
+  getMyInternalAnnouncements,
+  getMyTimesheets,
+  respondMonthlyTimesheet,
+  sendInternalAnnouncement
+} from '../api/hr';
 import api from '../api/axiosConfig';
+import { generateClientId, getStoredUser } from '../utils/storage';
+import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
+
+const TARGET_ROLE_OPTIONS = [
+  { value: 'teacher', label: 'Giáo viên' },
+  { value: 'hr', label: 'Nhân sự (HR)' },
+  { value: 'accountant', label: 'Kế toán' },
+  { value: 'chef', label: 'Nhà bếp' },
+  { value: 'guard', label: 'Bảo vệ & Vận hành' },
+  { value: 'principal', label: 'Ban Giám hiệu' },
+  { value: 'admin', label: 'Quản trị trường' }
+];
+
+const ALL_TARGET_ROLE_VALUES = TARGET_ROLE_OPTIONS.map((r) => r.value);
+
+const createFreshComposeForm = () => ({
+  category: 'general',
+  priority: 'normal',
+  title: '',
+  message: '',
+  eventAt: '',
+  location: '',
+  roles: [...ALL_TARGET_ROLE_VALUES],
+  employeeIds: [],
+  requestId: generateClientId()
+});
+
+const CATEGORY_LABELS = {
+  meeting: 'Lịch họp',
+  shift: 'Ca trực',
+  directive: 'Chỉ đạo BGH',
+  general: 'Thông tin chung'
+};
 
 const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '—';
 const formatDateVN = (dateStr) => {
@@ -20,6 +59,13 @@ const formatDateVN = (dateStr) => {
 };
 
 export default function InternalNotices() {
+  const currentUser = getStoredUser() || {};
+  const role = currentUser.role || '';
+  const isSupervisor = isGeneralSupervisorTeacher(currentUser);
+  const canBroadcastNotice = ['admin', 'principal', 'hr'].includes(role) || isSupervisor;
+  const canReadOverviewApi = ['admin', 'principal', 'hr'].includes(role);
+  const canSendDirective = ['admin', 'principal'].includes(role);
+
   const [searchParams, setSearchParams] = useSearchParams();
   const canShowTimesheets = isTenantModuleEnabled('hr') || isTenantModuleEnabled('timekeeping');
   const requestedTab = searchParams.get('tab');
@@ -28,6 +74,11 @@ export default function InternalNotices() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ data: [], pagination: { page: 1, totalPages: 1 } });
   const [reply, setReply] = useState(null);
+  const [showComposeModal, setShowComposeModal] = useState(false);
+  const [composeForm, setComposeForm] = useState(createFreshComposeForm);
+  const [composeError, setComposeError] = useState('');
+  const [sendingCompose, setSendingCompose] = useState(false);
+  const [staffCandidates, setStaffCandidates] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,14 +97,56 @@ export default function InternalNotices() {
     setLoading(true);
     setError('');
     try {
-      const result = tab === 'announcements'
-        ? await getMyInternalAnnouncements({ page }, currentAbortCtrl.signal)
-        : tab === 'timesheets'
-          ? await getMyTimesheets({ page }, currentAbortCtrl.signal)
-          : await api.get('/notifications', { params: { page, limit: 10 }, signal: currentAbortCtrl.signal });
+      if (tab === 'announcements' && canReadOverviewApi) {
+        const [mineRes, overviewRes] = await Promise.allSettled([
+          getMyInternalAnnouncements({ page }, currentAbortCtrl.signal),
+          getInternalOverview({ announcementPage: page, timesheetPage: 1 })
+        ]);
+        if (seq !== requestSeqRef.current) return;
 
-      if (seq !== requestSeqRef.current) return;
-      setData(result?.data || { data: [], pagination: { page: 1, totalPages: 1 } });
+        const mineRows =
+          mineRes.status === 'fulfilled' && Array.isArray(mineRes.value?.data?.data)
+            ? mineRes.value.data.data
+            : [];
+        const minePagination =
+          mineRes.status === 'fulfilled'
+            ? mineRes.value?.data?.pagination
+            : { page: 1, totalPages: 1 };
+
+        if (overviewRes.status === 'fulfilled' && overviewRes.value?.data?.data) {
+          const ov = overviewRes.value.data.data;
+          if (Array.isArray(ov.employees)) {
+            setStaffCandidates(ov.employees);
+          }
+          const ovRows = Array.isArray(ov.announcements) ? ov.announcements : [];
+          const mergedMap = new Map();
+          [...ovRows, ...mineRows].forEach((row) => {
+            if (row && row._id && !mergedMap.has(String(row._id))) {
+              mergedMap.set(String(row._id), row);
+            }
+          });
+          const mergedList = [...mergedMap.values()].sort(
+            (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+          );
+          setData({
+            data: mergedList,
+            pagination: ov.announcementPagination || minePagination || { page: 1, totalPages: 1 }
+          });
+        } else if (mineRes.status === 'fulfilled') {
+          setData(mineRes.value?.data || { data: [], pagination: { page: 1, totalPages: 1 } });
+        } else {
+          throw mineRes.reason || new Error('Không thể tải thông báo nội bộ.');
+        }
+      } else {
+        const result = tab === 'announcements'
+          ? await getMyInternalAnnouncements({ page }, currentAbortCtrl.signal)
+          : tab === 'timesheets'
+            ? await getMyTimesheets({ page }, currentAbortCtrl.signal)
+            : await api.get('/notifications', { params: { page, limit: 10 }, signal: currentAbortCtrl.signal });
+
+        if (seq !== requestSeqRef.current) return;
+        setData(result?.data || { data: [], pagination: { page: 1, totalPages: 1 } });
+      }
     } catch (err) {
       if (currentAbortCtrl.signal.aborted || seq !== requestSeqRef.current) {
         return;
@@ -69,7 +162,7 @@ export default function InternalNotices() {
         setLoading(false);
       }
     }
-  }, [tab, page]);
+  }, [tab, page, canReadOverviewApi]);
 
   useEffect(() => {
     setData({ data: [], pagination: { page: 1, totalPages: 1 } });
@@ -85,20 +178,104 @@ export default function InternalNotices() {
     };
   }, []);
 
-  // Khóa cuộn nền bên ngoài và hỗ trợ phím Esc khi mở Modal xác nhận bảng công
+  // Khóa cuộn nền bên ngoài và hỗ trợ phím Esc khi mở Modal
   useEffect(() => {
-    if (!reply) return undefined;
+    if (!reply && !showComposeModal) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleEsc = (e) => {
-      if (e.key === 'Escape' && !busy) setReply(null);
+      if (e.key === 'Escape') {
+        if (reply && !busy) setReply(null);
+        if (showComposeModal && !sendingCompose) setShowComposeModal(false);
+      }
     };
     window.addEventListener('keydown', handleEsc);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [reply, busy]);
+  }, [reply, busy, showComposeModal, sendingCompose]);
+
+  const openComposeModal = () => {
+    setComposeError('');
+    setNotice('');
+    setComposeForm(createFreshComposeForm());
+    setShowComposeModal(true);
+    if (canReadOverviewApi && staffCandidates.length === 0) {
+      getInternalOverview({ announcementPage: 1, timesheetPage: 1 })
+        .then((res) => {
+          if (Array.isArray(res.data?.data?.employees)) {
+            setStaffCandidates(res.data.data.employees);
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const toggleComposeItem = (field, val) => {
+    setComposeForm((curr) => ({
+      ...curr,
+      [field]: curr[field].includes(val)
+        ? curr[field].filter((item) => item !== val)
+        : [...curr[field], val]
+    }));
+  };
+
+  const submitComposeAnnouncement = async (event) => {
+    event.preventDefault();
+    if (sendingCompose) return;
+    if (!composeForm.title.trim() || !composeForm.message.trim()) {
+      setComposeError('Vui lòng nhập đầy đủ Tiêu đề và Nội dung thông báo.');
+      return;
+    }
+    if (!composeForm.roles.length && !composeForm.employeeIds.length) {
+      setComposeError('Vui lòng chọn ít nhất một bộ phận hoặc nhân sự nhận thông báo.');
+      return;
+    }
+    if (['meeting', 'shift'].includes(composeForm.category) && !composeForm.eventAt) {
+      setComposeError('Vui lòng chọn thời gian diễn ra lịch họp hoặc ca trực.');
+      return;
+    }
+    if (composeForm.eventAt) {
+      const eventDate = new Date(composeForm.eventAt);
+      if (Number.isNaN(eventDate.getTime()) || eventDate <= new Date()) {
+        setComposeError('Thời điểm sự kiện / cuộc họp phải lớn hơn thời điểm hiện tại.');
+        return;
+      }
+    }
+
+    setSendingCompose(true);
+    setComposeError('');
+    try {
+      const payload = {
+        category: composeForm.category,
+        priority: composeForm.priority,
+        title: composeForm.title.trim(),
+        message: composeForm.message.trim(),
+        location: composeForm.location.trim(),
+        eventAt: composeForm.eventAt ? new Date(composeForm.eventAt).toISOString() : null,
+        roles: composeForm.roles,
+        employeeIds: composeForm.employeeIds,
+        requestId: composeForm.requestId
+      };
+      const res = await sendInternalAnnouncement(payload);
+      setShowComposeModal(false);
+      setComposeForm(createFreshComposeForm());
+      setNotice(res.data?.message || 'Đã phát thông báo nội bộ thành công.');
+      if (tab !== 'announcements') {
+        setPage(1);
+        setSearchParams({ tab: 'announcements' });
+      } else if (page !== 1) {
+        setPage(1);
+      } else {
+        await load();
+      }
+    } catch (err) {
+      setComposeError(err.response?.data?.message || 'Không thể phát thông báo nội bộ lúc này.');
+    } finally {
+      setSendingCompose(false);
+    }
+  };
 
   const changeTab = (next) => {
     if (abortCtrlRef.current) {
@@ -130,7 +307,18 @@ export default function InternalNotices() {
   const items = Array.isArray(data?.data) ? data.data : [];
 
   return (
-    <AppShell title="Thông báo nội bộ" subtitle="Lịch họp, ca trực, giấy tờ và bảng công chỉ dành cho nhân viên liên quan.">
+    <AppShell
+      title="Thông báo nội bộ"
+      subtitle="Lịch họp, ca trực, chỉ đạo điều hành và đối chiếu bảng công nội bộ nhà trường."
+      actions={
+        canBroadcastNotice ? (
+          <button type="button" className="button button-primary" onClick={openComposeModal}>
+            <Icon name="send" size={16} />
+            <span>+ Phát thông báo nội bộ</span>
+          </button>
+        ) : null
+      }
+    >
       <nav className="timekeeping-hub" aria-label="Danh mục thông báo nội bộ">
         <div className="timekeeping-hub-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'announcements'} className={tab === 'announcements' ? 'active' : ''} onClick={() => changeTab('announcements')}>Thông báo</button>
@@ -153,12 +341,17 @@ export default function InternalNotices() {
         <div className="card-heading">
           <div>
             <p className="card-kicker">
-              {tab === 'announcements' ? 'THÔNG BÁO DÀNH CHO BẠN' : tab === 'timesheets' ? 'ĐỐI CHIẾU CÔNG THÁNG' : 'LỜI NHẮC DÀNH CHO BẠN'}
+              {tab === 'announcements' ? 'BẢNG TIN NỘI BỘ NHÀ TRƯỜNG' : tab === 'timesheets' ? 'ĐỐI CHIẾU CÔNG THÁNG' : 'LỜI NHẮC DÀNH CHO BẠN'}
             </p>
             <h2>
               {tab === 'announcements' ? 'Lịch và thông tin mới' : tab === 'timesheets' ? 'Xác nhận bảng công' : 'Nhắc việc & giấy tờ'}
             </h2>
           </div>
+          {canBroadcastNotice && tab === 'announcements' && (
+            <button type="button" className="button button-emerald" onClick={openComposeModal}>
+              + Phát thông báo nội bộ
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -172,8 +365,20 @@ export default function InternalNotices() {
                 items.map((item) => (
                   <article key={item._id}>
                     <div>
-                      <small>{when(item.createdAt)} · {item.category === 'meeting' ? 'Lịch họp' : item.category === 'shift' ? 'Ca trực' : 'Thông tin chung'}</small>
-                      <strong>{item.title}</strong>
+                      <small>
+                        {when(item.createdAt)} · {CATEGORY_LABELS[item.category] || 'Thông tin chung'}
+                        {Array.isArray(item.recipientIds) && item.recipientIds.length > 0
+                          ? ` · ${item.recipientIds.length} người nhận`
+                          : ''}
+                      </small>
+                      <strong>
+                        {item.priority === 'urgent'
+                          ? '[KHẨN] '
+                          : item.priority === 'high'
+                            ? '[QUAN TRỌNG] '
+                            : ''}
+                        {item.title}
+                      </strong>
                       <p>{item.message}</p>
                       {item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}
                     </div>
@@ -297,6 +502,198 @@ export default function InternalNotices() {
           </div>
         )}
       </section>
+
+      {showComposeModal &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !sendingCompose) setShowComposeModal(false);
+            }}
+          >
+            <form
+              className="content-card student-form hr-modal handover-modal"
+              style={{ width: 'min(660px, 96vw)', maxHeight: '90vh', overflowY: 'auto' }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="compose-internal-notice-title"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={submitComposeAnnouncement}
+            >
+              <div className="card-heading">
+                <div>
+                  <p className="card-kicker">TRUYỀN THÔNG NỘI BỘ NHÀ TRƯỜNG</p>
+                  <h2 id="compose-internal-notice-title">Phát thông báo nội bộ mới</h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary modal-close-btn"
+                  aria-label="Đóng"
+                  disabled={sendingCompose}
+                  onClick={() => setShowComposeModal(false)}
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              {composeError && <div className="form-error" role="alert">{composeError}</div>}
+
+              <div className="student-form-grid">
+                <label>
+                  Loại thông báo
+                  <select
+                    value={composeForm.category}
+                    onChange={(e) =>
+                      setComposeForm((curr) => ({
+                        ...curr,
+                        category: e.target.value,
+                        eventAt: e.target.value === 'general' ? '' : curr.eventAt
+                      }))
+                    }
+                  >
+                    <option value="general">Thông tin chung</option>
+                    <option value="meeting">Lịch họp</option>
+                    <option value="shift">Ca trực</option>
+                    {canSendDirective && <option value="directive">Chỉ đạo Ban Giám hiệu</option>}
+                  </select>
+                </label>
+
+                <label>
+                  Mức độ ưu tiên
+                  <select
+                    value={composeForm.priority}
+                    onChange={(e) => setComposeForm((curr) => ({ ...curr, priority: e.target.value }))}
+                  >
+                    <option value="normal">Bình thường</option>
+                    {canSendDirective && <option value="high">Quan trọng</option>}
+                    {canSendDirective && <option value="urgent">Khẩn cấp</option>}
+                  </select>
+                </label>
+
+                <label className="form-wide">
+                  Tiêu đề thông báo *
+                  <input
+                    required
+                    maxLength={160}
+                    value={composeForm.title}
+                    onChange={(e) => setComposeForm((curr) => ({ ...curr, title: e.target.value }))}
+                    placeholder="Ví dụ: Lịch họp hội đồng sư phạm chiều Thứ Sáu"
+                  />
+                </label>
+
+                <label className="form-wide">
+                  Nội dung thông báo *
+                  <textarea
+                    required
+                    rows={4}
+                    maxLength={2000}
+                    value={composeForm.message}
+                    onChange={(e) => setComposeForm((curr) => ({ ...curr, message: e.target.value }))}
+                    placeholder="Nhập nội dung thông báo gửi tới các bộ phận..."
+                  />
+                </label>
+
+                {['meeting', 'shift'].includes(composeForm.category) && (
+                  <label>
+                    Thời gian diễn ra *
+                    <input
+                      type="datetime-local"
+                      required
+                      value={composeForm.eventAt}
+                      onChange={(e) => setComposeForm((curr) => ({ ...curr, eventAt: e.target.value }))}
+                    />
+                  </label>
+                )}
+
+                <label className={['meeting', 'shift'].includes(composeForm.category) ? '' : 'form-wide'}>
+                  Địa điểm (nếu có)
+                  <input
+                    maxLength={160}
+                    value={composeForm.location}
+                    onChange={(e) => setComposeForm((curr) => ({ ...curr, location: e.target.value }))}
+                    placeholder="Ví dụ: Phòng họp Hội đồng tầng 2"
+                  />
+                </label>
+
+                <fieldset className="form-wide internal-recipients">
+                  <legend>Bộ phận nhận thông báo</legend>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="finance-filter-pill"
+                      onClick={() =>
+                        setComposeForm((curr) => ({ ...curr, roles: [...ALL_TARGET_ROLE_VALUES] }))
+                      }
+                    >
+                      ✓ Toàn trường
+                    </button>
+                    <button
+                      type="button"
+                      className="finance-filter-pill"
+                      onClick={() => setComposeForm((curr) => ({ ...curr, roles: [] }))}
+                    >
+                      Bỏ chọn nhóm
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px' }}>
+                    {TARGET_ROLE_OPTIONS.map((opt) => (
+                      <label key={opt.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                        <input
+                          type="checkbox"
+                          checked={composeForm.roles.includes(opt.value)}
+                          onChange={() => toggleComposeItem('roles', opt.value)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {staffCandidates.length > 0 && (
+                  <fieldset className="form-wide internal-recipients">
+                    <legend>Hoặc chọn thêm nhân sự cụ thể ({composeForm.employeeIds.length} đã chọn)</legend>
+                    <div className="internal-people" style={{ maxHeight: 130, overflowY: 'auto' }}>
+                      {staffCandidates.map((emp) => (
+                        <label key={emp._id}>
+                          <input
+                            type="checkbox"
+                            checked={composeForm.employeeIds.includes(emp._id)}
+                            onChange={() => toggleComposeItem('employeeIds', emp._id)}
+                          />
+                          <span>{emp.fullName}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+              </div>
+
+              <div className="form-actions" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={sendingCompose}
+                  onClick={() => setShowComposeModal(false)}
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="submit"
+                  className="button button-primary"
+                  disabled={
+                    sendingCompose ||
+                    (!composeForm.roles.length && !composeForm.employeeIds.length)
+                  }
+                >
+                  <Icon name="send" size={16} />
+                  <span>{sendingCompose ? 'Đang phát thông báo...' : 'Phát thông báo ngay'}</span>
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
 
       {reply &&
         createPortal(

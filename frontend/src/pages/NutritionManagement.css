@@ -641,58 +641,65 @@
   margin-top: auto;
 }
 
-/* ---------- SỔ LƯU MẪU 24H (QĐ 1246/QĐ-BYT) ---------- */
+/* ---------- SỔ LƯU MẪU 24H (QĐ 1246/QĐ-BYT) — THANH TÓM TẮT 1 DÒNG GỌN ĐẸP ---------- */
 .nt-law-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px 22px;
-  padding: 20px 24px;
-  border: 1.5px solid #B5E67A;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF5 100%);
+  gap: 8px 14px;
+  padding: 9px 16px;
+  border: 1px solid #CFE8B4;
+  border-radius: 12px;
+  background: #F8FCF3;
 }
 
 .nt-law-title {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  color: #18622D;
+  align-items: center;
+  gap: 10px;
+  color: #166534;
+}
+
+.nt-law-title > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 }
 
 .nt-law-title strong {
-  display: block;
-  color: #0F172A;
-  font-size: 16px;
+  color: #166534;
+  font-size: 13.5px;
   font-weight: 800;
   line-height: 1.4;
 }
 
 .nt-law-title span {
-  display: block;
-  margin-top: 6px;
+  margin-top: 0;
   color: #334155;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.55;
+  line-height: 1.4;
 }
 
 .nt-law-rules {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 12px;
+  gap: 8px 10px;
+  padding-top: 6px;
+  border-top: 1px dashed #CFE8B4;
 }
 
 .nt-law-rules span {
-  padding: 8px 14px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: #FFFDF8;
   border: 1px solid #B5E67A;
   color: #0F172A;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .nt-kpi-grid {
@@ -1066,17 +1073,17 @@
   }
 }
 
-/* ---------- THANH TÓM TẮT QUY TRÌNH & BẢNG PHỤ TINH GỌN ---------- */
+/* ---------- THANH TÓM TẮT QUY TRÌNH & QUY ĐỊNH 1 DÒNG TINH GỌN ---------- */
 .nt-role-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 18px;
-  padding: 13px 18px;
-  margin-bottom: 16px;
-  border: 1.5px solid #DFD3B6;
-  border-radius: 16px;
+  gap: 8px 14px;
+  padding: 8px 14px;
+  margin-bottom: 4px;
+  border: 1px solid #DFD3B6;
+  border-radius: 12px;
   background: #FAF3DF;
 }
 
@@ -1084,8 +1091,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  font-size: 13.5px;
+  gap: 6px 9px;
+  font-size: 12.5px;
   color: #21365A;
   font-weight: 600;
 }
@@ -1093,13 +1100,13 @@
 .nt-step-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid #D5C8AB;
   background: #FFFDF8;
   color: #21365A;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1108,6 +1115,41 @@
   background: #EFFBD9;
   color: #155728;
   font-weight: 800;
+}
+
+.nt-slim-law-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  background: #F8FCF3;
+  border: 1px solid #CFE8B4;
+  font-size: 12.8px;
+  color: #1E3A2F;
+}
+
+.nt-inline-law-btn {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #237B3D;
+  background: #FFFFFF;
+  color: #1E6A34;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease;
+}
+
+.nt-inline-law-btn:hover {
+  background: #EFFBD9;
+}
+
+.nutrition-module .content-card.ksc-stack {
+  padding: 20px 24px;
 }
 
 .nt-feedback-banner {
@@ -1253,16 +1295,16 @@
  * Khắc phục triệt để lỗi thiếu định kiểu của các class dùng chung bảng/tab/huy hiệu
  * ============================================================================ */
 
-/* 1. Thanh Tab chính sắc nét, không viền trình duyệt thô */
+/* 1. Thanh Tab chính sắc nét, gọn 1 dòng không rớt hàng */
 .nutrition-module .finance-tabs,
 .nt-main-tabs {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 8px;
-  margin-bottom: 18px;
-  border-radius: 16px;
+  gap: 7px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border-radius: 14px;
   border: 1.5px solid #DFD3B6;
   background: #F4ECD6;
 }
@@ -1271,15 +1313,16 @@
 .nt-main-tab {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: 12px;
+  gap: 7px;
+  min-height: 41px;
+  padding: 0 14px;
+  border-radius: 10px;
   border: 1.5px solid transparent;
   background: transparent;
   color: #21365A;
-  font-size: 14.5px;
+  font-size: 13.8px;
   font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.16s ease;
 }
@@ -1455,6 +1498,26 @@
 }
 
 .nutrition-module .finance-table tbody tr:hover {
+  background: #FFFDF7;
+}
+
+.nutrition-module .finance-table th.col-actions-sticky {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  background: #FAF2DD;
+  box-shadow: -6px 0 12px -4px rgba(33, 54, 90, 0.1);
+}
+
+.nutrition-module .finance-table td.col-actions-sticky {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #FCF7E8;
+  box-shadow: -6px 0 12px -4px rgba(33, 54, 90, 0.08);
+}
+
+.nutrition-module .finance-table tbody tr:hover td.col-actions-sticky {
   background: #FFFDF7;
 }
 

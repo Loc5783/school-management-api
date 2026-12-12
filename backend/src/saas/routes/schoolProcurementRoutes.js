@@ -44,8 +44,8 @@ router.put('/items/:id', roleCheck(['admin', 'principal']), updateItem);
 router.delete('/items/:id', roleCheck(['admin']), deleteItem);
 
 // Procurement Requests
-router.post('/requests', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef']), createProcurementRequest);
-router.get('/requests', getProcurementRequests);
+router.post('/requests', roleCheck(['admin', 'principal', 'teacher', 'chef', 'accountant', 'hr']), createProcurementRequest);
+router.get('/requests', roleCheck(['admin', 'principal', 'teacher', 'chef', 'accountant', 'hr']), getProcurementRequests);
 router.put('/requests/:id/approve', roleCheck(['admin', 'principal']), approveProcurementRequest);
 
 // Purchase Orders & Suppliers

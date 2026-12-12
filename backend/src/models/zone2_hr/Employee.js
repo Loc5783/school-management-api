@@ -204,6 +204,7 @@ const EmployeeSchema = new mongoose.Schema({
         enum: [
             'principal',
             'vice_principal',
+            'general_supervisor',
             'youth_leader',
             'head_teacher',
             'teacher',

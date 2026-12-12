@@ -55,9 +55,9 @@ const allNavItems = [
   { to: '/accounting/report', label: 'Báo cáo kế toán', icon: 'chart', roles: ['accountant', 'admin', 'principal'], theme: 'finance' },
   { to: '/kitchen', label: 'Bếp hôm nay', icon: 'grid', roles: ['chef', 'admin'], theme: 'ops' },
   { to: '/nutrition', label: 'Bếp ăn & Bán trú', icon: 'utensils', roles: ['admin', 'principal', 'chef', 'teacher'], theme: 'ops' },
-  { to: '/guard', label: 'Tổng quan trực cổng', icon: 'grid', roles: ['guard', 'admin'], theme: 'ops' },
+  { to: '/guard', label: 'Tổng quan trực cổng', icon: 'grid', roles: ['guard', 'admin', 'principal'], theme: 'ops' },
   { to: '/pickups', label: 'Đón trẻ', icon: 'users', roles: ['parent', 'admin', 'principal'], theme: 'student' },
-  { to: '/assets', label: 'Đề xuất mua sắm', icon: 'settings', roles: ['teacher'], theme: 'ops' },
+  { to: '/assets', label: 'Đề xuất mua sắm', icon: 'settings', roles: ['teacher', 'accountant'], theme: 'ops' },
   { to: '/assets', label: 'Cơ sở vật chất', icon: 'settings', roles: ['admin', 'principal'], theme: 'ops' },
   { to: '/reports', label: 'Báo cáo', icon: 'chart', roles: ['admin', 'principal', 'accountant'], theme: 'system' },
   { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'calendar', roles: ['admin', 'principal', 'hr', 'teacher', 'accountant', 'chef', 'guard'], theme: 'hr' },
@@ -66,6 +66,7 @@ const allNavItems = [
   { to: '/parent-dashboard', label: 'Tổng quan', icon: 'grid', roles: ['parent'], theme: 'system' },
   { to: '/parent-portal', label: 'Thông tin của con', icon: 'students', roles: ['parent'], theme: 'student' },
   { to: '/parent-care', label: 'Sổ chăm sóc của con', icon: 'attendance', roles: ['parent'], theme: 'student' },
+  { to: '/parent-settings', label: 'Góp ý & Bảo mật TK', icon: 'settings', roles: ['parent'], theme: 'personal' },
   { to: '/messages', label: 'Tin nhắn', icon: 'chat', roles: ['parent', 'teacher'], theme: 'student' },
   { to: '/daily-care', label: 'Sổ chăm sóc lớp', icon: 'attendance', roles: ['teacher'], theme: 'student' },
 ];
@@ -160,27 +161,31 @@ const principalNavSections = [
   },
   {
     id: 'principal-approvals',
-    label: 'PHÊ DUYỆT TÀI CHÍNH & LƯƠNG',
+    label: 'PHÊ DUYỆT TÀI CHÍNH & MUA SẮM',
     icon: 'money',
     theme: 'finance',
     items: [
       { to: '/finance', label: 'Học phí, Công nợ & Hoàn phí', icon: 'money' },
       { to: '/payroll?tab=approvals', label: 'Duyệt Bảng lương tháng', icon: 'check' },
       { to: '/accounting/operating-expenses', label: 'Duyệt Chi vận hành', icon: 'card' },
+      { to: '/assets', label: 'Tài sản & Duyệt mua sắm', icon: 'settings' },
       { to: '/accounting/report', label: 'Báo cáo & Khóa sổ Kế toán', icon: 'chart' },
     ],
   },
   {
     id: 'principal-school-lookup',
-    label: 'QUẢN LÝ LỚP, TRƯỜNG & BÁN TRÚ',
+    label: 'LỚP HỌC, BÁN TRÚ & AN NINH',
     icon: 'students',
     theme: 'student',
     items: [
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'classes' },
       { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
+      { to: '/student-profile-change-requests', label: 'Duyệt sửa hồ sơ HS', icon: 'card' },
       { to: '/attendance', label: 'Điểm danh & Đơn xin nghỉ HS', icon: 'attendance' },
       { to: '/hr', label: 'Nhân sự, Chấm công & Nghỉ phép', icon: 'users' },
       { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
+      { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
+      { to: '/parent-feedback', label: 'Góp ý từ Phụ huynh', icon: 'chat' },
     ],
   },
 ];
@@ -209,17 +214,20 @@ const vicePrincipalNavSections = [
     theme: 'student',
     items: [
       { to: '/students', label: 'Hồ sơ Học sinh & Y tế', icon: 'students' },
+      { to: '/student-profile-change-requests', label: 'Duyệt sửa hồ sơ HS', icon: 'card' },
       { to: '/pickups', label: 'Giám sát Đón trả trẻ', icon: 'users' },
-      { to: '/parent-feedback', label: 'Phản hồi Phụ huynh', icon: 'chat' },
+      { to: '/parent-feedback', label: 'Góp ý từ Phụ huynh', icon: 'chat' },
     ],
   },
   {
     id: 'vp-boarding-staff',
-    label: 'BÁN TRÚ 24H & LỊCH TRỰC',
+    label: 'BÁN TRÚ, AN NINH & VẬT TƯ',
     icon: 'utensils',
     theme: 'ops',
     items: [
       { to: '/nutrition', label: 'Thực đơn, Suất ăn & Lưu mẫu', icon: 'utensils' },
+      { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
+      { to: '/assets', label: 'Đề xuất & Vật tư lớp', icon: 'settings' },
       { to: '/hr?tab=leave', label: 'Duyệt Nghỉ phép Giáo viên', icon: 'calendar' },
     ],
   },
@@ -335,6 +343,7 @@ const accountantNavSections = [
     theme: 'hr',
     items: [
       { to: '/payroll', label: 'Thanh toán lương NS', icon: 'users' },
+      { to: '/assets', label: 'Đề xuất & Đặt mua sắm', icon: 'settings' },
       { to: '/accounting/expenses', label: 'Sổ chi mua sắm', icon: 'money' },
       { to: '/accounting/operating-expenses', label: 'Chi vận hành', icon: 'money' },
     ],
@@ -360,20 +369,20 @@ const generalSupervisorNavSections = [
     icon: 'grid',
     theme: 'system',
     items: [
-      { to: '/staff-workspace', label: 'Bàn làm việc Tổng phụ trách', icon: 'grid' },
+      { to: '/dashboard', label: 'Bàn làm việc Tổng phụ trách', icon: 'grid' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'classes' },
-      { to: '/dashboard', label: 'Tổng quan lớp học', icon: 'classes' },
     ],
   },
   {
     id: 'supervisor-discipline',
-    label: 'NỀ NẾP & BÁN TRÚ TOÀN TRƯỜNG',
+    label: 'NỀ NẾP, BÁN TRÚ & AN NINH',
     icon: 'attendance',
     theme: 'student',
     items: [
       { to: '/attendance', label: 'Điểm danh & Sĩ số các lớp', icon: 'attendance' },
       { to: '/attendance/reports', label: 'Báo cáo chuyên cần & Vắng', icon: 'chart' },
       { to: '/nutrition', label: 'Duyệt Thực đơn & Lưu mẫu Bếp', icon: 'utensils' },
+      { to: '/guard', label: 'An ninh & Khẩn cấp cổng', icon: 'shield' },
       { to: '/students', label: 'Tra cứu Hồ sơ học sinh', icon: 'students' },
       { to: '/internal-notices', label: 'Thông báo & Sự kiện trường', icon: 'bell' },
       { to: '/assets', label: 'Đề xuất vật tư hoạt động', icon: 'settings' },
@@ -439,6 +448,7 @@ const parentNavSections = [
       { to: '/parent-care', label: 'Sổ chăm sóc của con', icon: 'attendance' },
       { to: '/pickups', label: 'Đăng ký đón trẻ & Mã QR', icon: 'card' },
       { to: '/messages', label: 'Nhắn tin với Giáo viên', icon: 'chat' },
+      { to: '/parent-settings', label: 'Góp ý & Bảo mật TK', icon: 'settings' },
     ],
   },
 ];
@@ -1507,7 +1517,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     localStorage.removeItem('tenant');
     window.dispatchEvent(new Event('user-updated'));
     window.dispatchEvent(new Event('tenant-updated'));
-    navigate('/multi-school');
+    navigate('/multi-school', { replace: true });
   };
 
   const logout = async () => {
@@ -1527,7 +1537,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
       if (wasSuperAdminSession) {
         localStorage.removeItem('last_school_code');
       }
-      navigate('/login');
+      navigate('/login', { replace: true });
     }
   };
 
@@ -1579,6 +1589,33 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   <Icon name="chevronRight" size={14} />
                 </NavLink>
               )}
+              <button
+                type="button"
+                data-no-progress="true"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setShowLegalModal(true);
+                }}
+                style={{
+                  width: '100%',
+                  marginBottom: '8px',
+                  padding: '7px 10px',
+                  borderRadius: '10px',
+                  border: '1px solid #D9CEB2',
+                  background: '#FAF3DF',
+                  color: '#1B6B32',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Icon name="shield" size={14} />
+                <span>Điều khoản &amp; Bảo mật dữ liệu</span>
+              </button>
               <button type="button" className="sidebar-logout" onClick={logout} title="Đăng xuất khỏi hệ thống">
                 <Icon name="logout" size={17} />
                 <span>Đăng xuất</span>
@@ -1795,6 +1832,53 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             </div>
           </div>
         </header>
+        {hasSuperAdminReturn && (
+          <div
+            role="region"
+            aria-label="Phiên hỗ trợ kỹ thuật Super Admin"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px',
+              padding: '8px 24px',
+              background: '#ECFDF5',
+              borderBottom: '1px solid #A7F3D0',
+              color: '#065F46',
+              fontSize: '13px',
+              fontWeight: 600
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <Icon name="shield" size={15} />
+              <span>
+                Đang trong <strong>Phiên hỗ trợ kỹ thuật</strong> tại{' '}
+                <strong>{tenant?.name || tenant?.code || 'trường thành viên'}</strong>
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={returnToMultiSchoolConsole}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                borderRadius: '8px',
+                border: '1px solid #059669',
+                background: '#059669',
+                color: '#FFFFFF',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              <Icon name="arrowLeft" size={14} />
+              <span>Quay về Quản trị Đa trường</span>
+            </button>
+          </div>
+        )}
         {systemBanner?.enabled && systemBanner?.message && (
           <div
             role="status"

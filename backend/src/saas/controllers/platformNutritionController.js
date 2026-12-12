@@ -5,7 +5,7 @@
  *
  * Trách nhiệm:
  * - Quản lý Bảng Nguyên liệu Dinh dưỡng Chuẩn 100g (`IngredientMaster` với `tenantId: null, isSystemStandard: true`).
- * - Quản lý Kho Món ăn Chuẩn Hoa Nắng (`Dish` với `tenantId: null, isSystemTemplate: true`), hỗ trợ tự động tính
+ * - Quản lý Kho Món ăn Chuẩn Kindexa (`Dish` với `tenantId: null, isSystemTemplate: true`), hỗ trợ tự động tính
  *   Năng lượng (Kcal) – Đạm (P) – Béo (L) – Tinh bột (G) từ định lượng nguyên liệu hoặc nhập tay linh hoạt.
  * - Quản lý Bộ Thực đơn Tuần Mẫu Mặc định (`MenuTemplate`) theo độ tuổi (Nhà trẻ / Mẫu giáo / Toàn trường) và mùa.
  *
@@ -239,7 +239,7 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
 };
 
 /**
- * Khôi phục / Đồng bộ lại bộ dữ liệu mẫu chuẩn Hoa Nắng (Idempotent Upsert).
+ * Khôi phục / Đồng bộ lại bộ dữ liệu mẫu chuẩn Kindexa (Idempotent Upsert).
  */
 const reseedPlatformNutritionDefaultsHandler = async (req, res) => {
     try {
@@ -591,13 +591,13 @@ const buildPlatformDishPayload = async (body = {}, existingDish = null) => {
     const rawServing = Math.round(
         sanitizeNonNegativeNumber(body.servingSizeGram ?? existingDish?.servingSizeGram, computed.totals.servingSizeGram || 120, 'Khẩu phần (g)')
     );
-    if (!isAuto && (rawServing < 10 || rawServing > 600)) {
+    if (!isAuto && (rawServing < 5 || rawServing > 800)) {
         throw Object.assign(
-            new Error(`Khẩu phần 1 bé mầm non (${rawServing}g) nằm ngoài ngưỡng hợp lý 10g – 600g. Vui lòng kiểm tra lại định lượng.`),
+            new Error(`Khẩu phần 1 bé mầm non (${rawServing}g) nằm ngoài ngưỡng hợp lý 5g – 800g. Vui lòng kiểm tra lại định lượng.`),
             { statusCode: 422 }
         );
     }
-    const servingSizeGram = Math.max(10, rawServing);
+    const servingSizeGram = Math.max(5, rawServing);
 
     if (!isAuto) {
         assertScientificallyPlausibleMacros({
@@ -765,17 +765,6 @@ const updatePlatformDishHandler = async (req, res) => {
 
         const payload = await buildPlatformDishPayload(req.body || {}, existing);
         Object.assign(existing, payload);
-        if (existing.caloriesPer100g > 900) {
-            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
-        }
-        assertScientificallyPlausibleMacros({
-            calories: existing.caloriesPer100g || 0,
-            protein: existing.proteinPer100g || 0,
-            fat: existing.fatPer100g || 0,
-            carbs: existing.carbsPer100g || 0,
-            maxMacroSumGram: 100,
-            contextLabel: 'Nguyên liệu 100g'
-        });
 
         await existing.save();
         await refreshTemplatesReferencingDish();
@@ -1045,18 +1034,6 @@ const updatePlatformMenuTemplateHandler = async (req, res) => {
             existing.averageNutrition = averageNutrition;
         }
 
-        if (existing.caloriesPer100g > 900) {
-            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
-        }
-        assertScientificallyPlausibleMacros({
-            calories: existing.caloriesPer100g || 0,
-            protein: existing.proteinPer100g || 0,
-            fat: existing.fatPer100g || 0,
-            carbs: existing.carbsPer100g || 0,
-            maxMacroSumGram: 100,
-            contextLabel: 'Nguyên liệu 100g'
-        });
-
         await existing.save();
 
         return res.json({
@@ -1085,18 +1062,6 @@ const deletePlatformMenuTemplateHandler = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy Bộ Thực đơn Tuần Mẫu' });
         }
         existing.status = 'inactive';
-        if (existing.caloriesPer100g > 900) {
-            return res.status(422).json({ message: 'Năng lượng trên 100g thực phẩm không thể vượt quá 900 Kcal.' });
-        }
-        assertScientificallyPlausibleMacros({
-            calories: existing.caloriesPer100g || 0,
-            protein: existing.proteinPer100g || 0,
-            fat: existing.fatPer100g || 0,
-            carbs: existing.carbsPer100g || 0,
-            maxMacroSumGram: 100,
-            contextLabel: 'Nguyên liệu 100g'
-        });
-
         await existing.save();
         return res.json({
             success: true,

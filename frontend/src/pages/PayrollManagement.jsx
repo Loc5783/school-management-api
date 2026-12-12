@@ -80,6 +80,8 @@ const PAYROLL_ROLE_TEXT = {
   hr: 'Nhân sự - Hành chính'
 };
 
+const DEFAULT_INSURANCE_BASIS_NOTE = 'Đối chiếu đúng cấu hình BHXH hợp đồng';
+
 export default function PayrollManagement() {
   const currentUser = getStoredUser();
   const role = currentUser?.role || '';
@@ -105,6 +107,13 @@ export default function PayrollManagement() {
   const [loading, setLoading] = useState(true);
 
   const [adjustingPayroll, setAdjustingPayroll] = useState(null);
+  const [adjustmentError, setAdjustmentError] = useState('');
+  const [reviewingPayroll, setReviewingPayroll] = useState(null);
+  const [reviewForm, setReviewForm] = useState({
+    insuranceConfirmed: true,
+    insuranceBasisNote: DEFAULT_INSURANCE_BASIS_NOTE
+  });
+  const [reviewError, setReviewError] = useState('');
   const [reopeningPayroll, setReopeningPayroll] = useState(null);
   const [payingPayroll, setPayingPayroll] = useState(null);
   const [payForm, setPayForm] = useState({
@@ -237,6 +246,44 @@ export default function PayrollManagement() {
     }
   };
 
+  const openReviewModal = (payrollItem) => {
+    if (!payrollItem) return;
+    setReviewError('');
+    setReviewForm({
+      insuranceConfirmed: true,
+      insuranceBasisNote: String(payrollItem.insuranceBasisNote || '').trim() || DEFAULT_INSURANCE_BASIS_NOTE
+    });
+    setReviewingPayroll(payrollItem);
+  };
+
+  const submitReviewPayroll = async (event) => {
+    event.preventDefault();
+    if (!reviewingPayroll || statusBusyId || batchApproving) return;
+    if (!reviewForm.insuranceConfirmed) {
+      setReviewError('Vui lòng tích xác nhận đã đối chiếu khoản trích BHXH trước khi chuyển duyệt.');
+      return;
+    }
+    const cleanBasis = String(reviewForm.insuranceBasisNote || '').trim() || DEFAULT_INSURANCE_BASIS_NOTE;
+    setStatusBusyId(reviewingPayroll._id);
+    setReviewError('');
+    setSuccessNotice('');
+    setErrorMessage('');
+    try {
+      await updatePayrollStatus(reviewingPayroll._id, {
+        status: 'reviewed',
+        insuranceConfirmed: true,
+        insuranceBasisNote: cleanBasis
+      });
+      setReviewingPayroll(null);
+      await loadPayroll();
+      setSuccessNotice(`Đã đối soát BHXH và chuyển phiếu lương sang: ${STATUS_TEXT.reviewed}`);
+    } catch (err) {
+      setReviewError(err.response?.data?.message || err.message || 'Không thể xác nhận đối soát phiếu lương.');
+    } finally {
+      setStatusBusyId('');
+    }
+  };
+
   const handleUpdateStatus = async (payrollId, status) => {
     if (statusBusyId || batchApproving) return;
     setStatusBusyId(payrollId);
@@ -286,9 +333,17 @@ export default function PayrollManagement() {
 
   const submitPayPayroll = async (event) => {
     event.preventDefault();
-    if (!payingPayroll) return;
-    setPaySaving(true);
+    if (!payingPayroll || paySaving) return;
     setPayError('');
+    if (!payForm.paidDate || payForm.paidDate > schoolToday()) {
+      setPayError('Ngày chi trả lương không hợp lệ hoặc vượt quá ngày hiện tại.');
+      return;
+    }
+    if (!payForm.paymentReference.trim()) {
+      setPayError('Vui lòng nhập mã giao dịch ngân hàng hoặc số phiếu chi tiền mặt.');
+      return;
+    }
+    setPaySaving(true);
     setSuccessNotice('');
     setErrorMessage('');
     try {
@@ -309,14 +364,15 @@ export default function PayrollManagement() {
   };
 
   const openPayrollAdjustment = (item) => {
+    setAdjustmentError('');
     setAdjustingPayroll(item);
     setAdjustmentForm({
       bonus: item.allowances?.other || 0,
       advancePayment: item.deductions?.advancePayment || 0,
       otherDeduction: item.deductions?.other || 0,
       insurance: item.deductions?.insurance || 0,
-      insuranceBasisNote: item.insuranceBasisNote || '',
-      insuranceConfirmed: Boolean(item.insuranceConfirmed),
+      insuranceBasisNote: String(item.insuranceBasisNote || '').trim() || DEFAULT_INSURANCE_BASIS_NOTE,
+      insuranceConfirmed: canReview && item.status === 'draft' ? true : Boolean(item.insuranceConfirmed),
       note: item.note || ''
     });
   };
@@ -325,7 +381,11 @@ export default function PayrollManagement() {
     event.preventDefault();
     if (adjustmentSaving) return;
     setAdjustmentSaving(true);
+    setAdjustmentError('');
     try {
+      const cleanBasisNote = adjustmentForm.insuranceConfirmed
+        ? String(adjustmentForm.insuranceBasisNote || '').trim() || DEFAULT_INSURANCE_BASIS_NOTE
+        : String(adjustmentForm.insuranceBasisNote || '').trim();
       await updatePayrollAdjustment(adjustingPayroll._id, {
         allowances: { other: Number(adjustmentForm.bonus) || 0 },
         deductions: {
@@ -333,15 +393,15 @@ export default function PayrollManagement() {
           advancePayment: Number(adjustmentForm.advancePayment) || 0,
           other: Number(adjustmentForm.otherDeduction) || 0
         },
-        insuranceBasisNote: adjustmentForm.insuranceBasisNote,
-        insuranceConfirmed: adjustmentForm.insuranceConfirmed,
+        insuranceBasisNote: cleanBasisNote,
+        insuranceConfirmed: Boolean(adjustmentForm.insuranceConfirmed),
         note: adjustmentForm.note
       });
       setAdjustingPayroll(null);
       await loadPayroll();
-      setSuccessNotice('Đã cập nhật điều chỉnh và tính lại thực lĩnh.');
+      setSuccessNotice('Đã cập nhật điều chỉnh, căn cứ BHXH và tính lại thực lĩnh.');
     } catch (err) {
-      setErrorMessage(err.response?.data?.message || err.message || 'Không thể điều chỉnh bảng lương.');
+      setAdjustmentError(err.response?.data?.message || err.message || 'Không thể điều chỉnh bảng lương.');
     } finally {
       setAdjustmentSaving(false);
     }
@@ -349,7 +409,12 @@ export default function PayrollManagement() {
 
   const submitReopen = async (event) => {
     event.preventDefault();
-    if (reopenSaving) return;
+    if (!reopeningPayroll || reopenSaving) return;
+    setReopenError('');
+    if (reopenReason.trim().length < 10) {
+      setReopenError('Vui lòng nhập lý do mở lại phiếu lương tối thiểu 10 ký tự.');
+      return;
+    }
     setReopenSaving(true);
     setSuccessNotice('');
     setErrorMessage('');
@@ -457,7 +522,7 @@ export default function PayrollManagement() {
               onClick={handleExportPayroll}
             >
               <Icon name="download" size={16} />
-              {exportingPayroll ? 'Đang xuất...' : 'Xuất Excel bảng lương'}
+              {exportingPayroll ? 'Đang xuất...' : 'Xuất Excel'}
             </button>
             <button type="button" className="button button-secondary" onClick={loadPayroll} disabled={loading}>
               <Icon name="refresh" size={16} />
@@ -785,7 +850,7 @@ export default function PayrollManagement() {
                                     className="button button-primary"
                                     disabled={Boolean(statusBusyId) || batchApproving}
                                     aria-busy={statusBusyId === p._id}
-                                    onClick={() => handleUpdateStatus(p._id, 'reviewed')}
+                                    onClick={() => openReviewModal(p)}
                                   >
                                     {statusBusyId === p._id ? 'Đang lưu...' : 'Xác nhận đã đối soát'}
                                   </button>
@@ -806,7 +871,10 @@ export default function PayrollManagement() {
                                     type="button"
                                     className="button button-danger"
                                     disabled={Boolean(statusBusyId) || batchApproving}
-                                    onClick={() => setReopeningPayroll(p)}
+                                    onClick={() => {
+                                      setReopenError('');
+                                      setReopeningPayroll(p);
+                                    }}
                                   >
                                     Mở lại phiếu
                                   </button>
@@ -827,7 +895,10 @@ export default function PayrollManagement() {
                                   <button
                                     type="button"
                                     className="button button-primary"
-                                    onClick={() => setPayingPayroll(p)}
+                                    onClick={() => {
+                                      setPayError('');
+                                      setPayingPayroll(p);
+                                    }}
                                   >
                                     Ghi nhận chi trả
                                   </button>
@@ -885,6 +956,12 @@ export default function PayrollManagement() {
                   </button>
                 </div>
 
+                {adjustmentError && (
+                  <div className="form-error" role="alert">
+                    {adjustmentError}
+                  </div>
+                )}
+
                 <div className="student-form-grid">
                   <label>
                     Thưởng / Phụ cấp khác (VNĐ)
@@ -935,6 +1012,53 @@ export default function PayrollManagement() {
                   </label>
 
                   <label className="form-wide">
+                    Ghi chú căn cứ đối chiếu BHXH *
+                    <input
+                      type="text"
+                      maxLength={300}
+                      disabled={!canReview || adjustingPayroll.status !== 'draft'}
+                      value={adjustmentForm.insuranceBasisNote}
+                      onChange={(e) =>
+                        setAdjustmentForm({ ...adjustmentForm, insuranceBasisNote: e.target.value })
+                      }
+                      placeholder={DEFAULT_INSURANCE_BASIS_NOTE}
+                    />
+                  </label>
+
+                  <label
+                    className="form-wide"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#F2FCE2',
+                      border: '1px solid #BCE784',
+                      cursor: !canReview || adjustingPayroll.status !== 'draft' ? 'default' : 'pointer',
+                      fontWeight: 600,
+                      color: '#165B2B'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canReview || adjustingPayroll.status !== 'draft'}
+                      checked={Boolean(adjustmentForm.insuranceConfirmed)}
+                      onChange={(e) =>
+                        setAdjustmentForm({
+                          ...adjustmentForm,
+                          insuranceConfirmed: e.target.checked,
+                          insuranceBasisNote:
+                            e.target.checked && !String(adjustmentForm.insuranceBasisNote || '').trim()
+                              ? DEFAULT_INSURANCE_BASIS_NOTE
+                              : adjustmentForm.insuranceBasisNote
+                        })
+                      }
+                    />
+                    <span>Xác nhận đã đối chiếu đúng mức trích nộp BHXH, BHYT theo hợp đồng</span>
+                  </label>
+
+                  <label className="form-wide">
                     Ghi chú diễn giải
                     <textarea
                       rows={2}
@@ -956,7 +1080,7 @@ export default function PayrollManagement() {
                   >
                     Đóng
                   </button>
-                  {canReview && !['confirmed', 'paid'].includes(adjustingPayroll.status) && (
+                  {canReview && adjustingPayroll.status === 'draft' && (
                     <button
                       type="submit"
                       className="button button-primary"
@@ -966,6 +1090,120 @@ export default function PayrollManagement() {
                       {adjustmentSaving ? 'Đang lưu...' : 'Lưu điều chỉnh'}
                     </button>
                   )}
+                </div>
+              </form>
+            </div>,
+            document.body
+          )}
+
+        {/* Modal: Kế toán xác nhận đối soát BHXH & Trình Hiệu trưởng duyệt */}
+        {reviewingPayroll &&
+          createPortal(
+            <div
+              className="modal-backdrop"
+              role="presentation"
+              onClick={(e) => {
+                if (e.target === e.currentTarget && !statusBusyId) {
+                  setReviewingPayroll(null);
+                }
+              }}
+            >
+              <form
+                className="content-card student-form hr-modal"
+                role="dialog"
+                aria-modal="true"
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={submitReviewPayroll}
+              >
+                <div className="card-heading">
+                  <div>
+                    <p className="card-kicker">ĐỐI SOÁT BHXH &amp; CHUYỂN DUYỆT LƯƠNG</p>
+                    <h2>{reviewingPayroll.employeeId?.fullName || reviewingPayroll.employeeName}</h2>
+                    <p>
+                      Tháng {period.month}/{period.year} · Khấu trừ BHXH:{' '}
+                      <strong>{money(reviewingPayroll.deductions?.insurance || 0)}</strong> · Thực lĩnh:{' '}
+                      <strong>{money(reviewingPayroll.netSalary)}</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={Boolean(statusBusyId)}
+                    onClick={() => setReviewingPayroll(null)}
+                  >
+                    Đóng
+                  </button>
+                </div>
+
+                {reviewError && (
+                  <div className="form-error" role="alert">
+                    {reviewError}
+                  </div>
+                )}
+
+                <div className="student-form-grid">
+                  <label className="form-wide">
+                    Ghi chú căn cứ đối chiếu BHXH *
+                    <input
+                      type="text"
+                      required
+                      maxLength={300}
+                      value={reviewForm.insuranceBasisNote}
+                      onChange={(e) => setReviewForm({ ...reviewForm, insuranceBasisNote: e.target.value })}
+                      placeholder={DEFAULT_INSURANCE_BASIS_NOTE}
+                    />
+                  </label>
+
+                  <label
+                    className="form-wide"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#F2FCE2',
+                      border: '1px solid #BCE784',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                      color: '#165B2B'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(reviewForm.insuranceConfirmed)}
+                      onChange={(e) =>
+                        setReviewForm({
+                          ...reviewForm,
+                          insuranceConfirmed: e.target.checked,
+                          insuranceBasisNote:
+                            e.target.checked && !String(reviewForm.insuranceBasisNote || '').trim()
+                              ? DEFAULT_INSURANCE_BASIS_NOTE
+                              : reviewForm.insuranceBasisNote
+                        })
+                      }
+                    />
+                    <span>Xác nhận đã đối chiếu đúng mức trích BHXH, BHYT và số công tính lương</span>
+                  </label>
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={Boolean(statusBusyId)}
+                    onClick={() => setReviewingPayroll(null)}
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    className="button button-primary"
+                    disabled={Boolean(statusBusyId) || !reviewForm.insuranceConfirmed}
+                    aria-busy={statusBusyId === reviewingPayroll._id}
+                  >
+                    {statusBusyId === reviewingPayroll._id ? 'Đang chuyển duyệt...' : 'Xác nhận đã đối soát'}
+                  </button>
                 </div>
               </form>
             </div>,
@@ -985,7 +1223,12 @@ export default function PayrollManagement() {
                       Số tiền thực chi: <strong>{money(payingPayroll.netSalary)}</strong>
                     </p>
                   </div>
-                  <button type="button" className="button button-secondary" onClick={() => setPayingPayroll(null)}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={paySaving}
+                    onClick={() => setPayingPayroll(null)}
+                  >
                     Đóng
                   </button>
                 </div>
@@ -1013,16 +1256,18 @@ export default function PayrollManagement() {
                     <input
                       type="date"
                       required
+                      max={schoolToday()}
                       value={payForm.paidDate}
                       onChange={(e) => setPayForm({ ...payForm, paidDate: e.target.value })}
                     />
                   </label>
 
                   <label className="form-wide">
-                    Mã giao dịch / Số phiếu chi
+                    Mã giao dịch / Số phiếu chi *
                     <input
                       type="text"
-                      maxLength={100}
+                      required
+                      maxLength={120}
                       placeholder="VD: FT261023948293 hoặc Số phiếu chi tiền mặt..."
                       value={payForm.paymentReference}
                       onChange={(e) => setPayForm({ ...payForm, paymentReference: e.target.value })}
@@ -1054,6 +1299,7 @@ export default function PayrollManagement() {
                   <button
                     type="button"
                     className="button button-secondary"
+                    disabled={reopenSaving}
                     onClick={() => setReopeningPayroll(null)}
                   >
                     Đóng
@@ -1067,9 +1313,11 @@ export default function PayrollManagement() {
                 )}
 
                 <label className="form-wide" style={{ padding: '0 20px' }}>
-                  Lý do mở lại (bắt buộc)
+                  Lý do mở lại (bắt buộc, tối thiểu 10 ký tự)
                   <textarea
                     required
+                    minLength={10}
+                    maxLength={500}
                     rows={3}
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}

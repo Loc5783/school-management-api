@@ -169,6 +169,47 @@ const SystemSettingSchema = new mongoose.Schema(
         }
       ]
     },
+    // Cấu hình Máy chủ Email / Gmail SMTP Hệ thống (mật khẩu ứng dụng mã hóa AES-256-GCM, không bao giờ trả thô ra API)
+    emailConfig: {
+      enabled: { type: Boolean, default: false },
+      provider: {
+        type: String,
+        enum: ['gmail', 'custom_smtp'],
+        default: 'gmail'
+      },
+      smtpHost: {
+        type: String,
+        trim: true,
+        maxlength: 160,
+        default: 'smtp.gmail.com'
+      },
+      smtpPort: {
+        type: Number,
+        min: 1,
+        max: 65535,
+        default: 465
+      },
+      secure: {
+        type: Boolean,
+        default: true
+      },
+      senderEmail: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        maxlength: 160,
+        default: ''
+      },
+      senderName: {
+        type: String,
+        trim: true,
+        maxlength: 160,
+        default: 'Hệ thống Quản lý Mầm non Kindexa'
+      },
+      appPasswordEncrypted: { type: String, default: '' },
+      appPasswordIv: { type: String, default: '' },
+      appPasswordTag: { type: String, default: '' }
+    },
     // Cặp khóa ký số Ed25519 & Khóa phong bì cho Cầu nối Mạng Nội Bộ (127.0.0.1:18686) — tuyệt đối không trả ra API công khai
     connectorBridgeSecurity: {
       keyId: { type: String, default: '' },
@@ -189,6 +230,12 @@ const SystemSettingSchema = new mongoose.Schema(
     toJSON: {
       transform: function (_doc, ret) {
         delete ret.connectorBridgeSecurity;
+        if (ret.emailConfig) {
+          ret.emailConfig.hasAppPassword = Boolean(ret.emailConfig.appPasswordEncrypted);
+          delete ret.emailConfig.appPasswordEncrypted;
+          delete ret.emailConfig.appPasswordIv;
+          delete ret.emailConfig.appPasswordTag;
+        }
         return ret;
       }
     }

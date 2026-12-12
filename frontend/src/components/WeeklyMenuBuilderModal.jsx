@@ -1132,11 +1132,9 @@ export default function WeeklyMenuBuilderModal({
               <div className="wmb-header">
                 <div className="wmb-header-title">
                   <p className="card-kicker">
-                    {isDetachingSingleClass
-                      ? 'CHỈNH SỬA RIÊNG CHO LỚP ĐANG CHỌN'
-                      : 'CHỈNH SỬA MÓN ĂN TRONG NGÀY · KÉO THẢ HOẶC CHẠM'}
+                    {isDetachingSingleClass ? 'THỰC ĐƠN RIÊNG THEO LỚP' : 'CHỈNH SỬA THỰC ĐƠN NGÀY'}
                   </p>
-                  <h2>{dayMeta?.label || singleDayForm.dayOfWeek} — Kéo món thả vào từng bữa</h2>
+                  <h2>{dayMeta?.label || singleDayForm.dayOfWeek}</h2>
                 </div>
                 <div className="wmb-header-actions">
                   <button
@@ -1305,8 +1303,8 @@ export default function WeeklyMenuBuilderModal({
             {/* 1. HEADER GỌN GÀNG */}
             <div className="wmb-header">
               <div className="wmb-header-title">
-                <p className="card-kicker">VBHN 01/VBHN-BGDĐT · BẢNG TPTP BỘ Y TẾ 2017 · QĐ 1246/QĐ-BYT</p>
-                <h2>Lập Thực đơn Tuần (Thứ Hai – Thứ Sáu) · Kéo thả món trực quan</h2>
+                <p className="card-kicker">THỰC ĐƠN BÁN TRÚ MẦM NON</p>
+                <h2>Lập Thực đơn Tuần (Thứ Hai – Thứ Sáu)</h2>
               </div>
               <div className="wmb-header-actions">
                 <button
@@ -1324,7 +1322,7 @@ export default function WeeklyMenuBuilderModal({
                   onClick={() => setLegalModalOpen(true)}
                 >
                   <Icon name="scale" size={14} />
-                  <span>Căn cứ Pháp lý</span>
+                  <span>Xem quy định</span>
                 </button>
                 <button
                   type="button"

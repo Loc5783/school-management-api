@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { confirmAction } from '../utils/confirmDialog';
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axiosConfig";
@@ -10,6 +10,7 @@ import { HoaNangEmptyState } from "../components/KindexaBrandAssets";
 import Icon from "../components/Icon";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
+import QrCodeImage from "../components/QrCodeImage";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
 import { ALLERGEN_LABELS_VI, cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/kindexaDesignTokens";
@@ -109,6 +110,36 @@ const parentAllergens = [
 ];
 const dateInput = (value) => toSchoolDateKey(value);
 
+/**
+ * Sao chép chuỗi an toàn vào clipboard, tự động fallback qua textarea ẩn khi chạy trên HTTP mạng LAN.
+ */
+const copyTextSafely = async (text) => {
+  if (navigator.clipboard?.writeText && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback sang document.execCommand bên dưới nếu trình duyệt từ chối quyền Clipboard API
+    }
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
 export default function ParentPortal() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -172,14 +203,28 @@ export default function ParentPortal() {
     profileChangeRequests: [],
   });
   const [state, setState] = useState({ loading: true, error: "" });
+  const [partialLoadWarning, setPartialLoadWarning] = useState(false);
   const [leaveSaving, setLeaveSaving] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState("");
   const [profileForm, setProfileForm] = useState({});
   const [onlinePaymentInvoice, setOnlinePaymentInvoice] = useState(null);
+  const [copiedTransferMemo, setCopiedTransferMemo] = useState(false);
+  const copyTimerRef = useRef(null);
   const [selectedMenuIdx, setSelectedMenuIdx] = useState(0);
-  useModalIsolation(Boolean(onlinePaymentInvoice), () => setOnlinePaymentInvoice(null));
+  useModalIsolation(Boolean(onlinePaymentInvoice), () => {
+    setCopiedTransferMemo(false);
+    setOnlinePaymentInvoice(null);
+  });
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
   const [leaveNotice, setLeaveNotice] = useState("");
   const [leaveForm, setLeaveForm] = useState({
     startDate: today(),
@@ -218,6 +263,14 @@ export default function ParentPortal() {
   const loadChildData = useCallback(async () => {
     if (!selected) return;
     setState((old) => ({ ...old, loading: true, error: "" }));
+    setPartialLoadWarning(false);
+    let hasSubSectionFailure = false;
+    const handleSubApiError = (err) => {
+      if (err?.response?.status !== 404) {
+        hasSubSectionFailure = true;
+      }
+      return { data: { data: [] } };
+    };
     try {
       const end = today();
       const startDate = new Date();
@@ -239,27 +292,27 @@ export default function ParentPortal() {
                 startDate: vnDateFormatter.format(startDate),
                 endDate: end,
               },
-            }).catch(() => ({ data: { data: [] } }))
+            }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
         hasFinance
-          ? api.get(`/finance/tuition/student/${selected._id}`).catch(() => ({ data: { data: [] } }))
+          ? api.get(`/finance/tuition/student/${selected._id}`).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
         hasNutrition
           ? api.get("/nutrition/menus", {
               params: { classroomId: selected.classroomId },
-            }).catch(() => ({ data: { data: [] } }))
+            }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
-        hasAttendance ? getLeaveRequests().catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
+        hasAttendance ? getLeaveRequests().catch(handleSubApiError) : Promise.resolve({ data: { data: [] } }),
         hasClassAnnouncements
           ? api.get("/class-communication/announcements", {
               params: { classroomId: selected.classroomId },
-            }).catch(() => ({ data: { data: [] } }))
+            }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
         hasNotifications
-          ? api.get("/notifications", { params: { limit: 8 } }).catch(() => ({ data: { data: [] } }))
+          ? api.get("/notifications", { params: { limit: 8 } }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
         hasFeedback
-          ? api.get("/student-profile-change-requests", { params: { studentId: selected._id, limit: 10 } }).catch(() => ({ data: { data: [] } }))
+          ? api.get("/student-profile-change-requests", { params: { studentId: selected._id, limit: 10 } }).catch(handleSubApiError)
           : Promise.resolve({ data: { data: [] } }),
       ]);
       const leaves = (leaveRes.data.data || []).filter(
@@ -275,8 +328,10 @@ export default function ParentPortal() {
         notifications: notificationRes.data.data || [],
         profileChangeRequests: profileRequestRes.data.data || [],
       });
+      setPartialLoadWarning(hasSubSectionFailure);
       setState({ loading: false, error: "" });
     } catch (err) {
+      setPartialLoadWarning(false);
       setState({
         loading: false,
         error: err.response?.data?.message || "Không thể tải dữ liệu của con.",
@@ -433,15 +488,58 @@ export default function ParentPortal() {
     <AppShell
       title={isOverview ? "Tổng quan phụ huynh" : "Cổng thông tin phụ huynh"}
       subtitle={isOverview ? "Theo dõi nhanh những việc cần xử lý và tình hình hôm nay của con." : "Theo dõi thông tin, điểm danh, thực đơn, học phí và gửi đơn xin nghỉ cho con."}
+      actions={
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => navigate("/parent-settings")}
+          >
+            <Icon name="chat" size={16} /> Góp ý nhà trường
+          </button>
+        </div>
+      }
     >
       {state.error && <div className="form-error">{state.error}</div>}
+      {partialLoadWarning && !state.error && (
+        <div
+          className="notice notice-warning"
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            marginBottom: 14,
+          }}
+        >
+          <span>Một số mục dữ liệu đang tải chậm, phụ huynh có thể bấm Làm mới để cập nhật đầy đủ.</span>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={state.loading}
+            onClick={loadChildData}
+            style={{ padding: "5px 12px", fontSize: 12.5 }}
+          >
+            <Icon name="refresh" size={14} /> Làm mới
+          </button>
+        </div>
+      )}
       {students.length > 1 && (
         <section className="parent-child-switcher">
           {students.map((student) => (
             <button
               key={student._id}
               className={student._id === selectedId ? "active" : ""}
-              onClick={() => setSelectedId(student._id)}
+              onClick={() => {
+                setSelectedId(student._id);
+                setProfileEditing(false);
+                setProfileNotice("");
+                setLeaveNotice("");
+                setPartialLoadWarning(false);
+                setState((old) => (old.error ? { ...old, error: "" } : old));
+              }}
             >
               <span className="student-avatar">
                 {student.fullName?.charAt(0) || "B"}
@@ -682,6 +780,58 @@ export default function ParentPortal() {
               </div>
             </div>
             {profileNotice && <div className={`timekeeping-notice ${profileNotice.startsWith("Đã ") ? "success" : "error"}`}>{profileNotice}</div>}
+            {!profileEditing && child?.studentCode && (
+              <div
+                style={{
+                  margin: "0 22px 16px",
+                  padding: "16px 18px",
+                  borderRadius: 14,
+                  border: "1.5px solid #CFE8B4",
+                  background: "linear-gradient(135deg, #F8FCF3 0%, #FFFDF7 100%)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 18
+                }}
+              >
+                <div
+                  style={{
+                    padding: 8,
+                    borderRadius: 12,
+                    background: "#FFFFFF",
+                    border: "1px solid #DFD3B6",
+                    boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)"
+                  }}
+                >
+                  <QrCodeImage
+                    value={`STUDENT:${child.studentCode}`}
+                    size={128}
+                    label={`Mã QR Đón trẻ của bé ${child.fullName}`}
+                  />
+                </div>
+                <div style={{ flex: "1 1 240px", display: "grid", gap: 6 }}>
+                  <p className="card-kicker" style={{ margin: 0 }}>MÃ QR ĐÓN TRẺ CỦA BÉ</p>
+                  <strong style={{ fontSize: 17, color: "#0F172A" }}>{child.fullName}</strong>
+                  <span style={{ fontSize: 13.5, color: "#334155" }}>
+                    Mã học sinh: <strong style={{ color: "#165B2B" }}>{child.studentCode}</strong> · Lớp{" "}
+                    <strong>{child.currentClassName || child.className || "Chưa xếp lớp"}</strong>
+                  </span>
+                  <small style={{ color: "#475569", lineHeight: 1.45 }}>
+                    Xuất trình Mã QR này tại cổng trường khi đưa đón bé, hoặc đặt lịch người đón ủy quyền theo ngày để lấy Mã QR bàn giao riêng.
+                  </small>
+                  <div style={{ marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      style={{ minHeight: 34, padding: "0 12px", fontSize: 12.5 }}
+                      onClick={() => navigate("/pickups")}
+                    >
+                      <Icon name="qrCode" size={15} /> Quản lý người đón &amp; Mã QR theo ngày
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {profileEditing ? (
             <form className="student-form-grid parent-profile-form" onSubmit={saveProfile}>
               <div className="parent-form-section-title form-wide"><span><Icon name="students" size={17} /></span><div><strong>Thông tin cơ bản</strong><small>Thông tin nhận diện và nơi ở hiện tại của bé</small></div></div>
@@ -1007,7 +1157,13 @@ export default function ParentPortal() {
                           </div>
                           <div className="parent-invoice-payment">
                             <span style={{ fontSize: 16, fontWeight: 800, color: "#B91C1C" }}>{money(remaining)}</span>
-                            <button type="button" onClick={() => setOnlinePaymentInvoice(item)}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCopiedTransferMemo(false);
+                                setOnlinePaymentInvoice(item);
+                              }}
+                            >
                               <Icon name="money" size={14} /> Xem chi tiết &amp; Đóng phí
                             </button>
                           </div>
@@ -1117,6 +1273,7 @@ export default function ParentPortal() {
                     value={leaveForm.startDate}
                     onChange={(e) => {
                       const nextStart = e.target.value;
+                      setLeaveNotice("");
                       setLeaveForm((prev) => ({
                         ...prev,
                         startDate: nextStart,
@@ -1132,9 +1289,10 @@ export default function ParentPortal() {
                     type="date"
                     min={leaveForm.startDate || today()}
                     value={leaveForm.endDate}
-                    onChange={(e) =>
-                      setLeaveForm({ ...leaveForm, endDate: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setLeaveNotice("");
+                      setLeaveForm({ ...leaveForm, endDate: e.target.value });
+                    }}
                     required
                   />
                 </label>
@@ -1160,7 +1318,6 @@ export default function ParentPortal() {
                   </button>
                 </div>
               </form>
-              <div className="parent-leave-history"><strong>Lịch sử đơn xin nghỉ</strong>{data.leaves.length ? data.leaves.slice(0, 4).map((item) => <div key={item._id}><span>{dateText(item.startDate)} – {dateText(item.endDate)}</span><small>{leaveText[item.status]}</small></div>) : <p>Chưa có đơn xin nghỉ nào.</p>}</div>
             </article>
             <article className="content-card parent-leave-response-card">
               <div className="card-heading">
@@ -1348,33 +1505,9 @@ export default function ParentPortal() {
                             <b>Tối:</b> {dishes(day.dinner)}
                           </p>
                         ) : null}
-                        <div style={{ marginTop: "auto", paddingTop: 6 }}>
-                          <NutritionBalanceWidget
-                            variant="compact"
-                            nutrition={summarizeDayNutrition(day)}
-                            targetGroup={latestMenu.menuScope || "preschool"}
-                            mealScheduleMode={latestMenu.mealScheduleMode || "full_boarding_breakfast"}
-                          />
-                        </div>
                       </article>
                     );
                   })}
-                </div>
-                <div
-                  style={{
-                    margin: "14px 22px 6px",
-                    padding: "10px 14px",
-                    borderRadius: 10,
-                    background: "#F8FCF3",
-                    border: "1px solid #CFE8B4",
-                    fontSize: 12,
-                    color: "#1E3A2F",
-                  }}
-                >
-                  <strong style={{ color: "#1E6A34" }}>Cam kết chuẩn pháp lý:</strong> Thực đơn của bé được cân đối năng lượng &amp; vi chất theo{" "}
-                  <strong>Văn bản hợp nhất 01/VBHN-BGDĐT</strong>, <strong>Thông tư 51/2020/TT-BGDĐT</strong>,{" "}
-                  <strong>Bảng Thành phần Thực phẩm Việt Nam – Bộ Y tế (2017)</strong> và lưu mẫu kiểm thực 24 giờ theo{" "}
-                  <strong>Quyết định 1246/QĐ-BYT</strong>.
                 </div>
               </>
             ) : (
@@ -1393,11 +1526,24 @@ export default function ParentPortal() {
                 aria-modal="true"
                 aria-labelledby="online-payment-title"
                 onMouseDown={(e) => {
-                  if (e.target === e.currentTarget) setOnlinePaymentInvoice(null);
+                  if (e.target === e.currentTarget) {
+                    setCopiedTransferMemo(false);
+                    setOnlinePaymentInvoice(null);
+                  }
                 }}
               >
                 <section className="content-card parent-payment-coming-soon" style={{ textAlign: "left", width: "min(500px, calc(100% - 28px))" }}>
-                  <button type="button" className="parent-payment-close" onClick={() => setOnlinePaymentInvoice(null)} aria-label="Đóng">×</button>
+                  <button
+                    type="button"
+                    className="parent-payment-close"
+                    onClick={() => {
+                      setCopiedTransferMemo(false);
+                      setOnlinePaymentInvoice(null);
+                    }}
+                    aria-label="Đóng"
+                  >
+                    ×
+                  </button>
                   <p className="card-kicker">CHI TIẾT PHIẾU BÁO THU &amp; HƯỚNG DẪN ĐÓNG HỌC PHÍ</p>
                   <h2 id="online-payment-title" style={{ marginTop: 4 }}>Học phí kỳ {onlinePaymentInvoice.period} — {child.fullName}</h2>
 
@@ -1437,12 +1583,19 @@ export default function ParentPortal() {
                         type="button"
                         className="button button-soft-emerald"
                         style={{ padding: "5px 10px", fontSize: 11.5 }}
-                        onClick={() => {
+                        onClick={async () => {
                           const memo = `${child.studentCode || ""} ${child.fullName || ""} HP ${onlinePaymentInvoice.period}`.trim();
-                          navigator.clipboard?.writeText(memo).catch(() => {});
+                          const ok = await copyTextSafely(memo);
+                          if (ok) {
+                            setCopiedTransferMemo(true);
+                            if (copyTimerRef.current) {
+                              window.clearTimeout(copyTimerRef.current);
+                            }
+                            copyTimerRef.current = window.setTimeout(() => setCopiedTransferMemo(false), 2200);
+                          }
                         }}
                       >
-                        Sao chép
+                        {copiedTransferMemo ? "✓ Đã sao chép" : "Sao chép"}
                       </button>
                     </div>
                     <small style={{ display: "block", marginTop: 6, color: "#64748B", fontSize: 11.5 }}>
@@ -1451,7 +1604,16 @@ export default function ParentPortal() {
                   </div>
 
                   <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button type="button" className="button button-primary" onClick={() => setOnlinePaymentInvoice(null)}>Đóng</button>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => {
+                        setCopiedTransferMemo(false);
+                        setOnlinePaymentInvoice(null);
+                      }}
+                    >
+                      Đóng
+                    </button>
                   </div>
                 </section>
               </div>,

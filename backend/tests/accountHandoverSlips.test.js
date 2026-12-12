@@ -261,7 +261,7 @@ describe('Account Handover Slips & Issue-Date Filtering (phase1e Multi-Tenant)',
     const autoParentSlip = todaySlipsRes.body.data.find((i) => i.username === '0987654321');
     expect(autoParentSlip.issueType).toBe('auto_parent');
     expect(autoParentSlip.hasInitialPassword).toBe(true);
-    expect(autoParentSlip.initialPassword).toBe('123456');
+    expect(autoParentSlip.initialPassword).toBe('12345678');
     expect(autoParentSlip.linkedStudents[0].fullName).toBe('Trần Khánh An');
 
     // KIỂM TRA 1B: Lọc khoảng ngày cũ tháng 09/2025 -> Chỉ trả về đúng `gv.cu2025`

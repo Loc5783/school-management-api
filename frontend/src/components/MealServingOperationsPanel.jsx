@@ -62,11 +62,18 @@ export default function MealServingOperationsPanel({
   };
 
   const submit = async (classroomId, action, defaultCount) => {
+    if (state.saving) return;
     const draft = drafts[classroomId] || {};
     const rawStr = draft.count === undefined ? String(defaultCount ?? '') : String(draft.count).trim();
     const count = Number(rawStr);
-    if (rawStr === '' || !Number.isFinite(count) || !Number.isSafeInteger(count) || count < 0) {
-      const msg = 'Số suất phải là số nguyên không âm (≥ 0) và không được để trống.';
+    const actionLabelText =
+      action === 'cooked'
+        ? 'Số suất đã nấu'
+        : action === 'delivered'
+          ? 'Số suất giao xuống lớp'
+          : 'Số suất lớp thực nhận';
+    if (rawStr === '' || !Number.isFinite(count) || !Number.isSafeInteger(count) || count <= 0) {
+      const msg = `${actionLabelText} phải lớn hơn 0.`;
       setCardFeedback((old) => ({ ...old, [classroomId]: { type: 'error', text: msg } }));
       setState((old) => ({ ...old, error: msg, notice: '' }));
       return;
@@ -347,7 +354,7 @@ export default function MealServingOperationsPanel({
                     </p>
                   )}
 
-                {role === 'chef' && canEdit && hasCooked && !record.deliveredAt && (
+                {isKitchenOperator && canEdit && hasCooked && !record.deliveredAt && (
                   <button
                     type="button"
                     className="button button-soft-blue"
@@ -395,51 +402,84 @@ export default function MealServingOperationsPanel({
                   </div>
                 )}
 
-                {canEdit && action && (
-                  <div className="meal-serving-form">
-                    <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
-                      {action === 'cooked' ? 'Số suất đã nấu' : action === 'delivered' ? 'Số suất giao xuống lớp' : 'Số suất thực nhận'}
-                      <input
-                        type="number"
-                        min="0"
-                        max="500"
-                        step="1"
-                        value={draft.count ?? suggested}
-                        onChange={(event) => {
-                          const val = event.target.value;
-                          if (val !== '' && Number(val) < 0) {
-                            setCardFeedback((old) => ({
-                              ...old,
-                              [id]: { type: 'error', text: 'Số suất không được là số âm (phải ≥ 0).' }
-                            }));
-                            changeDraft(id, { count: '0' });
-                            return;
-                          }
-                          changeDraft(id, { count: val });
-                        }}
-                        style={{ fontSize: '15px', fontWeight: 700 }}
-                      />
-                    </label>
-                    <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
-                      Ghi chú (nếu lệch số suất)
-                      <input
-                        maxLength="500"
-                        value={draft.note || ''}
-                        onChange={(event) => changeDraft(id, { note: event.target.value })}
-                        placeholder="Ví dụ: Có 1 bé đến muộn bổ sung suất"
-                        style={{ fontSize: '14.5px' }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className={`button ${action === 'received' ? 'button-emerald' : 'button-primary'}`}
-                      disabled={state.saving}
-                      onClick={() => submit(id, action, suggested)}
-                    >
-                      {actionButtonLabel[action]}
-                    </button>
-                  </div>
-                )}
+                {canEdit && action && (() => {
+                  const rawInputStr =
+                    draft.count === undefined ? String(suggested ?? '') : String(draft.count).trim();
+                  const parsedInputNum = Number(rawInputStr);
+                  const hasUserTyped = draft.count !== undefined;
+                  const actionFieldLabel =
+                    action === 'cooked'
+                      ? 'Số suất đã nấu'
+                      : action === 'delivered'
+                        ? 'Số suất giao xuống lớp'
+                        : 'Số suất thực nhận';
+                  const isInvalidCount =
+                    rawInputStr === '' ||
+                    !Number.isFinite(parsedInputNum) ||
+                    !Number.isSafeInteger(parsedInputNum) ||
+                    parsedInputNum <= 0;
+                  const inlineCountError =
+                    isInvalidCount && (hasUserTyped || Number(suggested) <= 0)
+                      ? `${actionFieldLabel} phải lớn hơn 0.`
+                      : '';
+
+                  return (
+                    <div className="meal-serving-form">
+                      <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
+                        {actionFieldLabel}
+                        <input
+                          type="number"
+                          min="1"
+                          max="500"
+                          step="1"
+                          aria-invalid={Boolean(inlineCountError)}
+                          value={draft.count ?? (suggested ?? '')}
+                          onChange={(event) => {
+                            // NOTE: Giữ nguyên giá trị người dùng vừa nhập (kể cả số âm hoặc 0) để hiển thị lỗi rõ ràng, tuyệt đối không tự ép về '0'.
+                            changeDraft(id, { count: event.target.value });
+                          }}
+                          style={{
+                            fontSize: '15px',
+                            fontWeight: 700,
+                            borderColor: inlineCountError ? '#DC2626' : undefined
+                          }}
+                        />
+                        {inlineCountError && (
+                          <small
+                            role="alert"
+                            style={{
+                              display: 'block',
+                              marginTop: 4,
+                              color: '#B91C1C',
+                              fontSize: '12.8px',
+                              fontWeight: 700
+                            }}
+                          >
+                            {inlineCountError}
+                          </small>
+                        )}
+                      </label>
+                      <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
+                        Ghi chú (nếu lệch số suất)
+                        <input
+                          maxLength="500"
+                          value={draft.note || ''}
+                          onChange={(event) => changeDraft(id, { note: event.target.value })}
+                          placeholder="Ví dụ: Có 1 bé đến muộn bổ sung suất"
+                          style={{ fontSize: '14.5px' }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className={`button ${action === 'received' ? 'button-emerald' : 'button-primary'}`}
+                        disabled={state.saving || isInvalidCount}
+                        onClick={() => submit(id, action, suggested)}
+                      >
+                        {actionButtonLabel[action]}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {role === 'teacher' && !record?.deliveredAt && (
                   <p style={{ margin: '10px 0 0', fontSize: '14px', color: '#475569', fontWeight: 600 }}>

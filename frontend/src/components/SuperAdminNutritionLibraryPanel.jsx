@@ -457,6 +457,11 @@ export default function SuperAdminNutritionLibraryPanel() {
       setModalError('Vui lòng nhập tên món ăn chuẩn.');
       return;
     }
+    // NOTE: Tên món phải có chữ cái (chặn tên chỉ gồm số/ký tự như "123") và tối đa 120 ký tự.
+    if (!/\p{L}/u.test(String(dishForm.name)) || String(dishForm.name).trim().length > 120) {
+      setModalError('Tên món ăn phải có chữ cái và không quá 120 ký tự (ví dụ: "Cháo thịt bằm bí đỏ").');
+      return;
+    }
     if (dishForm.nutritionSourceMode === 'auto_from_ingredients' && dishForm.ingredients.length === 0) {
       setModalError('Hãy thêm ít nhất 1 nguyên liệu định lượng hoặc chuyển sang chế độ "Nhập / Chỉnh tay Kcal – P – L – G".');
       return;
@@ -468,8 +473,12 @@ export default function SuperAdminNutritionLibraryPanel() {
       const p = Number(dishForm.protein) || 0;
       const l = Number(dishForm.fat) || 0;
       const g = Number(dishForm.carbs) || 0;
-      if (!Number.isFinite(serving) || serving < 10 || serving > 600) {
-        setModalError('Khẩu phần 1 bé mầm non phải từ 10g đến 600g. Vui lòng kiểm tra lại định lượng.');
+      if (!Number.isFinite(serving) || serving < 5 || serving > 800) {
+        setModalError('Khẩu phần 1 bé mầm non phải từ 5g đến 800g. Vui lòng kiểm tra lại định lượng.');
+        return;
+      }
+      if ([cal, p, l, g].some((v) => v < 0)) {
+        setModalError('Năng lượng, Đạm, Béo, Tinh bột không được là số âm.');
         return;
       }
       if (p + l + g > serving) {
@@ -491,7 +500,7 @@ export default function SuperAdminNutritionLibraryPanel() {
         name: String(dishForm.name || '').trim(),
         servingSizeGram: isAuto
           ? liveDishComputed.servingSizeGram
-          : Math.max(10, Number(dishForm.servingSizeGram) || 150)
+          : Math.max(5, Number(dishForm.servingSizeGram) || 150)
       };
       if (editingDish) {
         const res = await updatePlatformDish(editingDish._id, payload);
@@ -715,6 +724,14 @@ export default function SuperAdminNutritionLibraryPanel() {
     setModalError('');
     if (!String(ingForm.name || '').trim()) {
       setModalError('Vui lòng nhập tên nguyên liệu chuẩn.');
+      return;
+    }
+    if (!/\p{L}/u.test(String(ingForm.name)) || String(ingForm.name).trim().length > 120) {
+      setModalError('Tên nguyên liệu phải có chữ cái và không quá 120 ký tự.');
+      return;
+    }
+    if ([ingForm.caloriesPer100g, ingForm.proteinPer100g, ingForm.fatPer100g, ingForm.carbsPer100g].some((v) => Number(v) < 0)) {
+      setModalError('Giá trị dinh dưỡng không được là số âm.');
       return;
     }
     const cal = Number(ingForm.caloriesPer100g) || 0;
@@ -1537,7 +1554,7 @@ export default function SuperAdminNutritionLibraryPanel() {
       )}
 
       {/* =====================================================================
-          MODAL 1: THÊM / SỬA MÓN ĂN CHUẨN HOA NẮNG (STICKY HEADER & FOOTER)
+          MODAL 1: THÊM / SỬA MÓN ĂN CHUẨN KINDEXA (STICKY HEADER & FOOTER)
          ===================================================================== */}
       {dishModalOpen &&
         createPortal(
@@ -1640,7 +1657,8 @@ export default function SuperAdminNutritionLibraryPanel() {
                     </label>
                     <input
                       type="number"
-                      min={20}
+                      min={5}
+                      max={800}
                       readOnly={dishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishComputed.rows.length > 0}
                       value={
                         dishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishComputed.rows.length > 0

@@ -102,9 +102,52 @@ export default function ModalInteractionGuard() {
       }
     };
 
+    const handleEscapeKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const openBackdrops = Array.from(document.body.querySelectorAll(MODAL_BACKDROP_SELECTOR)).filter(
+        (el) => window.getComputedStyle(el).display !== 'none'
+      );
+      if (!openBackdrops.length) return;
+
+      const sorted = openBackdrops
+        .map((el, domIndex) => ({
+          el,
+          domIndex,
+          zIndex: Number.parseInt(window.getComputedStyle(el).zIndex, 10) || 0
+        }))
+        .sort((a, b) => (a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.domIndex - b.domIndex));
+      const topBackdrop = sorted[sorted.length - 1].el;
+
+      // Chờ 1 tick để các Modal đã tự gắn listener Escape riêng xử lý trước, tránh đóng kép
+      window.setTimeout(() => {
+        if (!document.body.contains(topBackdrop)) return;
+        if (window.getComputedStyle(topBackdrop).display === 'none') return;
+
+        const explicitCloseBtn = topBackdrop.querySelector(
+          '[data-modal-close]:not(:disabled), .modal-close:not(:disabled), .sa-modal-close:not(:disabled), .account-modal-close:not(:disabled), .report-modal-close:not(:disabled), .nutrition-modal-close:not(:disabled), .hik-modal-close:not(:disabled), button[aria-label*="Đóng"]:not(:disabled), button[title*="Đóng"]:not(:disabled)'
+        );
+        if (explicitCloseBtn) {
+          explicitCloseBtn.click();
+          return;
+        }
+
+        const candidateButtons = Array.from(
+          topBackdrop.querySelectorAll('button:not([type="submit"]):not(:disabled)')
+        );
+        const cancelBtn = candidateButtons.find((btn) => {
+          const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+          return ['×', '✕', 'Đóng', 'Hủy', 'Hủy bỏ', 'Đóng cửa sổ', 'Thoát'].includes(text);
+        });
+        if (cancelBtn) {
+          cancelBtn.click();
+        }
+      }, 0);
+    };
+
     document.addEventListener('invalid', handleInvalidCapture, true);
     document.addEventListener('input', clearAutoValidityCapture, true);
     document.addEventListener('change', clearAutoValidityCapture, true);
+    document.addEventListener('keydown', handleEscapeKeyDown);
 
     let isScrollLocked = false;
     let savedBodyPaddingRight = '';
@@ -205,6 +248,7 @@ export default function ModalInteractionGuard() {
       document.removeEventListener('invalid', handleInvalidCapture, true);
       document.removeEventListener('input', clearAutoValidityCapture, true);
       document.removeEventListener('change', clearAutoValidityCapture, true);
+      document.removeEventListener('keydown', handleEscapeKeyDown);
       if (resyncTimer) window.clearTimeout(resyncTimer);
       observer.disconnect();
       document.documentElement.removeAttribute('data-hn-modal-open');

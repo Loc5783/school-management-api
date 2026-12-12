@@ -18,6 +18,7 @@ const {
   listMyAdjustments,
   manualCheckIn,
   manualCheckOut,
+  manualTimekeepingOverride,
   recalculateAttendance,
   receiveDeviceEvent,
   rejectCorrectionRequest,
@@ -83,6 +84,7 @@ router.post('/check-out', roleCheck(employeeRoles), manualCheckOut);
 router.post('/kiosk/check-in', roleCheck(employeeRoles), kioskCheckIn);
 router.get('/me', roleCheck(employeeRoles), getMyTimekeeping);
 router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeeping);
+router.post('/manual-override', roleCheck(['admin', 'principal', 'hr']), manualTimekeepingOverride);
 
 // 2. Adjustments State Machine
 router.post('/adjustments', roleCheck(adjustmentRoles), createAdjustmentDraft);

@@ -2043,7 +2043,7 @@ const validateDishIngredients = async (items, req = null) => {
     return computeDishNutritionFromIngredients(normalizedItems, byId);
 };
 
-const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, servingSizeGram }) => {
+const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, servingSizeGram, hasFullMacros = true }) => {
     if (servingSizeGram < 5 || servingSizeGram > 800) {
         const err = new Error('Khối lượng 1 khẩu phần mầm non phải nằm trong khoảng 5g đến 800g (g/ml).');
         err.statusCode = 422;
@@ -2061,7 +2061,7 @@ const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, ser
     if (expectedKcal >= 40) {
         const minAllowed = Math.floor(expectedKcal * 0.5);
         const maxAllowed = Math.ceil(expectedKcal * 1.75);
-        if (calories < minAllowed || calories > maxAllowed) {
+        if (calories < minAllowed || (hasFullMacros && calories > maxAllowed)) {
             const err = new Error(
                 `Năng lượng (${calories} Kcal) mâu thuẫn với thành phần Đạm/Béo/Tinh bột (ước tính ~${expectedKcal} Kcal theo công thức 4P + 9L + 4G, biên độ hợp lệ ${minAllowed}–${maxAllowed} Kcal).`
             );
@@ -2110,7 +2110,11 @@ const createDish = async (req, res) => {
             Math.round(parseNonNegativeNumber(safeBody.servingSizeGram, 'Khối lượng 1 suất', computed.totals.servingSizeGram || 100))
         );
         if (!isAuto) {
-            assertPlausibleSchoolDishNutrition({ calories, protein, fat, carbs, servingSizeGram });
+            const hasFullMacros =
+                safeBody.protein !== undefined &&
+                safeBody.fat !== undefined &&
+                (safeBody.carbs !== undefined || safeBody.carb !== undefined);
+            assertPlausibleSchoolDishNutrition({ calories, protein, fat, carbs, servingSizeGram, hasFullMacros });
         }
 
         const mergedAllergens = [...new Set([
@@ -2258,12 +2262,17 @@ const updateDish = async (req, res) => {
             }
         }
         if (effectiveSourceMode !== 'auto_from_ingredients') {
+            const hasFullMacros =
+                (updates.protein !== undefined || existingDish.protein > 0) &&
+                (updates.fat !== undefined || existingDish.fat > 0) &&
+                (updates.carbs !== undefined || existingDish.carbs > 0);
             assertPlausibleSchoolDishNutrition({
                 calories: updates.calories ?? existingDish.calories ?? 0,
                 protein: updates.protein ?? existingDish.protein ?? 0,
                 fat: updates.fat ?? existingDish.fat ?? 0,
                 carbs: updates.carbs ?? existingDish.carbs ?? 0,
-                servingSizeGram: updates.servingSizeGram ?? existingDish.servingSizeGram ?? 100
+                servingSizeGram: updates.servingSizeGram ?? existingDish.servingSizeGram ?? 100,
+                hasFullMacros
             });
         }
         const recomputedProfile = enrichDishScientificProfile(
@@ -2990,12 +2999,57 @@ const getStorageRegulationsController = async (_req, res) => {
     });
 };
 
+/**
+ * Xây dựng ngữ cảnh người thực hiện giao dịch kho đã xác thực (an toàn cho cả Mongoose Document và plain object),
+ * đảm bảo truyền đúng `tenantId` từ `req` mà không bao giờ tin tưởng `req.body.tenantId`.
+ */
+const buildInventoryActorContext = (req) => {
+    const rawUser = typeof req.user?.toObject === 'function' ? req.user.toObject() : (req.user || {});
+    return {
+        ...rawUser,
+        _id: req.user?._id || rawUser._id,
+        username: req.user?.username || rawUser.username,
+        role: req.user?.role || rawUser.role,
+        profile: req.user?.profile || rawUser.profile,
+        tenantId: req.tenantId || req.user?.tenantId || null
+    };
+};
+
+/**
+ * Chuẩn hóa phản hồi lỗi giao dịch kho, không để lọt thông điệp DB thô ra HTTP 400.
+ */
+const sendInventoryOperationError = (res, err, fallbackMessage) => {
+    if (err?.code === 11000) {
+        return res.status(409).json({
+            message: 'Dữ liệu lô hàng hoặc giao dịch kho bị trùng lặp, vui lòng tải lại và kiểm tra.'
+        });
+    }
+    if (err?.name === 'ValidationError') {
+        const firstMsg = Object.values(err.errors || {})[0]?.message;
+        return res.status(422).json({
+            message: firstMsg || 'Dữ liệu giao dịch kho không đúng định dạng quy định.'
+        });
+    }
+    if (err?.name === 'CastError') {
+        return res.status(400).json({
+            message: 'Định dạng mã định danh hoặc dữ liệu kho không hợp lệ.'
+        });
+    }
+    if (Number.isInteger(err?.statusCode)) {
+        return res.status(err.statusCode).json({
+            message: err.message || fallbackMessage,
+            ...(typeof err.code === 'string' ? { code: err.code } : {})
+        });
+    }
+    return res.status(500).json({ message: fallbackMessage });
+};
+
 const returnUnusedFood = async (req, res) => {
     try {
-        const result = await returnUnusedInventory(req.params.id, req.body, req.user);
+        const result = await returnUnusedInventory(req.params.id, req.body || {}, buildInventoryActorContext(req));
         res.json({ success: true, message: 'Đã cộng lại lượng nguyên liệu chưa sử dụng vào tồn kho.', data: result.inventory, transaction: result.transaction });
     } catch (err) {
-        res.status(err.statusCode || 400).json({ message: err.message || 'Không thể hoàn trả nguyên liệu' });
+        return sendInventoryOperationError(res, err, 'Không thể hoàn trả nguyên liệu, vui lòng thử lại sau.');
     }
 };
 
@@ -3059,20 +3113,89 @@ const getInventoryReconciliations = async (req, res) => {
     }
 };
 
+const HIGH_RISK_VSATTP_CATEGORIES = new Set([
+    'meat',
+    'seafood',
+    'egg',
+    'milk',
+    'dairy',
+    'fresh',
+    'vegetable'
+]);
+
+const HIGH_RISK_VSATTP_NAME_PATTERN = /trứng|sữa|thịt|cá|tôm|cua|mực|ngao|nghêu|hải sản|rau|đậu phụ/i;
+
+/**
+ * Kiểm tra bắt buộc số suất đã nấu phải là số nguyên dương (> 0) — chặn lưu 0 suất hoặc số âm (DB-03).
+ *
+ * @param {unknown} rawValue - Giá trị số suất nấu gửi từ client
+ * @returns {number} Số suất hợp lệ (> 0)
+ */
+const assertPositiveCookedCount = (rawValue) => {
+    const parsed = Number(rawValue);
+    if (rawValue === '' || rawValue === null || rawValue === undefined || !Number.isFinite(parsed) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+        const err = new Error('Số suất đã nấu phải lớn hơn 0.');
+        err.statusCode = 422;
+        throw err;
+    }
+    return parsed;
+};
+
 const importStock = async (req, res) => {
     try {
         const tenantId = req.tenantId || req.user?.tenantId || null;
+        const body = req.body || {};
+        const rawSupplierId = body.supplierId !== undefined && body.supplierId !== null
+            ? String(body.supplierId).trim()
+            : '';
+
+        // Chặn lách lựa chọn '__manual__' (NCC lẻ không có hồ sơ VSATTP) gửi thẳng lên API (DB-06 & DB-12)
+        if (rawSupplierId === '__manual__') {
+            return res.status(422).json({
+                code: 'SUPPLIER_VSATTP_REQUIRED',
+                message: 'Theo Quyết định 1246/QĐ-BYT & Luật ATTP: Không được phép nhập nhà cung cấp lẻ không có Giấy chứng nhận VSATTP. Vui lòng chọn Đối tác Nhà cung cấp còn hạn VSATTP.'
+            });
+        }
+
+        const parsedQty = Number(body.quantity);
+        if (!rawSupplierId && Number.isFinite(parsedQty) && parsedQty > 0 && isValidObjectId(body.ingredientId)) {
+            const ingDoc = await IngredientMaster.findOne({
+                _id: body.ingredientId,
+                ...buildSharedOrTenantIngredientFilter(req)
+            })
+                .select('name category storageType storageGroup maxStorageDays')
+                .lean();
+
+            if (ingDoc) {
+                const inferredMode = body.storageMode
+                    || (/tủ đông|kho đông|cấp đông|-18/i.test(String(body.storageLocation || '')) ? 'frozen' : '');
+                const policy = resolveIngredientStoragePolicy(ingDoc, inferredMode);
+                const isHighRiskFood =
+                    policy.storageType === 'fresh'
+                    || HIGH_RISK_VSATTP_CATEGORIES.has(String(ingDoc.category || '').toLowerCase())
+                    || HIGH_RISK_VSATTP_NAME_PATTERN.test(String(ingDoc.name || ''));
+
+                if (isHighRiskFood) {
+                    const hasRegisteredSuppliers = Boolean(await Supplier.exists(buildTenantFilter(req)));
+                    if (policy.storageType === 'fresh' || hasRegisteredSuppliers) {
+                        return res.status(422).json({
+                            code: 'SUPPLIER_VSATTP_REQUIRED',
+                            message: `Theo Quyết định 1246/QĐ-BYT & Luật ATTP 55/2010/QH12: Nhóm thực phẩm tươi sống / rủi ro cao ("${ingDoc.name}") bắt buộc phải chọn Đối tác Nhà cung cấp có Giấy chứng nhận VSATTP còn hiệu lực (không được nhập NCC lẻ tự do).`
+                        });
+                    }
+                }
+            }
+        }
+
+        const { tenantId: _untrustedBodyTenantId, ...safeImportBody } = body;
         const result = await importInventory(
-            { ...(req.body || {}), tenantId },
-            req.user,
+            { ...safeImportBody, supplierId: rawSupplierId || undefined },
+            buildInventoryActorContext(req),
             createImportBatchNumber
         );
         res.status(201).json({ success: true, message: 'Đã nhập kho thành công', data: result.inventory, transaction: result.transaction });
     } catch (err) {
-        res.status(err.statusCode || 400).json({
-            message: err.message || 'Lỗi nhập kho',
-            ...(err.code ? { code: err.code } : {})
-        });
+        return sendInventoryOperationError(res, err, 'Không thể xử lý nhập kho thực phẩm, vui lòng thử lại sau.');
     }
 };
 
@@ -3132,7 +3255,8 @@ const dispatchAutoInventoryNotifications = async (alerts, req) => {
 
 const exportStock = async (req, res) => {
     try {
-        const transaction = await exportInventoryFEFO(req.body, req.user);
+        const { tenantId: _untrustedBodyTenantId, ...safeExportBody } = req.body || {};
+        const transaction = await exportInventoryFEFO(safeExportBody, buildInventoryActorContext(req));
         const unitVi = formatNutritionUnitVi(transaction.unit, transaction.ingredientName);
 
         // Kiểm tra tồn kho ngay sau khi xuất để tự động báo động nếu chạm ngưỡng sắp hết
@@ -3146,7 +3270,7 @@ const exportStock = async (req, res) => {
             data: transaction
         });
     } catch (err) {
-        res.status(err.statusCode || 500).json({ message: err.message || 'Lỗi xuất kho' });
+        return sendInventoryOperationError(res, err, 'Không thể xử lý xuất kho thực phẩm, vui lòng thử lại sau.');
     }
 };
 
@@ -3173,7 +3297,8 @@ const reportInventoryShortageController = async (req, res) => {
         await assertNutritionOversightReader(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
         const tenantFilter = buildTenantFilter(req);
-        const { ingredientIds, note = '' } = req.body || {};
+        const { ingredientIds } = req.body || {};
+        const cleanNote = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
 
         const alerts = await fetchInventoryAlerts(tenantId);
         const idSet = Array.isArray(ingredientIds) && ingredientIds.length > 0
@@ -3205,8 +3330,8 @@ const reportInventoryShortageController = async (req, res) => {
         const totalEstimatedCost = requestItems.reduce((sum, x) => sum + (x.estimatedCost || 0), 0);
         const actorName = getActorName(req.user);
         const requestCode = `NK-${getWorkDate(new Date()).replaceAll('-', '')}-${String(Date.now()).slice(-4)}`;
-        const title = note.trim()
-            ? `Đề xuất nhập bổ sung thực phẩm: ${note.trim()}`
+        const title = cleanNote
+            ? `Đề xuất nhập bổ sung thực phẩm: ${cleanNote.slice(0, 160)}`
             : `Báo cáo thực phẩm sắp hết & Đề xuất nhập kho khẩn (${targetItems.length} mặt hàng)`;
 
         const createdRequest = await KitchenRequest.create({
@@ -3894,6 +4019,12 @@ const createFoodSample = async (req, res) => {
             || !Number.isFinite(temperature) || temperature < 2 || temperature > 8) {
             return res.status(400).json({ message: 'Theo Quyết định 1246/QĐ-BYT: Mẫu đặc tối thiểu 100 g, mẫu lỏng tối thiểu 150 ml; nhiệt độ tủ lưu mẫu 2–8°C' });
         }
+        if (req.body?.cookedCount !== undefined) {
+            assertPositiveCookedCount(req.body.cookedCount);
+        }
+        if (servingsCount !== undefined && servingsCount !== null && servingsCount !== '') {
+            assertPositiveCookedCount(servingsCount);
+        }
         if (isSterileContainer === false) {
             return res.status(400).json({ message: 'Dụng cụ chứa mẫu lưu bắt buộc phải có nắp đậy kín và đã tiệt trùng theo QĐ 1246/QĐ-BYT' });
         }
@@ -3984,7 +4115,7 @@ const createFoodSample = async (req, res) => {
 
         res.status(201).json({ success: true, message: `Đã niêm phong & lưu mẫu 24h món "${dishName}" đúng quy định QĐ 1246/QĐ-BYT`, data: sample });
     } catch (err) {
-        res.status(err.code === 11000 ? 409 : 500).json({ message: err.code === 11000 ? 'Mã mẫu vừa được sử dụng. Hãy thử lưu lại.' : 'Không thể lưu mẫu lúc này. Vui lòng thử lại.' });
+        res.status(err.statusCode || (err.code === 11000 ? 409 : 500)).json({ message: err.statusCode ? err.message : (err.code === 11000 ? 'Mã mẫu vừa được sử dụng. Hãy thử lưu lại.' : 'Không thể lưu mẫu lúc này. Vui lòng thử lại.') });
     }
 };
 
@@ -4013,6 +4144,12 @@ const bulkCreateFoodSamples = async (req, res) => {
         }
         if (!String(storageFridge || '').trim()) {
             return res.status(400).json({ message: 'Vui lòng chọn tên tủ lưu mẫu chuyên dụng' });
+        }
+        if (req.body?.cookedCount !== undefined) {
+            assertPositiveCookedCount(req.body.cookedCount);
+        }
+        if (req.body?.servingsCount !== undefined && req.body?.servingsCount !== null && req.body?.servingsCount !== '') {
+            assertPositiveCookedCount(req.body.servingsCount);
         }
         if (isSterileContainer === false) {
             return res.status(400).json({ message: 'Dụng cụ chứa mẫu lưu bắt buộc phải có nắp kín tiệt trùng theo QĐ 1246/QĐ-BYT' });
@@ -4132,7 +4269,7 @@ const bulkCreateFoodSamples = async (req, res) => {
             data: created
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Không thể lưu mẫu đồng loạt lúc này' });
+        return res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể lưu mẫu đồng loạt lúc này' });
     }
 };
 
@@ -4660,5 +4797,6 @@ module.exports = {
     getDailyServingPlan,
     getKitchenRequests,
     createKitchenRequest,
-    approveKitchenRequest
+    approveKitchenRequest,
+    assertPositiveCookedCount
 };

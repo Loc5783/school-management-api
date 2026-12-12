@@ -5,6 +5,7 @@ import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
 import {
   deleteEmployeeMedia,
   fetchEmployeeMediaBlob,
+  logSensitiveHrAccess,
   parseBlobError,
   uploadEmployeeMedia
 } from '../api/hr';
@@ -322,6 +323,24 @@ function EmployeeDetailModalBody({
   const [activeTab, setActiveTab] = useState('overview');
   const [lightbox, setLightbox] = useState(null);
 
+  const handleToggleRevealSensitive = useCallback(
+    (viewScope = 'detail_modal') => {
+      setRevealSensitive((prev) => {
+        const next = !prev;
+        if (next && employeeId) {
+          logSensitiveHrAccess({
+            scope: viewScope,
+            employeeId,
+            employeeCode: employee.employeeCode || '',
+            employeeName: employeeFullName || ''
+          }).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [employee.employeeCode, employeeFullName, employeeId]
+  );
+
   // Trạng thái tải tệp đa phương tiện trực tiếp ngay trong Modal
   const [uploadCategory, setUploadCategory] = useState('DEGREE_CERT');
   const [uploadTitle, setUploadTitle] = useState('');
@@ -545,7 +564,7 @@ function EmployeeDetailModalBody({
                   type="button"
                   data-no-progress="true"
                   className={`hr-privacy-toggle-btn ${revealSensitive ? 'is-revealed' : ''}`}
-                  onClick={() => setRevealSensitive((prev) => !prev)}
+                  onClick={() => handleToggleRevealSensitive('detail_modal')}
                   title="Bật/tắt hiển thị Lương, Số điện thoại, CCCD và Số tài khoản"
                 >
                   <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={15} />
@@ -889,7 +908,7 @@ function EmployeeDetailModalBody({
                       data-no-progress="true"
                       className="hr-privacy-toggle-btn"
                       style={{ padding: '4px 10px', fontSize: 12 }}
-                      onClick={() => setRevealSensitive((prev) => !prev)}
+                      onClick={() => handleToggleRevealSensitive('detail_salary')}
                     >
                       <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={14} />
                       {revealSensitive ? 'Ẩn số lương' : 'Hiện số lương'}

@@ -4,17 +4,62 @@ const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransac
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const Classroom = require('../models/zone3_school/Classroom');
-const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
+const { getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { DAY_MS, resolveIngredientStoragePolicy } = require('./foodStorageRegulationService');
 
 const getTodayStart = () => startOfWorkDate(getWorkDate(new Date()));
 
-const buildActor = (user) => ({
-    performedBy: user._id,
-    performedByName: user.profile?.fullName || user.username
-});
+const buildActor = (rawUser) => {
+    // NOTE: Chấp nhận cả Mongoose Document lẫn object đã bị spread (`_id` nằm trong `_doc`).
+    const user = rawUser && !rawUser._id && rawUser._doc ? { ...rawUser._doc, ...rawUser } : rawUser;
+    if (!user || !user._id) {
+        const error = new Error('Không xác định được người thực hiện giao dịch kho');
+        error.statusCode = 401;
+        throw error;
+    }
+    return {
+        performedBy: user._id,
+        performedByName: user.profile?.fullName || user.username || 'Nhân sự bếp'
+    };
+};
+
+const MAX_INVENTORY_QUANTITY = 1_000_000;
+const MAX_INVENTORY_UNIT_COST = 1_000_000_000;
+
+/**
+ * Phân tích ngày tháng an toàn, bắt buộc kiểm tra lịch thực với `isValidWorkDate`
+ * cho mọi chuỗi bắt đầu bằng `YYYY-MM-DD` (chặn `2026-02-31` tự tràn sang tháng 3).
+ */
+const parseValidCalendarDate = (rawVal, label) => {
+    if (typeof rawVal === 'boolean' || (typeof rawVal === 'object' && !(rawVal instanceof Date))) {
+        const error = new Error(`${label} không hợp lệ`);
+        error.statusCode = 400;
+        throw error;
+    }
+    if (typeof rawVal === 'string') {
+        const trimmed = rawVal.trim();
+        if (!trimmed) {
+            const error = new Error(`${label} không hợp lệ`);
+            error.statusCode = 400;
+            throw error;
+        }
+        const prefixMatch = /^(\d{4}-\d{2}-\d{2})(?:$|T|\s)/.exec(trimmed);
+        if (prefixMatch && !isValidWorkDate(prefixMatch[1])) {
+            const error = new Error(`${label} không phải ngày lịch hợp lệ (YYYY-MM-DD)`);
+            error.statusCode = 400;
+            throw error;
+        }
+    }
+    const parsed = new Date(rawVal);
+    if (Number.isNaN(parsed.getTime())) {
+        const error = new Error(`${label} không hợp lệ`);
+        error.statusCode = 400;
+        throw error;
+    }
+    return parsed;
+};
 
 const assertObjectId = (value, label) => {
     if (!isValidObjectId(value)) {
@@ -36,6 +81,7 @@ const calculateLotStatus = (quantity, expiryDate) => {
 };
 
 const importInventory = async (payload, user, createBatchNumber) => {
+    payload = (payload && typeof payload === 'object') ? payload : {};
     const {
         ingredientId,
         batchNumber,
@@ -49,21 +95,25 @@ const importInventory = async (payload, user, createBatchNumber) => {
         storageLocation,
         storageMode,
         enforceRegulationCap = false
-    } = payload || {};
-    const importQuantity = Number(quantity);
-    const unitCost = Number(costPerUnit || 0);
-    if (!ingredientId || quantity === undefined || quantity === null || (!supplierId && !String(supplierName || '').trim())) {
+    } = payload;
+    const importQuantity = (typeof quantity === 'boolean' || quantity === '' || typeof quantity === 'object') ? NaN : Number(quantity);
+    const unitCost = (costPerUnit === undefined || costPerUnit === null || costPerUnit === '')
+        ? 0
+        : ((typeof costPerUnit === 'boolean' || typeof costPerUnit === 'object') ? NaN : Number(costPerUnit));
+    const cleanSupplierInput = typeof supplierName === 'string' ? supplierName.trim() : '';
+    if (!ingredientId || quantity === undefined || quantity === null || (!supplierId && !cleanSupplierInput)) {
         const error = new Error('Thiếu thông tin nhập kho nguyên liệu (cần mã nguyên liệu, số lượng và nhà cung cấp)'); error.statusCode = 400; throw error;
     }
     assertObjectId(ingredientId, 'ID nguyên liệu');
     if (supplierId) assertObjectId(supplierId, 'ID nhà cung cấp');
-    if (!Number.isFinite(importQuantity) || importQuantity <= 0) {
-        const error = new Error('Số lượng nhập phải là một số lớn hơn 0'); error.statusCode = 400; throw error;
+    if (!Number.isFinite(importQuantity) || importQuantity <= 0 || importQuantity > MAX_INVENTORY_QUANTITY) {
+        const error = new Error('Số lượng nhập phải lớn hơn 0 và không vượt quá 1.000.000'); error.statusCode = 400; throw error;
     }
-    if (!Number.isFinite(unitCost) || unitCost < 0) {
-        const error = new Error('Đơn giá nhập không được âm'); error.statusCode = 400; throw error;
+    if (!Number.isFinite(unitCost) || unitCost < 0 || unitCost > MAX_INVENTORY_UNIT_COST) {
+        const error = new Error('Đơn giá nhập phải từ 0 đến tối đa 1.000.000.000 VND'); error.statusCode = 400; throw error;
     }
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    // NOTE: Tuyệt đối chỉ lấy tenantId từ ngữ cảnh xác thực `user`, không bao giờ đọc từ `payload`
+    const tenantId = user?.tenantId || user?.tenant || null;
     const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
     let resolvedIngredientId = ingredientId;
     let ingredient = await IngredientMaster.findOne({ _id: ingredientId, ...tenantFilter }).lean();
@@ -122,10 +172,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
 
     const todayStart = getTodayStart();
     const defaultExpiry = new Date(todayStart.getTime() + storagePolicy.maxStorageDays * DAY_MS);
-    const parsedExpiryDate = expiryDate ? new Date(expiryDate) : defaultExpiry;
-    if (Number.isNaN(parsedExpiryDate.getTime())) {
-        const error = new Error('Hạn sử dụng không hợp lệ'); error.statusCode = 400; throw error;
-    }
+    const parsedExpiryDate = expiryDate ? parseValidCalendarDate(expiryDate, 'Hạn sử dụng') : defaultExpiry;
 
     // Bắt buộc chặn nhập hàng đã quá hạn sử dụng theo Bước 1 Kiểm thực (Mẫu số 1 - QĐ 1246/QĐ-BYT)
     if (parsedExpiryDate < todayStart) {
@@ -147,10 +194,7 @@ const importInventory = async (payload, user, createBatchNumber) => {
         throw error;
     }
 
-    const parsedMfgDate = manufactureDate ? new Date(manufactureDate) : null;
-    if (parsedMfgDate && Number.isNaN(parsedMfgDate.getTime())) {
-        const error = new Error('Ngày sản xuất không hợp lệ'); error.statusCode = 400; throw error;
-    }
+    const parsedMfgDate = manufactureDate ? parseValidCalendarDate(manufactureDate, 'Ngày sản xuất') : null;
     if (parsedMfgDate && parsedMfgDate > parsedExpiryDate) {
         const error = new Error('Ngày sản xuất không được lớn hơn hạn sử dụng'); error.statusCode = 422; throw error;
     }
@@ -274,15 +318,21 @@ const importInventory = async (payload, user, createBatchNumber) => {
 };
 
 const exportInventoryFEFO = async (payload, user) => {
+    payload = (payload && typeof payload === 'object') ? payload : {};
     const { ingredientId, quantity, classroomId, className, mealDate, mealType, reason } = payload;
-    const exportQuantity = Number(quantity);
-    if (!ingredientId || !Number.isFinite(exportQuantity) || exportQuantity <= 0) {
-        const error = new Error('Cần gửi mã nguyên liệu và số lượng xuất dương'); error.statusCode = 400; throw error;
+    const exportQuantity = (typeof quantity === 'boolean' || quantity === '' || typeof quantity === 'object') ? NaN : Number(quantity);
+    if (!ingredientId || !Number.isFinite(exportQuantity) || exportQuantity <= 0 || exportQuantity > MAX_INVENTORY_QUANTITY) {
+        const error = new Error('Cần gửi mã nguyên liệu và số lượng xuất dương hợp lệ (tối đa 1.000.000)'); error.statusCode = 400; throw error;
     }
     assertObjectId(ingredientId, 'ID nguyên liệu');
     if (classroomId) assertObjectId(classroomId, 'ID lớp học');
+    if (reason !== undefined && reason !== null && typeof reason !== 'string') {
+        const error = new Error('Lý do xuất kho phải là chuỗi ký tự hợp lệ'); error.statusCode = 400; throw error;
+    }
+    const parsedMealDate = mealDate ? parseValidCalendarDate(mealDate, 'Ngày bữa ăn') : new Date();
 
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    // NOTE: Tuyệt đối chỉ lấy tenantId từ ngữ cảnh xác thực `user`, không đọc `payload.tenantId`
+    const tenantId = user?.tenantId || user?.tenant || null;
     const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
 
     return runInTransaction(async (session) => {
@@ -328,26 +378,31 @@ const exportInventoryFEFO = async (payload, user) => {
             ...(tenantId ? { tenantId } : {}),
             type: 'export', ingredientId, ingredientName: ingredient.name, quantity: exportQuantity, unit: ingredient.unit,
             costPerUnit: totalAmount / exportQuantity, totalAmount, classroomId, className: resolvedClassName,
-            mealDate: mealDate ? new Date(mealDate) : new Date(), mealType: mealType || 'lunch',
-            reason: reason || 'Xuất chế biến bữa ăn học sinh', lotAllocations, ...buildActor(user)
+            mealDate: parsedMealDate, mealType: mealType || 'lunch',
+            reason: (typeof reason === 'string' && reason.trim()) ? reason.trim() : 'Xuất chế biến bữa ăn học sinh', lotAllocations, ...buildActor(user)
         }], { session });
         return transaction[0];
     });
 };
 
 const returnUnusedInventory = async (lotId, payload, user) => {
+    payload = (payload && typeof payload === 'object') ? payload : {};
     const { quantity, reason, rawAndSafe, sourceExportTransactionId } = payload;
-    const returnQuantity = Number(quantity);
-    if (!Number.isFinite(returnQuantity) || returnQuantity <= 0) {
-        const error = new Error('Số lượng hoàn trả phải lớn hơn 0'); error.statusCode = 400; throw error;
+    const returnQuantity = (typeof quantity === 'boolean' || quantity === '' || typeof quantity === 'object') ? NaN : Number(quantity);
+    if (!Number.isFinite(returnQuantity) || returnQuantity <= 0 || returnQuantity > MAX_INVENTORY_QUANTITY) {
+        const error = new Error('Số lượng hoàn trả phải lớn hơn 0 và không vượt quá 1.000.000'); error.statusCode = 400; throw error;
     }
     if (rawAndSafe !== true) {
         const error = new Error('Chỉ hoàn trả nguyên liệu chưa chế biến, còn nguyên trạng và bảo đảm an toàn'); error.statusCode = 400; throw error;
     }
+    if (reason !== undefined && reason !== null && typeof reason !== 'string') {
+        const error = new Error('Lý do hoàn trả phải là chuỗi ký tự hợp lệ'); error.statusCode = 400; throw error;
+    }
     assertObjectId(lotId, 'ID lô hàng');
     assertObjectId(sourceExportTransactionId, 'ID phiếu xuất nguồn');
 
-    const tenantId = user?.tenantId || user?.tenant || payload?.tenantId || null;
+    // NOTE: Tuyệt đối chỉ lấy tenantId từ ngữ cảnh xác thực `user`, không đọc `payload.tenantId`
+    const tenantId = user?.tenantId || user?.tenant || null;
     const tenantFilter = tenantId ? { tenantId } : { tenantId: null };
 
     return runInTransaction(async (session) => {

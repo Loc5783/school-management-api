@@ -119,6 +119,7 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/timekeeping': ['timekeeping'],
   '/devices': ['timekeeping'],
   '/hr': ['hr'],
+  '/employees': ['hr'],
   '/payroll': ['hr'],
   '/my-payroll': ['hr'],
   '/my-staffing': ['hr'],
@@ -134,6 +135,7 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/dashboard': ['reports'],
   '/reports': ['reports'],
   '/internal-notices': ['notifications'],
+  '/notices': ['notifications'],
   '/student-profile-change-requests': ['feedback'],
   '/parent-feedback': ['feedback'],
   '/messages': ['chat']

@@ -7,6 +7,8 @@ export const getClassroomPickupRoster = (classroomId, pickupDate) =>
 export const directHandoverPickup = (data) => api.post('/pickups/direct-handover', data);
 export const undoHandoverPickup = (id, reason = '') => api.post(`/pickups/${id}/undo-handover`, { reason });
 export const createPickupRequest = (data) => api.post('/pickups', data);
+export const saveParentAuthorizedPickers = (studentId, authorizedPickers) =>
+  api.post('/pickups', { mode: 'save_authorized_pickers', studentId, authorizedPickers });
 export const confirmScheduledPickup = (id, data) => api.patch(`/pickups/${id}/confirm`, data);
 export const cancelScheduledPickup = (id, data = {}) => api.patch(`/pickups/${id}/cancel`, data);
 export const searchGuardStudents = (params) => api.get('/pickups/students-search', { params });

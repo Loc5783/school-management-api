@@ -6,7 +6,18 @@ const fromPeriod = (period) => {
     const match = /^(0[1-9]|1[0-2])-(20\d{2})$/.exec(String(period || ''));
     return match ? `${match[2]}-${match[1]}` : null;
 };
-const closedError = () => Object.assign(new Error('Kỳ kế toán đã chốt. Cần hiệu trưởng hoặc admin mở lại và ghi lý do trước khi sửa.'), { statusCode: 409 });
+const formatMonthVi = (month) => {
+    const match = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(String(month || ''));
+    return match ? `${match[2]}/${match[1]}` : String(month || '');
+};
+const closedError = (month) => {
+    const label = formatMonthVi(month);
+    const prefix = label ? `Kỳ kế toán tháng ${label}` : 'Kỳ kế toán';
+    return Object.assign(
+        new Error(`${prefix} đã khóa sổ. Cần Hiệu trưởng hoặc Quản trị trường mở lại kỳ trước khi chỉnh sửa.`),
+        { statusCode: 409 }
+    );
+};
 
 const normalizeSessionAndContext = (sessionOrOptions, maybeContext) => {
     let session = null;
@@ -72,7 +83,7 @@ const assertOpen = async (month, sessionOrOptions, maybeContext) => {
     const { session, context } = normalizeSessionAndContext(sessionOrOptions, maybeContext);
     const { tenantFilter } = resolvePeriodContext(context, { requireContext: false });
     const query = AccountingPeriod.exists({ ...tenantFilter, month, status: 'closed' });
-    if (await (session ? query.session(session) : query)) throw closedError();
+    if (await (session ? query.session(session) : query)) throw closedError(month);
 };
 
 // Every posting and period close updates this same document within its transaction.
@@ -98,12 +109,12 @@ const lockOpenPeriod = async (month, sessionOrOptions, maybeContext) => {
             },
             { upsert: true, returnDocument: 'after', session }
         );
-        if (!record) throw closedError();
+        if (!record) throw closedError(month);
         return record;
     } catch (error) {
         if (error.code === 11000) {
             const current = await AccountingPeriod.findOne({ ...tenantFilter, month }).select('status').lean();
-            if (current?.status === 'closed') throw closedError();
+            if (current?.status === 'closed') throw closedError(month);
             throw Object.assign(new Error('Kỳ kế toán đang có giao dịch đồng thời hoặc xung đột hệ thống. Hãy thử lại.'), { statusCode: 409 });
         }
         throw error;
