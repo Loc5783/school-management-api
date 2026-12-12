@@ -1,3 +1,5 @@
+// NOTE: Bộ test cũ dùng chấm công Web làm dữ liệu đầu vào cho phép tính công; production đã tắt tính năng này.
+process.env.ALLOW_WEB_SELF_PUNCH = 'true';
 /**
  * Phase 1D.5 Integration & SaaS Gate Verification Test Suite
  *

@@ -74,6 +74,12 @@ const ProcurementRequestSchema = new mongoose.Schema({
     },
     approverLevel2Name: String,
     approverLevel2At: Date,
+    approvalNote: {
+        type: String,
+        trim: true,
+        maxlength: 500,
+        default: ''
+    },
     rejectionReason: String
 }, {
     timestamps: true

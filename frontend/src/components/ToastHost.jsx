@@ -78,7 +78,12 @@ export default function ToastHost() {
   useEffect(() => {
     registerToastListener((toast) => {
       // Toast mới nhất nằm dưới cùng (gần mắt người dùng nhất), bỏ bớt toast cũ khi quá giới hạn.
-      setToasts((prev) => [...prev, toast].slice(-MAX_VISIBLE_TOASTS));
+      // NOTE: Nếu đang hiện 1 toast cùng nội dung (VD bấm "Lưu" nhiều lần khi còn lỗi) thì thay thế để
+      // làm mới thời gian hiển thị, KHÔNG chồng thêm thẻ trùng lặp.
+      setToasts((prev) => [
+        ...prev.filter((item) => !(item.type === toast.type && item.message === toast.message)),
+        toast
+      ].slice(-MAX_VISIBLE_TOASTS));
     });
     return () => registerToastListener(null);
   }, []);

@@ -440,7 +440,7 @@ export default function EmployeeManagement() {
           employeeId: key,
           employeeCode: emp?.employeeCode || '',
           employeeName: emp?.fullName || ''
-        }).catch(() => {});
+        }).catch(() => { });
       }
       return next;
     });
@@ -451,32 +451,32 @@ export default function EmployeeManagement() {
       prev.map((emp) =>
         String(emp._id) === String(employeeId)
           ? {
-              ...emp,
-              avatarUrl: mediaPayload.avatarUrl ?? emp.avatarUrl,
-              mediaAttachments: mediaPayload.mediaAttachments ?? emp.mediaAttachments
-            }
+            ...emp,
+            avatarUrl: mediaPayload.avatarUrl ?? emp.avatarUrl,
+            mediaAttachments: mediaPayload.mediaAttachments ?? emp.mediaAttachments
+          }
           : emp
       )
     );
     setProfileHistory((prev) =>
       prev && String(prev.employee?._id) === String(employeeId)
         ? {
-            ...prev,
-            employee: {
-              ...prev.employee,
-              avatarUrl: mediaPayload.avatarUrl ?? prev.employee.avatarUrl,
-              mediaAttachments: mediaPayload.mediaAttachments ?? prev.employee.mediaAttachments
-            }
+          ...prev,
+          employee: {
+            ...prev.employee,
+            avatarUrl: mediaPayload.avatarUrl ?? prev.employee.avatarUrl,
+            mediaAttachments: mediaPayload.mediaAttachments ?? prev.employee.mediaAttachments
           }
+        }
         : prev
     );
     setEditingEmployee((prev) =>
       prev && String(prev._id) === String(employeeId)
         ? {
-            ...prev,
-            avatarUrl: mediaPayload.avatarUrl ?? prev.avatarUrl,
-            mediaAttachments: mediaPayload.mediaAttachments ?? prev.mediaAttachments
-          }
+          ...prev,
+          avatarUrl: mediaPayload.avatarUrl ?? prev.avatarUrl,
+          mediaAttachments: mediaPayload.mediaAttachments ?? prev.mediaAttachments
+        }
         : prev
     );
   }, []);
@@ -486,7 +486,8 @@ export default function EmployeeManagement() {
   const canManageHr = canOperateHr;
   const canReviewHr = canOperateHr || role === 'principal';
   const canViewHrDetail = canOperateHr || role === 'principal';
-  const canApproveTimekeeping = ['admin', 'principal'].includes(role);
+  // NOTE: HR và Hiệu trưởng/Admin cùng duyệt phiếu bổ sung công (backend chặn HR duyệt phiếu của BGH/Admin).
+  const canApproveTimekeeping = ['admin', 'principal', 'hr'].includes(role);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -660,9 +661,9 @@ export default function EmployeeManagement() {
         notes: String(form.notes || '').trim(),
         ...(editingEmployee
           ? {
-              releaseClassroomAssignments: Boolean(form.releaseClassroomAssignments),
-              promotionNote: String(form.promotionNote || '').trim()
-            }
+            releaseClassroomAssignments: Boolean(form.releaseClassroomAssignments),
+            promotionNote: String(form.promotionNote || '').trim()
+          }
           : {}),
         qualification: {
           degree: String(form.degree || '').trim(),
@@ -691,11 +692,11 @@ export default function EmployeeManagement() {
         userId: form.accountMode === 'link_existing' || editingEmployee ? (form.userId || '') : '',
         ...(isCreatingAccountInline
           ? {
-              createAccount: true,
-              accountUsername: String(form.accountUsername || '').trim(),
-              accountPassword: String(form.accountPassword || '123456'),
-              accountRole: resolvedAccountRole
-            }
+            createAccount: true,
+            accountUsername: String(form.accountUsername || '').trim(),
+            accountPassword: String(form.accountPassword || '123456'),
+            accountRole: resolvedAccountRole
+          }
           : {}),
         salaryConfig: {
           ...(editingEmployee?.salaryConfig || {}),
@@ -748,12 +749,12 @@ export default function EmployeeManagement() {
       }
       const createdLoginSnapshot = isCreatingAccountInline
         ? {
-            fullName: savedRes?.data?.data?.fullName || String(form.fullName || '').trim(),
-            employeeCode: savedRes?.data?.data?.employeeCode || String(form.employeeCode || '').trim(),
-            positionLabel: positionText[form.position] || form.position || '',
-            username: String(form.accountUsername || '').trim(),
-            password: String(form.accountPassword || '')
-          }
+          fullName: savedRes?.data?.data?.fullName || String(form.fullName || '').trim(),
+          employeeCode: savedRes?.data?.data?.employeeCode || String(form.employeeCode || '').trim(),
+          positionLabel: positionText[form.position] || form.position || '',
+          username: String(form.accountUsername || '').trim(),
+          password: String(form.accountPassword || '')
+        }
         : null;
 
       setPendingAvatarFile(null);
@@ -770,13 +771,12 @@ export default function EmployeeManagement() {
       await load();
       setNotice({
         type: 'success',
-        text: `${
-          editingEmployee
+        text: `${editingEmployee
             ? 'Đã cập nhật hồ sơ và dữ liệu đa phương tiện nhân sự.'
             : isCreatingAccountInline
               ? `Đã tạo đồng thời hồ sơ nhân sự và tài khoản đăng nhập @${String(form.accountUsername).trim()} thành công.`
               : 'Đã tạo hồ sơ nhân sự mới thành công.'
-        }${mediaUploadWarn}`
+          }${mediaUploadWarn}`
       });
     } catch (err) {
       setFormError(err.response?.data?.message || 'Không thể lưu hồ sơ nhân viên.');
@@ -934,7 +934,7 @@ export default function EmployeeManagement() {
           month: '2-digit',
           day: '2-digit'
         }).format(new Date(request.workDate));
-        await recalculateAttendance(ymd).catch(() => {});
+        await recalculateAttendance(ymd).catch(() => { });
       }
       await load();
       setNotice({ type: 'success', text: 'Đã duyệt đơn chấm công bù và cập nhật ngay vào bảng công.' });
@@ -1115,10 +1115,10 @@ export default function EmployeeManagement() {
   );
   const hasActiveEmpFilters = Boolean(
     searchQuery.trim() ||
-      roleFilter !== 'all' ||
-      departmentFilter !== 'all' ||
-      statusFilter !== 'all' ||
-      accountFilter !== 'all'
+    roleFilter !== 'all' ||
+    departmentFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    accountFilter !== 'all'
   );
 
   const activeCount = employees.filter((item) => item.status === 'active').length;
@@ -1230,7 +1230,7 @@ export default function EmployeeManagement() {
                     setShowSensitiveTable(willReveal);
                     setRevealedRowIds(new Set());
                     if (willReveal) {
-                      logSensitiveHrAccess({ scope: 'table' }).catch(() => {});
+                      logSensitiveHrAccess({ scope: 'table' }).catch(() => { });
                     }
                   }}
                 >
@@ -1582,7 +1582,7 @@ export default function EmployeeManagement() {
                   <p>
                     {canApproveTimekeeping
                       ? 'Phê duyệt đơn giải trình / quên chấm công trước khi chốt dữ liệu tính lương.'
-                      : 'Theo dõi đơn giải trình đang chờ Ban giám hiệu xử lý.'}
+                      : 'Theo dõi đơn giải trình đang chờ Nhân sự (HR) hoặc Hiệu trưởng xử lý.'}
                   </p>
                 </div>
               </div>
@@ -1627,7 +1627,7 @@ export default function EmployeeManagement() {
               )}
             </section>
 
-            {canApproveTimekeeping && (
+            {['admin', 'principal'].includes(role) && (
               <section className="content-card" style={{ marginTop: 20 }}>
                 <div className="card-heading">
                   <div>
@@ -1802,8 +1802,8 @@ export default function EmployeeManagement() {
                             userId: nextMode === 'link_existing' ? prev.userId : '',
                             ...(nextMode === 'create_new' && prev.position
                               ? {
-                                  payrollRole: ACCOUNT_ROLE_BY_POSITION[prev.position] || payrollRoleFromAccountRole(prev.accountRole)
-                                }
+                                payrollRole: ACCOUNT_ROLE_BY_POSITION[prev.position] || payrollRoleFromAccountRole(prev.accountRole)
+                              }
                               : {})
                           }));
                         }}
@@ -2511,8 +2511,8 @@ export default function EmployeeManagement() {
                       <strong style={{ fontSize: 18, color: '#14532d' }}>
                         {money(
                           salaryInMonth(form) +
-                            Math.max(0, Number(form.positionAllowance || 0)) +
-                            Math.max(0, Number(form.lunchAllowance || 0))
+                          Math.max(0, Number(form.positionAllowance || 0)) +
+                          Math.max(0, Number(form.lunchAllowance || 0))
                         )}
                       </strong>
                     </div>

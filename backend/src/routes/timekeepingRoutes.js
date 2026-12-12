@@ -62,8 +62,8 @@ router.get('/overtime-rates', roleCheck(['admin', 'principal', 'hr']), overtime.
 router.put('/overtime-rates/:employeeId', roleCheck(['admin', 'hr']), overtime.setRate);
 
 router.get('/corrections/pending', roleCheck([...approvalRoles, 'hr']), getPendingCorrectionRequests);
-router.patch('/corrections/:id/approve', roleCheck(approvalRoles), approveCorrectionRequest);
-router.patch('/corrections/:id/reject', roleCheck(approvalRoles), rejectCorrectionRequest);
+router.patch('/corrections/:id/approve', roleCheck([...approvalRoles, 'hr']), approveCorrectionRequest);
+router.patch('/corrections/:id/reject', roleCheck([...approvalRoles, 'hr']), rejectCorrectionRequest);
 router.post('/recalculate/:date', roleCheck(approvalRoles), recalculateAttendance);
 
 router.get('/device-events', roleCheck(approvalRoles), getDeviceEvents);

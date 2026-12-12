@@ -17,6 +17,9 @@ const MAX_ROWS = 500;
 const MAX_SHEETS = 15;
 const MAX_COLUMNS = 30;
 const MULTI_CLASS_TARGET = '__ALL__';
+// Dòng bé mẫu minh họa trong file Excel mẫu (dòng 2) — được nhận diện để tự bỏ qua khi người dùng quên xóa.
+const SAMPLE_ROW_FULL_NAME = 'Nguyễn Minh An';
+const SAMPLE_ROW_NOTE_MARKER = 'Dòng bé mẫu minh họa';
 
 /**
  * Cấu trúc cột chuẩn của file Excel mẫu nhập học sinh.
@@ -154,7 +157,7 @@ const generateTemplateWorkbook = async (classrooms = []) => {
     classNameInput: classNames[0] || 'Mầm 1',
     studentCode: '',
     identityCode: '001323001234',
-    fullName: 'Nguyễn Minh An',
+    fullName: SAMPLE_ROW_FULL_NAME,
     birthDate: `12/05/${sampleBirthYear}`,
     gender: 'Nam',
     admissionDate: todayFormatted,
@@ -172,7 +175,7 @@ const generateTemplateWorkbook = async (classrooms = []) => {
     nationality: 'Việt Nam',
     ethnicity: 'Kinh',
     birthPlace: 'Hà Nội',
-    notes: 'Dòng bé mẫu minh họa — bạn có thể sửa đè trực tiếp hoặc xóa dòng này trước khi nhập thật',
+    notes: `${SAMPLE_ROW_NOTE_MARKER} — bạn có thể sửa đè trực tiếp hoặc xóa dòng này (nếu giữ nguyên, hệ thống sẽ tự bỏ qua)`,
     healthInsuranceCode: 'TE1012300123456',
     bloodType: 'O+'
   });
@@ -1062,6 +1065,15 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       !rawNationality && !rawEthnicity && !rawBirthPlace && !rawNotes &&
       !rawHealthInsuranceCode && !rawBloodType;
     if (allEmpty) return;
+
+    // NOTE: Bỏ qua dòng bé mẫu minh họa còn nguyên vẹn (người dùng quên xóa) để không nhập nhầm học sinh ảo.
+    // Nếu người dùng đã sửa đè Họ tên sang bé thật thì vẫn nhập bình thường.
+    if (
+      String(rawFullName || '').trim() === SAMPLE_ROW_FULL_NAME &&
+      String(rawNotes || '').trim().startsWith(SAMPLE_ROW_NOTE_MARKER)
+    ) {
+      return;
+    }
 
     parsedRows.push({
       rowNumber,

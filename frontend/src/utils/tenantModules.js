@@ -136,7 +136,7 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/reports': ['reports'],
   '/internal-notices': ['notifications'],
   '/notices': ['notifications'],
-  '/student-profile-change-requests': ['feedback'],
+  '/student-profile-change-requests': ['students'],
   '/parent-feedback': ['feedback'],
   '/messages': ['chat']
 });

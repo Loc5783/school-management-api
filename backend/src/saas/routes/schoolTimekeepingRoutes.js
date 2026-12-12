@@ -97,8 +97,8 @@ router.patch('/adjustments/:id', roleCheck(adjustmentRoles), updateAdjustmentDra
 // 3. Corrections Compatibility Endpoints
 router.post('/corrections', roleCheck(adjustmentRoles), createCorrectionRequest);
 router.get('/corrections/pending', roleCheck([...approvalRoles, 'hr']), getPendingCorrectionRequests);
-router.patch('/corrections/:id/approve', roleCheck(approvalRoles), approveCorrectionRequest);
-router.patch('/corrections/:id/reject', roleCheck(approvalRoles), rejectCorrectionRequest);
+router.patch('/corrections/:id/approve', roleCheck([...approvalRoles, 'hr']), approveCorrectionRequest);
+router.patch('/corrections/:id/reject', roleCheck([...approvalRoles, 'hr']), rejectCorrectionRequest);
 
 // 4. Attendance Recalculation
 router.post('/recalculate/:date', roleCheck(approvalRoles), recalculateAttendance);

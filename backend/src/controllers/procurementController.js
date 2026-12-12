@@ -224,7 +224,7 @@ const approveProcurementRequest = async (req, res) => {
     try {
         const { id } = req.params;
         if (!isValidObjectId(id)) return res.status(400).json({ message: 'ID đề xuất mua sắm không hợp lệ' });
-        const { level, status, rejectionReason } = req.body || {}; // level: 1 hoặc 2
+        const { level, status, rejectionReason, approvalNote, reviewNote } = req.body || {}; // level: 1 hoặc 2
 
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
@@ -236,13 +236,14 @@ const approveProcurementRequest = async (req, res) => {
         }
 
         const approverName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
+        const cleanApprovalNote = String(approvalNote ?? reviewNote ?? '').trim().slice(0, 500);
 
         if (status === 'rejected') {
             if (!String(rejectionReason || '').trim()) return res.status(422).json({ message: 'Vui lòng nhập lý do từ chối' });
             request.status = 'rejected';
             request.rejectionReason = String(rejectionReason).trim().slice(0, 500);
         } else {
-            // Ép kiểu số nếu client gửi chuỗi "1"/"2"; nếu bỏ trống, Admin hoặc đơn đã qua bước 1 sẽ tự động duyệt bước 2
+            // Ép kiểu số nếu client gửi chuỗi "1"/"2"; nếu bỏ trống, Admin/Hiệu trưởng hoặc đơn đã qua bước 1 sẽ tự động duyệt bước 2
             const parsedLevel = (level !== undefined && level !== null && level !== '')
                 ? Number(level)
                 : (request.status === 'approved_l1' || ['admin', 'principal'].includes(req.user.role) ? 2 : 1);
@@ -252,8 +253,9 @@ const approveProcurementRequest = async (req, res) => {
                 request.approverLevel1Name = approverName;
                 request.approverLevel1At = new Date();
                 request.status = 'approved_l1';
+                if (cleanApprovalNote) request.approvalNote = cleanApprovalNote;
             } else if (parsedLevel === 2) {
-                // Nếu Admin duyệt thẳng lên cấp 2 từ trạng thái chờ duyệt, đồng bộ cả thông tin cấp 1 để đủ hồ sơ lập đơn hàng
+                // Nếu Admin/Hiệu trưởng duyệt thẳng lên cấp 2 từ trạng thái chờ duyệt, đồng bộ cả thông tin cấp 1 để đủ hồ sơ lập đơn hàng
                 if (!request.approverLevel1) {
                     request.approverLevel1 = req.user._id;
                     request.approverLevel1Name = approverName;
@@ -263,16 +265,20 @@ const approveProcurementRequest = async (req, res) => {
                 request.approverLevel2Name = approverName;
                 request.approverLevel2At = new Date();
                 request.status = 'approved_l2';
+                if (cleanApprovalNote) request.approvalNote = cleanApprovalNote;
             } else {
                 return res.status(400).json({ message: 'Cấp phê duyệt không hợp lệ (chỉ nhận cấp 1 hoặc 2)' });
             }
         }
         await request.save();
+        const approvedMessage = cleanApprovalNote
+            ? `Đề xuất "${request.reason}" đã được ${approverName} phê duyệt. Ghi chú: ${cleanApprovalNote}`
+            : `Đề xuất "${request.reason}" của bạn đã được ${approverName} phê duyệt và chuyển sang bước mua sắm.`;
         await Notification.create({
             ...(tenantId ? { tenantId } : {}),
             recipientId: request.requesterId,
             title: status === 'rejected' ? 'Đề xuất mua sắm bị từ chối' : 'Đề xuất mua sắm đã được duyệt',
-            message: status === 'rejected' ? (rejectionReason || 'Đề xuất chưa được phê duyệt.') : 'Đề xuất của bạn đã được phê duyệt và chuyển sang bước mua sắm.',
+            message: status === 'rejected' ? (request.rejectionReason || 'Đề xuất chưa được phê duyệt.') : approvedMessage,
             type: 'system', link: '/assets', createdBy: req.user._id
         });
         res.json({ message: 'Duyệt đề xuất thành công', data: request });

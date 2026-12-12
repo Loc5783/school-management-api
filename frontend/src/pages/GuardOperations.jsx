@@ -302,6 +302,22 @@ export default function GuardOperations() {
     setInstructionModal({ incident, note: '', error: '' });
   };
 
+  useEffect(() => {
+    if (!instructionModal.incident) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !state.saving) {
+        setInstructionModal({ incident: null, note: '', error: '' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [instructionModal.incident, state.saving]);
+
   const submitManagementInstruction = async (event) => {
     event.preventDefault();
     const target = instructionModal.incident;

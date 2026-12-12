@@ -55,8 +55,8 @@ const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
   }
 
   if (prefix === 'student-profile-change-requests') {
-    // Cập nhật người đón hợp lệ tại /pickups cũng đi qua endpoint này
-    return { anyOf: ['feedback', 'pickups'] };
+    // Duyệt sửa hồ sơ học sinh thuộc gói nền Học sinh, đồng thời mở cho Góp ý phụ huynh & Đón trả trẻ
+    return { anyOf: ['students', 'feedback', 'pickups'] };
   }
 
   const map = {

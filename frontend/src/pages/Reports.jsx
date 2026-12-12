@@ -5,7 +5,7 @@ import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import api from '../api/axiosConfig';
-import { getClassReport, getDashboardStats, getFinanceReport, getSavedReports, saveReport } from '../api/reports';
+import { getAccountingSummary, getClassReport, getDashboardStats, getFinanceReport, getSavedReports, saveReport } from '../api/reports';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 
@@ -45,6 +45,7 @@ export default function Reports() {
   const [classReportData, setClassReportData] = useState(null);
   const [financeMonth, setFinanceMonth] = useState(currentMonth);
   const [financeData, setFinanceData] = useState(null);
+  const [accountingSummaryData, setAccountingSummaryData] = useState(null);
   const [savedReports, setSavedReports] = useState([]);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [newReportTitle, setNewReportTitle] = useState('');
@@ -86,8 +87,12 @@ export default function Reports() {
         setClassReportData(response.data.data || null);
       }
       if (activeTab === 'finance' && financePeriod) {
-        const response = await getFinanceReport({ period: financePeriod });
-        setFinanceData(response.data.data || null);
+        const [financeRes, accountingRes] = await Promise.all([
+          getFinanceReport({ period: financePeriod }),
+          getAccountingSummary({ month: financeMonth }).catch(() => ({ data: { data: null } }))
+        ]);
+        setFinanceData(financeRes.data.data || null);
+        setAccountingSummaryData(accountingRes.data?.data || null);
       }
       if (activeTab === 'saved') {
         const response = await getSavedReports();
@@ -99,7 +104,7 @@ export default function Reports() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, selectedClassId, selectedDate, financePeriod]);
+  }, [activeTab, selectedClassId, selectedDate, financePeriod, financeMonth]);
 
   useEffect(() => { loadTabData(); }, [loadTabData]);
 
@@ -153,7 +158,7 @@ export default function Reports() {
             selectedDate={selectedDate} setSelectedDate={setSelectedDate} data={classReportData}
             rate={attendanceRate} onRefresh={loadTabData}
           />}
-          {activeTab === 'finance' && hasFinance && <FinanceReport financeMonth={financeMonth} setFinanceMonth={setFinanceMonth} data={financeData} rate={collectionRate} onRefresh={loadTabData} />}
+          {activeTab === 'finance' && hasFinance && <FinanceReport financeMonth={financeMonth} setFinanceMonth={setFinanceMonth} data={financeData} accountingSummary={accountingSummaryData} rate={collectionRate} onRefresh={loadTabData} />}
           {activeTab === 'saved' && <SavedReports reports={savedReports} />}
         </>}
       </section>
@@ -241,15 +246,37 @@ function AttendanceReport({ classrooms, selectedClassId, setSelectedClassId, sel
   </div>;
 }
 
-function FinanceReport({ financeMonth, setFinanceMonth, data, rate, onRefresh }) {
-  const cards = data ? [['Tổng phải thu', data.totalAmount, 'blue'], ['Đã thu', data.totalPaid, 'green'], ['Công nợ còn lại', data.totalRemaining, 'red']] : [];
+function FinanceReport({ financeMonth, setFinanceMonth, data, accountingSummary, rate, onRefresh }) {
+  const cf = accountingSummary?.cashFlow || {};
+  const totalOutflow =
+    Number(cf.payrollOutflow || 0) +
+    Number(cf.operatingOutflow || 0) +
+    Number(cf.purchaseOutflow || 0) +
+    Number(cf.tuitionRefundOutflow || 0);
+  const totalCollected = Number(data?.totalPaid || 0);
+  const netBalance = accountingSummary?.cashFlow
+    ? Number(cf.recordedNet ?? (Number(cf.tuitionIncome ?? totalCollected) - totalOutflow))
+    : totalCollected - totalOutflow;
+  const cards = data
+    ? [
+      ['Tổng phải thu kỳ này', data.totalAmount, 'blue', `${data.totalInvoices || 0} hóa đơn phát hành trong kỳ`],
+      ['Tổng thu học phí', data.totalPaid, 'green', `${data.statusCounts?.paid || 0} hóa đơn đã tất toán đủ`],
+      [
+        'Tổng chi trong kỳ',
+        totalOutflow,
+        'orange',
+        `Vận hành ${formatMoney(cf.operatingOutflow)} · Mua sắm ${formatMoney(cf.purchaseOutflow)}`
+      ],
+      ['Công nợ còn lại', data.totalRemaining, 'red', null]
+    ]
+    : [];
   const unpaidCount = data?.statusCounts?.unpaid || 0;
   const partialCount = data?.statusCounts?.partial || 0;
   const debtInvoiceCount = unpaidCount + partialCount;
   const debtNote = partialCount > 0
     ? `${debtInvoiceCount} hóa đơn còn nợ (${unpaidCount} chưa thu · ${partialCount} thu một phần)`
     : `${unpaidCount} hóa đơn chưa thu`;
-  return <div className="report-section"><section className="report-filter-card"><div><label>Kỳ báo cáo<input type="month" value={financeMonth} onChange={(event) => setFinanceMonth(event.target.value)} /></label></div><button className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>{data ? <><section className="finance-summary-grid">{cards.map(([label, value, tone]) => <article key={label} className={tone}><small>{label}</small><strong>{formatMoney(value)}</strong><em>{label === 'Đã thu' ? `${data.statusCounts?.paid || 0} hóa đơn đã tất toán đủ` : label === 'Công nợ còn lại' ? debtNote : `${data.totalInvoices || 0} hóa đơn trong kỳ`}</em></article>)}</section><section className="finance-progress-card"><div><div><p className="card-kicker">TIẾN ĐỘ THU HỌC PHÍ</p><h2>Đã hoàn thành {rate}% kế hoạch thu</h2><p>Hệ thống ghi nhận {data.totalPaid ? formatMoney(data.totalPaid) : '0 đ'} trên tổng số {formatMoney(data.totalAmount)}.</p></div><span>{rate}%</span></div><div className="finance-progress"><i style={{ width: `${rate}%` }} /></div><div className="finance-status-row"><span className="paid">Đã thu: {data.statusCounts?.paid || 0}</span><span className="partial">Thu một phần: {data.statusCounts?.partial || 0}</span><span className="unpaid">Chưa thu: {data.statusCounts?.unpaid || 0}</span></div></section><section className="report-panel"><div className="report-panel-heading"><div><p className="card-kicker">PHÂN TÍCH THEO LỚP</p><h2>Tình hình học phí từng lớp</h2></div><span>{data.byClass?.length || 0} lớp</span></div><div className="report-table-wrap"><table className="report-table"><thead><tr><th>LỚP HỌC</th><th>HÓA ĐƠN</th><th>PHẢI THU</th><th>ĐÃ THU</th><th>TIẾN ĐỘ</th></tr></thead><tbody>{data.byClass?.map((item) => { const progress = item.totalAmount ? Math.round((item.paidAmount / item.totalAmount) * 100) : 0; return <tr key={item._id || item.className}><td><strong>{item.className || 'Chưa xếp lớp'}</strong></td><td>{item.totalStudents}</td><td>{formatMoney(item.totalAmount)}</td><td>{formatMoney(item.paidAmount)}</td><td><div className="table-progress"><i style={{ width: `${progress}%` }} /><span>{progress}%</span></div></td></tr>; })}</tbody></table></div></section></> : <section className="report-panel"><ReportEmpty icon="money" title="Chưa có số liệu học phí" text="Chọn kỳ báo cáo để tổng hợp các hóa đơn học phí trong tháng." /></section>}</div>;
+  return <div className="report-section"><section className="report-filter-card"><div><label>Kỳ báo cáo<input type="month" value={financeMonth} onChange={(event) => setFinanceMonth(event.target.value)} /></label></div><button className="button button-secondary" onClick={onRefresh}><Icon name="clock" size={15} /> Cập nhật dữ liệu</button></section>{data ? <><section className="finance-summary-grid">{cards.map(([label, value, tone, subNote]) => <article key={label} className={tone}><small>{label}</small><strong>{formatMoney(value)}</strong><em>{subNote || debtNote}</em></article>)}</section><section className="finance-progress-card"><div><div><p className="card-kicker">TIẾN ĐỘ THU HỌC PHÍ &amp; CÂN ĐỐI DÒNG TIỀN</p><h2>Đã hoàn thành {rate}% kế hoạch thu · Cân đối Thu - Chi: {formatMoney(netBalance)}</h2><p>Hệ thống ghi nhận thu {data.totalPaid ? formatMoney(data.totalPaid) : '0 đ'} / phải thu {formatMoney(data.totalAmount)} · Tổng chi đã ghi sổ {formatMoney(totalOutflow)}.</p></div><span>{rate}%</span></div><div className="finance-progress"><i style={{ width: `${rate}%` }} /></div><div className="finance-status-row"><span className="paid">Đã thu: {data.statusCounts?.paid || 0}</span><span className="partial">Thu một phần: {data.statusCounts?.partial || 0}</span><span className="unpaid">Chưa thu: {data.statusCounts?.unpaid || 0}</span></div></section><section className="report-panel"><div className="report-panel-heading"><div><p className="card-kicker">PHÂN TÍCH THEO LỚP</p><h2>Tình hình học phí từng lớp</h2></div><span>{data.byClass?.length || 0} lớp</span></div><div className="report-table-wrap"><table className="report-table"><thead><tr><th>LỚP HỌC</th><th>HÓA ĐƠN</th><th>PHẢI THU</th><th>ĐÃ THU</th><th>TIẾN ĐỘ</th></tr></thead><tbody>{data.byClass?.map((item) => { const progress = item.totalAmount ? Math.round((item.paidAmount / item.totalAmount) * 100) : 0; return <tr key={item._id || item.className}><td><strong>{item.className || 'Chưa xếp lớp'}</strong></td><td>{item.totalStudents}</td><td>{formatMoney(item.totalAmount)}</td><td>{formatMoney(item.paidAmount)}</td><td><div className="table-progress"><i style={{ width: `${progress}%` }} /><span>{progress}%</span></div></td></tr>; })}</tbody></table></div></section></> : <section className="report-panel"><ReportEmpty icon="money" title="Chưa có số liệu học phí" text="Chọn kỳ báo cáo để tổng hợp các hóa đơn học phí trong tháng." /></section>}</div>;
 }
 
 function SavedReports({ reports }) {

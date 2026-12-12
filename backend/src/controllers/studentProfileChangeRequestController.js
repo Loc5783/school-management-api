@@ -127,7 +127,23 @@ const createRequest = async (req, res) => {
     }
     if (!isParent(req.user) || !canAccessStudent(req.user, student, req)) throw error('Bạn chỉ được gửi yêu cầu cho con đã liên kết', 403);
     if (await StudentProfileChangeRequest.exists({ studentId: student._id, status: 'pending', ...tenantFilter })) throw error('Hồ sơ này đang có một yêu cầu cập nhật chờ duyệt', 409);
-    const request = await StudentProfileChangeRequest.create({ ...(tenantId ? { tenantId } : {}), studentId: student._id, studentName: student.fullName, classroomId: student.classroomId, className: student.className || '', requesterId: req.user._id, requesterName: actorName(req.user), changes: cleanChanges(changes), baseUpdatedAt: student.updatedAt });
+    const normalizedChanges = cleanChanges(changes);
+    const studentPlain = student.toObject();
+    const previousValues = Object.fromEntries(
+      Object.keys(normalizedChanges).map((fieldKey) => [fieldKey, studentPlain[fieldKey] ?? null])
+    );
+    const request = await StudentProfileChangeRequest.create({
+      ...(tenantId ? { tenantId } : {}),
+      studentId: student._id,
+      studentName: student.fullName,
+      classroomId: student.classroomId,
+      className: student.className || '',
+      requesterId: req.user._id,
+      requesterName: actorName(req.user),
+      changes: normalizedChanges,
+      previousValues,
+      baseUpdatedAt: student.updatedAt
+    });
     await writeAudit(req, 'STUDENT_PROFILE_CHANGE_REQUESTED', request, {}, { fields: Object.keys(request.changes) });
     return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu cập nhật hồ sơ. Nhà trường sẽ phê duyệt trước khi áp dụng.', data: request });
   } catch (err) {
@@ -142,7 +158,33 @@ const listRequests = async (req, res) => {
     const filter = req.user.role === 'parent' ? { requesterId: req.user._id, ...tenantFilter } : { ...tenantFilter };
     if (req.query.studentId) { if (!isValidObjectId(req.query.studentId)) throw error('ID học sinh không hợp lệ'); if (req.user.role === 'parent' && !canAccessStudent(req.user, req.query.studentId, req)) throw error('Bạn không có quyền xem yêu cầu của học sinh này', 403); filter.studentId = req.query.studentId; }
     if (req.query.status) { if (!['pending', 'approved', 'rejected', 'cancelled'].includes(req.query.status)) throw error('Trạng thái không hợp lệ'); filter.status = req.query.status; }
-    const data = await StudentProfileChangeRequest.find(filter).sort({ createdAt: -1 }).limit(200).lean();
+    const rawRows = await StudentProfileChangeRequest.find(filter).sort({ createdAt: -1 }).limit(200).lean();
+    // Với các bản ghi cũ chưa chụp sẵn previousValues, gom truy vấn 1 lượt bằng $in (tránh N+1) để đối chiếu Thông tin cũ vs Mới
+    const missingStudentIds = [
+      ...new Set(
+        rawRows
+          .filter((row) => !row.previousValues || Object.keys(row.previousValues).length === 0)
+          .map((row) => String(row.studentId || ''))
+          .filter(Boolean)
+      )
+    ];
+    let fallbackStudentMap = new Map();
+    if (missingStudentIds.length > 0) {
+      const selectFields = [...PARENT_CHANGE_FIELDS].join(' ');
+      const students = await Student.find({ _id: { $in: missingStudentIds }, ...tenantFilter })
+        .select(selectFields)
+        .lean();
+      fallbackStudentMap = new Map(students.map((st) => [String(st._id), st]));
+    }
+    const data = rawRows.map((row) => {
+      if (row.previousValues && Object.keys(row.previousValues).length > 0) return row;
+      const st = fallbackStudentMap.get(String(row.studentId || ''));
+      if (!st || !row.changes) return row;
+      const previousValues = Object.fromEntries(
+        Object.keys(row.changes).map((fieldKey) => [fieldKey, st[fieldKey] ?? null])
+      );
+      return { ...row, previousValues };
+    });
     return res.json({ success: true, data });
   } catch (err) { return res.status(err.status || 500).json({ success: false, message: err.message || 'Không thể tải yêu cầu cập nhật' }); }
 };

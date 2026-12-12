@@ -9,6 +9,7 @@ const StudentProfileChangeRequestSchema = new mongoose.Schema({
   requesterId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   requesterName: { type: String, required: true, trim: true },
   changes: { type: mongoose.Schema.Types.Mixed, required: true },
+  previousValues: { type: mongoose.Schema.Types.Mixed, default: {} },
   baseUpdatedAt: { type: Date, required: true },
   status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending', index: true },
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

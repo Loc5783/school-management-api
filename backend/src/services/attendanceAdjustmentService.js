@@ -430,13 +430,30 @@ const queueRecalculation = async ({ userId, workDate, reason, tenantId = null, t
   );
 };
 
+/**
+ * Người được duyệt / từ chối phiếu bổ sung công: Admin trường, Hiệu trưởng (BGH) và Nhân sự (HR).
+ * NOTE: HR KHÔNG được duyệt phiếu của Admin / Ban Giám hiệu (tránh cấp dưới duyệt công cho cấp trên).
+ */
+const CORRECTION_REVIEWER_ROLES = Object.freeze(['admin', 'principal', 'hr']);
+const HR_PROTECTED_OWNER_ROLES = Object.freeze(['admin', 'principal']);
+
+const assertHrCanReviewOwner = (actor, owner) => {
+  if (actor?.role === 'hr' && HR_PROTECTED_OWNER_ROLES.includes(owner?.role)) {
+    throw new TimekeepingError(
+      'Nhân sự (HR) không được xử lý phiếu bổ sung công của Ban Giám hiệu / Quản trị trường. Phiếu này do Hiệu trưởng hoặc Admin duyệt.',
+      403,
+      'HR_REVIEW_FORBIDDEN'
+    );
+  }
+};
+
 const approveAdjustment = async (admin, adjustmentId, expectedVersion, reviewNote = '', context = null) => {
   const scope = resolveTenantScope(admin, context);
   return withTransaction(async (session) => {
     // 1. Re-verify reviewer actor inside transaction session
     const currentActor = await User.findOne({
       _id: admin._id,
-      role: { $in: ['admin', 'principal'] },
+      role: { $in: CORRECTION_REVIEWER_ROLES },
       status: 'active',
       ...scope.filter
     }, null, { session });
@@ -470,6 +487,7 @@ const approveAdjustment = async (admin, adjustmentId, expectedVersion, reviewNot
     if (!requestOwner) {
       throw new TimekeepingError('Người gửi yêu cầu điều chỉnh không tồn tại, đã bị vô hiệu hóa hoặc không thuộc trường', 403, 'INVALID_OWNER');
     }
+    assertHrCanReviewOwner(currentActor, requestOwner);
 
     // 4. Verify associated Employee (if exists in tenant) is active/on_leave and belongs to the same tenant
     const employee = await Employee.findOne({ userId: pending.userId, ...scope.filter }, null, { session });
@@ -542,7 +560,7 @@ const rejectAdjustment = async (admin, adjustmentId, expectedVersion, reviewNote
     // 1. Re-verify reviewer actor inside transaction session
     const currentActor = await User.findOne({
       _id: admin._id,
-      role: { $in: ['admin', 'principal'] },
+      role: { $in: CORRECTION_REVIEWER_ROLES },
       status: 'active',
       ...scope.filter
     }, null, { session });
@@ -572,6 +590,7 @@ const rejectAdjustment = async (admin, adjustmentId, expectedVersion, reviewNote
     if (!requestOwner) {
       throw new TimekeepingError('Người gửi yêu cầu điều chỉnh không tồn tại, đã bị vô hiệu hóa hoặc không thuộc trường', 403, 'INVALID_OWNER');
     }
+    assertHrCanReviewOwner(currentActor, requestOwner);
 
     // 4. Verify associated Employee (if exists in tenant) is active/on_leave and belongs to the same tenant
     const employee = await Employee.findOne({ userId: pending.userId, ...scope.filter }, null, { session });

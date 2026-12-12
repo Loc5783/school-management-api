@@ -162,9 +162,19 @@ const isHighRiskVsattpIngredient = (ingredient, policy = null) => {
 
 const MENU_STATUS_META = {
   draft: { label: 'Bản nháp (Chưa gửi duyệt)', cls: 'is-draft', short: 'Nháp' },
+  revision_needed: { label: 'Cần chỉnh sửa (BGH trả về)', cls: 'is-unpaid', short: 'Cần sửa' },
   pending_approval: { label: 'Chờ phê duyệt', cls: 'is-partial', short: 'Chờ duyệt' },
   published: { label: 'Đã phê duyệt & Công bố', cls: 'is-paid', short: 'Đã duyệt' },
   archived: { label: 'Đã lưu trữ', cls: 'is-approved', short: 'Lưu trữ' }
+};
+
+const MENU_AUDIT_ACTION_LABELS = {
+  created: 'Khởi tạo thực đơn',
+  updated: 'Cập nhật món ăn trong thực đơn',
+  submitted: 'Trình Ban Giám hiệu phê duyệt',
+  returned: 'Ban Giám hiệu trả lại yêu cầu chỉnh sửa',
+  approved: 'Phê duyệt & công bố thực đơn',
+  archived: 'Đưa thực đơn vào lưu trữ'
 };
 
 const MEAL_TYPE_LABELS = {
@@ -2620,9 +2630,17 @@ export default function NutritionManagement() {
                         ? `${activeSharedGroup.label} (${activeSharedGroup.menus.length} lớp)`
                         : currentMenu.className || 'Lớp đang chọn'}
                     </strong>
-                    <span className={`finance-status-pill ${MENU_STATUS_META[currentMenu.status]?.cls || 'is-draft'}`}>
-                      {MENU_STATUS_META[currentMenu.status]?.label || currentMenu.status}
-                    </span>
+                    {(() => {
+                      const statusKey =
+                        currentMenu.status === 'draft' && currentMenu.approvalNote
+                          ? 'revision_needed'
+                          : currentMenu.status;
+                      return (
+                        <span className={`finance-status-pill ${MENU_STATUS_META[statusKey]?.cls || 'is-draft'}`}>
+                          {MENU_STATUS_META[statusKey]?.label || currentMenu.status}
+                        </span>
+                      );
+                    })()}
                     {currentMenu.createdByName && <span>Người lập: {currentMenu.createdByName}</span>}
                     {currentMenu.sourceTemplateName && (
                       <span style={{ color: '#1E6A34', fontWeight: 700 }}>
@@ -2715,6 +2733,47 @@ export default function NutritionManagement() {
                     )}
                   </div>
                 </section>
+
+                {Array.isArray(currentMenu.auditTrail) && currentMenu.auditTrail.length > 0 && (
+                  <details
+                    className="nt-menu-audit-history"
+                    open={currentMenu.status === 'draft' && Boolean(currentMenu.approvalNote)}
+                    style={{
+                      marginBottom: 14,
+                      background: '#fffdf7',
+                      border: '1px solid #e7e1cf',
+                      borderRadius: 12,
+                      padding: '10px 14px'
+                    }}
+                  >
+                    <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5, color: '#1e293b' }}>
+                      Lịch sử trình duyệt &amp; phản hồi Ban Giám hiệu ({currentMenu.auditTrail.length} mốc)
+                    </summary>
+                    <ul style={{ margin: '10px 0 2px', paddingLeft: 18, display: 'grid', gap: 6, fontSize: 13 }}>
+                      {[...currentMenu.auditTrail].reverse().map((entry, idx) => (
+                        <li key={`${entry.action || 'log'}-${entry.occurredAt || idx}`} style={{ color: '#334155' }}>
+                          <strong>{MENU_AUDIT_ACTION_LABELS[entry.action] || entry.action}</strong>
+                          {entry.actorName ? ` · ${entry.actorName}` : ''}
+                          {entry.occurredAt
+                            ? ` (${new Date(entry.occurredAt).toLocaleString('vi-VN', {
+                                hour12: false,
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric'
+                              })})`
+                            : ''}
+                          {entry.reason ? (
+                            <span style={{ display: 'block', color: '#92400e', fontWeight: 600, marginTop: 2 }}>
+                              Ý kiến / Ghi chú: “{entry.reason}”
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
 
                 {/* Biểu đồ Cân đối Năng lượng & Tỷ lệ P:L:G trung bình tuần chuẩn Bộ GD&ĐT */}
                 <NutritionBalanceWidget
@@ -4381,7 +4440,7 @@ export default function NutritionManagement() {
                               <th>Dự toán</th>
                               <th>Người lập</th>
                               <th>Trạng thái</th>
-                              {canApproveKitchenRequest && <th>Phê duyệt</th>}
+                              <th>Phê duyệt &amp; Ghi chú BGH</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -4415,9 +4474,9 @@ export default function NutritionManagement() {
                                         : 'Chờ duyệt'}
                                   </span>
                                 </td>
-                                {canApproveKitchenRequest && (
-                                  <td>
-                                    {req.status === 'pending' ? (
+                                <td>
+                                  {req.status === 'pending' ? (
+                                    canApproveKitchenRequest ? (
                                       <div className="classroom-actions">
                                         <button
                                           type="button"
@@ -4439,10 +4498,19 @@ export default function NutritionManagement() {
                                         </button>
                                       </div>
                                     ) : (
-                                      <span>{req.approvalNotes || '—'}</span>
-                                    )}
-                                  </td>
-                                )}
+                                      <span className="finance-subtext">Đang chờ Ban Giám hiệu duyệt</span>
+                                    )
+                                  ) : (
+                                    <div>
+                                      {req.approvedByName && (
+                                        <div style={{ fontWeight: 600, fontSize: 12.5, color: '#0f172a' }}>
+                                          Người duyệt: {req.approvedByName}
+                                        </div>
+                                      )}
+                                      <span className="finance-subtext">{req.approvalNotes || '—'}</span>
+                                    </div>
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>

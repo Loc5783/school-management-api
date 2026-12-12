@@ -11,7 +11,7 @@ import {
   updateMyPersonalProfile
 } from '../api/profile';
 import { getMyPayroll } from '../api/hr';
-import { getMyTimekeeping, manualCheckIn, manualCheckOut } from '../api/timekeeping';
+import { getMyTimekeeping } from '../api/timekeeping';
 import { clearAuthSession, getStoredTenant, getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import { getUserRoleBadgeLabel, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
@@ -62,10 +62,10 @@ const VALID_TABS = ['overview', 'timekeeping', 'leave', 'schedule', 'family', 'p
 const formatClockVN = (val) =>
   val
     ? new Date(val).toLocaleTimeString('vi-VN', {
-        timeZone: 'Asia/Ho_Chi_Minh',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
     : '—';
 
 const formatMoney = (val) => `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0))} đ`;
@@ -176,12 +176,10 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   const savingPwdLockRef = useRef(false);
   const [pwdError, setPwdError] = useState('');
 
-  // Tiện ích Chấm công cá nhân trong ngày (Vào ca / Ra ca Web 1 chạm)
+  // Trạng thái chấm công hôm nay (CHỈ XEM — dữ liệu lấy từ máy khuôn mặt / Trạm Check-in tại trường).
+  // NOTE: Nhân sự không tự bấm Vào ca / Ra ca trên Web; quên chấm thì gửi Phiếu bổ sung công để HR / Hiệu trưởng duyệt.
   const [todayRecord, setTodayRecord] = useState(null);
   const [myTimekeepingCode, setMyTimekeepingCode] = useState('');
-  const [punching, setPunching] = useState(false);
-  const [selfPunchNotice, setSelfPunchNotice] = useState(null);
-  const [timekeepingRefreshTick, setTimekeepingRefreshTick] = useState(0);
 
   const loadMyTodayTimekeeping = useCallback(async () => {
     if (!hasTimekeepingModule) return;
@@ -203,49 +201,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
       void loadMyTodayTimekeeping();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadMyTodayTimekeeping, timekeepingRefreshTick]);
-
-  const handlePersonalCheckIn = async () => {
-    setPunching(true);
-    setSelfPunchNotice(null);
-    try {
-      const res = await manualCheckIn('Chấm công vào ca từ Hồ sơ cá nhân');
-      setSelfPunchNotice({
-        type: res.data?.alreadyCheckedIn ? 'info' : 'success',
-        text: res.data?.message || 'Đã ghi nhận giờ vào ca hôm nay.'
-      });
-      await loadMyTodayTimekeeping();
-      setTimekeepingRefreshTick((n) => n + 1);
-    } catch (err) {
-      setSelfPunchNotice({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể chấm công vào ca lúc này.'
-      });
-    } finally {
-      setPunching(false);
-    }
-  };
-
-  const handlePersonalCheckOut = async () => {
-    setPunching(true);
-    setSelfPunchNotice(null);
-    try {
-      const res = await manualCheckOut('Chấm công ra ca từ Hồ sơ cá nhân');
-      setSelfPunchNotice({
-        type: 'success',
-        text: res.data?.message || 'Đã ghi nhận giờ ra ca và chốt công hôm nay.'
-      });
-      await loadMyTodayTimekeeping();
-      setTimekeepingRefreshTick((n) => n + 1);
-    } catch (err) {
-      setSelfPunchNotice({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể chấm công ra ca lúc này.'
-      });
-    } finally {
-      setPunching(false);
-    }
-  };
+  }, [loadMyTodayTimekeeping]);
 
   const hydrateFormFromData = useCallback((payload) => {
     const p = payload?.personal || {};
@@ -546,7 +502,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
               data-no-progress="true"
               className="hn-profile-shift-quick-pill"
               onClick={() => switchTab('timekeeping')}
-              title="Mở tiện ích Chấm công Vào ca / Ra ca & Lịch sử công của bạn"
+              title="Xem trạng thái chấm công từ máy khuôn mặt & gửi phiếu bổ sung công"
             >
               <span className={`hn-profile-shift-dot ${hasCheckedInToday ? (hasCheckedOutToday ? 'done' : 'working') : 'idle'}`} />
               <div>
@@ -556,7 +512,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                     ? `Đã chốt ca (${formatClockVN(todayRecord?.checkInTime)} – ${formatClockVN(todayRecord?.checkOutTime)})`
                     : hasCheckedInToday
                       ? `Đang trong ca (Vào ${formatClockVN(todayRecord?.checkInTime)})`
-                      : 'Chưa chấm công · Bấm để Vào ca'}
+                      : 'Chưa có dữ liệu chấm công hôm nay'}
                 </strong>
               </div>
               <Icon name="chevronRight" size={15} />
@@ -1045,11 +1001,11 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                       <strong>
                         {currentUser?.lastLogin
                           ? new Date(currentUser.lastLogin).toLocaleString('vi-VN', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
                           : 'Phiên hiện tại'}
                       </strong>
                     </div>
@@ -1841,7 +1797,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                   </span>
                   <div className="tk-self-banner-copy">
                     <div className="tk-self-kicker-row">
-                      <p className="card-kicker">CHẤM CÔNG TRỰC TUYẾN CÁ NHÂN HÔM NAY</p>
+                      <p className="card-kicker">CHẤM CÔNG HÔM NAY — GHI NHẬN TỰ ĐỘNG TỪ MÁY KHUÔN MẶT TẠI TRƯỜNG</p>
                       {(employee?.employeeCode || myTimekeepingCode) && (
                         <span className="tk-self-code-pill">
                           Mã NS: {employee?.employeeCode || myTimekeepingCode}
@@ -1853,7 +1809,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                         ? 'Đã hoàn tất vào ca & ra ca hôm nay'
                         : hasCheckedInToday
                           ? `Đang trong ca làm việc (Vào lúc ${formatClockVN(todayRecord?.checkInTime)})`
-                          : 'Bạn chưa chấm công vào ca hôm nay'}
+                          : 'Chưa có lượt quét khuôn mặt nào hôm nay'}
                     </h2>
                     <div className="tk-self-meta-row">
                       <span className="tk-self-meta-chip">
@@ -1871,45 +1827,17 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                   </div>
                 </div>
 
-                <div className="tk-self-banner-actions">
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    disabled={punching || hasCheckedInToday}
-                    onClick={handlePersonalCheckIn}
-                  >
-                    <Icon name="check" size={16} />
-                    {hasCheckedInToday
-                      ? `Đã vào ca (${formatClockVN(todayRecord?.checkInTime)})`
-                      : punching
-                        ? 'Đang xử lý...'
-                        : 'Chấm Vào ca'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`button ${hasCheckedInToday && !hasCheckedOutToday ? 'button-primary' : 'button-secondary'}`}
-                    disabled={punching || !hasCheckedInToday || hasCheckedOutToday}
-                    onClick={handlePersonalCheckOut}
-                  >
-                    <Icon name="clock" size={16} />
-                    {hasCheckedOutToday
-                      ? `Đã ra ca (${formatClockVN(todayRecord?.checkOutTime)})`
-                      : punching
-                        ? 'Đang xử lý...'
-                        : 'Chấm Ra ca & Chốt công'}
-                  </button>
+                <div className="tk-self-banner-notice" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 14.5, lineHeight: 1.55, color: '#1f2937' }}>
+                  <Icon name="info" size={17} />
+                  <span>
+                    Nhân sự chấm công bằng <strong>máy khuôn mặt / Trạm Check-in tại trường</strong> (chung với học sinh), không tự chấm trên Web.
+                    Quên chấm hoặc máy ghi thiếu giờ? Hãy gửi <strong>Phiếu bổ sung công</strong> bên dưới để Nhân sự (HR) hoặc Hiệu trưởng duyệt.
+                  </span>
                 </div>
-
-                {selfPunchNotice && (
-                  <div className={`timekeeping-notice ${selfPunchNotice.type} tk-self-banner-notice`}>
-                    <Icon name={selfPunchNotice.type === 'success' ? 'check' : 'shield'} size={17} />
-                    <span>{selfPunchNotice.text}</span>
-                  </div>
-                )}
               </section>
 
               <ManualTimekeepingPanel
-                key={`my-tk-${timekeepingRefreshTick}`}
+                key="my-tk-panel"
                 embedded
                 allowCorrectionForm={currentUser?.role !== 'guard'}
               />

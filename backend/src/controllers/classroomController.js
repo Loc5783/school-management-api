@@ -41,6 +41,15 @@ const validate = (data) => {
   if (String(data.subject || '').trim().length > 120) throw error('Môn học không được vượt quá 120 ký tự', 422);
   if (String(data.campus || '').trim().length > 120) throw error('Tên phân hiệu / cơ sở không được vượt quá 120 ký tự', 422);
 };
+/**
+ * Thông báo trùng MÃ LỚP (trường `name` trên form là "Mã lớp", còn "Tên lớp" là `fullName` và được phép trùng).
+ * @param {string} classCode
+ * @param {string} campus
+ * @param {string} schoolYear
+ */
+const buildDuplicateClassCodeMessage = (classCode, campus, schoolYear) =>
+  `Mã lớp "${classCode}" đã tồn tại tại ${campus || DEFAULT_CAMPUS} trong năm học ${schoolYear}. Vui lòng nhập mã lớp khác (VD: ${classCode}-A, ${classCode}-B).`;
+
 const respond = (res, err) => {
   if (err.name === 'ValidationError') {
     const firstMsg = Object.values(err.errors || {})[0]?.message;
@@ -50,6 +59,10 @@ const respond = (res, err) => {
     return res.status(400).json({ success: false, message: 'ID hoặc định dạng dữ liệu không hợp lệ' });
   }
   if (err.code === 11000) {
+    // NOTE: Chỉ mục "Mã lớp" (field `name`) là duy nhất theo phân hiệu + năm học; "Tên lớp" (fullName) được phép trùng.
+    if (err.keyPattern?.name) {
+      return res.status(409).json({ success: false, field: 'name', message: 'Mã lớp này đã được dùng trong cùng phân hiệu và năm học. Vui lòng nhập mã lớp khác.' });
+    }
     return res.status(409).json({ success: false, message: 'Thông tin lớp học hoặc phân công giáo viên bị trùng lặp' });
   }
   const status = err.statusCode || 500;
@@ -103,7 +116,7 @@ const createClassroom = async (req, res) => {
       ? { $or: [{ campus: DEFAULT_CAMPUS }, { campus: { $exists: false } }, { campus: '' }] }
       : { campus: { $regex: `^${escapeRegex(data.campus)}$`, $options: 'i' } };
     if (await Classroom.exists({ name: { $regex: `^${escapeRegex(data.name)}$`, $options: 'i' }, schoolYear: data.schoolYear, status: 'active', ...duplicateCampusCondition, ...tenantFilter })) {
-      throw error('Tên lớp đã tồn tại trong cùng phân hiệu và năm học này', 409);
+      throw error(buildDuplicateClassCodeMessage(data.name, data.campus, data.schoolYear), 409);
     }
     const payload = { ...data, maxSize: Number(data.maxSize), statistics: { currentStudents: 0, male: 0, female: 0 } };
     if (tenantId) payload.tenantId = tenantId;
@@ -199,7 +212,7 @@ const updateClassroom = async (req, res) => {
       ? { $or: [{ campus: DEFAULT_CAMPUS }, { campus: { $exists: false } }, { campus: '' }] }
       : { campus: { $regex: `^${escapeRegex(resolvedCampus)}$`, $options: 'i' } };
     if (await Classroom.exists({ _id: { $ne: current._id }, name: { $regex: `^${escapeRegex(data.name)}$`, $options: 'i' }, schoolYear: data.schoolYear, status: 'active', ...duplicateCampusCondition, ...tenantFilter })) {
-      throw error('Tên lớp đã tồn tại trong cùng phân hiệu và năm học này', 409);
+      throw error(buildDuplicateClassCodeMessage(data.name, resolvedCampus, data.schoolYear), 409);
     }
     const classroom = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;

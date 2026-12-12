@@ -55,12 +55,31 @@ export default function StudentList() {
   const [parentSyncRunning, setParentSyncRunning] = useState(false);
   const [parentSyncResult, setParentSyncResult] = useState(null);
   const [parentSyncError, setParentSyncError] = useState('');
+  const [pendingProfileRequestsCount, setPendingProfileRequestsCount] = useState(0);
   const user = getStoredUser();
   const role = user.role;
   const userPosition = String(user.position || user.employeeInfo?.position || '').trim().toLowerCase();
   const isSupervisorTeacher = role === 'teacher' && ['head_teacher', 'youth_leader', 'general_supervisor'].includes(userPosition);
   const isRegularTeacher = role === 'teacher' && !isSupervisorTeacher;
   const canAutoProvisionParents = ['admin', 'principal'].includes(role);
+  const canReviewProfileRequests = ['admin', 'principal'].includes(role);
+
+  useEffect(() => {
+    if (!canReviewProfileRequests) return undefined;
+    let active = true;
+    api
+      .get('/student-profile-change-requests', { params: { status: 'pending' } })
+      .then((res) => {
+        if (active) {
+          const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+          setPendingProfileRequestsCount(rows.length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canReviewProfileRequests]);
 
   // Cập nhật query string mượt mà (replace: true) để không sinh rác lịch sử trình duyệt khi gõ tìm kiếm
   useEffect(() => {
@@ -198,6 +217,31 @@ export default function StudentList() {
       actions={
         canWrite && (!isRegularTeacher || classes.length > 0) && (
           <div className="toolbar-buttons student-list-actions">
+            {canReviewProfileRequests && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => navigate('/student-profile-change-requests')}
+              >
+                <Icon name="card" size={17} />
+                Yêu cầu sửa hồ sơ
+                {pendingProfileRequestsCount > 0 && (
+                  <span
+                    style={{
+                      marginLeft: 6,
+                      padding: '1px 7px',
+                      borderRadius: 999,
+                      background: '#dc2626',
+                      color: '#fff',
+                      fontSize: 12,
+                      fontWeight: 700
+                    }}
+                  >
+                    {pendingProfileRequestsCount}
+                  </span>
+                )}
+              </button>
+            )}
             {canAutoProvisionParents && (
               <button
                 type="button"

@@ -348,6 +348,7 @@ function App() {
             <Route path="/classrooms" element={<ClassroomRoute><ModuleGateRoute moduleKey="classrooms"><ClassroomManagement /></ModuleGateRoute></ClassroomRoute>} />
             <Route path="/devices" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
             <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournal /></RoleRoute>} />
+            <Route path="/audit" element={<Navigate to="/audit-logs" replace />} />
 
             {/* 2. Điều hành Ban Giám đốc / Hiệu trưởng & Tổng quan Giáo viên */}
             <Route path="/principal" element={<RoleRoute roles={['admin', 'principal']}><ModuleGateRoute moduleKey="reports"><PrincipalOverview /></ModuleGateRoute></RoleRoute>} />
@@ -365,7 +366,7 @@ function App() {
             <Route path="/students/new" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></RoleRoute>} />
             <Route path="/students/:id" element={<StudentManagementRoute><ModuleGateRoute moduleKey="students"><StudentDetail /></ModuleGateRoute></StudentManagementRoute>} />
             <Route path="/students/:id/edit" element={<RoleRoute roles={['admin', 'principal', 'teacher']}><ModuleGateRoute moduleKey="students"><StudentForm /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/student-profile-change-requests" element={<ProfileRequestsRoute><ModuleGateRoute moduleKey="feedback"><StudentProfileChangeRequests /></ModuleGateRoute></ProfileRequestsRoute>} />
+            <Route path="/student-profile-change-requests" element={<ProfileRequestsRoute><ModuleGateRoute moduleKey="students"><StudentProfileChangeRequests /></ModuleGateRoute></ProfileRequestsRoute>} />
             <Route path="/parent-feedback" element={<RoleRoute roles={['admin', 'principal']}><ModuleGateRoute moduleKey="feedback"><ParentFeedbackManagement /></ModuleGateRoute></RoleRoute>} />
 
             {/* 4. Bếp ăn Bán trú, Cơ sở vật chất & An ninh Cổng */}

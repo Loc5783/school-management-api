@@ -1,6 +1,8 @@
 import api from './axiosConfig';
 
 // Employee
+// NOTE: Đã tắt tự chấm công trên Web (backend trả 403 WEB_SELF_PUNCH_DISABLED). Nhân sự chấm công bằng
+// máy khuôn mặt / Trạm Check-in tại trường; quên chấm thì gửi phiếu bổ sung công (`createCorrectionRequest`).
 export const manualCheckIn = (note = '') => api.post('/timekeeping/check-in', { note });
 export const manualCheckOut = (note = '') => api.post('/timekeeping/check-out', { note });
 export const createCorrectionRequest = (data) => api.post('/timekeeping/corrections', data);

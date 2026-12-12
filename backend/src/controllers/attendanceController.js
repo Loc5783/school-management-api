@@ -119,14 +119,16 @@ const notifyParentsOfAttendance = async (attendance, actorId, context) => {
     const formattedDate = formatWorkDateVi(attendance.attendanceDateKey || attendance.attendDate);
     await Promise.all(parents.map((parent) => Notification.updateOne(
         { recipientId: parent._id, 'metadata.attendanceEventKey': eventKey, ...(tenantId ? { tenantId } : {}) },
-        { $setOnInsert: {
-            ...(tenantId ? { tenantId } : {}),
-            recipientId: parent._id,
-            title: `Điểm danh: ${attendance.studentName}`,
-            message: `${attendance.studentName} được ghi nhận ${statusText} ngày ${formattedDate}.`,
-            type: 'attendance', link: '/parent-portal', createdBy: actorId,
-            metadata: { attendanceId: attendance._id, studentId: attendance.studentId, status: attendance.status, attendanceEventKey: eventKey }
-        } },
+        {
+            $setOnInsert: {
+                ...(tenantId ? { tenantId } : {}),
+                recipientId: parent._id,
+                title: `Điểm danh: ${attendance.studentName}`,
+                message: `${attendance.studentName} được ghi nhận ${statusText} ngày ${formattedDate}.`,
+                type: 'attendance', link: '/parent-portal', createdBy: actorId,
+                metadata: { attendanceId: attendance._id, studentId: attendance.studentId, status: attendance.status, attendanceEventKey: eventKey }
+            }
+        },
         { upsert: true }
     )));
 };
@@ -915,7 +917,8 @@ const createLeaveRequest = async (req, res) => {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req);
 
-        const { studentId, startDate, endDate, reason } = req.body;
+        const leaveBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const { studentId, startDate, endDate, reason } = leaveBody;
         if (!isParent(req.user)) {
             return res.status(403).json({ success: false, message: 'Chỉ phụ huynh có thể gửi đơn xin nghỉ trên cổng này' });
         }
@@ -1105,7 +1108,8 @@ const reviewLeaveRequest = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
 
         const { id } = req.params;
-        const { decision, reviewNote = '' } = req.body;
+        const reviewBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const { decision, reviewNote = '' } = reviewBody;
         if (!SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role)) {
             return res.status(403).json({ success: false, message: 'Chỉ Principal hoặc quản trị viên được duyệt đơn nghỉ' });
         }

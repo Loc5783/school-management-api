@@ -182,6 +182,25 @@ export default function ClassroomManagement() {
       setError('Năm học phải theo dạng YYYY-YYYY liên tiếp (ví dụ: 2026-2027).');
       return;
     }
+    // Kiểm tra nhanh trùng MÃ LỚP ngay trên trình duyệt (cùng phân hiệu + năm học) để báo đúng ô cần sửa.
+    // NOTE: Backend vẫn kiểm tra lại khi lưu; "Tên lớp" (tên hiển thị đầy đủ) được phép trùng.
+    const cleanCode = String(form.name || '').trim().toLowerCase();
+    const targetCampus = String(form.campus || DEFAULT_CAMPUS).trim().toLowerCase();
+    const duplicateClass = items.find(
+      (cls) =>
+        cls.status !== 'archived' &&
+        String(cls._id) !== String(editingId || '') &&
+        String(cls.name || '').trim().toLowerCase() === cleanCode &&
+        String(cls.campus || DEFAULT_CAMPUS).trim().toLowerCase() === targetCampus &&
+        String(cls.schoolYear || '') === String(form.schoolYear || '')
+    );
+    if (cleanCode && duplicateClass) {
+      setError(
+        `Mã lớp "${form.name.trim()}" đã tồn tại tại ${form.campus || DEFAULT_CAMPUS} trong năm học ${form.schoolYear}. Vui lòng nhập mã lớp khác (VD: ${form.name.trim()}-A, ${form.name.trim()}-B).`
+      );
+      document.querySelector('[data-classroom-code-input]')?.focus();
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -486,7 +505,7 @@ export default function ClassroomManagement() {
                 <span className="field-label-inline">
                   Mã lớp <span className="field-required">*</span>
                 </span>
-                <input required maxLength="80" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Ví dụ: NT 6-12A hoặc MGL 5-6A" />
+                <input data-classroom-code-input required maxLength="80" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Ví dụ: NT 6-12A hoặc MGL 5-6A" />
               </label>
               <label>
                 <span className="field-label-inline">
@@ -774,7 +793,7 @@ export default function ClassroomManagement() {
                           const isSelected = tid === String(teacherAssignment.teacherId || '');
                           const busyClass =
                             teacher.currentHomeroomClass &&
-                            String(teacher.currentHomeroomClass._id) !== String(teacherAssignment.classroom._id)
+                              String(teacher.currentHomeroomClass._id) !== String(teacherAssignment.classroom._id)
                               ? teacher.currentHomeroomClass
                               : null;
                           return (

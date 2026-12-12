@@ -70,6 +70,12 @@ export default function AssetManagement() {
   const [suppliers, setSuppliers] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [liquidateModal, setLiquidateModal] = useState({ open: false, assetId: '', assetName: '', reason: '' });
+  const [approveModal, setApproveModal] = useState({
+    open: false,
+    requestId: '',
+    requestReason: '',
+    approvalNote: ''
+  });
   const [rejectModal, setRejectModal] = useState({ open: false, requestId: '', requestReason: '', reason: 'Chưa phù hợp với nhu cầu hoặc ngân sách hiện tại.' });
   const [newAssetForm, setNewAssetForm] = useState({
     itemId: '', name: '', category: 'equipment', originalCost: 5000000, location: '', serialNumber: ''
@@ -272,7 +278,7 @@ export default function AssetManagement() {
     }
   };
 
-  const reviewRequest = async (id, approved, reqReason = '') => {
+  const reviewRequest = (id, approved, reqReason = '') => {
     if (submitting) return;
     if (!approved) {
       setRejectModal({
@@ -283,10 +289,27 @@ export default function AssetManagement() {
       });
       return;
     }
+    setApproveModal({
+      open: true,
+      requestId: id,
+      requestReason: reqReason,
+      approvalNote: ''
+    });
+  };
+
+  const handleConfirmApproveRequest = async (event) => {
+    event.preventDefault();
+    if (submitting || !approveModal.requestId) return;
     setSubmitting(true);
     try {
-      await approveProcurementRequest(id, { level: 2, status: 'approved' });
-      feedback('success', 'Đã duyệt đề xuất mua sắm.');
+      const approvalNote = String(approveModal.approvalNote || '').trim();
+      await approveProcurementRequest(approveModal.requestId, {
+        level: 2,
+        status: 'approved',
+        approvalNote
+      });
+      setApproveModal({ open: false, requestId: '', requestReason: '', approvalNote: '' });
+      feedback('success', 'Đã phê duyệt đề xuất mua sắm và thông báo tới người đề xuất.');
       await loadData();
     } catch (err) {
       feedback('error', err.response?.data?.message || 'Không thể xử lý đề xuất.');
@@ -562,7 +585,12 @@ export default function AssetManagement() {
               </Field>
               <Field label="Nhóm mua sắm">
                 <select value={newRequestForm.category} onChange={(e) => setNewRequestForm({ ...newRequestForm, category: e.target.value })}>
-                  <option value="equipment">Thiết bị</option><option value="furniture">Nội thất</option><option value="toy">Đồ chơi</option><option value="it">Công nghệ</option>
+                  <option value="equipment">Thiết bị</option>
+                  <option value="furniture">Nội thất</option>
+                  <option value="toy">Đồ chơi &amp; Học cụ</option>
+                  <option value="stationery">Văn phòng phẩm</option>
+                  <option value="food">Thực phẩm &amp; Vật tư bếp</option>
+                  <option value="it">Công nghệ</option>
                 </select>
               </Field>
             </div>
@@ -650,6 +678,41 @@ export default function AssetManagement() {
         </Modal>
       )}
 
+      {approveModal.open && (
+        <Modal
+          title="Phê duyệt đề xuất mua sắm"
+          subtitle={approveModal.requestReason ? `Đề xuất: ${approveModal.requestReason}` : 'Xác nhận phê duyệt và chuyển sang bước mua sắm / giải ngân.'}
+          onClose={() => {
+            if (!submitting) setApproveModal({ open: false, requestId: '', requestReason: '', approvalNote: '' });
+          }}
+        >
+          <form className="asset-form" onSubmit={handleConfirmApproveRequest}>
+            <Field label="Ghi chú phê duyệt (gửi tới người đề xuất & Kế toán)" hint="Không bắt buộc — ví dụ: Đồng ý trang bị cho lớp Mầm 1, chuyển Kế toán giải ngân">
+              <textarea
+                rows="3"
+                maxLength="500"
+                value={approveModal.approvalNote}
+                onChange={(e) => setApproveModal((prev) => ({ ...prev, approvalNote: e.target.value }))}
+                placeholder="Nhập ý kiến chỉ đạo hoặc ghi chú phê duyệt của Ban Giám hiệu..."
+              />
+            </Field>
+            <div className="asset-modal-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={submitting}
+                onClick={() => setApproveModal({ open: false, requestId: '', requestReason: '', approvalNote: '' })}
+              >
+                Quay lại
+              </button>
+              <button type="submit" className="button button-primary" disabled={submitting}>
+                {submitting ? 'Đang phê duyệt...' : 'Xác nhận phê duyệt'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {rejectModal.open && (
         <Modal
           title="Từ chối đề xuất mua sắm"
@@ -719,13 +782,31 @@ function RequestCard({ request, canReview, canManage, submitting, onReview, onCr
         )}
         <small>Người đề xuất: <b>{request.requesterName || 'Chưa cập nhật'}</b></small>
         <small>Lập ngày {new Date(request.createdAt).toLocaleDateString('vi-VN')}</small>
+        {(request.approverLevel2Name || request.approverLevel1Name) && (
+          <small style={{ color: '#065f46', marginTop: 2 }}>
+            Người phê duyệt: <b>{request.approverLevel2Name || request.approverLevel1Name}</b>
+            {(request.approverLevel2At || request.approverLevel1At)
+              ? ` · ${new Date(request.approverLevel2At || request.approverLevel1At).toLocaleDateString('vi-VN')}`
+              : ''}
+          </small>
+        )}
+        {request.approvalNote && (
+          <small style={{ color: '#0f766e', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '4px 8px', marginTop: 4 }}>
+            Ghi chú duyệt: <b>{request.approvalNote}</b>
+          </small>
+        )}
+        {request.status === 'rejected' && request.rejectionReason && (
+          <small style={{ color: '#991b1b', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, padding: '4px 8px', marginTop: 4 }}>
+            Lý do từ chối: <b>{request.rejectionReason}</b>
+          </small>
+        )}
       </div>
       <div className="request-card-side">
         <span>ƯỚC TÍNH</span>
         <strong>{money(request.totalEstimatedCost || estimate)}</strong>
         {['pending', 'approved_l1'].includes(request.status) && (canReview ? (
           <div>
-            <button className="button button-primary" disabled={submitting} onClick={() => onReview(request._id, true, request.reason)}>Duyệt</button>
+            <button className="button button-primary" disabled={submitting} onClick={() => onReview(request._id, true, request.reason)}>Phê duyệt</button>
             <button className="button button-secondary" disabled={submitting} onClick={() => onReview(request._id, false, request.reason)}>Từ chối</button>
           </div>
         ) : <small className="request-waiting-note">Chờ phê duyệt</small>)}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 
@@ -28,11 +28,15 @@ export default function LegalComplianceModal({
   supportEmail = 'support@kindexa.edu.vn'
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'privacy');
+  const closeBtnRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const prevOverflow = document.body.style.overflow;
+    const prevFocus = document.activeElement;
     document.body.style.overflow = 'hidden';
+    // Đưa focus vào hộp thoại để người dùng bàn phím / trình đọc màn hình thao tác ngay; trả focus khi đóng.
+    window.requestAnimationFrame(() => closeBtnRef.current?.focus());
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         onClose?.();
@@ -42,6 +46,7 @@ export default function LegalComplianceModal({
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
     };
   }, [isOpen, onClose]);
 
@@ -112,21 +117,22 @@ export default function LegalComplianceModal({
               <Icon name="shield" size={20} />
             </span>
             <div>
-              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#1B6B32', letterSpacing: '0.04em' }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#1B6B32', letterSpacing: '0.04em' }}>
                 KHUNG PHÁP LÝ VẬN HÀNH DỊCH VỤ PHẦN MỀM (SAAS)
               </div>
-              <h2 id="hn-legal-modal-title" style={{ margin: '2px 0 0', fontSize: '18px', fontWeight: 800, color: '#1B2A38' }}>
+              <h2 id="hn-legal-modal-title" style={{ margin: '2px 0 0', fontSize: '20px', fontWeight: 800, color: '#1B2A38' }}>
                 Điều khoản Sử dụng &amp; Chính sách Bảo vệ Dữ liệu Cá nhân
               </h2>
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Đóng cửa sổ pháp lý"
             style={{
-              width: '34px',
-              height: '34px',
+              width: '38px',
+              height: '38px',
               borderRadius: '10px',
               border: '1px solid #DFD3B6',
               background: '#FFFDF7',
@@ -164,9 +170,9 @@ export default function LegalComplianceModal({
                 aria-selected={isActive}
                 onClick={() => setActiveTab(tab.id)}
                 style={{
-                  padding: '8px 14px',
+                  padding: '9px 15px',
                   borderRadius: '10px',
-                  fontSize: '13px',
+                  fontSize: '14px',
                   fontWeight: 700,
                   cursor: 'pointer',
                   border: isActive ? '1px solid #1B6B32' : '1px solid transparent',
@@ -187,8 +193,8 @@ export default function LegalComplianceModal({
             padding: '20px 24px',
             overflowY: 'auto',
             color: '#1E293B',
-            fontSize: '13.5px',
-            lineHeight: 1.65,
+            fontSize: '15px',
+            lineHeight: 1.7,
             display: 'flex',
             flexDirection: 'column',
             gap: '14px'
@@ -332,7 +338,7 @@ export default function LegalComplianceModal({
             flexWrap: 'wrap'
           }}
         >
-          <span style={{ fontSize: '12.5px', color: '#475569' }}>
+          <span style={{ fontSize: '14px', color: '#334155' }}>
             Liên hệ hỗ trợ pháp lý &amp; bảo vệ dữ liệu:{' '}
             <a href={`mailto:${supportEmail}`} style={{ color: '#1B6B32', fontWeight: 700 }}>
               {supportEmail}

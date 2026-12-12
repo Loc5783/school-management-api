@@ -1,3 +1,5 @@
+// NOTE: Bộ test cũ dùng chấm công Web làm dữ liệu đầu vào cho phép tính công; production đã tắt tính năng này.
+process.env.ALLOW_WEB_SELF_PUNCH = 'true';
 /**
  * Task 1D.4: Cách ly chấm công nhân sự cốt lõi theo trường (Timekeeping Scoping)
  *

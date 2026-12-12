@@ -380,6 +380,21 @@ export default function AttendanceLeaveManagement() {
                   style={{ width: '100%', marginTop: 6, fontSize: 14.5 }}
                 />
               </label>
+              {reviewModal.decision === 'rejected' && (() => {
+                // Cảnh báo nội tuyến ngay dưới ô nhập: còn thiếu bao nhiêu ký tự để đạt tối thiểu 5 ký tự.
+                const trimmedLen = reviewNote.trim().length;
+                const missing = Math.max(0, 5 - trimmedLen);
+                return (
+                  <small
+                    aria-live="polite"
+                    style={{ display: 'block', marginTop: 6, fontSize: 13.5, fontWeight: 700, color: missing > 0 ? '#b91c1c' : '#15803d' }}
+                  >
+                    {missing > 0
+                      ? `Bắt buộc nhập lý do để phụ huynh nắm rõ — còn thiếu ${missing} ký tự (tối thiểu 5).`
+                      : `✓ Lý do hợp lệ (${trimmedLen}/500 ký tự). Phụ huynh sẽ nhận được thông báo kèm lý do này.`}
+                  </small>
+                );
+              })()}
 
               <div className="form-actions" style={{ marginTop: 16 }}>
                 <button

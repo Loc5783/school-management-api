@@ -157,6 +157,7 @@ const principalNavSections = [
     items: [
       { to: '/principal', label: 'Báo cáo & Tổng quan Trường', icon: 'chart' },
       { to: '/reports', label: 'Kho Báo cáo Định kỳ', icon: 'fileText' },
+      { to: '/audit-logs', label: 'Nhật ký Kiểm toán Trường', icon: 'shield' },
     ],
   },
   {

@@ -4495,6 +4495,25 @@ const approveKitchenRequest = async (req, res) => {
         request.approvalNotes = String(approvalNotes || '').trim().slice(0, 500);
         await request.save();
 
+        // Gửi thông báo kết quả phê duyệt về cho người lập phiếu (Bếp trưởng) trong cùng tenant
+        if (request.requestedBy) {
+            try {
+                const tenantId = req.tenantId || req.user?.tenantId || request.tenantId;
+                const noteSuffix = request.approvalNotes ? ` Ghi chú: ${request.approvalNotes}` : '';
+                await Notification.create({
+                    ...(tenantId ? { tenantId } : {}),
+                    recipientId: request.requestedBy,
+                    title: status === 'approved' ? 'Đề xuất mua sắm bếp đã được duyệt' : 'Đề xuất mua sắm bếp bị từ chối',
+                    message: `Phiếu "${request.title || request.requestCode}" đã được ${request.approvedByName} ${status === 'approved' ? 'phê duyệt' : 'từ chối'}.${noteSuffix}`,
+                    type: 'nutrition',
+                    link: '/nutrition?tab=equipment',
+                    createdBy: req.user._id
+                });
+            } catch (notifyErr) {
+                console.error('Không thể gửi thông báo duyệt phiếu đề xuất bếp:', notifyErr);
+            }
+        }
+
         res.json({ success: true, message: `Đã ${status === 'approved' ? 'duyệt' : 'từ chối'} đề xuất`, data: request });
     } catch (err) {
         res.status(err.statusCode || 400).json({ message: err.statusCode ? err.message : 'Lỗi duyệt phiếu đề xuất' });

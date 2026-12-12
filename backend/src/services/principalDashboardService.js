@@ -601,7 +601,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
 
     const cf = accountingData?.cashFlow || {};
     const tuitionIncome =
-      selectedCampus === 'all' ? Number(cf.tuitionIncome || totalCollected || 0) : totalCollected;
+      selectedCampus === 'all' ? Number(cf.tuitionIncome ?? totalCollected ?? 0) : totalCollected;
     const payrollOutflow = Number(cf.payrollOutflow || 0);
     const operatingOutflow = Number(cf.operatingOutflow || 0);
     const purchaseOutflow = Number(cf.purchaseOutflow || 0);

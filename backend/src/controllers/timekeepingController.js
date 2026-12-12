@@ -69,7 +69,21 @@ const sendError = (res, error) => {
   return res.status(500).json({ message: 'Không thể xử lý yêu cầu chấm công lúc này' });
 };
 
+/**
+ * Chặn tự chấm công trên Web (nút "Vào ca / Ra ca" trong Hồ sơ cá nhân).
+ *
+ * Quy định của trường: Nhân sự chấm công CHUNG với học sinh qua máy khuôn mặt / Trạm Check-in tại trường.
+ * Quên chấm thì tạo Phiếu bổ sung công để HR hoặc Hiệu trưởng duyệt — không tự bấm giờ trên Web.
+ * NOTE: Biến môi trường `ALLOW_WEB_SELF_PUNCH=true` chỉ dành cho bộ kiểm thử cũ / môi trường demo nội bộ.
+ */
+const isWebSelfPunchAllowed = () => process.env.ALLOW_WEB_SELF_PUNCH === 'true';
+const WEB_SELF_PUNCH_DISABLED_MESSAGE =
+  'Nhân sự chấm công qua máy khuôn mặt tại trường (chung với học sinh), không tự chấm trên Web. Nếu quên chấm, vui lòng tạo Phiếu bổ sung công để Nhân sự (HR) hoặc Hiệu trưởng duyệt.';
+const rejectWebSelfPunch = (res) =>
+  res.status(403).json({ code: 'WEB_SELF_PUNCH_DISABLED', message: WEB_SELF_PUNCH_DISABLED_MESSAGE });
+
 const manualCheckIn = async (req, res) => {
+  if (!isWebSelfPunchAllowed()) return rejectWebSelfPunch(res);
   try {
     const tenantContext = assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
@@ -174,6 +188,7 @@ const manualCheckIn = async (req, res) => {
  * để liên thông chính xác sang Bảng lương cuối tháng (`generateMonthlyPayroll`).
  */
 const manualCheckOut = async (req, res) => {
+  if (!isWebSelfPunchAllowed()) return rejectWebSelfPunch(res);
   try {
     const tenantContext = assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });

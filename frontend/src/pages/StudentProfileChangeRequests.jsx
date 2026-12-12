@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
@@ -8,16 +9,36 @@ const labels = {
   fullName: 'Họ và tên',
   birthDate: 'Ngày sinh',
   gender: 'Giới tính',
-  address: 'Địa chỉ',
+  address: 'Địa chỉ cư trú',
   nationality: 'Quốc tịch',
   ethnicity: 'Dân tộc',
   birthPlace: 'Nơi sinh',
   healthInsuranceCode: 'Mã thẻ BHYT',
   bloodType: 'Nhóm máu',
   allergies: 'Dị ứng thực phẩm',
+  dietaryRestrictions: 'Chế độ ăn kiêng',
+  dietaryNote: 'Ghi chú ăn uống',
+  foodTexture: 'Độ mềm thức ăn',
   disease: 'Bệnh lý lưu ý',
   emergencyContact: 'Liên hệ khẩn cấp',
   authorizedPickers: 'Người được phép đón'
+};
+
+const DIETARY_RESTRICTION_LABELS = {
+  vegetarian: 'Ăn chay trường',
+  vegetarian_lunar: 'Ăn chay ngày rằm / mồng một',
+  no_pork: 'Kiêng thịt heo',
+  no_beef: 'Kiêng thịt bò',
+  no_seafood: 'Kiêng hải sản',
+  no_allium: 'Kiêng hành tỏi',
+  low_sugar_no_spicy: 'Ít đường / Không cay',
+  g6pd_deficiency: 'Thiếu men G6PD (kiêng đậu tằm)'
+};
+
+const FOOD_TEXTURE_LABELS = {
+  regular: 'Cơm / Thức ăn thường',
+  soft_rice: 'Cơm mềm / Cắt nhỏ',
+  porridge_pureed: 'Cháo / Xay nhuyễn'
 };
 
 const statusMap = {
@@ -28,21 +49,28 @@ const statusMap = {
 };
 
 const formatChangeValue = (key, value) => {
-  if (value == null || value === '') return '—';
+  if (value == null || value === '') return 'Chưa khai báo';
   if (key === 'gender') return value === 'male' ? 'Nam' : value === 'female' ? 'Nữ' : String(value);
   if (key === 'birthDate') {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('vi-VN');
   }
+  if (key === 'foodTexture') {
+    return FOOD_TEXTURE_LABELS[value] || String(value);
+  }
+  if (key === 'dietaryRestrictions' && Array.isArray(value)) {
+    if (!value.length) return 'Không ăn kiêng đặc biệt';
+    return value.map((code) => DIETARY_RESTRICTION_LABELS[code] || String(code)).join(', ');
+  }
   if (key === 'authorizedPickers' && Array.isArray(value)) {
-    if (!value.length) return 'Xóa danh sách người đón phụ';
+    if (!value.length) return 'Không có người đón phụ';
     return value
       .map((p) => `${p.fullName || '—'}${p.relationship ? ` (${formatPickerRelationLabel(p.relationship)})` : ''}${p.phone ? ` · ${p.phone}` : ''}`)
       .join('; ');
   }
   if (key === 'allergies' && Array.isArray(value)) {
     if (!value.length) return 'Không có dị ứng';
-    const sevMap = { mild: 'nhẹ', moderate: 'vừa', severe: 'nặng' };
+    const sevMap = { mild: 'nhẹ', moderate: 'vừa', severe: 'nặng', anaphylaxis: 'nguy cơ sốc phản vệ' };
     return value
       .map((a) => {
         if (typeof a === 'string') return a;
@@ -61,16 +89,18 @@ const formatChangeValue = (key, value) => {
     return parts.length ? parts.join(' · ') : 'Không có bệnh lý đặc biệt';
   }
   if (key === 'emergencyContact' && typeof value === 'object') {
-    return [value.name, formatPickerRelationLabel(value.relationship), value.phone].filter(Boolean).join(' · ') || 'Cập nhật liên hệ';
+    return [value.name, formatPickerRelationLabel(value.relationship), value.phone].filter(Boolean).join(' · ') || 'Chưa khai báo';
   }
   if (Array.isArray(value)) {
-    return value.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ');
+    return value.length
+      ? value.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ')
+      : 'Chưa khai báo';
   }
   if (typeof value === 'object') {
     return Object.entries(value)
       .filter(([, v]) => v != null && v !== '')
       .map(([k, v]) => `${k}: ${v}`)
-      .join(' · ') || 'Có cập nhật chi tiết';
+      .join(' · ') || 'Chưa khai báo';
   }
   return String(value);
 };
@@ -137,8 +167,17 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                   <div>
                     <span className="student-avatar">{request.studentName?.charAt(0) || 'B'}</span>
                     <div>
-                      <strong>{request.studentName}</strong>
-                      <small>{request.className || 'Chưa xếp lớp'} · Phụ huynh: {request.requesterName}</small>
+                      {request.studentId ? (
+                        <Link to={`/students/${request.studentId}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                          <strong>{request.studentName} ↗</strong>
+                        </Link>
+                      ) : (
+                        <strong>{request.studentName}</strong>
+                      )}
+                      <small>
+                        {request.className || 'Chưa xếp lớp'} · Phụ huynh gửi: {request.requesterName}
+                        {request.createdAt ? ` · Ngày gửi: ${new Date(request.createdAt).toLocaleDateString('vi-VN')}` : ''}
+                      </small>
                     </div>
                   </div>
                   <span className={`student-status ${request.status === 'approved' ? 'enrolled' : request.status === 'pending' ? 'temporarily_absent' : 'withdrawn'}`}>
@@ -146,13 +185,48 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                   </span>
                 </header>
 
-                <div className="profile-request-fields">
-                  {Object.entries(request.changes || {}).map(([key, value]) => (
-                    <p key={key}>
-                      <strong>{labels[key] || key}</strong>
-                      <span>{formatChangeValue(key, value)}</span>
-                    </p>
-                  ))}
+                <div className="profile-request-fields" style={{ display: 'grid', gap: 10 }}>
+                  {Object.entries(request.changes || {}).map(([key, value]) => {
+                    const hasPrevious = request.previousValues && Object.prototype.hasOwnProperty.call(request.previousValues, key);
+                    return (
+                      <div
+                        key={key}
+                        style={{
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 10,
+                          padding: '10px 12px',
+                          background: '#f8fafc',
+                          display: 'grid',
+                          gap: 6
+                        }}
+                      >
+                        <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{labels[key] || key}</strong>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                            gap: 8,
+                            fontSize: 13.5
+                          }}
+                        >
+                          <div style={{ background: '#fff', border: '1px dashed #cbd5e1', borderRadius: 8, padding: '8px 10px' }}>
+                            <small style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#64748b', marginBottom: 3 }}>
+                              THÔNG TIN HIỆN TẠI (CŨ)
+                            </small>
+                            <span style={{ color: '#475569' }}>
+                              {hasPrevious ? formatChangeValue(key, request.previousValues[key]) : 'Chưa ghi nhận bản chụp cũ'}
+                            </span>
+                          </div>
+                          <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '8px 10px' }}>
+                            <small style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#15803d', marginBottom: 3 }}>
+                              PHỤ HUYNH ĐỀ NGHỊ CẬP NHẬT (MỚI)
+                            </small>
+                            <span style={{ color: '#14532d', fontWeight: 600 }}>{formatChangeValue(key, value)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {request.status === 'pending' ? (
