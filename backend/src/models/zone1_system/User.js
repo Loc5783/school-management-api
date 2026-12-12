@@ -146,6 +146,15 @@ const UserSchema = new mongoose.Schema({
     default: 'active'
   },
   lastLogin: Date,
+  // Lần thay đổi quyền truy cập gần nhất (Tạm ngưng / Mở lại / Thu hồi / Khôi phục) — hiển thị minh bạch trên giao diện.
+  // NOTE: Lịch sử đầy đủ vẫn nằm trong AuditLog; đây chỉ là bản tóm tắt mới nhất để không phải join khi liệt kê.
+  accessStatusInfo: {
+    action: { type: String, enum: ['', 'suspended', 'resumed', 'revoked', 'restored'], default: '' },
+    reason: { type: String, trim: true, maxlength: 300, default: '' },
+    changedAt: { type: Date, default: null },
+    changedById: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    changedByName: { type: String, trim: true, default: '' }
+  },
   // Incremented when a security-sensitive change must invalidate old tokens.
   authVersion: {
     type: Number,

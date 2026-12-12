@@ -16,6 +16,8 @@ const {
   updateInternalAccountRole,
   updateInternalAccount,
   deactivateInternalAccount,
+  getInternalAccountImpact,
+  changeInternalAccountAccess,
   listAccountHandoverSlips,
   markHandoverSlipsDelivered,
   reissueHandoverPassword
@@ -81,6 +83,8 @@ router.post('/accounts/handover-slips/:id/reissue-password', roleCheck(['admin',
 router.get('/accounts', roleCheck(['admin', 'hr']), listInternalAccounts);
 router.post('/accounts', roleCheck(['admin', 'hr']), createInternalAccount);
 router.patch('/accounts/:id/role', roleCheck(['admin', 'hr']), updateInternalAccountRole);
+router.get('/accounts/:id/impact', roleCheck(['admin', 'hr']), getInternalAccountImpact);
+router.patch('/accounts/:id/access', roleCheck(['admin', 'hr']), changeInternalAccountAccess);
 router.patch('/accounts/:id', roleCheck(['admin', 'hr']), updateInternalAccount);
 router.delete('/accounts/:id', roleCheck(['admin', 'hr']), deactivateInternalAccount);
 

@@ -24,6 +24,11 @@ export const updateInternalAccountRole = (id, role) => api.patch(`/system/accoun
 export const updateInternalAccount = (id, data) => api.patch(`/system/accounts/${id}`, data);
 export const deactivateInternalAccount = (id, reason = '') =>
   api.delete(`/system/accounts/${id}`, { data: { reason } });
+/** Những dữ liệu sẽ bị ảnh hưởng nếu thu hồi tài khoản (lớp chủ nhiệm, ca trực, máy chấm công). */
+export const getInternalAccountImpact = (id) => api.get(`/system/accounts/${id}/impact`);
+/** Đổi quyền truy cập: action = 'suspend' | 'resume' | 'restore'. */
+export const changeInternalAccountAccess = (id, action, reason = '') =>
+  api.patch(`/system/accounts/${id}/access`, { action, reason });
 
 export const getAccountHandoverSlips = (params = {}) =>
   api.get('/system/accounts/handover-slips', { params });

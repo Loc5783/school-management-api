@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -12,8 +11,11 @@ import {
   createInternalAccount,
   deactivateInternalAccount,
   getInternalAccounts,
-  updateInternalAccount
+  updateInternalAccount,
+  changeInternalAccountAccess
 } from '../api/systemUsers';
+import AccountStatusBadge from '../components/AccountStatusBadge';
+import AccountAccessModal from '../components/AccountAccessModal';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import {
   POSITION_LABELS,
@@ -172,6 +174,8 @@ export default function AccountManagement() {
   const [notice, setNotice] = useState(null);
   const [highlightedAccountId, setHighlightedAccountId] = useState(null);
   const [availability, setAvailability] = useState(EMPTY_AVAILABILITY_STATE);
+  const [accessModalReq, setAccessModalReq] = useState(null);
+  const [accessSubmitting, setAccessSubmitting] = useState(false);
 
   const modalRef = useRef(null);
   const triggerRef = useRef(null);
@@ -648,7 +652,7 @@ export default function AccountManagement() {
     }
   };
 
-  const deactivate = async (account) => {
+  const openAccessModal = (account, mode) => {
     const isCurrentLoggedInAdmin =
       isAdmin &&
       (String(account._id) === String(currentUserId) ||
@@ -656,24 +660,39 @@ export default function AccountManagement() {
     if (isCurrentLoggedInAdmin) {
       setNotice({
         type: 'error',
-        text: 'Không thể tự thu hồi hoặc khóa tài khoản Quản trị viên đang đăng nhập.'
+        text: 'Không thể tự tạm ngưng, thu hồi hoặc khóa tài khoản Quản trị viên đang đăng nhập.'
       });
       window.scrollTo?.({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (!(await confirmAction(`Thu hồi quyền đăng nhập của @${account.username} (${account.profile?.fullName || ''})? Hồ sơ nhân sự và lịch sử chấm công vẫn được giữ nguyên.`))) {
-      return;
-    }
-    setSaving(true);
+    setAccessModalReq({ account, mode });
+  };
+
+  const handleConfirmAccessAction = async (reason) => {
+    if (!accessModalReq || accessSubmitting) return;
+    const { account, mode } = accessModalReq;
+    setAccessSubmitting(true);
     setNotice(null);
     try {
-      await deactivateInternalAccount(account._id, 'Thu hồi quyền truy cập từ trang Quản trị Tài khoản');
-      setNotice({ type: 'success', text: `Đã thu hồi quyền đăng nhập của @${account.username}.` });
+      let res;
+      if (mode === 'revoke') {
+        res = await deactivateInternalAccount(account._id, reason);
+      } else {
+        res = await changeInternalAccountAccess(account._id, mode, reason);
+      }
+      setAccessModalReq(null);
+      setNotice({
+        type: 'success',
+        text: res?.data?.message || `Đã cập nhật trạng thái tài khoản @${account.username}.`
+      });
       await load();
     } catch (error) {
-      setNotice({ type: 'error', text: error.response?.data?.message || 'Không thể thu hồi tài khoản.' });
+      setNotice({
+        type: 'error',
+        text: error.response?.data?.message || 'Không thể cập nhật trạng thái quyền truy cập tài khoản.'
+      });
     } finally {
-      setSaving(false);
+      setAccessSubmitting(false);
     }
   };
 
@@ -1056,56 +1075,81 @@ export default function AccountManagement() {
                             </td>
 
                             <td>
-                              <span
-                                className={`student-status ${
-                                  account.status === 'active' ? 'enrolled' : 'temporarily_absent'
-                                }`}
-                              >
-                                {statusOptions[account.status] || account.status}
-                              </span>
+                              <AccountStatusBadge status={account.status} info={account.accessStatusInfo} />
                             </td>
 
                             <td>
-                              <div className="account-row-actions">
-                                <button
-                                  type="button"
-                                  className="button button-secondary"
-                                  onClick={(e) => openEditModal(account, e)}
-                                  disabled={
-                                    saving ||
-                                    account.role === 'admin' ||
-                                    String(account._id) === String(currentUserId) ||
-                                    (currentRole === 'principal' && account.role === 'principal') ||
-                                    (currentRole === 'hr' &&
-                                      account.role === 'principal' &&
-                                      getEffectivePosition(account) !== 'vice_principal')
-                                  }
-                                >
-                                  Sửa / Bổ nhiệm
-                                </button>
-                                <button
-                                  type="button"
-                                  className="button button-danger"
-                                  onClick={() => deactivate(account)}
-                                  disabled={
-                                    saving ||
-                                    account.status === 'inactive' ||
-                                    (!(
-                                      isAdmin &&
-                                      (String(account._id) === String(currentUserId) ||
-                                        (storedUser.username && account.username === storedUser.username))
-                                    ) &&
-                                      (account.role === 'admin' ||
-                                        String(account._id) === String(currentUserId) ||
-                                        (currentRole === 'principal' && account.role === 'principal') ||
-                                        (currentRole === 'hr' &&
-                                          account.role === 'principal' &&
-                                          getEffectivePosition(account) !== 'vice_principal')))
-                                  }
-                                >
-                                  Thu hồi
-                                </button>
-                              </div>
+                              {(() => {
+                                const isTargetProtected =
+                                  account.role === 'admin' ||
+                                  String(account._id) === String(currentUserId) ||
+                                  (currentRole === 'principal' && account.role === 'principal') ||
+                                  (currentRole === 'hr' &&
+                                    account.role === 'principal' &&
+                                    getEffectivePosition(account) !== 'vice_principal');
+                                return (
+                                  <div className="account-row-actions">
+                                    <button
+                                      type="button"
+                                      className="button button-secondary"
+                                      onClick={(e) => openEditModal(account, e)}
+                                      disabled={saving || accessSubmitting || isTargetProtected}
+                                    >
+                                      Sửa / Bổ nhiệm
+                                    </button>
+                                    {account.status === 'active' && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="button button-secondary"
+                                          onClick={() => openAccessModal(account, 'suspend')}
+                                          disabled={saving || accessSubmitting || isTargetProtected}
+                                        >
+                                          Tạm ngưng
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="button button-danger"
+                                          onClick={() => openAccessModal(account, 'revoke')}
+                                          disabled={saving || accessSubmitting || isTargetProtected}
+                                        >
+                                          Thu hồi
+                                        </button>
+                                      </>
+                                    )}
+                                    {account.status === 'suspended' && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="button button-primary"
+                                          onClick={() => openAccessModal(account, 'resume')}
+                                          disabled={saving || accessSubmitting || isTargetProtected}
+                                        >
+                                          Mở lại
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="button button-danger"
+                                          onClick={() => openAccessModal(account, 'revoke')}
+                                          disabled={saving || accessSubmitting || isTargetProtected}
+                                        >
+                                          Thu hồi
+                                        </button>
+                                      </>
+                                    )}
+                                    {account.status === 'inactive' && (
+                                      <button
+                                        type="button"
+                                        className="button button-primary"
+                                        onClick={() => openAccessModal(account, 'restore')}
+                                        disabled={saving || accessSubmitting || isTargetProtected}
+                                      >
+                                        Khôi phục
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                           </tr>
                         );
@@ -1715,6 +1759,12 @@ export default function AccountManagement() {
           </div>,
           document.body
         )}
+      <AccountAccessModal
+        request={accessModalReq}
+        submitting={accessSubmitting}
+        onClose={() => !accessSubmitting && setAccessModalReq(null)}
+        onConfirm={handleConfirmAccessAction}
+      />
     </AppShell>
   );
 }

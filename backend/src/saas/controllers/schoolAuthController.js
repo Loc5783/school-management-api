@@ -30,6 +30,7 @@ const {
 } = require('../../services/superAdmin2faService');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
 const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
+const { buildAccountBlockedMessage } = require('../../services/accountAccessLifecycleService');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
   normalizeLoginUsername,
@@ -258,7 +259,7 @@ const login = async (req, res) => {
           return res.status(401).json({
             success: false,
             code: 'ACCOUNT_LOCKED',
-            message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
+            message: buildAccountBlockedMessage(matchedEntries[0].user)
           });
         }
       }
@@ -277,7 +278,7 @@ const login = async (req, res) => {
           return res.status(401).json({
             success: false,
             code: 'ACCOUNT_LOCKED',
-            message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
+            message: buildAccountBlockedMessage(legacyUser)
           });
         }
         legacyUser.lastLogin = now;
@@ -338,7 +339,7 @@ const login = async (req, res) => {
             return res.status(401).json({
               success: false,
               code: 'ACCOUNT_LOCKED',
-              message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
+              message: buildAccountBlockedMessage(schoolUser)
             });
           }
           // Nhân sự thuộc phân hiệu bị Quản trị Tổng khóa => từ chối đăng nhập kèm lý do rõ ràng.

@@ -68,6 +68,7 @@ import {
   ACCOUNT_ROLE_BY_POSITION,
   PROVISIONING_ROLE_GROUPS
 } from '../utils/roleWorkspaceConfig';
+import AccountStatusBadge from '../components/AccountStatusBadge';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
 import './PersonalProfile.css';
 import '../styles/employeeModals.css';
@@ -1423,10 +1424,13 @@ export default function EmployeeManagement() {
                             </td>
                             <td>
                               {item.userId ? (
-                                <>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                                   <strong>@{item.userId.username}</strong>
                                   <small style={{ display: 'block' }}>{roleText[item.userId.role] || item.userId.role}</small>
-                                </>
+                                  {item.userId.status && item.userId.status !== 'active' && (
+                                    <AccountStatusBadge status={item.userId.status} compact />
+                                  )}
+                                </div>
                               ) : (
                                 <span className="account-unlinked">Chưa liên kết</span>
                               )}

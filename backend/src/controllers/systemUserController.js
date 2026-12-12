@@ -38,6 +38,12 @@ const {
   backfillEmployeeBiometricUserLink,
   syncParentStudentReverseLinks
 } = require('../services/staffLifecycleSyncService');
+const {
+  ACCESS_ACTIONS,
+  buildAccessStatusInfo,
+  validateAccessReason,
+  collectStaffRevokeImpact
+} = require('../services/accountAccessLifecycleService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { isValidWorkDate } = require('../utils/dateHelpers');
 
@@ -153,6 +159,15 @@ const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
       email: user.profile?.email
     },
     status: user.status,
+    // Tóm tắt lần Tạm ngưng / Thu hồi / Mở lại gần nhất để giao diện hiển thị lý do & người thao tác
+    accessStatusInfo: user.accessStatusInfo?.action
+      ? {
+          action: user.accessStatusInfo.action,
+          reason: user.accessStatusInfo.reason || '',
+          changedAt: user.accessStatusInfo.changedAt || null,
+          changedByName: user.accessStatusInfo.changedByName || ''
+        }
+      : null,
     employeeId: employee?.employeeCode || '',
     createdAt: user.createdAt,
     lastLogin: user.lastLogin
@@ -846,7 +861,7 @@ const listInternalAccounts = async (req, res) => {
 
     const [accounts, total] = await Promise.all([
       User.find(filter)
-        .select('username role status profile employeeInfo createdAt lastLogin')
+        .select('username role status profile employeeInfo createdAt lastLogin accessStatusInfo')
         .sort(req.query.sortBy === 'name' ? { role: 1, 'profile.fullName': 1, username: 1 } : { createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -1655,6 +1670,10 @@ const updateInternalAccount = async (req, res) => {
       if (profile.phone !== undefined) target.profile.phone = String(profile.phone || '').trim();
       if (profile.email !== undefined) target.profile.email = String(profile.email || '').trim().toLowerCase();
       if (role !== undefined) target.role = role;
+      if (status !== undefined && status !== target.status) {
+        const statusActionMap = { suspended: 'suspended', inactive: 'revoked', active: target.status === 'inactive' ? 'restored' : 'resumed' };
+        target.accessStatusInfo = buildAccessStatusInfo(statusActionMap[status] || '', 'Cập nhật từ biểu mẫu sửa tài khoản', req.user);
+      }
       if (status !== undefined) target.status = status;
       if (password !== undefined) {
         target.passwordHash = await hashPassword(password);
@@ -1735,7 +1754,8 @@ const updateInternalAccount = async (req, res) => {
           session
         });
       }
-      if (target.status !== 'active') {
+      if (target.status === 'inactive') {
+        // NOTE: Chỉ THU HỒI mới gỡ phân công lớp / ca trực / máy chấm công. Tạm ngưng giữ nguyên để mở lại dùng tiếp.
         await cleanupStaffOperationalAssignments({
           userId: target._id,
           employeeId: employee?._id || null,
@@ -1836,12 +1856,13 @@ const deactivateInternalAccount = async (req, res) => {
     }
 
     const body = safeBodyOf(req);
-    const cleanReason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Thu hồi quyền truy cập';
+    const cleanReason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 300) : 'Thu hồi quyền truy cập';
     const before = { status: account.status, authVersion: account.authVersion || 0 };
     if (account.status !== 'inactive') {
       await runSafeTransaction(async (session) => {
         account.status = 'inactive';
         account.authVersion = (account.authVersion || 0) + 1;
+        account.accessStatusInfo = buildAccessStatusInfo('revoked', cleanReason, req.user);
         await account.save(session ? { session } : undefined);
         await cleanupStaffOperationalAssignments({
           userId: account._id,
@@ -1875,6 +1896,126 @@ const deactivateInternalAccount = async (req, res) => {
     }
     console.error('Deactivate internal account failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể thu hồi tài khoản' });
+  }
+};
+
+/**
+ * Nạp tài khoản nội bộ + hồ sơ nhân sự liên kết và kiểm tra thẩm quyền tác động (dùng chung cho Tạm ngưng / Thu hồi / Khôi phục).
+ *
+ * @returns {Promise<{ account: object, linkedEmployee: object|null, tenantFilter: object } | { error: { statusCode: number, message: string } }>}
+ */
+const loadManageableInternalAccount = async (req) => {
+  const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return { error: { statusCode: 400, message: 'ID tài khoản không hợp lệ' } };
+  }
+  const account = await User.findOne({ _id: req.params.id, role: { $in: internalRoles }, ...tenantFilter });
+  if (!account) return { error: { statusCode: 404, message: 'Không tìm thấy tài khoản nội bộ' } };
+  const linkedEmployee = await Employee.findOne({ userId: account._id, ...tenantFilter }).select('_id employeeCode position status campus');
+  const denied = checkManageInternalTarget(req.user, account, linkedEmployee);
+  if (denied) return { error: denied };
+  return { account, linkedEmployee, tenantFilter };
+};
+
+/**
+ * GET /accounts/:id/impact — Liệt kê những gì sẽ bị ảnh hưởng nếu Thu hồi tài khoản (lớp chủ nhiệm/phụ lớp,
+ * ca trực tương lai, máy chấm công) để hộp thoại xác nhận hiển thị rõ cho người quản trị.
+ */
+const getInternalAccountImpact = async (req, res) => {
+  try {
+    const loaded = await loadManageableInternalAccount(req);
+    if (loaded.error) return res.status(loaded.error.statusCode).json({ success: false, message: loaded.error.message });
+    const { account, linkedEmployee, tenantFilter } = loaded;
+    const impact = await collectStaffRevokeImpact({
+      userId: account._id,
+      employeeId: linkedEmployee?._id || null,
+      tenantFilter
+    });
+    return res.json({
+      success: true,
+      data: {
+        ...impact,
+        status: account.status,
+        employeeStatus: linkedEmployee?.status || null,
+        employeeCode: linkedEmployee?.employeeCode || ''
+      }
+    });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    return res.status(500).json({ success: false, message: 'Không thể kiểm tra dữ liệu liên quan của tài khoản' });
+  }
+};
+
+/**
+ * PATCH /accounts/:id/access — Body `{ action: 'suspend' | 'resume' | 'restore', reason?: string }`.
+ *
+ * - `suspend`: Đang hoạt động → Tạm ngưng (bắt buộc lý do). Thu hồi phiên ngay, giữ nguyên phân công.
+ * - `resume`: Tạm ngưng → Đang hoạt động.
+ * - `restore`: Đã thu hồi → Đang hoạt động (phân công lớp đã gỡ trước đó cần phân công lại).
+ *
+ * @throws 409 khi trạng thái hiện tại không phù hợp hoặc hồ sơ nhân sự đã nghỉ việc.
+ */
+const changeInternalAccountAccess = async (req, res) => {
+  try {
+    const body = safeBodyOf(req);
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    if (!Object.values(ACCESS_ACTIONS).includes(action)) {
+      return res.status(422).json({ success: false, message: 'Thao tác không hợp lệ (chỉ hỗ trợ Tạm ngưng, Mở lại, Khôi phục)' });
+    }
+    const loaded = await loadManageableInternalAccount(req);
+    if (loaded.error) return res.status(loaded.error.statusCode).json({ success: false, message: loaded.error.message });
+    const { account, linkedEmployee } = loaded;
+
+    // Bước 1: Kiểm tra trạng thái chuyển đổi hợp lệ
+    const transition = {
+      [ACCESS_ACTIONS.SUSPEND]: { from: 'active', to: 'suspended', infoAction: 'suspended', audit: 'INTERNAL_ACCOUNT_SUSPENDED', needReason: true },
+      [ACCESS_ACTIONS.RESUME]: { from: 'suspended', to: 'active', infoAction: 'resumed', audit: 'INTERNAL_ACCOUNT_RESUMED', needReason: false },
+      [ACCESS_ACTIONS.RESTORE]: { from: 'inactive', to: 'active', infoAction: 'restored', audit: 'INTERNAL_ACCOUNT_RESTORED', needReason: false }
+    }[action];
+    const statusLabel = { active: 'Đang hoạt động', suspended: 'Tạm ngưng', inactive: 'Đã thu hồi', locked: 'Bị khóa' };
+    if (account.status !== transition.from) {
+      return res.status(409).json({
+        success: false,
+        message: `Tài khoản đang ở trạng thái "${statusLabel[account.status] || account.status}", không thể thực hiện thao tác này. Vui lòng tải lại danh sách.`
+      });
+    }
+    if (transition.needReason) {
+      const reasonError = validateAccessReason(body.reason);
+      if (reasonError) return res.status(422).json({ success: false, message: reasonError });
+    }
+    // Bước 2: Không mở lại tài khoản của nhân sự đã nghỉ việc
+    if (transition.to === 'active' && linkedEmployee?.status === 'resigned') {
+      return res.status(409).json({
+        success: false,
+        message: 'Nhân sự đã nghỉ việc. Hãy khôi phục hồ sơ nhân sự (tái tuyển dụng) trước khi mở lại tài khoản.'
+      });
+    }
+
+    // Bước 3: Ghi trạng thái + thu hồi phiên + nhật ký trong cùng giao dịch
+    const before = { status: account.status, authVersion: account.authVersion || 0 };
+    const cleanReason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+    await runSafeTransaction(async (session) => {
+      account.status = transition.to;
+      account.authVersion = (account.authVersion || 0) + 1;
+      account.accessStatusInfo = buildAccessStatusInfo(transition.infoAction, cleanReason, req.user);
+      await account.save(session ? { session } : undefined);
+      await writeAudit(req, transition.audit, account, before, { status: account.status, authVersion: account.authVersion }, cleanReason, session);
+    });
+
+    const messages = {
+      [ACCESS_ACTIONS.SUSPEND]: `Đã tạm ngưng tài khoản @${account.username}. Phân công lớp và ca trực được giữ nguyên.`,
+      [ACCESS_ACTIONS.RESUME]: `Đã mở lại tài khoản @${account.username}.`,
+      [ACCESS_ACTIONS.RESTORE]: `Đã khôi phục tài khoản @${account.username}. Lưu ý: phân công lớp đã gỡ khi thu hồi cần được phân công lại.`
+    };
+    return res.json({ success: true, message: messages[action], data: serializeInternalAccount(account, linkedEmployee) });
+  } catch (error) {
+    if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
+      return res.status(error.statusCode || 403).json({ success: false, message: error.message });
+    }
+    console.error('Change internal account access failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không thể cập nhật trạng thái tài khoản' });
   }
 };
 
@@ -2418,6 +2559,8 @@ module.exports = {
   updateInternalAccountRole,
   updateInternalAccount,
   deactivateInternalAccount,
+  getInternalAccountImpact,
+  changeInternalAccountAccess,
   listAccountHandoverSlips,
   markHandoverSlipsDelivered,
   reissueHandoverPassword
