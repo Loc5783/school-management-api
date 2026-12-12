@@ -97,7 +97,13 @@ const TenantSchema = new mongoose.Schema({
     closeTime: { type: String, trim: true, default: '17:00' },
     maxClassrooms: { type: Number, min: 1, max: 200, default: 20 },
     notes: { type: String, trim: true, maxlength: 500, default: '' },
-    isActive: { type: Boolean, default: true }
+    isActive: { type: Boolean, default: true },
+    // NOTE: Khóa do Quản trị Tổng (SuperAdmin) áp đặt — Admin trường KHÔNG tự mở lại được.
+    // Khi bị khóa: nhân sự thuộc phân hiệu này bị chặn đăng nhập / thu hồi phiên ngay (trừ Admin & Hiệu trưởng).
+    platformLocked: { type: Boolean, default: false },
+    platformLockReason: { type: String, trim: true, maxlength: 300, default: '' },
+    platformLockedAt: { type: Date, default: null },
+    platformLockedBy: { type: String, trim: true, default: '' }
   }],
   // Hạn mức tài nguyên cấp phát cho trường (do SuperAdmin cấu hình)
   quotas: {

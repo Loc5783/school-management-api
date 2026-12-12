@@ -29,6 +29,7 @@ const {
   verifySuperAdminMfaLoginHandler
 } = require('../../services/superAdmin2faService');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
+const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
   normalizeLoginUsername,
@@ -230,6 +231,10 @@ const login = async (req, res) => {
         );
 
         if (activeEntries.length === 1) {
+          const lockedCampusAtLogin = await findPlatformLockedCampusForUser(activeEntries[0].user, activeEntries[0].tenant);
+          if (lockedCampusAtLogin) {
+            return res.status(403).json({ success: false, code: 'CAMPUS_LOCKED', message: buildCampusLockedMessage(lockedCampusAtLogin) });
+          }
           const payload = await buildSchoolUserPayload(activeEntries[0].user, activeEntries[0].tenant);
           return res.status(200).json(payload);
         }
@@ -335,6 +340,11 @@ const login = async (req, res) => {
               code: 'ACCOUNT_LOCKED',
               message: 'Tài khoản đã bị vô hiệu hóa, bị khóa hoặc đã hết thời hạn truy cập'
             });
+          }
+          // Nhân sự thuộc phân hiệu bị Quản trị Tổng khóa => từ chối đăng nhập kèm lý do rõ ràng.
+          const lockedCampus = await findPlatformLockedCampusForUser(schoolUser, tenant);
+          if (lockedCampus) {
+            return res.status(403).json({ success: false, code: 'CAMPUS_LOCKED', message: buildCampusLockedMessage(lockedCampus) });
           }
 
           const payload = await buildSchoolUserPayload(schoolUser, tenant);

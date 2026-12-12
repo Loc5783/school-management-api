@@ -26,6 +26,7 @@ const {
   getSystemSettings
 } = require('../services/superAdminControlService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { countActiveCampuses } = require('../services/campusLockService');
 
 const CAMPUS_CODE_REGEX = /^[A-Z0-9_-]{2,20}$/;
 const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -195,6 +196,8 @@ const listCampuses = async (req, res) => {
         maxClassrooms: c.maxClassrooms || 20,
         notes: c.notes || '',
         isActive: c.isActive !== false,
+        platformLocked: Boolean(c.platformLocked),
+        platformLockReason: c.platformLockReason || '',
         classCount: stat?.classCount || 0,
         studentCount: stat?.studentCount || 0,
         staffCount,
@@ -458,7 +461,26 @@ const updateCampus = async (req, res) => {
       if (closeTime !== undefined) tenant.campuses[idx].closeTime = closeTime;
       if (maxClassrooms !== undefined) tenant.campuses[idx].maxClassrooms = maxClassrooms;
       if (notes !== undefined) tenant.campuses[idx].notes = notes;
-      if (isActive !== undefined) tenant.campuses[idx].isActive = isActive;
+      if (isActive !== undefined && isActive !== (tenant.campuses[idx].isActive !== false)) {
+        // NOTE: Phân hiệu do Quản trị Tổng khóa thì Admin trường không tự bật lại được.
+        if (isActive && tenant.campuses[idx].platformLocked) {
+          throw Object.assign(
+            new Error(`Phân hiệu "${tenant.campuses[idx].name}" đang bị Quản trị hệ thống khóa. Vui lòng liên hệ Quản trị hệ thống để mở khóa.`),
+            { statusCode: 403 }
+          );
+        }
+        // Bật lại phân hiệu đang ngưng không được vượt hạn mức phân hiệu đang hoạt động do SuperAdmin cấp.
+        if (isActive) {
+          const maxAllowed = tenant.quotas?.maxCampuses || 1;
+          if (countActiveCampuses(tenant) + 1 > maxAllowed) {
+            throw Object.assign(
+              new Error(`Trường đã dùng đủ ${maxAllowed}/${maxAllowed} phân hiệu được cấp. Vui lòng liên hệ Quản trị hệ thống để nâng hạn mức.`),
+              { statusCode: 409 }
+            );
+          }
+        }
+        tenant.campuses[idx].isActive = isActive;
+      }
 
       await tenant.save(session ? { session } : undefined);
 
@@ -523,7 +545,8 @@ const updateCampus = async (req, res) => {
       data: updatedCampus
     });
   } catch (err) {
-    console.error('Lỗi cập nhật phân hiệu:', err);
+    // NOTE: Chỉ ghi log lỗi hệ thống; lỗi nghiệp vụ (có statusCode) đã trả rõ cho người dùng.
+    if (!err.statusCode) console.error('Lỗi cập nhật phân hiệu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể cập nhật phân hiệu' });
   }
 };

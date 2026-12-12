@@ -66,7 +66,11 @@ export const testSuperAdminSystemEmail = (data) =>
   api.post('/multi-school/settings/test-email', data, { headers: superAdminHeaders() });
 export const getSuperAdminAuditLogs = (params = {}) => api.get('/multi-school/audit-logs', { params, headers: superAdminHeaders() });
 export const getSuperAdminSchoolLogs = (params = {}) => api.get('/multi-school/school-logs', { params, headers: superAdminHeaders() });
-export const testSuperAdminSchoolWebhook = (id, data) => api.post(`/multi-school/schools/${id}/test-webhook`, data, { headers: superAdminHeaders() });
+// NOTE: SuperAdmin không test Webhook thay trường — trường tự test bằng khóa bí mật riêng tại Cài đặt máy chấm công.
+export const getSuperAdminSchoolCampuses = (id) =>
+  api.get(`/multi-school/schools/${id}/campuses`, { headers: superAdminHeaders() });
+export const setSuperAdminSchoolCampusLock = (id, campusId, data) =>
+  api.patch(`/multi-school/schools/${id}/campuses/${campusId}/lock`, data, { headers: superAdminHeaders() });
 export const dispatchSuperAdminNotification = (data) => api.post('/multi-school/notifications/dispatch', data, { headers: superAdminHeaders() });
 
 // API Kho Món ăn Chuẩn & Bộ Thực đơn Tuần Mẫu Mặc định (SuperAdmin)

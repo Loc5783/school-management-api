@@ -184,7 +184,7 @@ api.interceptors.response.use(
 
     const isTenantRevokedOrSuspended =
       error.response.status === 403 &&
-      ['TENANT_SUSPENDED', 'TENANT_TERMINATED', 'TENANT_AUTH_REVOKED'].includes(errCode);
+      ['TENANT_SUSPENDED', 'TENANT_TERMINATED', 'TENANT_AUTH_REVOKED', 'CAMPUS_LOCKED'].includes(errCode);
 
     if ((error.response.status === 401 || isTenantRevokedOrSuspended) && !isAuthAttemptOrPasswordCheck) {
       const currentToken = localStorage.getItem('token');
@@ -211,6 +211,7 @@ api.interceptors.response.use(
           'TENANT_SUSPENDED',
           'TENANT_TERMINATED',
           'TENANT_AUTH_REVOKED',
+          'CAMPUS_LOCKED',
           'USER_INACTIVE',
           'AUTH_VERSION_MISMATCH',
           'SESSION_REVOKED'

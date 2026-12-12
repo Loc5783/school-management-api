@@ -82,7 +82,7 @@ export const FEATURE_GUIDES = [
         name: 'Mã định danh trường (School Code)',
         required: true,
         example: 'HOAHONG-HP',
-        meaning: 'Mã duy nhất toàn nền tảng (chữ in hoa, số và dấu gạch ngang). Dùng để định tuyến Webhook máy chấm công (/api/attendance/webhook/<MÃ>) và phân biệt khi trùng tên đăng nhập giữa hai trường.',
+        meaning: 'Mã duy nhất toàn nền tảng (chữ in hoa, số và dấu gạch ngang). Dùng để định tuyến Webhook máy chấm công (/api/attendance/webhook/token/<khóa bí mật>/<MÃ>) và phân biệt khi trùng tên đăng nhập giữa hai trường.',
       },
       {
         name: 'Gói bản quyền & Hạn mức Học sinh / Nhân sự',

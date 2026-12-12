@@ -66,7 +66,8 @@ const evaluatePasswordStrength = (pwd) => {
 const EMPTY_AVAILABILITY_STATE = {
   checking: false,
   username: { checked: false, available: true, validFormat: true, message: '' },
-  email: { checked: false, available: true, validFormat: true, message: '' }
+  email: { checked: false, available: true, validFormat: true, message: '' },
+  employeeCode: { checked: false, available: true, validFormat: true, message: '' }
 };
 
 const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
@@ -176,6 +177,7 @@ export default function AccountManagement() {
   const triggerRef = useRef(null);
   const usernameInputRef = useRef(null);
   const emailInputRef = useRef(null);
+  const employeeCodeInputRef = useRef(null);
   const availabilityReqRef = useRef(0);
   const accountRequestRef = useRef(0);
   const savingRef = useRef(false);
@@ -384,13 +386,16 @@ export default function AccountManagement() {
     setShowModal(true);
   };
 
-  // Kiểm tra trực tiếp trùng Tên tài khoản & Email theo thời gian thực (debounce 320ms) khi Modal mở
+  // Kiểm tra trực tiếp trùng Tên tài khoản, Email & Mã nhân sự theo thời gian thực (debounce 320ms) khi Modal mở.
+  // NOTE: Mã nhân sự chỉ kiểm tra khi TẠO MỚI hồ sơ (liên kết hồ sơ có sẵn / sửa tài khoản thì giữ mã cũ).
   useEffect(() => {
     if (!showModal) return undefined;
     const rawUser = form.username.trim().replace(/^@+/, '');
     const rawMail = form.email.trim().toLowerCase();
+    const rawEmpCode =
+      !editingAccount && form.sourceMode === 'create_new' ? form.employeeCode.trim().toUpperCase() : '';
 
-    if (!rawUser && !rawMail) {
+    if (!rawUser && !rawMail && !rawEmpCode) {
       const resetTimer = window.setTimeout(() => {
         setAvailability(EMPTY_AVAILABILITY_STATE);
       }, 0);
@@ -404,6 +409,7 @@ export default function AccountManagement() {
         const res = await checkAccountAvailability({
           ...(rawUser ? { username: rawUser } : {}),
           ...(rawMail ? { email: rawMail } : {}),
+          ...(rawEmpCode ? { employeeCode: rawEmpCode } : {}),
           ...(editingAccount?._id ? { excludeId: editingAccount._id } : {})
         });
         if (reqId !== availabilityReqRef.current) return;
@@ -411,7 +417,8 @@ export default function AccountManagement() {
         setAvailability({
           checking: false,
           username: payload.username || EMPTY_AVAILABILITY_STATE.username,
-          email: payload.email || EMPTY_AVAILABILITY_STATE.email
+          email: payload.email || EMPTY_AVAILABILITY_STATE.email,
+          employeeCode: payload.employeeCode || EMPTY_AVAILABILITY_STATE.employeeCode
         });
       } catch {
         if (reqId !== availabilityReqRef.current) return;
@@ -420,7 +427,7 @@ export default function AccountManagement() {
     }, 320);
 
     return () => window.clearTimeout(debounceTimer);
-  }, [showModal, form.username, form.email, editingAccount?._id]);
+  }, [showModal, form.username, form.email, form.employeeCode, form.sourceMode, editingAccount]);
 
   useEffect(() => {
     if (!showModal) return undefined;
@@ -523,6 +530,17 @@ export default function AccountManagement() {
       emailInputRef.current?.focus();
       return;
     }
+    if (
+      !editingAccount &&
+      form.sourceMode === 'create_new' &&
+      form.employeeCode.trim() &&
+      availability.employeeCode.checked &&
+      !availability.employeeCode.available
+    ) {
+      setModalError(availability.employeeCode.message || 'Mã nhân sự này đã được dùng trong trường.');
+      employeeCodeInputRef.current?.focus();
+      return;
+    }
 
     setSaving(true);
     setModalError('');
@@ -618,6 +636,12 @@ export default function AccountManagement() {
           email: { checked: true, validFormat: true, available: false, message: serverMessage }
         }));
         emailInputRef.current?.focus();
+      } else if (serverField === 'employeeCode' || /Mã (ID|nhân viên|nhân sự)/i.test(serverMessage)) {
+        setAvailability((prev) => ({
+          ...prev,
+          employeeCode: { checked: true, validFormat: true, available: false, message: serverMessage }
+        }));
+        employeeCodeInputRef.current?.focus();
       }
     } finally {
       setSaving(false);
@@ -1448,12 +1472,39 @@ export default function AccountManagement() {
                     <label>
                       Mã nhân sự / Mã máy chấm công
                       <input
+                        ref={employeeCodeInputRef}
                         autoComplete="off"
+                        maxLength={40}
+                        className={
+                          form.employeeCode.trim() && availability.employeeCode.checked
+                            ? availability.employeeCode.available
+                              ? 'acc-input-valid'
+                              : 'acc-input-conflict'
+                            : ''
+                        }
                         value={form.employeeCode}
-                        onChange={(e) => setForm((c) => ({ ...c, employeeCode: e.target.value.toUpperCase() }))}
+                        onChange={(e) => {
+                          setForm((c) => ({ ...c, employeeCode: e.target.value.toUpperCase() }));
+                          if (modalError) setModalError('');
+                        }}
                         placeholder="Để trống tự cấp (VD: GV012)"
                         disabled={Boolean(editingAccount || (form.sourceMode === 'link_existing' && form.existingEmployeeId))}
                       />
+                      {!editingAccount && form.sourceMode === 'create_new' && form.employeeCode.trim() && (
+                        availability.checking ? (
+                          <span className="acc-field-status checking">Đang kiểm tra mã trong trường...</span>
+                        ) : availability.employeeCode.checked ? (
+                          <span className={`acc-field-status ${availability.employeeCode.available ? 'ok' : 'error'}`}>
+                            <Icon name={availability.employeeCode.available ? 'check' : 'alertCircle'} size={14} />
+                            <span>
+                              {availability.employeeCode.message}
+                              {!availability.employeeCode.available && availability.employeeCode.validFormat
+                                ? ' Nếu đúng người này, hãy chọn liên kết hồ sơ nhân sự có sẵn.'
+                                : ''}
+                            </span>
+                          </span>
+                        ) : null
+                      )}
                     </label>
 
                     <label>

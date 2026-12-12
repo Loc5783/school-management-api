@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { confirmAction, alertDialog } from '../utils/confirmDialog';
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -36,6 +36,7 @@ import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { toVietnamDateInput } from '../utils/dateHelpers';
 import { isTenantModuleEnabled, syncStoredTenantModules } from '../utils/tenantModules';
 import { getSchoolCampuses } from '../api/multiSchool';
+import { checkAccountAvailability } from '../api/systemUsers';
 import {
   BANK_OPTIONS,
   DEGREE_OPTIONS,
@@ -392,6 +393,9 @@ export default function EmployeeManagement() {
   const [profileHistory, setProfileHistory] = useState(null);
   const [form, setForm] = useState(emptyEmployeeForm);
   const [showInitialPassword, setShowInitialPassword] = useState(false);
+  // Kiểm tra trực tiếp trùng Mã nhân viên trong toàn trường (mọi phân hiệu) khi đang gõ
+  const [employeeCodeCheck, setEmployeeCodeCheck] = useState({ checking: false, checked: false, available: true, message: '' });
+  const employeeCodeReqRef = useRef(0);
 
   // Bộ lọc tìm kiếm nhanh, chế độ che thông tin nhạy cảm (***) & phân trang ngay trên bảng Nhân sự
   const [searchQuery, setSearchQuery] = useState('');
@@ -512,6 +516,43 @@ export default function EmployeeManagement() {
 
   useEffect(() => { load(); }, [load]);
 
+  // NOTE: Mã nhân viên là duy nhất trong toàn trường và dùng chung bộ nhớ ID với mã học sinh trên máy chấm công.
+  // Khi sửa mà giữ nguyên mã cũ thì không cần kiểm tra.
+  useEffect(() => {
+    const rawCode = String(form.employeeCode || '').trim().toUpperCase();
+    const isUnchanged = Boolean(editingEmployee) && rawCode === String(editingEmployee.employeeCode || '').trim().toUpperCase();
+    const reqId = ++employeeCodeReqRef.current;
+    if (!showForm || !canManageHr || !rawCode || isUnchanged) {
+      const resetTimer = window.setTimeout(() => {
+        setEmployeeCodeCheck({ checking: false, checked: false, available: true, message: '' });
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
+    }
+    const timer = window.setTimeout(async () => {
+      setEmployeeCodeCheck((prev) => ({ ...prev, checking: true }));
+      try {
+        const res = await checkAccountAvailability({
+          employeeCode: rawCode,
+          ...(editingEmployee?._id ? { excludeEmployeeId: editingEmployee._id } : {}),
+          ...(editingEmployee?.userId ? { excludeId: String(editingEmployee.userId?._id || editingEmployee.userId) } : {})
+        });
+        if (reqId !== employeeCodeReqRef.current) return;
+        const result = res.data?.data?.employeeCode || {};
+        setEmployeeCodeCheck({
+          checking: false,
+          checked: Boolean(result.checked),
+          available: result.available !== false,
+          message: result.message || ''
+        });
+      } catch {
+        // Không chặn thao tác nếu kiểm tra nhanh lỗi mạng — backend vẫn kiểm tra trùng khi lưu.
+        if (reqId !== employeeCodeReqRef.current) return;
+        setEmployeeCodeCheck({ checking: false, checked: false, available: true, message: '' });
+      }
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [showForm, canManageHr, form.employeeCode, editingEmployee]);
+
   useEffect(() => {
     const allowed = [
       'employees',
@@ -553,6 +594,11 @@ export default function EmployeeManagement() {
         return;
       }
       const cleanIdCard = String(form.idCard || '').trim();
+      if (String(form.employeeCode || '').trim() && employeeCodeCheck.checked && !employeeCodeCheck.available) {
+        setModalSection('identity');
+        setFormError(employeeCodeCheck.message || 'Mã nhân viên này đã được dùng trong trường.');
+        return;
+      }
       if (cleanIdCard && !/^(?:\d{9}|\d{12})$/.test(cleanIdCard)) {
         setModalSection('identity');
         setFormError('Số CCCD/CMND phải gồm đúng 9 hoặc 12 chữ số.');
@@ -1871,9 +1917,26 @@ export default function EmployeeManagement() {
                     Mã nhân viên / Mã chấm công
                     <input
                       value={form.employeeCode}
-                      onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
+                      maxLength={40}
+                      aria-invalid={employeeCodeCheck.checked && !employeeCodeCheck.available ? 'true' : undefined}
+                      style={
+                        employeeCodeCheck.checked
+                          ? { borderColor: employeeCodeCheck.available ? '#16a34a' : '#dc2626' }
+                          : undefined
+                      }
+                      onChange={(e) => setForm({ ...form, employeeCode: e.target.value.toUpperCase() })}
                       placeholder="Để trống tự đánh số hoặc nhập mã riêng"
                     />
+                    {employeeCodeCheck.checking ? (
+                      <small style={{ display: 'block', marginTop: 4, fontSize: 13, color: '#475569' }}>Đang kiểm tra mã trong trường...</small>
+                    ) : employeeCodeCheck.checked ? (
+                      <small
+                        role={employeeCodeCheck.available ? undefined : 'alert'}
+                        style={{ display: 'block', marginTop: 4, fontSize: 13, fontWeight: 700, color: employeeCodeCheck.available ? '#15803d' : '#b91c1c' }}
+                      >
+                        {employeeCodeCheck.available ? '✓ ' : ''}{employeeCodeCheck.message}
+                      </small>
+                    ) : null}
                   </label>
                   <label>
                     Họ và tên đầy đủ *

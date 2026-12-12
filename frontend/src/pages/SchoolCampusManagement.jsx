@@ -602,7 +602,7 @@ export default function SchoolCampusManagement() {
                             color: cp.isActive === false ? '#991B1B' : '#166534'
                           }}
                         >
-                          {cp.isActive === false ? 'Tạm ngưng' : 'Đang hoạt động'}
+                          {cp.platformLocked ? 'Bị Quản trị hệ thống khóa' : cp.isActive === false ? 'Tạm ngưng' : 'Đang hoạt động'}
                         </span>
                       </div>
                       <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 16, color: '#0F172A' }}>
@@ -631,6 +631,11 @@ export default function SchoolCampusManagement() {
                       {cp.phone ? ` · SĐT: ${cp.phone}` : ''}
                     </div>
                     <div>• Giờ mở – đóng cửa: <strong style={{ color: '#0F172A' }}>{cp.openTime || '07:00'} – {cp.closeTime || '16:30'}</strong></div>
+                    {cp.platformLocked && (
+                      <div style={{ marginTop: 6, color: '#991B1B', fontWeight: 700 }}>
+                        • Phân hiệu đang bị Quản trị hệ thống khóa{cp.platformLockReason ? ` (Lý do: ${cp.platformLockReason})` : ''}. Liên hệ Quản trị hệ thống để mở lại.
+                      </div>
+                    )}
                   </div>
 
                   {isAdmin && (
@@ -643,7 +648,7 @@ export default function SchoolCampusManagement() {
                       >
                         <Icon name="edit" size={14} /> Sửa thông tin
                       </button>
-                      {cp.code !== 'CS-CHINH' && (
+                      {cp.code !== 'CS-CHINH' && !cp.platformLocked && (
                         <button
                           type="button"
                           className="button button-secondary"

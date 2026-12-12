@@ -2291,14 +2291,60 @@ const reissueHandoverPassword = async (req, res) => {
 };
 
 /**
- * Kiểm tra nhanh tính khả dụng của `username` và `email` theo thời gian thực khi Quản trị/HR đang gõ trên biểu mẫu.
+ * Kiểm tra Mã nhân sự / Mã máy chấm công có bị trùng trong toàn trường hay không (không ném lỗi).
+ *
+ * @param {string} rawCode - Mã người dùng đang gõ (rỗng => bỏ qua, hệ thống sẽ tự cấp).
+ * @param {object} tenantFilter - Bộ lọc tenant đã xác thực từ `buildTenantFilter`.
+ * @param {string|null} excludeUserId - Tài khoản đang sửa (bỏ qua chính nó).
+ * @returns {Promise<{ value: string, checked: boolean, validFormat: boolean, available: boolean, message: string }>}
+ */
+const checkEmployeeCodeAvailability = async (rawCode, tenantFilter, excludeUserId, excludeEmployeeId = null) => {
+  if (!rawCode) return { value: '', checked: false, validFormat: true, available: true, message: '' };
+  const scopedTenantId = mongoose.isValidObjectId(tenantFilter?.tenantId) ? tenantFilter.tenantId : null;
+  // Hồ sơ đang sửa có thể đã gắn tài khoản (User.employeeInfo.employeeId cùng mã) => bỏ qua cả tài khoản đó.
+  let effectiveExcludeUserId = excludeUserId;
+  if (excludeEmployeeId && !effectiveExcludeUserId) {
+    const editingEmp = await Employee.findOne({ _id: excludeEmployeeId, ...tenantFilter }).select('userId').lean();
+    effectiveExcludeUserId = editingEmp?.userId || null;
+  }
+  try {
+    const cleanCode = await assertPersonCodeAvailable({
+      code: rawCode,
+      tenantId: scopedTenantId,
+      excludeUserId: effectiveExcludeUserId,
+      excludeEmployeeId
+    });
+    return { value: cleanCode, checked: true, validFormat: true, available: true, message: 'Mã nhân sự hợp lệ, chưa có trong trường' };
+  } catch (error) {
+    if (!error?.statusCode) throw error;
+    const isFormatError = error.statusCode === 422;
+    return {
+      value: rawCode.toUpperCase(),
+      checked: true,
+      validFormat: !isFormatError,
+      available: false,
+      message: error.message
+    };
+  }
+};
+
+/**
+ * Kiểm tra nhanh tính khả dụng của `username`, `email` và `employeeCode` theo thời gian thực khi Quản trị/HR đang gõ trên biểu mẫu.
  * Chỉ trả về trạng thái `available` + thông báo gợi ý an toàn trong phạm vi `tenantId` của chính trường đó.
+ *
+ * NOTE: Mã nhân sự là duy nhất trong TOÀN TRƯỜNG (mọi phân hiệu / cơ sở) và dùng chung bộ nhớ ID với mã học sinh
+ * trên máy chấm công => tái sử dụng `assertPersonCodeAvailable` để kiểm tra đồng nhất với luồng tạo thật.
  */
 const checkAccountAvailability = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
     const rawEmail = typeof req.query.email === 'string' ? req.query.email : '';
+    const rawEmployeeCode = typeof req.query.employeeCode === 'string' ? req.query.employeeCode.trim().slice(0, 40) : '';
+    // Khi sửa hồ sơ nhân sự: bỏ qua chính hồ sơ đang sửa để không báo trùng với mã của chính mình.
+    const excludeEmployeeId = typeof req.query.excludeEmployeeId === 'string' && mongoose.isValidObjectId(req.query.excludeEmployeeId)
+      ? req.query.excludeEmployeeId
+      : null;
     const excludeId = typeof req.query.excludeId === 'string' && mongoose.isValidObjectId(req.query.excludeId)
       ? req.query.excludeId
       : null;
@@ -2309,13 +2355,14 @@ const checkAccountAvailability = async (req, res) => {
     const usernameFormatValid = !cleanUsername || usernamePattern.test(cleanUsername);
     const emailFormatValid = !cleanEmail || (cleanEmail.length <= 254 && emailPattern.test(cleanEmail));
 
-    const [usernameCheck, emailCheck] = await Promise.all([
+    const [usernameCheck, emailCheck, employeeCodeCheck] = await Promise.all([
       cleanUsername && usernameFormatValid
         ? checkAccountIdentityConflict({ tenantFilter, username: cleanUsername, excludeUserId: excludeId })
         : Promise.resolve({ hasConflict: false, message: '' }),
       cleanEmail && emailFormatValid
         ? checkAccountIdentityConflict({ tenantFilter, email: cleanEmail, excludeUserId: excludeId })
-        : Promise.resolve({ hasConflict: false, message: '' })
+        : Promise.resolve({ hasConflict: false, message: '' }),
+      checkEmployeeCodeAvailability(rawEmployeeCode, tenantFilter, excludeId, excludeEmployeeId)
     ]);
 
     return res.json({
@@ -2346,7 +2393,8 @@ const checkAccountAvailability = async (req, res) => {
               : emailCheck.hasConflict
                 ? emailCheck.message
                 : 'Email hợp lệ, có thể dùng để đăng nhập'
-        }
+        },
+        employeeCode: employeeCodeCheck
       }
     });
   } catch (error) {

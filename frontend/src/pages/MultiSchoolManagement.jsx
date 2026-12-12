@@ -24,9 +24,9 @@ import {
   updateSchoolAndAdmin,
   toggleSuperAdminSchoolStatus,
   enterSchoolWorkspace,
-  testSuperAdminSchoolWebhook,
   dispatchSuperAdminNotification
 } from '../api/multiSchool';
+import SuperAdminCampusQuotaPanel from '../components/SuperAdminCampusQuotaPanel';
 import { getStoredSuperAdminUser, getStoredUser } from '../utils/storage';
 import './MultiSchoolManagement.css';
 
@@ -153,6 +153,31 @@ const MODULE_GROUPS = [
   { key: 'Nhân sự, Phân quyền & Tài chính', shortTitle: 'Nhân sự & Tài chính' },
   { key: 'Điều hành Giám đốc & Tương tác Phụ huynh', shortTitle: 'Điều hành & Phụ huynh' }
 ];
+
+/**
+ * Webhook máy chấm công BẮT BUỘC có khóa bí mật riêng của trường (`/api/attendance/webhook/token/<khóa>/<mã>`).
+ * NOTE: SuperAdmin không được xem khóa — Admin trường tự lấy / đổi khóa và tự test tại "Cài đặt máy chấm công".
+ */
+const WEBHOOK_SECRET_PLACEHOLDER = '<KHÓA-BÍ-MẬT-CỦA-TRƯỜNG>';
+const buildSchoolWebhookTemplate = (code) =>
+  `${window.location.origin}/api/attendance/webhook/token/${WEBHOOK_SECRET_PLACEHOLDER}/${code || '<MÃ-TRƯỜNG>'}`;
+
+/** Dòng trạng thái kết nối Webhook của 1 trường (không lộ khóa bí mật). */
+function SchoolWebhookStatusLine({ school, compact = false }) {
+  const hasSecret = Boolean(school?.hasWebhookSecret);
+  return (
+    <div className="sa-quick-webhook-line" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+      <code style={{ fontSize: compact ? 12 : 12.5, wordBreak: 'break-all' }}>
+        /api/attendance/webhook/token/&lt;khóa bí mật&gt;/{school?.code}
+      </code>
+      <span style={{ fontSize: 12.5, fontWeight: 700, color: hasSecret ? '#15803d' : '#b45309' }}>
+        {hasSecret ? '✓ Trường đã tạo khóa kết nối' : '• Trường chưa tạo khóa kết nối'}
+        {' · '}
+        {school?.webhook?.totalEvents || 0} lượt đẩy
+      </span>
+    </div>
+  );
+}
 
 const isSameModuleSet = (listA = [], listB = []) => {
   const setA = new Set(listA);
@@ -399,11 +424,6 @@ export default function MultiSchoolManagement() {
   const [editError, setEditError] = useState('');
 
   // Modal Kiểm tra nhanh Webhook theo mã trường cho SuperAdmin
-  const [webhookTestSchool, setWebhookTestSchool] = useState(null);
-  const [webhookTestCode, setWebhookTestCode] = useState('');
-  const [webhookTestName, setWebhookTestName] = useState('');
-  const [webhookTesting, setWebhookTesting] = useState(false);
-  const [webhookTestResult, setWebhookTestResult] = useState(null);
 
   // Modal Gửi Thông báo Hệ thống / Cấp phép xuống đúng Trường được chọn
   const [showDispatchModal, setShowDispatchModal] = useState(false);
@@ -520,7 +540,6 @@ export default function MultiSchoolManagement() {
     if (
       !showCreateModal &&
       !editingSchool &&
-      !webhookTestSchool &&
       !showDispatchModal &&
       !statusModalSchool &&
       !supportModalSchool
@@ -535,7 +554,6 @@ export default function MultiSchoolManagement() {
         else if (supportModalSchool && !enteringId) setSupportModalSchool(null);
         else if (showCreateModal && !creating) setShowCreateModal(false);
         else if (editingSchool && !savingEdit) setEditingSchool(null);
-        else if (webhookTestSchool && !webhookTesting) setWebhookTestSchool(null);
         else if (showDispatchModal && !dispatching) setShowDispatchModal(false);
       }
     };
@@ -547,13 +565,11 @@ export default function MultiSchoolManagement() {
   }, [
     showCreateModal,
     editingSchool,
-    webhookTestSchool,
     showDispatchModal,
     statusModalSchool,
     supportModalSchool,
     creating,
     savingEdit,
-    webhookTesting,
     dispatching,
     statusSubmitting,
     enteringId
@@ -790,7 +806,7 @@ export default function MultiSchoolManagement() {
         schoolName: createForm.name.trim(),
         username: cleanUser,
         password: plainPass,
-        webhookUrl: `${window.location.origin}/api/attendance/webhook/${cleanCode}`
+        webhookUrl: buildSchoolWebhookTemplate(cleanCode)
       });
       await load();
       setNotice({ type: 'success', text: res.data?.message || 'Đã khởi tạo trường học mới kèm tài khoản Admin riêng.' });
@@ -823,7 +839,7 @@ export default function MultiSchoolManagement() {
     const hasCustomPricing =
       Boolean(fullSchool.saasBilling?.useCustomBasePrice) || Number(fullSchool.saasBilling?.discountPercent || 0) > 0;
     setEditingSchool(fullSchool);
-    setEditModalTab(['permissions', 'info', 'admin'].includes(initialTab) ? initialTab : 'permissions');
+    setEditModalTab(['permissions', 'info', 'campuses', 'admin'].includes(initialTab) ? initialTab : 'permissions');
     setShowCustomPricingBox(hasCustomPricing);
     setActivePriceEditorKey('');
     setShowEditPass(false);
@@ -888,15 +904,16 @@ export default function MultiSchoolManagement() {
     }
     const reqMaxCampuses = Number(editForm.maxCampuses);
     if (!Number.isInteger(reqMaxCampuses) || reqMaxCampuses < 1 || reqMaxCampuses > 100) {
-      setEditModalTab('info');
-      setEditError('Hạn mức Số phân hiệu / cơ sở tối đa phải là số nguyên từ 1 đến 100.');
+      setEditModalTab('campuses');
+      setEditError('Số phân hiệu tối đa phải là số nguyên từ 1 đến 100.');
       return;
     }
-    const activeCampusCount = editingSchool.campusCount || editingSchool.campusNames?.length || 1;
+    // NOTE: Chỉ so với phân hiệu ĐANG HOẠT ĐỘNG; phân hiệu đã khóa không tính vào hạn mức.
+    const activeCampusCount = editingSchool.activeCampusCount ?? (editingSchool.campusCount || 1);
     if (reqMaxCampuses < activeCampusCount) {
-      setEditModalTab('info');
+      setEditModalTab('campuses');
       setEditError(
-        `Không thể hạ hạn mức phân hiệu (${reqMaxCampuses}) thấp hơn số phân hiệu đang hoạt động (${activeCampusCount}).`
+        `Trường đang có ${activeCampusCount} phân hiệu hoạt động. Hãy khóa bớt ${activeCampusCount - reqMaxCampuses} phân hiệu bên dưới trước khi giảm còn ${reqMaxCampuses}.`
       );
       return;
     }
@@ -989,7 +1006,7 @@ export default function MultiSchoolManagement() {
           schoolName: editForm.name,
           username: cleanAdminUser,
           password: plainResetPass,
-          webhookUrl: `${window.location.origin}/api/attendance/webhook/${editingSchool.code}`
+          webhookUrl: buildSchoolWebhookTemplate(editingSchool.code)
         });
       }
       setEditingSchool(null);
@@ -997,35 +1014,14 @@ export default function MultiSchoolManagement() {
       setNotice({ type: 'success', text: 'Đã lưu cấu hình trường học, tài khoản Admin riêng và phân hệ chức năng.' });
     } catch (err) {
       const msg = err.response?.data?.message || 'Không thể lưu cập nhật.';
-      if (/(tên trường|hạn mức|phân hiệu|học sinh|nhân sự|email|điện thoại|địa chỉ|tạm ngưng)/i.test(msg)) {
+      if (/phân hiệu/i.test(msg)) {
+        setEditModalTab('campuses');
+      } else if (/(tên trường|hạn mức|học sinh|nhân sự|email|điện thoại|địa chỉ|tạm ngưng)/i.test(msg)) {
         setEditModalTab('info');
       }
       setEditError(msg);
     } finally {
       setSavingEdit(false);
-    }
-  };
-
-  const handleRunSuperWebhookTest = async (e) => {
-    e.preventDefault();
-    if (!webhookTestSchool || !webhookTestCode.trim() || webhookTesting) return;
-    setWebhookTesting(true);
-    setWebhookTestResult(null);
-    try {
-      const res = await testSuperAdminSchoolWebhook(webhookTestSchool._id, {
-        externalPersonId: webhookTestCode.trim(),
-        personName: webhookTestName.trim(),
-        verifyMode: 'FACE'
-      });
-      setWebhookTestResult(res.data?.data || null);
-      await load();
-    } catch (err) {
-      setWebhookTestResult({
-        error: true,
-        processingNote: err.response?.data?.message || 'Không thể gửi gói tin kiểm tra Webhook'
-      });
-    } finally {
-      setWebhookTesting(false);
     }
   };
 
@@ -1789,6 +1785,9 @@ export default function MultiSchoolManagement() {
                   <span>Webhook chấm công & điểm danh HS: <code>POST {handoverCard.webhookUrl}</code></span>
                 </div>
                 <small style={{ display: 'block', marginTop: 6, color: '#166534' }}>
+                  * Thay <code>{WEBHOOK_SECRET_PLACEHOLDER}</code> bằng khóa bí mật mà Admin trường lấy tại <strong>Cài đặt máy chấm công</strong>.
+                </small>
+                <small style={{ display: 'block', marginTop: 6, color: '#166534' }}>
                   * Gửi thông tin này cho Quản trị viên của trường. Sau khi đăng nhập, Admin trường vào mục <strong>Tài khoản & Phân quyền</strong> để tự tạo tài khoản <strong>Ban Giám đốc/Hiệu trưởng, Giáo viên, Đầu bếp, Kế toán, Nhân sự, Bảo vệ</strong>.
                 </small>
               </div>
@@ -1804,7 +1803,8 @@ export default function MultiSchoolManagement() {
                         `Đăng nhập tại: ${window.location.origin}/login`,
                         `Tên đăng nhập Admin trường: ${handoverCard.username}`,
                         `Mật khẩu: ${handoverCard.password}`,
-                        `Webhook máy chấm công & điểm danh HS: ${handoverCard.webhookUrl}`
+                        `Webhook máy chấm công & điểm danh HS: ${handoverCard.webhookUrl}`,
+                        `(Thay ${WEBHOOK_SECRET_PLACEHOLDER} bằng khóa bí mật lấy tại Cài đặt máy chấm công của trường)`
                       ].join('\n')
                     )
                   }
@@ -1933,7 +1933,7 @@ export default function MultiSchoolManagement() {
                         Trường hoạt động gần nhất ({Math.min(6, (recentSchools.length ? recentSchools : schools).length)} / {summary.totalSchools || schools.length} trường)
                       </h2>
                       <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
-                        Thao tác 1 chạm: Quản lý tài khoản Admin của từng trường độc lập, sao chép Webhook <code>/api/attendance/webhook/&lt;MÃ_TRƯỜNG&gt;</code>, kiểm tra Log hoặc vào hỗ trợ trực tiếp.
+                        Thao tác 1 chạm: Quản lý tài khoản Admin của từng trường, xem trạng thái kết nối Webhook, kiểm tra Log hoặc vào hỗ trợ trực tiếp.
                       </p>
                     </div>
                     <button type="button" className="button button-secondary" onClick={() => setActiveSection('schools')}>
@@ -1943,7 +1943,6 @@ export default function MultiSchoolManagement() {
 
                   <div className="sa-quick-support-grid">
                     {(recentSchools.length ? recentSchools : schools).slice(0, 6).map((s) => {
-                      const webhookUrl = `${window.location.origin}/api/attendance/webhook/${s.code}`;
                       return (
                         <article key={s._id} className="sa-quick-school-box">
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
@@ -1958,17 +1957,7 @@ export default function MultiSchoolManagement() {
                             </span>
                           </div>
 
-                          <div className="sa-quick-webhook-line" title={webhookUrl}>
-                            <code>/api/attendance/webhook/{s.code}</code>
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              style={{ padding: '4px 9px', minHeight: 28, fontSize: 11 }}
-                              onClick={() => copyText(`wh-${s._id}`, webhookUrl)}
-                            >
-                              <Icon name="copy" size={12} /> {copiedKey === `wh-${s._id}` ? 'Đã chép!' : 'Copy URL'}
-                            </button>
-                          </div>
+                          <SchoolWebhookStatusLine school={s} />
 
                           <div className="classroom-actions" style={{ flexWrap: 'wrap', marginTop: 'auto' }}>
                             <button type="button" className="button button-secondary" onClick={() => setAccountModalSchool(s)}>
@@ -1979,18 +1968,6 @@ export default function MultiSchoolManagement() {
                             </button>
                             <button type="button" className="button button-secondary" onClick={() => openDispatchNotificationModal(s)}>
                               Gửi thông báo riêng
-                            </button>
-                            <button
-                              type="button"
-                              className="button button-secondary"
-                              onClick={() => {
-                                setWebhookTestSchool(s);
-                                setWebhookTestCode('');
-                                setWebhookTestName('');
-                                setWebhookTestResult(null);
-                              }}
-                            >
-                              Test Webhook
                             </button>
                             <button type="button" className="button button-secondary" onClick={() => openSchoolLogs(s._id, 'school_audit')}>
                               Xem Log
@@ -2379,7 +2356,6 @@ export default function MultiSchoolManagement() {
                       </thead>
                       <tbody>
                         {filteredSchools.map((s) => {
-                          const webhookUrl = `${window.location.origin}/api/attendance/webhook/${s.code}`;
                           const rc = s.accountStats?.roleCounts || {};
                           const staffAccCount =
                             (rc.principal || 0) +
@@ -2480,28 +2456,15 @@ export default function MultiSchoolManagement() {
 
                               <td>
                                 <div className="sa-webhook-cell-box">
-                                  <code>/api/attendance/webhook/{s.code}</code>
+                                  <SchoolWebhookStatusLine school={s} compact />
                                   <div style={{ marginTop: 7, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                                     <button
                                       type="button"
                                       className="button button-secondary"
                                       style={{ padding: '2px 9px', minHeight: 27, fontSize: 11.5 }}
-                                      onClick={() => copyText(`tbl-wh-${s._id}`, webhookUrl)}
+                                      onClick={() => openSchoolLogs(s._id, 'webhook')}
                                     >
-                                      <Icon name="copy" size={12} /> {copiedKey === `tbl-wh-${s._id}` ? 'Đã chép' : 'Copy URL'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="button button-secondary"
-                                      style={{ padding: '2px 9px', minHeight: 27, fontSize: 11.5 }}
-                                      onClick={() => {
-                                        setWebhookTestSchool(s);
-                                        setWebhookTestCode('');
-                                        setWebhookTestName('');
-                                        setWebhookTestResult(null);
-                                      }}
-                                    >
-                                      Test
+                                      Xem log
                                     </button>
                                     <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
                                       {s.webhook?.totalEvents || 0} lượt đẩy
@@ -2518,7 +2481,8 @@ export default function MultiSchoolManagement() {
                                   <div className="superadmin-progress-fill blue" style={{ width: `${quotaPercent}%` }} />
                                 </div>
                                 <small>
-                                  <strong>{s.campusCount || s.campusNames?.length || 1}/{s.quotas?.maxCampuses || 3} phân hiệu</strong> ·{' '}
+                                  <strong>{s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3} phân hiệu</strong>
+                                  {s.lockedCampusCount > 0 ? ` (${s.lockedCampusCount} đang khóa)` : ''} ·{' '}
                                   {s.classCount} lớp · {s.staffCount}/{s.quotas?.maxStaff || 200} hồ sơ NS ·{' '}
                                   <strong>{s.enabledModules?.length || moduleCatalog.length}/{moduleCatalog.length}</strong> quyền
                                 </small>
@@ -3095,115 +3059,6 @@ export default function MultiSchoolManagement() {
         />
       )}
 
-      {/* MODAL KIỂM TRA NHANH LUỒNG WEBHOOK CHẤM CÔNG / ĐIỂM DANH CỦA TRƯỜNG (Bấm ngoài KHÔNG tắt) */}
-      {webhookTestSchool && createPortal(
-        <div
-          className="account-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Test Webhook ${webhookTestSchool.name}`}
-        >
-          <form
-            className="account-modal-card student-form"
-            style={{ width: 'min(620px, 96vw)' }}
-            autoComplete="off"
-            noValidate
-            onSubmit={handleRunSuperWebhookTest}
-          >
-            <div className="account-modal-header">
-              <div>
-                <p className="card-kicker">KIỂM TRA ĐỒNG BỘ MÁY CHẤM CÔNG & ĐIỂM DANH HỌC SINH</p>
-                <h2>Test Webhook: {webhookTestSchool.name} ({webhookTestSchool.code})</h2>
-              </div>
-              <button
-                type="button"
-                className="button button-secondary modal-close-btn"
-                disabled={webhookTesting}
-                onClick={() => setWebhookTestSchool(null)}
-              >
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-
-            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#475569', lineHeight: 1.55 }}>
-              Gửi thử sự kiện quẹt khuôn mặt vào endpoint <code>/api/attendance/webhook/{webhookTestSchool.code}</code>. Nếu mã khớp <code>studentCode</code> sẽ ghi vào <strong>Điểm danh Học sinh</strong>; nếu khớp <code>employeeCode</code> / <code>username</code> sẽ ghi vào <strong>Chấm công Nhân sự</strong>.
-            </p>
-
-            <div className="student-form-grid">
-              <label>
-                Mã Học sinh hoặc Mã Nhân viên trên máy *
-                <input
-                  required
-                  autoComplete="off"
-                  placeholder="VD: HS-2026-000001 hoặc EMP-0001"
-                  value={webhookTestCode}
-                  onChange={(e) => setWebhookTestCode(e.target.value)}
-                />
-              </label>
-              <label>
-                Họ tên hiển thị (tùy chọn)
-                <input
-                  autoComplete="off"
-                  placeholder="VD: Bé Nguyễn An"
-                  value={webhookTestName}
-                  onChange={(e) => setWebhookTestName(e.target.value)}
-                />
-              </label>
-            </div>
-
-            {webhookTestResult && (() => {
-              const statusStr = String(webhookTestResult.processingStatus || '').toLowerCase();
-              const isRejected =
-                Boolean(webhookTestResult.error) ||
-                ['rejected', 'failed', 'error', 'ignored', 'unmatched'].includes(statusStr) ||
-                /từ chối|chưa được đăng ký|không tìm thấy|không khớp/i.test(String(webhookTestResult.processingNote || ''));
-              return (
-                <div
-                  style={{
-                    marginTop: 16,
-                    padding: '12px 15px',
-                    borderRadius: 12,
-                    border: `1px solid ${isRejected ? '#fecdd3' : '#86efac'}`,
-                    background: isRejected ? '#fff1f2' : '#f0fdf4',
-                    color: isRejected ? '#be123c' : '#14532d',
-                    fontSize: 13
-                  }}
-                >
-                  <strong>
-                    {isRejected
-                      ? `Gói tin bị từ chối / chưa khớp (${webhookTestResult.endpointPath || 'Webhook'}):`
-                      : `Đã xử lý thành công tại ${webhookTestResult.endpointPath}:`}
-                  </strong>
-                  <div style={{ marginTop: 4 }}>{webhookTestResult.processingNote}</div>
-                  {webhookTestCode.trim() && (
-                    <div style={{ marginTop: 4, fontSize: 12, opacity: 0.88 }}>
-                      Mã người gửi thử: <code>{webhookTestCode.trim()}</code> · Mã thiết bị giả lập: <code>SUPERADMIN-WEBHOOK-TEST</code>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            <div className="account-modal-actions">
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => {
-                  const id = webhookTestSchool._id;
-                  setWebhookTestSchool(null);
-                  openSchoolLogs(id, 'webhook');
-                }}
-              >
-                Xem Nhật ký Webhook trường này
-              </button>
-              <button type="submit" className="button button-primary" disabled={webhookTesting}>
-                <Icon name="send" size={15} /> {webhookTesting ? 'Đang gửi...' : 'Gửi sự kiện Test'}
-              </button>
-            </div>
-          </form>
-        </div>,
-        document.body
-      )}
 
       {/* MODAL KHỞI TẠO TRƯỜNG MỚI — BỐ CỤC 3 TAB GỌN NHẸ, THAO TÁC ÍT CHẠM */}
       {showCreateModal && createPortal(
@@ -3579,19 +3434,12 @@ export default function MultiSchoolManagement() {
                 {createForm.code && (
                   <div className="sa-webhook-preview-strip">
                     <div>
-                      <strong>Cổng Webhook Máy chấm công tự động của trường</strong>
-                      <code>{`${window.location.origin}/api/attendance/webhook/${createForm.code}`}</code>
+                      <strong>Cổng Webhook Máy chấm công của trường</strong>
+                      <code>{buildSchoolWebhookTemplate(createForm.code)}</code>
+                      <small style={{ display: 'block', marginTop: 4, color: '#475569', fontSize: 12.5 }}>
+                        Khóa bí mật được tạo riêng cho trường. Admin trường lấy đường dẫn đầy đủ &amp; tự kiểm tra tại Cài đặt máy chấm công.
+                      </small>
                     </div>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() =>
-                        copyText('create-wh', `${window.location.origin}/api/attendance/webhook/${createForm.code}`)
-                      }
-                    >
-                      <Icon name={copiedKey === 'create-wh' ? 'check' : 'copy'} size={14} />
-                      {copiedKey === 'create-wh' ? 'Đã chép' : 'Sao chép'}
-                    </button>
                   </div>
                 )}
               </div>
@@ -3703,6 +3551,20 @@ export default function MultiSchoolManagement() {
                 <Icon name="building" size={15} />
                 <span>Thông tin &amp; Hạn mức</span>
                 <b className="sa-tab-badge">{editForm.maxStudents} HS</b>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editModalTab === 'campuses'}
+                className={`sa-modal-tab-btn ${editModalTab === 'campuses' ? 'active' : ''}`}
+                data-no-progress="true"
+                onClick={() => setEditModalTab('campuses')}
+              >
+                <Icon name="mapPin" size={15} />
+                <span>Phân hiệu</span>
+                <b className="sa-tab-badge">
+                  {editingSchool.activeCampusCount ?? (editingSchool.campusCount || 1)}/{editForm.maxCampuses || '?'}
+                </b>
               </button>
               <button
                 type="button"
@@ -3881,18 +3743,7 @@ export default function MultiSchoolManagement() {
                     </label>
                   </div>
 
-                  <div className="sa-form-grid-3">
-                    <label>
-                      Số cơ sở tối đa
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={editForm.maxCampuses}
-                        onChange={(e) => setEditForm({ ...editForm, maxCampuses: e.target.value })}
-                      />
-                    </label>
-
+                  <div className="student-form-grid" style={{ padding: 0 }}>
                     <label>
                       Học sinh tối đa ({editingSchool.studentCount || 0} đang học)
                       <input
@@ -3919,7 +3770,30 @@ export default function MultiSchoolManagement() {
               </div>
             )}
 
-            {/* TAB 3: TÀI KHOẢN ADMIN TRƯỜNG & CỔNG WEBHOOK */}
+            {/* TAB 3: HẠN MỨC & KHÓA / MỞ KHÓA TỪNG PHÂN HIỆU */}
+            {editModalTab === 'campuses' && (
+              <SuperAdminCampusQuotaPanel
+                school={editingSchool}
+                maxCampuses={editForm.maxCampuses}
+                onMaxCampusesChange={(value) => setEditForm((prev) => ({ ...prev, maxCampuses: value }))}
+                disabled={savingEdit}
+                onCampusesChanged={(campusData) => {
+                  // Đồng bộ số phân hiệu đang hoạt động để kiểm tra hạn mức khi bấm "Lưu cấu hình".
+                  setEditingSchool((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          activeCampusCount: campusData.activeCount,
+                          lockedCampusCount: campusData.campuses.filter((c) => c.platformLocked).length
+                        }
+                      : prev
+                  );
+                  load();
+                }}
+              />
+            )}
+
+            {/* TAB 4: TÀI KHOẢN ADMIN TRƯỜNG & CỔNG WEBHOOK */}
             {editModalTab === 'admin' && (
               <div className="sa-tab-body-stack">
                 <div className="sa-form-section-card">
@@ -4006,32 +3880,25 @@ export default function MultiSchoolManagement() {
                 <div className="sa-webhook-preview-strip">
                   <div>
                     <strong>Cổng Webhook Máy chấm công &amp; Điểm danh của trường</strong>
-                    <code>{`${window.location.origin}/api/attendance/webhook/${editingSchool.code}`}</code>
+                    <code>{buildSchoolWebhookTemplate(editingSchool.code)}</code>
+                    <small style={{ display: 'block', marginTop: 4, color: '#475569', fontSize: 12.5 }}>
+                      {editingSchool.hasWebhookSecret
+                        ? '✓ Trường đã tạo khóa kết nối. '
+                        : '• Trường chưa tạo khóa kết nối. '}
+                      Khóa bí mật chỉ Admin trường xem được và tự kiểm tra tại Cài đặt máy chấm công.
+                    </small>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() =>
-                        copyText('edit-wh', `${window.location.origin}/api/attendance/webhook/${editingSchool.code}`)
-                      }
-                    >
-                      <Icon name={copiedKey === 'edit-wh' ? 'check' : 'copy'} size={14} />
-                      {copiedKey === 'edit-wh' ? 'Đã chép' : 'Sao chép URL'}
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
                       onClick={() => {
-                        const targetSchool = editingSchool;
+                        const id = editingSchool._id;
                         setEditingSchool(null);
-                        setWebhookTestSchool(targetSchool);
-                        setWebhookTestCode('');
-                        setWebhookTestName('');
-                        setWebhookTestResult(null);
+                        openSchoolLogs(id, 'webhook');
                       }}
                     >
-                      Test kết nối
+                      Xem nhật ký Webhook
                     </button>
                   </div>
                 </div>

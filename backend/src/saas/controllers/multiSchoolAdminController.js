@@ -52,11 +52,11 @@ const {
   createSchoolAccountBySuperAdmin,
   updateSchoolAccountBySuperAdmin
 } = require('../../services/superAdminControlService');
-const { simulateSchoolWebhookEvent } = require('../../services/timekeepingWebhookService');
 const { generatePlatformAdminToken, generateSchoolUserToken } = require('../utils/saasJwt');
 const { runSafeTransaction } = require('../../utils/safeTransaction');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
 const { checkAccountIdentityConflict } = require('../../services/accountIdentityService');
+const { countActiveCampuses, isCampusActive } = require('../../services/campusLockService');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
 const BCRYPT_SALT_ROUNDS = 12;
@@ -807,56 +807,6 @@ const dispatchSchoolNotificationHandler = async (req, res) => {
 };
 
 /**
- * Hỗ trợ SuperAdmin gửi gói tin kiểm tra luồng Webhook chấm công / điểm danh theo mã trường (`/api/attendance/webhook/:schoolCode`).
- */
-const testSchoolWebhookBySuperAdmin = async (req, res) => {
-  try {
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: 'ID trường học không hợp lệ' });
-    }
-    const tenant = await Tenant.findById(id).select('code name status').lean();
-    if (!tenant) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy trường học' });
-    }
-    if (tenant.status !== 'active') {
-      return res.status(422).json({ success: false, message: 'Trường đang tạm ngưng, không thể gửi sự kiện chấm công' });
-    }
-
-    const { externalPersonId, personName, verifyMode, occurredAt } = req.body || {};
-    const out = await simulateSchoolWebhookEvent({
-      schoolCode: tenant.code,
-      externalPersonId,
-      personName,
-      verifyMode,
-      occurredAt,
-      deviceCode: 'SUPERADMIN-WEBHOOK-TEST',
-      sourceIp: req.ip || '127.0.0.1'
-    });
-
-    invalidatePlatformDashboardCache();
-
-    return res.status(200).json({
-      success: true,
-      message: out.record?.processingNote || `Đã kiểm tra Webhook cho trường ${tenant.code}`,
-      data: {
-        schoolCode: tenant.code,
-        endpointPath: `/api/attendance/webhook/${tenant.code}`,
-        logId: out.savedId,
-        processingStatus: out.record?.processingStatus,
-        processingNote: out.record?.processingNote,
-        attendanceResult: out.attendanceResult
-      }
-    });
-  } catch (err) {
-    return res.status(err.statusCode || 500).json({
-      success: false,
-      message: err.message || 'Không thể kiểm tra Webhook chấm công của trường'
-    });
-  }
-};
-
-/**
  * Tạo mới một Trường học kèm khởi tạo tự động 1 Tài khoản Admin riêng, danh mục Phân hiệu, Module và Hạn mức.
  */
 const createSchoolWithAdmin = async (req, res) => {
@@ -1247,13 +1197,16 @@ const updateSchoolAndAdmin = async (req, res) => {
         const requestedMaxStudents = rawQuotas?.maxStudents ?? req.body?.maxStudents ?? tenant.quotas?.maxStudents;
         const requestedMaxStaff = rawQuotas?.maxStaff ?? req.body?.maxStaff ?? tenant.quotas?.maxStaff;
 
-        const currentCampusCount = Array.isArray(tenant.campuses)
-          ? tenant.campuses.filter((c) => c && c.isActive !== false).length
-          : 1;
+        // NOTE: Chỉ đếm phân hiệu ĐANG HOẠT ĐỘNG (không tính phân hiệu bị khóa / trường tự ngưng).
+        // Muốn giảm hạn mức thấp hơn => khóa bớt phân hiệu tại tab "Phân hiệu" trước.
+        const currentCampusCount = countActiveCampuses(tenant);
         if (Number(requestedMaxCampuses) < currentCampusCount) {
+          const activeNames = (tenant.campuses || []).filter(isCampusActive).map((c) => c.name).join(', ');
           throw Object.assign(
-            new Error(`Không thể hạ hạn mức phân hiệu (${requestedMaxCampuses}) thấp hơn số phân hiệu đang hoạt động (${currentCampusCount})`),
-            { statusCode: 422 }
+            new Error(
+              `Trường đang có ${currentCampusCount} phân hiệu hoạt động (${activeNames}). Để giảm còn ${requestedMaxCampuses}, hãy khóa bớt ${currentCampusCount - Number(requestedMaxCampuses)} phân hiệu tại tab "Phân hiệu" trước khi lưu.`
+            ),
+            { statusCode: 422, code: 'CAMPUS_QUOTA_BELOW_ACTIVE' }
           );
         }
 
@@ -1786,7 +1739,6 @@ module.exports = {
   listPlatformAuditLogsHandler,
   listSchoolOperationalLogsHandler,
   dispatchSchoolNotificationHandler,
-  testSchoolWebhookBySuperAdmin,
   createSchoolWithAdmin,
   updateSchoolAndAdmin,
   toggleSchoolStatusHandler,

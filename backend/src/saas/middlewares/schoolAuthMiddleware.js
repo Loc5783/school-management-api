@@ -4,6 +4,7 @@ const Tenant = require('../../models/zone1_system/Tenant');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { getSystemSettings, sanitizeEnabledModules } = require('../../services/superAdminControlService');
 const { runWithActorContext } = require('../../utils/requestActorContext');
+const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
 
 /**
  * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
@@ -242,6 +243,19 @@ const schoolAuthMiddleware = async (req, res, next) => {
             message: 'Phân hệ chức năng này chưa được Quản trị Tổng kích hoạt cho trường của bạn.'
           });
         }
+      }
+    }
+
+    // Chốt chặn phân hiệu bị Quản trị Tổng khóa: thu hồi phiên nhân sự thuộc phân hiệu đó ngay request kế tiếp.
+    // NOTE: Phiên hỗ trợ kỹ thuật của SuperAdmin (vendor support) không bị chặn để còn xử lý sự cố.
+    if (!decoded.isVendorSupport) {
+      const lockedCampus = await findPlatformLockedCampusForUser(user, tenant);
+      if (lockedCampus) {
+        return res.status(403).json({
+          success: false,
+          code: 'CAMPUS_LOCKED',
+          message: buildCampusLockedMessage(lockedCampus)
+        });
       }
     }
 

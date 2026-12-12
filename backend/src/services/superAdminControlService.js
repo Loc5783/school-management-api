@@ -1399,6 +1399,13 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
         : [{ code: 'CS-CHINH', name: 'Cơ sở chính', address: '', phone: '', managerName: '', openTime: '07:00', closeTime: '17:00', isActive: true }],
       campusNames: mergedCampusNames,
       campusCount: mergedCampusNames.length,
+      // Số phân hiệu đang hoạt động (dùng để so với hạn mức) & số phân hiệu bị Quản trị Tổng khóa.
+      activeCampusCount: Array.isArray(t.campuses) && t.campuses.length
+        ? t.campuses.filter((c) => c && c.isActive !== false && !c.platformLocked).length
+        : 1,
+      lockedCampusCount: Array.isArray(t.campuses) ? t.campuses.filter((c) => c && c.platformLocked).length : 0,
+      // NOTE: Chỉ trả cờ đã/chưa tạo khóa Webhook — KHÔNG bao giờ trả khóa bí mật cho SuperAdmin.
+      hasWebhookSecret: Boolean(t.webhookSecret),
       classCount: cls.classCount,
       totalCapacity: cls.totalCapacity,
       occupancyPercent,
