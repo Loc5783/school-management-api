@@ -35,13 +35,15 @@ const KitchenStaffSchema = new mongoose.Schema({
         certNumber: { type: String, default: '' },
         issueDate: Date,
         expiryDate: Date,
-        issuingOrganization: { type: String, default: 'Chi cục An toàn vệ sinh thực phẩm' },
-        isValid: { type: Boolean, default: true }
+        issuingOrganization: { type: String, default: '' },
+        // Do máy chủ tự tính từ Số giấy + Hạn (kitchenStaffComplianceService); mặc định "chưa có giấy tờ".
+        isValid: { type: Boolean, default: false }
     },
     healthCheck: {
         checkDate: Date,
         expiryDate: Date,
-        result: { type: String, default: 'Đủ điều kiện sức khỏe tiếp xúc trực tiếp thực phẩm' },
+        // Chỉ ghi kết luận khi có giấy khám thật (ngày khám, hạn khám lại, nơi khám).
+        result: { type: String, default: '' },
         hospital: { type: String, default: '' }
     },
     shift: {

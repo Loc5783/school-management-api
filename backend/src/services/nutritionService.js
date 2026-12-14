@@ -11,10 +11,16 @@ const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
+const FeeSchedule = require('../models/zone4_finance/FeeSchedule');
+const Tenant = require('../models/zone1_system/Tenant');
+
+// Số ngày ăn tính phí trong tháng (khớp quy ước hoàn tiền ăn trong financeController: mealFee / 22)
+const MEAL_FEE_BILLABLE_DAYS_PER_MONTH = 22;
 const { addWorkDays, getWorkDate, getWorkDateRange, startOfWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
 const { enrichDishScientificProfile } = require('./pediatricNutritionScienceService');
 const { resolveIngredientStoragePolicy, evaluateLotShelfLifeCompliance } = require('./foodStorageRegulationService');
 const { MORNING_REPORT_CUTOFF_MINUTES_VN, getVietnamClockParts } = require('./mealReportingService');
+const { getVietnameseLunarDate } = require('../utils/vietnameseLunarCalendar');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -122,6 +128,11 @@ const setBoundedNormalizedCache = (key, timestamp) => {
  * - Đổi tên `"NCC Thử nghiệm"` thành đơn vị cung ứng thực phẩm thực tế `"Công ty Thực phẩm Sạch An Việt"`.
  */
 const normalizeRealKitchenDataForTenant = async (tenantId = null, force = false) => {
+    // Tự động đổi tên dữ liệu (gỡ "(TN)", đổi "NCC Thử nghiệm" sang tên công ty) chỉ dành cho bản DEMO:
+    // trên dữ liệu thật không được âm thầm sửa tên NCC / nguyên liệu. Gọi thủ công (force) vẫn chạy.
+    if (!force && process.env.KITCHEN_DEMO_DATA_NORMALIZE !== 'true') {
+        return { cleaned: false, skippedByPolicy: true };
+    }
     const cacheKey = tenantId ? String(tenantId) : 'default';
     const isTestEnv = process.env.NODE_ENV === 'test';
     const lastCheckedAt = normalizedTenantCache.get(cacheKey) || 0;
@@ -452,11 +463,189 @@ const toLunchItems = (lunch = {}, collectionKey, legacyKey) => (
  * Nếu có truyền `substitutions` (Món thay thế khay riêng), tự động gắn `replacementDishId` / `replacementDishName`
  * và đánh dấu `resolved = true` khi đã có phương án khay ăn riêng an toàn.
  */
-const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tenantId = null, substitutions = []) => {
+// P06: Phân nhóm món thay thế chặt chẽ theo bản chất thực phẩm:
+// - Đồ uống (beverage) CHỈ thay bằng đồ uống (không thay sữa hạt bằng bánh flan / đồ ăn đặc).
+// - Món chính (main_course), món xào/phụ ăn kèm (stir_fry / side_dish), món canh (soup),
+//   món phụ/điểm tâm (snack) và tráng miệng (dessert) được tách nhóm rõ ràng.
+const REPLACEMENT_CATEGORY_GROUP = {
+    main_course: 'main_course',
+    stir_fry: 'side_dish',
+    side_dish: 'side_dish',
+    soup: 'soup',
+    snack: 'snack',
+    dessert: 'dessert',
+    beverage: 'beverage'
+};
+
+const inferDishReplacementGroup = (dish = null) => {
+    const cat = String(dish?.category || '').trim().toLowerCase();
+    if (cat && REPLACEMENT_CATEGORY_GROUP[cat]) return REPLACEMENT_CATEGORY_GROUP[cat];
+    const name = normalizeText(dish?.name || '');
+    if (!name) return '';
+    if (/^(sữa(?! chua)|nước ép|nước cam|nước chanh|sinh tố|trà )/.test(name)) return 'beverage';
+    if (/^(canh |súp )/.test(name)) return 'soup';
+    if (/^(bánh flan|flan |sữa chua|chè |trái cây|hoa quả|chuối|táo |lê |nho |đu đủ|dưa hấu)/.test(name)) return 'dessert';
+    return cat || '';
+};
+
+const isReplacementCategoryCompatible = (repDoc, sourceDish) => {
+    const repGroup = inferDishReplacementGroup(repDoc);
+    const srcGroup = inferDishReplacementGroup(sourceDish);
+    if (!repGroup || !srcGroup) return !repGroup && !srcGroup;
+    return repGroup === srcGroup;
+};
+
+/** Trả về lý do món thay thế KHÔNG an toàn với toàn bộ dị nguyên, chế độ ăn và độ mềm của trẻ ('' nếu an toàn). */
+const findReplacementSafetyIssue = (
+    repDoc,
+    profile = {},
+    { isLunarFastingDay = false, mealType = '', treatSeaweedAsSeafood = false } = {}
+) => {
+    const repAllergens = new Set((repDoc?.allergens || []).map(normalizeAllergen).filter(Boolean));
+    const repFlags = new Set(repDoc?.dietaryFlags || []);
+    const repText = normalizeText(`${repDoc?.name || ''} ${(repDoc?.ingredients || []).map((i) => i.ingredientName || '').join(' ')}`);
+    for (const al of profile.trueAllergies || []) {
+        const code = al.allergenCode;
+        if ((code !== 'other' && repAllergens.has(code)) || (code === 'other' && al.note && repText.includes(normalizeText(al.note)))) {
+            return `Món thay thế "${repDoc.name}" cũng chứa dị nguyên ${al.allergenLabel || ALLERGEN_LABELS_VI[code] || code} của trẻ`;
+        }
+    }
+    const rules = new Set(profile.dietaryRestrictions || []);
+    const hit =
+        (rules.has('vegetarian') && (repFlags.has('contains_animal_meat') || repAllergens.has('egg')) && 'vegetarian') ||
+        (rules.has('vegetarian_lunar') && isLunarFastingDay && repFlags.has('contains_animal_meat') && 'vegetarian_lunar') ||
+        (rules.has('no_pork') && repFlags.has('contains_pork') && 'no_pork') ||
+        (rules.has('no_beef') && repFlags.has('contains_beef') && 'no_beef') ||
+        (rules.has('no_seafood') &&
+            (repFlags.has('contains_fish') || repFlags.has('contains_shellfish') || (treatSeaweedAsSeafood && repFlags.has('contains_seaweed'))) &&
+            'no_seafood') ||
+        (rules.has('no_allium') && repFlags.has('contains_allium') && 'no_allium') ||
+        (rules.has('low_sugar_no_spicy') && repFlags.has('high_sugar_or_spicy') && 'low_sugar_no_spicy') ||
+        (rules.has('g6pd_deficiency') && repFlags.has('contains_fava_bean') && 'g6pd_deficiency') ||
+        '';
+    if (hit) {
+        return `Món thay thế "${repDoc.name}" không phù hợp chế độ ${DIETARY_RESTRICTION_LABELS_VI[hit]} của trẻ`;
+    }
+
+    // Kiểm tra đồng thời độ mềm thức ăn (foodTexture) của từng trẻ
+    const repTexture = repDoc?.servingTextureLevel || 'regular';
+    if (
+        profile.foodTexture === 'porridge_pureed' &&
+        repTexture === 'regular' &&
+        ['breakfast', 'lunch.mainDish', 'lunch.stirFryDish', 'dinner'].includes(mealType)
+    ) {
+        return `Món thay thế "${repDoc.name}" không phù hợp độ mềm (${FOOD_TEXTURE_LABELS_VI.porridge_pureed}) của trẻ`;
+    }
+    if (
+        profile.foodTexture === 'soft_rice' &&
+        repTexture === 'regular' &&
+        mealType === 'lunch.mainDish' &&
+        /^cơm /i.test(String(repDoc?.name || '').trim())
+    ) {
+        return `Món thay thế "${repDoc.name}" là cơm thường, không phù hợp độ mềm (${FOOD_TEXTURE_LABELS_VI.soft_rice}) của trẻ`;
+    }
+    return '';
+};
+
+/** Lập bảng tra món thay thế: ưu tiên (món gốc, dị nguyên) -> món gốc; bản ghi cũ chỉ theo dị nguyên làm dự phòng. */
+const buildSubstitutionLookup = (substitutions = [], dishLookupMap = {}) => {
+    const subByDishId = new Map();
+    const subByAllergen = new Map();
+    (substitutions || []).forEach((sub) => {
+        if (!sub) return;
+        const hasExplicitRepId = Boolean(sub.replacementDishId);
+        const catalogRepDoc = hasExplicitRepId ? dishLookupMap[String(sub.replacementDishId)] || null : null;
+        const repName = catalogRepDoc?.name || String(sub.replacementDishName || '').trim();
+        const effectiveRepDoc = catalogRepDoc || (repName ? enrichDishScientificProfile({ name: repName }) : null);
+        const normalizedSub = {
+            replacementDishId: catalogRepDoc?._id || sub.replacementDishId || null,
+            replacementDishName: repName,
+            repDoc: effectiveRepDoc,
+            isCatalogDish: Boolean(catalogRepDoc),
+            missingCatalogDish: hasExplicitRepId && !catalogRepDoc
+        };
+        const subAllergenKey = sub.allergen || sub.allergenCode;
+        if (sub.dishId) {
+            if (subAllergenKey) subByDishId.set(`${String(sub.dishId)}|${normalizeAllergen(subAllergenKey)}`, normalizedSub);
+            if (!subByDishId.has(String(sub.dishId))) subByDishId.set(String(sub.dishId), normalizedSub);
+        } else if (subAllergenKey) {
+            subByAllergen.set(normalizeAllergen(subAllergenKey), normalizedSub);
+        }
+    });
+    return { subByDishId, subByAllergen };
+};
+
+/**
+ * Chọn món thay thế cho 1 xung đột của 1 trẻ. Dùng CHUNG cho kiểm tra thực đơn tuần, suất ăn ngày và kế hoạch đi chợ.
+ * Món thay thế (kể cả gắn đúng mã món gốc) phải CÙNG NHÓM THỰC PHẨM và an toàn với TOÀN BỘ dị nguyên, chế độ ăn và độ mềm của trẻ.
+ */
+const matchSafeReplacement = ({
+    item,
+    dishDoc,
+    code,
+    profile,
+    lookup,
+    isLunarFastingDay = false,
+    mealType = '',
+    treatSeaweedAsSeafood = false
+}) => {
+    const { subByDishId, subByAllergen } = lookup;
+    let matchedSub = (item?.dishId &&
+        (subByDishId.get(`${String(item.dishId)}|${code}`) || subByDishId.get(String(item.dishId)))) || null;
+    if (!matchedSub) {
+        // Bản ghi cũ chỉ theo dị nguyên: chỉ áp dụng cho món CÙNG NHÓM, khác nhóm thì bỏ qua (không coi là lỗi)
+        const byAllergen = subByAllergen.get(code) || null;
+        if (byAllergen && !byAllergen.missingCatalogDish && isReplacementCategoryCompatible(byAllergen.repDoc, dishDoc)) {
+            matchedSub = byAllergen;
+        }
+    }
+    let replacementSafetyIssue = '';
+    if (matchedSub?.missingCatalogDish) {
+        replacementSafetyIssue = 'Món thay thế đã chọn không tồn tại trong danh mục món ăn hợp lệ của trường';
+    } else if (matchedSub?.repDoc && matchedSub.isCatalogDish && !isReplacementCategoryCompatible(matchedSub.repDoc, dishDoc)) {
+        replacementSafetyIssue = `Món thay thế "${matchedSub.repDoc.name}" khác nhóm thực phẩm với "${dishDoc?.name || item?.dishName || ''}"`;
+    } else if (matchedSub?.repDoc && !matchedSub.isCatalogDish) {
+        // Bản ghi chỉ có chuỗi tên (ví dụ "Khay ăn riêng không chứa cá" hoặc tên món nháp):
+        // nếu suy ra rõ nhóm thực phẩm khác nhau (vd sữa thay bằng bánh flan) hoặc chứa dị nguyên/kiêng khem thì chặn.
+        const repInferredGroup = inferDishReplacementGroup(matchedSub.repDoc);
+        const srcInferredGroup = inferDishReplacementGroup(dishDoc);
+        if (repInferredGroup && srcInferredGroup && repInferredGroup !== srcInferredGroup) {
+            replacementSafetyIssue = `Món thay thế "${matchedSub.replacementDishName}" khác nhóm thực phẩm với "${dishDoc?.name || item?.dishName || ''}"`;
+        } else {
+            replacementSafetyIssue = findReplacementSafetyIssue(matchedSub.repDoc, profile, {
+                isLunarFastingDay,
+                mealType,
+                treatSeaweedAsSeafood
+            });
+        }
+    } else if (matchedSub?.repDoc) {
+        replacementSafetyIssue = findReplacementSafetyIssue(matchedSub.repDoc, profile, {
+            isLunarFastingDay,
+            mealType,
+            treatSeaweedAsSeafood
+        });
+    }
+    if (replacementSafetyIssue) matchedSub = null;
+    return { matchedSub, replacementSafetyIssue };
+};
+
+const resolveTreatSeaweedAsSeafood = async (tenantId = null, options = {}) => {
+    if (typeof options?.treatSeaweedAsSeafood === 'boolean') return options.treatSeaweedAsSeafood;
+    if (!tenantId) return false;
+    try {
+        const tenant = await Tenant.findById(tenantId).select('config settings').lean();
+        return Boolean(tenant?.config?.treatSeaweedAsSeafood ?? tenant?.settings?.treatSeaweedAsSeafood);
+    } catch {
+        return false;
+    }
+};
+
+const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tenantId = null, substitutions = [], options = {}) => {
     if (!classroomIdOrIds || !days || !days.length) return [];
     const tenantFilter = buildServiceTenantFilter(tenantId);
     const classIdArray = Array.isArray(classroomIdOrIds) ? classroomIdOrIds : [classroomIdOrIds];
     if (!classIdArray.length) return [];
+    const treatSeaweedAsSeafood = await resolveTreatSeaweedAsSeafood(tenantId, options);
 
     const [students, classrooms] = await Promise.all([
         Student.find({
@@ -510,20 +699,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
         });
     }
 
-    const subByDishId = new Map();
-    const subByAllergen = new Map();
-    (substitutions || []).forEach((sub) => {
-        if (!sub) return;
-        const repDoc = sub.replacementDishId ? dishLookupMap[String(sub.replacementDishId)] : null;
-        const repName = repDoc?.name || String(sub.replacementDishName || '').trim();
-        const normalizedSub = {
-            replacementDishId: repDoc?._id || sub.replacementDishId || null,
-            replacementDishName: repName
-        };
-        if (sub.dishId) subByDishId.set(String(sub.dishId), normalizedSub);
-        const subAllergenKey = sub.allergen || sub.allergenCode;
-        if (subAllergenKey) subByAllergen.set(normalizeAllergen(subAllergenKey), normalizedSub);
-    });
+    const substitutionLookup = buildSubstitutionLookup(substitutions, dishLookupMap);
 
     const warnings = [];
 
@@ -533,6 +709,9 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
     }));
 
     days.forEach((day) => {
+        // Ăn chay Rằm / Mùng 1: chỉ áp dụng đúng ngày âm lịch. Thiếu ngày cụ thể thì vẫn cảnh báo (an toàn).
+        const dayLunarDate = day?.date ? getVietnameseLunarDate(day.date) : null;
+        const isLunarFastingDayForMenu = dayLunarDate ? (dayLunarDate.day === 1 || dayLunarDate.day === 15) : true;
         const mealItems = [
             ...toMealItems(day.breakfast).map((item) => ({ type: 'breakfast', item })),
             ...toMealItems(day.morningSnack).map((item) => ({ type: 'morningSnack', item })),
@@ -565,11 +744,19 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                     warningType = 'allergy',
                     defaultAction = ''
                 }) => {
-                    const matchedSub =
-                        (item.dishId && subByDishId.get(String(item.dishId))) ||
-                        subByAllergen.get(code) ||
-                        null;
-                    const resolvedReplacementName = matchedSub?.replacementDishName || defaultAction;
+                    const { matchedSub, replacementSafetyIssue } = matchSafeReplacement({
+                        item,
+                        dishDoc,
+                        code,
+                        profile,
+                        lookup: substitutionLookup,
+                        isLunarFastingDay: isLunarFastingDayForMenu,
+                        mealType,
+                        treatSeaweedAsSeafood
+                    });
+                    const resolvedReplacementName = replacementSafetyIssue
+                        ? ''
+                        : (matchedSub?.replacementDishName || defaultAction);
                     warnings.push({
                         studentId: student._id,
                         studentName: student.fullName,
@@ -584,9 +771,18 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                         dishName,
                         dayOfWeek: day.dayOfWeek,
                         mealType,
-                        replacementDishId: matchedSub?.replacementDishId || null,
+                        replacementDishId: matchedSub?.isCatalogDish ? matchedSub.replacementDishId : null,
                         replacementDishName: resolvedReplacementName,
-                        resolved: Boolean(matchedSub?.replacementDishName || warningType !== 'allergy')
+                        replacementSafetyIssue,
+                        // Phương án thay thế bị loại -> resolved = false ở mọi loại cảnh báo.
+                        // Dị ứng nặng / sốc phản vệ: bắt buộc có món thay thế cụ thể thuộc danh mục món ăn.
+                        resolved: replacementSafetyIssue
+                            ? false
+                            : (warningType !== 'allergy'
+                                ? true
+                                : (['severe', 'anaphylaxis'].includes(severity)
+                                    ? Boolean(matchedSub?.isCatalogDish)
+                                    : Boolean(matchedSub?.replacementDishName)))
                     });
                 };
 
@@ -617,12 +813,17 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                             defaultAction: 'Bố trí khay ăn chay riêng (đậu phụ / nấm / rau củ)'
                         });
                     } else if (rule === 'vegetarian_lunar' && dishFlags.has('contains_animal_meat')) {
+                        if (!isLunarFastingDayForMenu) continue;
                         pushConflict({
                             code: 'vegetarian_lunar',
-                            label: DIETARY_RESTRICTION_LABELS_VI.vegetarian_lunar,
+                            label: dayLunarDate
+                                ? `${DIETARY_RESTRICTION_LABELS_VI.vegetarian_lunar} (${dayLunarDate.day === 1 ? 'Mùng 1' : 'Rằm'} tháng ${dayLunarDate.month}${dayLunarDate.isLeapMonth ? ' nhuận' : ''} Âm lịch)`
+                                : DIETARY_RESTRICTION_LABELS_VI.vegetarian_lunar,
                             severity: 'mild',
                             warningType: 'dietary',
-                            defaultAction: 'Đổi sang khay chay nếu trùng ngày Rằm / Mùng 1 Âm lịch'
+                            defaultAction: dayLunarDate
+                                ? 'Bố trí khay chay riêng (đậu phụ / nấm / rau củ) cho ngày ăn chay Âm lịch'
+                                : 'Đổi sang khay chay nếu trùng ngày Rằm / Mùng 1 Âm lịch'
                         });
                     } else if (rule === 'no_pork' && dishFlags.has('contains_pork')) {
                         pushConflict({
@@ -642,7 +843,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                         });
                     } else if (
                         rule === 'no_seafood' &&
-                        (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish'))
+                        (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish') || (treatSeaweedAsSeafood && dishFlags.has('contains_seaweed')))
                     ) {
                         pushConflict({
                             code: 'no_seafood',
@@ -871,23 +1072,21 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
 /**
  * Đánh giá xung đột thực đơn trong ngày cho danh sách học sinh cụ thể của 1 lớp (in-memory, không sinh N+1 query).
  */
-const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitutions = [], dishLookupMap = {}) => {
+const evaluateDayStudentMealConflicts = (
+    students = [],
+    dayObj = null,
+    substitutions = [],
+    dishLookupMap = {},
+    serviceDate = null,
+    options = {}
+) => {
     if (!dayObj || !students.length) return new Map();
 
-    const subByDishId = new Map();
-    const subByAllergen = new Map();
-    (substitutions || []).forEach((sub) => {
-        if (!sub) return;
-        const repDoc = sub.replacementDishId ? dishLookupMap[String(sub.replacementDishId)] : null;
-        const repName = repDoc?.name || String(sub.replacementDishName || '').trim();
-        const normalizedSub = {
-            replacementDishId: repDoc?._id || sub.replacementDishId || null,
-            replacementDishName: repName
-        };
-        if (sub.dishId) subByDishId.set(String(sub.dishId), normalizedSub);
-        const subKey = sub.allergen || sub.allergenCode;
-        if (subKey) subByAllergen.set(normalizeAllergen(subKey), normalizedSub);
-    });
+    const treatSeaweedAsSeafood = Boolean(options?.treatSeaweedAsSeafood);
+    const substitutionLookup = buildSubstitutionLookup(substitutions, dishLookupMap);
+    // Ăn chay Rằm / Mùng 1 Âm lịch: tách khay chay đúng ngày âm lịch của ngày phục vụ
+    const serviceLunarDate = serviceDate || dayObj.date ? getVietnameseLunarDate(serviceDate || dayObj.date) : null;
+    const isLunarFastingServiceDay = Boolean(serviceLunarDate && (serviceLunarDate.day === 1 || serviceLunarDate.day === 15));
 
     const mealEntries = [
         ...toMealItems(dayObj.breakfast).map((item) => ({ baseMeal: 'breakfast', slotType: 'breakfast', item })),
@@ -896,7 +1095,8 @@ const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitut
         ...toLunchItems(dayObj.lunch, 'stirFryDishes', 'stirFryDish').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.stirFryDish', item })),
         ...toLunchItems(dayObj.lunch, 'soupDishes', 'soupDish').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.soupDish', item })),
         ...toLunchItems(dayObj.lunch, 'desserts', 'dessert').map((item) => ({ baseMeal: 'lunch', slotType: 'lunch.dessert', item })),
-        ...toMealItems(dayObj.afternoonSnack).map((item) => ({ baseMeal: 'afternoonSnack', slotType: 'afternoonSnack', item }))
+        ...toMealItems(dayObj.afternoonSnack).map((item) => ({ baseMeal: 'afternoonSnack', slotType: 'afternoonSnack', item })),
+        ...toMealItems(dayObj.dinner).map((item) => ({ baseMeal: 'dinner', slotType: 'dinner', item }))
     ];
 
     const conflictsByStudent = new Map();
@@ -916,8 +1116,19 @@ const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitut
         profiles.forEach(({ student, profile }) => {
             const sid = String(student._id);
             const recordHit = (code, label, severity, warningType, defaultAction) => {
-                const matchedSub = (item.dishId && subByDishId.get(String(item.dishId))) || subByAllergen.get(code) || null;
-                const replacementDishName = matchedSub?.replacementDishName || defaultAction || 'Khay chế biến riêng không chứa dị nguyên';
+                const { matchedSub, replacementSafetyIssue } = matchSafeReplacement({
+                    item,
+                    dishDoc,
+                    code,
+                    profile,
+                    lookup: substitutionLookup,
+                    isLunarFastingDay: isLunarFastingServiceDay,
+                    mealType: slotType,
+                    treatSeaweedAsSeafood
+                });
+                const replacementDishName = replacementSafetyIssue
+                    ? ''
+                    : (matchedSub?.replacementDishName || defaultAction || 'Khay chế biến riêng không chứa dị nguyên');
                 if (!conflictsByStudent.has(sid)) conflictsByStudent.set(sid, []);
                 conflictsByStudent.get(sid).push({
                     baseMeal,
@@ -928,8 +1139,9 @@ const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitut
                     label,
                     severity,
                     warningType,
-                    replacementDishId: matchedSub?.replacementDishId || null,
-                    replacementDishName
+                    replacementDishId: matchedSub?.isCatalogDish ? matchedSub.replacementDishId : null,
+                    replacementDishName,
+                    replacementSafetyIssue
                 });
             };
 
@@ -946,11 +1158,22 @@ const evaluateDayStudentMealConflicts = (students = [], dayObj = null, substitut
             for (const rule of profile.dietaryRestrictions) {
                 if (rule === 'vegetarian' && (dishFlags.has('contains_animal_meat') || dishAllergens.includes('egg'))) {
                     recordHit('vegetarian', DIETARY_RESTRICTION_LABELS_VI.vegetarian, 'moderate', 'dietary', 'Khay ăn chay riêng');
+                } else if (rule === 'vegetarian_lunar' && isLunarFastingServiceDay && dishFlags.has('contains_animal_meat')) {
+                    recordHit(
+                        'vegetarian_lunar',
+                        `${DIETARY_RESTRICTION_LABELS_VI.vegetarian_lunar} (${serviceLunarDate.day === 1 ? 'Mùng 1' : 'Rằm'} tháng ${serviceLunarDate.month} Âm lịch)`,
+                        'mild',
+                        'dietary',
+                        'Khay chay riêng (đậu phụ / nấm / rau củ) cho ngày ăn chay Âm lịch'
+                    );
                 } else if (rule === 'no_pork' && dishFlags.has('contains_pork')) {
                     recordHit('no_pork', DIETARY_RESTRICTION_LABELS_VI.no_pork, 'moderate', 'dietary', 'Đổi sang khay đạm gà / cá / bò');
                 } else if (rule === 'no_beef' && dishFlags.has('contains_beef')) {
                     recordHit('no_beef', DIETARY_RESTRICTION_LABELS_VI.no_beef, 'moderate', 'dietary', 'Đổi sang khay đạm gà / heo / cá');
-                } else if (rule === 'no_seafood' && (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish'))) {
+                } else if (
+                    rule === 'no_seafood' &&
+                    (dishFlags.has('contains_fish') || dishFlags.has('contains_shellfish') || (treatSeaweedAsSeafood && dishFlags.has('contains_seaweed')))
+                ) {
                     recordHit('no_seafood', DIETARY_RESTRICTION_LABELS_VI.no_seafood, 'severe', 'dietary', 'Đổi sang khay thịt gà / heo');
                 } else if (rule === 'no_allium' && dishFlags.has('contains_allium')) {
                     recordHit('no_allium', DIETARY_RESTRICTION_LABELS_VI.no_allium, 'mild', 'dietary', 'Múc riêng trước khi nêm hành tỏi');
@@ -1068,6 +1291,8 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         });
     });
 
+    const treatSeaweedAsSeafood = await resolveTreatSeaweedAsSeafood(tenantId);
+
     const dishLookupMap = {};
     if (dishIdSet.size > 0) {
         const sharedOrTenantFilter = tenantId
@@ -1116,7 +1341,9 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
             classStudents,
             todayMenuDay,
             classMenu?.allergySubstitutions || [],
-            dishLookupMap
+            dishLookupMap,
+            dateKey,
+            { treatSeaweedAsSeafood }
         );
 
         const presentStudents = [];
@@ -1265,6 +1492,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 projectedAllergyTraysCount: projectedAllergyTrays.length,
                 projectedAllergyTrays,
                 excludedTotalCount: excludedSet.size,
+                projectedExcludedCount: projectedMealExcludedSet.size,
                 cancelledByEventCount: cancelledEventStudentIds.size,
                 bringOwnMealCount: [...bringOwnMealPresentSet].filter((id) => !cancelledEventStudentIds.has(id)).length,
                 isEntireClassCancelled: approvedCancellations.some(
@@ -1320,9 +1548,14 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         const excludedServingsCount = primaryMeal.excludedTotalCount;
 
         // Dự kiến suất ăn cho ngày tương lai (hoặc sáng sớm chưa điểm danh xong): Sĩ số - Đơn nghỉ phép đã duyệt - Cắt suất - Tự mang đồ
-        const projectedServings = mealBreakdown.lunch.projectedServings > 0
-            ? mealBreakdown.lunch.projectedServings
-            : Math.max(0, ...activeScheduleMeals.map((m) => mealBreakdown[m]?.projectedServings || 0));
+        // Bữa đại diện của chế độ dự kiến phải tính theo số DỰ KIẾN (không theo điểm danh thực tế),
+        // để khi cả lớp cắt Bữa trưa thì thẻ lớp ghi rõ đang hiển thị bữa nào thay vì gắn nhãn "trưa".
+        let projectedRepresentativeMealKey = 'lunch';
+        if (mealBreakdown.lunch.projectedServings === 0) {
+            const fallbackProjectedMeal = activeScheduleMeals.find((m) => (mealBreakdown[m]?.projectedServings || 0) > 0);
+            if (fallbackProjectedMeal) projectedRepresentativeMealKey = fallbackProjectedMeal;
+        }
+        const projectedServings = mealBreakdown[projectedRepresentativeMealKey].projectedServings;
 
         // Xác định trạng thái Chốt báo Bếp buổi sáng (mốc 08:30) & Trẻ đi muộn phát sinh sau khi chốt
         let morningReportStatus = 'awaiting_teacher_confirm';
@@ -1364,6 +1597,10 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
             campus: classroom.campus || 'Cơ sở chính',
             hasPublishedMenuToday: Boolean(todayMenuDay),
             representativeMealKey,
+            projectedRepresentativeMealKey,
+            isLunchCancelledForEntireClass: mealBreakdown.lunch.isEntireClassCancelled,
+            lunchKitchenServings: mealBreakdown.lunch.kitchenServings,
+            lunchProjectedServings: mealBreakdown.lunch.projectedServings,
             totalEnrolledStudents: classStudents.length,
             actualPresentStudents: presentStudents.length,
             lateStudents,
@@ -1441,12 +1678,63 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         totalProjectedServings: classBreakdown.reduce((sum, item) => sum + item.projectedServings, 0),
         totalStandardServings: classBreakdown.reduce((sum, item) => sum + item.standardServingsCount, 0),
         totalAllergyTrays: classBreakdown.reduce((sum, item) => sum + item.allergyTraysCount, 0),
-        totalExcludedServings: classBreakdown.reduce((sum, item) => sum + item.excludedServingsCount, 0),
+        // Số suất đã trừ tính theo BỮA TRƯA (lớp cắt cả bữa trưa có bữa đại diện là bữa xế -> không được ra 0)
+        totalExcludedServings: classBreakdown.reduce((sum, item) => sum + (item.mealBreakdown?.lunch?.excludedTotalCount || 0), 0),
+        // Tổng theo đúng từng bữa: tổng "đại diện" ở trên cộng lẫn bữa xế của lớp đã cắt trưa với bữa trưa của lớp khác,
+        // nên Bếp/đi chợ phải dùng các tổng theo bữa dưới đây (đặc biệt `lunch`).
+        totalsByMeal: MEAL_SLOTS.reduce((acc, mealKey) => {
+            acc[mealKey] = classBreakdown.reduce((sum, item) => {
+                const info = item.mealBreakdown?.[mealKey] || {};
+                sum.kitchenServings += info.kitchenServings || 0;
+                sum.projectedServings += info.projectedServings || 0;
+                sum.allergyTrays += info.allergyTraysCount || 0;
+                sum.projectedAllergyTrays += info.projectedAllergyTraysCount || 0;
+                sum.excludedServings += info.excludedTotalCount || 0;
+                sum.projectedExcludedServings += info.projectedExcludedCount || 0;
+                return sum;
+            }, { kitchenServings: 0, projectedServings: 0, allergyTrays: 0, projectedAllergyTrays: 0, excludedServings: 0, projectedExcludedServings: 0 });
+            return acc;
+        }, {}),
         totalBringOwnMealStudents: classBreakdown.reduce((sum, item) => sum + item.bringOwnMealCount, 0),
         totalLateAdditions: classBreakdown.reduce((sum, item) => sum + (item.morningReport?.lateAdditionsCount || 0), 0),
         confirmedClassesCount: classBreakdown.filter((item) => item.morningReport?.status === 'teacher_confirmed').length,
         pendingLateCancellationsCount: classBreakdown.reduce((sum, item) => sum + (item.pendingCancellations?.length || 0), 0),
         classBreakdown
+    };
+};
+
+/**
+ * Định mức tiền ăn trong ngày theo Biểu phí của trường (FeeSchedule.mealFee theo tháng, quy ra ngày = mealFee / 22
+ * giống phần hoàn tiền ăn của Kế toán). Biểu phí riêng của lớp ưu tiên hơn biểu phí toàn trường.
+ * @param {Array<{classroomId, className, servings}>} classServings
+ */
+const resolveDailyMealBudget = async (tenantFilter, dateKey, classServings = []) => {
+    const [yy, mm] = dateKey.split('-');
+    const feeSchedules = await FeeSchedule.find({ ...tenantFilter, period: `${mm}-${yy}` })
+        .select('classroomId mealFee')
+        .lean();
+    const schoolWideFee = feeSchedules.find((f) => !f.classroomId && Number(f.mealFee) > 0) || null;
+    const feeByClass = new Map(feeSchedules.filter((f) => f.classroomId).map((f) => [String(f.classroomId), f]));
+    let totalMealRevenueBudget = 0;
+    let servingsWithRate = 0;
+    const classesMissingMealRate = [];
+    classServings.forEach((cls) => {
+        const fee = feeByClass.get(String(cls.classroomId)) || schoolWideFee;
+        const dailyRate = fee && Number(fee.mealFee) > 0 ? Math.round(Number(fee.mealFee) / MEAL_FEE_BILLABLE_DAYS_PER_MONTH) : 0;
+        if (!dailyRate) {
+            if (cls.servings > 0) classesMissingMealRate.push(cls.className);
+            return;
+        }
+        totalMealRevenueBudget += dailyRate * (cls.servings || 0);
+        servingsWithRate += cls.servings || 0;
+    });
+    return {
+        totalMealRevenueBudget,
+        servingsWithRate,
+        classesMissingMealRate,
+        standardMealRatePerStudent: servingsWithRate > 0 ? Math.round(totalMealRevenueBudget / servingsWithRate) : 0,
+        mealRateSource: feeSchedules.some((f) => Number(f.mealFee) > 0) ? 'fee_schedule' : 'not_configured',
+        mealRatePeriod: `${mm}-${yy}`
     };
 };
 
@@ -1472,8 +1760,17 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
 
     const totalIngredientCost = exportTransactions.reduce((sum, item) => sum + (item.totalAmount || 0), 0);
 
-    const standardMealRatePerStudent = 35000;
-    const totalMealRevenueBudget = totalRecommendedServings * standardMealRatePerStudent;
+    const {
+        totalMealRevenueBudget,
+        classesMissingMealRate,
+        standardMealRatePerStudent,
+        mealRateSource,
+        mealRatePeriod
+    } = await resolveDailyMealBudget(
+        tenantFilter,
+        dateKey,
+        classBreakdown.map((cls) => ({ classroomId: cls.classroomId, className: cls.className, servings: cls.recommendedServings }))
+    );
     const actualCostPerStudent = totalRecommendedServings > 0 ? Math.round(totalIngredientCost / totalRecommendedServings) : 0;
     const balance = totalMealRevenueBudget - totalIngredientCost;
     const budgetUtilizationPercent = totalMealRevenueBudget > 0
@@ -1494,6 +1791,10 @@ const calculateDailyMealReport = async (date, tenantId = null) => {
         totalStudentsPresent,
         classBreakdown,
         standardMealRatePerStudent,
+        mealRateSource,
+        mealRatePeriod,
+        classesMissingMealRate,
+        isOverMealBudget: totalMealRevenueBudget > 0 && totalIngredientCost > totalMealRevenueBudget,
         totalMealRevenueBudget,
         totalIngredientCost,
         actualCostPerStudent,
@@ -1840,8 +2141,10 @@ module.exports = {
     cleanTestTag,
     normalizeRealKitchenDataForTenant,
     checkAllergyAndDiseaseConflicts,
+    evaluateDayStudentMealConflicts,
     getSchoolAllergiesOverview,
     calculateDailyMealReport,
+    resolveDailyMealBudget,
     calculateDailyServingPlan,
     cloneWeeklyMenu,
     getInventoryAlerts,

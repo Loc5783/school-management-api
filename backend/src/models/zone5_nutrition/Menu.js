@@ -193,6 +193,8 @@ const MenuSchema = new mongoose.Schema({
         enum: ['standard_moet', 'full_boarding_breakfast'],
         default: 'full_boarding_breakfast'
     },
+    // Lưu ý thẩm định dinh dưỡng lúc gửi duyệt (kcal / P:L:G / lặp món) cho người duyệt xem
+    nutritionReviewWarnings: { type: [String], default: () => [] },
     legalBasisCodes: {
         type: [String],
         default: () => ['VBHN_01_2021_BGDDT', 'TT_51_2020_BGDDT', 'BANG_TPTP_VN_2017_BYT', 'QD_1246_2017_BYT']
@@ -235,6 +237,7 @@ const MenuSchema = new mongoose.Schema({
         mealType: String,
         replacementDishId: { type: mongoose.Schema.Types.ObjectId, ref: 'Dish', default: null },
         replacementDishName: { type: String, default: '' },
+        replacementSafetyIssue: { type: String, default: '' },
         resolved: { type: Boolean, default: false }
     }],
     status: {

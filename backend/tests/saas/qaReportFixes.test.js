@@ -391,7 +391,12 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
         mainDishes: [{ dishName: 'Thịt kho trứng', calories: 350 }],
         soupDishes: [{ dishName: 'Canh bí đỏ', calories: 100 }]
       },
-      afternoonSnack: { dishName: 'Sữa chua', calories: 110, items: [{ dishName: 'Sữa chua', calories: 110 }] }
+      afternoonSnack: { dishName: 'Sữa chua', calories: 110, items: [{ dishName: 'Sữa chua', calories: 110 }] },
+      // Tổng ngày = 250 + 120 + 350 + 100 + 110 (thẩm định dinh dưỡng khi duyệt đọc các tổng này)
+      totalCalories: 930,
+      totalProtein: 35,
+      totalFat: 31,
+      totalCarbs: 128
     }));
 
     const menuDoc = await Menu.create({
@@ -409,7 +414,8 @@ describe('QA & Security Evaluation Fixes — Full Replica Set Verification (phas
 
     const menuApprove = await request(app)
       .post(`/api/nutrition/menus/${menuDoc._id}/approve`)
-      .set('Authorization', `Bearer ${tokenAdminA}`);
+      .set('Authorization', `Bearer ${tokenAdminA}`)
+      .send({ note: 'Đã xem lưu ý lặp món chính, chấp thuận' });
     expect(menuApprove.status).toBe(200);
     expect(menuApprove.body.data.status).toBe('published');
   });

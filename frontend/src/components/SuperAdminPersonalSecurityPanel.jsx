@@ -542,6 +542,15 @@ export default function SuperAdminPersonalSecurityPanel({
             </div>
           </div>
 
+          {me?.twoFactorSetupRequired && (
+            <div
+              role="alert"
+              style={{ margin: '4px 0 12px', padding: '12px 14px', borderRadius: 12, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontWeight: 700 }}
+            >
+              Hệ thống đã có trường đang hoạt động. Tài khoản Quản trị Tổng vào được mọi trường nên BẮT BUỘC bật Xác thực 2 lớp ngay.
+            </div>
+          )}
+
           {twoFactorNotice && (
             <div
               className={twoFactorNotice.type === 'error' ? 'form-error' : 'timekeeping-notice success'}
@@ -988,8 +997,13 @@ export default function SuperAdminPersonalSecurityPanel({
               </div>
             )}
 
-            {/* KHU VỰC TẮT 2FA NẾU ĐANG BẬT */}
-            {twoFactorEnabled && (
+            {/* KHU VỰC TẮT 2FA NẾU ĐANG BẬT (ẩn khi đã có trường thật: máy chủ cũng từ chối tắt) */}
+            {twoFactorEnabled && me?.twoFactorRequired && (
+              <p style={{ marginTop: 4, fontSize: 13, color: '#475569' }}>
+                Không thể tắt 2FA khi hệ thống đã có trường đang hoạt động. Có thể đổi phương thức nhận mã.
+              </p>
+            )}
+            {twoFactorEnabled && !me?.twoFactorRequired && (
               <div
                 style={{
                   marginTop: 4,

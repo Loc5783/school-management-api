@@ -538,20 +538,46 @@ const switchAdmin2faMethod = async (admin, nextMethod) => {
   return buildSuperAdminUserDto(admin);
 };
 
+/**
+ * Trường "thật": đang hoạt động và không ở gói dùng thử. Khi đã có trường thật, tài khoản Quản trị Tổng
+ * (vào được mọi trường qua phiên hỗ trợ) không được phép tắt xác thực 2 lớp.
+ */
+const hasLiveTenants = async () => {
+  const Tenant = require('../models/zone1_system/Tenant');
+  return Boolean(await Tenant.exists({ status: 'active', subscriptionPlan: { $ne: 'trial' } }));
+};
+
 const disableAdmin2fa = async (admin, totpCode) => {
-  const available = resolveAdminAvailable2faMethods(admin);
-  if (admin.twoFactorEnabled && totpCode && String(totpCode).trim()) {
-    const clean = String(totpCode).trim();
+  if (admin.twoFactorEnabled) {
+    if (await hasLiveTenants()) {
+      const err = new Error('Hệ thống đã có trường đang hoạt động: không được tắt Xác thực 2 lớp của Quản trị Tổng. Có thể đổi phương thức (Ứng dụng / Gmail) thay vì tắt.');
+      err.statusCode = 409;
+      err.code = 'SUPERADMIN_2FA_REQUIRED';
+      throw err;
+    }
+    // Bắt buộc mã 2FA hiện tại: chỉ mật khẩu là không đủ để gỡ lớp bảo vệ thứ hai.
+    const clean = String(totpCode || '').trim();
+    if (!/^\d{6}$/.test(clean)) {
+      const err = new Error('Vui lòng nhập mã xác thực 2 lớp hiện tại (6 chữ số) để tắt 2FA');
+      err.statusCode = 400;
+      throw err;
+    }
+    const available = resolveAdminAvailable2faMethods(admin);
+    let verified = false;
     if (available.includes('totp')) {
       const plainSecret = readAdminPlainTotpSecret(admin);
-      if (plainSecret) {
-        const { valid } = verifyTotpWithStep(plainSecret, clean, TOTP_VERIFY_WINDOW_STEPS);
-        if (!valid && !(admin.pendingEmailOtpHash && verifyEmailOtpHash(admin.pendingEmailOtpHash, clean))) {
-          const err = new Error('Mã xác thực 2FA hiện tại không đúng');
-          err.statusCode = 401;
-          throw err;
-        }
-      }
+      if (plainSecret) verified = verifyTotpWithStep(plainSecret, clean, TOTP_VERIFY_WINDOW_STEPS).valid;
+    }
+    const emailOtpStillValid = admin.pendingEmailOtpHash
+      && admin.pendingEmailOtpExpiresAt
+      && new Date(admin.pendingEmailOtpExpiresAt) >= new Date();
+    if (!verified && emailOtpStillValid && verifyEmailOtpHash(admin.pendingEmailOtpHash, clean)) {
+      verified = true;
+    }
+    if (!verified) {
+      const err = new Error('Mã xác thực 2FA hiện tại không đúng hoặc đã hết hạn');
+      err.statusCode = 401;
+      throw err;
     }
   }
 

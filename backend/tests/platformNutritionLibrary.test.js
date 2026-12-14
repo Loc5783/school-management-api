@@ -231,8 +231,18 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
             recordedByName: 'Bếp Trưởng Mai'
         });
 
-        const safeDish = libRes.body.data.dishes.find((d) => !(d.allergens || []).length) || samplePlatformDish;
         const shrimpDish = libRes.body.data.dishes.find((d) => (d.allergens || []).includes('crustacean')) || samplePlatformDish;
+        // Thực đơn thử phải đạt định mức năng lượng (bị chặn nếu < 75% mức tối thiểu): chọn món an toàn đủ năng lượng
+        const safeCandidates = libRes.body.data.dishes.filter((d) => !(d.allergens || []).length);
+        const safeDish = safeCandidates.find((d) => {
+            const dayKcal = 4 * (Number(d.calories) || 0) + (Number(shrimpDish.calories) || 0);
+            return dayKcal >= 760 && dayKcal <= 1150;
+        }) || safeCandidates.sort((a, b) => (b.calories || 0) - (a.calories || 0))[0] || samplePlatformDish;
+        // Món thay thế phải CÙNG NHÓM MÓN với món gốc (món mặn thay món mặn) và không chứa dị nguyên của trẻ
+        const savoryCats = ['main_course', 'stir_fry', 'side_dish'];
+        const safeReplacementDish = libRes.body.data.dishes.find(
+            (d) => !(d.allergens || []).length && savoryCats.includes(d.category) && savoryCats.includes(shrimpDish.category)
+        ) || safeDish;
         const weekdayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
         const todayWeekday = weekdayNames[new Date(`${todayKey}T00:00:00.000Z`).getUTCDay()];
         const menuDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dow) => ({
@@ -269,7 +279,7 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
                     {
                         allergenCode: 'crustacean',
                         allergenLabel: 'Tôm, cua',
-                        replacementDishId: safeDish._id,
+                        replacementDishId: safeReplacementDish._id,
                         note: 'Múc khay an toàn riêng cho bé'
                     }
                 ],
@@ -336,14 +346,15 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
         expect(saAutoRes.body.data.compatibilityReport.valid).toBe(true);
         expect(saAutoRes.body.data.days).toHaveLength(5);
 
-        // 3. SuperAdmin cố tình lưu Thực đơn Mẫu ghép Sữa bò tươi + Nước cam chua chung Phụ sáng -> Chặn cứng 422
+        // 3. D10: Sữa bò tươi + Nước cam chua chỉ là lưu ý tiêu hóa (201); Mật ong cho lớp Mầm cháo <18th (infant) bị chặn cứng 422
         const milkDish = dishes.find((d) => d.code === 'HN_PS_01');
         const orangeDish = dishes.find((d) => d.code === 'HN_PS_03');
-        const badTplRes = await request(app)
+        const honeyDish = dishes.find((d) => d.code === 'HN_TM_02');
+        const milkCitrusTplRes = await request(app)
             .post('/api/multi-school/nutrition/menu-templates')
             .set('Authorization', `Bearer ${superAdminToken}`)
             .send({
-                name: 'Thực đơn lỗi kỵ sữa cam',
+                name: 'Thực đơn lưu ý giãn cách sữa cam',
                 targetAgeGroup: 'preschool',
                 season: 'all_year',
                 days: [
@@ -352,6 +363,25 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
                         breakfast: [salmonPorridge._id],
                         morningSnack: [milkDish._id, orangeDish._id],
                         lunch: { mainDishes: [salmonPorridge._id], soupDishes: [] },
+                        afternoonSnack: [milkDish._id]
+                    }
+                ]
+            });
+        expect(milkCitrusTplRes.status).toBe(201);
+
+        const badTplRes = await request(app)
+            .post('/api/multi-school/nutrition/menu-templates')
+            .set('Authorization', `Bearer ${superAdminToken}`)
+            .send({
+                name: 'Thực đơn lỗi mật ong nhũ nhi',
+                targetAgeGroup: 'infant',
+                season: 'all_year',
+                days: [
+                    {
+                        dayOfWeek: 'monday',
+                        breakfast: [salmonPorridge._id],
+                        morningSnack: [milkDish._id],
+                        lunch: { mainDishes: [honeyDish._id], soupDishes: [] },
                         afternoonSnack: [milkDish._id]
                     }
                 ]

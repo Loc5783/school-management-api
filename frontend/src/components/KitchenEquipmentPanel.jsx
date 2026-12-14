@@ -454,6 +454,11 @@ export default function KitchenEquipmentPanel({
                   {lastLog && (
                     <p className="chef-member-note">
                       Gần nhất ({formatDateVN(lastLog.maintenanceDate)}): {lastLog.description}
+                      {lastLog.previousNextMaintenanceDate &&
+                        lastLog.nextMaintenanceDate &&
+                        formatDateVN(lastLog.previousNextMaintenanceDate) !== formatDateVN(lastLog.nextMaintenanceDate) && (
+                          <> · Dời lịch bảo dưỡng {formatDateVN(lastLog.previousNextMaintenanceDate)} → {formatDateVN(lastLog.nextMaintenanceDate)}</>
+                        )}
                     </p>
                   )}
 

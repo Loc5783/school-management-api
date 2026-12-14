@@ -49,6 +49,31 @@ const formatAllergenLabelVi = (raw) => {
   return ALLERGEN_LABELS_VI[key] || raw || 'Dị nguyên';
 };
 
+const SERVING_MEAL_LABELS_VI = {
+  breakfast: 'bữa sáng',
+  morningSnack: 'bữa phụ sáng',
+  lunch: 'bữa trưa',
+  afternoonSnack: 'bữa xế chiều'
+};
+
+// Tổng suất Bữa trưa (bữa chính) theo đúng từng bữa; tránh cộng lẫn bữa xế của lớp đã cắt trưa.
+const lunchTotalOf = (plan, isFuture) => {
+  const lunch = plan?.totalsByMeal?.lunch;
+  if (lunch) return isFuture ? lunch.projectedServings : lunch.kitchenServings;
+  return isFuture ? plan?.totalProjectedServings : plan?.totalRecommendedServings;
+};
+
+// Ghi rõ bữa đang hiển thị khi số suất của lớp không phải Bữa trưa (VD: cả lớp đã cắt trưa).
+const representativeNoteOf = (cls, isFuture) => {
+  const key = isFuture ? cls?.projectedRepresentativeMealKey : cls?.representativeMealKey;
+  if (cls?.isLunchCancelledForEntireClass) {
+    return key && key !== 'lunch'
+      ? `Cả lớp đã cắt bữa trưa · số suất là ${SERVING_MEAL_LABELS_VI[key] || key}`
+      : 'Cả lớp đã cắt bữa trưa';
+  }
+  return '';
+};
+
 const today = () =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -302,7 +327,7 @@ export default function ChefDashboard() {
         (c) => `<tr>
           <td><strong>${esc(c.className)}</strong></td>
           <td style="text-align:center">${c.totalEnrolledStudents}</td>
-          <td style="text-align:center"><strong>${date > today() ? c.projectedServings : c.recommendedServings}</strong></td>
+          <td style="text-align:center"><strong>${date > today() ? c.projectedServings : c.recommendedServings}</strong>${representativeNoteOf(c, date > today()) ? `<br/><small>${esc(representativeNoteOf(c, date > today()))}</small>` : ''}</td>
           <td style="text-align:center">${c.standardServingsCount ?? c.recommendedServings}</td>
           <td style="text-align:center">${c.allergyTraysCount || 0}</td>
           <td>${c.excludedServingsCount > 0 ? `Trừ ${c.excludedServingsCount} suất cắt/mang riêng` : '—'}</td>
@@ -351,7 +376,7 @@ export default function ChefDashboard() {
         <button onclick="window.print()" style="padding:8px 16px;font-weight:700;cursor:pointer">In phiếu dán Bếp</button>
       </div>
       <div class="summary">
-        <div>Tổng suất nấu: <strong>${date > today() ? plan.totalProjectedServings : plan.totalRecommendedServings} suất</strong></div>
+        <div>Suất trưa cần nấu: <strong>${lunchTotalOf(plan, date > today())} suất</strong></div>
         <div>Suất thường: <strong>${plan.totalStandardServings ?? plan.totalRecommendedServings}</strong></div>
         <div>Khay dị ứng riêng: <strong>${plan.totalAllergyTrays || 0}</strong></div>
         <div>Lớp đã chốt: <strong>${plan.confirmedClassesCount || 0}/${(plan.classBreakdown || []).length}</strong></div>
@@ -444,8 +469,8 @@ export default function ChefDashboard() {
                 className="chef-metric chef-metric-main chef-metric-btn"
                 onClick={() => setActiveTab('today')}
               >
-                <small>{date > today() ? 'DỰ KIẾN ĐI CHỢ' : 'TỔNG SUẤT BẾP NẤU'}</small>
-                <strong>{date > today() ? plan.totalProjectedServings : plan.totalRecommendedServings}</strong>
+                <small>{date > today() ? 'DỰ KIẾN SUẤT TRƯA' : 'SUẤT TRƯA BẾP NẤU'}</small>
+                <strong>{lunchTotalOf(plan, date > today())}</strong>
                 <span>
                   {date > today()
                     ? `Theo sĩ số ${plan.totalEnrolledStudents} trừ đơn nghỉ`
@@ -597,6 +622,11 @@ export default function ChefDashboard() {
                                 ? `Điểm danh đủ · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
                                 : `Còn ${item.unmarkedCount} trẻ chưa điểm danh`}
                           </small>
+                          {representativeNoteOf(item, date > today()) && (
+                            <small style={{ color: '#9D174D', fontWeight: 800, display: 'block' }}>
+                              {representativeNoteOf(item, date > today())}
+                            </small>
+                          )}
                           {(item.excludedServingsCount || 0) > 0 && (
                             <small style={{ color: '#9D174D', fontWeight: 700, display: 'block' }}>
                               Trừ {item.excludedServingsCount} suất cắt / mang đồ riêng

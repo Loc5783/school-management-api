@@ -74,6 +74,15 @@ const getExpiryBadge = (expiryDate) => {
   return { text: `Hạn ${formatDateVN(expiryDate)}`, tone: 'ok' };
 };
 
+// Ưu tiên kết quả máy chủ tự tính (kitchenStaffComplianceService): thiếu số giấy / nơi khám = "Chưa có giấy tờ".
+const COMPLIANCE_TONE = { missing: 'muted', expired: 'danger', expiring_soon: 'warn', valid: 'ok' };
+const getComplianceBadge = (doc, fallbackExpiry) => {
+  if (doc?.status) {
+    return { text: doc.status === 'valid' ? `Hạn ${formatDateVN(fallbackExpiry)}` : doc.labelVi, tone: COMPLIANCE_TONE[doc.status] || 'muted' };
+  }
+  return getExpiryBadge(fallbackExpiry);
+};
+
 const createEmptyStaffForm = (existingCount = 0) => ({
   fullName: '',
   staffCode: `BEP-${String(existingCount + 1).padStart(2, '0')}`,
@@ -84,7 +93,9 @@ const createEmptyStaffForm = (existingCount = 0) => ({
   assignedTasks: [],
   foodSafetyCertNumber: '',
   foodSafetyExpiryDate: '',
+  healthCheckDate: '',
   healthCheckExpiryDate: '',
+  healthCheckHospital: '',
   notes: ''
 });
 
@@ -102,9 +113,9 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
     const onLeave = staffList.filter((s) => s.status === 'on_leave').length;
     const certAlerts = staffList.filter((s) => {
       if (s.status === 'resigned') return false;
-      const fs = getExpiryBadge(s.foodSafetyCert?.expiryDate);
-      const hc = getExpiryBadge(s.healthCheck?.expiryDate);
-      return fs.tone === 'danger' || fs.tone === 'warn' || hc.tone === 'danger' || hc.tone === 'warn';
+      const fs = getComplianceBadge(s.compliance?.foodSafety, s.foodSafetyCert?.expiryDate);
+      const hc = getComplianceBadge(s.compliance?.healthCheck, s.healthCheck?.expiryDate);
+      return fs.tone !== 'ok' || hc.tone !== 'ok';
     }).length;
     return { total: staffList.length, active, onLeave, certAlerts };
   }, [staffList]);
@@ -142,7 +153,9 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
       assignedTasks: Array.isArray(member.assignedTasks) ? member.assignedTasks : [],
       foodSafetyCertNumber: member.foodSafetyCert?.certNumber || '',
       foodSafetyExpiryDate: toDateInput(member.foodSafetyCert?.expiryDate),
+      healthCheckDate: toDateInput(member.healthCheck?.checkDate),
       healthCheckExpiryDate: toDateInput(member.healthCheck?.expiryDate),
+      healthCheckHospital: member.healthCheck?.hospital || '',
       notes: member.notes || ''
     });
     setFeedback({ type: '', text: '' });
@@ -191,13 +204,15 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
         status: form.status,
         assignedTasks: form.assignedTasks,
         notes: form.notes.trim(),
+        // Không gửi cờ "hợp lệ": máy chủ tự xác định từ số giấy, hạn, ngày khám và nơi khám.
         foodSafetyCert: {
           certNumber: form.foodSafetyCertNumber.trim(),
-          expiryDate: form.foodSafetyExpiryDate || undefined,
-          isValid: !form.foodSafetyExpiryDate || new Date(form.foodSafetyExpiryDate) >= new Date()
+          expiryDate: form.foodSafetyExpiryDate || undefined
         },
         healthCheck: {
-          expiryDate: form.healthCheckExpiryDate || undefined
+          checkDate: form.healthCheckDate || undefined,
+          expiryDate: form.healthCheckExpiryDate || undefined,
+          hospital: form.healthCheckHospital.trim()
         }
       };
 
@@ -371,8 +386,8 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
         <div className="chef-team-grid">
           {filteredStaff.map((member) => {
             const statusInfo = STATUS_META[member.status] || STATUS_META.active;
-            const fsBadge = getExpiryBadge(member.foodSafetyCert?.expiryDate);
-            const hcBadge = getExpiryBadge(member.healthCheck?.expiryDate);
+            const fsBadge = getComplianceBadge(member.compliance?.foodSafety, member.foodSafetyCert?.expiryDate);
+            const hcBadge = getComplianceBadge(member.compliance?.healthCheck, member.healthCheck?.expiryDate);
 
             return (
               <article key={member._id} className="chef-member-card">
@@ -560,6 +575,16 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                     </select>
                   </label>
                   <label>
+                    <span className="field-label-inline">Số giấy xác nhận kiến thức ATTP</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      placeholder="Để trống nếu chưa có giấy"
+                      value={form.foodSafetyCertNumber}
+                      onChange={(e) => setForm((p) => ({ ...p, foodSafetyCertNumber: e.target.value }))}
+                    />
+                  </label>
+                  <label>
                     <span className="field-label-inline">Hạn Chứng chỉ VSATTP</span>
                     <input
                       type="date"
@@ -568,7 +593,25 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                     />
                   </label>
                   <label>
-                    <span className="field-label-inline">Hạn Giấy khám sức khỏe</span>
+                    <span className="field-label-inline">Ngày khám sức khỏe</span>
+                    <input
+                      type="date"
+                      value={form.healthCheckDate}
+                      onChange={(e) => setForm((p) => ({ ...p, healthCheckDate: e.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    <span className="field-label-inline">Nơi khám sức khỏe</span>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      placeholder="VD: Trung tâm Y tế quận"
+                      value={form.healthCheckHospital}
+                      onChange={(e) => setForm((p) => ({ ...p, healthCheckHospital: e.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    <span className="field-label-inline">Hạn khám sức khỏe lại</span>
                     <input
                       type="date"
                       value={form.healthCheckExpiryDate}

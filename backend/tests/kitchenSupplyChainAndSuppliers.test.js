@@ -632,6 +632,50 @@ describe('UC-08 & UC-09: Đối tác VSATTP, Đi chợ theo ngày (Đồ tươi 
         expect(step1Insp.step1_rawIngredients.length).toBeGreaterThanOrEqual(1);
     });
 
+    test('K05/P07: Nghiệm thu nhiều mặt hàng từ 2 NCC -> 2 đơn mua đúng tiền; hàng hết hạn 00:00 ngày nấu bị chặn', async () => {
+        const todayKey = getWorkDate();
+        const certOk = { certNumber: 'GCN-K05', expiryDate: new Date(addWorkDays(todayKey, 200)), isValid: true };
+        const [supMeat, supVeg] = await Supplier.create([
+            { tenantId: tenantA._id, code: 'NCC-K05-THIT', name: 'NCC Thịt K05', phone: '0900000001', categories: ['meat'], status: 'active', foodSafetyCert: certOk },
+            { tenantId: tenantA._id, code: 'NCC-K05-RAU', name: 'NCC Rau K05', phone: '0900000002', categories: ['vegetable'], status: 'active', foodSafetyCert: certOk }
+        ]);
+        const [beef, cabbage, carrot] = await IngredientMaster.create([
+            { tenantId: tenantA._id, name: 'Thịt bò K05', code: 'NL-K05-BO', category: 'meat', unit: 'kg', standardPrice: 250000, status: 'active' },
+            { tenantId: tenantA._id, name: 'Bắp cải K05', code: 'NL-K05-CAI', category: 'vegetable', unit: 'kg', standardPrice: 15000, status: 'active' },
+            { tenantId: tenantA._id, name: 'Cà rốt K05', code: 'NL-K05-CAROT', category: 'vegetable', unit: 'kg', standardPrice: 20000, status: 'active' }
+        ]);
+        const poBefore = await PurchaseOrder.countDocuments({ tenantId: tenantA._id });
+        const line = (ing, sup, quantity, costPerUnit) => ({
+            ingredientId: String(ing._id), supplierId: String(sup._id), quantity, costPerUnit,
+            destination: 'warehouse_storage', storageMode: 'standard'
+        });
+
+        // P07: hạn đúng 00:00 (giờ VN) của ngày phục vụ -> đã hết hạn khi nấu -> 422
+        const midnightExpiry = await request(app)
+            .post('/api/nutrition/procurement/receive-batch')
+            .set(authHeader(chefA, tenantA))
+            .send({ serviceDate: todayKey, items: [{ ...line(beef, supMeat, 1, 250000), expiryDate: `${todayKey}T00:00:00+07:00` }] });
+        expect(midnightExpiry.status).toBe(422);
+        expect(midnightExpiry.body.code || midnightExpiry.body.message).toMatch(/EXPIRES_BEFORE_SERVICE_DATE|ngày phục vụ/);
+
+        const receiveRes = await request(app)
+            .post('/api/nutrition/procurement/receive-batch')
+            .set(authHeader(chefA, tenantA))
+            .send({
+                serviceDate: todayKey,
+                syncAccountingOrder: true,
+                items: [line(beef, supMeat, 2, 250000), line(cabbage, supVeg, 3, 15000), line(carrot, supVeg, 1.5, 20000)]
+            });
+        expect(receiveRes.status).toBe(201);
+        expect(receiveRes.body.data.importedCount).toBe(3);
+        const pos = receiveRes.body.data.purchaseOrders;
+        expect(pos).toHaveLength(2);
+        const bySupplier = Object.fromEntries(pos.map((po) => [String(po.supplierId), po.totalAmount]));
+        expect(bySupplier[String(supMeat._id)]).toBe(500000);
+        expect(bySupplier[String(supVeg._id)]).toBe(3 * 15000 + 1.5 * 20000);
+        expect(await PurchaseOrder.countDocuments({ tenantId: tenantA._id })).toBe(poBefore + 2);
+    });
+
     test('Vòng đời Khay Dị ứng -> Đi chợ theo ngày: Tự động trừ suất món dị nguyên và cộng đúng định lượng nguyên liệu món thay thế khay riêng', async () => {
         const todayKey = getWorkDate();
         const targetWeekday = getNextWeekdayYmd(todayKey);

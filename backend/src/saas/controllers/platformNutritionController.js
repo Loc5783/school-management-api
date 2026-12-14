@@ -127,9 +127,10 @@ const assertScientificallyPlausibleMacros = ({
         );
     }
     const expectedKcal = Math.round(protein * 4 + fat * 9 + carbs * 4);
-    if (expectedKcal >= 40) {
-        const minAllowed = Math.floor(expectedKcal * 0.55);
-        const maxAllowed = Math.ceil(expectedKcal * 1.65);
+    // Với món/nguyên liệu ít năng lượng (< 40 Kcal) vẫn kiểm tra cận trên theo biên tuyệt đối +40 Kcal.
+    const maxAllowed = Math.max(Math.ceil(expectedKcal * 1.65), expectedKcal + 40);
+    const minAllowed = expectedKcal >= 40 ? Math.floor(expectedKcal * 0.55) : 0;
+    {
         if (calories < minAllowed || calories > maxAllowed) {
             throw Object.assign(
                 new Error(

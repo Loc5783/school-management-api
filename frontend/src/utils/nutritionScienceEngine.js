@@ -48,11 +48,13 @@ export const DIETARY_REGIME_SHORT_LABELS_VI = Object.fromEntries(
   DIETARY_REGIME_OPTIONS.map((item) => [item.value, item.shortLabel])
 );
 
+// Nhãn khoảng năng lượng phải khớp DUY NHẤT bảng chuẩn (nutritionAnalytics.js / backend resolveNutritionStandard):
+// khung chuẩn Bộ (trưa + xế) · khung bán trú có ăn sáng.
 export const EXTENDED_AGE_GROUP_OPTIONS = [
-  { value: 'preschool', label: 'Khối Mẫu giáo (3 – 6 tuổi · 730–950 Kcal)' },
-  { value: 'nursery', label: 'Khối Nhà trẻ (18 – 36 tháng · 600–720 Kcal)' },
-  { value: 'infant', label: 'Lớp Mầm Cháo / Nhũ nhi (6 – 18 tháng · 500–650 Kcal)' },
-  { value: 'all', label: 'Chuẩn Bán trú Toàn trường (680–920 Kcal)' }
+  { value: 'preschool', label: 'Khối Mẫu giáo (3 – 6 tuổi · 615–726 Kcal chuẩn Bộ / 840–1.056 Kcal có ăn sáng)' },
+  { value: 'nursery', label: 'Khối Nhà trẻ (18 – 36 tháng · 600–651 Kcal chuẩn Bộ / 650–800 Kcal có ăn sáng)' },
+  { value: 'infant', label: 'Lớp Mầm Cháo / Nhũ nhi (6 – 18 tháng · 420–490 Kcal chuẩn Bộ / 480–640 Kcal có ăn sáng)' },
+  { value: 'all', label: 'Chuẩn Bán trú Toàn trường (600–726 Kcal chuẩn Bộ / 680–1.020 Kcal có ăn sáng)' }
 ];
 
 export const PROTEIN_GROUP_LABELS_VI = {
@@ -151,8 +153,8 @@ export const findConflictingDishesInCatalog = (targetDish = {}, catalogDishes = 
     ) {
       results.push({
         dish: other,
-        severity: 'hard_block',
-        reason: 'Kết tủa Tannate-Protein giữa giáp xác (Tôm/Cua) và trái cây giàu Tannin, dễ gây đau bụng quặn & nôn trớ cấp.'
+        severity: 'caution',
+        reason: 'Lưu ý tiêu hóa: nên tách trái cây nhiều tannin khỏi bữa có tôm/cua (cách 45–60 phút) cho trẻ có hệ tiêu hóa nhạy cảm.'
       });
       continue;
     }
@@ -164,7 +166,7 @@ export const findConflictingDishesInCatalog = (targetDish = {}, catalogDishes = 
       results.push({
         dish: other,
         severity: 'caution',
-        reason: 'Hạn chế uống nước cam/trái cây chua ngay cùng bữa hải sản giáp xác ở trẻ có hệ tiêu hóa nhạy cảm (nên giãn cách 45–60 phút).'
+        reason: 'Lưu ý tiêu hóa: hạn chế uống nước cam/trái cây chua ngay cùng bữa hải sản giáp xác ở trẻ bụng yếu (nên giãn cách 45–60 phút).'
       });
       continue;
     }
@@ -172,8 +174,8 @@ export const findConflictingDishesInCatalog = (targetDish = {}, catalogDishes = 
     if (srcTags.has('crustacean_shellfish') && oTags.has('crustacean_shellfish')) {
       results.push({
         dish: other,
-        severity: 'hard_block',
-        reason: 'Trùng 2 món giáp xác (Tôm/Cua) gây quá tải đạm lạ Tropomyosin & Histamine, tăng nguy cơ dị ứng mẩn ngứa.'
+        severity: 'caution',
+        reason: 'Lưu ý cân đối đạm & tiêu hóa: trùng 2 món giáp xác (Tôm/Cua) cùng bữa dễ gây ngán và thiếu đa dạng nhóm đạm.'
       });
       continue;
     }
@@ -184,8 +186,8 @@ export const findConflictingDishesInCatalog = (targetDish = {}, catalogDishes = 
     ) {
       results.push({
         dish: other,
-        severity: 'hard_block',
-        reason: 'Axit citric trong cam chua làm đông vón đạm Casein của sữa bò tươi, gây đầy trướng bụng & ợ trớ ở trẻ nhỏ.'
+        severity: 'caution',
+        reason: 'Lưu ý tiêu hóa: nên giãn cách sữa bò tươi và nước cam/chanh chua khoảng 45–60 phút để hạn chế đầy bụng ở trẻ nhạy cảm.'
       });
       continue;
     }
@@ -284,9 +286,9 @@ export const evaluateClientDayCompatibility = (daySlots = {}, dishById = new Map
     const tannin = grp.items.filter((d) => hasTag(d, 'high_tannin_fruit'));
     const acid = grp.items.filter((d) => hasTag(d, 'acidic_citrus_drink'));
     if (crust.length > 0 && tannin.length > 0) {
-      hardBlocks.push({
+      cautions.push({
         slotLabel: grp.label,
-        message: `Kỵ thực phẩm (${grp.label}): "${crust[0].name}" dùng chung "${tannin[0].name}" giàu Tannin gây kết tủa đạm giáp xác, dễ đau bụng & nôn trớ.`
+        message: `Lưu ý tiêu hóa (${grp.label}): Nên tách "${tannin[0].name}" (nhiều tannin) khỏi bữa có "${crust[0].name}" khoảng 45–60 phút cho trẻ tiêu hóa nhạy cảm.`
       });
     } else if (crust.length > 0 && acid.length > 0) {
       cautions.push({
@@ -295,17 +297,17 @@ export const evaluateClientDayCompatibility = (daySlots = {}, dishById = new Map
       });
     }
     if (crust.length >= 2) {
-      hardBlocks.push({
+      cautions.push({
         slotLabel: grp.label,
-        message: `Quá tải giáp xác (${grp.label}): "${crust[0].name}" và "${crust[1].name}" trùng đạm tôm/cua trong cùng bữa.`
+        message: `Lưu ý tiêu hóa & cân đối đạm (${grp.label}): "${crust[0].name}" và "${crust[1].name}" trùng nhóm hải sản giáp xác trong cùng bữa.`
       });
     }
     const milk = grp.items.filter((d) => hasTag(d, 'cow_milk_fluid'));
     const citrus = grp.items.filter((d) => hasTag(d, 'acidic_citrus_drink'));
     if (milk.length > 0 && citrus.length > 0) {
-      hardBlocks.push({
+      cautions.push({
         slotLabel: grp.label,
-        message: `Xung đột tiêu hóa (${grp.label}): "${milk[0].name}" uống cùng "${citrus[0].name}" gây đông vón Casein sữa bò.`
+        message: `Lưu ý tiêu hóa (${grp.label}): Nên giãn cách "${milk[0].name}" và "${citrus[0].name}" khoảng 45–60 phút để tránh đầy bụng ở trẻ nhạy cảm.`
       });
     }
     const tofu = grp.items.filter((d) => hasTag(d, 'soy_tofu'));
@@ -354,7 +356,7 @@ export const evaluateClientDayCompatibility = (daySlots = {}, dishById = new Map
   }
 
   const allDayCrustaceans = allDay.filter(({ dish }) => hasTag(dish, 'crustacean_shellfish'));
-  if (allDayCrustaceans.length >= 2 && !hardBlocks.some((b) => /Quá tải giáp xác/.test(b.message))) {
+  if (allDayCrustaceans.length >= 2 && !cautions.some((c) => /trùng nhóm hải sản giáp xác/.test(c.message))) {
     cautions.push({
       slotLabel: 'Cả ngày',
       message: `Lặp hải sản giáp xác trong ngày (${allDayCrustaceans.map((x) => x.dish.name).join(' & ')}): Chỉ nên phục vụ tối đa 1 bữa tôm/cua/ngày.`

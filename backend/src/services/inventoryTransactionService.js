@@ -74,9 +74,14 @@ const runInTransaction = (operation) => runSafeTransaction(
     'MongoDB phải chạy Replica Set hoặc sharded cluster để ghi nhận giao dịch kho an toàn'
 );
 
-const calculateLotStatus = (quantity, expiryDate) => {
+// MỘT quy tắc trạng thái lô duy nhất (dùng cho nhập / xuất / hoàn kho và đồng bộ danh sách kho):
+// hết hạn trước hôm nay -> expired; còn hạn <= 3 ngày -> near_expiry; còn lại -> available.
+const NEAR_EXPIRY_WINDOW_MS = 3 * DAY_MS;
+const calculateLotStatus = (quantity, expiryDate, nowMs = Date.now()) => {
     if (quantity <= 0) return 'depleted';
-    if (new Date(expiryDate) < getTodayStart()) return 'expired';
+    const exp = new Date(expiryDate);
+    if (exp < getTodayStart()) return 'expired';
+    if (exp.getTime() <= nowMs + NEAR_EXPIRY_WINDOW_MS) return 'near_expiry';
     return 'available';
 };
 
@@ -243,7 +248,8 @@ const importInventory = async (payload, user, createBatchNumber) => {
             error.code = 'SUPPLIER_VSATTP_BLOCKED';
             throw error;
         }
-        if (cert.isValid === false) {
+        // Chỉ chặn ở đây khi bị THU HỒI; hết hạn được kiểm riêng bên dưới theo ngày hết hạn thực tế.
+        if (cert.isRevoked === true || (cert.isRevoked === undefined && cert.isValid === false)) {
             const error = new Error(
                 `Giấy chứng nhận VSATTP của đối tác "${supplier.name}" (${supplier.code}) đã bị thu hồi hoặc không hợp lệ theo Bước 1 QĐ 1246/QĐ-BYT.`
             );
@@ -273,7 +279,8 @@ const importInventory = async (payload, user, createBatchNumber) => {
     const importedNow = new Date();
 
     return runInTransaction(async (session) => {
-        const status = calculateLotStatus(importQuantity, parsedExpiryDate);
+        // Trạng thái theo ngày hiệu lực (HSD nhãn, hoặc trần bảo quản của đồ tươi nếu sớm hơn)
+        const status = calculateLotStatus(importQuantity, mustDisposeDate);
         const inventory = await Inventory.findOneAndUpdate(
             { ingredientId: resolvedIngredientId, batchNumber: resolvedBatchNumber, ...tenantFilter },
             {
@@ -350,8 +357,11 @@ const exportInventoryFEFO = async (payload, user) => {
             }
             if (!resolvedClassName) resolvedClassName = classroom.name;
         }
+        const exportTodayStart = getTodayStart();
         const lots = await Inventory.find({
-            ingredientId, ...tenantFilter, quantity: { $gt: 0 }, status: { $in: ['available', 'near_expiry'] }, expiryDate: { $gte: getTodayStart() }
+            ingredientId, ...tenantFilter, quantity: { $gt: 0 }, status: { $in: ['available', 'near_expiry'] }, expiryDate: { $gte: exportTodayStart },
+            // Không xuất lô đã quá trần bảo quản (mustDisposeDate) dù HSD trên nhãn còn
+            $or: [{ mustDisposeDate: null }, { mustDisposeDate: { $gte: exportTodayStart } }]
         }).sort({ expiryDate: 1, createdAt: 1, _id: 1 }).session(session);
         let remaining = exportQuantity;
         let totalAmount = 0;
@@ -360,7 +370,7 @@ const exportInventoryFEFO = async (payload, user) => {
             if (remaining <= 0) break;
             const deducted = Math.min(lot.quantity, remaining);
             lot.quantity -= deducted;
-            lot.status = calculateLotStatus(lot.quantity, lot.expiryDate);
+            lot.status = calculateLotStatus(lot.quantity, lot.mustDisposeDate || lot.expiryDate);
             await lot.save({ session });
             remaining -= deducted;
             const allocationAmount = deducted * (lot.costPerUnit || 0);
@@ -416,7 +426,9 @@ const returnUnusedInventory = async (lotId, payload, user) => {
         }).session(session);
         if (!lot) { const error = new Error('Không tìm thấy lô hàng'); error.statusCode = 404; throw error; }
         if (!sourceExport) { const error = new Error('Không tìm thấy phiếu xuất nguồn hợp lệ'); error.statusCode = 404; throw error; }
-        if (lot.expiryDate < getTodayStart()) { const error = new Error('Không thể hoàn trả lô hàng đã hết hạn'); error.statusCode = 422; throw error; }
+        // Hết hạn theo ngày hiệu lực: HSD nhãn hoặc trần bảo quản đồ tươi (mustDisposeDate), lấy mốc sớm hơn
+        const effectiveExpiry = lot.mustDisposeDate || lot.expiryDate;
+        if (effectiveExpiry < getTodayStart()) { const error = new Error('Không thể hoàn trả lô hàng đã hết hạn hoặc đã quá thời hạn bảo quản, hãy lập biên bản hủy'); error.statusCode = 422; throw error; }
         if (lot.status === 'disposed') { const error = new Error('Không thể hoàn trả lô hàng đã xử lý hủy'); error.statusCode = 422; throw error; }
         const sourceAllocation = sourceExport.lotAllocations.find((allocation) => String(allocation.inventoryId) === String(lot._id));
         if (!sourceAllocation || String(sourceExport.ingredientId) !== String(lot.ingredientId)) {
@@ -433,8 +445,12 @@ const returnUnusedInventory = async (lotId, payload, user) => {
             throw error;
         }
         lot.quantity += returnQuantity;
-        lot.status = calculateLotStatus(lot.quantity, lot.expiryDate);
+        lot.status = calculateLotStatus(lot.quantity, lot.mustDisposeDate || lot.expiryDate);
         await lot.save({ session });
+        // Hàng hoàn kho sát hạn: nhắc ưu tiên dùng / cấp đông / lập biên bản hủy
+        const returnAdvisory = lot.status === 'near_expiry'
+            ? `Lô ${lot.batchNumber} hoàn kho sát hạn (phải dùng/hủy trước ${getWorkDate(effectiveExpiry).split('-').reverse().join('/')}): ưu tiên dùng ngay ca kế tiếp, cấp đông ≤ -18°C nếu là đồ tươi, hoặc lập biên bản hủy nếu không dùng kịp.`
+            : '';
         const transaction = await InventoryTransaction.create([{
             ...(tenantId ? { tenantId } : {}),
             type: 'return', ingredientId: lot.ingredientId, ingredientName: lot.ingredientName, batchNumber: lot.batchNumber,
@@ -447,8 +463,8 @@ const returnUnusedInventory = async (lotId, payload, user) => {
                 costPerUnit: lot.costPerUnit || 0, totalAmount: returnQuantity * (lot.costPerUnit || 0),
                 expiryDate: lot.expiryDate, storageLocation: lot.storageLocation || '' }]
         }], { session });
-        return { inventory: lot, transaction: transaction[0] };
+        return { inventory: lot, transaction: transaction[0], returnAdvisory };
     });
 };
 
-module.exports = { importInventory, exportInventoryFEFO, returnUnusedInventory };
+module.exports = { importInventory, exportInventoryFEFO, returnUnusedInventory, calculateLotStatus, NEAR_EXPIRY_WINDOW_MS };

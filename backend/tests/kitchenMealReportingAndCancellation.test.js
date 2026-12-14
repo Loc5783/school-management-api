@@ -493,7 +493,7 @@ describe('Cơ chế Báo Bếp theo Điểm danh, Tách Khay Dị ứng, Cắt S
 
         // Duyệt công bố thực đơn Lớp Mầm 1 để Phụ huynh xem được
         await request(app).post(`/api/nutrition/menus/${menuClass1._id}/submit`).set(authHeader(chefUser)).send({}).expect(200);
-        await request(app).post(`/api/nutrition/menus/${menuClass1._id}/approve`).set(authHeader(adminUser)).send({}).expect(200);
+        await request(app).post(`/api/nutrition/menus/${menuClass1._id}/approve`).set(authHeader(adminUser)).send({ note: 'Đã xem lưu ý dinh dưỡng, chấp thuận' }).expect(200);
 
         // 3A. Cô giáo báo cắt Bữa trưa ngày 2027-03-10 TRƯỚC 16:00 hôm trước (lúc 14:30 ngày 2027-03-09 GMT+7 = 07:30 UTC) -> approved ngay!
         const onTimeCancel = await createClassMealCancellation({

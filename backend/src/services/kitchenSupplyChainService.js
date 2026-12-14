@@ -14,6 +14,7 @@
 const Supplier = require('../models/zone5_nutrition/Supplier');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
 const Inventory = require('../models/zone5_nutrition/Inventory');
+const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Dish = require('../models/zone5_nutrition/Dish');
 const Menu = require('../models/zone5_nutrition/Menu');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
@@ -23,7 +24,7 @@ const ProcurementRequest = require('../models/zone6_procurement/ProcurementReque
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
-const { calculateDailyServingPlan, formatNutritionUnitVi } = require('./nutritionService');
+const { calculateDailyServingPlan, formatNutritionUnitVi, resolveDailyMealBudget } = require('./nutritionService');
 const { DAY_MS, resolveIngredientStoragePolicy } = require('./foodStorageRegulationService');
 const { importInventory, exportInventoryFEFO } = require('./inventoryTransactionService');
 const {
@@ -75,6 +76,10 @@ const normalizeNameKey = (name = '') =>
  *   expiryDateKey: string | null
  * }}
  */
+// Bản ghi cũ chưa có isRevoked: isValid === false trước đây chỉ do người dùng bỏ tích (thu hồi).
+const isSupplierCertRevoked = (cert = {}) =>
+    cert.isRevoked === true || (cert.isRevoked === undefined && cert.isValid === false);
+
 const evaluateSupplierFoodSafetyCompliance = (supplier = {}, nowDate = new Date()) => {
     const todayKey = getWorkDate(nowDate, DEFAULT_SCHOOL_TIMEZONE);
     const todayStart = startOfWorkDate(todayKey, DEFAULT_SCHOOL_TIMEZONE);
@@ -107,7 +112,7 @@ const evaluateSupplierFoodSafetyCompliance = (supplier = {}, nowDate = new Date(
         };
     }
 
-    if (cert.isValid === false) {
+    if (isSupplierCertRevoked(cert)) {
         return {
             isEligibleForImport: false,
             complianceStatus: 'invalid_cert',
@@ -258,7 +263,9 @@ const toLunchItems = (lunch = {}, listKey, legacyKey) =>
  * - `freshDailyItems` (`storageType === 'fresh'`): Đồ tươi đi chợ ngày (thịt, cá, tôm, rau...) -> Đưa thẳng vào Bếp nấu.
  * - `coldAndDryStorageItems` (`chilled` / `frozen` / `dry`): Đồ trữ đông & Đồ khô (sữa, mì, gạo...) -> Nhập vào Kho Lạnh / Khô.
  */
-const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate = new Date() }) => {
+const MAX_STOCK_RESERVATION_DAYS = 7;
+
+const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate = new Date(), skipStockReservation = false }) => {
     const resolvedDate = dateKey || getWorkDate(nowDate, DEFAULT_SCHOOL_TIMEZONE);
     if (!isValidWorkDate(resolvedDate)) {
         throw buildHttpError('Ngày lập dự trù mua nguyên liệu không hợp lệ (YYYY-MM-DD)', 400);
@@ -393,6 +400,7 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
 
     const requiredMap = new Map();
     const missingMenus = [];
+    const unlinkedReplacementTrays = [];
 
     (servingPlan.classBreakdown || []).forEach((cls) => {
         const menu = menuByClass.get(String(cls.classroomId));
@@ -466,30 +474,41 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
                 : [];
             const substitutedCountByDishKey = new Map();
             const replacementCountByDish = new Map();
+            let unlinkedReplacementTrayCount = 0;
 
             activeTrays.forEach((tray) => {
                 const seenSourceDish = new Set();
+                let trayHasUnlinkedDish = false;
                 (tray.conflicts || []).forEach((hit) => {
-                    const repDish =
-                        (hit?.replacementDishId && dishById.get(String(hit.replacementDishId))) ||
-                        (hit?.replacementDishName &&
-                            dishByName.get(String(hit.replacementDishName).trim().toLocaleLowerCase('vi-VN'))) ||
-                        null;
-                    if (!repDish) return;
-
                     const srcKey = hit.dishId
                         ? `id:${String(hit.dishId)}`
                         : `name:${String(hit.dishName || '').trim().toLocaleLowerCase('vi-VN')}`;
                     if (seenSourceDish.has(srcKey)) return;
                     seenSourceDish.add(srcKey);
 
+                    // P06: Phương án thay thế bị loại (có replacementSafetyIssue) -> KHÔNG được dùng để cộng nguyên liệu thay thế
+                    // và KHÔNG dùng phương án bị loại này khi trừ nguyên liệu đi chợ.
+                    if (hit?.replacementSafetyIssue) {
+                        trayHasUnlinkedDish = true;
+                        return;
+                    }
+
+                    const repDish = (hit?.replacementDishId && dishById.get(String(hit.replacementDishId))) || null;
+
+                    // Trẻ trong khay dị ứng hợp lệ KHÔNG ăn món gốc: trừ suất món gốc để không mua dư.
                     substitutedCountByDishKey.set(srcKey, (substitutedCountByDishKey.get(srcKey) || 0) + 1);
+                    if (!repDish) {
+                        trayHasUnlinkedDish = true;
+                        return;
+                    }
                     const repKey = String(repDish._id);
                     replacementCountByDish.set(repKey, {
                         dish: repDish,
                         count: (replacementCountByDish.get(repKey)?.count || 0) + 1
                     });
                 });
+                // Đếm theo KHAY (1 trẻ / 1 bữa), không theo số món gốc bị trùng trong khay
+                if (trayHasUnlinkedDish) unlinkedReplacementTrayCount += 1;
             });
 
             items.forEach((item) => {
@@ -511,6 +530,14 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             for (const { dish: repDish, count } of replacementCountByDish.values()) {
                 addDishIngredientsForServings(repDish, Math.min(mealServings, count));
             }
+            if (unlinkedReplacementTrayCount > 0) {
+                unlinkedReplacementTrays.push({
+                    classroomId: cls.classroomId,
+                    className: cls.className,
+                    mealKey,
+                    trayCount: unlinkedReplacementTrayCount
+                });
+            }
         });
     });
 
@@ -531,16 +558,61 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
         }
     });
 
+    // Bước 3b: Giữ chỗ tồn kho cho các ngày phục vụ TRƯỚC ngày đang dự trù (đã có thực đơn duyệt):
+    // cùng một lượng tồn kho không được tính cho nhiều ngày. Hôm nay chỉ giữ chỗ khi bếp chưa xuất kho cho ngày hôm nay.
+    const reservedByIdBase = new Map();
+    const reservedByNameBase = new Map();
+    const reservedForDates = [];
+    if (isFutureDate && !skipStockReservation) {
+        const todayExported = await InventoryTransaction.exists({
+            ...tenantFilter,
+            type: 'export',
+            mealDate: { $gte: startOfWorkDate(todayKey, DEFAULT_SCHOOL_TIMEZONE), $lt: startOfWorkDate(addWorkDays(todayKey, 1, DEFAULT_SCHOOL_TIMEZONE), DEFAULT_SCHOOL_TIMEZONE) }
+        });
+        let cursor = todayExported ? addWorkDays(todayKey, 1, DEFAULT_SCHOOL_TIMEZONE) : todayKey;
+        let guard = 0;
+        while (cursor < resolvedDate && guard < MAX_STOCK_RESERVATION_DAYS) {
+            guard += 1;
+            const earlierPlan = await calculateDailyProcurementPlan({
+                dateKey: cursor,
+                tenantId,
+                nowDate,
+                skipStockReservation: true
+            });
+            const earlierItems = [...earlierPlan.freshDailyItems, ...earlierPlan.coldAndDryStorageItems];
+            if (earlierItems.length) reservedForDates.push(cursor);
+            earlierItems.forEach((item) => {
+                const conv = toBaseUnitAmount(item.requiredQuantity, item.unit);
+                if (!conv) return;
+                if (item.ingredientId) {
+                    const ik = `${String(item.ingredientId)}:${conv.baseUnit}`;
+                    reservedByIdBase.set(ik, (reservedByIdBase.get(ik) || 0) + conv.amount);
+                }
+                const nk = normalizeNameKey(item.ingredientName);
+                if (nk) {
+                    const nameKey = `${nk}:${conv.baseUnit}`;
+                    reservedByNameBase.set(nameKey, (reservedByNameBase.get(nameKey) || 0) + conv.amount);
+                }
+            });
+            cursor = addWorkDays(cursor, 1, DEFAULT_SCHOOL_TIMEZONE);
+        }
+    }
+
     const freshDailyItems = [];
     const coldAndDryStorageItems = [];
 
     for (const entry of requiredMap.values()) {
         const master = entry.master;
         const storagePolicy = resolveIngredientStoragePolicy(master || { name: entry.ingredientName });
-        const stockBase =
+        const grossStockBase =
             (entry.ingredientId && stockByIdBase.get(`${String(entry.ingredientId)}:${entry.baseUnit}`)) ??
             (entry.nameKey ? stockByNameBase.get(`${entry.nameKey}:${entry.baseUnit}`) : 0) ??
             0;
+        const reservedBase =
+            (entry.ingredientId && reservedByIdBase.get(`${String(entry.ingredientId)}:${entry.baseUnit}`)) ??
+            (entry.nameKey ? reservedByNameBase.get(`${entry.nameKey}:${entry.baseUnit}`) : 0) ??
+            0;
+        const stockBase = Math.max(0, grossStockBase - reservedBase);
 
         const shortageBase = Math.max(0, entry.requiredBaseAmount - stockBase);
         const masterUnit = master?.unit || (entry.baseUnit === 'g' ? 'kg' : entry.baseUnit === 'ml' ? 'l' : entry.baseUnit);
@@ -556,10 +628,9 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             Math.round(shortageBase * 1000) / 1000;
 
         const supplierCategory = inferSupplierCategoryFromIngredient(master || { name: entry.ingredientName }, storagePolicy);
+        // Chỉ gợi ý NCC đúng nhóm hàng; không có thì để trống và báo thiếu NCC (không gán NCC sai nhóm).
         const suggestedSupplier =
-            eligibleSuppliers.find((s) => (s.categories || []).includes(supplierCategory)) ||
-            eligibleSuppliers[0] ||
-            null;
+            eligibleSuppliers.find((s) => (s.categories || []).includes(supplierCategory)) || null;
 
         const isFreshDaily = storagePolicy.storageType === 'fresh';
         const standardPrice = Number(master?.standardPrice || 0);
@@ -583,6 +654,9 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             defaultDestination: isFreshDaily ? 'direct_kitchen_use' : 'warehouse_storage',
             requiredQuantity: requiredInMasterUnit,
             availableStockQuantity: availableInMasterUnit,
+            reservedForEarlierDaysQuantity:
+                fromBaseToTargetUnit(Math.min(reservedBase, grossStockBase), entry.baseUnit, masterUnit) ??
+                Math.round(Math.min(reservedBase, grossStockBase) * 1000) / 1000,
             shortageQuantity: shortageInMasterUnit,
             suggestedOrderQuantity: suggestedOrderQty,
             unitPrice: standardPrice,
@@ -591,6 +665,7 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             supplierCategoryLabelVi: SUPPLIER_CATEGORY_LABELS_VI[supplierCategory] || 'Thực phẩm',
             suggestedSupplierId: suggestedSupplier?._id || null,
             suggestedSupplierName: suggestedSupplier?.name || '',
+            isSupplierMissing: !suggestedSupplier,
             usedInDishes: [...entry.usedInDishes]
         };
 
@@ -608,18 +683,57 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
     freshDailyItems.sort(byShortageFirst);
     coldAndDryStorageItems.sort(byShortageFirst);
 
+    // Dự toán chi phí TRƯỚC khi mua: giá trị nguyên liệu cần cho ngày (kể cả phần lấy từ kho) so với định mức tiền ăn.
+    const allPlanItems = [...freshDailyItems, ...coldAndDryStorageItems];
+    const mealBudget = await resolveDailyMealBudget(
+        tenantFilter,
+        resolvedDate,
+        (servingPlan.classBreakdown || []).map((cls) => ({
+            classroomId: cls.classroomId,
+            className: cls.className,
+            servings: useProjectedMode ? cls.projectedServings : cls.recommendedServings
+        }))
+    );
+    const estimatedIngredientCost = Math.round(
+        allPlanItems.reduce((sum, item) => sum + (Number(item.requiredQuantity) || 0) * (Number(item.unitPrice) || 0), 0)
+    );
+    const costEstimate = {
+        estimatedIngredientCost,
+        estimatedPurchaseCost: allPlanItems.reduce((sum, item) => sum + (item.estimatedCost || 0), 0),
+        totalMealRevenueBudget: mealBudget.totalMealRevenueBudget,
+        standardMealRatePerStudent: mealBudget.standardMealRatePerStudent,
+        mealRateSource: mealBudget.mealRateSource,
+        mealRatePeriod: mealBudget.mealRatePeriod,
+        classesMissingMealRate: mealBudget.classesMissingMealRate,
+        isOverMealBudget: mealBudget.totalMealRevenueBudget > 0 && estimatedIngredientCost > mealBudget.totalMealRevenueBudget
+    };
+
     return {
         dateKey: resolvedDate,
         calculationBasis: useProjectedMode ? 'projected_headcount' : 'live_attendance',
-        servingsSummary: {
-            totalServings: useProjectedMode
-                ? servingPlan.totalProjectedServings
-                : servingPlan.totalRecommendedServings,
-            totalStandardServings: servingPlan.totalStandardServings,
-            totalAllergyTrays: servingPlan.totalAllergyTrays,
-            totalExcludedServings: servingPlan.totalExcludedServings
-        },
+        servingsSummary: (() => {
+            // Tóm tắt theo Bữa trưa (bữa chính quyết định đi chợ) thay vì cộng "suất đại diện" lẫn nhiều bữa;
+            // ngày tương lai dùng số khay dị ứng DỰ KIẾN (trẻ chưa điểm danh nên số khay thực tế luôn = 0).
+            const lunch = servingPlan.totalsByMeal?.lunch || {};
+            const lunchServings = useProjectedMode ? (lunch.projectedServings || 0) : (lunch.kitchenServings || 0);
+            const lunchTrays = useProjectedMode ? (lunch.projectedAllergyTrays || 0) : (lunch.allergyTrays || 0);
+            return {
+                totalServings: lunchServings,
+                totalStandardServings: Math.max(0, lunchServings - lunchTrays),
+                totalAllergyTrays: lunchTrays,
+                totalExcludedServings: useProjectedMode ? (lunch.projectedExcludedServings || 0) : (lunch.excludedServings || 0),
+                servingsByMeal: Object.fromEntries(
+                    Object.entries(servingPlan.totalsByMeal || {}).map(([mealKey, info]) => [mealKey, {
+                        servings: useProjectedMode ? info.projectedServings : info.kitchenServings,
+                        allergyTrays: useProjectedMode ? info.projectedAllergyTrays : info.allergyTrays
+                    }])
+                )
+            };
+        })(),
         missingMenus,
+        unlinkedReplacementTrays,
+        costEstimate,
+        stockReservation: { reservedForDates },
         freshDailyItems,
         coldAndDryStorageItems,
         suppliers: suppliers.map((s) => ({
@@ -780,6 +894,8 @@ const receiveDailyProcurementBatch = async ({
 
     // Tiền kiểm sự tồn tại, trạng thái hoạt động và hạn sử dụng của toàn bộ dòng nguyên liệu để không bao giờ ghi dở dang giữa chừng
     const uniqueIngredientIds = [...new Set(sanitizedLines.map((l) => String(l.ingredientId)))];
+    const serviceDayStart = startOfWorkDate(serviceDate, DEFAULT_SCHOOL_TIMEZONE);
+    const expiryWarnings = [];
     const sharedOrTenantIngCheck = tenantId
         ? { $or: [{ tenantId }, { tenantId: null, isSystemStandard: true }] }
         : { tenantId: null };
@@ -787,7 +903,7 @@ const receiveDailyProcurementBatch = async ({
         _id: { $in: uniqueIngredientIds },
         ...sharedOrTenantIngCheck
     })
-        .select('_id name status isSystemStandard')
+        .select('_id name status isSystemStandard category unit storageGroup maxStorageDays')
         .lean();
     const preCheckIngMap = new Map(foundIngredients.map((ing) => [String(ing._id), ing]));
 
@@ -814,6 +930,31 @@ const receiveDailyProcurementBatch = async ({
                     'EXPIRED_ON_IMPORT'
                 );
             }
+        }
+        // Hạn dùng (khai báo, hoặc hạn mặc định theo nhóm bảo quản khi bỏ trống) phải còn tới NGÀY PHỤC VỤ:
+        // không nhận hàng sẽ hết hạn trước bữa ăn mà lô này được mua cho.
+        const effectiveExpiry = line.expiryDate
+            ? new Date(line.expiryDate)
+            : new Date(todayStart.getTime() + resolveIngredientStoragePolicy(ingDoc, line.storageMode).maxStorageDays * DAY_MS);
+        const expiryKey = getWorkDate(effectiveExpiry, DEFAULT_SCHOOL_TIMEZONE);
+        // Hết hạn ĐÚNG/TRƯỚC 00:00 ngày phục vụ cũng là đã hết hạn khi nấu -> chặn như hạn ngày trước.
+        if (expiryKey < serviceDate || effectiveExpiry.getTime() <= serviceDayStart.getTime()) {
+            const fmt = (k) => k.split('-').reverse().join('/');
+            throw buildHttpError(
+                `Dòng nguyên liệu #${idx + 1}: "${ingDoc.name}" có hạn dùng ${fmt(expiryKey)}${line.expiryDate ? '' : ' (hạn mặc định theo nhóm bảo quản)'}, sớm hơn ngày phục vụ ${fmt(serviceDate)}. Không nhận hàng sẽ hết hạn trước bữa ăn; hãy mua gần ngày nấu hơn, chọn Cấp đông hoặc nhập đúng hạn dùng ghi trên bao bì.`,
+                422,
+                'EXPIRES_BEFORE_SERVICE_DATE'
+            );
+        }
+        if (expiryKey === serviceDate) {
+            expiryWarnings.push({
+                line: idx + 1,
+                ingredientId: String(ingDoc._id),
+                ingredientName: ingDoc.name,
+                expiryDate: effectiveExpiry,
+                code: 'EXPIRES_ON_SERVICE_DATE',
+                message: `"${ingDoc.name}" hết hạn ngay trong ngày phục vụ ${serviceDate.split('-').reverse().join('/')}: phải chế biến hết trong ngày, không lưu kho hoặc hoàn kho phần dư.`
+            });
         }
     });
 
@@ -1083,7 +1224,8 @@ const receiveDailyProcurementBatch = async ({
         syncedStep1Meals,
         purchaseOrders: createdPurchaseOrders,
         importedLots: importedResults.map((r) => r.inventory),
-        directExports: directExportTransactions
+        directExports: directExportTransactions,
+        expiryWarnings
     };
 };
 
@@ -1091,6 +1233,7 @@ module.exports = {
     SUPPLIER_CATEGORY_LABELS_VI,
     VSATTP_WARNING_DAYS,
     evaluateSupplierFoodSafetyCompliance,
+    isSupplierCertRevoked,
     assertSupplierEligibleForFoodImport,
     calculateDailyProcurementPlan,
     receiveDailyProcurementBatch

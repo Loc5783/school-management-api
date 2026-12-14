@@ -23,7 +23,9 @@ const kitchenDayClosingSchema = new mongoose.Schema({
     }],
     stockTransactions: [{
         transactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'InventoryTransaction' },
-        type: String,
+        // Phải khai báo dạng { type: String }: khóa `type: String` trần làm Mongoose hiểu cả phần tử là chuỗi
+        // -> chốt ngày có giao dịch kho bị CastError "Cast to [string] failed" tại stockTransactions.0.
+        type: { type: String },
         ingredientName: String,
         quantity: Number,
         unit: String,

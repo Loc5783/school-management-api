@@ -472,6 +472,11 @@ export default function DailyIngredientProcurementPanel({
                     </td>
                     <td data-label="Tồn kho còn hạn" style={{ fontSize: 14.5, color: '#0F172A', fontWeight: 600 }}>
                       {item.availableStockQuantity} {item.unitVi}
+                      {Number(item.reservedForEarlierDaysQuantity) > 0 && (
+                        <div style={{ fontSize: 11.8, color: '#92400E', fontWeight: 600 }}>
+                          Đã giữ {item.reservedForEarlierDaysQuantity} {item.unitVi} cho ngày trước
+                        </div>
+                      )}
                     </td>
                     <td
                       data-label="Trạng thái thiếu/đủ"
@@ -575,7 +580,7 @@ export default function DailyIngredientProcurementPanel({
                         );
                       })() : (
                         <span style={{ fontSize: 12.5 }}>
-                          {item.suggestedSupplierName || 'Theo đối tác chuẩn'}
+                          {item.suggestedSupplierName || (item.isSupplierMissing ? 'Chưa có NCC đúng nhóm hàng' : 'Theo đối tác chuẩn')}
                         </span>
                       )}
                     </td>
@@ -797,6 +802,28 @@ export default function DailyIngredientProcurementPanel({
               }}
             >
               Chưa có thực đơn tuần đã công bố cho lớp: <strong>{plan.missingMenus.join(', ')}</strong>. Hãy phê duyệt thực đơn tuần để tính đủ 100% nguyên liệu toàn trường.
+            </div>
+          )}
+
+          {plan.stockReservation?.reservedForDates?.length > 0 && (
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: '#EFF6FF', border: '1.5px solid #93C5FD', color: '#1E3A8A', fontSize: 13.5 }}>
+              Tồn kho đã trừ phần giữ chỗ cho các ngày phục vụ trước: <strong>{plan.stockReservation.reservedForDates.map(formatDateVi).join(', ')}</strong>.
+            </div>
+          )}
+
+          {plan.costEstimate?.isOverMealBudget && (
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1.5px solid #FCA5A5', color: '#7F1D1D', fontSize: 13.5 }}>
+              Dự toán nguyên liệu {plan.costEstimate.estimatedIngredientCost.toLocaleString('vi-VN')}đ VƯỢT định mức tiền ăn {plan.costEstimate.totalMealRevenueBudget.toLocaleString('vi-VN')}đ của ngày (theo Biểu phí tháng {plan.costEstimate.mealRatePeriod}). Hãy điều chỉnh thực đơn hoặc định lượng trước khi đặt hàng.
+            </div>
+          )}
+          {plan.costEstimate?.mealRateSource === 'not_configured' && (
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FFFBEB', border: '1.5px solid #FCD34D', color: '#78350F', fontSize: 13.5 }}>
+              Chưa cấu hình tiền ăn trong Biểu phí tháng {plan.costEstimate.mealRatePeriod}: chưa thể so dự toán {plan.costEstimate.estimatedIngredientCost.toLocaleString('vi-VN')}đ với định mức.
+            </div>
+          )}
+          {plan.unlinkedReplacementTrays?.length > 0 && (
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1.5px solid #FCA5A5', color: '#7F1D1D', fontSize: 13.5 }}>
+              Có {plan.unlinkedReplacementTrays.reduce((s, t) => s + t.trayCount, 0)} khay dị ứng chưa gắn món thay thế cụ thể (lớp {[...new Set(plan.unlinkedReplacementTrays.map((t) => t.className))].join(', ')}): đã trừ suất món gốc nhưng CHƯA tính nguyên liệu món thay thế. Hãy chọn món thay thế trong thực đơn.
             </div>
           )}
 

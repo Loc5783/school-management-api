@@ -124,6 +124,14 @@ const CATEGORY_SHORT_LABELS = {
   side_dish: 'Món kèm'
 };
 
+// Nhóm món thay thế được cho nhau (khớp máy chủ): món mặn / canh / bữa phụ
+const REPLACEMENT_CATEGORY_GROUP = {
+  main_course: 'savory', stir_fry: 'savory', side_dish: 'savory',
+  soup: 'soup',
+  snack: 'light', dessert: 'light', beverage: 'light'
+};
+const substitutionKeyOf = (allergen, dishId) => `${allergen}|${dishId ? String(dishId) : '*'}`;
+
 const isNurseryClass = (cls = {}) => {
   const age = String(cls.ageGroup || '').toLowerCase();
   const name = String(cls.name || '').toLowerCase();
@@ -299,11 +307,12 @@ export default function WeeklyMenuBuilderModal({
   const [autoGenerating, setAutoGenerating] = useState(false);
   const [autoGenError, setAutoGenError] = useState('');
 
+  // Khóa món thay thế theo (dị nguyên, món gốc); '*' = bản ghi cũ chỉ theo dị nguyên
   const [substitutionsByAllergen, setSubstitutionsByAllergen] = useState(() => {
     const init = {};
     (menuForm?.initialSubstitutions || []).forEach((s) => {
       if (s?.allergen && s?.replacementDishId) {
-        init[s.allergen] = { replacementDishId: String(s.replacementDishId) };
+        init[substitutionKeyOf(s.allergen, s.dishId)] = { replacementDishId: String(s.replacementDishId) };
       }
     });
     return init;
@@ -492,25 +501,45 @@ export default function WeeklyMenuBuilderModal({
       }
     }
 
+    // Mọi dị nguyên của từng trẻ (một trẻ có thể dị ứng nhiều thứ): món thay thế phải tránh TẤT CẢ
+    const allergensByStudent = new Map();
+    byAllergen.forEach((g) => (g.students || []).forEach((st) => {
+      const sid = String(st.studentId);
+      if (!allergensByStudent.has(sid)) allergensByStudent.set(sid, new Set());
+      allergensByStudent.get(sid).add(g.allergenCode);
+    }));
+
+    // Một dòng chọn món thay thế cho MỖI món gốc (theo bữa / nhóm món), không dùng chung 1 món cho mọi bữa
     const conflicts = [];
     for (const [alCode, matchedDishes] of allergenDishesMap.entries()) {
       const group = byAllergen.find((g) => g.allergenCode === alCode);
       const affectedStudents = (group?.students || []).filter((st) =>
         targetClassIdSet.has(String(st.classroomId))
       );
-      if (affectedStudents.length > 0) {
+      if (affectedStudents.length === 0) continue;
+      const avoidAllergens = new Set([alCode]);
+      affectedStudents.forEach((st) =>
+        (allergensByStudent.get(String(st.studentId)) || []).forEach((code) => avoidAllergens.add(code))
+      );
+      const hasSevere = affectedStudents.some((st) => ['severe', 'anaphylaxis'].includes(st.severity));
+      matchedDishes.forEach((sourceDish) => {
+        const sourceGroup = REPLACEMENT_CATEGORY_GROUP[sourceDish.category] || sourceDish.category;
         conflicts.push({
+          key: substitutionKeyOf(alCode, sourceDish._id),
           allergenCode: alCode,
           allergenLabel: group?.allergenLabel || allergenLabels[alCode] || alCode,
-          dishes: matchedDishes,
+          dish: sourceDish,
+          dishes: [sourceDish],
           students: affectedStudents,
+          hasSevere,
           safeReplacementOptions: dishes.filter(
             (d) =>
-              matchedDishes.some((md) => md.category === d.category) &&
-              !(d.allergens || []).includes(alCode)
+              String(d._id) !== String(sourceDish._id) &&
+              (REPLACEMENT_CATEGORY_GROUP[d.category] || d.category) === sourceGroup &&
+              !(d.allergens || []).some((code) => avoidAllergens.has(code))
           )
         });
-      }
+      });
     }
     return conflicts;
   }, [isOpen, mode, dishes, dishById, menuForm?.days, targetClassIdSet, schoolAllergies, allergenLabels]);
@@ -820,7 +849,7 @@ export default function WeeklyMenuBuilderModal({
           const subMap = {};
           generated.suggestedSubstitutions.forEach((sub) => {
             if (sub.allergen && sub.replacementDishId) {
-              subMap[sub.allergen] = { replacementDishId: String(sub.replacementDishId) };
+              subMap[substitutionKeyOf(sub.allergen, sub.dishId)] = { replacementDishId: String(sub.replacementDishId) };
             }
           });
           setSubstitutionsByAllergen((prev) => ({ ...prev, ...subMap }));
@@ -836,11 +865,12 @@ export default function WeeklyMenuBuilderModal({
 
   const buildSubstitutionPayload = () =>
     detectedAllergyConflicts.map((conf) => {
-      const chosen = substitutionsByAllergen[conf.allergenCode] || {};
-      const matchedDish = dishes.find((d) => String(d._id) === String(chosen.replacementDishId));
+      const chosen = substitutionsByAllergen[conf.key] || substitutionsByAllergen[substitutionKeyOf(conf.allergenCode)] || {};
+      const matchedDish = conf.safeReplacementOptions.find((d) => String(d._id) === String(chosen.replacementDishId));
       return {
         allergen: conf.allergenCode,
-        dishName: conf.dishes.map((d) => cleanFoodLabel(d.name)).join(', '),
+        dishId: conf.dish._id,
+        dishName: cleanFoodLabel(conf.dish.name),
         replacementDishId: matchedDish?._id || null,
         replacementDishName:
           cleanFoodLabel(matchedDish?.name || '') ||
@@ -1628,15 +1658,18 @@ export default function WeeklyMenuBuilderModal({
                   </div>
                 ))}
                 {detectedAllergyConflicts.map((conf) => {
-                  const subVal = substitutionsByAllergen[conf.allergenCode] || {};
+                  const subVal = substitutionsByAllergen[conf.key] || substitutionsByAllergen[substitutionKeyOf(conf.allergenCode)] || {};
                   return (
                     <div
-                      key={conf.allergenCode}
+                      key={conf.key}
                       style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', fontSize: 12.8 }}
                     >
                       <span>
                         <strong style={{ color: '#B45309' }}>Dị ứng {conf.allergenLabel} ({conf.students.length} trẻ):</strong>{' '}
-                        Món <b>{conf.dishes.map((d) => cleanFoodLabel(d.name)).join(', ')}</b>
+                        Món <b>{cleanFoodLabel(conf.dish.name)}</b>
+                        {conf.hasSevere && !subVal.replacementDishId && (
+                          <b style={{ color: '#B91C1C' }}> · Có trẻ dị ứng nặng: bắt buộc chọn món thay thế cụ thể</b>
+                        )}
                       </span>
                       <select
                         className="wmb-select"
@@ -1644,7 +1677,7 @@ export default function WeeklyMenuBuilderModal({
                         onChange={(e) =>
                           setSubstitutionsByAllergen((prev) => ({
                             ...prev,
-                            [conf.allergenCode]: { replacementDishId: e.target.value }
+                            [conf.key]: { replacementDishId: e.target.value }
                           }))
                         }
                       >
