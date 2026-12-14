@@ -69,19 +69,20 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
         }
     });
 
-    test('Phát hiện và chặn cứng (hard_block) các cặp thực phẩm kỵ nhau & nguy cơ ngộ độc lứa tuổi', () => {
+    test('D10: Chỉ chặn cứng (hard_block) các nguy cơ lứa tuổi (mật ong <1 tuổi, hóc nghẹn); các cặp tiêu hóa (sữa bò + cam, 2 món giáp xác, tôm + tannin) chuyển sang lưu ý (caution)', () => {
         const byCode = new Map(hydratedDishes.map((d) => [d.code, d]));
 
-        // 1. Sữa bò tươi + Nước cam chua trong cùng bữa -> Chặn cứng đông vón Casein
+        // 1. Sữa bò tươi + Nước cam chua trong cùng bữa -> Chỉ là lưu ý tiêu hóa (caution), KHÔNG chặn cứng
         const milkAndCitrus = evaluateDayFoodCompatibility(
             {
                 morningSnack: [byCode.get('HN_PS_01'), byCode.get('HN_PS_03')]
             },
             'preschool'
         );
-        expect(milkAndCitrus.hardBlocks.some((b) => b.code === 'COW_MILK_CITRUS_CURDLING')).toBe(true);
+        expect(milkAndCitrus.hardBlocks.some((b) => b.code === 'COW_MILK_CITRUS_CURDLING')).toBe(false);
+        expect(milkAndCitrus.cautions.some((c) => c.code === 'COW_MILK_CITRUS_CURDLING')).toBe(true);
 
-        // 2. Trùng 2 món Tôm trong cùng bữa trưa -> Chặn cứng quá tải giáp xác; Tôm + Nước cam chua -> Cảnh báo tiêu hóa; Tôm + Quả hồng giòn giàu Tannin -> Chặn cứng kết tủa Tannate-Protein
+        // 2. Trùng 2 món Tôm trong cùng bữa trưa & Tôm + Quả hồng giòn giàu Tannin -> Chỉ là lưu ý tiêu hóa (caution)
         const persimmonDish = enrichDishScientificProfile({
             _id: '660000000000000000000888',
             name: 'Hồng giòn gọt vỏ',
@@ -96,12 +97,12 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
             },
             'preschool'
         );
-        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')).toBe(true);
-        // Tôm + trái cây nhiều tannin: chỉ là LƯU Ý (không chặn cứng lập thực đơn)
+        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')).toBe(false);
+        expect(doubleShrimpAndTannin.cautions.some((c) => c.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')).toBe(true);
         expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(false);
-        expect(doubleShrimpAndTannin.cautions.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(true);
+        expect(doubleShrimpAndTannin.cautions.some((c) => c.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(true);
 
-        // 3. Món có mật ong (HN_TM_02) dùng cho lớp Mầm cháo < 18 tháng -> Chặn cứng nguy cơ Botulism nhũ nhi
+        // 3. Món có mật ong (HN_TM_02) dùng cho lớp Mầm cháo < 18 tháng -> Vẫn chặn cứng nguy cơ Botulism nhũ nhi
         const honeyForInfant = evaluateDayFoodCompatibility(
             {
                 mainDishes: [byCode.get('HN_TM_02')]

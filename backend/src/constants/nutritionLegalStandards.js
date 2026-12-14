@@ -139,8 +139,42 @@ const NUTRITION_LEGAL_DOCUMENTS = [
             'Trẻ dưới 12 tháng: Không nêm muối/nước mắm công nghiệp vào bột cháo và tuyệt đối không dùng mật ong.',
             'Trẻ 1–3 tuổi: Tổng Natri tại trường khuyến nghị < 650 mg/ngày; Trẻ 3–6 tuổi: Tổng Natri tại trường khuyến nghị < 850 mg/ngày (nêm nhạt bảo vệ thận).'
         ]
+    },
+    {
+        code: 'QD_3958_2025_BYT',
+        documentNumber: '3958/QĐ-BYT',
+        documentType: 'Quyết định',
+        issuingAuthority: 'Bộ Y tế',
+        issuedDate: '2025-12-25',
+        effectiveStatus: 'Chưa đối chiếu văn bản gốc',
+        shortTitle: 'Quyết định 3958/QĐ-BYT (Hướng dẫn dinh dưỡng đối với bữa ăn học đường)',
+        fullTitle: 'Quyết định số 3958/QĐ-BYT ngày 25/12/2025 của Bộ Y tế về việc ban hành Hướng dẫn dinh dưỡng đối với bữa ăn học đường',
+        sourceUrl: 'https://viendinhduong.vn/storage/app/uploads/public/2026/05/26/q_3958qbyt_huong_dan_dinh_duong_bua_an_hoc_uong.pdf',
+        scopeApplied: 'Ghi nhận thông tin ban hành từ nguồn công bố của Viện Dinh dưỡng / Bộ Y tế; chưa đối chiếu chi tiết toàn văn phụ lục để áp số liệu vào thư viện mầm non.',
+        keyProvisions: []
+    },
+    {
+        code: 'QD_4280_2022_BGDDT',
+        documentNumber: '4280/QĐ-BGDĐT',
+        documentType: 'Quyết định',
+        issuingAuthority: 'Bộ Giáo dục và Đào tạo',
+        issuedDate: '2022-12-14',
+        effectiveStatus: 'Chưa đối chiếu văn bản gốc',
+        shortTitle: 'Quyết định 4280/QĐ-BGDĐT (Hướng dẫn bữa ăn học đường cấp THCS)',
+        fullTitle: 'Quyết định số 4280/QĐ-BGDĐT ngày 14/12/2022 của Bộ trưởng Bộ Giáo dục và Đào tạo về việc phê duyệt Hướng dẫn công tác tổ chức bữa ăn học đường kết hợp với tăng cường hoạt động thể lực cho học sinh trung học cơ sở',
+        sourceUrl: 'https://www.haiphong.edu.vn/he-thong-van-ban/bo-gddt-ban-hanh-quyet-dinh-ve-viec-phe-duyet-huong-dan-cong-tac-to-chuc-bua-an/vbctmb/7634/3134',
+        scopeApplied: 'Ghi nhận thông tin ban hành phục vụ tra cứu liên cấp (THCS); chưa đối chiếu toàn văn bản gốc và chưa nạp định mức THCS vào hệ thống mầm non.',
+        keyProvisions: []
     }
 ];
+
+const NUTRITION_DATASET_METADATA = {
+    version: '2017.1-VDD-BTP',
+    effectiveDate: '2017-01-01',
+    sourceReference: 'Bảng Thành phần Thực phẩm Việt Nam (Viện Dinh dưỡng – Bộ Y tế, 2007 & cập nhật 2017); định mức mầm non theo VBHN 01/VBHN-BGDĐT & TT 51/2020/TT-BGDĐT',
+    supportedAgeScope: 'Mầm non (6 tháng – 6 tuổi: Nhũ nhi, Nhà trẻ, Mẫu giáo)',
+    notes: 'Số liệu thành phần dinh dưỡng trong catalog giữ nguyên theo Bảng TPTP Việt Nam 2007/2017, chưa thay đổi theo QĐ 3958/QĐ-BYT.'
+};
 
 const LEGAL_DOCUMENT_BY_CODE = Object.fromEntries(
     NUTRITION_LEGAL_DOCUMENTS.map((doc) => [doc.code, doc])
@@ -405,6 +439,7 @@ module.exports = {
     LEGAL_DOCUMENT_BY_CODE,
     MEAL_SCHEDULE_MODES,
     REGION_LABELS_VI,
+    NUTRITION_DATASET_METADATA,
     resolveNutritionStandard
 };
 

@@ -786,7 +786,35 @@ const createMenu = async (req, res) => {
             return res.status(409).json({ message: `Lớp ${classroom.name} đã có thực đơn đang hoạt động cho tuần ${weekNumber}` });
         }
 
-        await assertClassroomMenuIsAllergenSafe(classroomId, preparedDays, req);
+        const rawSubstitutions = Array.isArray(req.body?.allergySubstitutions) ? req.body.allergySubstitutions : null;
+        const allowSeparateAllergyTray = Boolean(req.body?.allowSeparateAllergyTray) || Boolean(rawSubstitutions);
+        const cleanSubstitutions = rawSubstitutions
+            ? rawSubstitutions
+                .map((sub) => ({
+                    allergen: normalizeAllergen(sub?.allergen || sub?.allergenCode || ''),
+                    dishId: isValidObjectId(sub?.dishId) ? sub.dishId : null,
+                    replacementDishId: isValidObjectId(sub?.replacementDishId) ? sub.replacementDishId : null,
+                    replacementDishName: String(sub?.replacementDishName || '').trim(),
+                    note: String(sub?.note || '').trim()
+                }))
+                .filter((sub) => sub.allergen || sub.dishId)
+            : [];
+
+        let resolvedAllergyWarnings = [];
+        if (allowSeparateAllergyTray) {
+            const rawConflicts = await checkAllergyAndDiseaseConflicts(
+                classroomId,
+                preparedDays,
+                req.tenantId || req.user?.tenantId,
+                cleanSubstitutions
+            );
+            resolvedAllergyWarnings = rawConflicts.map((w) => ({
+                ...w,
+                ...resolveSharedMenuWarningFields(w)
+            }));
+        } else {
+            await assertClassroomMenuIsAllergenSafe(classroomId, preparedDays, req);
+        }
         const targetAgeGroup = resolveClassroomNutritionAgeKey(classroom);
         const compatibilityReport = await assertMenuFoodCompatibility(preparedDays, targetAgeGroup, req);
 
@@ -807,7 +835,8 @@ const createMenu = async (req, res) => {
             medicalNotes: medicalNotes || '',
             allergensExcluded: [...new Set((allergensExcluded || []).map(normalizeAllergen).filter((allergen) => ALLERGEN_CODES.includes(allergen)))],
             days: preparedDays,
-            allergyWarnings: [],
+            allergySubstitutions: cleanSubstitutions,
+            allergyWarnings: resolvedAllergyWarnings,
             status: 'draft',
             createdBy: req.user._id,
             createdByName: req.user.profile?.fullName || req.user.username,
@@ -822,7 +851,7 @@ const createMenu = async (req, res) => {
         res.status(201).json({
             success: true,
             message: 'Đã tạo thực đơn tuần thành công',
-            allergyWarningsFound: 0,
+            allergyWarningsFound: resolvedAllergyWarnings.length,
             compatibilityWarnings: compatibilityReport.cautions,
             data: menu
         });

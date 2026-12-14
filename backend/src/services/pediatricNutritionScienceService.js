@@ -10,13 +10,13 @@
  * 2. Quyết định 1246/QĐ-BYT của Bộ Y tế về Chế độ Kiểm thực 3 bước và Lưu mẫu thức ăn 24 giờ
  *    (Món đặc/khô >= 100g, Món lỏng/canh/sữa >= 150ml, bảo quản 2°C – 8°C tối thiểu 24 giờ).
  * 3. Phân tầng An toàn Thực phẩm & Tương tác Sinh hóa Tiêu hóa ở trẻ nhỏ:
- *    - `hard_block` (Chặn cứng): Nguy cơ ngộ độc thực phẩm (Botulism từ mật ong ở trẻ <1 tuổi,
- *      Solanine khoai tây mọc mầm, Saponin đậu chưa sôi kỹ), hóc nghẹn theo lứa tuổi, kết tủa
- *      Tannate-Protein cấp tính giữa hải sản giáp xác và trái cây chua giàu tannin trong cùng bữa,
- *      hoặc quá tải đạm lạ giáp xác gây dị ứng Histamine.
- *    - `caution` (Cảnh báo tiêu hóa & hấp thu): Đông vón Casein sữa bò khi uống sát giờ nước cam chua,
- *      cạnh tranh hấp thu Canxi - Sắt heme qua kênh DMT1, kết tủa Canxi Oxalate, hoặc trùng lặp
- *      nguyên liệu tinh bột/đạm gây đầy bụng và mất cân đối thực đơn.
+ *    - `hard_block` (Chặn cứng có căn cứ an toàn nhi khoa rõ ràng): Chỉ áp dụng cho
+ *      nguy cơ ngộ độc Botulism từ mật ong ở trẻ < 1 tuổi (`HONEY_INFANT_BOTULISM`),
+ *      nguy cơ hóc nghẹn theo kết cấu ở lớp Mầm cháo (`INFANT_CHOKING_TEXTURE`)
+ *      và nguy cơ dị vật đường thở từ hạt nguyên ở lớp Nhà trẻ (`NURSERY_WHOLE_NUT_CHOKING`).
+ *    - `caution` (Lưu ý tiêu hóa, hấp thu & đa dạng khẩu phần): Giáp xác kèm trái cây giàu tannin,
+ *      trùng 2 món giáp xác cùng bữa, sữa bò uống cùng nước cam chua, cạnh tranh hấp thu Canxi – Sắt,
+ *      kết tủa Canxi Oxalate hoặc trùng lặp nguyên liệu tinh bột/đạm.
  */
 
 const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
@@ -319,6 +319,9 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
         if (hasPoultry) dietaryFlags.add('contains_poultry');
         if (hasFish) dietaryFlags.add('contains_fish');
         if (hasShellfish) dietaryFlags.add('contains_shellfish');
+        if (/rong biển|wakame|tảo biển|nl_rong_bien/.test(fullRecipeText)) {
+            dietaryFlags.add('contains_seaweed');
+        }
         if (hasPork || hasBeef || hasPoultry || hasFish || hasShellfish || /lươn|thịt ếch|nước hầm xương|xương ống/.test(fullRecipeText)) {
             dietaryFlags.add('contains_animal_meat');
         }
@@ -471,17 +474,17 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
             incompatibilities.push(
                 {
                     targetLabel: 'Trái cây chua giàu Tannin & Vitamin C liều cao (Hồng giòn, Ổi xanh, Nho chua, Nước cam chua sát bữa)',
-                    severity: 'hard_block',
-                    timingRule: 'Không xếp chung cùng bữa ăn (cách tối thiểu 90–120 phút)',
-                    reason: 'Đạm giàu Canxi/Tropomyosin trong tôm cua gặp axit Tannic & axit trái cây đậm đặc sẽ tạo khối kết tủa Tannate-Protein không tan trong dạ dày non nớt của trẻ.',
-                    symptomRisk: 'Đau bụng quặn, chướng hơi, buồn nôn, nôn trớ và rối loạn tiêu hóa cấp dễ nhầm với ngộ độc.'
+                    severity: 'caution',
+                    timingRule: 'Khuyến nghị tách khỏi bữa có hải sản giáp xác (cách 45–60 phút) cho trẻ tiêu hóa nhạy cảm',
+                    reason: 'Lưu ý dân gian / tiêu hóa: đạm giàu Canxi trong tôm cua kết hợp lượng lớn tannin ở trẻ bụng yếu có thể gây khó tiêu nhẹ; không phải căn cứ ngộ độc nên chỉ cảnh báo, không chặn cứng thực đơn.',
+                    symptomRisk: 'Có thể gây đầy bụng nhẹ hoặc khó tiêu ở trẻ có hệ tiêu hóa nhạy cảm.'
                 },
                 {
                     targetLabel: 'Món giáp xác / hải sản thứ 2 trong cùng bữa hoặc 2 bữa liền nhau',
-                    severity: 'hard_block',
-                    timingRule: 'Chỉ tối đa 1 món giáp xác/ngày',
-                    reason: 'Tích lũy lượng lớn đạm lạ và Histamine tự nhiên vượt ngưỡng dung nạp men tiêu hóa của trẻ mầm non.',
-                    symptomRisk: 'Tăng mạnh nguy cơ nổi mề đay, mẩn ngứa dị ứng và tiêu chảy.'
+                    severity: 'caution',
+                    timingRule: 'Khuyến nghị tối đa 1 món giáp xác/bữa để đa dạng nhóm đạm',
+                    reason: 'Lưu ý tiêu hóa & cân đối khẩu phần: ghép 2 món tôm/cua cùng bữa dễ gây ngán, thiếu đa dạng nhóm đạm và có thể làm trẻ bụng yếu đầy hơi.',
+                    symptomRisk: 'Có thể gây đầy bụng nhẹ hoặc kém đa dạng axit amin nếu lặp đạm giáp xác liên tục.'
                 }
             );
         }
@@ -516,10 +519,10 @@ const enrichDishScientificProfile = (rawDish = {}, options = {}) => {
             incompatibilities.push(
                 {
                     targetLabel: 'Sữa bò tươi tiệt trùng & Hải sản giáp xác (Tôm, Cua)',
-                    severity: 'hard_block',
-                    timingRule: 'Cách bữa có sữa bò >= 45–60 phút; không dùng ngay cùng bữa tôm/cua',
-                    reason: 'Axit trái cây gây đông vón Casein sữa bò và kết tủa đạm giáp xác; ngoài ra không cho trẻ uống lúc bụng hoàn toàn rỗng sáng sớm.',
-                    symptomRisk: 'Đau bụng, ợ chua, kết tủa khó tiêu hoặc nôn trớ ở trẻ mầm non.'
+                    severity: 'caution',
+                    timingRule: 'Nên giãn cách bữa có sữa bò hoặc tôm/cua khoảng 45–60 phút',
+                    reason: 'Lưu ý tiêu hóa: axit trái cây có thể làm đạm sữa Casein vón nhẹ trong dạ dày và không nên uống lúc bụng rỗng ở trẻ có hệ tiêu hóa nhạy cảm.',
+                    symptomRisk: 'Có thể gây đầy bụng nhẹ hoặc ợ chua ở trẻ nhỏ có cơ địa nhạy cảm.'
                 }
             );
         }
@@ -711,27 +714,27 @@ const evaluateDayFoodCompatibility = (daySlots = {}, targetAgeGroup = 'preschool
             });
         }
 
-        // 2b. Trùng 2 món Hải sản giáp xác trong cùng bữa trưa -> HARD BLOCK
+        // 2b. Trùng 2 món Hải sản giáp xác trong cùng bữa -> CAUTION (lưu ý tiêu hóa & đa dạng đạm, không chặn cứng)
         if (crustaceanDishes.length >= 2) {
-            hardBlocks.push({
+            cautions.push({
                 code: 'DOUBLE_CRUSTACEAN_SAME_MEAL',
-                severity: 'hard_block',
+                severity: 'caution',
                 slotLabel: group.label,
                 dishes: crustaceanDishes.map((d) => d.name),
-                message: `Quá tải đạm dị ứng (${group.label}): "${crustaceanDishes[0].name}" và "${crustaceanDishes[1].name}" cùng chứa giáp xác (Tôm/Cua), dễ gây dư Histamine, mẩn ngứa và đầy bụng ở trẻ.`
+                message: `Lưu ý tiêu hóa & cân đối đạm (${group.label}): "${crustaceanDishes[0].name}" và "${crustaceanDishes[1].name}" cùng thuộc nhóm hải sản giáp xác (Tôm/Cua); nên đổi 1 món sang nhóm đạm khác để đa dạng dưỡng chất và dễ tiêu hóa.`
             });
         }
 
-        // 2c. Sữa bò tươi + Nước cam chua trong cùng khung bữa -> CAUTION (hoặc loại trừ khi Random)
+        // 2c. Sữa bò tươi + Nước cam chua trong cùng khung bữa -> CAUTION (lưu ý tiêu hóa, không chặn cứng)
         const cowMilkDishes = items.filter((d) => hasTag(d, 'cow_milk_fluid'));
         const citrusDrinks = items.filter((d) => hasTag(d, 'acidic_citrus_drink'));
         if (cowMilkDishes.length > 0 && citrusDrinks.length > 0) {
-            hardBlocks.push({
+            cautions.push({
                 code: 'COW_MILK_CITRUS_CURDLING',
-                severity: 'hard_block',
+                severity: 'caution',
                 slotLabel: group.label,
                 dishes: [cowMilkDishes[0].name, citrusDrinks[0].name],
-                message: `Xung đột tiêu hóa (${group.label}): "${cowMilkDishes[0].name}" uống cùng lúc với "${citrusDrinks[0].name}" làm axit citric kết tủa đạm sữa Casein gây chướng bụng, nôn trớ.`
+                message: `Lưu ý tiêu hóa (${group.label}): Nên giãn cách thời gian dùng "${cowMilkDishes[0].name}" và "${citrusDrinks[0].name}" (khoảng 45–60 phút) để hạn chế axit trái cây làm vón nhẹ đạm sữa gây đầy bụng ở trẻ nhạy cảm.`
             });
         }
 
@@ -826,7 +829,7 @@ const evaluateDayFoodCompatibility = (daySlots = {}, targetAgeGroup = 'preschool
 
     // 5. Kiểm tra quá tải Giáp xác cả ngày & lặp nhóm đạm chính Sáng – Trưa
     const allDayCrustaceans = allDay.filter(({ dish }) => hasTag(dish, 'crustacean_shellfish'));
-    if (allDayCrustaceans.length >= 2 && !hardBlocks.some((b) => b.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')) {
+    if (allDayCrustaceans.length >= 2 && !cautions.some((c) => c.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')) {
         cautions.push({
             code: 'MULTIPLE_CRUSTACEAN_IN_DAY',
             severity: 'caution',

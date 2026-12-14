@@ -480,20 +480,22 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
                 const seenSourceDish = new Set();
                 let trayHasUnlinkedDish = false;
                 (tray.conflicts || []).forEach((hit) => {
-                    const repDish =
-                        (hit?.replacementDishId && dishById.get(String(hit.replacementDishId))) ||
-                        (hit?.replacementDishName &&
-                            dishByName.get(String(hit.replacementDishName).trim().toLocaleLowerCase('vi-VN'))) ||
-                        null;
-
                     const srcKey = hit.dishId
                         ? `id:${String(hit.dishId)}`
                         : `name:${String(hit.dishName || '').trim().toLocaleLowerCase('vi-VN')}`;
                     if (seenSourceDish.has(srcKey)) return;
                     seenSourceDish.add(srcKey);
 
-                    // Trẻ trong khay dị ứng KHÔNG ăn món gốc: luôn trừ suất món gốc, kể cả khi khay chỉ ghi
-                    // phương án chung (chưa gắn món thay thế cụ thể trong thư viện) -> không mua dư món gốc.
+                    // P06: Phương án thay thế bị loại (có replacementSafetyIssue) -> KHÔNG được dùng để cộng nguyên liệu thay thế
+                    // và KHÔNG dùng phương án bị loại này khi trừ nguyên liệu đi chợ.
+                    if (hit?.replacementSafetyIssue) {
+                        trayHasUnlinkedDish = true;
+                        return;
+                    }
+
+                    const repDish = (hit?.replacementDishId && dishById.get(String(hit.replacementDishId))) || null;
+
+                    // Trẻ trong khay dị ứng hợp lệ KHÔNG ăn món gốc: trừ suất món gốc để không mua dư.
                     substitutedCountByDishKey.set(srcKey, (substitutedCountByDishKey.get(srcKey) || 0) + 1);
                     if (!repDish) {
                         trayHasUnlinkedDish = true;
