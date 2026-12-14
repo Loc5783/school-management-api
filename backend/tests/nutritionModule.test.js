@@ -25,6 +25,7 @@ const FoodSample = require('../src/models/zone5_nutrition/FoodSample');
 const FoodInspection = require('../src/models/zone5_nutrition/FoodInspection');
 const KitchenEquipment = require('../src/models/zone5_nutrition/KitchenEquipment');
 const KitchenStaff = require('../src/models/zone5_nutrition/KitchenStaff');
+const FeeSchedule = require('../src/models/zone4_finance/FeeSchedule');
 const KitchenRequest = require('../src/models/zone5_nutrition/KitchenRequest');
 const TuitionFee = require('../src/models/zone4_finance/TuitionFee');
 const Payment = require('../src/models/zone4_finance/Payment');
@@ -152,6 +153,17 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
 
             expect(generatedCodeRes.status).toBe(201);
             expect(generatedCodeRes.body.data.code).toMatch(/^NL_CAI_THIA/);
+            // D01: không khai chỉ số nào -> báo đủ 12 chỉ số "chưa khai" (phân biệt với giá trị 0 thật)
+            expect(generatedCodeRes.body.undeclaredNutrients).toHaveLength(12);
+
+            const partialRes = await request(app)
+                .post('/api/nutrition/ingredients')
+                .set(authHeader(chefUser))
+                .send({ name: 'Cua đồng tự khai', category: 'seafood', unit: 'kg', caloriesPer100g: 87, proteinPer100g: 12, sodiumMgPer100g: 0 });
+            expect(partialRes.status).toBe(201);
+            expect(partialRes.body.data.declaredNutrients).toEqual(expect.arrayContaining(['caloriesPer100g', 'proteinPer100g', 'sodiumMgPer100g']));
+            expect(partialRes.body.undeclaredNutrients).toHaveLength(9);
+            expect(partialRes.body.data.allergens).toContain('crustacean');
 
             const updateIngredientRes = await request(app)
                 .put(`/api/nutrition/ingredients/${generatedCodeRes.body.data._id}`)
@@ -211,6 +223,32 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
                 .send({ name: 'Canh bí đỏ tôm sú', calories: 150, allergens: ['crustacean'] });
             expect(updateDishRes.status).toBe(200);
             expect(updateDishRes.body.data.calories).toBe(150);
+
+            // D04: 2500 Kcal với Đạm 5 / Béo 1 / Bột 2 (ước tính 37 Kcal) phải bị chặn dù ước tính < 40 Kcal
+            const implausible = await request(app)
+                .post('/api/nutrition/dishes')
+                .set(authHeader(chefUser))
+                .send({ name: 'Món nhập sai năng lượng', category: 'soup', servingSizeGram: 100, calories: 2500, protein: 5, fat: 1, carbs: 2 });
+            expect(implausible.status).toBe(422);
+            const plausibleLow = await request(app)
+                .post('/api/nutrition/dishes')
+                .set(authHeader(chefUser))
+                .send({ name: 'Canh rau ít năng lượng', category: 'soup', servingSizeGram: 100, calories: 40, protein: 5, fat: 1, carbs: 2 });
+            expect(plausibleLow.status).toBe(201);
+
+            // D05: nhóm tuổi gửi dạng chuỗi '2-3' chỉ là lưu ý (không bị coi là "mọi lứa tuổi")
+            const grape23 = await request(app)
+                .post('/api/nutrition/dishes')
+                .set(authHeader(chefUser))
+                .send({ name: 'Nho nguyên quả tráng miệng', category: 'dessert', calories: 40, ageGroup: '2-3' });
+            expect(grape23.status).toBe(201);
+            expect(grape23.body.ageSafetyWarnings.join(' ')).toMatch(/2-3 tuổi/);
+            const grape12 = await request(app)
+                .post('/api/nutrition/dishes')
+                .set(authHeader(chefUser))
+                .send({ name: 'Nho nguyên quả cho nhà trẻ', category: 'dessert', calories: 40, ageGroup: ['1-2'] });
+            expect(grape12.status).toBe(422);
+            expect(grape12.body.message).toMatch(/1-2 tuổi/);
 
             const deleteDishRes = await request(app)
                 .delete(`/api/nutrition/dishes/${dishRes.body.data._id}`)
@@ -411,7 +449,8 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
         });
 
         it('chỉ công bố thực đơn qua quy trình gửi duyệt, duyệt và khóa bản công bố', async () => {
-            const dish = await Dish.create({ name: 'Món kiểm thử quy trình', category: 'main_course', calories: 120 });
+            // 5 lượt món/ngày x 180 Kcal = 900 Kcal: đạt định mức năng lượng, chỉ còn lưu ý lặp món
+            const dish = await Dish.create({ name: 'Món kiểm thử quy trình', category: 'main_course', calories: 180 });
             const makeItems = () => ({ items: [{ dishId: dish._id }] });
             const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dayOfWeek) => ({
                 dayOfWeek,
@@ -439,6 +478,15 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
                 .send({ note: 'Đã hoàn thiện thực đơn tuần' })
                 .expect(200);
             expect(submitted.body.data.status).toBe('pending_approval');
+
+            // Thực đơn lặp cùng món chính cả 5 ngày -> có lưu ý dinh dưỡng: duyệt không giải trình bị chặn
+            const noJustification = await request(app)
+                .post(`/api/nutrition/menus/${menuId}/approve`)
+                .set(authHeader(adminUser))
+                .send({ note: '' })
+                .expect(422);
+            expect(noJustification.body.code).toBe('MENU_NUTRITION_JUSTIFICATION_REQUIRED');
+            expect(noJustification.body.nutritionReviewWarnings.some((w) => /lặp 5 lần/.test(w))).toBe(true);
 
             const approved = await request(app)
                 .post(`/api/nutrition/menus/${menuId}/approve`)
@@ -749,9 +797,38 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
 
             expect(maintRes.status).toBe(200);
             expect(maintRes.body.data.maintenanceLogs.length).toBe(1);
+
+            // K07: không nhập ngày mới thì KHÔNG tự dời lịch; nhập ngày mới thì nhật ký ghi rõ hạn cũ -> mới
+            const firstNext = '2026-12-10';
+            await KitchenEquipment.updateOne({ _id: eqRes.body.data._id }, { $set: { nextMaintenanceDate: new Date(firstNext) } });
+            const keepRes = await request(app)
+                .post(`/api/nutrition/equipment/${eqRes.body.data._id}/maintenance`)
+                .set(authHeader(chefUser))
+                .send({ description: 'Vệ sinh định kỳ' });
+            expect(keepRes.status).toBe(200);
+            expect(new Date(keepRes.body.data.nextMaintenanceDate).toISOString().slice(0, 10)).toBe(firstNext);
+            const moveRes = await request(app)
+                .post(`/api/nutrition/equipment/${eqRes.body.data._id}/maintenance`)
+                .set(authHeader(chefUser))
+                .send({ description: 'Bảo dưỡng quý', nextMaintenanceDate: '2027-03-12' });
+            const lastLog = moveRes.body.data.maintenanceLogs.at(-1);
+            expect(new Date(lastLog.previousNextMaintenanceDate).toISOString().slice(0, 10)).toBe(firstNext);
+            expect(new Date(lastLog.nextMaintenanceDate).toISOString().slice(0, 10)).toBe('2027-03-12');
         });
 
         it('Quản lý nhân viên bếp kèm hạn chứng chỉ VSATTP và khám sức khỏe', async () => {
+            // Hồ sơ thiếu ngày hết hạn KHÔNG được coi là đạt: máy chủ từ chối thay vì mặc định "đủ điều kiện".
+            const incompleteRes = await request(app)
+                .post('/api/nutrition/staff')
+                .set(authHeader(chefUser))
+                .send({
+                    fullName: 'Hồ sơ thiếu',
+                    staffCode: 'NV_BEP_000',
+                    position: 'prep_cook',
+                    foodSafetyCert: { certNumber: 'CERT-2026-000', isValid: true }
+                });
+            expect(incompleteRes.status).toBe(422);
+
             const staffRes = await request(app)
                 .post('/api/nutrition/staff')
                 .set(authHeader(chefUser))
@@ -762,16 +839,22 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
                     position: 'prep_cook',
                     foodSafetyCert: {
                         certNumber: 'CERT-2026-999',
-                        isValid: true
+                        expiryDate: new Date(Date.now() + 365 * 86400000).toISOString(),
+                        isValid: false
                     },
                     healthCheck: {
                         result: 'Đạt sức khỏe loại 1',
-                        hospital: 'Bệnh viện Quận 1'
+                        hospital: 'Bệnh viện Quận 1',
+                        checkDate: new Date(Date.now() - 10 * 86400000).toISOString(),
+                        expiryDate: new Date(Date.now() + 355 * 86400000).toISOString()
                     }
                 });
 
             expect(staffRes.status).toBe(201);
             expect(staffRes.body.data.staffCode).toBe('NV_BEP_001');
+            // Hiệu lực do máy chủ tính, bỏ qua isValid client gửi lên
+            expect(staffRes.body.data.foodSafetyCert.isValid).toBe(true);
+            expect(staffRes.body.data.compliance.isEligibleForDirectFoodHandling).toBe(true);
         });
     });
 
@@ -798,12 +881,31 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
 
             expect(chefFinRes.status).toBe(403);
 
+            // Chưa cấu hình tiền ăn trong Biểu phí: không tự bịa định mức 35.000đ
+            const noFeeRes = await request(app)
+                .get(`/api/nutrition/financials/daily?date=${new Date().toISOString()}`)
+                .set(authHeader(adminUser));
+            expect(noFeeRes.status).toBe(200);
+            expect(noFeeRes.body.data.mealRateSource).toBe('not_configured');
+            expect(noFeeRes.body.data.totalMealRevenueBudget).toBe(0);
+
+            // Biểu phí toàn trường: tiền ăn 770.000đ/tháng = 35.000đ/ngày (22 ngày)
+            await FeeSchedule.create({
+                period: `${dateKey.slice(5, 7)}-${dateKey.slice(0, 4)}`,
+                classroomId: null,
+                tuitionBase: 0,
+                mealFee: 770000,
+                dueDate: new Date()
+            });
+
             const finRes = await request(app)
                 .get(`/api/nutrition/financials/daily?date=${new Date().toISOString()}`)
                 .set(authHeader(adminUser));
 
             expect(finRes.status).toBe(200);
             expect(finRes.body.data.totalStudentsPresent).toBe(1);
+            expect(finRes.body.data.mealRateSource).toBe('fee_schedule');
+            expect(finRes.body.data.standardMealRatePerStudent).toBe(35000);
             expect(finRes.body.data.totalMealRevenueBudget).toBe(35000);
             expect(finRes.body.data).toHaveProperty('budgetUtilizationPercent');
             expect(finRes.body.data).toHaveProperty('recentExpenseTransactions');
@@ -927,7 +1029,7 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
             const supApproveRes = await request(app)
                 .post(`/api/nutrition/menus/${class1Menu._id}/approve`)
                 .set(authHeader(supervisorUser))
-                .send({});
+                .send({ note: 'Đã xem lưu ý lặp món, chấp thuận cho tuần thử nghiệm' });
 
             expect(supApproveRes.status).toBe(200);
             expect(supApproveRes.body.data.status).toBe('published');
@@ -1161,10 +1263,19 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
                 // 4. Rau cải xanh: 0 kg (minStockAlert = 10) -> critical (Đã cạn kho)
             ]);
 
-            // Gọi GET /inventory -> tự động làm sạch (TN) và NCC Thử nghiệm, đồng thời gắn unitLabel tiếng Việt
+            // Mặc định (dữ liệu thật) KHÔNG tự đổi tên dữ liệu thử
+            const rawInvRes = await request(app)
+                .get('/api/nutrition/inventory')
+                .set(authHeader(principalUser));
+            expect(rawInvRes.status).toBe(200);
+            expect(rawInvRes.body.data.find((l) => l.batchNumber === 'LOT-EGG-01').supplierName).toBe('NCC Thử nghiệm');
+
+            // Bản DEMO bật KITCHEN_DEMO_DATA_NORMALIZE -> tự động làm sạch (TN) và NCC Thử nghiệm
+            process.env.KITCHEN_DEMO_DATA_NORMALIZE = 'true';
             const invRes = await request(app)
                 .get('/api/nutrition/inventory')
                 .set(authHeader(principalUser));
+            delete process.env.KITCHEN_DEMO_DATA_NORMALIZE;
             expect(invRes.status).toBe(200);
             const eggLot = invRes.body.data.find((l) => l.batchNumber === 'LOT-EGG-01');
             expect(eggLot.ingredientName).toBe('Trứng gà');

@@ -210,7 +210,8 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
         issuingAuthority: sup.foodSafetyCert?.issuingAuthority || '',
         issuedDate: toDateInput(sup.foodSafetyCert?.issuedDate),
         expiryDate: toDateInput(sup.foodSafetyCert?.expiryDate),
-        isValid: sup.foodSafetyCert?.isValid !== false
+        // Ô tick = "chưa bị thu hồi"; hiệu lực theo hạn do máy chủ tính
+        isValid: !(sup.foodSafetyCert?.isRevoked ?? sup.foodSafetyCert?.isValid === false)
       }
     });
     setModalOpen(true);
@@ -258,7 +259,7 @@ export default function SupplierPartnerPanel({ canManage = false, onFeedback, on
           issuingAuthority: form.foodSafetyCert.issuingAuthority.trim(),
           issuedDate: form.foodSafetyCert.issuedDate || null,
           expiryDate: form.foodSafetyCert.expiryDate || null,
-          isValid: Boolean(form.foodSafetyCert.isValid)
+          isRevoked: !form.foodSafetyCert.isValid
         }
       };
 

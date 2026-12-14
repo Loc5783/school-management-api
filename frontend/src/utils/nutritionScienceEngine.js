@@ -48,11 +48,13 @@ export const DIETARY_REGIME_SHORT_LABELS_VI = Object.fromEntries(
   DIETARY_REGIME_OPTIONS.map((item) => [item.value, item.shortLabel])
 );
 
+// Nhãn khoảng năng lượng phải khớp DUY NHẤT bảng chuẩn (nutritionAnalytics.js / backend resolveNutritionStandard):
+// khung chuẩn Bộ (trưa + xế) · khung bán trú có ăn sáng.
 export const EXTENDED_AGE_GROUP_OPTIONS = [
-  { value: 'preschool', label: 'Khối Mẫu giáo (3 – 6 tuổi · 730–950 Kcal)' },
-  { value: 'nursery', label: 'Khối Nhà trẻ (18 – 36 tháng · 600–720 Kcal)' },
-  { value: 'infant', label: 'Lớp Mầm Cháo / Nhũ nhi (6 – 18 tháng · 500–650 Kcal)' },
-  { value: 'all', label: 'Chuẩn Bán trú Toàn trường (680–920 Kcal)' }
+  { value: 'preschool', label: 'Khối Mẫu giáo (3 – 6 tuổi · 615–726 Kcal chuẩn Bộ / 840–1.056 Kcal có ăn sáng)' },
+  { value: 'nursery', label: 'Khối Nhà trẻ (18 – 36 tháng · 600–651 Kcal chuẩn Bộ / 650–800 Kcal có ăn sáng)' },
+  { value: 'infant', label: 'Lớp Mầm Cháo / Nhũ nhi (6 – 18 tháng · 420–490 Kcal chuẩn Bộ / 480–640 Kcal có ăn sáng)' },
+  { value: 'all', label: 'Chuẩn Bán trú Toàn trường (600–726 Kcal chuẩn Bộ / 680–1.020 Kcal có ăn sáng)' }
 ];
 
 export const PROTEIN_GROUP_LABELS_VI = {

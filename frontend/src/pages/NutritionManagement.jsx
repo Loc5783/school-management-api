@@ -539,6 +539,8 @@ export default function NutritionManagement() {
     customStorageLocation: '',
     enforceRegulationCap: true
   });
+  // Số liệu dinh dưỡng /100g trường tự khai báo (để trống = chưa có số liệu)
+  const [newIngredientNutrition, setNewIngredientNutrition] = useState({});
   const [newIngredientForm, setNewIngredientForm] = useState({
     name: '',
     category: 'vegetable',
@@ -1459,11 +1461,11 @@ export default function NutritionManagement() {
         showFeedback(
           'success',
           `Đã phê duyệt & công bố ${okCount} thực đơn lớp (đã gửi thông báo đến Bếp, Giáo viên & Phụ huynh)${
-            failCount > 0 ? `. Có ${failCount} lớp cần kiểm tra dị ứng.` : '.'
+            failCount > 0 ? `. Có ${failCount} lớp chưa duyệt được (cảnh báo dị ứng hoặc lưu ý dinh dưỡng cần giải trình — duyệt từng thực đơn).` : '.'
           }`
         );
       } else {
-        showFeedback('error', 'Không thể phê duyệt đồng loạt do vướng cảnh báo dị ứng học sinh hoặc quyền tự duyệt.');
+        showFeedback('error', 'Không thể phê duyệt đồng loạt do vướng cảnh báo dị ứng, lưu ý dinh dưỡng cần giải trình hoặc quyền tự duyệt.');
       }
       await loadTabData();
     } finally {
@@ -1745,6 +1747,7 @@ export default function NutritionManagement() {
     try {
       const response = await createIngredient({
         ...newIngredientForm,
+        ...Object.fromEntries(Object.entries(newIngredientNutrition).filter(([, v]) => v !== '' && v !== undefined)),
         minStockAlert: Number(newIngredientForm.minStockAlert) || 0,
         maxStorageDays: newIngredientForm.maxStorageDays ? Number(newIngredientForm.maxStorageDays) : undefined
       });
@@ -1768,8 +1771,12 @@ export default function NutritionManagement() {
         maxStorageDays: '',
         description: ''
       });
+      setNewIngredientNutrition({});
       setShowNewIngredientModal(false);
-      showFeedback('success', `Đã thêm nguyên liệu "${ingredient?.name || ''}".`);
+      showFeedback(
+        response.data?.undeclaredNutrients?.length ? 'warning' : 'success',
+        response.data?.message || `Đã thêm nguyên liệu "${ingredient?.name || ''}".`
+      );
     } catch (err) {
       showFeedback('error', err.response?.data?.message || 'Không thể thêm nguyên liệu.');
     } finally {
@@ -1897,13 +1904,17 @@ export default function NutritionManagement() {
     if (!confirmed) return;
     setSubmitting(true);
     try {
-      await returnUnusedFood(lot._id, {
+      const returnRes = await returnUnusedFood(lot._id, {
         quantity: Number(returnFoodForm.quantity),
         reason: returnFoodForm.reason,
         rawAndSafe: returnFoodForm.rawAndSafe,
         sourceExportTransactionId: returnFoodForm.sourceExportTransactionId
       });
-      showFeedback('success', 'Đã hoàn trả nguyên liệu chưa chế biến về kho.');
+      // Hàng hoàn kho sát hạn: hiển thị lời nhắc của máy chủ (ưu tiên dùng / cấp đông / lập biên bản hủy)
+      showFeedback(
+        returnRes.data?.returnAdvisory ? 'warning' : 'success',
+        returnRes.data?.message || 'Đã hoàn trả nguyên liệu chưa chế biến về kho.'
+      );
       setShowReturnLotModal(false);
       setReturnFoodForm({
         sourceExportTransactionId: '',
@@ -4376,7 +4387,9 @@ export default function NutritionManagement() {
                       <span className="nt-kpi-label">Suất ăn chuẩn bị</span>
                       <strong className="nt-kpi-val">{financialReport.totalRecommendedServings} suất</strong>
                       <small>
-                        Định mức: {Number(financialReport.standardMealRatePerStudent || 0).toLocaleString('vi-VN')} đ/trẻ
+                        {financialReport.mealRateSource === 'not_configured'
+                          ? `Chưa cấu hình tiền ăn trong Biểu phí kỳ ${financialReport.mealRatePeriod || ''}`
+                          : `Định mức: ${Number(financialReport.standardMealRatePerStudent || 0).toLocaleString('vi-VN')} đ/trẻ/ngày (Biểu phí)`}
                       </small>
                     </div>
                     <div className="nt-kpi-card" style={{ cursor: 'default' }}>
@@ -4384,7 +4397,13 @@ export default function NutritionManagement() {
                       <strong className="nt-kpi-val">
                         {Number(financialReport.totalMealRevenueBudget || 0).toLocaleString('vi-VN')} đ
                       </strong>
-                      <small>Theo số trẻ có mặt thực tế</small>
+                      <small>
+                        {financialReport.isOverMealBudget
+                          ? 'Chi phí xuất kho VƯỢT mức tiền ăn thu của phụ huynh'
+                          : financialReport.classesMissingMealRate?.length
+                            ? `Thiếu biểu phí tiền ăn: ${financialReport.classesMissingMealRate.join(', ')}`
+                            : 'Theo số trẻ có mặt thực tế'}
+                      </small>
                     </div>
                     <div className="nt-kpi-card" style={{ cursor: 'default' }}>
                       <span className="nt-kpi-label">Chi phí đã xuất kho</span>
@@ -4692,11 +4711,25 @@ export default function NutritionManagement() {
               </div>
               <div className="nt-modal-body">
                 <div className="form-grid">
+                  {currentMenu.nutritionReviewWarnings?.length > 0 && (
+                    <div className="full-width" role="alert">
+                      <strong>Thực đơn còn {currentMenu.nutritionReviewWarnings.length} lưu ý dinh dưỡng — bắt buộc ghi giải trình để công bố:</strong>
+                      <ul>
+                        {currentMenu.nutritionReviewWarnings.map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <label className="full-width">
-                    Ghi chú phê duyệt &amp; lưu ý chuyên môn (gửi đồng bộ xuống Bếp, Giáo viên &amp; Cổng Phụ huynh — không bắt buộc)
+                    {currentMenu.nutritionReviewWarnings?.length > 0
+                      ? 'Giải trình chuyên môn cho các lưu ý dinh dưỡng (bắt buộc, ít nhất 10 ký tự — gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh)'
+                      : 'Ghi chú phê duyệt & lưu ý chuyên môn (gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh — không bắt buộc)'}
                     <textarea
                       rows={3}
                       maxLength={500}
+                      required={currentMenu.nutritionReviewWarnings?.length > 0}
+                      minLength={currentMenu.nutritionReviewWarnings?.length > 0 ? 10 : undefined}
                       value={approveNoteText}
                       onChange={(e) => setApproveNoteText(e.target.value)}
                       placeholder="Ví dụ: Đạt định mức dinh dưỡng Bộ GD&ĐT, lưu ý tách khay riêng cho bé dị ứng Giáp xác và Sữa bò."
@@ -6038,6 +6071,41 @@ export default function NutritionManagement() {
                   </label>
                 </div>
               </div>
+              <details style={{ margin: '0 20px 12px' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                  Dinh dưỡng /100g (trường tự khai báo, ghi nguồn &quot;Trường tự khai báo&quot;)
+                </summary>
+                <div className="form-grid" style={{ marginTop: 10 }}>
+                  {[
+                    ['caloriesPer100g', 'Năng lượng (Kcal)'],
+                    ['proteinPer100g', 'Đạm (g)'],
+                    ['fatPer100g', 'Béo (g)'],
+                    ['carbsPer100g', 'Bột đường (g)'],
+                    ['fiberPer100g', 'Chất xơ (g)'],
+                    ['calciumMgPer100g', 'Canxi (mg)'],
+                    ['ironMgPer100g', 'Sắt (mg)'],
+                    ['zincMgPer100g', 'Kẽm (mg)'],
+                    ['vitaminAMcgPer100g', 'Vitamin A (mcg)'],
+                    ['vitaminCMgPer100g', 'Vitamin C (mg)'],
+                    ['vitaminDMcgPer100g', 'Vitamin D (mcg)'],
+                    ['sodiumMgPer100g', 'Natri (mg)']
+                  ].map(([key, label]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={newIngredientNutrition[key] ?? ''}
+                        onChange={(e) => setNewIngredientNutrition((cur) => ({ ...cur, [key]: e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <small style={{ color: '#64748B' }}>
+                  Máy chủ kiểm tra: Kcal phải khớp 4×đạm + 9×béo + 4×bột đường; dị nguyên được tự gợi ý theo tên (tôm, cua, cá, lươn, trứng, sữa...).
+                </small>
+              </details>
               <div className="form-actions nt-modal-footer">
                 <button
                   type="button"

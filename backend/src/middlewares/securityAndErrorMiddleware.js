@@ -14,7 +14,8 @@ const { botScannerShieldMiddleware, requestPayloadSanitizer } = require('./botSc
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  // Bản build Vite chỉ dùng <script src> (không có script inline) -> không cần 'unsafe-inline' cho script
+  "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https: http:",

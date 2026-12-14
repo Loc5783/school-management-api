@@ -48,7 +48,11 @@ const KitchenEquipmentSchema = new mongoose.Schema({
         description: { type: String, required: true },
         cost: { type: Number, default: 0 },
         technician: String,
-        notes: String
+        notes: String,
+        // Truy vết dời lịch: hạn bảo dưỡng trước và sau lượt ghi nhận này
+        previousNextMaintenanceDate: Date,
+        nextMaintenanceDate: Date,
+        recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
     }],
     status: {
         type: String,

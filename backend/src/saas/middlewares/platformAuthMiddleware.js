@@ -1,5 +1,13 @@
 const { verifySaasToken } = require('../utils/saasJwt');
 const PlatformAdmin = require('../../models/zone1_system/PlatformAdmin');
+const Tenant = require('../../models/zone1_system/Tenant');
+
+// Khi nền tảng đã có trường thật (active, không phải gói dùng thử), Quản trị Tổng chưa bật 2FA chỉ được
+// vào các API thiết lập bảo mật cá nhân. Mặc định bật; môi trường Jest tắt trừ khi SUPERADMIN_ENFORCE_2FA=true.
+const isPlatform2faEnforced = () => (process.env.SUPERADMIN_ENFORCE_2FA
+  ? process.env.SUPERADMIN_ENFORCE_2FA === 'true'
+  : process.env.NODE_ENV !== 'test');
+const TWO_FACTOR_SETUP_ALLOWED_PATH = /\/me(\/(profile|password|2fa(\/.*)?))?\/?$/;
 
 const platformAuthMiddleware = async (req, res, next) => {
   try {
@@ -48,6 +56,20 @@ const platformAuthMiddleware = async (req, res, next) => {
     }
 
     req.platformAdmin = admin;
+
+    if (isPlatform2faEnforced() && !admin.twoFactorEnabled) {
+      const path = String(req.originalUrl || '').split('?')[0];
+      if (!TWO_FACTOR_SETUP_ALLOWED_PATH.test(path)) {
+        const hasLiveTenant = await Tenant.exists({ status: 'active', subscriptionPlan: { $ne: 'trial' } });
+        if (hasLiveTenant) {
+          return res.status(403).json({
+            success: false,
+            code: 'SUPERADMIN_2FA_SETUP_REQUIRED',
+            message: 'Nền tảng đã có trường đang hoạt động: Quản trị Tổng phải bật xác thực 2 lớp (2FA) tại mục Tài khoản & Bảo mật trước khi sử dụng các chức năng quản trị.'
+          });
+        }
+      }
+    }
     next();
   } catch (error) {
     return res.status(500).json({

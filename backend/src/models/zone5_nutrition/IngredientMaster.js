@@ -69,6 +69,8 @@ const IngredientMasterSchema = new mongoose.Schema({
     vitaminCMgPer100g: { type: Number, default: 0, min: 0 },
     vitaminDMcgPer100g: { type: Number, default: 0, min: 0 },
     sodiumMgPer100g: { type: Number, default: 0, min: 0 },
+    // Nguyên liệu trường tự khai: các chỉ số ĐÃ khai báo (chỉ số không có ở đây là "chưa khai", đang tính tạm = 0)
+    declaredNutrients: { type: [String], default: undefined },
     // Căn cứ văn bản chuyên môn / pháp lý ban hành số liệu
     legalSourceCode: {
         type: String,

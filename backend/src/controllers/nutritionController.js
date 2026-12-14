@@ -18,6 +18,7 @@ const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancel
 const { expectedDishes } = require('./kitchenSafetyController');
 const KitchenRequest = require('../models/zone5_nutrition/KitchenRequest');
 const Classroom = require('../models/zone3_school/Classroom');
+const { reviewMenuNutrition } = require('../services/menuNutritionReviewService');
 const Student = require('../models/zone3_school/Student');
 const User = require('../models/zone1_system/User');
 const Employee = require('../models/zone2_hr/Employee');
@@ -46,13 +47,60 @@ const { getLinkedStudentIds } = require('../services/studentAccessService');
 const {
     importInventory,
     exportInventoryFEFO,
-    returnUnusedInventory
+    returnUnusedInventory,
+    NEAR_EXPIRY_WINDOW_MS
 } = require('../services/inventoryTransactionService');
 const {
     SUPPLIER_CATEGORY_LABELS_VI,
-    evaluateSupplierFoodSafetyCompliance
+    evaluateSupplierFoodSafetyCompliance,
+    isSupplierCertRevoked
 } = require('../services/kitchenSupplyChainService');
 const { buildTenantFilter, resolveTenantContext, FAIL_CLOSED_FILTER } = require('../services/tenantFilterService');
+const {
+    NUTRIENT_FIELDS,
+    SCHOOL_SELF_DECLARED_SOURCE,
+    suggestAllergensFromName,
+    parseIngredientNutritionInput
+} = require('../services/ingredientNutritionInputService');
+const {
+    normalizeKitchenStaffCredentials,
+    withKitchenStaffCompliance
+} = require('../services/kitchenStaffComplianceService');
+
+/**
+ * Đổi lỗi kỹ thuật (Mongoose ValidationError/CastError) sang thông báo tiếng Việt;
+ * lỗi nghiệp vụ tự tạo (có `statusCode`) giữ nguyên câu chữ. Không bao giờ trả nguyên văn lỗi nội bộ.
+ */
+const VALIDATION_FIELD_LABELS_VI = {
+    type: 'Loại thiết bị',
+    condition: 'Tình trạng thiết bị',
+    category: 'Nhóm',
+    position: 'Vị trí công việc',
+    shift: 'Ca làm việc',
+    status: 'Trạng thái',
+    unit: 'Đơn vị tính',
+    name: 'Tên',
+    code: 'Mã',
+    fullName: 'Họ tên',
+    staffCode: 'Mã nhân viên bếp',
+    phone: 'Số điện thoại'
+};
+
+const toVietnameseValidationMessage = (err, fallback) => {
+    if (err?.statusCode && err.message) return err.message;
+    if (err?.name === 'ValidationError' && err.errors) {
+        const first = Object.values(err.errors)[0];
+        const label = VALIDATION_FIELD_LABELS_VI[String(first?.path || '').split('.').pop()] || 'Một trường thông tin';
+        if (first?.kind === 'enum') return `${fallback}: ${label} không nằm trong danh sách lựa chọn cho phép.`;
+        if (first?.kind === 'required') return `${fallback}: vui lòng nhập ${label.toLocaleLowerCase('vi-VN')}.`;
+        if (first?.name === 'CastError' || first?.kind === 'Number' || first?.kind === 'Date') {
+            return `${fallback}: dữ liệu nhập sai định dạng (số / ngày).`;
+        }
+        return `${fallback}: dữ liệu chưa hợp lệ.`;
+    }
+    if (err?.name === 'CastError') return `${fallback}: dữ liệu nhập sai định dạng.`;
+    return fallback;
+};
 const {
     NUTRITION_LEGAL_DOCUMENTS,
     MEAL_SCHEDULE_MODES,
@@ -312,8 +360,14 @@ const validatePublishReadiness = (menu) => {
         error.statusCode = 422;
         throw error;
     }
-    if (menu.allergyWarnings.some((warning) => !warning.resolved)) {
-        const error = new Error('Không thể gửi duyệt thực đơn khi còn cảnh báo dị ứng chưa được xử lý');
+    const unresolvedWarnings = (menu.allergyWarnings || []).filter((warning) => !warning.resolved);
+    if (unresolvedWarnings.length) {
+        const samples = [...new Set(unresolvedWarnings.map((w) =>
+            `${w.studentName || 'Trẻ'} - ${w.allergenMatched || w.allergenCode} - món "${w.dishName}"${w.replacementSafetyIssue ? ` (${w.replacementSafetyIssue})` : ''}`
+        ))].slice(0, 5);
+        const error = new Error(
+            `Không thể gửi duyệt thực đơn khi còn ${unresolvedWarnings.length} cảnh báo dị ứng chưa được xử lý: ${samples.join('; ')}. Dị ứng nặng / sốc phản vệ phải chọn món thay thế cụ thể, an toàn với trẻ.`
+        );
         error.statusCode = 422;
         throw error;
     }
@@ -626,6 +680,16 @@ const getMenuById = async (req, res) => {
 
 // Chỉ trả về các thông tin cần thiết cho bếp để chuẩn bị suất thay thế.
 // Không dùng endpoint danh sách học sinh chung để tránh lộ thêm hồ sơ cá nhân.
+// Tài khoản bếp chỉ cần biết trẻ có lưu ý y tế và chế độ ăn phải theo, không cần tên bệnh
+// (tối thiểu hóa dữ liệu sức khỏe nhạy cảm). Hạn chế chế độ ăn và dị ứng vẫn giữ nguyên.
+const KITCHEN_MEDICAL_NOTE_MASK = 'Có lưu ý y tế — liên hệ nhân viên y tế trường';
+const maskMedicalNoteForKitchen = (req, entry) => {
+    if (!entry || req.user?.role !== 'chef' || !entry.medicalNote) return entry;
+    entry.medicalNote = KITCHEN_MEDICAL_NOTE_MASK;
+    entry.medicalNoteMasked = true;
+    return entry;
+};
+
 const getClassroomDietaryAlerts = async (req, res) => {
     try {
         assertValidObjectId(req.params.id, 'ID lớp học');
@@ -692,6 +756,7 @@ const getClassroomDietaryAlerts = async (req, res) => {
                 .filter((allergen) => ALLERGEN_CODES.includes(allergen)))
         )];
 
+        alerts.forEach((entry) => maskMedicalNoteForKitchen(req, entry));
         res.json({ success: true, classroomName: classroom.name, count: alerts.length, blockedAllergens, data: alerts });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể tải cảnh báo dinh dưỡng của lớp' });
@@ -828,8 +893,7 @@ const updateMenu = async (req, res) => {
                 menu.days = preparedDays;
                 menu.allergyWarnings = rawConflicts.map((w) => ({
                     ...w,
-                    replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-                    resolved: true
+                    ...resolveSharedMenuWarningFields(w)
                 }));
                 if (rawConflicts.length > 0 && menu.dietaryType === 'standard') {
                     menu.dietaryType = 'allergy_adjusted';
@@ -861,8 +925,7 @@ const updateMenu = async (req, res) => {
                             if (!conflictsByClass.has(cid)) conflictsByClass.set(cid, []);
                             conflictsByClass.get(cid).push({
                                 ...w,
-                                replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-                                resolved: true
+                                ...resolveSharedMenuWarningFields(w)
                             });
                         }
 
@@ -1102,26 +1165,53 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
     }
 };
 
+// Thực đơn chung / có khay thay thế: cảnh báo mức thường được xử lý bằng khay chế biến riêng.
+// Dị ứng NẶNG / SỐC PHẢN VỆ bắt buộc chọn món thay thế cụ thể (an toàn với trẻ) mới được coi là đã xử lý.
+const GENERIC_ALLERGY_TRAY_VI = 'Khay ăn chế biến riêng không chứa dị nguyên';
+const SEVERE_ALLERGY_LEVELS = new Set(['severe', 'anaphylaxis']);
+const resolveSharedMenuWarningFields = (w = {}) => {
+    // Đã chọn món thay thế nhưng món đó KHÔNG an toàn với trẻ -> phải sửa lựa chọn, không tự đổi sang khay chung
+    if (w.replacementSafetyIssue) {
+        return { replacementDishName: '', resolved: false };
+    }
+    const isSevereAllergy = w.warningType === 'allergy' && SEVERE_ALLERGY_LEVELS.has(w.severity);
+    if (isSevereAllergy && !w.replacementDishId) {
+        return { replacementDishName: w.replacementDishName || '', resolved: false };
+    }
+    return { replacementDishName: w.replacementDishName || GENERIC_ALLERGY_TRAY_VI, resolved: true };
+};
+
+// MỘT quy tắc cho mọi phạm vi (1 lớp / khối / toàn trường) khi gửi duyệt & phê duyệt: cùng trẻ, cùng món thì
+// cùng kết quả. Dị ứng mức vừa/nhẹ xử lý bằng khay riêng; nặng/sốc phản vệ bắt buộc món thay thế cụ thể, an toàn.
 const hydrateMenuAllergyWarningsForWorkflow = async (menu, tenantId = null) => {
-    const isSharedOrSubMode = Boolean(
-        menu.sharedGroupKey
-        || (menu.menuScope && menu.menuScope !== 'single_class')
-        || (Array.isArray(menu.allergySubstitutions) && menu.allergySubstitutions.length > 0)
-    );
     const freshWarnings = await checkAllergyAndDiseaseConflicts(
         menu.classroomId,
         menu.days,
         tenantId,
         menu.allergySubstitutions || []
     );
-    if (isSharedOrSubMode) {
-        return freshWarnings.map((w) => ({
-            ...w,
-            replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-            resolved: true
-        }));
+    return freshWarnings.map((w) => ({
+        ...w,
+        ...resolveSharedMenuWarningFields(w)
+    }));
+};
+
+// Thẩm định dinh dưỡng khi gửi duyệt VÀ khi phê duyệt: chặn cứng lệch năng lượng nặng; các lệch chuẩn khác
+// (kcal, P:L:G, lặp món) lưu thành lưu ý, người duyệt bắt buộc ghi giải trình mới được công bố.
+const MIN_NUTRITION_JUSTIFICATION_LENGTH = 10;
+const applyMenuNutritionReview = async (menu, req) => {
+    const classroom = menu.classroomId
+        ? await Classroom.findOne({ _id: menu.classroomId, ...buildTenantFilter(req) }).select('ageGroup').lean()
+        : null;
+    const review = reviewMenuNutrition(menu, classroom?.ageGroup || 'preschool');
+    if (review.blockers.length) {
+        const error = new Error(`Thực đơn chưa đạt định mức năng lượng tối thiểu: ${review.blockers.join('; ')}`);
+        error.statusCode = 422;
+        error.code = 'MENU_NUTRITION_BELOW_MINIMUM';
+        throw error;
     }
-    return freshWarnings;
+    menu.nutritionReviewWarnings = review.warnings;
+    return review;
 };
 
 const submitMenuForApproval = async (req, res) => {
@@ -1131,6 +1221,7 @@ const submitMenuForApproval = async (req, res) => {
         const tenantId = resolveReqTenantId(req);
         menu.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(menu, tenantId);
         validatePublishReadiness(menu);
+        await applyMenuNutritionReview(menu, req);
 
         let preparedSiblings = [];
         if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
@@ -1154,8 +1245,7 @@ const submitMenuForApproval = async (req, res) => {
                     if (!conflictsByClass.has(cid)) conflictsByClass.set(cid, []);
                     conflictsByClass.get(cid).push({
                         ...w,
-                        replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-                        resolved: true
+                        ...resolveSharedMenuWarningFields(w)
                     });
                 }
 
@@ -1203,25 +1293,44 @@ const submitMenuForApproval = async (req, res) => {
         }
 
         await dispatchMenuNotifications(menu, req.user, 'submitted', req);
-        res.json({ success: true, message: 'Đã gửi thực đơn trình Ban Giám hiệu / Tổng phụ trách phê duyệt', data: menu });
+        res.json({
+            success: true,
+            message: menu.nutritionReviewWarnings?.length
+                ? `Đã gửi duyệt thực đơn (kèm ${menu.nutritionReviewWarnings.length} lưu ý dinh dưỡng cho người duyệt)`
+                : 'Đã gửi thực đơn trình Ban Giám hiệu / Tổng phụ trách phê duyệt',
+            data: menu
+        });
     } catch (err) {
         res.status(err.statusCode || 500).json({ message: err.message || 'Không thể gửi duyệt thực đơn' });
     }
 };
+
+// Mặc định admin được tự duyệt (trường nhỏ 1 người quản trị). Bật MENU_REQUIRE_SEPARATE_APPROVER=true
+// để bắt buộc người duyệt khác người lập cho MỌI vai trò, kể cả admin.
+const canSelfApproveMenu = (user) =>
+    process.env.MENU_REQUIRE_SEPARATE_APPROVER !== 'true' && user?.role === 'admin';
 
 const approveMenu = async (req, res) => {
     try {
         await assertMenuApprover(req);
         const menu = await getMenuForWorkflow(req.params.id, req);
         if (menu.status !== 'pending_approval') return res.status(409).json({ message: 'Chỉ thực đơn đang chờ duyệt mới có thể được công bố' });
-        if (req.user.role !== 'admin' && String(menu.createdBy) === String(req.user._id)) {
-            return res.status(403).json({ message: 'Người lập thực đơn không thể tự phê duyệt thực đơn của mình' });
+        if (!canSelfApproveMenu(req.user) && String(menu.createdBy) === String(req.user._id)) {
+            return res.status(403).json({ message: 'Người lập thực đơn không thể tự phê duyệt thực đơn của mình (nguyên tắc 4 mắt)' });
         }
         const tenantId = resolveReqTenantId(req);
         menu.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(menu, tenantId);
         validatePublishReadiness(menu);
+        await applyMenuNutritionReview(menu, req);
 
         const approvalNote = String(req.body?.note || '').trim();
+        if (menu.nutritionReviewWarnings?.length && approvalNote.length < MIN_NUTRITION_JUSTIFICATION_LENGTH) {
+            return res.status(422).json({
+                code: 'MENU_NUTRITION_JUSTIFICATION_REQUIRED',
+                message: `Thực đơn còn ${menu.nutritionReviewWarnings.length} lưu ý dinh dưỡng. Người duyệt phải ghi giải trình (ít nhất ${MIN_NUTRITION_JUSTIFICATION_LENGTH} ký tự) vào ô ghi chú phê duyệt: ${menu.nutritionReviewWarnings.join('; ')}`,
+                nutritionReviewWarnings: menu.nutritionReviewWarnings
+            });
+        }
         const actorName = getActorName(req.user);
 
         let preparedSiblings = [];
@@ -1234,7 +1343,7 @@ const approveMenu = async (req, res) => {
             }).lean();
 
             const eligibleSiblings = siblingPendings.filter(
-                (sib) => req.user.role === 'admin' || String(sib.createdBy) !== String(req.user._id)
+                (sib) => canSelfApproveMenu(req.user) || String(sib.createdBy) !== String(req.user._id)
             );
             if (eligibleSiblings.length > 0) {
                 const allSibConflicts = await checkAllergyAndDiseaseConflicts(
@@ -1249,8 +1358,7 @@ const approveMenu = async (req, res) => {
                     if (!conflictsByClass.has(cid)) conflictsByClass.set(cid, []);
                     conflictsByClass.get(cid).push({
                         ...w,
-                        replacementDishName: w.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-                        resolved: true
+                        ...resolveSharedMenuWarningFields(w)
                     });
                 }
 
@@ -1562,6 +1670,17 @@ const createBulkWeeklyMenus = async (req, res) => {
                 allergyWarnings: [],
                 mealScheduleMode: resolvedMealScheduleMode
             });
+            // Gửi duyệt ngay cũng phải qua thẩm định năng lượng như gửi duyệt từng thực đơn
+            const ageGroups = [...new Set(targetClassrooms.map((c) => c.ageGroup || 'preschool'))];
+            const nutritionBlockers = ageGroups.flatMap((ageGroup) =>
+                reviewMenuNutrition({ days: preparedDays, mealScheduleMode: resolvedMealScheduleMode }, ageGroup).blockers
+            );
+            if (nutritionBlockers.length) {
+                return res.status(422).json({
+                    code: 'MENU_NUTRITION_BELOW_MINIMUM',
+                    message: `Thực đơn chưa đạt định mức năng lượng: ${[...new Set(nutritionBlockers)].join('; ')}`
+                });
+            }
         }
 
         const cleanSubstitutions = (Array.isArray(rawSubstitutions) ? rawSubstitutions : []).map((sub) => ({
@@ -1586,8 +1705,7 @@ const createBulkWeeklyMenus = async (req, res) => {
             if (!conflictsByClass.has(cid)) conflictsByClass.set(cid, []);
             conflictsByClass.get(cid).push({
                 ...warning,
-                replacementDishName: warning.replacementDishName || 'Khay ăn chế biến riêng không chứa dị nguyên',
-                resolved: true
+                ...resolveSharedMenuWarningFields(warning)
             });
         }
 
@@ -1770,6 +1888,8 @@ const getSchoolAllergiesOverviewController = async (req, res) => {
         await assertNutritionOversightReader(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
         const overview = await getSchoolAllergiesOverview(tenantId);
+        (overview.students || []).forEach((entry) => maskMedicalNoteForKitchen(req, entry));
+        (overview.byClassroom || []).forEach((bucket) => (bucket.students || []).forEach((entry) => maskMedicalNoteForKitchen(req, entry)));
         return res.json({ success: true, data: overview });
     } catch (err) {
         return res.status(err.statusCode || 500).json({ message: err.message || 'Không thể tải tổng hợp học sinh dị ứng toàn trường' });
@@ -1986,6 +2106,33 @@ const isCompatibleIngredientUnit = (itemUnit, masterUnit) => {
     return false;
 };
 
+// Khối lượng riêng (g/ml) gần đúng của nguyên liệu lỏng thường gặp trong bếp mầm non
+const LIQUID_DENSITY_HINTS = [
+    { pattern: /dầu/, density: 0.92 },
+    { pattern: /nước mắm/, density: 1.2 },
+    { pattern: /nước tương|xì dầu|tương/, density: 1.15 },
+    { pattern: /mật ong/, density: 1.4 },
+    { pattern: /giấm/, density: 1.01 },
+    { pattern: /sữa/, density: 1.03 }
+];
+const MASS_TO_GRAM = { g: 1, kg: 1000 };
+const VOLUME_TO_ML = { ml: 1, l: 1000 };
+
+const convertMassVolumeForIngredient = (quantity, fromUnit, master = {}) => {
+    const toUnit = normalizeIngredientUnitCode(master.unit);
+    const name = String(master.name || '').toLocaleLowerCase('vi-VN');
+    const density = (LIQUID_DENSITY_HINTS.find((h) => h.pattern.test(name)) || { density: 1 }).density;
+    if (MASS_TO_GRAM[fromUnit] && VOLUME_TO_ML[toUnit]) {
+        const ml = (quantity * MASS_TO_GRAM[fromUnit]) / density;
+        return { quantity: Math.round(ml * 100) / 100, unit: 'ml' };
+    }
+    if (VOLUME_TO_ML[fromUnit] && MASS_TO_GRAM[toUnit]) {
+        const g = quantity * VOLUME_TO_ML[fromUnit] * density;
+        return { quantity: Math.round(g * 100) / 100, unit: 'g' };
+    }
+    return null;
+};
+
 const parseNonNegativeNumber = (value, label, fallback = 0) => {
     if (value === undefined || value === null || value === '') return fallback;
     const parsed = Number(value);
@@ -2027,15 +2174,29 @@ const validateDishIngredients = async (items, req = null) => {
 
     const normalizedItems = items.map((item, index) => {
         const master = byId.get(ids[index]);
-        const effectiveUnit = normalizeIngredientUnitCode(item.unit || master?.unit);
-        if (!master || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || !isCompatibleIngredientUnit(effectiveUnit, master.unit)) {
+        let effectiveUnit = normalizeIngredientUnitCode(item.unit || master?.unit);
+        let quantity = Number(item.quantity);
+        if (!master || !Number.isFinite(quantity) || quantity <= 0) {
             const err = new Error('Định lượng hoặc đơn vị nguyên liệu trên một suất không hợp lệ');
             err.statusCode = 422;
             throw err;
         }
+        if (!isCompatibleIngredientUnit(effectiveUnit, master.unit)) {
+            // Gia vị lỏng (dầu, nước mắm...) công thức ghi g nhưng kho tính l (hoặc ngược lại): quy đổi theo khối lượng riêng
+            const converted = convertMassVolumeForIngredient(quantity, effectiveUnit, master);
+            if (!converted) {
+                const err = new Error(
+                    `Nguyên liệu "${master.name}": đơn vị công thức "${effectiveUnit}" không quy đổi được sang đơn vị kho "${master.unit}"`
+                );
+                err.statusCode = 422;
+                throw err;
+            }
+            quantity = converted.quantity;
+            effectiveUnit = converted.unit;
+        }
         return {
             ingredientId: master._id,
-            quantity: Number(item.quantity),
+            quantity,
             unit: effectiveUnit
         };
     });
@@ -2057,10 +2218,20 @@ const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, ser
         err.statusCode = 422;
         throw err;
     }
+    // Giới hạn vật lý: không thực phẩm nào vượt 9 Kcal/g (chất béo nguyên chất).
+    const physicalMaxKcal = Math.ceil(servingSizeGram * 9);
+    if (calories > physicalMaxKcal) {
+        const err = new Error(
+            `Năng lượng (${calories} Kcal) vượt giới hạn vật lý của khẩu phần ${servingSizeGram}g (tối đa ${physicalMaxKcal} Kcal, tương đương 9 Kcal/g chất béo nguyên chất).`
+        );
+        err.statusCode = 422;
+        throw err;
+    }
     const expectedKcal = Math.round((Number(protein) || 0) * 4 + (Number(fat) || 0) * 9 + (Number(carbs) || 0) * 4);
-    if (expectedKcal >= 40) {
-        const minAllowed = Math.floor(expectedKcal * 0.5);
-        const maxAllowed = Math.ceil(expectedKcal * 1.75);
+    // Với món ít năng lượng (< 40 Kcal) vẫn kiểm tra cận trên theo biên tuyệt đối +40 Kcal.
+    const maxAllowed = Math.max(Math.ceil(expectedKcal * 1.75), expectedKcal + 40);
+    const minAllowed = expectedKcal >= 40 ? Math.floor(expectedKcal * 0.5) : 0;
+    {
         if (calories < minAllowed || (hasFullMacros && calories > maxAllowed)) {
             const err = new Error(
                 `Năng lượng (${calories} Kcal) mâu thuẫn với thành phần Đạm/Béo/Tinh bột (ước tính ~${expectedKcal} Kcal theo công thức 4P + 9L + 4G, biên độ hợp lệ ${minAllowed}–${maxAllowed} Kcal).`
@@ -2069,6 +2240,37 @@ const assertPlausibleSchoolDishNutrition = ({ calories, protein, fat, carbs, ser
             throw err;
         }
     }
+};
+
+// Kiểm tra an toàn theo LỨA TUỔI ngay khi lưu món (không đợi tới lúc xếp thực đơn):
+// - Mật ong: chống chỉ định trẻ < 12 tháng (Botulism nhũ nhi) -> chặn nếu món dành cho 6-12 tháng hoặc "mọi lứa tuổi".
+// - Quả tròn nhỏ nguyên quả: chặn cho trẻ < 2 tuổi, cảnh báo với nhà trẻ 2-3 tuổi.
+const AGE_GROUP_LABELS_VI = { '6-12m': '6-12 tháng', '1-2': '1-2 tuổi', 'all': 'mọi lứa tuổi (gồm trẻ dưới 2 tuổi)' };
+const assessDishAgeSafety = (scientific = {}, ageGroup = []) => {
+    // Chấp nhận cả chuỗi đơn ('2-3') lẫn mảng; bỏ trống mới coi là "mọi lứa tuổi".
+    const ageList = (Array.isArray(ageGroup) ? ageGroup : [ageGroup]).map((a) => String(a || '').trim()).filter(Boolean);
+    const ages = new Set(ageList.length ? ageList : ['all']);
+    const tags = new Set(scientific.foodSafetyTags || []);
+    const warnings = [];
+    if (tags.has('honey_botulism_risk') && (ages.has('6-12m') || ages.has('all'))) {
+        const err = new Error('Món có mật ong không được dùng cho trẻ dưới 12 tháng (nguy cơ ngộ độc Botulism nhũ nhi). Hãy chọn lứa tuổi từ 1 tuổi trở lên hoặc bỏ mật ong khỏi công thức.');
+        err.statusCode = 422;
+        err.code = 'HONEY_UNDER_12_MONTHS';
+        throw err;
+    }
+    if (tags.has('whole_round_fruit_choking_risk')) {
+        const blockedAges = ['6-12m', '1-2', 'all'].filter((a) => ages.has(a));
+        if (blockedAges.length) {
+            const err = new Error(`Quả tròn nhỏ để nguyên quả (nho, cà chua bi, nhãn, vải...) có nguy cơ hóc nghẹn cho trẻ dưới 2 tuổi, nhưng món đang áp dụng cho ${blockedAges.map((a) => AGE_GROUP_LABELS_VI[a]).join(', ')}. Hãy ghi rõ cách sơ chế (cắt/bổ tư, bỏ hạt) trong tên món, hoặc chỉ chọn các nhóm tuổi từ 2-3 tuổi trở lên.`);
+            err.statusCode = 422;
+            err.code = 'ROUND_FRUIT_CHOKING_RISK';
+            throw err;
+        }
+        if (ages.has('2-3')) {
+            warnings.push('Nhà trẻ 2-3 tuổi: cắt/bổ tư quả tròn nhỏ và bỏ hạt trước khi chia suất để phòng hóc nghẹn.');
+        }
+    }
+    return warnings;
 };
 
 const createDish = async (req, res) => {
@@ -2132,6 +2334,7 @@ const createDish = async (req, res) => {
             allergens: mergedAllergens,
             ingredients: computed.ingredients
         });
+        const ageSafetyWarnings = assessDishAgeSafety(scientific, safeBody.ageGroup);
 
         const dish = await Dish.create({
             ...safeBody,
@@ -2168,7 +2371,7 @@ const createDish = async (req, res) => {
             legalBasisCodes: scientific.legalBasisCodes,
             legalCitationSummary: scientific.legalCitationSummary
         });
-        res.status(201).json({ success: true, message: 'Đã thêm món ăn mới của trường', data: enrichDishScientificProfile(dish.toObject()) });
+        res.status(201).json({ success: true, message: 'Đã thêm món ăn mới của trường', ageSafetyWarnings, data: enrichDishScientificProfile(dish.toObject()) });
     } catch (err) {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Tên món ăn này đã tồn tại trong danh mục riêng của trường' });
@@ -2279,6 +2482,7 @@ const updateDish = async (req, res) => {
             { ...existingDish, ...updates },
             { recomputeDerived: !Array.isArray(req.body.incompatibilities) }
         );
+        const ageSafetyWarnings = assessDishAgeSafety(recomputedProfile, updates.ageGroup ?? existingDish.ageGroup);
         updates.primaryProteinGroup = recomputedProfile.primaryProteinGroup;
         updates.foodSafetyTags = recomputedProfile.foodSafetyTags;
         if (req.body.micronutrientHighlights === undefined) {
@@ -2294,7 +2498,7 @@ const updateDish = async (req, res) => {
             { returnDocument: 'after', runValidators: true }
         );
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
-        res.json({ success: true, message: 'Cập nhật món ăn thành công', data: enrichDishScientificProfile(dish.toObject()) });
+        res.json({ success: true, message: 'Cập nhật món ăn thành công', ageSafetyWarnings, data: enrichDishScientificProfile(dish.toObject()) });
     } catch (err) {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Tên món ăn bị trùng trong danh mục của trường' });
@@ -2561,7 +2765,24 @@ const createIngredient = async (req, res) => {
             ? Math.min(Math.round(customMaxDays), resolvedPolicy.hardCapDays || 365)
             : resolvedPolicy.maxStorageDays;
 
+        // Số liệu dinh dưỡng /100g do trường tự khai báo (12 chỉ số), kiểm tra hợp lý + ghi rõ nguồn
+        const nutritionInput = parseIngredientNutritionInput(req.body || {});
+        const requestedAllergens = Array.isArray(req.body?.allergens)
+            ? [...new Set(req.body.allergens.map(normalizeAllergen).filter(Boolean))]
+            : [];
+        const invalidAllergens = requestedAllergens.filter((al) => !ALLERGEN_CODES.includes(al));
+        if (invalidAllergens.length) {
+            return res.status(422).json({ message: `Dị nguyên không hợp lệ: ${invalidAllergens.join(', ')}` });
+        }
+        const suggestedAllergens = suggestAllergensFromName(cleanName);
+
+        const declaredNutrients = Object.keys(nutritionInput);
+        const undeclaredNutrientLabels = NUTRIENT_FIELDS.filter(({ key }) => !declaredNutrients.includes(key)).map(({ label }) => label);
         const ingredient = await IngredientMaster.create({
+            ...nutritionInput,
+            declaredNutrients,
+            ...SCHOOL_SELF_DECLARED_SOURCE,
+            allergens: [...new Set([...requestedAllergens, ...suggestedAllergens])],
             tenantId: resolveReqTenantId(req),
             isSystemStandard: false,
             name: cleanName,
@@ -2574,12 +2795,25 @@ const createIngredient = async (req, res) => {
             maxStorageDays: safeMaxDays,
             description: String(description || '').trim()
         });
-        res.status(201).json({ success: true, message: 'Đã thêm nguyên liệu mới', data: ingredient });
+        res.status(201).json({
+            success: true,
+            message: (suggestedAllergens.length
+                ? `Đã thêm nguyên liệu mới (tự gắn dị nguyên theo tên: ${suggestedAllergens.join(', ')} - hãy kiểm tra lại)`
+                : 'Đã thêm nguyên liệu mới')
+                + (undeclaredNutrientLabels.length
+                    ? `. Chưa khai ${undeclaredNutrientLabels.length}/${NUTRIENT_FIELDS.length} chỉ số dinh dưỡng (${undeclaredNutrientLabels.join(', ')}) — đang tính tạm bằng 0, hãy bổ sung.`
+                    : ''),
+            suggestedAllergens,
+            undeclaredNutrients: undeclaredNutrientLabels,
+            data: ingredient
+        });
     } catch (err) {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Mã nguyên liệu này đã tồn tại trong kho' });
         }
-        res.status(400).json({ message: 'Dữ liệu nguyên liệu không hợp lệ, vui lòng kiểm tra lại thông tin' });
+        res.status(err.statusCode || 400).json({
+            message: toVietnameseValidationMessage(err, 'Dữ liệu nguyên liệu không hợp lệ, vui lòng kiểm tra lại thông tin')
+        });
     }
 };
 
@@ -2599,7 +2833,7 @@ const updateIngredient = async (req, res) => {
             });
         }
 
-        const allowedFields = ['name', 'category', 'unit', 'minStockAlert', 'storageGroup', 'maxStorageDays', 'description'];
+        const allowedFields = ['name', 'category', 'unit', 'minStockAlert', 'storageGroup', 'maxStorageDays', 'description', 'allergens'];
         const updates = Object.fromEntries(
             allowedFields
                 .filter((field) => req.body[field] !== undefined)
@@ -2646,6 +2880,25 @@ const updateIngredient = async (req, res) => {
         }).lean();
         if (!currentIngredient) return res.status(404).json({ message: 'Không tìm thấy nguyên liệu' });
 
+        Object.assign(updates, parseIngredientNutritionInput(req.body || {}, currentIngredient));
+        if (NUTRIENT_FIELDS.some(({ key }) => key in updates)) {
+            Object.assign(updates, SCHOOL_SELF_DECLARED_SOURCE);
+            updates.declaredNutrients = [...new Set([
+                ...(currentIngredient.declaredNutrients || []),
+                ...NUTRIENT_FIELDS.map(({ key }) => key).filter((key) => key in updates)
+            ])];
+        }
+        if (updates.allergens !== undefined) {
+            const cleanAllergens = Array.isArray(updates.allergens)
+                ? [...new Set(updates.allergens.map(normalizeAllergen).filter(Boolean))]
+                : [];
+            const invalidAllergens = cleanAllergens.filter((al) => !ALLERGEN_CODES.includes(al));
+            if (invalidAllergens.length) {
+                return res.status(422).json({ message: `Dị nguyên không hợp lệ: ${invalidAllergens.join(', ')}` });
+            }
+            updates.allergens = cleanAllergens;
+        }
+
         if (updates.unit !== undefined && updates.unit !== currentIngredient.unit) {
             const [hasLots, hasTx, hasRecipe] = await Promise.all([
                 Inventory.exists({ ingredientId: currentIngredient._id, ...tenantFilter }),
@@ -2685,7 +2938,9 @@ const updateIngredient = async (req, res) => {
         if (err?.code === 11000) {
             return res.status(409).json({ message: 'Mã nguyên liệu bị trùng lặp' });
         }
-        res.status(400).json({ message: 'Không thể cập nhật nguyên liệu, vui lòng kiểm tra lại dữ liệu' });
+        res.status(err.statusCode || 400).json({
+            message: toVietnameseValidationMessage(err, 'Không thể cập nhật nguyên liệu, vui lòng kiểm tra lại dữ liệu')
+        });
     }
 };
 
@@ -2747,22 +3002,23 @@ const getInventoryList = async (req, res) => {
         if (nowMs - lastSyncedMs >= 5 * 60 * 1000) {
             global.__inventoryStatusSyncAt.set(resolvedTenantKey, nowMs);
             const todayStart = startOfWorkDate(getWorkDate(new Date()));
-            const threeDaysLater = new Date(nowMs + 3 * 24 * 60 * 60 * 1000);
+            const threeDaysLater = new Date(nowMs + NEAR_EXPIRY_WINDOW_MS);
             await Promise.all([
                 Inventory.updateMany(
                     { quantity: { $lte: 0 }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
                     { $set: { status: 'depleted' } }
                 ),
+                // Cùng quy tắc với calculateLotStatus, theo ngày hiệu lực = mustDisposeDate (trần bảo quản) hoặc HSD nhãn
                 Inventory.updateMany(
-                    { quantity: { $gt: 0 }, expiryDate: { $lt: todayStart }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter },
+                    { quantity: { $gt: 0 }, status: { $nin: ['disposed', 'depleted'] }, ...tenantFilter, $expr: { $lt: [EFFECTIVE_EXPIRY_EXPR, todayStart] } },
                     { $set: { status: 'expired' } }
                 ),
                 Inventory.updateMany(
-                    { quantity: { $gt: 0 }, expiryDate: { $gte: todayStart, $lte: threeDaysLater }, status: 'available', ...tenantFilter },
+                    { quantity: { $gt: 0 }, status: 'available', ...tenantFilter, $expr: { $and: [{ $gte: [EFFECTIVE_EXPIRY_EXPR, todayStart] }, { $lte: [EFFECTIVE_EXPIRY_EXPR, threeDaysLater] }] } },
                     { $set: { status: 'near_expiry' } }
                 ),
                 Inventory.updateMany(
-                    { quantity: { $gt: 0 }, expiryDate: { $gt: threeDaysLater }, status: 'near_expiry', ...tenantFilter },
+                    { quantity: { $gt: 0 }, status: 'near_expiry', ...tenantFilter, $expr: { $gt: [EFFECTIVE_EXPIRY_EXPR, threeDaysLater] } },
                     { $set: { status: 'available' } }
                 )
             ]);
@@ -2790,8 +3046,12 @@ const getInventoryList = async (req, res) => {
                 policy,
                 todayStart
             });
+            // Trạng thái hiển thị dùng MỘT quy tắc tại cùng thời điểm (hạn nhãn + trần bảo quản theo nhóm),
+            // không lấy trạng thái lưu DB vốn chỉ được cập nhật lệch nhau khi xuất/hoàn hoặc theo chu kỳ 5 phút.
+            const isActiveLot = lot.quantity > 0 && !['disposed', 'depleted'].includes(lot.status);
             return {
                 ...lot,
+                status: isActiveLot ? compliance.computedStatus : lot.status,
                 unitLabel: formatNutritionUnitVi(lot.unit, lot.ingredientName),
                 storageType: compliance.storageType,
                 storageTypeLabelVi: compliance.storageTypeLabelVi,
@@ -2815,6 +3075,7 @@ const getInventoryList = async (req, res) => {
 };
 
 const getTodayStart = () => startOfWorkDate(getWorkDate(new Date()));
+const EFFECTIVE_EXPIRY_EXPR = { $ifNull: ['$mustDisposeDate', '$expiryDate'] };
 
 const disposeInventoryLot = async (req, res) => {
     try {
@@ -3047,7 +3308,15 @@ const sendInventoryOperationError = (res, err, fallbackMessage) => {
 const returnUnusedFood = async (req, res) => {
     try {
         const result = await returnUnusedInventory(req.params.id, req.body || {}, buildInventoryActorContext(req));
-        res.json({ success: true, message: 'Đã cộng lại lượng nguyên liệu chưa sử dụng vào tồn kho.', data: result.inventory, transaction: result.transaction });
+        res.json({
+            success: true,
+            message: result.returnAdvisory
+                ? `Đã cộng lại vào tồn kho. ${result.returnAdvisory}`
+                : 'Đã cộng lại lượng nguyên liệu chưa sử dụng vào tồn kho.',
+            returnAdvisory: result.returnAdvisory,
+            data: result.inventory,
+            transaction: result.transaction
+        });
     } catch (err) {
         return sendInventoryOperationError(res, err, 'Không thể hoàn trả nguyên liệu, vui lòng thử lại sau.');
     }
@@ -3445,9 +3714,21 @@ const sanitizeSupplierPayload = (rawBody = {}, isCreate = false) => {
     }
     if (safeBody.categories !== undefined) {
         const validCats = Object.keys(SUPPLIER_CATEGORY_LABELS_VI);
-        safeBody.categories = Array.isArray(safeBody.categories)
-            ? [...new Set(safeBody.categories.filter((c) => validCats.includes(c)))]
-            : [];
+        const rawCats = Array.isArray(safeBody.categories) ? safeBody.categories.map((c) => String(c || '').trim()) : null;
+        const invalidCats = rawCats ? rawCats.filter((c) => !validCats.includes(c)) : ['(không phải danh sách)'];
+        if (invalidCats.length) {
+            const err = new Error(
+                `Nhóm hàng cung ứng không hợp lệ: ${invalidCats.join(', ')}. Chỉ chọn trong: ${Object.values(SUPPLIER_CATEGORY_LABELS_VI).join(', ')}`
+            );
+            err.statusCode = 422;
+            throw err;
+        }
+        safeBody.categories = [...new Set(rawCats)];
+        if (!safeBody.categories.length) {
+            const err = new Error('Vui lòng chọn ít nhất 1 nhóm hàng cung ứng cho nhà cung cấp');
+            err.statusCode = 422;
+            throw err;
+        }
     }
     if (safeBody.foodSafetyCert && typeof safeBody.foodSafetyCert === 'object') {
         const cert = { ...safeBody.foodSafetyCert };
@@ -3470,17 +3751,30 @@ const sanitizeSupplierPayload = (rawBody = {}, isCreate = false) => {
             err.statusCode = 422;
             throw err;
         }
-        cert.isValid = cert.isValid !== false;
+        // Hiệu lực do máy chủ tính, KHÔNG nhận từ client: còn số GCN, có hạn và chưa quá hạn, không bị thu hồi.
+        cert.isRevoked = cert.isRevoked === true || cert.isRevoked === 'true';
+        const todayStart = startOfWorkDate(getWorkDate(new Date()));
+        cert.isValid = Boolean(!cert.isRevoked && cert.certNumber && cert.expiryDate && cert.expiryDate >= todayStart);
         safeBody.foodSafetyCert = cert;
     }
     return safeBody;
 };
 
-const enrichSupplierRecord = (sup) => ({
-    ...sup,
-    categoryLabelsVi: (sup.categories || []).map((c) => SUPPLIER_CATEGORY_LABELS_VI[c] || c),
-    vsattpCompliance: evaluateSupplierFoodSafetyCompliance(sup)
-});
+const enrichSupplierRecord = (sup) => {
+    const vsattpCompliance = evaluateSupplierFoodSafetyCompliance(sup);
+    const cert = sup.foodSafetyCert || {};
+    return {
+        ...sup,
+        // Trả hiệu lực tính theo NGÀY HIỆN TẠI (giá trị lưu có thể đã cũ khi GCN hết hạn sau ngày lưu)
+        foodSafetyCert: {
+            ...cert,
+            isRevoked: isSupplierCertRevoked(cert),
+            isValid: ['valid', 'expiring_soon'].includes(vsattpCompliance.complianceStatus)
+        },
+        categoryLabelsVi: (sup.categories || []).map((c) => SUPPLIER_CATEGORY_LABELS_VI[c] || c),
+        vsattpCompliance
+    };
+};
 
 const getSuppliers = async (req, res) => {
     try {
@@ -3656,7 +3950,7 @@ const createEquipment = async (req, res) => {
         if (err && err.code === 11000) {
             return res.status(409).json({ message: 'Mã thiết bị bếp này đã tồn tại trong danh mục thiết bị của trường.' });
         }
-        res.status(400).json({ message: err.message || 'Không thể tạo thiết bị bếp' });
+        res.status(err?.statusCode || 400).json({ message: toVietnameseValidationMessage(err, 'Không thể tạo thiết bị bếp') });
     }
 };
 
@@ -3687,7 +3981,7 @@ const updateEquipment = async (req, res) => {
         if (err && err.code === 11000) {
             return res.status(409).json({ message: 'Mã thiết bị bếp này đã tồn tại trong danh mục thiết bị của trường.' });
         }
-        res.status(400).json({ message: err.message || 'Không thể cập nhật thiết bị bếp' });
+        res.status(err?.statusCode || 400).json({ message: toVietnameseValidationMessage(err, 'Không thể cập nhật thiết bị bếp') });
     }
 };
 
@@ -3722,17 +4016,30 @@ const logEquipmentMaintenance = async (req, res) => {
         const eq = await KitchenEquipment.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!eq) return res.status(404).json({ message: 'Không tìm thấy thiết bị' });
 
+        const previousNextMaintenanceDate = eq.nextMaintenanceDate || null;
+        let resolvedNextMaintenanceDate = previousNextMaintenanceDate;
+        if (nextMaintenanceDate) {
+            const parsedNext = new Date(nextMaintenanceDate);
+            if (Number.isNaN(parsedNext.getTime())) {
+                return res.status(400).json({ message: 'Ngày bảo dưỡng kế tiếp không hợp lệ.' });
+            }
+            resolvedNextMaintenanceDate = parsedNext;
+        }
         eq.maintenanceLogs.push({
             maintenanceDate: new Date(),
             description: String(description).trim(),
             cost: Number(cost || 0),
             technician: String(technician || '').trim(),
-            notes: String(notes || '').trim()
+            notes: String(notes || '').trim(),
+            previousNextMaintenanceDate,
+            nextMaintenanceDate: resolvedNextMaintenanceDate,
+            recordedBy: req.user?._id
         });
 
         if (newCondition) eq.condition = newCondition;
         if (markSanitizedToday) eq.lastSanitizedDate = new Date();
-        if (nextMaintenanceDate) eq.nextMaintenanceDate = new Date(nextMaintenanceDate);
+        // Chỉ đổi hạn kế tiếp khi người dùng nhập ngày mới; không tự dời lịch
+        eq.nextMaintenanceDate = resolvedNextMaintenanceDate;
         await eq.save();
 
         res.json({ success: true, message: 'Đã ghi nhận nhật ký vệ sinh / bảo dưỡng thiết bị', data: eq });
@@ -3748,7 +4055,18 @@ const logEquipmentMaintenance = async (req, res) => {
 const getKitchenStaffList = async (req, res) => {
     try {
         const staffList = await KitchenStaff.find(buildTenantFilter(req)).sort({ position: 1, fullName: 1 }).lean();
-        res.json({ success: true, count: staffList.length, data: staffList });
+        const nowDate = new Date();
+        const data = staffList.map((s) => withKitchenStaffCompliance(s, nowDate));
+        res.json({
+            success: true,
+            count: data.length,
+            complianceSummary: {
+                eligible: data.filter((s) => s.compliance.isEligibleForDirectFoodHandling).length,
+                missingOrExpired: data.filter((s) => !s.compliance.isEligibleForDirectFoodHandling).length,
+                expiringSoon: data.filter((s) => s.compliance.foodSafety.status === 'expiring_soon' || s.compliance.healthCheck.status === 'expiring_soon').length
+            },
+            data
+        });
     } catch {
         res.status(500).json({ message: 'Không thể lấy danh sách nhân viên bếp' });
     }
@@ -3757,7 +4075,8 @@ const getKitchenStaffList = async (req, res) => {
 const createKitchenStaff = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req);
-        const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        const { tenantId: _ignoredTenant, _id: _ignoredId, compliance: _ignoredCompliance, ...safeBody } = req.body || {};
+        Object.assign(safeBody, normalizeKitchenStaffCredentials(req.body || {}));
         if (safeBody.userId === '') delete safeBody.userId;
         if (safeBody.userId) {
             if (!isValidObjectId(safeBody.userId) || !(await User.exists({ _id: safeBody.userId, ...tenantFilter }))) {
@@ -3768,12 +4087,12 @@ const createKitchenStaff = async (req, res) => {
             ...safeBody,
             tenantId: req.tenantId || req.user?.tenantId
         });
-        res.status(201).json({ success: true, message: 'Đã thêm nhân viên bếp mới', data: staff });
+        res.status(201).json({ success: true, message: 'Đã thêm nhân viên bếp mới', data: withKitchenStaffCompliance(staff) });
     } catch (err) {
         if (err && err.code === 11000) {
             return res.status(409).json({ message: 'Mã thành viên bếp này đã tồn tại trong Tổ Bếp của trường.' });
         }
-        res.status(400).json({ message: err.message || 'Không thể tạo nhân viên bếp' });
+        res.status(err.statusCode || 400).json({ message: toVietnameseValidationMessage(err, 'Không thể tạo nhân viên bếp') });
     }
 };
 
@@ -3781,7 +4100,8 @@ const updateKitchenStaff = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhân viên bếp không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
-        const { tenantId: _ignoredTenant, _id: _ignoredId, ...safeBody } = req.body || {};
+        const { tenantId: _ignoredTenant, _id: _ignoredId, compliance: _ignoredCompliance, ...safeBody } = req.body || {};
+        Object.assign(safeBody, normalizeKitchenStaffCredentials(req.body || {}));
         if (safeBody.userId === '') safeBody.userId = null;
         if (safeBody.userId) {
             if (!isValidObjectId(safeBody.userId) || !(await User.exists({ _id: safeBody.userId, ...tenantFilter }))) {
@@ -3794,12 +4114,12 @@ const updateKitchenStaff = async (req, res) => {
             { new: true, runValidators: true }
         );
         if (!staff) return res.status(404).json({ message: 'Không tìm thấy nhân viên bếp' });
-        res.json({ success: true, message: 'Cập nhật nhân viên bếp thành công', data: staff });
+        res.json({ success: true, message: 'Cập nhật nhân viên bếp thành công', data: withKitchenStaffCompliance(staff) });
     } catch (err) {
         if (err && err.code === 11000) {
             return res.status(409).json({ message: 'Mã thành viên bếp này đã tồn tại trong Tổ Bếp của trường.' });
         }
-        res.status(400).json({ message: 'Không thể cập nhật nhân viên bếp' });
+        res.status(err.statusCode || 400).json({ message: toVietnameseValidationMessage(err, 'Không thể cập nhật nhân viên bếp') });
     }
 };
 
@@ -3935,10 +4255,11 @@ const syncKitchenStaffFromHr = async (req, res) => {
             message: docsToInsert.length > 0
                 ? `Đã đồng bộ thêm ${docsToInsert.length} nhân sự bếp từ Hồ sơ Nhà trường vào Tổ Bếp.`
                 : 'Tất cả nhân sự bếp và tài khoản Bếp của trường đều đã có trong danh sách Tổ Bếp.',
-            data: updatedList
+            // Nhân sự đồng bộ mới mặc định "Chưa có giấy tờ" cho tới khi Bếp trưởng nhập giấy ATTP & giấy khám sức khỏe.
+            data: updatedList.map((s) => withKitchenStaffCompliance(s))
         });
     } catch (err) {
-        return res.status(500).json({ message: err.message || 'Không thể đồng bộ nhân sự bếp từ hồ sơ trường' });
+        return res.status(500).json({ message: toVietnameseValidationMessage(err, 'Không thể đồng bộ nhân sự bếp từ hồ sơ trường') });
     }
 };
 

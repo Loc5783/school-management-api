@@ -94,11 +94,23 @@ describe('QA Report Round 3 — All 12 Security, Nutrition, Multi-Campus, HR & L
     expect(loginStep1.body.mfaRequired).toBe(true);
     expect(loginStep1.body.token).toBeUndefined();
 
-    // Tắt lại 2FA để tiếp tục các bước sau
-    const disableRes = await request(app)
+    // Chỉ mật khẩu là KHÔNG đủ để tắt 2FA (UAT lần 4): phải kèm mã 2FA hiện tại
+    const disableNoCodeRes = await request(app)
       .post('/api/multi-school/me/2fa/disable')
       .set('Authorization', `Bearer ${superToken}`)
       .send({ currentPassword: 'SuperAdmin@2026Strong!' });
+    expect(disableNoCodeRes.status).toBe(400);
+    const disableWrongCodeRes = await request(app)
+      .post('/api/multi-school/me/2fa/disable')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ currentPassword: 'SuperAdmin@2026Strong!', totpCode: '000000' === validCode ? '111111' : '000000' });
+    expect(disableWrongCodeRes.status).toBe(401);
+
+    // Tắt lại 2FA (chưa có trường thật nào) để tiếp tục các bước sau
+    const disableRes = await request(app)
+      .post('/api/multi-school/me/2fa/disable')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ currentPassword: 'SuperAdmin@2026Strong!', totpCode: generateTOTP(base32Secret) });
     expect(disableRes.status).toBe(200);
 
     // 1c. Tạo trường mới với hạn mức maxCampuses = 3 ngay từ đầu

@@ -34,12 +34,11 @@ export const formatUnitVi = (unit, itemName = '') => {
 };
 
 /**
- * Loại bỏ hậu tố thử nghiệm `(TN)` hoặc nhà cung cấp mẫu nếu còn sót trong dữ liệu hiển thị.
+ * Chuẩn hóa khoảng trắng của tên món / nguyên liệu để hiển thị. KHÔNG đổi tên hay bỏ hậu tố:
+ * giao diện phải hiển thị đúng dữ liệu đã lưu (đổi tên dữ liệu thử chỉ làm ở backend khi bật chế độ demo).
  */
 export const cleanFoodLabel = (text = '') =>
   String(text || '')
-    .replace(/\s*\((?:TN|Test|Thử nghiệm)\)\s*/gi, ' ')
-    .replace(/^NCC Thử nghiệm$/i, 'Công ty Thực phẩm Sạch An Việt')
     .replace(/\s{2,}/g, ' ')
     .trim();
 

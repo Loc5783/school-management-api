@@ -97,7 +97,9 @@ describe('Pediatric Nutrition Science, Food Incompatibility & Dual-Mode Smart Me
             'preschool'
         );
         expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'DOUBLE_CRUSTACEAN_SAME_MEAL')).toBe(true);
-        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(true);
+        // Tôm + trái cây nhiều tannin: chỉ là LƯU Ý (không chặn cứng lập thực đơn)
+        expect(doubleShrimpAndTannin.hardBlocks.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(false);
+        expect(doubleShrimpAndTannin.cautions.some((b) => b.code === 'CRUSTACEAN_TANNIN_CONFLICT')).toBe(true);
 
         // 3. Món có mật ong (HN_TM_02) dùng cho lớp Mầm cháo < 18 tháng -> Chặn cứng nguy cơ Botulism nhũ nhi
         const honeyForInfant = evaluateDayFoodCompatibility(

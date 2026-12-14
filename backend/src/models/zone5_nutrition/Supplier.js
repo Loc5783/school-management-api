@@ -48,7 +48,9 @@ const SupplierSchema = new mongoose.Schema({
         issuedDate: Date,
         expiryDate: Date,
         issuingAuthority: { type: String, default: '' },
-        isValid: { type: Boolean, default: true }
+        // isValid do máy chủ tính (còn số GCN, chưa hết hạn, không bị thu hồi); isRevoked do người dùng đánh dấu.
+        isValid: { type: Boolean, default: false },
+        isRevoked: { type: Boolean, default: false }
     },
     rating: {
         type: Number,

@@ -106,10 +106,13 @@ const receiveDailyProcurementBatchController = async (req, res) => {
         const poSummary = result.purchaseOrders?.length
             ? ` Đã đồng bộ ${result.purchaseOrders.length} đơn mua thực phẩm sang Sổ chi Kế toán.`
             : '';
+        const expirySummary = result.expiryWarnings?.length
+            ? ` Lưu ý hạn dùng: ${result.expiryWarnings.map((w) => w.message).join(' ')}`
+            : '';
 
         return res.status(201).json({
             success: true,
-            message: `Đã nghiệm thu ${result.importedCount} mặt hàng (${result.directKitchenUsedCount} đồ tươi đưa thẳng vào Bếp, ${result.warehouseStoredCount} lô lưu Kho Lạnh/Khô).${step1Summary}${poSummary}`,
+            message: `Đã nghiệm thu ${result.importedCount} mặt hàng (${result.directKitchenUsedCount} đồ tươi đưa thẳng vào Bếp, ${result.warehouseStoredCount} lô lưu Kho Lạnh/Khô).${step1Summary}${poSummary}${expirySummary}`,
             data: result
         });
     } catch (err) {

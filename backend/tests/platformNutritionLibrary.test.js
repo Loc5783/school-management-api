@@ -231,8 +231,18 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
             recordedByName: 'Bếp Trưởng Mai'
         });
 
-        const safeDish = libRes.body.data.dishes.find((d) => !(d.allergens || []).length) || samplePlatformDish;
         const shrimpDish = libRes.body.data.dishes.find((d) => (d.allergens || []).includes('crustacean')) || samplePlatformDish;
+        // Thực đơn thử phải đạt định mức năng lượng (bị chặn nếu < 75% mức tối thiểu): chọn món an toàn đủ năng lượng
+        const safeCandidates = libRes.body.data.dishes.filter((d) => !(d.allergens || []).length);
+        const safeDish = safeCandidates.find((d) => {
+            const dayKcal = 4 * (Number(d.calories) || 0) + (Number(shrimpDish.calories) || 0);
+            return dayKcal >= 760 && dayKcal <= 1150;
+        }) || safeCandidates.sort((a, b) => (b.calories || 0) - (a.calories || 0))[0] || samplePlatformDish;
+        // Món thay thế phải CÙNG NHÓM MÓN với món gốc (món mặn thay món mặn) và không chứa dị nguyên của trẻ
+        const savoryCats = ['main_course', 'stir_fry', 'side_dish'];
+        const safeReplacementDish = libRes.body.data.dishes.find(
+            (d) => !(d.allergens || []).length && savoryCats.includes(d.category) && savoryCats.includes(shrimpDish.category)
+        ) || safeDish;
         const weekdayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
         const todayWeekday = weekdayNames[new Date(`${todayKey}T00:00:00.000Z`).getUTCDay()];
         const menuDays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].map((dow) => ({
@@ -269,7 +279,7 @@ describe('Kho Món ăn Chuẩn SuperAdmin, Thực đơn Tuần Mẫu & Kế th�
                     {
                         allergenCode: 'crustacean',
                         allergenLabel: 'Tôm, cua',
-                        replacementDishId: safeDish._id,
+                        replacementDishId: safeReplacementDish._id,
                         note: 'Múc khay an toàn riêng cho bé'
                     }
                 ],

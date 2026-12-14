@@ -494,6 +494,9 @@ export default function MultiSchoolManagement() {
         navigate('/login', { replace: true });
         return;
       }
+      if (err.response?.data?.code === 'SUPERADMIN_2FA_SETUP_REQUIRED') {
+        setActiveSection('profile');
+      }
       setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể tải dữ liệu điều hành hệ thống.' });
     } finally {
       setLoading(false);

@@ -91,6 +91,17 @@ const AGE_NUTRITION_PROFILES = {
     }
 };
 
+// Một chuẩn năng lượng DUY NHẤT: lấy min/max/target theo chuẩn pháp lý (khung bán trú có ăn sáng mặc định),
+// thay cho bộ số riêng trước đây (vd. Mẫu giáo 730 Kcal lệch với 840 Kcal của chuẩn pháp lý).
+Object.values(AGE_NUTRITION_PROFILES).forEach((profile) => {
+    const legal = resolveNutritionStandard(profile.key);
+    if (legal?.minCalories) {
+        profile.minCalories = legal.minCalories;
+        profile.maxCalories = legal.maxCalories;
+        profile.targetCalories = legal.targetCalories;
+    }
+});
+
 /**
  * 5 Chế độ Dinh dưỡng Khoa học chuyên biệt trong trường mầm non.
  */
@@ -183,6 +194,11 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
 
     // 2. Thẻ đặc tính sinh hóa thực phẩm (Food Safety & Interaction Tags)
     if (/mật ong/.test(combined)) tags.add('honey_botulism_risk');
+    // Quả tròn nhỏ để nguyên quả (nho, cà chua bi, việt quất, nhãn, vải, chôm chôm) -> nguy cơ hóc nghẹn ở trẻ nhỏ
+    if (/(^|[\s,(])(nho|cà chua bi|việt quất|nhãn|vải|chôm chôm)([\s,)]|$)/.test(combined)
+        && !/cắt|bổ|thái|xay|ép|nghiền|nước |sinh tố|mứt|bỏ hạt|nhãn nhục|khô|canh|hầm|nấu|sốt/.test(combined)) {
+        tags.add('whole_round_fruit_choking_risk');
+    }
     if (/óc chó|hạnh nhân|đậu phộng|lạc|hạt điều|mè/.test(combined) || allergens.has('tree_nut') || allergens.has('peanut')) {
         tags.add('nut_allergen');
         if (!/sữa hạt|xay mịn|nghiền/.test(combined)) tags.add('whole_nut_choking_risk');
@@ -271,10 +287,10 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
         ...(Array.isArray(dish.ingredients) ? dish.ingredients.map((i) => String(i?.ingredientCode || '').toLowerCase()) : [])
     ].join(' | ');
 
-    const dietaryFlags = new Set(
-        !recomputeDerived && Array.isArray(dish.dietaryFlags) ? dish.dietaryFlags : []
-    );
-    if (dietaryFlags.size === 0) {
+    // Cờ chế độ ăn hoàn toàn do máy suy ra (không có chỗ nhập tay): LUÔN tính lại từ công thức hiện tại,
+    // không dùng lại cờ đã lưu lúc nạp thư viện (có thể sai theo quy tắc cũ, vd. mã cà rốt NL_CA_ROT bị coi là cá).
+    const dietaryFlags = new Set();
+    {
         const hasPork =
             primaryProteinGroup === 'pork' ||
             /thịt heo|thịt lợn|sườn non|sườn heo|giò lụa|giò heo|chà bông heo|thăn heo|nạc vai|mỡ heo|nl_thit_heo|nl_suon_heo|nl_gio_lua/.test(fullRecipeText);
@@ -283,16 +299,20 @@ const inferScientificSignals = (dish = {}, { recomputeDerived = false } = {}) =>
             /thịt bò|bắp bò|thăn bò|bò bằm|bò viên|gan bò|nl_thit_bo|nl_gan_bo/.test(fullRecipeText);
         const hasPoultry =
             primaryProteinGroup === 'poultry' ||
-            /thịt gà|gà ta|ức gà|đùi gà|thịt vịt|chim cút|thịt ngan|nl_thit_ga|nl_thit_vit|nl_chim_cut/.test(fullRecipeText);
+            // `nl_thit_ga(?!c)`: không nhầm mã quả gấc NL_THIT_GAC_TUOI thành thịt gà
+            /thịt gà|gà ta|ức gà|đùi gà|thịt vịt|chim cút|thịt ngan|nl_thit_ga(?!c)|nl_thit_vit|nl_chim_cut/.test(fullRecipeText);
         const hasFish =
             primaryProteinGroup === 'fish' ||
             allergens.has('fish') ||
-            /cá hồi|cá quả|cá lóc|cá thu|cá basa|cá trắm|cá chép|cá rô|cá điêu hồng|cá ngừ|cá cơm|chả cá|ruốc cá|nl_ca_/.test(fullRecipeText);
+            // `nl_ca_(?!rot|chua)`: mã cà rốt NL_CA_ROT / cà chua NL_CA_CHUA_* không phải cá
+            /cá hồi|cá quả|cá lóc|cá thu|cá basa|cá trắm|cá chép|cá rô|cá điêu hồng|cá ngừ|cá cơm|chả cá|ruốc cá|nl_ca_(?!rot|chua)/.test(fullRecipeText);
         const hasShellfish =
             primaryProteinGroup === 'crustacean' ||
             allergens.has('crustacean') ||
             allergens.has('mollusc') ||
-            /tôm |tôm sú|tôm thẻ|tôm đồng|cua đồng|thịt cua|ghẹ|nghêu|ngao|sò |ốc |mực|hàu|hến|nl_tom|nl_cua|nl_ngheu|nl_muc|nl_hau/.test(fullRecipeText);
+            /tôm |tôm sú|tôm thẻ|tôm đồng|cua đồng|thịt cua|ghẹ|nghêu|ngao|sò |mực|hàu|hến|nl_tom|nl_cua|nl_ngheu|nl_muc|nl_hau/.test(fullRecipeText) ||
+            // "ốc" phải là 1 từ riêng (không khớp "Hàn Quốc", "quốc gia")
+            /(^|[^\p{L}])ốc /u.test(fullRecipeText);
 
         if (hasPork) dietaryFlags.add('contains_pork');
         if (hasBeef) dietaryFlags.add('contains_beef');
@@ -673,12 +693,13 @@ const evaluateDayFoodCompatibility = (daySlots = {}, targetAgeGroup = 'preschool
         const tanninDishes = items.filter((d) => hasTag(d, 'high_tannin_fruit'));
         const acidicCitrusDishes = items.filter((d) => hasTag(d, 'acidic_citrus_drink'));
         if (crustaceanDishes.length > 0 && tanninDishes.length > 0) {
-            hardBlocks.push({
+            // Chỉ là LƯU Ý (khuyến nghị dân gian, chưa có bằng chứng ngộ độc): không chặn cứng việc lập thực đơn
+            cautions.push({
                 code: 'CRUSTACEAN_TANNIN_CONFLICT',
-                severity: 'hard_block',
+                severity: 'caution',
                 slotLabel: group.label,
                 dishes: [crustaceanDishes[0].name, tanninDishes[0].name],
-                message: `Kỵ thực phẩm (${group.label}): Không dùng chung "${crustaceanDishes[0].name}" với "${tanninDishes[0].name}" do Tannin cao tạo kết tủa Tannate-Protein không tan, dễ gây đau bụng quặn và nôn trớ cấp.`
+                message: `Lưu ý tiêu hóa (${group.label}): Nên tách "${tanninDishes[0].name}" (nhiều tannin) khỏi bữa có "${crustaceanDishes[0].name}" (cách 45–60 phút) cho trẻ có hệ tiêu hóa nhạy cảm.`
             });
         } else if (crustaceanDishes.length > 0 && acidicCitrusDishes.length > 0) {
             cautions.push({
@@ -1505,28 +1526,23 @@ const generateSmartWeeklyMenu = ({
         const conflictingDishes = [...usedDishesMap.values()].filter((d) =>
             (d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
         );
-        if (conflictingDishes.length > 0) {
-            const targetCategory = conflictingDishes[0].category;
+        // Gợi ý món thay thế RIÊNG cho từng món gốc, cùng nhóm món với chính món đó
+        // (trước đây lấy nhóm món của món xung đột đầu tiên cho mọi bữa -> có thể đổi món canh sang đồ uống).
+        conflictingDishes.forEach((sourceDish) => {
+            const targetCategory = sourceDish.category;
+            const isSafe = (d) => !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode);
             const safeAlternative =
-                ageEligibleDishes.find(
-                    (d) =>
-                        d.isAllergyAlternative &&
-                        d.category === targetCategory &&
-                        !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
-                ) ||
-                ageEligibleDishes.find(
-                    (d) =>
-                        d.category === targetCategory &&
-                        !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
-                );
+                ageEligibleDishes.find((d) => d.isAllergyAlternative && d.category === targetCategory && isSafe(d)) ||
+                ageEligibleDishes.find((d) => d.category === targetCategory && isSafe(d));
             suggestedSubstitutions.push({
                 allergen: alCode,
-                dishIds: conflictingDishes.map((d) => d._id),
-                dishName: conflictingDishes.map((d) => d.name).join(', '),
+                dishId: sourceDish._id,
+                dishIds: [sourceDish._id],
+                dishName: sourceDish.name,
                 replacementDishId: safeAlternative?._id || null,
                 replacementDishName: safeAlternative?.name || `Khay chế biến riêng không chứa ${alCode}`
             });
-        }
+        });
     }
 
     // Bước 4: Chuẩn hóa cấu trúc ngày trả về tương thích 100% với cả MenuTemplate (SuperAdmin) và Menu (Bếp trường)

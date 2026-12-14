@@ -707,7 +707,7 @@ describe('Golive Production E2E-01 -> E2E-10: Trường Mầm non Họa Mi Kinde
         phone: '02437778888',
         email: 'kinhdoanh@hoaphatfood.vn',
         address: 'KCN Phố Nối A, Hưng Yên',
-        categories: ['meat', 'seafood', 'vegetable', 'milk', 'dry_grain'],
+        categories: ['meat', 'seafood', 'vegetable', 'dairy', 'dry_grain'],
         foodSafetyCert: {
           certNumber: 'ATTP-2026-HN01',
           issuedDate: '2026-01-01',
