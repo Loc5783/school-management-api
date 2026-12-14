@@ -28,7 +28,7 @@ import {
   PresentStudentCard,
   AbsentStudentCard
 } from '../components/AttendanceKanbanComponents';
-import { QUICK_HEALTH_CHIPS } from '../utils/attendanceKanbanHelpers';
+import { MORNING_AND_LATE_NOTE_CHIPS, formatClockInputHHMM } from '../utils/attendanceKanbanHelpers';
 import PickupManagement from './PickupManagement';
 import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import { getStoredUser } from '../utils/storage';
@@ -226,7 +226,7 @@ export default function AttendanceDetail() {
       (attendanceRes.data.data || []).forEach((record) => {
         const sid = String(record.studentId);
         map[sid] = record;
-        snap[sid] = { status: record.status, note: record.note || '' };
+        snap[sid] = { status: record.status, note: record.note || '', checkInTime: record.checkInTime || '' };
       });
       // Bảo toàn các dòng giáo viên đang gõ dở ở chế độ Danh sách chưa bấm Lưu
       setAttendanceMap((prev) => {
@@ -237,7 +237,9 @@ export default function AttendanceDetail() {
           const hasUnsavedLocalEdit =
             viewMode === 'list' && prevRec
               ? prevSaved
-                ? prevRec.status !== prevSaved.status || (prevRec.note || '') !== (prevSaved.note || '')
+                ? prevRec.status !== prevSaved.status ||
+                  (prevRec.note || '') !== (prevSaved.note || '') ||
+                  (prevRec.checkInTime || '') !== (prevSaved.checkInTime || '')
                 : Boolean(prevRec.status || prevRec.note)
               : false;
 
@@ -245,7 +247,8 @@ export default function AttendanceDetail() {
             merged[sid] = {
               ...serverRec,
               status: prevRec.status || serverRec.status,
-              note: prevRec.note !== undefined ? prevRec.note : serverRec.note
+              note: prevRec.note !== undefined ? prevRec.note : serverRec.note,
+              checkInTime: prevRec.checkInTime || serverRec.checkInTime
             };
           } else {
             merged[sid] = serverRec;
@@ -281,7 +284,7 @@ export default function AttendanceDetail() {
         (attendanceRes.data.data || []).forEach((record) => {
           const sid = String(record.studentId);
           map[sid] = record;
-          snap[sid] = { status: record.status, note: record.note || '' };
+          snap[sid] = { status: record.status, note: record.note || '', checkInTime: record.checkInTime || '' };
           if (!existingIdSet.has(sid)) {
             existingIdSet.add(sid);
             historicalExtraStudents.push({
@@ -359,6 +362,9 @@ export default function AttendanceDetail() {
     const nextNote = customNote !== undefined ? customNote : existingRecord?.note || '';
 
     // Cập nhật lạc quan (Optimistic UI) giúp thẻ chuyển cột mượt ngay lập tức, hoàn nguyên nếu lỗi mạng
+    if (targetStatus === 'late' && mobileColTab === 'unmarked') {
+      setMobileColTab('present');
+    }
     const prevRecord = existingRecord ? { ...existingRecord } : undefined;
     setAttendanceMap((prev) => ({
       ...prev,
@@ -681,6 +687,7 @@ export default function AttendanceDetail() {
 
     const batchRecords = [];
     const historicalUpdates = [];
+    const checkInUpdates = [];
     let markedCount = 0;
 
     students.forEach((student) => {
@@ -698,6 +705,14 @@ export default function AttendanceDetail() {
             batchRecords.push({ studentId: student._id, status: record.status, note: cleanNote });
           }
         }
+        if (
+          ['present', 'late'].includes(record.status) &&
+          record.checkInTime &&
+          orig &&
+          record.checkInTime !== orig.checkInTime
+        ) {
+          checkInUpdates.push({ id: record._id, checkInTime: record.checkInTime });
+        }
       } else if (!student.isHistoricalMember) {
         batchRecords.push({ studentId: student._id, status: record.status, note: cleanNote });
       }
@@ -708,7 +723,7 @@ export default function AttendanceDetail() {
       return;
     }
 
-    if (!batchRecords.length && !historicalUpdates.length) {
+    if (!batchRecords.length && !historicalUpdates.length && !checkInUpdates.length) {
       setNotice({
         type: 'success',
         text: `Bảng điểm danh đã được đồng bộ đầy đủ (${presentStudents.length} có mặt, ${lateStudents.length} muộn, ${absentStudents.length} vắng).`
@@ -730,6 +745,11 @@ export default function AttendanceDetail() {
       if (historicalUpdates.length) {
         await Promise.all(
           historicalUpdates.map((item) => updateAttendance(item.id, { status: item.status, note: item.note }))
+        );
+      }
+      if (checkInUpdates.length) {
+        await Promise.all(
+          checkInUpdates.map((item) => updateAttendance(item.id, { checkInTime: item.checkInTime }))
         );
       }
       await Promise.all([refreshClassAttendanceOnly(), refreshPickupRosterSafe(), refreshClassOverview()]);
@@ -1486,7 +1506,14 @@ export default function AttendanceDetail() {
                             <button
                               key={status.value}
                               type="button"
-                              onClick={() => updateRecord(student._id, { status: status.value })}
+                              onClick={() =>
+                                updateRecord(student._id, {
+                                  status: status.value,
+                                  ...(['present', 'late'].includes(status.value) && !record.checkInTime
+                                    ? { checkInTime: new Date().toISOString() }
+                                    : {})
+                                })
+                              }
                               className={`status-option ${status.value} ${currentStatus === status.value ? 'selected' : ''}`}
                             >
                               {status.short}
@@ -1494,32 +1521,83 @@ export default function AttendanceDetail() {
                           ))}
                         </div>
                         <div className="student-row-note-col">
+                          {currentStatus === 'late' && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                                marginBottom: 5,
+                                padding: '4px 8px',
+                                borderRadius: 8,
+                                background: '#FFFBEB',
+                                border: '1px solid #FCD34D',
+                                fontSize: 12
+                              }}
+                            >
+                              <strong style={{ color: '#92400E' }}>Đi muộn · Giờ đến:</strong>
+                              <input
+                                type="time"
+                                aria-label={`Giờ đến muộn của ${student.fullName}`}
+                                value={formatClockInputHHMM(record.checkInTime)}
+                                onChange={(e) => {
+                                  const iso = buildVietnamCheckInIso(attendDate, e.target.value);
+                                  if (iso) {
+                                    updateRecord(student._id, { checkInTime: iso });
+                                  }
+                                }}
+                                style={{
+                                  padding: '2px 6px',
+                                  borderRadius: 6,
+                                  border: '1px solid #D97706',
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  color: '#92400E',
+                                  background: '#FFFFFF'
+                                }}
+                              />
+                            </div>
+                          )}
                           <input
                             className="note-input"
                             value={record.note || ''}
                             maxLength={500}
                             onChange={(event) => updateRecord(student._id, { note: event.target.value })}
-                            placeholder="Ghi chú sức khỏe / dặn dò..."
+                            placeholder={
+                              currentStatus === 'late'
+                                ? 'Nhập lý do đi muộn & ghi chú sức khỏe đầu ngày...'
+                                : 'Ghi chú sức khỏe đầu ngày / dặn dò...'
+                            }
+                            style={
+                              currentStatus === 'late'
+                                ? { borderColor: '#F59E0B', background: '#FFFDF5' }
+                                : undefined
+                            }
                           />
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {QUICK_HEALTH_CHIPS.map((chip) => (
-                              <button
-                                key={chip}
-                                type="button"
-                                onClick={() => toggleQuickChip(student._id, chip)}
-                                style={{
-                                  border: '1px solid #E5D9BE',
-                                  background: '#FAF2DD',
-                                  color: '#4B5E51',
-                                  fontSize: 11,
-                                  borderRadius: 6,
-                                  padding: '1px 6px',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                +{chip}
-                              </button>
-                            ))}
+                            {MORNING_AND_LATE_NOTE_CHIPS.map((chip) => {
+                              const activeChip = String(record.note || '').includes(chip);
+                              return (
+                                <button
+                                  key={chip}
+                                  type="button"
+                                  onClick={() => toggleQuickChip(student._id, chip)}
+                                  style={{
+                                    border: `1px solid ${activeChip ? '#22C55E' : '#E5D9BE'}`,
+                                    background: activeChip ? '#DCFCE7' : '#FAF2DD',
+                                    color: activeChip ? '#14532D' : '#4B5E51',
+                                    fontWeight: activeChip ? 700 : 500,
+                                    fontSize: 11,
+                                    borderRadius: 6,
+                                    padding: '1px 6px',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {activeChip ? `✓ ${chip}` : `+${chip}`}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       </article>

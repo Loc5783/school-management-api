@@ -60,6 +60,7 @@ export default function GuardOperations() {
   const isManager = ['admin', 'principal'].includes(role);
   const isSupervisor = isGeneralSupervisorTeacher(storedUser);
   const canOperateGate = ['guard', 'admin', 'principal'].includes(role);
+  const canResolveEmergency = ['guard', 'admin', 'principal', 'general_supervisor'].includes(role) || isSupervisor;
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTabParam = searchParams.get('tab');
 
@@ -110,6 +111,7 @@ export default function GuardOperations() {
   const [handovers, setHandovers] = useState([]);
   const [receivers, setReceivers] = useState([]);
   const [emergencyMode, setEmergencyMode] = useState(null);
+  const [autoOpenEmergencyResolve, setAutoOpenEmergencyResolve] = useState(false);
   const [acceptanceNotes, setAcceptanceNotes] = useState({});
   const [incidentNotes, setIncidentNotes] = useState({});
   const [incidentFilter, setIncidentFilter] = useState('open'); // 'open' | 'all'
@@ -462,7 +464,36 @@ export default function GuardOperations() {
       </div>
     )}
     <div className="guard-live-toolbar"><span>{navigator.onLine ? (date === localDate() ? 'Dữ liệu tự cập nhật mỗi 30 giây' : 'Đang xem lịch sử — các thao tác ghi nhận chỉ áp dụng hôm nay') : 'Đang mất mạng — thao tác hợp lệ sẽ được lưu tạm trên thiết bị'}{queueState.error ? <b className="guard-offline-count error">Lỗi hàng đợi: {queueState.error.message}</b> : (queueState.count > 0 && <b className="guard-offline-count">{queueState.count} thao tác chờ đồng bộ</b>)}</span>{queueState.count > 0 && !queueState.error && <button className="button button-secondary" disabled={!navigator.onLine || state.saving} onClick={syncOffline}>Đồng bộ ngay</button>}<button className="button button-secondary" disabled={state.loading || !navigator.onLine} onClick={load}>Làm mới dữ liệu</button></div>
-    {emergencyMode && <button type="button" className="guard-global-emergency" onClick={() => setActiveTab('emergency')}><span><Icon name="alertCircle" size={20} /></span><strong>KHẨN CẤP: {emergencyMode.title}</strong><small>{emergencyMode.instructions}</small><b>Mở hướng dẫn xử lý</b></button>}
+    {emergencyMode && (
+      <div className="guard-global-emergency" role="region" aria-label="Cảnh báo chế độ khẩn cấp đang bật">
+        <span><Icon name="alertCircle" size={20} /></span>
+        <strong>KHẨN CẤP: {emergencyMode.title}</strong>
+        <small>{emergencyMode.instructions}</small>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ minHeight: 34, padding: '0 12px', fontSize: 12.5 }}
+            onClick={() => setActiveTab('emergency')}
+          >
+            Xem hướng dẫn
+          </button>
+          {canResolveEmergency && (
+            <button
+              type="button"
+              className="button button-primary"
+              style={{ minHeight: 34, padding: '0 12px', fontSize: 12.5 }}
+              onClick={() => {
+                setAutoOpenEmergencyResolve(true);
+                setActiveTab('emergency');
+              }}
+            >
+              Giải tỏa báo động khẩn cấp
+            </button>
+          )}
+        </div>
+      </div>
+    )}
     <nav className="guard-tabs" aria-label="Nghiệp vụ trực cổng">{tabs.map(([key, label, icon]) => <button type="button" key={key} className={activeTab === key ? 'active' : ''} onClick={() => setActiveTab(key)}><Icon name={icon} size={17} />{label}</button>)}</nav>
 
     {state.loading && !dashboard ? <div className="inline-loader" style={{ borderRadius: '16px' }}><span className="loading-orb" />Đang tải ca trực...</div> : <>
@@ -624,7 +655,18 @@ export default function GuardOperations() {
 
       {activeTab === 'deliveries' && canOperateGate && <GuardDeliveryPanel date={date} onOfflineQueued={() => { const ins = safeReadGuardQueue(); setQueueState({ count: ins.queue.length, error: ins.error }); }} />}
 
-      {activeTab === 'emergency' && <GuardEmergencyPanel onChanged={load} />}
+      {activeTab === 'emergency' && (
+        <GuardEmergencyPanel
+          autoOpenResolve={autoOpenEmergencyResolve}
+          onConsumeAutoOpen={() => setAutoOpenEmergencyResolve(false)}
+          onChanged={async (msg) => {
+            await load();
+            if (msg) {
+              setState((old) => ({ ...old, error: '', success: msg }));
+            }
+          }}
+        />
+      )}
 
       {activeTab === 'reports' && isManager && <GuardReportPanel />}
 

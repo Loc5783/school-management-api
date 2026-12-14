@@ -3,11 +3,11 @@
  * Tách độc lập phần hiển thị thẻ học sinh (Chưa điểm danh / Đi học / Nghỉ học) và
  * biểu tượng trạng thái trống để giữ trang AttendanceDetail gọn sạch, dễ bảo trì.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
-  QUICK_HEALTH_CHIPS,
+  MORNING_AND_LATE_NOTE_CHIPS,
   formatClockHHhMM,
   formatClockInputHHMM,
   summarizeAllergies
@@ -156,13 +156,26 @@ export function PresentStudentCard({
   onOpenHistory,
   onNavigateMessages
 }) {
+  const isLate = record?.status === 'late';
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
-  const [editingNote, setEditingNote] = useState(false);
+  const [editingNote, setEditingNote] = useState(() => Boolean(record?.status === 'late' && !record?.note));
   const [noteDraft, setNoteDraft] = useState(record?.note || '');
   const [editingClock, setEditingClock] = useState(false);
   const [clockDraft, setClockDraft] = useState(formatClockInputHHMM(record?.checkInTime));
   const [handoverOpen, setHandoverOpen] = useState(false);
+
+  // Tự động mở ô nhập lý do đi muộn ngay khi học sinh vừa được chuyển sang trạng thái Đi muộn và chưa có ghi chú (GV-10)
+  const prevStatusRef = useRef(record?.status);
+  useEffect(() => {
+    if (record?.status === 'late' && prevStatusRef.current !== 'late' && !record?.note) {
+      setNoteDraft(record?.note || '');
+      setEditingNote(true);
+    }
+    prevStatusRef.current = record?.status;
+  }, [record?.status, record?.note]);
+
+  const chipOptions = useMemo(() => MORNING_AND_LATE_NOTE_CHIPS, []);
 
   const pickerCandidates =
     Array.isArray(rosterItem?.pickerOptions) && rosterItem.pickerOptions.length > 0
@@ -375,14 +388,22 @@ export function PresentStudentCard({
 
       <div className="akb-present-mid">
         <div className="akb-arrival-time">
-          <span>Đi học:</span>
+          <span style={isLate ? { color: '#B45309', fontWeight: 700 } : undefined}>
+            {isLate ? 'Giờ đến muộn:' : 'Đi học:'}
+          </span>
           {editingClock ? (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <input
                 type="time"
+                aria-label="Giờ học sinh đến lớp"
                 value={clockDraft}
                 onChange={(e) => setClockDraft(e.target.value)}
-                style={{ padding: '2px 6px', borderRadius: 6, border: '1px solid #237B3D', fontSize: 12.5 }}
+                style={{
+                  padding: '2px 6px',
+                  borderRadius: 6,
+                  border: `1px solid ${isLate ? '#D97706' : '#237B3D'}`,
+                  fontSize: 12.5
+                }}
               />
               <button
                 type="button"
@@ -392,7 +413,7 @@ export function PresentStudentCard({
                   setEditingClock(false);
                 }}
               >
-                Lưu
+                Lưu giờ
               </button>
             </span>
           ) : (
@@ -400,6 +421,16 @@ export function PresentStudentCard({
               type="button"
               className="akb-arrival-clock-btn"
               title="Bấm để chỉnh giờ đến lớp"
+              style={
+                isLate
+                  ? {
+                      background: '#FEF3C7',
+                      borderColor: '#F59E0B',
+                      color: '#92400E',
+                      fontWeight: 800
+                    }
+                  : undefined
+              }
               onClick={() => {
                 setClockDraft(formatClockInputHHMM(record?.checkInTime));
                 setEditingClock(true);
@@ -514,41 +545,109 @@ export function PresentStudentCard({
         <button
           type="button"
           className="akb-add-note-btn"
+          style={
+            isLate
+              ? {
+                  color: '#92400E',
+                  fontWeight: 700,
+                  background: '#FFFBEB',
+                  border: '1px dashed #F59E0B',
+                  borderRadius: 8,
+                  padding: '5px 9px',
+                  width: '100%',
+                  justifyContent: 'flex-start'
+                }
+              : undefined
+          }
           onClick={() => {
             if (!editingNote) setNoteDraft(record?.note || '');
             setEditingNote((v) => !v);
           }}
         >
-          <span className="akb-note-plus">+</span>
-          <span>{record?.note ? `Ghi chú: ${record.note}` : 'Thêm ghi chú'}</span>
+          <span className="akb-note-plus">{record?.note ? '✎' : '+'}</span>
+          <span>
+            {record?.note
+              ? `${isLate ? 'Lý do đi muộn / Sức khỏe' : 'Ghi chú'}: ${record.note}`
+              : isLate
+                ? 'Nhập lý do đi muộn & sức khỏe đầu ngày'
+                : 'Thêm ghi chú sức khỏe đầu ngày'}
+          </span>
         </button>
       </div>
 
       {editingNote && (
-        <div className="akb-note-editor">
+        <div
+          className="akb-note-editor"
+          style={
+            isLate
+              ? {
+                  background: '#FFFBEB',
+                  border: '1px solid #FCD34D',
+                  borderRadius: 10,
+                  padding: '9px 10px'
+                }
+              : undefined
+          }
+        >
+          <small
+            style={{
+              display: 'block',
+              fontSize: 11.5,
+              fontWeight: 800,
+              color: isLate ? '#92400E' : '#1E6A34',
+              marginBottom: 4
+            }}
+          >
+            {isLate ? 'Lý do / Ghi chú đi muộn & Sức khỏe đầu ngày:' : 'Ghi chú sức khỏe đầu ngày:'}
+          </small>
           <input
             value={noteDraft}
             maxLength={500}
-            placeholder="Nhập ghi chú sức khỏe, gửi thuốc, đón sớm..."
+            aria-label={isLate ? 'Lý do đi muộn và ghi chú sức khỏe' : 'Ghi chú sức khỏe đầu ngày'}
+            placeholder={
+              isLate
+                ? 'Nhập lý do đi muộn (VD: đi tiêm về muộn, kẹt xe) & tình trạng sức khỏe...'
+                : 'Nhập ghi chú sức khỏe đầu ngày, gửi thuốc, đón sớm...'
+            }
             onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onSaveNote(student, record, noteDraft);
+                setEditingNote(false);
+              }
+            }}
           />
           <div className="akb-health-chips">
-            {QUICK_HEALTH_CHIPS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                className="akb-health-chip"
-                onClick={() =>
-                  setNoteDraft((prev) => (prev.includes(chip) ? prev : prev ? `${prev}; ${chip}` : chip))
-                }
-              >
-                +{chip}
-              </button>
-            ))}
+            {chipOptions.map((chip) => {
+              const activeChip = noteDraft.includes(chip);
+              return (
+                <button
+                  key={chip}
+                  type="button"
+                  className="akb-health-chip"
+                  style={
+                    activeChip
+                      ? {
+                          background: '#DCFCE7',
+                          borderColor: '#22C55E',
+                          color: '#14532D',
+                          fontWeight: 700
+                        }
+                      : undefined
+                  }
+                  onClick={() =>
+                    setNoteDraft((prev) => (prev.includes(chip) ? prev : prev ? `${prev}; ${chip}` : chip))
+                  }
+                >
+                  {activeChip ? `✓ ${chip}` : `+ ${chip}`}
+                </button>
+              );
+            })}
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button type="button" className="akb-picker-chip" onClick={() => setEditingNote(false)}>
-              Hủy
+              Đóng
             </button>
             <button
               type="button"
@@ -558,7 +657,7 @@ export function PresentStudentCard({
                 setEditingNote(false);
               }}
             >
-              Lưu ghi chú
+              {isLate ? 'Lưu ghi chú đi muộn' : 'Lưu ghi chú'}
             </button>
           </div>
         </div>

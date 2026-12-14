@@ -34,10 +34,363 @@ const SHIFT_OPTIONS = [
 ];
 
 const STATUS_META = {
-  active: { label: 'Đang làm việc', bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0' },
-  on_leave: { label: 'Đang nghỉ phép', bg: '#FFFBEB', color: '#92400E', border: '#FDE68A' },
+  active: { label: 'Đang làm việc', bg: '#ECFDF5', color: '#065F46', border: '#6EE7B7' },
+  on_leave: { label: 'Đang nghỉ phép', bg: '#FFFBEB', color: '#92400E', border: '#FCD34D' },
   resigned: { label: 'Đã nghỉ việc', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' }
 };
+
+/**
+ * Bảng màu sáng chuẩn thương hiệu Kindexa (Kem #FFFDF7 / Trắng #FFFFFF / Xanh lá #DCECC9 / Chữ #0F172A)
+ * ghi đè triệt để mọi CSS nền tối kế thừa từ giao diện dùng chung để thẻ thành viên bếp luôn sáng rõ, tương phản cao.
+ */
+const KITCHEN_TEAM_LIGHT_THEME_CSS = `
+  .kindexa-kitchen-team.chef-team-card {
+    background: linear-gradient(180deg, #FFFDF7 0%, #FFFFFF 100%) !important;
+    border: 1.5px solid #DCECC9 !important;
+    border-radius: 20px !important;
+    padding: 22px 24px !important;
+    color: #0F172A !important;
+    box-shadow: 0 6px 20px rgba(35, 123, 61, 0.06) !important;
+  }
+  .kindexa-kitchen-team .chef-section-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    border-bottom: 1.5px solid #E2E8F0 !important;
+  }
+  .kindexa-kitchen-team .card-kicker,
+  .kindexa-kitchen-modal .card-kicker {
+    color: #1E6A34 !important;
+    font-weight: 800 !important;
+    font-size: 12px !important;
+    letter-spacing: 0.06em !important;
+    margin: 0 0 4px !important;
+  }
+  .kindexa-kitchen-team .chef-section-heading h2 {
+    color: #0F172A !important;
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    margin: 0 !important;
+  }
+  .kindexa-kitchen-team .chef-team-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #FFFDF7 !important;
+    border: 1.5px solid #DCECC9 !important;
+  }
+  .kindexa-kitchen-team .chef-team-pills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .kindexa-kitchen-team .chef-pill-btn,
+  .kindexa-kitchen-modal .chef-pill-btn {
+    min-height: 38px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1.5px solid #DCECC9 !important;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .kindexa-kitchen-team .chef-pill-btn:hover,
+  .kindexa-kitchen-modal .chef-pill-btn:hover {
+    background: #EFFBD9 !important;
+    border-color: #82D62E !important;
+    color: #166534 !important;
+  }
+  .kindexa-kitchen-team .chef-pill-btn.is-active,
+  .kindexa-kitchen-modal .chef-pill-btn.is-active {
+    background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
+    border-color: #1F7337 !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 4px 10px rgba(35, 123, 61, 0.2) !important;
+  }
+  .kindexa-kitchen-team .chef-team-search {
+    flex: 1 1 260px;
+    max-width: 360px;
+    min-height: 40px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1.5px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .kindexa-kitchen-team .chef-team-search::placeholder {
+    color: #64748B !important;
+  }
+  .kindexa-kitchen-team .chef-team-search:focus {
+    outline: none;
+    border-color: #2D8E47 !important;
+    box-shadow: 0 0 0 3px rgba(45, 142, 71, 0.16) !important;
+  }
+  .kindexa-kitchen-team .chef-attendance-note {
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #FFFBEB !important;
+    border: 1.5px solid #FCD34D !important;
+    color: #92400E !important;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .kindexa-kitchen-team .chef-team-empty {
+    padding: 36px 24px;
+    text-align: center;
+    border-radius: 16px;
+    background: #FFFDF7 !important;
+    border: 1.5px dashed #DCECC9 !important;
+    color: #334155 !important;
+  }
+  .kindexa-kitchen-team .chef-team-empty strong {
+    display: block;
+    color: #0F172A !important;
+    font-size: 16px;
+    font-weight: 800;
+    margin-bottom: 6px;
+  }
+  .kindexa-kitchen-team .chef-team-empty p {
+    margin: 0 auto;
+    max-width: 560px;
+    color: #475569 !important;
+    font-size: 14px;
+  }
+  .kindexa-kitchen-team .chef-team-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+  }
+  .kindexa-kitchen-team .chef-member-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #FFFDF7 100%) !important;
+    border: 1.5px solid #DCECC9 !important;
+    color: #0F172A !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+  .kindexa-kitchen-team .chef-member-card:hover {
+    border-color: #9AE058 !important;
+    box-shadow: 0 8px 20px rgba(35, 123, 61, 0.1) !important;
+    transform: translateY(-1px);
+  }
+  .kindexa-kitchen-team .chef-member-card.is-resigned {
+    background: #F8FAFC !important;
+    border-color: #E2E8F0 !important;
+  }
+  .kindexa-kitchen-team .chef-member-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .kindexa-kitchen-team .chef-member-name {
+    color: #0F172A !important;
+    font-size: 16px !important;
+    font-weight: 800 !important;
+  }
+  .kindexa-kitchen-team .chef-code-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #EFFBD9 !important;
+    border: 1px solid #BCE784 !important;
+    color: #166534 !important;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+  }
+  .kindexa-kitchen-team .chef-member-role {
+    margin: 4px 0 0 !important;
+    color: #334155 !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+  }
+  .kindexa-kitchen-team .chef-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1.5px solid transparent;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+    white-space: nowrap;
+  }
+  .kindexa-kitchen-team .chef-member-meta {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #FFFDF7 !important;
+    border: 1px solid #E2E8F0 !important;
+  }
+  .kindexa-kitchen-team .chef-member-meta > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .kindexa-kitchen-team .chef-member-meta span {
+    color: #475569 !important;
+    font-weight: 600 !important;
+  }
+  .kindexa-kitchen-team .chef-member-meta strong {
+    color: #0F172A !important;
+    font-weight: 700;
+  }
+  .kindexa-kitchen-team .cert-tone-ok,
+  .kindexa-kitchen-team .cert-tone-warn,
+  .kindexa-kitchen-team .cert-tone-danger,
+  .kindexa-kitchen-team .cert-tone-muted {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+    border: 1px solid transparent;
+  }
+  .kindexa-kitchen-team .cert-tone-ok {
+    background: #ECFDF5 !important;
+    color: #065F46 !important;
+    border-color: #6EE7B7 !important;
+  }
+  .kindexa-kitchen-team .cert-tone-warn {
+    background: #FFFBEB !important;
+    color: #92400E !important;
+    border-color: #FCD34D !important;
+  }
+  .kindexa-kitchen-team .cert-tone-danger {
+    background: #FEF2F2 !important;
+    color: #B91C1C !important;
+    border-color: #FCA5A5 !important;
+  }
+  .kindexa-kitchen-team .cert-tone-muted {
+    background: #F1F5F9 !important;
+    color: #475569 !important;
+    border-color: #CBD5E1 !important;
+  }
+  .kindexa-kitchen-team .chef-task-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .kindexa-kitchen-team .chef-task-chip {
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #F4FBE8 !important;
+    border: 1px solid #CFE8B4 !important;
+    color: #1E6A34 !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+  }
+  .kindexa-kitchen-team .chef-member-note {
+    margin: 0 !important;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #FAF3DF !important;
+    border: 1px solid #E5D8B4 !important;
+    color: #334155 !important;
+    font-size: 13px !important;
+    line-height: 1.45;
+  }
+  .kindexa-kitchen-team .chef-member-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #E2E8F0 !important;
+  }
+  .kindexa-kitchen-team .button-secondary,
+  .kindexa-kitchen-modal .button-secondary {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    border: 1.5px solid #CBD5E1 !important;
+  }
+  .kindexa-kitchen-team .button-secondary:hover:not(:disabled),
+  .kindexa-kitchen-modal .button-secondary:hover:not(:disabled) {
+    background: #F4FBE8 !important;
+    border-color: #82D62E !important;
+    color: #166534 !important;
+  }
+  .kindexa-kitchen-team .chef-delete-btn {
+    background: #FFF1F2 !important;
+    color: #BE123C !important;
+    border: 1.5px solid #FECDD3 !important;
+  }
+  .kindexa-kitchen-team .chef-delete-btn:hover:not(:disabled) {
+    background: #FFE4E6 !important;
+    border-color: #FDA4AF !important;
+    color: #9F1239 !important;
+  }
+  .kindexa-kitchen-modal.account-modal-card {
+    background: #FFFFFF !important;
+    border: 1.5px solid #DCECC9 !important;
+    color: #0F172A !important;
+    border-radius: 18px !important;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25) !important;
+  }
+  .kindexa-kitchen-modal .account-modal-header {
+    background: #FFFDF7 !important;
+    border-bottom: 1.5px solid #DCECC9 !important;
+    color: #0F172A !important;
+  }
+  .kindexa-kitchen-modal .account-modal-header h2 {
+    color: #0F172A !important;
+  }
+  .kindexa-kitchen-modal .modal-close-btn {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    border: 1px solid #CBD5E1 !important;
+  }
+  .kindexa-kitchen-modal .field-label-inline {
+    display: block;
+    margin-bottom: 5px;
+    color: #0F172A !important;
+    font-size: 13.5px;
+    font-weight: 700 !important;
+  }
+  .kindexa-kitchen-modal input,
+  .kindexa-kitchen-modal select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    border: 1.5px solid #CBD5E1 !important;
+    font-size: 14px;
+  }
+  .kindexa-kitchen-modal input:focus,
+  .kindexa-kitchen-modal select:focus {
+    outline: none;
+    border-color: #2D8E47 !important;
+    box-shadow: 0 0 0 3px rgba(45, 142, 71, 0.16) !important;
+  }
+`;
 
 const QUICK_TASK_SUGGESTIONS = [
   'Tiếp nhận & kiểm tra thực phẩm sáng',
@@ -307,7 +660,8 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
   };
 
   return (
-    <section className="content-card chef-team-card">
+    <section className="content-card chef-team-card kindexa-kitchen-team">
+      <style>{KITCHEN_TEAM_LIGHT_THEME_CSS}</style>
       <div className="chef-section-heading">
         <div>
           <p className="card-kicker">TỔ BẾP &amp; PHÂN CÔNG CA</p>
@@ -390,7 +744,10 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
             const hcBadge = getComplianceBadge(member.compliance?.healthCheck, member.healthCheck?.expiryDate);
 
             return (
-              <article key={member._id} className="chef-member-card">
+              <article
+                key={member._id}
+                className={`chef-member-card ${member.status === 'resigned' ? 'is-resigned' : ''}`}
+              >
                 <div className="chef-member-head">
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -472,7 +829,7 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
                     )}
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="button button-secondary chef-delete-btn"
                       onClick={() => handleDeleteMember(member)}
                       disabled={saving}
                     >
@@ -495,7 +852,7 @@ export default function KitchenTeamPanel({ staffList = [], canManage = true, onC
               if (e.target === e.currentTarget && !saving) setShowModal(false);
             }}
           >
-            <div className="account-modal-card" role="dialog" aria-modal="true" style={{ maxWidth: 680 }}>
+            <div className="account-modal-card kindexa-kitchen-modal" role="dialog" aria-modal="true" style={{ maxWidth: 680 }}>
               <div className="account-modal-header">
                 <div>
                   <p className="card-kicker">QUẢN LÝ TỔ BẾP</p>

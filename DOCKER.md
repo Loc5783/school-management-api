@@ -100,3 +100,11 @@ docker compose logs -f backend
   ```bash
   docker compose down -v
   ```
+
+---
+
+## 5. Cấu hình Nginx Reverse Proxy trên VPS / Tên miền (Chống lỗi `F5 -> 404`)
+
+- Khi triển khai lên tên miền thực tế (ví dụ `chaosin3d.io.vn`), sử dụng tệp cấu hình mẫu tại `deploy/nginx-kindexa.conf`:
+  - **Mô hình hợp nhất (khuyến nghị)**: Proxy toàn bộ `location /` về `http://127.0.0.1:5001` để Express tự xử lý cả `/api/*` lẫn SPA Fallback.
+  - **Mô hình tách thư mục tĩnh `frontend/dist`**: Bắt buộc khai báo `try_files $uri $uri/ /index.html;` trong `location /` của Nginx để khi người dùng nhấn `F5` tải lại các trang con (`/finance`, `/nutrition`, `/classrooms`...) không bị lỗi `404 Not Found`.

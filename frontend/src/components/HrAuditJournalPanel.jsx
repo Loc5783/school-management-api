@@ -6,7 +6,6 @@ import { getVietnamToday } from '../utils/dateHelpers';
 import {
   OPERATION_META,
   ROLE_BADGE_TONES,
-  formatAuditTimestamp,
   formatNaturalValueFallback,
   getCategoryLabelVi,
   getNaturalSubtitle,
@@ -18,6 +17,542 @@ import {
 import './HrAuditJournalPanel.css';
 
 const PAGE_SIZE = 15;
+
+/**
+ * Bảng từ điển Việt hóa 100% mã vai trò, mã hành động nhạy cảm, tên trường kỹ thuật & giá trị trạng thái
+ * nhằm đảm bảo không bao giờ để lọt chuỗi tiếng Anh thô (VD: VIEW_SENSITIVE_HR_FIELD, UNMASK_CCCD, bankAccount, idNumber...)
+ * ra bảng Nhật ký hoạt động hoặc hộp thoại Chi tiết.
+ */
+const AUDIT_ROLE_VI_MAP = {
+  super_admin: 'Quản trị Hệ thống',
+  superadmin: 'Quản trị Hệ thống',
+  system_admin: 'Quản trị Hệ thống',
+  admin: 'Quản trị trường',
+  school_admin: 'Quản trị trường',
+  principal: 'Hiệu trưởng',
+  vice_principal: 'Phó hiệu trưởng',
+  general_supervisor: 'Tổng phụ trách',
+  head_teacher: 'Quản lý chuyên môn / Tổng phụ trách',
+  youth_leader: 'Tổng phụ trách',
+  hr: 'Nhân sự (HR)',
+  hr_manager: 'Trưởng bộ phận Nhân sự (HR)',
+  office_admin: 'Hành chính – Văn thư',
+  accountant: 'Kế toán',
+  chief_accountant: 'Kế toán trưởng',
+  teacher: 'Giáo viên',
+  assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
+  chef: 'Nhân viên Bếp',
+  head_chef: 'Bếp trưởng',
+  sous_chef: 'Phó bếp',
+  prep_cook: 'Nhân viên sơ chế / Nấu ăn',
+  kitchen_helper: 'Phụ bếp / Cấp dưỡng',
+  storekeeper: 'Thủ kho thực phẩm',
+  dietitian: 'Nhân viên dinh dưỡng',
+  cleaner: 'Tạp vụ / Vệ sinh',
+  guard: 'Bảo vệ & An ninh',
+  security: 'Bảo vệ & An ninh',
+  nurse: 'Nhân viên Y tế',
+  maintenance: 'Kỹ thuật / Bảo trì',
+  driver: 'Tài xế đưa đón',
+  parent: 'Phụ huynh',
+  system: 'Hệ thống tự động'
+};
+
+const AUDIT_CATEGORY_VI_MAP = {
+  hr: 'Hồ sơ Nhân sự',
+  employees: 'Hồ sơ Nhân sự',
+  employee: 'Hồ sơ Nhân sự',
+  sensitive_hr: 'Bảo mật dữ liệu nhân sự nhạy cảm',
+  privacy: 'Bảo mật dữ liệu nhạy cảm',
+  payroll: 'Bảng lương & Phụ cấp',
+  salary: 'Bảng lương & Phụ cấp',
+  timekeeping: 'Chấm công nhân sự',
+  attendance: 'Chấm công & Điểm danh',
+  devices: 'Thiết bị chấm công',
+  leave: 'Nghỉ phép nhân sự',
+  staffing: 'Phân công công việc',
+  users: 'Tài khoản & Phân quyền',
+  accounts: 'Tài khoản & Bàn giao',
+  auth: 'Đăng nhập & Bảo mật',
+  security: 'An ninh & Phân quyền',
+  permissions: 'Phân quyền truy cập',
+  students: 'Hồ sơ Học sinh',
+  classrooms: 'Lớp học',
+  finance: 'Tài chính – Học phí',
+  nutrition: 'Bếp ăn & Dinh dưỡng',
+  kitchen: 'Bếp ăn bán trú',
+  notifications: 'Thông báo nội bộ',
+  internal: 'Truyền thông nội bộ',
+  system: 'Hệ thống nhà trường',
+  audit: 'Nhật ký kiểm toán'
+};
+
+const AUDIT_ACTION_VI_MAP = {
+  VIEW_SENSITIVE_HR_FIELD: 'Mở xem trường thông tin nhân sự nhạy cảm',
+  VIEW_SENSITIVE_HR_DATA: 'Mở xem dữ liệu nhân sự nhạy cảm',
+  VIEW_SENSITIVE_HR_TABLE: 'Mở hiển thị thông tin nhạy cảm trên bảng nhân sự',
+  VIEW_SENSITIVE_HR_ROW: 'Mở xem nhanh thông tin nhạy cảm của một nhân sự',
+  LOG_SENSITIVE_HR_ACCESS: 'Ghi nhận lượt mở xem thông tin nhân sự nhạy cảm',
+  SENSITIVE_HR_ACCESS: 'Truy cập thông tin nhân sự nhạy cảm',
+  REVEAL_SENSITIVE_HR_FIELD: 'Mở che bảo mật (***) thông tin nhân sự nhạy cảm',
+  REVEAL_SENSITIVE_FIELD: 'Mở che bảo mật (***) trường dữ liệu nhạy cảm',
+  UNMASK_CCCD: 'Mở xem số Căn cước công dân (CCCD/CMND)',
+  UNMASK_ID_CARD: 'Mở xem số Căn cước công dân (CCCD/CMND)',
+  UNMASK_ID_NUMBER: 'Mở xem số định danh / CCCD nhân sự',
+  UNMASK_PHONE: 'Mở xem số điện thoại nhân sự',
+  UNMASK_EMAIL: 'Mở xem địa chỉ Email nhân sự',
+  UNMASK_SALARY: 'Mở xem mức lương và phụ cấp nhân sự',
+  UNMASK_BANK_ACCOUNT: 'Mở xem tài khoản ngân hàng nhận lương',
+  UNMASK_TAX_CODE: 'Mở xem mã số thuế cá nhân',
+  UNMASK_BHXH: 'Mở xem mã số Bảo hiểm xã hội',
+  UNMASK_SENSITIVE_DATA: 'Mở xem thông tin bảo mật được che (***)',
+  UNMASK_SENSITIVE_FIELD: 'Mở xem trường dữ liệu nhạy cảm',
+  CREATE_EMPLOYEE: 'Tạo mới hồ sơ nhân sự',
+  UPDATE_EMPLOYEE: 'Cập nhật hồ sơ nhân sự',
+  DELETE_EMPLOYEE: 'Xóa / Lưu trữ hồ sơ nhân sự',
+  RESIGN_EMPLOYEE: 'Chuyển trạng thái nhân sự nghỉ việc',
+  MERGE_DUPLICATE_EMPLOYEES: 'Hợp nhất các hồ sơ nhân sự trùng lặp',
+  SYNC_STAFF_ACCOUNTS: 'Đồng bộ tài khoản nội bộ sang hồ sơ nhân sự',
+  UPLOAD_EMPLOYEE_MEDIA: 'Tải lên tệp minh chứng / ảnh thẻ nhân sự',
+  DELETE_EMPLOYEE_MEDIA: 'Xóa tệp minh chứng hồ sơ nhân sự',
+  VIEW_EMPLOYEES: 'Tra cứu danh sách hồ sơ nhân sự',
+  VIEW_EMPLOYEE_LIST: 'Tra cứu danh sách hồ sơ nhân sự',
+  VIEW_EMPLOYEE_DETAIL: 'Xem chi tiết hồ sơ nhân sự',
+  VIEW_EMPLOYEE_HISTORY: 'Xem lịch sử thay đổi hồ sơ nhân sự',
+  EXPORT_EMPLOYEES: 'Xuất tệp báo cáo danh sách nhân sự',
+  EXPORT_HR_REPORT: 'Xuất báo cáo nhân sự',
+  EXPORT_PAYROLL: 'Xuất tệp bảng lương nhân sự',
+  EXPORT_TIMEKEEPING: 'Xuất tệp báo cáo chấm công',
+  CREATE_USER: 'Tạo tài khoản đăng nhập mới',
+  UPDATE_USER: 'Cập nhật thông tin tài khoản',
+  DELETE_USER: 'Xóa tài khoản người dùng',
+  LOCK_USER: 'Khóa tài khoản đăng nhập',
+  UNLOCK_USER: 'Mở khóa tài khoản đăng nhập',
+  RESET_PASSWORD: 'Đặt lại mật khẩu tài khoản',
+  CHANGE_PASSWORD: 'Đổi mật khẩu đăng nhập',
+  CHANGE_ROLE: 'Thay đổi vai trò phân quyền tài khoản',
+  REISSUE_HANDOVER_PASSWORD: 'Cấp lại mật khẩu phiếu bàn giao tài khoản',
+  MARK_HANDOVER_DELIVERED: 'Xác nhận đã bàn giao phiếu tài khoản',
+  VIEW_HANDOVER_SLIPS: 'Tra cứu sổ phiếu bàn giao tài khoản',
+  APPROVE_CORRECTION: 'Phê duyệt đơn chấm công bù',
+  REJECT_CORRECTION: 'Từ chối đơn chấm công bù',
+  CREATE_CORRECTION: 'Gửi đơn giải trình chấm công bù',
+  RECALCULATE_ATTENDANCE: 'Tính lại dữ liệu chấm công trong ngày',
+  APPROVE_LEAVE: 'Phê duyệt đơn xin nghỉ phép',
+  REJECT_LEAVE: 'Từ chối đơn xin nghỉ phép',
+  CREATE_LEAVE: 'Tạo đơn xin nghỉ phép',
+  CANCEL_LEAVE: 'Hủy đơn xin nghỉ phép',
+  UPDATE_STAFFING: 'Cập nhật phân công trực / đứng lớp',
+  ASSIGN_STAFFING: 'Phân công công việc nhân sự',
+  ACCESS_DENIED: 'Chặn truy cập vượt quyền phân công',
+  PERMISSION_DENIED: 'Từ chối thao tác do không đủ thẩm quyền',
+  FORBIDDEN: 'Chặn truy cập vượt phạm vi quyền hạn',
+  BLOCKED_ACCESS: 'Hệ thống chặn truy cập trái phép',
+  UNAUTHORIZED: 'Chưa xác thực phiên đăng nhập',
+  LOGIN_SUCCESS: 'Đăng nhập hệ thống thành công',
+  LOGIN_FAILED: 'Đăng nhập không thành công',
+  LOGOUT: 'Đăng xuất khỏi hệ thống'
+};
+
+const AUDIT_FIELD_VI_MAP = {
+  idCard: 'Số CCCD / CMND',
+  idNumber: 'Số CCCD / Mã định danh',
+  citizenId: 'Số Căn cước công dân',
+  nationalId: 'Số định danh cá nhân',
+  cccd: 'Số CCCD',
+  cmnd: 'Số CMND',
+  idCardIssueDate: 'Ngày cấp CCCD',
+  idCardIssuePlace: 'Nơi cấp CCCD',
+  bankAccount: 'Tài khoản ngân hàng nhận lương',
+  'salaryConfig.bankAccount': 'Tài khoản ngân hàng nhận lương',
+  bankName: 'Ngân hàng chi trả lương',
+  'bankAccount.bankName': 'Ngân hàng chi trả lương',
+  'salaryConfig.bankAccount.bankName': 'Ngân hàng chi trả lương',
+  accountNumber: 'Số tài khoản ngân hàng',
+  bankAccountNumber: 'Số tài khoản ngân hàng',
+  'bankAccount.accountNumber': 'Số tài khoản ngân hàng',
+  'salaryConfig.bankAccount.accountNumber': 'Số tài khoản ngân hàng',
+  accountHolder: 'Chủ tài khoản ngân hàng',
+  bankAccountHolder: 'Chủ tài khoản ngân hàng',
+  'bankAccount.accountHolder': 'Chủ tài khoản ngân hàng',
+  'salaryConfig.bankAccount.accountHolder': 'Chủ tài khoản ngân hàng',
+  baseSalary: 'Lương cơ bản',
+  salary: 'Mức lương',
+  'salaryConfig.baseSalary': 'Lương cơ bản',
+  positionAllowance: 'Phụ cấp chức vụ',
+  'salaryConfig.positionAllowance': 'Phụ cấp chức vụ',
+  lunchAllowance: 'Phụ cấp ăn trưa',
+  'salaryConfig.lunchAllowance': 'Phụ cấp ăn trưa',
+  standardWorkDays: 'Số ngày công chuẩn',
+  'salaryConfig.standardWorkDays': 'Số ngày công chuẩn',
+  lowMonthlySalaryConfirmed: 'Xác nhận lương tháng thấp',
+  'salaryConfig.lowMonthlySalaryConfirmed': 'Xác nhận lương tháng thấp',
+  salaryConfig: 'Cấu hình lương & ngân hàng',
+  socialInsuranceNumber: 'Mã số BHXH',
+  insuranceNumber: 'Mã số bảo hiểm',
+  bhxh: 'Mã số BHXH',
+  taxCode: 'Mã số thuế TNCN',
+  personalTaxCode: 'Mã số thuế TNCN',
+  mst: 'Mã số thuế',
+  phone: 'Số điện thoại',
+  phoneNumber: 'Số điện thoại',
+  mobile: 'Số điện thoại',
+  email: 'Địa chỉ Email',
+  address: 'Địa chỉ nơi ở',
+  hometown: 'Quê quán',
+  ethnicity: 'Dân tộc',
+  birthDate: 'Ngày sinh',
+  dateOfBirth: 'Ngày sinh',
+  dob: 'Ngày sinh',
+  gender: 'Giới tính',
+  fullName: 'Họ và tên',
+  employeeName: 'Họ tên nhân sự',
+  employeeCode: 'Mã nhân viên',
+  employeeId: 'Mã hồ sơ nhân sự',
+  staffCode: 'Mã nhân viên',
+  campus: 'Phân hiệu / Cơ sở công tác',
+  campusId: 'Phân hiệu / Cơ sở công tác',
+  campusName: 'Tên phân hiệu',
+  departmentCode: 'Mã Tổ / Bộ phận',
+  departmentName: 'Tên Tổ / Bộ phận',
+  departmentId: 'Tổ / Bộ phận',
+  department: 'Tổ / Bộ phận',
+  position: 'Chức danh / Vị trí',
+  payrollRole: 'Nhóm tính lương',
+  accountRole: 'Vai trò tài khoản',
+  actorRole: 'Vai trò người thực hiện',
+  role: 'Vai trò hệ thống',
+  status: 'Trạng thái làm việc',
+  userId: 'Tài khoản liên kết',
+  username: 'Tên đăng nhập',
+  password: 'Mật khẩu',
+  passwordHash: 'Mật khẩu mã hóa',
+  initialPassword: 'Mật khẩu bàn giao khởi tạo',
+  contractType: 'Loại hợp đồng lao động',
+  contractNumber: 'Số hợp đồng',
+  contractSignedDate: 'Ngày ký hợp đồng',
+  contractStartDate: 'Ngày hiệu lực hợp đồng',
+  startDate: 'Ngày vào làm',
+  endDate: 'Ngày kết thúc / hết hạn',
+  qualification: 'Trình độ chuyên môn & Bằng cấp',
+  'qualification.degree': 'Trình độ / Bằng cấp',
+  degree: 'Trình độ / Bằng cấp',
+  'qualification.major': 'Chuyên ngành đào tạo',
+  major: 'Chuyên ngành đào tạo',
+  'qualification.institution': 'Đơn vị đào tạo',
+  institution: 'Đơn vị đào tạo',
+  'qualification.graduationYear': 'Năm tốt nghiệp',
+  graduationYear: 'Năm tốt nghiệp',
+  'qualification.pedagogicalCert': 'Chứng chỉ nghiệp vụ',
+  pedagogicalCert: 'Chứng chỉ nghiệp vụ',
+  'qualification.certificatesNote': 'Ghi chú văn bằng chứng chỉ',
+  certificatesNote: 'Ghi chú văn bằng chứng chỉ',
+  healthCheck: 'Khám sức khỏe định kỳ',
+  'healthCheck.status': 'Tình trạng sức khỏe',
+  healthStatus: 'Tình trạng sức khỏe',
+  'healthCheck.lastCheckDate': 'Ngày khám sức khỏe gần nhất',
+  lastCheckDate: 'Ngày khám gần nhất',
+  'healthCheck.expiryDate': 'Hạn khám sức khỏe lại',
+  expiryDate: 'Ngày hết hạn',
+  'healthCheck.facility': 'Cơ sở y tế khám',
+  facility: 'Cơ sở y tế khám',
+  familyInfo: 'Thông tin gia đình & Liên hệ khẩn cấp',
+  'familyInfo.maritalStatus': 'Tình trạng hôn nhân',
+  maritalStatus: 'Tình trạng hôn nhân',
+  'familyInfo.spouseName': 'Họ tên vợ / chồng',
+  spouseName: 'Họ tên vợ / chồng',
+  'familyInfo.spousePhone': 'SĐT vợ / chồng',
+  spousePhone: 'SĐT vợ / chồng',
+  'familyInfo.childrenCount': 'Số con / Người phụ thuộc',
+  childrenCount: 'Số con / Người phụ thuộc',
+  'familyInfo.emergencyContactName': 'Người liên hệ khẩn cấp',
+  emergencyContactName: 'Người liên hệ khẩn cấp',
+  'familyInfo.emergencyContactRelation': 'Quan hệ liên hệ khẩn cấp',
+  emergencyContactRelation: 'Quan hệ liên hệ khẩn cấp',
+  'familyInfo.emergencyContactPhone': 'SĐT liên hệ khẩn cấp',
+  emergencyContactPhone: 'SĐT liên hệ khẩn cấp',
+  'familyInfo.familyNote': 'Ghi chú gia đình',
+  familyNote: 'Ghi chú gia đình',
+  avatarUrl: 'Ảnh thẻ nhân sự',
+  mediaAttachments: 'Tệp minh chứng đính kèm',
+  mediaAdded: 'Đính kèm tệp minh chứng mới',
+  mediaRemoved: 'Xóa tệp minh chứng',
+  notes: 'Ghi chú hồ sơ',
+  reason: 'Lý do thực hiện',
+  promotionNote: 'Ghi chú quyết định bổ nhiệm',
+  releaseClassroomAssignments: 'Gỡ phân công đứng lớp cũ',
+  scope: 'Phạm vi dữ liệu mở xem',
+  field: 'Trường thông tin',
+  fields: 'Danh sách trường thông tin',
+  sensitiveField: 'Trường thông tin nhạy cảm',
+  sensitiveFields: 'Các trường thông tin nhạy cảm',
+  targetType: 'Loại hồ sơ tác động',
+  targetId: 'Mã định danh hồ sơ',
+  ipAddress: 'Địa chỉ mạng (IP)',
+  userAgent: 'Trình duyệt / Thiết bị'
+};
+
+const AUDIT_VALUE_VI_MAP = {
+  true: 'Có',
+  false: 'Không',
+  null: 'Chưa thiết lập',
+  undefined: 'Chưa thiết lập',
+  none: 'Không có',
+  male: 'Nam',
+  female: 'Nữ',
+  other: 'Khác',
+  single: 'Độc thân',
+  married: 'Đã kết hôn',
+  active: 'Đang làm việc / Hoạt động',
+  inactive: 'Ngừng hoạt động',
+  locked: 'Đã khóa',
+  suspended: 'Tạm khóa',
+  on_leave: 'Đang nghỉ phép',
+  resigned: 'Đã nghỉ việc',
+  probation: 'Thử việc',
+  fixed_1_year: 'Xác định thời hạn 1 năm',
+  fixed_3_year: 'Xác định thời hạn 3 năm',
+  indefinite: 'Không xác định thời hạn',
+  row: 'Một dòng hồ sơ nhân sự',
+  table: 'Toàn bộ bảng danh sách nhân sự',
+  detail: 'Chi tiết hồ sơ nhân sự',
+  modal: 'Cửa sổ chi tiết hồ sơ',
+  all: 'Toàn trường',
+  school: 'Toàn trường',
+  tenant: 'Toàn trường',
+  campus: 'Theo phân hiệu',
+  self: 'Hồ sơ cá nhân',
+  own: 'Hồ sơ cá nhân',
+  success: 'Thành công',
+  ok: 'Thành công',
+  allowed: 'Được phép thực hiện',
+  blocked: 'Đã chặn (Vượt quyền)',
+  denied: 'Từ chối quyền truy cập',
+  forbidden: 'Không đủ thẩm quyền',
+  failed: 'Không thành công',
+  error: 'Lỗi xử lý',
+  pending: 'Chờ phê duyệt',
+  approved: 'Đã phê duyệt',
+  rejected: 'Đã từ chối',
+  change: 'Thay đổi & cập nhật dữ liệu',
+  read: 'Tra cứu & xem dữ liệu',
+  export: 'Xuất tệp báo cáo',
+  BOARD_OF_DIRECTORS: 'Ban Giám hiệu',
+  NURSERY_BLOCK: 'Tổ Nhà trẻ',
+  KINDERGARTEN_BLOCK: 'Tổ Mẫu giáo',
+  SUBJECT_COORDINATION: 'Tổ Chuyên môn & Sự kiện',
+  FINANCE_ACCOUNTING: 'Tổ Tài chính – Kế toán',
+  HR_ADMINISTRATION: 'Tổ Nhân sự – Hành chính',
+  BOARDING_KITCHEN: 'Tổ Bếp ăn Bán trú',
+  HEALTH_MEDICAL: 'Tổ Y tế',
+  SECURITY_OPERATIONS: 'Tổ An ninh & Vận hành',
+  Employee: 'Hồ sơ nhân sự',
+  employee: 'Hồ sơ nhân sự',
+  User: 'Tài khoản hệ thống',
+  user: 'Tài khoản hệ thống',
+  EmployeeHistory: 'Lịch sử thay đổi hồ sơ nhân sự',
+  HrAuditLog: 'Nhật ký kiểm toán nhân sự',
+  AuditLog: 'Nhật ký hoạt động hệ thống',
+  SecurityLog: 'Nhật ký bảo mật phân quyền',
+  LeaveRequest: 'Đơn xin nghỉ phép',
+  Attendance: 'Bảng chấm công',
+  TimekeepingCorrection: 'Đơn chấm công bù',
+  Payroll: 'Bảng lương nhân sự',
+  Department: 'Tổ / Bộ phận',
+  hr_audit: 'Nhật ký kiểm toán Nhân sự',
+  employee_history: 'Lịch sử biến động hồ sơ',
+  system_audit: 'Nhật ký Hệ thống',
+  security_audit: 'Nhật ký Bảo mật',
+  access_log: 'Nhật ký Truy cập',
+  sensitive_access: 'Nhật ký mở xem dữ liệu nhạy cảm'
+};
+
+/**
+ * Định dạng thời gian chuẩn Việt Nam `HH:mm dd/mm/yyyy` (GMT+7, luôn đủ 2 chữ số giờ/phút/ngày/tháng).
+ */
+const formatAuditDateTimeVi = (rawDate) => {
+  if (!rawDate) {
+    return { timeStr: '—', dateStr: '—', fullDateTimeStr: '—', relativeStr: '' };
+  }
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) {
+    return { timeStr: '—', dateStr: '—', fullDateTimeStr: '—', relativeStr: '' };
+  }
+  const parts = new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour12: false
+  }).formatToParts(d);
+  const pick = (type) => parts.find((p) => p.type === type)?.value || '';
+  const hh = pick('hour').padStart(2, '0');
+  const mm = pick('minute').padStart(2, '0');
+  const dd = pick('day').padStart(2, '0');
+  const mo = pick('month').padStart(2, '0');
+  const yyyy = pick('year');
+  const timeStr = `${hh}:${mm}`;
+  const dateStr = `${dd}/${mo}/${yyyy}`;
+  const fullDateTimeStr = `${timeStr} ${dateStr}`;
+
+  const diffMs = Date.now() - d.getTime();
+  let relativeStr = '';
+  if (diffMs >= 0) {
+    const mins = Math.floor(diffMs / 60000);
+    const hours = Math.floor(diffMs / 3600000);
+    const days = Math.floor(diffMs / 86400000);
+    if (mins < 1) relativeStr = 'Vừa xong';
+    else if (mins < 60) relativeStr = `${mins} phút trước`;
+    else if (hours < 24) relativeStr = `${hours} giờ trước`;
+    else if (days === 1) relativeStr = 'Hôm qua';
+    else if (days < 30) relativeStr = `${days} ngày trước`;
+  }
+
+  return { timeStr, dateStr, fullDateTimeStr, relativeStr };
+};
+
+const ACTION_CODE_REGEX = /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b/g;
+const ISO_DATETIME_REGEX = /\b(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?Z?)?\b/g;
+const ISO_DATE_ONLY_REGEX = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+
+const SORTED_FIELD_TOKENS = Object.entries(AUDIT_FIELD_VI_MAP)
+  .filter(([key]) => /^[a-zA-Z][a-zA-Z0-9.]+$/.test(key) && key.length >= 4)
+  .sort((a, b) => b[0].length - a[0].length);
+
+const humanizeUnknownActionCodeVi = (code = '') => {
+  if (AUDIT_ACTION_VI_MAP[code]) return AUDIT_ACTION_VI_MAP[code];
+  if (AUDIT_VALUE_VI_MAP[code]) return AUDIT_VALUE_VI_MAP[code];
+  const upper = String(code).toUpperCase();
+  if (upper.startsWith('UNMASK_')) {
+    const tail = upper.replace('UNMASK_', '').toLowerCase();
+    const mappedField =
+      AUDIT_FIELD_VI_MAP[tail] ||
+      (tail.includes('cccd') || tail.includes('id') ? 'Số CCCD / CMND' : tail.includes('bank') ? 'Tài khoản ngân hàng' : 'thông tin bảo mật');
+    return `Mở xem ${mappedField}`;
+  }
+  if (upper.startsWith('VIEW_SENSITIVE_')) return 'Mở xem thông tin nhân sự nhạy cảm';
+  if (upper.startsWith('VIEW_')) return 'Tra cứu dữ liệu hệ thống';
+  if (upper.startsWith('CREATE_')) return 'Tạo mới dữ liệu';
+  if (upper.startsWith('UPDATE_')) return 'Cập nhật thông tin hồ sơ';
+  if (upper.startsWith('DELETE_')) return 'Xóa bản ghi dữ liệu';
+  if (upper.startsWith('EXPORT_')) return 'Xuất tệp báo cáo';
+  if (upper.startsWith('APPROVE_')) return 'Phê duyệt yêu cầu nghiệp vụ';
+  if (upper.startsWith('REJECT_')) return 'Từ chối yêu cầu nghiệp vụ';
+  return code;
+};
+
+/**
+ * Làm sạch và Việt hóa toàn diện một chuỗi hiển thị trên bảng Nhật ký / Modal chi tiết,
+ * thay thế triệt để mã hành động UPPER_SNAKE_CASE, tên trường camelCase, mã vai trò & ngày ISO.
+ */
+const vietnamizeAuditText = (rawText) => {
+  if (rawText === null || rawText === undefined) return '—';
+  const trimmed = String(rawText).trim();
+  if (!trimmed) return '—';
+
+  if (AUDIT_ACTION_VI_MAP[trimmed]) return AUDIT_ACTION_VI_MAP[trimmed];
+  if (AUDIT_FIELD_VI_MAP[trimmed]) return AUDIT_FIELD_VI_MAP[trimmed];
+  if (AUDIT_ROLE_VI_MAP[trimmed]) return AUDIT_ROLE_VI_MAP[trimmed];
+  if (AUDIT_CATEGORY_VI_MAP[trimmed]) return AUDIT_CATEGORY_VI_MAP[trimmed];
+  if (AUDIT_VALUE_VI_MAP[trimmed]) return AUDIT_VALUE_VI_MAP[trimmed];
+
+  let out = trimmed;
+
+  // 1. Đổi dấu thời gian ISO lồng trong chuỗi sang HH:mm dd/mm/yyyy hoặc dd/mm/yyyy
+  out = out.replace(ISO_DATETIME_REGEX, (full) => {
+    const parsed = formatAuditDateTimeVi(full);
+    return parsed.fullDateTimeStr !== '—' ? parsed.fullDateTimeStr : full;
+  });
+  out = out.replace(ISO_DATE_ONLY_REGEX, '$3/$2/$1');
+
+  // 2. Đổi các cặp key: value kỹ thuật phổ biến trong filterSummary / subtitle
+  out = out
+    .replace(/\bscope\s*[:=]\s*row\b/gi, 'Phạm vi: Một dòng nhân sự')
+    .replace(/\bscope\s*[:=]\s*table\b/gi, 'Phạm vi: Toàn bộ bảng nhân sự')
+    .replace(/\bscope\s*[:=]\s*detail\b/gi, 'Phạm vi: Hồ sơ chi tiết')
+    .replace(/\b(?:sensitiveFields?|fields?)\s*[:=]\s*/gi, 'Trường thông tin: ')
+    .replace(/\bactorRole\s*[:=]\s*/gi, 'Vai trò: ')
+    .replace(/\btargetType\s*[:=]\s*/gi, 'Đối tượng: ')
+    .replace(/\boperation\s*[:=]\s*/gi, 'Nhóm thao tác: ')
+    .replace(/\bcategory\s*[:=]\s*/gi, 'Phân hệ: ')
+    .replace(/\bstatus\s*[:=]\s*/gi, 'Trạng thái: ');
+
+  // 3. Đổi mọi mã hành động / hằng số UPPER_SNAKE_CASE (VD: VIEW_SENSITIVE_HR_FIELD, UNMASK_CCCD...)
+  out = out.replace(ACTION_CODE_REGEX, (match) => humanizeUnknownActionCodeVi(match));
+
+  // 4. Đổi các tên trường nhạy cảm camelCase (VD: bankAccount, idNumber, idCard, baseSalary...)
+  for (const [fieldKey, labelVi] of SORTED_FIELD_TOKENS) {
+    if (out.includes(fieldKey)) {
+      const escaped = fieldKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(new RegExp(`(?<![@/\\w-])${escaped}(?![\\w-])`, 'g'), labelVi);
+    }
+  }
+
+  // 5. Đổi mã vai trò tiếng Anh đứng độc lập sau dấu hai chấm / ngoặc
+  out = out.replace(
+    /(Vai trò:\s*|role:\s*|\()(\b(?:super_admin|school_admin|vice_principal|general_supervisor|chief_accountant|head_chef|kitchen_helper|assistant_teacher|admin|principal|teacher|accountant|chef|guard|hr|nurse|parent)\b)/gi,
+    (_, prefix, roleCode) => {
+      const cleanPrefix = /^role:/i.test(prefix) ? 'Vai trò: ' : prefix;
+      return `${cleanPrefix}${AUDIT_ROLE_VI_MAP[roleCode.toLowerCase()] || roleCode}`;
+    }
+  );
+
+  return out;
+};
+
+const resolveRoleLabelVi = (roleCode, fallbackLabel) => {
+  const codeKey = String(roleCode || '').trim().toLowerCase();
+  if (AUDIT_ROLE_VI_MAP[codeKey]) return AUDIT_ROLE_VI_MAP[codeKey];
+  const fbKey = String(fallbackLabel || '').trim().toLowerCase();
+  if (AUDIT_ROLE_VI_MAP[fbKey]) return AUDIT_ROLE_VI_MAP[fbKey];
+  const helperVal = getRoleLabelVi(roleCode, fallbackLabel);
+  const helperKey = String(helperVal || '').trim().toLowerCase();
+  if (AUDIT_ROLE_VI_MAP[helperKey]) return AUDIT_ROLE_VI_MAP[helperKey];
+  return vietnamizeAuditText(helperVal || fallbackLabel || roleCode || 'Nhân sự trường');
+};
+
+const resolveCategoryLabelVi = (catCode, fallbackLabel, categoryOptions = []) => {
+  const codeKey = String(catCode || '').trim().toLowerCase();
+  if (AUDIT_CATEGORY_VI_MAP[codeKey]) return AUDIT_CATEGORY_VI_MAP[codeKey];
+  const helperVal = getCategoryLabelVi(catCode, fallbackLabel, categoryOptions);
+  const helperKey = String(helperVal || '').trim().toLowerCase();
+  if (AUDIT_CATEGORY_VI_MAP[helperKey]) return AUDIT_CATEGORY_VI_MAP[helperKey];
+  return vietnamizeAuditText(helperVal || fallbackLabel || catCode || 'Hệ thống nhà trường');
+};
+
+const resolveFieldLabelVi = (fieldKey, fieldLabel) => {
+  const cleanKey = String(fieldKey || '').trim();
+  if (AUDIT_FIELD_VI_MAP[cleanKey]) return AUDIT_FIELD_VI_MAP[cleanKey];
+  const cleanLabel = String(fieldLabel || '').trim();
+  if (cleanLabel && AUDIT_FIELD_VI_MAP[cleanLabel]) return AUDIT_FIELD_VI_MAP[cleanLabel];
+  if (cleanLabel && cleanLabel !== cleanKey) return vietnamizeAuditText(cleanLabel);
+  const lastSegment = cleanKey.includes('.') ? cleanKey.split('.').pop() : cleanKey;
+  if (AUDIT_FIELD_VI_MAP[lastSegment]) return AUDIT_FIELD_VI_MAP[lastSegment];
+  return vietnamizeAuditText(cleanLabel || cleanKey);
+};
+
+const resolveDiffValueVi = (formattedText, rawValue) => {
+  if (formattedText !== null && formattedText !== undefined && String(formattedText).trim() !== '') {
+    return vietnamizeAuditText(formattedText);
+  }
+  if (rawValue === null || rawValue === undefined || rawValue === '') return 'Chưa thiết lập';
+  if (typeof rawValue === 'boolean') return rawValue ? 'Có' : 'Không';
+  if (typeof rawValue === 'object') {
+    if (Array.isArray(rawValue)) {
+      return rawValue.length ? rawValue.map((v) => resolveDiffValueVi('', v)).join(', ') : 'Trống';
+    }
+    const entries = Object.entries(rawValue)
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => `${resolveFieldLabelVi(k, '')}: ${resolveDiffValueVi('', v)}`);
+    return entries.length ? entries.join(' · ') : 'Chưa thiết lập';
+  }
+  const str = String(rawValue).trim();
+  if (AUDIT_VALUE_VI_MAP[str]) return AUDIT_VALUE_VI_MAP[str];
+  if (AUDIT_ROLE_VI_MAP[str.toLowerCase()]) return AUDIT_ROLE_VI_MAP[str.toLowerCase()];
+  return vietnamizeAuditText(formatNaturalValueFallback(rawValue));
+};
 
 const shiftIsoDate = (baseIso, offsetDays) => {
   const date = new Date(`${baseIso}T00:00:00Z`);
@@ -419,7 +954,7 @@ export default function HrAuditJournalPanel() {
               <option value="">Tất cả vai trò trong trường</option>
               {options.roles.map((r) => (
                 <option key={r.value} value={r.value}>
-                  {r.label}
+                  {resolveRoleLabelVi(r.value, r.label)}
                 </option>
               ))}
             </select>
@@ -434,7 +969,7 @@ export default function HrAuditJournalPanel() {
               <option value="">Tất cả tài khoản ({filteredActors.length})</option>
               {filteredActors.map((actor) => (
                 <option key={actor._id} value={actor._id}>
-                  {actor.fullName} — {actor.roleLabel}
+                  {actor.fullName} — {resolveRoleLabelVi(actor.role, actor.roleLabel)}
                 </option>
               ))}
             </select>
@@ -449,7 +984,7 @@ export default function HrAuditJournalPanel() {
               <option value="">Tất cả phân hệ được cấp quyền</option>
               {options.categories.map((cat) => (
                 <option key={cat.value} value={cat.value}>
-                  {cat.label}
+                  {resolveCategoryLabelVi(cat.value, cat.label, options.categories)}
                 </option>
               ))}
             </select>
@@ -551,18 +1086,21 @@ export default function HrAuditJournalPanel() {
               <tbody>
                 {data.rows.map((row) => {
                   const rowKey = `${row.source}-${row._id}`;
-                  const { timeStr, dateStr, relativeStr } = formatAuditTimestamp(row.occurredAt);
-                  const roleLabel = getRoleLabelVi(row.actorRole, row.actorRoleLabel);
+                  const { fullDateTimeStr, relativeStr } = formatAuditDateTimeVi(row.occurredAt);
+                  const roleLabel = resolveRoleLabelVi(row.actorRole, row.actorRoleLabel);
                   const roleTone = ROLE_BADGE_TONES[row.actorRole] || 'tone-slate';
                   const opMeta = OPERATION_META[row.operation] || OPERATION_META.read;
-                  const catLabel = getCategoryLabelVi(
+                  const catLabel = resolveCategoryLabelVi(
                     row.category,
                     row.categoryLabel,
                     options.categories
                   );
-                  const titleText = getNaturalTitle(row);
-                  const subtitleText = getNaturalSubtitle(row);
-                  const avatarInitial = String(row.actorName || 'H')
+                  const titleText = vietnamizeAuditText(
+                    AUDIT_ACTION_VI_MAP[row.action] || getNaturalTitle(row)
+                  );
+                  const subtitleText = vietnamizeAuditText(getNaturalSubtitle(row));
+                  const actorDisplayName = vietnamizeAuditText(row.actorName || 'Hệ thống');
+                  const avatarInitial = String(actorDisplayName || 'H')
                     .trim()
                     .charAt(0)
                     .toUpperCase();
@@ -573,8 +1111,7 @@ export default function HrAuditJournalPanel() {
                       className={row.operation === 'blocked' ? 'row-blocked' : ''}
                     >
                       <td className="audit-time-cell">
-                        <strong>{timeStr}</strong>
-                        <span>{dateStr}</span>
+                        <strong>{fullDateTimeStr}</strong>
                         {relativeStr && <small>{relativeStr}</small>}
                       </td>
 
@@ -584,7 +1121,7 @@ export default function HrAuditJournalPanel() {
                             {avatarInitial}
                           </div>
                           <div className="audit-actor-info">
-                            <strong>{row.actorName}</strong>
+                            <strong>{actorDisplayName}</strong>
                             <span className={`audit-role-badge ${roleTone}`}>{roleLabel}</span>
                           </div>
                         </div>
@@ -659,8 +1196,8 @@ export default function HrAuditJournalPanel() {
         <div className="audit-policy-grid">
           {options.permissions.map((item) => (
             <div key={item.role} className="audit-policy-item">
-              <strong>{item.role}</strong>
-              <span>{item.scope}</span>
+              <strong>{resolveRoleLabelVi(item.role, item.roleLabel || item.role)}</strong>
+              <span>{vietnamizeAuditText(item.scope)}</span>
             </div>
           ))}
         </div>
@@ -695,7 +1232,9 @@ export default function HrAuditJournalPanel() {
                   <p className="card-kicker" style={{ margin: 0 }}>
                     PHIẾU CHI TIẾT HOẠT ĐỘNG HỆ THỐNG
                   </p>
-                  <h2 id="audit-detail-modal-title">{getNaturalTitle(entry)}</h2>
+                  <h2 id="audit-detail-modal-title">
+                    {vietnamizeAuditText(AUDIT_ACTION_VI_MAP[entry.action] || getNaturalTitle(entry))}
+                  </h2>
                 </div>
                 <button
                   ref={closeBtnRef}
@@ -720,14 +1259,17 @@ export default function HrAuditJournalPanel() {
                   }`}
                 >
                   {(() => {
-                    const ts = formatAuditTimestamp(entry.occurredAt);
-                    const roleVi = getRoleLabelVi(entry.actorRole, entry.actorRoleLabel);
-                    const resVi = getResultLabelVi(entry.result, entry.resultLabel);
+                    const ts = formatAuditDateTimeVi(entry.occurredAt);
+                    const roleVi = resolveRoleLabelVi(entry.actorRole, entry.actorRoleLabel);
+                    const resVi = vietnamizeAuditText(getResultLabelVi(entry.result, entry.resultLabel));
+                    const titleVi = vietnamizeAuditText(
+                      AUDIT_ACTION_VI_MAP[entry.action] || getNaturalTitle(entry)
+                    );
                     return (
                       <>
-                        Vào lúc <strong>{ts.timeStr}</strong> ngày <strong>{ts.dateStr}</strong>,{' '}
-                        <strong>{entry.actorName}</strong> (<em>{roleVi}</em>) đã thực hiện thao tác{' '}
-                        <strong>&ldquo;{getNaturalTitle(entry)}&rdquo;</strong>. Trạng thái xử lý của hệ thống:{' '}
+                        Vào lúc <strong>{ts.fullDateTimeStr}</strong>,{' '}
+                        <strong>{vietnamizeAuditText(entry.actorName || 'Hệ thống')}</strong> (<em>{roleVi}</em>) đã thực hiện thao tác{' '}
+                        <strong>&ldquo;{titleVi}&rdquo;</strong>. Trạng thái xử lý của hệ thống:{' '}
                         <strong>{resVi}</strong>.
                       </>
                     );
@@ -738,20 +1280,17 @@ export default function HrAuditJournalPanel() {
                 <div className="audit-modal-meta-grid">
                   <div className="audit-modal-meta-box">
                     <span>Người thực hiện</span>
-                    <strong>{entry.actorName}</strong>
+                    <strong>{vietnamizeAuditText(entry.actorName || 'Hệ thống')}</strong>
                     <small>
-                      Vai trò: {getRoleLabelVi(entry.actorRole, entry.actorRoleLabel)}
+                      Vai trò: {resolveRoleLabelVi(entry.actorRole, entry.actorRoleLabel)}
                       {entry.actorUsername ? ` · Tài khoản: @${entry.actorUsername}` : ''}
                     </small>
                   </div>
 
                   <div className="audit-modal-meta-box">
                     <span>Thời điểm ghi nhận</span>
-                    <strong>
-                      {formatAuditTimestamp(entry.occurredAt).timeStr} —{' '}
-                      {formatAuditTimestamp(entry.occurredAt).dateStr}
-                    </strong>
-                    <small>Theo múi giờ chuẩn Việt Nam (GMT+7)</small>
+                    <strong>{formatAuditDateTimeVi(entry.occurredAt).fullDateTimeStr}</strong>
+                    <small>Định dạng chuẩn HH:mm dd/mm/yyyy (Múi giờ Việt Nam GMT+7)</small>
                   </div>
 
                   <div className="audit-modal-meta-box">
@@ -759,7 +1298,7 @@ export default function HrAuditJournalPanel() {
                     <strong>{(OPERATION_META[entry.operation] || OPERATION_META.read).label}</strong>
                     <small>
                       Phân hệ:{' '}
-                      {getCategoryLabelVi(
+                      {resolveCategoryLabelVi(
                         entry.category,
                         entry.categoryLabel,
                         options.categories
@@ -774,9 +1313,11 @@ export default function HrAuditJournalPanel() {
                         color: entry.operation === 'blocked' ? '#b91c1c' : '#047857'
                       }}
                     >
-                      {getResultLabelVi(entry.result, entry.resultLabel)}
+                      {vietnamizeAuditText(getResultLabelVi(entry.result, entry.resultLabel))}
                     </strong>
-                    <small>Phạm vi: {getScopeLabelVi(entry.scope, entry.scopeLabel)}</small>
+                    <small>
+                      Phạm vi: {vietnamizeAuditText(getScopeLabelVi(entry.scope, entry.scopeLabel))}
+                    </small>
                   </div>
                 </div>
 
@@ -784,7 +1325,7 @@ export default function HrAuditJournalPanel() {
                 {entry.reason && (
                   <div className="audit-context-card">
                     <strong>Lý do / Ghi chú đi kèm thao tác:</strong>
-                    <div style={{ marginTop: 4 }}>{entry.reason}</div>
+                    <div style={{ marginTop: 4 }}>{vietnamizeAuditText(entry.reason)}</div>
                   </div>
                 )}
 
@@ -806,16 +1347,16 @@ export default function HrAuditJournalPanel() {
                           {(entry.formattedChanges || entry.changes).map((item) => (
                             <tr key={item.field}>
                               <td>
-                                <strong>{item.fieldLabel || item.field}</strong>
+                                <strong>{resolveFieldLabelVi(item.field, item.fieldLabel)}</strong>
                               </td>
                               <td>
                                 <span className="audit-diff-before">
-                                  {item.beforeText || formatNaturalValueFallback(item.before)}
+                                  {resolveDiffValueVi(item.beforeText, item.before)}
                                 </span>
                               </td>
                               <td>
                                 <span className="audit-diff-after">
-                                  {item.afterText || formatNaturalValueFallback(item.after)}
+                                  {resolveDiffValueVi(item.afterText, item.after)}
                                 </span>
                               </td>
                             </tr>
@@ -840,15 +1381,15 @@ export default function HrAuditJournalPanel() {
                           </span>
                         ) : (
                           <span>
-                            Thao tác không làm thay đổi dữ liệu gốc (hoặc danh sách tra cứu tại thời điểm đó chưa phát sinh hồ sơ).
+                            Thao tác tra cứu / mở xem dữ liệu, không làm thay đổi dữ liệu gốc của hồ sơ.
                           </span>
                         )}
                       </li>
                       <li>
-                        Điều kiện bộ lọc người dùng đã chọn:{' '}
+                        Điều kiện bộ lọc / phạm vi thực hiện:{' '}
                         <strong>
                           {Array.isArray(entry.filterSummary) && entry.filterSummary.length > 0
-                            ? entry.filterSummary.join(' · ')
+                            ? entry.filterSummary.map((f) => vietnamizeAuditText(f)).join(' · ')
                             : 'Xem mặc định (không áp bộ lọc phụ)'}
                         </strong>
                       </li>
@@ -856,21 +1397,23 @@ export default function HrAuditJournalPanel() {
                   </div>
                 )}
 
-                {/* Khu vực đối soát kỹ thuật được thu gọn để không gây rối cho người dùng thông thường */}
+                {/* Khu vực đối soát kỹ thuật được thu gọn và kèm chú thích tiếng Việt rõ ràng */}
                 <details className="audit-tech-details">
-                  <summary>Thông tin mã định danh đối soát kỹ thuật (dành cho bộ phận CNTT)</summary>
+                  <summary>Thông tin mã định danh đối soát nội bộ (dành cho quản trị hệ thống)</summary>
                   <div style={{ marginTop: 8, lineHeight: 1.6 }}>
-                    <div>• Mã bản ghi nhật ký: <code>{String(entry._id)}</code></div>
-                    <div>• Nguồn ghi nhận: <code>{entry.source}</code></div>
+                    <div>• Mã định danh bản ghi: <code>{String(entry._id)}</code></div>
+                    <div>
+                      • Phân vùng nhật ký: <strong>{vietnamizeAuditText(entry.source)}</strong>
+                    </div>
                     {entry.targetType && (
                       <div>
-                        • Loại đối tượng dữ liệu: <code>{entry.targetType}</code>
-                        {entry.targetId ? ` (ID: ${String(entry.targetId)})` : ''}
+                        • Đối tượng dữ liệu: <strong>{vietnamizeAuditText(entry.targetType)}</strong>
+                        {entry.targetId ? ` (Mã hồ sơ: ${String(entry.targetId)})` : ''}
                       </div>
                     )}
-                    {(entry.action || entry.route) && (
+                    {entry.action && (
                       <div>
-                        • Mã sự kiện / Đường dẫn hệ thống: <code>{entry.action || entry.route}</code>
+                        • Nghiệp vụ ghi nhận: <strong>{vietnamizeAuditText(entry.action)}</strong>
                       </div>
                     )}
                   </div>

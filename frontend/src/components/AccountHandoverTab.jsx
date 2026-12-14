@@ -667,6 +667,7 @@ export default function AccountHandoverTab({
                 page={pagination.page}
                 pageSize={pagination.limit}
                 onChange={setPage}
+                itemLabel="phiếu bàn giao"
               />
             </div>
           </>

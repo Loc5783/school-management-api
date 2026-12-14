@@ -338,25 +338,40 @@ describe('#3 2FA Quản trị Tổng', () => {
         }
     });
 
-    test('Không được tắt 2FA khi hệ thống đã có trường hoạt động (gói trả phí)', async () => {
+    test('Chế độ mặc định: chỉ cảnh báo khuyến nghị 2FA (không chặn cứng API quản trị); khi bật SUPERADMIN_ENFORCE_2FA=true thì chặn cứng', async () => {
         await Tenant.create({ code: 'LIVE-01', name: 'Trường đang chạy', status: 'active', subscriptionPlan: 'standard' });
-        await expect(disableAdmin2fa({ twoFactorEnabled: true }, '123456')).rejects.toMatchObject({
-            statusCode: 409,
-            code: 'SUPERADMIN_2FA_REQUIRED'
+        const admin = await PlatformAdmin.create({
+            username: 'p03-default-admin', passwordHash: 'x'.repeat(60), totpSecret: 'unused', role: 'platform_lead', status: 'active'
         });
-    });
+        const token = generatePlatformAdminToken(admin);
+        const run = (url) => new Promise((resolve) => {
+            const headers = {};
+            const res = {
+                statusCode: 200,
+                body: null,
+                setHeader(k, v) { headers[k] = v; },
+                status(c) { this.statusCode = c; return this; },
+                json(b) { this.body = b; resolve(this); return this; },
+                headers
+            };
+            const req = { header: () => `Bearer ${token}`, originalUrl: url };
+            platformAuthMiddleware(req, res, () => resolve({ ...res, req }));
+        });
 
-    test('P03: chưa bật 2FA khi đã có trường thật -> chỉ vào được API thiết lập bảo mật', async () => {
         const prev = process.env.SUPERADMIN_ENFORCE_2FA;
-        process.env.SUPERADMIN_ENFORCE_2FA = 'true';
+        delete process.env.SUPERADMIN_ENFORCE_2FA;
         try {
-            const admin = await PlatformAdmin.create({
-                username: 'p03-admin', passwordHash: 'x'.repeat(60), totpSecret: 'unused', role: 'platform_lead', status: 'active'
-            });
-            const token = generatePlatformAdminToken(admin);
-            const run = (url) => new Promise((resolve) => {
-                const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; resolve(this); return this; } };
-                platformAuthMiddleware({ header: () => `Bearer ${token}`, originalUrl: url }, res, () => resolve(res));
+            // Mặc định không chặn cứng API quản trị, chỉ gắn cờ cảnh báo khuyến nghị 2FA
+            const allowedDefault = await run('/api/multi-school/schools');
+            expect(allowedDefault.statusCode).toBe(200);
+            expect(allowedDefault.req.superAdmin2faRecommended).toBe(true);
+            expect(allowedDefault.headers['X-SuperAdmin-2FA-Recommended']).toBe('true');
+
+            // Khi bật chính sách cưỡng bức tùy chọn SUPERADMIN_ENFORCE_2FA=true -> chặn tắt 2FA & chặn API ngoài /me
+            process.env.SUPERADMIN_ENFORCE_2FA = 'true';
+            await expect(disableAdmin2fa({ twoFactorEnabled: true }, '123456')).rejects.toMatchObject({
+                statusCode: 409,
+                code: 'SUPERADMIN_2FA_REQUIRED'
             });
             const blocked = await run('/api/multi-school/schools');
             expect(blocked.statusCode).toBe(403);
@@ -364,6 +379,7 @@ describe('#3 2FA Quản trị Tổng', () => {
             expect((await run('/api/multi-school/me')).statusCode).toBe(200);
             expect((await run('/api/multi-school/me/2fa/setup')).statusCode).toBe(200);
         } finally {
+            await PlatformAdmin.deleteOne({ _id: admin._id });
             if (prev === undefined) delete process.env.SUPERADMIN_ENFORCE_2FA; else process.env.SUPERADMIN_ENFORCE_2FA = prev;
         }
     });
@@ -500,6 +516,8 @@ describe('P06 + D10 + D11 + D14: Nhóm món thay thế, độ mềm, rong biển
                 const tray = (clsPlan?.mealBreakdown?.afternoonSnack?.projectedAllergyTrays || [])
                     .find((t) => String(t.studentId) === String(nutAllergicStudent._id));
                 expect(tray).toBeTruthy();
+                expect(tray.conflicts[0].resolved).toBe(false);
+                expect(tray.conflicts[0].replacementSelectionState).toBe('rejected');
                 expect(tray.conflicts[0].replacementDishId).toBeNull();
                 expect(tray.conflicts[0].replacementDishName).toBe('');
                 expect(tray.conflicts[0].replacementSafetyIssue).toMatch(/khác nhóm thực phẩm/i);
@@ -524,6 +542,111 @@ describe('P06 + D10 + D11 + D14: Nhóm món thay thế, độ mềm, rong biển
                 expect((procurement.unlinkedReplacementTrays || []).length).toBeGreaterThan(0);
             } finally {
                 await Menu.deleteOne({ _id: badMenu._id });
+            }
+
+            // (f) Phương án thay thế HỢP LỆ trên khay ngày + phương án cũ chỉ gắn theo dị nguyên (sai nhóm / ID không tồn tại / chưa chọn)
+            const soyIng = await require('../src/models/zone5_nutrition/IngredientMaster').create({
+                tenantId: tenant._id, code: 'NL-P06-DAUNANH', name: 'Hạt đậu nành hữu cơ', category: 'dry_grain', unit: 'kg', status: 'active', allergens: ['soy']
+            });
+            await Dish.updateOne(
+                { _id: soyMilkBeverage._id },
+                { $set: { ingredients: [{ ingredientId: soyIng._id, ingredientName: soyIng.name, quantity: 25, unit: 'g' }] } }
+            );
+
+            // 1) Chưa chọn phương án thay thế -> replacementSelectionState = 'unselected', resolved = false
+            const unselectedWarns = await checkAllergyAndDiseaseConflicts(classroom._id, snackDay, tenant._id, []);
+            const unselectedNut = unselectedWarns.find((w) => String(w.studentId) === String(nutAllergicStudent._id));
+            expect(unselectedNut.resolved).toBe(false);
+            expect(unselectedNut.replacementSelectionState).toBe('unselected');
+            expect(unselectedNut.replacementSafetyIssue).toBe('');
+
+            // 2) Bản ghi cũ thiếu dishId (chỉ gắn theo allergen) nhưng sai nhóm thực phẩm -> rejected + có lý do ở cả tuần & ngày
+            const legacyWrongGroupWarns = await checkAllergyAndDiseaseConflicts(classroom._id, snackDay, tenant._id, [
+                { allergen: 'tree_nut', replacementDishId: eggFlanDessert._id, replacementDishName: eggFlanDessert.name }
+            ]);
+            const legacyWrongNut = legacyWrongGroupWarns.find((w) => String(w.studentId) === String(nutAllergicStudent._id));
+            expect(legacyWrongNut.resolved).toBe(false);
+            expect(legacyWrongNut.replacementSelectionState).toBe('rejected');
+            expect(legacyWrongNut.replacementDishId).toBeNull();
+            expect(legacyWrongNut.replacementDishName).toBe('');
+            expect(legacyWrongNut.replacementSafetyIssue).toMatch(/khác nhóm thực phẩm/i);
+
+            // 3) Bản ghi cũ thiếu dishId và trỏ tới ID món không tồn tại trong danh mục -> rejected + báo rõ không tồn tại
+            const ghostDishId = new mongoose.Types.ObjectId();
+            const legacyGhostMenu = await Menu.create({
+                tenantId: tenant._id, classroomId: classroom._id, className: classroom.name,
+                schoolYear: '2026-2027', weekNumber: 51,
+                startDate: startOfWorkDate('2026-12-14'), endDate: startOfWorkDate('2026-12-18'),
+                status: 'published',
+                days: snackDay,
+                allergySubstitutions: [
+                    { allergen: 'tree_nut', replacementDishId: ghostDishId, replacementDishName: 'Món đã xóa' }
+                ]
+            });
+            try {
+                const ghostServing = await calculateDailyServingPlan('2026-12-14', null, tenant._id);
+                const ghostCls = (ghostServing.classBreakdown || []).find((c) => String(c.classroomId) === String(classroom._id));
+                const ghostTray = (ghostCls?.mealBreakdown?.afternoonSnack?.projectedAllergyTrays || [])
+                    .find((t) => String(t.studentId) === String(nutAllergicStudent._id));
+                expect(ghostTray.conflicts[0].resolved).toBe(false);
+                expect(ghostTray.conflicts[0].replacementSelectionState).toBe('rejected');
+                expect(ghostTray.conflicts[0].replacementDishId).toBeNull();
+                expect(ghostTray.conflicts[0].replacementDishName).toBe('');
+                expect(ghostTray.conflicts[0].replacementSafetyIssue).toMatch(/không tồn tại trong danh mục/i);
+            } finally {
+                await Menu.deleteOne({ _id: legacyGhostMenu._id });
+            }
+
+            // 4) Bản ghi thay thế hợp lệ trên khay ngày (Sữa đậu nành ấm): Bé chỉ dị ứng hạt cây -> resolved = true; Bé dị ứng cả đậu nành -> resolved = false
+            const validMenu = await Menu.create({
+                tenantId: tenant._id, classroomId: classroom._id, className: classroom.name,
+                schoolYear: '2026-2027', weekNumber: 51,
+                startDate: startOfWorkDate('2026-12-14'), endDate: startOfWorkDate('2026-12-18'),
+                status: 'published',
+                days: snackDay,
+                allergySubstitutions: [
+                    { allergen: 'tree_nut', replacementDishId: soyMilkBeverage._id, replacementDishName: soyMilkBeverage.name }
+                ]
+            });
+            try {
+                const validServing = await calculateDailyServingPlan('2026-12-14', null, tenant._id);
+                const validCls = (validServing.classBreakdown || []).find((c) => String(c.classroomId) === String(classroom._id));
+                const okTray = (validCls?.mealBreakdown?.afternoonSnack?.projectedAllergyTrays || [])
+                    .find((t) => String(t.studentId) === String(nutAllergicStudent._id));
+                const rejTray = (validCls?.mealBreakdown?.afternoonSnack?.projectedAllergyTrays || [])
+                    .find((t) => String(t.studentId) === String(nutAndSoyStudent._id));
+                expect(okTray.conflicts[0].resolved).toBe(true);
+                expect(okTray.conflicts[0].replacementSelectionState).toBe('accepted');
+                expect(String(okTray.conflicts[0].replacementDishId)).toBe(String(soyMilkBeverage._id));
+                expect(okTray.conflicts[0].replacementDishName).toBe(soyMilkBeverage.name);
+                expect(okTray.conflicts[0].replacementSafetyIssue).toBe('');
+
+                expect(rejTray.conflicts[0].resolved).toBe(false);
+                expect(rejTray.conflicts[0].replacementSelectionState).toBe('rejected');
+                expect(rejTray.conflicts[0].replacementDishId).toBeNull();
+                expect(rejTray.conflicts[0].replacementDishName).toBe('');
+                expect(rejTray.conflicts[0].replacementSafetyIssue).toMatch(/đậu nành/i);
+
+                // Kiểm tra định lượng nguyên liệu đi chợ: 1 bé được đổi hợp lệ sang sữa đậu nành (0.025 kg đậu nành), còn 2 suất sữa óc chó (0.06 kg)
+                const validProcurement = await calculateDailyProcurementPlan({
+                    dateKey: '2026-12-14',
+                    tenantId: tenant._id,
+                    nowDate: new Date('2026-12-13T03:00:00.000Z'),
+                    skipStockReservation: true
+                });
+                const validItems = [
+                    ...(validProcurement.freshDailyItems || []),
+                    ...(validProcurement.coldAndDryStorageItems || [])
+                ];
+                const walnutAfterSub = validItems.find((i) => String(i.ingredientId) === String(walnutIng._id));
+                const soyAfterSub = validItems.find((i) => String(i.ingredientId) === String(soyIng._id));
+                expect(walnutAfterSub.requiredQuantity).toBeCloseTo(0.06, 3);
+                expect(soyAfterSub).toBeTruthy();
+                expect(soyAfterSub.requiredQuantity).toBeCloseTo(0.025, 3);
+            } finally {
+                await Menu.deleteOne({ _id: validMenu._id });
+                await Dish.updateOne({ _id: soyMilkBeverage._id }, { $set: { ingredients: [] } });
+                await require('../src/models/zone5_nutrition/IngredientMaster').deleteOne({ _id: soyIng._id });
             }
         } finally {
             await Student.deleteMany({ _id: { $in: [normalStudent._id, nutAllergicStudent._id, nutAndSoyStudent._id] } });

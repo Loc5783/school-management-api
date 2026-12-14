@@ -1068,6 +1068,23 @@ export default function EmployeeManagement() {
     }
   };
 
+  const availableFilterCampuses = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const pushCampus = (raw) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(clean);
+    };
+    campusOptions.forEach(pushCampus);
+    employees.forEach((emp) => pushCampus(emp?.campus || 'Cơ sở chính'));
+    if (!list.length) pushCampus('Cơ sở chính');
+    return list;
+  }, [campusOptions, employees]);
+
   const empCountsByCampus = useMemo(() => {
     const map = new Map();
     employees.forEach((emp) => {
@@ -1115,6 +1132,7 @@ export default function EmployeeManagement() {
   );
   const hasActiveEmpFilters = Boolean(
     searchQuery.trim() ||
+    campusFilter !== 'all' ||
     roleFilter !== 'all' ||
     departmentFilter !== 'all' ||
     statusFilter !== 'all' ||
@@ -1254,6 +1272,24 @@ export default function EmployeeManagement() {
                 />
               </label>
               <select
+                aria-label="Lọc theo phân hiệu / cơ sở làm việc"
+                value={campusFilter}
+                onChange={(e) => {
+                  setCampusFilter(e.target.value);
+                  setEmpPage(1);
+                }}
+              >
+                <option value="all">Tất cả phân hiệu ({employees.length})</option>
+                {availableFilterCampuses.map((cpName) => {
+                  const count = empCountsByCampus.get(cpName.toLowerCase()) || 0;
+                  return (
+                    <option key={cpName} value={cpName}>
+                      {cpName} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+              <select
                 aria-label="Lọc theo bộ phận chuyên môn"
                 value={departmentFilter}
                 onChange={(e) => {
@@ -1317,6 +1353,7 @@ export default function EmployeeManagement() {
                   data-no-progress="true"
                   onClick={() => {
                     setSearchQuery('');
+                    setCampusFilter('all');
                     setDepartmentFilter('all');
                     setRoleFilter('all');
                     setAccountFilter('all');
@@ -1331,7 +1368,7 @@ export default function EmployeeManagement() {
 
             <div style={{ padding: '12px 22px 0' }}>
               <CampusFilterBar
-                campuses={declaredCampuses.length ? declaredCampuses : campusOptions}
+                campuses={declaredCampuses.length > 1 ? declaredCampuses : availableFilterCampuses}
                 selectedCampus={campusFilter}
                 onSelectCampus={(next) => {
                   setCampusFilter(next);
@@ -1439,11 +1476,9 @@ export default function EmployeeManagement() {
                               <strong>{resolveDisplayPosition(item)}</strong>
                               <small style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', color: '#334155', marginTop: 2 }}>
                                 <span>{deptLabel || payrollRoleText[effectiveRole] || payrollRoleText.teacher}</span>
-                                {item.campus ? (
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                                    · <Icon name="mapPin" size={13} /> {item.campus}
-                                  </span>
-                                ) : null}
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  · <Icon name="mapPin" size={13} /> {item.campus || 'Cơ sở chính'}
+                                </span>
                               </small>
                             </td>
                             <td>
@@ -1513,7 +1548,7 @@ export default function EmployeeManagement() {
                   page={currentEmpPage}
                   pageSize={EMP_PAGE_SIZE}
                   onChange={setEmpPage}
-                  label="nhân sự"
+                  itemLabel="nhân sự"
                 />
               </>
             )}

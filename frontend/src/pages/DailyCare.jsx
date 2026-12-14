@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
@@ -52,6 +52,93 @@ const createEmptyCare = (classroomId = '', reportDate = getTodayYmd()) => ({
   health: '',
   studentNotes: []
 });
+
+/**
+ * Cấu hình huy hiệu phân loại Mức độ nghiêm trọng của sự cố / lưu ý học sinh tại lớp (GV-04).
+ */
+const INCIDENT_SEVERITY_OPTIONS = [
+  {
+    key: 'mild',
+    label: 'Nhẹ',
+    bg: '#DCFCE7',
+    border: '#86EFAC',
+    color: '#166534',
+    dot: '#16A34A'
+  },
+  {
+    key: 'medium',
+    label: 'Trung bình',
+    bg: '#FEF3C7',
+    border: '#FCD34D',
+    color: '#92400E',
+    dot: '#D97706'
+  },
+  {
+    key: 'severe',
+    label: 'Nghiêm trọng',
+    bg: '#FEE2E2',
+    border: '#FCA5A5',
+    color: '#991B1B',
+    dot: '#DC2626'
+  }
+];
+
+const SEVERITY_BY_KEY = Object.fromEntries(INCIDENT_SEVERITY_OPTIONS.map((item) => [item.key, item]));
+
+const parseNoteWithSeverity = (rawNote = '') => {
+  const raw = String(rawNote || '').trim();
+  const match = raw.match(/^\[Mức độ:\s*(Nhẹ|Trung bình|Nghiêm trọng)\]\s*/i);
+  if (match) {
+    const labelLower = match[1].toLowerCase();
+    const severity =
+      labelLower === 'nghiêm trọng' ? 'severe' : labelLower === 'trung bình' ? 'medium' : 'mild';
+    return {
+      severity,
+      note: raw.slice(match[0].length).trim()
+    };
+  }
+  return { severity: 'mild', note: raw };
+};
+
+const serializeNoteWithSeverity = (severityKey, noteText) => {
+  const cleaned = parseNoteWithSeverity(noteText).note;
+  if (!cleaned) return '';
+  const meta = SEVERITY_BY_KEY[severityKey] || SEVERITY_BY_KEY.mild;
+  return `[Mức độ: ${meta.label}] ${cleaned}`.slice(0, 1000);
+};
+
+function IncidentSeverityBadge({ severity = 'mild' }) {
+  const meta = SEVERITY_BY_KEY[severity] || SEVERITY_BY_KEY.mild;
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        padding: '2px 9px',
+        borderRadius: 999,
+        background: meta.bg,
+        border: `1px solid ${meta.border}`,
+        color: meta.color,
+        fontSize: 11.5,
+        fontWeight: 800,
+        lineHeight: 1.4,
+        whiteSpace: 'nowrap'
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: '50%',
+          background: meta.dot
+        }}
+      />
+      <span>Mức độ: {meta.label}</span>
+    </span>
+  );
+}
 
 const QUICK_CARE_TEMPLATES = {
   activities: [
@@ -103,6 +190,8 @@ const QUICK_ANNOUNCEMENT_TEMPLATES = [
 export default function DailyCare() {
   const currentUser = getStoredUser() || {};
   const canManageClassrooms = ['admin', 'principal', 'hr'].includes(currentUser.role);
+  const [searchParams] = useSearchParams();
+  const urlClassroomId = searchParams.get('classroomId') || '';
 
   const [activeMode, setActiveMode] = useState('care'); // 'care' | 'announcement'
   const [assignedClassrooms, setAssignedClassrooms] = useState([]);
@@ -208,10 +297,14 @@ export default function DailyCare() {
           sleep: matched.sleep || '',
           health: matched.health || '',
           studentNotes: Array.isArray(matched.studentNotes)
-            ? matched.studentNotes.map((n) => ({
-                studentId: String(n.studentId),
-                note: n.note || ''
-              }))
+            ? matched.studentNotes.map((n) => {
+                const parsed = parseNoteWithSeverity(n.note || '');
+                return {
+                  studentId: String(n.studentId),
+                  severity: parsed.severity,
+                  note: parsed.note
+                };
+              })
             : []
         });
         setLoadedReportMeta({
@@ -281,7 +374,8 @@ export default function DailyCare() {
         setAnnouncements(annList);
 
         const validIds = new Set(clsList.map((c) => String(c._id)));
-        const firstId = clsList[0]?._id ? String(clsList[0]._id) : '';
+        const preferredFromUrl = urlClassroomId && validIds.has(String(urlClassroomId)) ? String(urlClassroomId) : '';
+        const firstId = preferredFromUrl || (clsList[0]?._id ? String(clsList[0]._id) : '');
         const todayYmd = getTodayYmd();
 
         setCare((curr) => {
@@ -304,10 +398,14 @@ export default function DailyCare() {
                 sleep: matched.sleep || '',
                 health: matched.health || '',
                 studentNotes: Array.isArray(matched.studentNotes)
-                  ? matched.studentNotes.map((n) => ({
-                      studentId: String(n.studentId),
-                      note: n.note || ''
-                    }))
+                  ? matched.studentNotes.map((n) => {
+                      const parsed = parseNoteWithSeverity(n.note || '');
+                      return {
+                        studentId: String(n.studentId),
+                        severity: parsed.severity,
+                        note: parsed.note
+                      };
+                    })
                   : []
               };
             }
@@ -335,7 +433,7 @@ export default function DailyCare() {
         setLoading(false);
       }
     },
-    [showBanner]
+    [showBanner, urlClassroomId]
   );
 
   useEffect(() => {
@@ -393,7 +491,10 @@ export default function DailyCare() {
     if (student) {
       setCare((current) => ({
         ...current,
-        studentNotes: [...current.studentNotes, { studentId: String(student._id), note: '' }]
+        studentNotes: [
+          ...current.studentNotes,
+          { studentId: String(student._id), severity: 'mild', note: '' }
+        ]
       }));
     }
   };
@@ -477,7 +578,16 @@ export default function DailyCare() {
     setSaving(true);
     setFeedback(null);
     try {
-      const response = await api.put('/class-communication/care-reports', care);
+      const payload = {
+        ...care,
+        studentNotes: care.studentNotes
+          .filter((n) => String(n.note || '').trim().length > 0)
+          .map((n) => ({
+            studentId: n.studentId,
+            note: serializeNoteWithSeverity(n.severity || 'mild', n.note)
+          }))
+      };
+      const response = await api.put('/class-communication/care-reports', payload);
       const listRes = await api.get('/class-communication/care-reports');
       const nextList = listRes.data?.data || [];
       setCareReports(nextList);
@@ -566,11 +676,16 @@ export default function DailyCare() {
 
   useEffect(() => {
     if (!pendingBroadcast) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e) => {
       if (e.key === 'Escape' && !saving) setPendingBroadcast(null);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [pendingBroadcast, saving]);
 
   const sendAnnouncement = async (event) => {
@@ -903,10 +1018,10 @@ export default function DailyCare() {
                       >
                         <div>
                           <strong style={{ fontSize: '15px', color: '#92400e', display: 'block' }}>
-                            Lưu ý riêng từng học sinh ({classStudents.length} bé — chỉ Phụ huynh bé đó thấy)
+                            Sự cố tại lớp &amp; Lưu ý riêng từng học sinh ({classStudents.length} bé — chỉ Phụ huynh bé đó thấy)
                           </strong>
                           <small style={{ fontSize: '13px', color: '#475569' }}>
-                            Ghi chú riêng khi trẻ biếng ăn, ho sổ mũi hoặc cần gia đình theo dõi thêm.
+                            Chọn mức độ nghiêm trọng (Nhẹ · Trung bình · Nghiêm trọng) để phân loại trực quan trong sổ theo dõi sự cố lớp.
                           </small>
                         </div>
                         <button
@@ -920,55 +1035,124 @@ export default function DailyCare() {
                           }
                         >
                           <Icon name="plus" size={16} />
-                          {loadingStudents ? 'Đang tải HS...' : 'Gắn lưu ý riêng cho bé'}
+                          {loadingStudents ? 'Đang tải HS...' : 'Thêm sự cố / lưu ý riêng'}
                         </button>
                       </div>
 
                       {care.studentNotes.length ? (
-                        visibleStudentNotes.map(({ item, index }) => (
-                          <div className="care-note-row" key={`${item.studentId}-${index}`} style={{ marginTop: 8 }}>
-                            <select
-                              value={item.studentId}
-                              onChange={(event) => updateStudentNote(index, 'studentId', event.target.value)}
-                              style={{ fontSize: '14.5px', fontWeight: 700 }}
+                        visibleStudentNotes.map(({ item, index }) => {
+                          const currentSev = item.severity || 'mild';
+                          return (
+                            <div
+                              key={`${item.studentId}-${index}`}
+                              style={{
+                                marginTop: 10,
+                                padding: '10px 12px',
+                                borderRadius: 10,
+                                background: '#FFFFFF',
+                                border: '1px solid #FDE68A',
+                                display: 'grid',
+                                gap: 8
+                              }}
                             >
-                              {classStudents.map((student) => (
-                                <option
-                                  key={student._id}
-                                  value={student._id}
-                                  disabled={care.studentNotes.some(
-                                    (note, noteIndex) =>
-                                      noteIndex !== index && String(note.studentId) === String(student._id)
-                                  )}
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                  gap: 8
+                                }}
+                              >
+                                <select
+                                  value={item.studentId}
+                                  onChange={(event) => updateStudentNote(index, 'studentId', event.target.value)}
+                                  style={{ fontSize: '14px', fontWeight: 700, maxWidth: 260 }}
+                                  aria-label="Chọn học sinh ghi nhận sự cố hoặc lưu ý"
                                 >
-                                  {student.fullName}
-                                </option>
-                              ))}
-                            </select>
-                            <textarea
-                              rows="2"
-                              value={item.note}
-                              onChange={(event) => updateStudentNote(index, 'note', event.target.value)}
-                              placeholder="Ví dụ: Trưa nay con hơi ho nhẹ, cô đã cho uống nước ấm; tối bố mẹ theo dõi thêm giúp cô ạ."
-                              maxLength="1000"
-                              required
-                              style={{ fontSize: '14.5px' }}
-                            />
-                            <button
-                              type="button"
-                              className="button button-danger"
-                              style={{ minHeight: 36, padding: '0 10px' }}
-                              onClick={() => removeStudentNote(index)}
-                              aria-label="Xóa lưu ý riêng này"
-                            >
-                              Xóa
-                            </button>
-                          </div>
-                        ))
+                                  {classStudents.map((student) => (
+                                    <option
+                                      key={student._id}
+                                      value={student._id}
+                                      disabled={care.studentNotes.some(
+                                        (note, noteIndex) =>
+                                          noteIndex !== index && String(note.studentId) === String(student._id)
+                                      )}
+                                    >
+                                      {student.fullName}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <div
+                                  role="group"
+                                  aria-label="Chọn mức độ nghiêm trọng"
+                                  style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+                                >
+                                  <small style={{ fontWeight: 700, color: '#475569', fontSize: 12 }}>Mức độ:</small>
+                                  {INCIDENT_SEVERITY_OPTIONS.map((sev) => {
+                                    const active = currentSev === sev.key;
+                                    return (
+                                      <button
+                                        key={sev.key}
+                                        type="button"
+                                        aria-pressed={active}
+                                        onClick={() => updateStudentNote(index, 'severity', sev.key)}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 5,
+                                          padding: '4px 10px',
+                                          borderRadius: 999,
+                                          border: `1.5px solid ${active ? sev.dot : '#CBD5E1'}`,
+                                          background: active ? sev.bg : '#F8FAFC',
+                                          color: active ? sev.color : '#475569',
+                                          fontWeight: active ? 800 : 600,
+                                          fontSize: 12,
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        <span
+                                          aria-hidden="true"
+                                          style={{
+                                            width: 7,
+                                            height: 7,
+                                            borderRadius: '50%',
+                                            background: sev.dot
+                                          }}
+                                        />
+                                        {sev.label}
+                                      </button>
+                                    );
+                                  })}
+                                  <button
+                                    type="button"
+                                    className="button button-danger"
+                                    style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                                    onClick={() => removeStudentNote(index)}
+                                    aria-label="Xóa sự cố / lưu ý riêng này"
+                                  >
+                                    Xóa
+                                  </button>
+                                </div>
+                              </div>
+
+                              <textarea
+                                rows="2"
+                                value={item.note}
+                                onChange={(event) => updateStudentNote(index, 'note', event.target.value)}
+                                placeholder="Ví dụ: Con trượt chân trầy nhẹ đầu gối ở sân chơi, cô đã rửa sát khuẩn và theo dõi ổn định..."
+                                maxLength="960"
+                                required
+                                style={{ fontSize: '14px', width: '100%' }}
+                              />
+                            </div>
+                          );
+                        })
                       ) : (
                         <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#475569', fontWeight: 600 }}>
                           {classStudents.length > 0
-                            ? 'Hôm nay chưa có học sinh nào cần gắn lưu ý riêng.'
+                            ? 'Hôm nay chưa có sự cố tại lớp hay học sinh nào cần gắn lưu ý riêng.'
                             : 'Lớp hiện chưa có danh sách học sinh đang theo học để gắn lưu ý riêng.'}
                         </p>
                       )}
@@ -998,36 +1182,71 @@ export default function DailyCare() {
                 />
               </section>
             ) : (
-              <section className="daily-care-layout">
-                <form className="content-card student-form" onSubmit={sendAnnouncement}>
-                  <div className="card-heading">
+              <section
+                className="daily-care-layout"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 480px), 1fr))',
+                  gap: 18,
+                  alignItems: 'start'
+                }}
+              >
+                <form
+                  className="content-card student-form"
+                  style={{ display: 'grid', gap: 16 }}
+                  onSubmit={sendAnnouncement}
+                >
+                  <div className="card-heading" style={{ marginBottom: 0 }}>
                     <div>
                       <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800 }}>
                         BẢNG TIN &amp; DẶN DÒ PHỤ HUYNH
                       </p>
-                      <h2 style={{ fontSize: '19px', color: '#0f172a' }}>Gửi thông báo chung tới Phụ huynh lớp</h2>
+                      <h2 style={{ fontSize: '19px', color: '#0f172a', margin: '2px 0 0' }}>
+                        Gửi thông báo chung tới Phụ huynh nhiều lớp
+                      </h2>
                     </div>
                   </div>
 
-                  {/* Bộ chọn Lớp gửi thông báo thông minh: Hỗ trợ 1 lớp, nhiều lớp hoặc Toàn bộ các lớp phụ trách */}
-                  <div className="dc-class-picker-card is-blue">
-                    <div className="dc-picker-top">
+                  {/* Bộ chọn Lớp gửi thông báo thông minh: Gọn thoáng trên màn hình laptop 1366px (GV-06) */}
+                  <div
+                    className="dc-class-picker-card is-blue"
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: 14,
+                      display: 'grid',
+                      gap: 12
+                    }}
+                  >
+                    <div
+                      className="dc-picker-top"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: 10
+                      }}
+                    >
                       <div>
-                        <span className="dc-picker-label">
+                        <span className="dc-picker-label" style={{ display: 'block', fontSize: 14, fontWeight: 800 }}>
                           1. Chọn lớp nhận thông báo ({selectedAnnouncementClassIds.length}/{classrooms.length} lớp đang chọn)
                         </span>
-                        <small className="dc-picker-sub">
+                        <small className="dc-picker-sub" style={{ display: 'block', marginTop: 2 }}>
                           {classrooms.length === 1
                             ? 'Đã tự động chọn lớp phụ trách của bạn'
-                            : 'Bấm vào từng thẻ lớp để chọn một hoặc nhiều lớp nhận cùng thông báo'}
+                            : 'Chạm vào thẻ lớp để chọn một hoặc nhiều lớp nhận cùng một thông báo'}
                         </small>
                       </div>
 
                       {classrooms.length > 1 && (
-                        <div className="dc-quick-select-actions">
+                        <div
+                          className="dc-quick-select-actions"
+                          style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}
+                        >
                           <button
                             type="button"
                             className="finance-filter-pill"
+                            style={{ padding: '5px 11px', fontSize: 12.5, fontWeight: 700 }}
                             onClick={() => setSelectedAnnouncementClassIds(classrooms.map((c) => c.id))}
                           >
                             ✓ Chọn tất cả ({classrooms.length} lớp)
@@ -1036,6 +1255,7 @@ export default function DailyCare() {
                             <button
                               type="button"
                               className="finance-filter-pill"
+                              style={{ padding: '5px 11px', fontSize: 12.5, fontWeight: 700 }}
                               onClick={() => setSelectedAnnouncementClassIds([String(care.classroomId)])}
                             >
                               Chỉ lớp {activeCareClass?.name || 'đang xem'}
@@ -1045,6 +1265,7 @@ export default function DailyCare() {
                             <button
                               type="button"
                               className="finance-filter-pill"
+                              style={{ padding: '5px 11px', fontSize: 12.5 }}
                               onClick={() => setSelectedAnnouncementClassIds([])}
                             >
                               Bỏ chọn
@@ -1065,7 +1286,16 @@ export default function DailyCare() {
                       />
                     )}
 
-                    <div className="dc-class-chip-grid" role="group" aria-label="Danh sách lớp nhận thông báo">
+                    <div
+                      className="dc-class-chip-grid"
+                      role="group"
+                      aria-label="Danh sách lớp nhận thông báo"
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                        gap: 10
+                      }}
+                    >
                       {filteredPickerClassrooms.map((cls) => {
                         const checked = selectedAnnouncementClassIds.includes(cls.id);
                         const isSingleLocked = classrooms.length === 1;
@@ -1075,6 +1305,12 @@ export default function DailyCare() {
                             type="button"
                             aria-pressed={checked}
                             className={`dc-class-chip ${checked ? 'is-selected-blue' : ''}`}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 11,
+                              minHeight: 54,
+                              textAlign: 'left'
+                            }}
                             onClick={() => {
                               if (!isSingleLocked) toggleAnnouncementClass(cls.id);
                             }}
@@ -1087,7 +1323,6 @@ export default function DailyCare() {
                               <small>
                                 {cls.studentCount} học sinh
                                 {cls.ageGroup ? ` · ${formatAgeGroupLabel(cls.ageGroup)}` : ''}
-                                {cls.assignmentLabel ? ` · ${cls.assignmentLabel}` : ''}
                               </small>
                             </span>
                             {cls.studentCount === 0 && (
@@ -1100,7 +1335,7 @@ export default function DailyCare() {
 
                     {/* Thanh tóm tắt đối tượng nhận gọn gàng trước khi gửi */}
                     {announcementSummary.count === 0 ? (
-                      <div className="dc-inline-alert is-error">
+                      <div className="dc-inline-alert is-error" style={{ margin: 0 }}>
                         <span>Hãy chọn ít nhất 1 lớp học ở trên để gửi thông báo.</span>
                       </div>
                     ) : (
@@ -1112,6 +1347,7 @@ export default function DailyCare() {
                             ? 'is-warning'
                             : 'is-success'
                         }`}
+                        style={{ margin: 0, padding: '10px 12px', borderRadius: 10 }}
                       >
                         <span>
                           <strong>Đối tượng nhận ({announcementSummary.count} lớp):</strong>{' '}
@@ -1126,17 +1362,18 @@ export default function DailyCare() {
                     )}
                   </div>
 
-                  <div className="student-form-grid" style={{ marginTop: 14 }}>
-                    <div className="form-wide">
-                      <span style={{ display: 'block', fontSize: '13.5px', fontWeight: 800, color: '#165B2B', marginBottom: 6 }}>
+                  <div style={{ display: 'grid', gap: 14 }}>
+                    <div>
+                      <span style={{ display: 'block', fontSize: '13.5px', fontWeight: 800, color: '#165B2B', marginBottom: 8 }}>
                         2. Mẫu thông báo điền nhanh 1 chạm (bấm để tự điền tiêu đề &amp; gợi ý nội dung):
                       </span>
-                      <div className="teacher-quick-chips" style={{ marginTop: 0 }}>
+                      <div className="teacher-quick-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 0 }}>
                         {QUICK_ANNOUNCEMENT_TEMPLATES.map((tpl) => (
                           <button
                             key={tpl.label}
                             type="button"
                             className="teacher-quick-chip"
+                            style={{ padding: '6px 12px', fontSize: 12.5 }}
                             onClick={() => applyAnnouncementTemplate(tpl)}
                           >
                             + {tpl.label}
@@ -1145,9 +1382,12 @@ export default function DailyCare() {
                       </div>
                     </div>
 
-                    <div className="form-wide">
-                      <label style={{ display: 'block', fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
-                        Tiêu đề thông báo *
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
+                        <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span>3. Tiêu đề thông báo *</span>
+                          <small style={{ color: '#64748B', fontWeight: 600 }}>{announcement.title.length}/160</small>
+                        </span>
                         <input
                           value={announcement.title}
                           onChange={(event) =>
@@ -1159,13 +1399,16 @@ export default function DailyCare() {
                           placeholder="Ví dụ: Dặn dò mang thêm áo ấm và bình nước cá nhân tuần tới"
                           maxLength="160"
                           required
-                          style={{ fontSize: '15px', minHeight: 44, marginTop: 6 }}
+                          style={{ fontSize: '14.5px', minHeight: 44, marginTop: 6, width: '100%' }}
                         />
                       </label>
                     </div>
 
-                    <label className="form-wide" style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a' }}>
-                      Nội dung dặn dò chi tiết *
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
+                      <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <span>4. Nội dung dặn dò chi tiết *</span>
+                        <small style={{ color: '#64748B', fontWeight: 600 }}>{announcement.content.length}/2000</small>
+                      </span>
                       <textarea
                         value={announcement.content}
                         onChange={(event) =>
@@ -1178,15 +1421,26 @@ export default function DailyCare() {
                         maxLength="2000"
                         rows="5"
                         required
-                        style={{ fontSize: '15px', marginTop: 6 }}
+                        style={{ fontSize: '14.5px', marginTop: 6, width: '100%', lineHeight: 1.55 }}
                       />
                     </label>
 
-                    <div className="form-actions form-wide">
+                    <div
+                      className="form-actions"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        paddingTop: 6,
+                        borderTop: '1px solid #E2E8F0'
+                      }}
+                    >
                       {(announcement.title || announcement.content) && (
                         <button
                           type="button"
                           className="button button-secondary"
+                          style={{ minHeight: 42, padding: '0 16px' }}
                           disabled={saving}
                           onClick={() => setAnnouncement({ title: '', content: '' })}
                         >
@@ -1196,15 +1450,15 @@ export default function DailyCare() {
                       <button
                         type="submit"
                         className="button button-primary"
-                        style={{ minHeight: 44, fontSize: '15px', fontWeight: 800 }}
+                        style={{ minHeight: 42, padding: '0 18px', fontSize: '14.5px', fontWeight: 800 }}
                         disabled={saving || selectedAnnouncementClassIds.length === 0}
                       >
-                        <Icon name="send" size={17} />
+                        <Icon name="send" size={16} />
                         {saving
                           ? 'Đang gửi thông báo...'
                           : selectedAnnouncementClassIds.length > 1
-                            ? `Phát Thông Báo Tới ${selectedAnnouncementClassIds.length} Lớp Đã Chọn`
-                            : `Gửi Thông Báo Đến Lớp ${selectedAnnouncementClasses[0]?.name || ''}`}
+                            ? `Phát thông báo tới ${selectedAnnouncementClassIds.length} lớp đã chọn`
+                            : `Gửi thông báo đến Lớp ${selectedAnnouncementClasses[0]?.name || ''}`}
                       </button>
                     </div>
                   </div>
@@ -1285,7 +1539,7 @@ export default function DailyCare() {
         )}
       </div>
 
-      {/* Hộp thoại xác nhận trước khi phát thông báo lớp — render qua Portal ra document.body */}
+      {/* Hộp thoại xác nhận trước khi phát thông báo lớp — render qua Portal, chuẩn thoáng cho laptop 1366px (GV-06) */}
       {pendingBroadcast &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1295,72 +1549,140 @@ export default function DailyCare() {
             aria-modal="true"
             aria-labelledby="dc-broadcast-confirm-title"
             onClick={() => !saving && setPendingBroadcast(null)}
+            style={{ padding: '16px' }}
           >
-          <div className="modal-card" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <p className="card-kicker" style={{ color: '#1B6B32' }}>
-                  XÁC NHẬN PHÁT THÔNG BÁO LỚP
-                </p>
-                <h2 id="dc-broadcast-confirm-title" style={{ margin: '2px 0 0', fontSize: 18 }}>
-                  {pendingBroadcast.classIds.length === 1
-                    ? `Gửi thông báo tới Lớp ${pendingBroadcast.classNames[0] || ''}?`
-                    : `Gửi thông báo tới ${pendingBroadcast.classIds.length} lớp học?`}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Đóng hộp thoại"
-                disabled={saving}
-                onClick={() => setPendingBroadcast(null)}
-              >
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-              <div className="dc-inline-alert is-info">
-                <span>
-                  <strong>Danh sách lớp nhận ({pendingBroadcast.classIds.length} lớp):</strong>{' '}
-                  {pendingBroadcast.classNames.join(', ')}
-                  {' · '}
-                  <strong>{pendingBroadcast.totalStudents} học sinh</strong>
-                  {typeof pendingBroadcast.totalParents === 'number' && (
-                    <>
-                      {' · '}
-                      <strong>{pendingBroadcast.totalParents} tài khoản Phụ huynh</strong> nhận chuông báo
-                    </>
-                  )}
-                  .
-                </span>
-              </div>
+            <div
+              className="content-card"
+              style={{
+                width: 'min(580px, calc(100vw - 32px))',
+                maxHeight: '88vh',
+                overflowY: 'auto',
+                background: '#FFFFFF',
+                borderRadius: 18,
+                padding: '22px 24px',
+                boxShadow: '0 24px 60px rgba(15, 23, 42, 0.26)',
+                display: 'grid',
+                gap: 14
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
               <div
                 style={{
-                  padding: '12px 14px',
-                  borderRadius: 10,
-                  border: '1px solid #DFD3B6',
-                  background: '#FAF3DF'
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  paddingBottom: 12,
+                  borderBottom: '1px solid #E2E8F0'
                 }}
               >
-                <strong style={{ display: 'block', fontSize: 14.5, color: '#0f172a', marginBottom: 4 }}>
-                  {pendingBroadcast.title}
-                </strong>
-                <p style={{ margin: 0, fontSize: 13.5, color: '#334155', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
-                  {pendingBroadcast.content}
-                </p>
-              </div>
-              <div className="form-actions" style={{ marginTop: 6 }}>
+                <div>
+                  <p className="card-kicker" style={{ color: '#1B6B32', fontWeight: 800, margin: 0 }}>
+                    XÁC NHẬN PHÁT THÔNG BÁO CHUNG
+                  </p>
+                  <h2 id="dc-broadcast-confirm-title" style={{ margin: '4px 0 0', fontSize: 18.5, color: '#0F172A' }}>
+                    {pendingBroadcast.classIds.length === 1
+                      ? `Gửi thông báo tới Lớp ${pendingBroadcast.classNames[0] || ''}?`
+                      : `Gửi thông báo đồng loạt tới ${pendingBroadcast.classIds.length} lớp học?`}
+                  </h2>
+                </div>
                 <button
                   type="button"
                   className="button button-secondary"
+                  style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
+                  aria-label="Đóng hộp thoại"
                   disabled={saving}
                   onClick={() => setPendingBroadcast(null)}
                 >
-                  Xem lại
+                  Đóng
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: '#F0FDF4',
+                  border: '1px solid #BBF7D0',
+                  display: 'grid',
+                  gap: 8,
+                  fontSize: 13.5,
+                  color: '#14532D'
+                }}
+              >
+                <div>
+                  <strong>Đối tượng nhận ({pendingBroadcast.classIds.length} lớp):</strong>{' '}
+                  <span>{pendingBroadcast.totalStudents} học sinh</span>
+                  {typeof pendingBroadcast.totalParents === 'number' && (
+                    <span> · <strong>{pendingBroadcast.totalParents} tài khoản Phụ huynh</strong> nhận thông báo</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {pendingBroadcast.classNames.map((cName) => (
+                    <span
+                      key={cName}
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: '#FFFFFF',
+                        border: '1px solid #86EFAC',
+                        color: '#166534',
+                        fontWeight: 700,
+                        fontSize: 12
+                      }}
+                    >
+                      Lớp {cName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  border: '1px solid #DFD3B6',
+                  background: '#FFFDF7',
+                  maxHeight: 240,
+                  overflowY: 'auto'
+                }}
+              >
+                <small style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#64748B', marginBottom: 4 }}>
+                  XEM TRƯỚC NỘI DUNG GỬI PHỤ HUYNH:
+                </small>
+                <strong style={{ display: 'block', fontSize: 15, color: '#0f172a', marginBottom: 6 }}>
+                  {pendingBroadcast.title}
+                </strong>
+                <p style={{ margin: 0, fontSize: 13.8, color: '#334155', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                  {pendingBroadcast.content}
+                </p>
+              </div>
+
+              <div
+                className="form-actions"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  paddingTop: 10,
+                  borderTop: '1px solid #E2E8F0',
+                  marginTop: 2
+                }}
+              >
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ minHeight: 40, padding: '0 16px', fontWeight: 700 }}
+                  disabled={saving}
+                  onClick={() => setPendingBroadcast(null)}
+                >
+                  Quay lại chỉnh sửa
                 </button>
                 <button
                   type="button"
                   className="button button-primary"
+                  style={{ minHeight: 40, padding: '0 18px', fontWeight: 800 }}
                   disabled={saving}
                   onClick={() =>
                     void executeAnnouncementBroadcast(
@@ -1379,10 +1701,9 @@ export default function DailyCare() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
     </AppShell>
   );
 }
@@ -1480,29 +1801,59 @@ function CareHistory({
                   <b>Giấc ngủ:</b> {report.sleep}
                 </p>
               )}
-              {report.health && (
-                <p style={{ fontSize: '14px', color: '#1e293b', margin: '4px 0' }}>
-                  <b>Sức khỏe:</b> {report.health}
-                </p>
-              )}
-              {report.studentNotes?.length > 0 && (
-                <p
-                  className="care-private-summary"
-                  style={{
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                    color: '#92400e',
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    padding: '6px 10px',
-                    borderRadius: 8,
-                    marginTop: 6
-                  }}
-                >
-                  <b>Lưu ý riêng ({report.studentNotes.length} bé):</b>{' '}
-                  {report.studentNotes.map((note) => note.studentName).join(', ')}
-                </p>
-              )}
+               {report.health && (
+                 <p style={{ fontSize: '14px', color: '#1e293b', margin: '4px 0' }}>
+                   <b>Sức khỏe:</b> {report.health}
+                 </p>
+               )}
+               {report.studentNotes?.length > 0 && (
+                 <div
+                   className="care-private-summary"
+                   style={{
+                     background: '#FFFDF7',
+                     border: '1px solid #FDE68A',
+                     padding: '10px 12px',
+                     borderRadius: 10,
+                     marginTop: 8,
+                     display: 'grid',
+                     gap: 8
+                   }}
+                 >
+                   <strong style={{ fontSize: '13px', color: '#92400E' }}>
+                     Danh sách sự cố lớp &amp; lưu ý riêng ({report.studentNotes.length} học sinh):
+                   </strong>
+                   <div style={{ display: 'grid', gap: 6 }}>
+                     {report.studentNotes.map((note, idx) => {
+                       const parsed = parseNoteWithSeverity(note.note || '');
+                       return (
+                         <div
+                           key={note._id || `${note.studentId}-${idx}`}
+                           style={{
+                             padding: '7px 10px',
+                             borderRadius: 8,
+                             background: '#FFFFFF',
+                             border: '1px solid #E2E8F0',
+                             display: 'grid',
+                             gap: 4
+                           }}
+                         >
+                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                             <strong style={{ fontSize: 13.5, color: '#0F172A' }}>
+                               {note.studentName || 'Học sinh'}
+                             </strong>
+                             <IncidentSeverityBadge severity={parsed.severity} />
+                           </div>
+                           {parsed.note && (
+                             <p style={{ margin: 0, fontSize: 13.2, color: '#334155', lineHeight: 1.45 }}>
+                               {parsed.note}
+                             </p>
+                           )}
+                         </div>
+                       );
+                     })}
+                   </div>
+                 </div>
+               )}
             </article>
           ))
         ) : (

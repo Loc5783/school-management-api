@@ -576,8 +576,22 @@ const buildSubstitutionLookup = (substitutions = [], dishLookupMap = {}) => {
 };
 
 /**
+ * Tính cờ `resolved` thống nhất 100% giữa kiểm tra thực đơn tuần và khay ăn ngày.
+ * - Mọi phương án thay thế bị từ chối (`replacementSafetyIssue` khác rỗng) -> `false`.
+ * - Cảnh báo chế độ ăn / độ mềm không bị từ chối phương án thay thế -> `true` (đã có hướng dẫn khay riêng mặc định).
+ * - Dị ứng nặng / nguy cơ sốc phản vệ (`severe`, `anaphylaxis`) -> bắt buộc phải chọn món thay thế cụ thể thuộc danh mục món ăn.
+ */
+const computeConflictResolvedFlag = ({ warningType, severity, matchedSub, replacementSafetyIssue }) => {
+    if (replacementSafetyIssue) return false;
+    if (warningType !== 'allergy') return true;
+    if (['severe', 'anaphylaxis'].includes(severity)) return Boolean(matchedSub?.isCatalogDish);
+    return Boolean(matchedSub?.replacementDishName);
+};
+
+/**
  * Chọn món thay thế cho 1 xung đột của 1 trẻ. Dùng CHUNG cho kiểm tra thực đơn tuần, suất ăn ngày và kế hoạch đi chợ.
- * Món thay thế (kể cả gắn đúng mã món gốc) phải CÙNG NHÓM THỰC PHẨM và an toàn với TOÀN BỘ dị nguyên, chế độ ăn và độ mềm của trẻ.
+ * Món thay thế (kể cả gắn đúng mã món gốc hay bản ghi cũ gắn theo dị nguyên) phải tồn tại trong danh mục khi có ID,
+ * CÙNG NHÓM THỰC PHẨM và an toàn với TOÀN BỘ dị nguyên, chế độ ăn và độ mềm của trẻ.
  */
 const matchSafeReplacement = ({
     item,
@@ -590,15 +604,11 @@ const matchSafeReplacement = ({
     treatSeaweedAsSeafood = false
 }) => {
     const { subByDishId, subByAllergen } = lookup;
-    let matchedSub = (item?.dishId &&
+    const directSub = (item?.dishId &&
         (subByDishId.get(`${String(item.dishId)}|${code}`) || subByDishId.get(String(item.dishId)))) || null;
-    if (!matchedSub) {
-        // Bản ghi cũ chỉ theo dị nguyên: chỉ áp dụng cho món CÙNG NHÓM, khác nhóm thì bỏ qua (không coi là lỗi)
-        const byAllergen = subByAllergen.get(code) || null;
-        if (byAllergen && !byAllergen.missingCatalogDish && isReplacementCategoryCompatible(byAllergen.repDoc, dishDoc)) {
-            matchedSub = byAllergen;
-        }
-    }
+    const legacyByAllergen = !directSub ? (subByAllergen.get(code) || null) : null;
+    let matchedSub = directSub || legacyByAllergen;
+    const hadCandidate = Boolean(matchedSub);
     let replacementSafetyIssue = '';
     if (matchedSub?.missingCatalogDish) {
         replacementSafetyIssue = 'Món thay thế đã chọn không tồn tại trong danh mục món ăn hợp lệ của trường';
@@ -626,7 +636,10 @@ const matchSafeReplacement = ({
         });
     }
     if (replacementSafetyIssue) matchedSub = null;
-    return { matchedSub, replacementSafetyIssue };
+    const replacementSelectionState = matchedSub
+        ? 'accepted'
+        : (hadCandidate ? 'rejected' : 'unselected');
+    return { matchedSub, replacementSafetyIssue, replacementSelectionState };
 };
 
 const resolveTreatSeaweedAsSeafood = async (tenantId = null, options = {}) => {
@@ -744,7 +757,7 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                     warningType = 'allergy',
                     defaultAction = ''
                 }) => {
-                    const { matchedSub, replacementSafetyIssue } = matchSafeReplacement({
+                    const { matchedSub, replacementSafetyIssue, replacementSelectionState } = matchSafeReplacement({
                         item,
                         dishDoc,
                         code,
@@ -774,15 +787,13 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                         replacementDishId: matchedSub?.isCatalogDish ? matchedSub.replacementDishId : null,
                         replacementDishName: resolvedReplacementName,
                         replacementSafetyIssue,
-                        // Phương án thay thế bị loại -> resolved = false ở mọi loại cảnh báo.
-                        // Dị ứng nặng / sốc phản vệ: bắt buộc có món thay thế cụ thể thuộc danh mục món ăn.
-                        resolved: replacementSafetyIssue
-                            ? false
-                            : (warningType !== 'allergy'
-                                ? true
-                                : (['severe', 'anaphylaxis'].includes(severity)
-                                    ? Boolean(matchedSub?.isCatalogDish)
-                                    : Boolean(matchedSub?.replacementDishName)))
+                        replacementSelectionState,
+                        resolved: computeConflictResolvedFlag({
+                            warningType,
+                            severity,
+                            matchedSub,
+                            replacementSafetyIssue
+                        })
                     });
                 };
 
@@ -1116,7 +1127,7 @@ const evaluateDayStudentMealConflicts = (
         profiles.forEach(({ student, profile }) => {
             const sid = String(student._id);
             const recordHit = (code, label, severity, warningType, defaultAction) => {
-                const { matchedSub, replacementSafetyIssue } = matchSafeReplacement({
+                const { matchedSub, replacementSafetyIssue, replacementSelectionState } = matchSafeReplacement({
                     item,
                     dishDoc,
                     code,
@@ -1125,6 +1136,12 @@ const evaluateDayStudentMealConflicts = (
                     isLunarFastingDay: isLunarFastingServiceDay,
                     mealType: slotType,
                     treatSeaweedAsSeafood
+                });
+                const resolved = computeConflictResolvedFlag({
+                    warningType,
+                    severity,
+                    matchedSub,
+                    replacementSafetyIssue
                 });
                 const replacementDishName = replacementSafetyIssue
                     ? ''
@@ -1141,7 +1158,9 @@ const evaluateDayStudentMealConflicts = (
                     warningType,
                     replacementDishId: matchedSub?.isCatalogDish ? matchedSub.replacementDishId : null,
                     replacementDishName,
-                    replacementSafetyIssue
+                    replacementSafetyIssue,
+                    replacementSelectionState,
+                    resolved
                 });
             };
 

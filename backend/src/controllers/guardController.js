@@ -1,6 +1,7 @@
 const Student = require('../models/zone3_school/Student');
 const mongoose = require('mongoose');
 const User = require('../models/zone1_system/User');
+const AuditLog = require('../models/zone1_system/AuditLog');
 const Notification = require('../models/zone1_system/Notification');
 const PickupRecord = require('../models/zone3_school/PickupRecord');
 const StudentGateEvent = require('../models/zone3_school/StudentGateEvent');
@@ -1306,22 +1307,103 @@ const activateEmergencyMode = async (req, res) => {
   }
 };
 
+/**
+ * Giải tỏa / kết thúc Chế độ Khẩn cấp Toàn trường (BV-07).
+ * Cho phép Bảo vệ trực cổng (`guard`), Hiệu trưởng (`principal`), Quản trị trường (`admin`) và Tổng phụ trách.
+ * Bắt buộc nhập lý do / biên bản xác nhận an toàn tối thiểu 5 ký tự và ghi nhận đầy đủ vào AuditLog.
+ *
+ * @param {import('express').Request} req - HTTP request chứa thông tin người dùng xác thực và tenantId.
+ * @param {import('express').Response} res - HTTP response.
+ */
 const resolveEmergencyMode = async (req, res) => {
   try {
     const canResolve =
-      ['admin', 'principal'].includes(req.user?.role) ||
+      ['guard', 'admin', 'principal', 'general_supervisor'].includes(req.user?.role) ||
       (await hasSchoolWideReadAccessAsync(req.user, req));
     if (!canResolve) {
-      throw fail('Chỉ Hiệu trưởng, Quản trị trường hoặc Tổng phụ trách được kết thúc chế độ khẩn cấp', 403);
+      throw fail('Chỉ Bảo vệ trực cổng, Hiệu trưởng, Quản trị trường hoặc Tổng phụ trách được giải tỏa chế độ khẩn cấp', 403);
     }
     if (!isValidObjectId(req.params.id)) throw fail('ID tình huống khẩn cấp không hợp lệ');
-    const note = clean(req.body?.resolutionNote, 1000);
-    if (!note) throw fail('Vui lòng nhập kết quả xử lý');
+
+    // NOTE: Tương thích ngược các tên trường client có thể gửi (resolutionNote, reason, note)
+    const rawReason = req.body?.resolutionNote ?? req.body?.reason ?? req.body?.note ?? '';
+    const note = clean(rawReason, 1000);
+    if (!note || note.length < 5) {
+      throw fail('Vui lòng nhập lý do / biên bản xác nhận an toàn tối thiểu 5 ký tự trước khi giải tỏa chế độ khẩn cấp', 422);
+    }
+
     const tenantFilter = buildTenantFilter(req);
-    const item = await GuardEmergencyMode.findOneAndUpdate({ _id: req.params.id, status: 'active', ...tenantFilter }, { $set: { status: 'resolved', resolvedAt: new Date(), resolvedBy: req.user._id, resolvedByName: actorName(req.user), resolutionNote: note } }, { returnDocument: 'after' });
+    const tenantId = req.tenantId || req.user?.tenantId || null;
+    const resolvedAt = new Date();
+    const resolvedByName = actorName(req.user);
+
+    const item = await GuardEmergencyMode.findOneAndUpdate(
+      { _id: req.params.id, status: 'active', ...tenantFilter },
+      {
+        $set: {
+          status: 'resolved',
+          resolvedAt,
+          resolvedBy: req.user._id,
+          resolvedByName,
+          resolutionNote: note
+        }
+      },
+      { returnDocument: 'after' }
+    );
     if (!item) throw fail('Tình huống không còn hoạt động', 409);
-    return res.json({ success: true, message: 'Đã kết thúc chế độ khẩn cấp', data: item });
-  } catch (error) { return sendError(res, error, 'Không thể kết thúc chế độ khẩn cấp'); }
+
+    // Ghi nhận AuditLog đầy đủ: người giải tỏa, vai trò, thời điểm, lý do xác nhận an toàn
+    const effectiveTenantId = tenantId || item.tenantId || null;
+    await AuditLog.create({
+      ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+      actorId: req.user._id,
+      actorUsername: String(req.user?.username || req.user?._id),
+      actorName: resolvedByName,
+      actorRole: String(req.user?.role || ''),
+      action: 'SCHOOL_SYSTEM_SETTINGS_UPDATED',
+      targetType: 'GuardEmergencyMode',
+      targetId: item._id,
+      before: {
+        status: 'active',
+        level: item.level,
+        title: item.title,
+        activatedAt: item.activatedAt,
+        activatedByName: item.activatedByName
+      },
+      after: {
+        event: 'EMERGENCY_MODE_RESOLVED',
+        status: 'resolved',
+        resolvedAt,
+        resolvedBy: req.user._id,
+        resolvedByName,
+        resolvedByRole: String(req.user?.role || ''),
+        resolutionNote: note
+      },
+      reason: note,
+      occurredAt: resolvedAt
+    });
+
+    // Thông báo cho Ban Giám hiệu khi Bảo vệ trực cổng thực hiện giải tỏa báo động
+    if (req.user?.role === 'guard') {
+      await notifyManagers(
+        `Đã giải tỏa khẩn cấp: ${item.title}`,
+        `${resolvedByName} (Bảo vệ) đã xác nhận an toàn và giải tỏa báo động. Lý do: ${note}`,
+        req.user._id,
+        { emergencyModeId: item._id, action: 'resolved' },
+        null,
+        tenantFilter,
+        effectiveTenantId
+      ).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      message: 'Đã giải tỏa chế độ khẩn cấp toàn trường an toàn',
+      data: item
+    });
+  } catch (error) {
+    return sendError(res, error, 'Không thể kết thúc chế độ khẩn cấp');
+  }
 };
 
 const getGuardReport = async (req, res) => {

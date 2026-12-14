@@ -260,8 +260,11 @@ const getSuperAdminMe = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
   }
   const dto = buildSuperAdminUserDto(freshAdmin);
-  // Cảnh báo bắt buộc bật 2FA khi nền tảng đã có trường thật (active, không phải gói dùng thử).
-  dto.twoFactorRequired = Boolean(await Tenant.exists({ status: 'active', subscriptionPlan: { $ne: 'trial' } }));
+  const hasLiveTenant = Boolean(await Tenant.exists({ status: 'active', subscriptionPlan: { $ne: 'trial' } }));
+  const strictEnforce = process.env.SUPERADMIN_ENFORCE_2FA === 'true';
+  // Mặc định chỉ cảnh báo khuyến nghị bật 2FA cho Quản trị Tổng, không chặn cứng thao tác quản trị.
+  dto.twoFactorRecommended = hasLiveTenant && !dto.twoFactorEnabled;
+  dto.twoFactorRequired = strictEnforce && hasLiveTenant;
   dto.twoFactorSetupRequired = dto.twoFactorRequired && !dto.twoFactorEnabled;
   return res.status(200).json({
     success: true,

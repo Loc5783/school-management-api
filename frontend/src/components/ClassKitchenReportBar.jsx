@@ -4,14 +4,27 @@
  *
  * Hiển thị rõ ràng:
  * - Sĩ số đi học -> Tổng suất Bếp nấu = Suất thường + Khay thay thế dị ứng (chỉ tách ngày trúng món)
- * - Số suất loại trừ (Liên hoan / Tự mang đồ ăn riêng)
- * - Nút 1 chạm "Chốt sĩ số báo Bếp sáng nay" (trước 08:30) + cảnh báo bổ sung trẻ đi muộn
- * - Nút mở hộp thoại "Báo cắt suất ngày tới (Liên hoan / Dã ngoại)"
+ * - Nhãn trạng thái "Giáo viên đã chốt chính thức" + thông báo Toast xác nhận (GV-02)
+ * - Danh sách trực tiếp các Phiếu báo cắt suất đã đăng ký của lớp & Nút "Hủy phiếu cắt suất" (GV-12)
  */
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import ClassMealCancellationModal from './ClassMealCancellationModal';
-import { confirmMorningClassMealReport, getDailyServingPlan } from '../api/nutrition';
+import { confirmAction } from '../utils/confirmDialog';
+import {
+  cancelMealCancellation,
+  confirmMorningClassMealReport,
+  getDailyServingPlan,
+  getMealCancellations
+} from '../api/nutrition';
+
+const MEAL_LABELS = {
+  breakfast: 'Bữa sáng',
+  morningSnack: 'Phụ sáng',
+  lunch: 'Bữa trưa chính',
+  afternoonSnack: 'Xế chiều'
+};
 
 const getTodayVn = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -32,6 +45,13 @@ const formatTimeVN = (iso) => {
   });
 };
 
+const formatDateVN = (ymd) => {
+  if (!ymd) return '—';
+  const [y, m, d] = String(ymd).slice(0, 10).split('-');
+  if (!y || !m || !d) return ymd;
+  return `${d}/${m}/${y}`;
+};
+
 export default function ClassKitchenReportBar({
   classroomId,
   className = '',
@@ -42,35 +62,64 @@ export default function ClassKitchenReportBar({
   onFeedback,
   onCancellationChanged
 }) {
-  const effectiveDate = dateKey || getTodayVn();
-  const isToday = effectiveDate === getTodayVn();
+  const todayVn = getTodayVn();
+  const effectiveDate = dateKey || todayVn;
+  const isToday = effectiveDate === todayVn;
   const [classPlan, setClassPlan] = useState(null);
+  const [registeredCancellations, setRegisteredCancellations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [cancellingId, setCancellingId] = useState('');
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [localNotice, setLocalNotice] = useState(null);
+  const [toast, setToast] = useState(null);
 
-  const loadPlan = useCallback(async () => {
+  const triggerToast = useCallback((type, text) => {
+    if (!text) return;
+    setToast({ type, text });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const loadPlanAndCancellations = useCallback(async () => {
     if (!classroomId) return;
     setLoading(true);
     try {
-      const res = await getDailyServingPlan(effectiveDate);
-      const breakdown = res.data?.data?.classBreakdown || [];
+      const minStartDate = effectiveDate < todayVn ? effectiveDate : todayVn;
+      const [planRes, cancelRes] = await Promise.all([
+        getDailyServingPlan(effectiveDate),
+        getMealCancellations({
+          classroomId,
+          startDate: minStartDate
+        }).catch(() => ({ data: { data: [] } }))
+      ]);
+
+      const breakdown = planRes.data?.data?.classBreakdown || [];
       const matched = breakdown.find((c) => String(c.classroomId) === String(classroomId)) || null;
       setClassPlan(matched);
+
+      const rawList = Array.isArray(cancelRes.data?.data) ? cancelRes.data.data : [];
+      const activeOrUpcoming = rawList
+        .filter((item) => item.status !== 'cancelled')
+        .sort((a, b) => String(a.targetDateKey || '').localeCompare(String(b.targetDateKey || '')));
+      setRegisteredCancellations(activeOrUpcoming);
     } catch {
       setClassPlan(null);
     } finally {
       setLoading(false);
     }
-  }, [classroomId, effectiveDate]);
+  }, [classroomId, effectiveDate, todayVn]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadPlan();
+      void loadPlanAndCancellations();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadPlan, refreshSignal]);
+  }, [loadPlanAndCancellations, refreshSignal]);
 
   const handleConfirmMorningReport = async () => {
     if (!classroomId || reporting) return;
@@ -81,17 +130,46 @@ export default function ClassKitchenReportBar({
       if (res.data?.classPlan) {
         setClassPlan(res.data.classPlan);
       } else {
-        await loadPlan();
+        await loadPlanAndCancellations();
       }
-      const msg = res.data?.message || 'Đã chốt sĩ số báo Bếp sáng nay thành công!';
+      const msg = res.data?.message || 'Giáo viên đã chốt chính thức sĩ số báo Bếp sáng nay thành công!';
       setLocalNotice({ type: 'success', text: msg });
+      triggerToast('success', msg);
       onFeedback?.('success', msg);
     } catch (err) {
       const errMsg = err.response?.data?.message || 'Không thể chốt báo Bếp lúc này.';
       setLocalNotice({ type: 'error', text: errMsg });
+      triggerToast('error', errMsg);
       onFeedback?.('error', errMsg);
     } finally {
       setReporting(false);
+    }
+  };
+
+  const handleCancelRegisteredSlip = async (item) => {
+    if (!item?._id || cancellingId) return;
+    const confirmed = await confirmAction(
+      `Xác nhận hủy phiếu báo cắt suất "${item.title}" áp dụng ngày ${formatDateVN(item.targetDateKey)}? Số suất ăn sẽ được khôi phục lại cho Bếp bán trú.`
+    );
+    if (!confirmed) return;
+
+    setCancellingId(String(item._id));
+    setLocalNotice(null);
+    try {
+      const res = await cancelMealCancellation(item._id);
+      const msg = res.data?.message || 'Đã hủy phiếu báo cắt suất và khôi phục lại số suất nấu cho Bếp.';
+      await loadPlanAndCancellations();
+      setLocalNotice({ type: 'success', text: msg });
+      triggerToast('success', msg);
+      onFeedback?.('success', msg);
+      onCancellationChanged?.();
+    } catch (err) {
+      const errMsg = err.response?.data?.message || 'Không thể hủy phiếu báo cắt suất.';
+      setLocalNotice({ type: 'error', text: errMsg });
+      triggerToast('error', errMsg);
+      onFeedback?.('error', errMsg);
+    } finally {
+      setCancellingId('');
     }
   };
 
@@ -105,9 +183,55 @@ export default function ClassKitchenReportBar({
   const pendingCancellations = classPlan?.pendingCancellations || [];
   const allergyTrays = classPlan?.activeAllergyTraysToday || [];
   const bringOwnStudents = classPlan?.bringOwnMealStudents || [];
+  const canManageCancellation = ['admin', 'principal', 'chef', 'teacher'].includes(userRole);
 
   return (
     <>
+      {toast &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'fixed',
+              top: 20,
+              right: 20,
+              zIndex: 9999,
+              maxWidth: 440,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: toast.type === 'error' ? '#991B1B' : '#065F46',
+              color: '#FFFFFF',
+              boxShadow: '0 14px 34px rgba(15, 23, 42, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 13.5,
+              fontWeight: 700
+            }}
+          >
+            <Icon name={toast.type === 'error' ? 'alertCircle' : 'checkCircle'} size={18} />
+            <span style={{ flex: 1 }}>{toast.text}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#E2E8F0',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontSize: 15
+              }}
+              aria-label="Đóng thông báo"
+            >
+              ✕
+            </button>
+          </div>,
+          document.body
+        )}
+
       <section
         aria-label="Thanh báo suất ăn cho Bếp và báo cắt suất liên hoan"
         style={{
@@ -117,7 +241,7 @@ export default function ClassKitchenReportBar({
           background: 'linear-gradient(180deg, #FFFDF7 0%, #F6FBE9 100%)',
           border: '1.5px solid #CBE5AE',
           display: 'grid',
-          gap: 8
+          gap: 10
         }}
       >
         <div
@@ -164,6 +288,27 @@ export default function ClassKitchenReportBar({
                 >
                   {classPlan.standardServingsCount} suất thường
                 </span>
+                {isConfirmed && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '4px 11px',
+                      borderRadius: 999,
+                      background: '#DCFCE7',
+                      border: '1.5px solid #22C55E',
+                      color: '#14532D',
+                      fontWeight: 800,
+                      fontSize: 12.5
+                    }}
+                  >
+                    <Icon name="checkCircle" size={14} />
+                    <span>
+                      Giáo viên đã chốt chính thức{report.reportedAt ? ` (${formatTimeVN(report.reportedAt)})` : ''}
+                    </span>
+                  </span>
+                )}
                 {classPlan.allergyTraysCount > 0 && (
                   <span
                     style={{
@@ -226,7 +371,7 @@ export default function ClassKitchenReportBar({
               </button>
             )}
 
-            {['admin', 'principal', 'chef', 'teacher'].includes(userRole) && (
+            {canManageCancellation && (
               <button
                 type="button"
                 className="button button-secondary"
@@ -242,12 +387,27 @@ export default function ClassKitchenReportBar({
                 onClick={() => setCancelModalOpen(true)}
               >
                 <Icon name="calendar" size={14} /> Báo cắt suất ngày tới (Liên hoan)
+                {registeredCancellations.length > 0 && (
+                  <span
+                    style={{
+                      marginLeft: 6,
+                      padding: '1px 7px',
+                      borderRadius: 999,
+                      background: '#D97706',
+                      color: '#FFFFFF',
+                      fontSize: 11.5,
+                      fontWeight: 800
+                    }}
+                  >
+                    {registeredCancellations.length}
+                  </span>
+                )}
               </button>
             )}
           </div>
         </div>
 
-        {/* Hiển thị thông báo kết quả chốt báo Bếp trực tiếp trên thanh để giáo viên thấy ngay phản hồi */}
+        {/* Hiển thị thông báo kết quả chốt báo Bếp / hủy phiếu cắt suất trực tiếp trên thanh */}
         {localNotice && (
           <div
             role="status"
@@ -265,12 +425,12 @@ export default function ClassKitchenReportBar({
           </div>
         )}
 
-        {/* Hiển thị dòng nhắc tự động chốt 08:30, trạng thái đã chốt chính thức hoặc chi tiết khay riêng / liên hoan */}
+        {/* Hiển thị dòng nhắc tự động chốt 08:30, trạng thái Giáo viên đã chốt chính thức hoặc chi tiết khay riêng */}
         {(isConfirmed || isAutoLocked || lateAdditions > 0 || allergyTrays.length > 0 || bringOwnStudents.length > 0 || activeCancellations.length > 0 || pendingCancellations.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12.5, color: '#334155' }}>
             {isConfirmed && lateAdditions === 0 && (
               <span style={{ color: '#15803D', fontWeight: 700 }}>
-                Đã xác nhận chốt sĩ số báo Bếp chính thức{report.reportedAt ? ` lúc ${formatTimeVN(report.reportedAt)}` : ''}.
+                Trạng thái: Giáo viên đã chốt chính thức sĩ số báo Bếp{report.reportedAt ? ` lúc ${formatTimeVN(report.reportedAt)}` : ''}.
               </span>
             )}
             {isAutoLocked && !isConfirmed && (
@@ -296,34 +456,130 @@ export default function ClassKitchenReportBar({
                 {bringOwnStudents.map((b) => b.studentName).join(', ')}
               </span>
             )}
-            {activeCancellations.map((c) => (
-              <span
-                key={c._id}
-                style={{
-                  padding: '2px 9px',
-                  borderRadius: 6,
-                  background: '#FDF2F8',
-                  color: '#9D174D',
-                  fontWeight: 700
-                }}
-              >
-                Đang áp dụng cắt suất: {c.title} ({c.scope === 'entire_class' ? 'Cả lớp' : `${c.studentCount} bé`})
-              </span>
-            ))}
-            {pendingCancellations.map((c) => (
-              <span
-                key={c._id}
-                style={{
-                  padding: '2px 9px',
-                  borderRadius: 6,
-                  background: '#FEF3C7',
-                  color: '#92400E',
-                  fontWeight: 700
-                }}
-              >
-                Phiếu cắt suất &ldquo;{c.title}&rdquo; gửi sau 16:00 đang chờ BGH / Bếp duyệt
-              </span>
-            ))}
+          </div>
+        )}
+
+        {/* Danh sách trực tiếp các Phiếu báo cắt suất đã đăng ký của lớp & Nút "Hủy phiếu cắt suất" (GV-12) */}
+        {registeredCancellations.length > 0 && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 11,
+              background: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              display: 'grid',
+              gap: 8
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ fontSize: 13, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Icon name="calendar" size={14} />
+                <span>Phiếu báo cắt suất đã đăng ký của lớp ({registeredCancellations.length})</span>
+              </strong>
+              {canManageCancellation && (
+                <button
+                  type="button"
+                  onClick={() => setCancelModalOpen(true)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#1E6A34',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    padding: 0
+                  }}
+                >
+                  + Tạo phiếu mới / Xem chi tiết
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gap: 6 }}>
+              {registeredCancellations.map((item) => {
+                const mealText = (item.cancelledMeals || [])
+                  .map((m) => MEAL_LABELS[m] || m)
+                  .join(', ');
+                const scopeText =
+                  item.scope === 'entire_class'
+                    ? 'Cả lớp'
+                    : `${item.studentIds?.length || item.studentCount || 0} học sinh`;
+                const statusMeta =
+                  item.status === 'approved'
+                    ? { label: 'Đã hiệu lực', bg: '#DCFCE7', color: '#166534', border: '#86EFAC' }
+                    : item.status === 'pending_approval'
+                      ? { label: 'Chờ duyệt ngoại lệ (>16h)', bg: '#FEF3C7', color: '#92400E', border: '#FCD34D' }
+                      : { label: 'Từ chối', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' };
+                const canCancelItem =
+                  canManageCancellation && (item.status === 'approved' || item.status === 'pending_approval');
+
+                return (
+                  <div
+                    key={item._id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      padding: '8px 11px',
+                      borderRadius: 9,
+                      background: '#F8FAFC',
+                      border: '1px solid #CBD5E1',
+                      fontSize: 12.5
+                    }}
+                  >
+                    <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ color: '#0F172A' }}>
+                          Ngày {formatDateVN(item.targetDateKey)} — {item.title}
+                        </strong>
+                        <span
+                          style={{
+                            padding: '1px 8px',
+                            borderRadius: 999,
+                            background: statusMeta.bg,
+                            border: `1px solid ${statusMeta.border}`,
+                            color: statusMeta.color,
+                            fontWeight: 800,
+                            fontSize: 11.5
+                          }}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                      <div style={{ color: '#475569' }}>
+                        <span>Bữa cắt: <strong>{mealText || '—'}</strong></span>
+                        {' · '}
+                        <span>Phạm vi: <strong>{scopeText}</strong></span>
+                        {item.reason ? ` · Lý do: ${item.reason}` : ''}
+                      </div>
+                    </div>
+
+                    {canCancelItem && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        style={{
+                          minHeight: 31,
+                          padding: '0 11px',
+                          fontSize: 12,
+                          borderColor: '#FCA5A5',
+                          background: '#FEF2F2',
+                          color: '#B91C1C',
+                          fontWeight: 700
+                        }}
+                        disabled={Boolean(cancellingId)}
+                        onClick={() => handleCancelRegisteredSlip(item)}
+                      >
+                        {cancellingId === String(item._id) ? 'Đang hủy...' : 'Hủy phiếu cắt suất'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
@@ -335,12 +591,16 @@ export default function ClassKitchenReportBar({
         className={classPlan?.className || className}
         students={students}
         userRole={userRole}
-        onSuccess={() => {
-          void loadPlan();
+        onSuccess={(_data, feedbackMsg) => {
+          void loadPlanAndCancellations();
+          if (feedbackMsg) {
+            setLocalNotice({ type: 'success', text: feedbackMsg });
+            triggerToast('success', feedbackMsg);
+            onFeedback?.('success', feedbackMsg);
+          }
           onCancellationChanged?.();
         }}
       />
     </>
   );
 }
-

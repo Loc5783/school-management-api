@@ -66,7 +66,7 @@ router.patch('/deliveries/:id/check-out', roleCheck(['guard', 'admin', 'principa
 // Emergency Mode
 router.get('/emergency-mode', roleCheck(['guard', 'admin', 'principal', 'teacher']), controller.getEmergencyMode);
 router.post('/emergency-mode', roleCheck(['guard', 'admin', 'principal']), controller.activateEmergencyMode);
-router.patch('/emergency-mode/:id/resolve', guardOrSupervisor(['admin', 'principal']), controller.resolveEmergencyMode);
+router.patch('/emergency-mode/:id/resolve', guardOrSupervisor(['guard', 'admin', 'principal']), controller.resolveEmergencyMode);
 router.get('/reports', roleCheck(['admin', 'principal']), controller.getGuardReport);
 
 module.exports = router;

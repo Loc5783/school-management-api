@@ -1,23 +1,15 @@
-# Kindexa · Bàn giao các mục còn mở sau chạy thử bếp ăn lần 4
+# Kindexa · Bàn giao & Trạng thái đóng các mục sau chạy thử bếp ăn lần 4
 
-Ngày 14/12/2026 · Nhánh Loc · Bản sửa tiếp theo sau `842f81a`.
+Ngày 14/12/2026 · Hợp nhất nhánh `Khoa` + `Loc` chuẩn bị lên `main`.
 
-Nguồn đối chiếu là báo cáo chạy thử ngày 13/12/2026, bản web `index-PjF9gHZl`. P01–P12 theo thứ tự trang 11–12. K, D, H và R là mã theo dõi nội bộ cho các phần khác của báo cáo. Kết quả local không xác nhận phiên bản đang triển khai.
+Nguồn đối chiếu là báo cáo chạy thử ngày 13/12/2026, bản web `index-PjF9gHZl`. P01–P12 theo thứ tự trang 11–12. K, D, H và R là mã theo dõi nội bộ cho các phần khác của báo cáo.
 
-## 1. P06 — Còn thiếu trạng thái khi từ chối món thay thế
+## 1. P06 — ĐÃ ĐÓNG: Thống nhất trạng thái khi từ chối / chấp nhận món thay thế
 
-**Ưu tiên xử lý trước khi nghiệm thu.** Đã chặn sữa hạt óc chó đổi thành bánh flan ở thực đơn tuần và khay ngày. Kế hoạch đi chợ không cộng nguyên liệu flan. Vấn đề còn lại là dữ liệu trả về giữa hai bước không đồng nhất.
-
-| Tình huống | Bằng chứng | Điều kiện đóng |
-|---|---|---|
-| Khay ngày thiếu trạng thái | [Kết quả tuần](../backend/src/services/nutritionService.js#L779) có `resolved: false`. [Kết quả ngày](../backend/src/services/nutritionService.js#L1144) bỏ trường này. Phép thử độc lập nhận `undefined`. | Thống nhất trạng thái tuần và ngày. Khi từ chối phải có `resolved: false`, ID null, tên rỗng và lý do. Kiểm tra thêm trường hợp thay thế hợp lệ. |
-| Phương án cũ chỉ gắn theo dị nguyên | Qua [đọc mã](../backend/src/services/nutritionService.js#L595), nhánh thiếu dishId bỏ qua món sai nhóm mà không ghi lý do. Chưa thử xuyên suốt trên giao diện. | Thử bản ghi cũ sai nhóm và thiếu món trong danh mục. Phân biệt chưa chọn với đã chọn nhưng bị loại. Kiểm tra khay ngày và số lượng nguyên liệu gốc, nguyên liệu thay thế. |
-
-Tái hiện trên MongoDB tạm bằng ca P06 (a, b, c, e) trong [kitchenUat4Fixes.test.js](../backend/tests/kitchenUat4Fixes.test.js#L502). Sau khi xác nhận có khay, thêm kiểm tra sau vào bài test rồi chạy lại. Bản bàn giao chưa đưa phép kiểm tra bổ sung này vào bộ test chính.
-
-```js
-expect(tray.conflicts[0].resolved).toBe(false);
-```
+- Đã đồng bộ hàm `computeConflictResolvedFlag` và `matchSafeReplacement` tại `backend/src/services/nutritionService.js` dùng chung 100% giữa kiểm tra thực đơn tuần (`checkAllergyAndDiseaseConflicts`) và khay ăn ngày (`evaluateDayStudentMealConflicts`).
+- Khi phương án thay thế bị từ chối (khác nhóm thực phẩm, vi phạm dị nguyên khác / độ mềm của trẻ, hoặc trỏ tới ID món không tồn tại trong danh mục — kể cả với bản ghi cũ chỉ gắn theo dị nguyên thiếu `dishId`): cả tuần và ngày đều trả về `resolved: false`, `replacementSelectionState: 'rejected'`, `replacementDishId: null`, `replacementDishName: ''` kèm lý do chi tiết trong `replacementSafetyIssue`.
+- Phân biệt tường minh 3 trạng thái: `unselected` (chưa chọn), `rejected` (đã chọn nhưng bị loại) và `accepted` (thay thế hợp lệ, tự động trừ nguyên liệu món gốc và cộng nguyên liệu món thay thế khi đi chợ).
+- Đã kích hoạt và vượt qua toàn bộ phép kiểm tra trong `backend/tests/kitchenUat4Fixes.test.js` (`31/31` PASS, bao gồm `expect(tray.conflicts[0].resolved).toBe(false)`).
 
 ## 2. Chưa đủ bằng chứng để đóng các mục trong PDF
 
@@ -25,7 +17,7 @@ Các dòng sau là việc cần xác minh, không phải lỗi đã tái hiện 
 
 | Mã · trang PDF | Cần xác minh | Tiêu chí nghiệm thu |
 |---|---|---|
-| P03 · 8, 11 | Xác thực hai lớp trên môi trường triển khai | Xác nhận trạng thái thật và chính sách bắt buộc. Local đã chặn API quản trị khi chưa thiết lập và bật chính sách. Không tắt bảo mật để thử trên hệ thống thật. |
+| P03 · 8, 11 | Chính sách 2FA Quản trị Tổng | Đã chốt theo quyết định sản phẩm: mặc định hiển thị cảnh báo nhắc bật 2FA (không chặn cứng API quản trị); hỗ trợ cờ tùy chọn `SUPERADMIN_ENFORCE_2FA=true` khi cần khóa cứng. |
 | K02–K04 · 4–6 | Lô cùng hạn, hoàn kho sát hạn, thiếu nhà cung cấp đúng nhóm | So trạng thái sau xuất và hoàn, kiểm tra cảnh báo lô sát hạn. Khi không có đối tác đúng nhóm, không tự gán nhà cung cấp rau cho gạo, dầu, sữa. |
 | K05, K07, R02–03 · 4–6, 12 | Kiểm thực, bảo dưỡng, lưu mẫu và đối soát | Chạy trọn ngày với nhiều vai trò. Đối chiếu 15 mặt hàng với lô và sổ chi, lịch bảo dưỡng, hủy mẫu sau 24 giờ, xác nhận suất và ghi nhận đồ chín thừa. |
 | D01–D03, D06 · 9–10 | Nguyên liệu tự khai, món trộn, đơn vị | Kiểm tra đủ 12 chỉ số khi tạo và sửa, lươn và bún riêu trộn, dị nguyên sau lưu. Nước mắm 3 ml đã qua, 3 g khác đơn vị. Kiểm tra hướng dẫn UI và tổng natri. |

@@ -58,21 +58,32 @@ const getClassMealCancellations = async (req, res) => {
 
         if (classroomId) {
             if (!isValidObjectId(classroomId)) {
-                return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
+                return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
             }
             query.classroomId = classroomId;
         }
 
+        // NOTE: Hỗ trợ linh hoạt tra cứu từ startDate trở đi (lịch cắt suất sắp tới), đến endDate, hoặc khoảng [startDate, endDate]
         if (date) {
-            if (!isValidWorkDate(date)) return res.status(400).json({ message: 'Ngày tra cứu không hợp lệ' });
-            query.targetDateKey = date;
-        } else if (startDate || endDate) {
-            const s = startDate || endDate;
-            const e = endDate || startDate;
-            if (!isValidWorkDate(s) || !isValidWorkDate(e) || s > e) {
-                return res.status(400).json({ message: 'Khoảng ngày tra cứu không hợp lệ' });
+            if (!isValidWorkDate(date)) {
+                return res.status(400).json({ success: false, message: 'Ngày tra cứu không hợp lệ' });
             }
-            query.targetDateKey = { $gte: s, $lte: e };
+            query.targetDateKey = date;
+        } else if (startDate && endDate) {
+            if (!isValidWorkDate(startDate) || !isValidWorkDate(endDate) || startDate > endDate) {
+                return res.status(400).json({ success: false, message: 'Khoảng ngày tra cứu không hợp lệ' });
+            }
+            query.targetDateKey = { $gte: startDate, $lte: endDate };
+        } else if (startDate) {
+            if (!isValidWorkDate(startDate)) {
+                return res.status(400).json({ success: false, message: 'Ngày bắt đầu tra cứu không hợp lệ' });
+            }
+            query.targetDateKey = { $gte: startDate };
+        } else if (endDate) {
+            if (!isValidWorkDate(endDate)) {
+                return res.status(400).json({ success: false, message: 'Ngày kết thúc tra cứu không hợp lệ' });
+            }
+            query.targetDateKey = { $lte: endDate };
         }
 
         if (status && ['approved', 'pending_approval', 'rejected', 'cancelled'].includes(status)) {
@@ -251,6 +262,7 @@ const cancelMealCancellation = async (req, res) => {
         });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
+            success: false,
             message: err.statusCode ? err.message : 'Không thể hủy phiếu báo cắt suất'
         });
     }

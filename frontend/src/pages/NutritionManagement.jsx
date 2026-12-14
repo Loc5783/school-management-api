@@ -203,6 +203,387 @@ const createEmptyDishForm = () => ({
   ingredients: []
 });
 
+const round1 = (val) => Math.round((Number(val || 0) + Number.EPSILON) * 10) / 10;
+const round3 = (val) => Math.round((Number(val || 0) + Number.EPSILON) * 1000) / 1000;
+
+const RECIPE_PORTION_UNIT_OPTIONS = [
+  { value: 'g', label: 'g (gram)', short: 'g' },
+  { value: 'ml', label: 'ml (mililit)', short: 'ml' },
+  { value: 'kg', label: 'kg (1kg = 1000g)', short: 'kg' },
+  { value: 'l', label: 'lít (1L = 1000ml)', short: 'lít' },
+  { value: 'piece', label: 'quả / cái (~55g)', short: 'quả/cái' },
+  { value: 'box', label: 'hộp (~110g)', short: 'hộp' },
+  { value: 'pack', label: 'gói (~100g)', short: 'gói' }
+];
+
+const normalizeFoodKeyVi = (text = '') =>
+  String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+
+const inferPortionUnitForIngredient = (ing) => {
+  const rawUnit = String(ing?.unit || '').trim().toLowerCase();
+  if (rawUnit === 'ml' || rawUnit === 'l' || rawUnit === 'lit' || rawUnit === 'lít') return 'ml';
+  if (/sữa tươi|sữa nước|dầu ăn|nước mắm|nước cốt/i.test(String(ing?.name || ''))) return 'ml';
+  return 'g';
+};
+
+const inferDefaultPortionQuantity = (ing, portionUnit = 'g') => {
+  const isSpice =
+    ing?.category === 'spice' ||
+    /muối|nước mắm|dầu ăn|hạt nêm|đường|hành khô|tỏi|gia vị/i.test(String(ing?.name || ''));
+  if (isSpice) return portionUnit === 'kg' || portionUnit === 'l' ? 0.005 : 5;
+  if (portionUnit === 'ml') return 100;
+  if (portionUnit === 'kg' || portionUnit === 'l') return 0.03;
+  if (['piece', 'box', 'pack'].includes(portionUnit)) return 1;
+  return 30;
+};
+
+/**
+ * Quy đổi chính xác mọi đơn vị định lượng khẩu phần (g, ml, kg, l, quả/hộp/gói) về gram / ml chuẩn
+ * để nhân tỷ lệ (gram / 100) × chỉ số trên 100g, tuyệt đối không bao giờ nhầm kg với g hoặc l với ml.
+ */
+const resolveRecipeGramEquivalent = (quantity, unit = 'g', ing = null) => {
+  const rawQty = Number(quantity);
+  const u = String(unit || 'g').trim().toLowerCase();
+  if (!Number.isFinite(rawQty) || rawQty <= 0) {
+    const isLiquid = u === 'ml' || u === 'l' || u === 'lit' || u === 'lít';
+    return { grams: 0, rawQty: 0, baseSymbol: isLiquid ? 'ml' : 'g', unitShort: u || 'g', needsConversionTag: false };
+  }
+  if (u === 'g' || u === 'gram' || u === 'gam') {
+    return { grams: rawQty, rawQty, baseSymbol: 'g', unitShort: 'g', needsConversionTag: false };
+  }
+  if (u === 'ml' || u === 'mililit') {
+    return { grams: rawQty, rawQty, baseSymbol: 'ml', unitShort: 'ml', needsConversionTag: false };
+  }
+  if (u === 'kg' || u === 'kilogram') {
+    return { grams: rawQty * 1000, rawQty, baseSymbol: 'g', unitShort: 'kg', needsConversionTag: true };
+  }
+  if (u === 'l' || u === 'lit' || u === 'lít') {
+    return { grams: rawQty * 1000, rawQty, baseSymbol: 'ml', unitShort: 'lít', needsConversionTag: true };
+  }
+  if (u === 'piece' || u === 'quả' || u === 'cái') {
+    const perUnit = Number(ing?.gramPerUnit || ing?.unitWeightGram) || 55;
+    return { grams: rawQty * perUnit, rawQty, baseSymbol: 'g', unitShort: 'quả/cái', needsConversionTag: true };
+  }
+  if (u === 'box' || u === 'hộp') {
+    const perUnit = Number(ing?.gramPerUnit || ing?.unitWeightGram) || 110;
+    return { grams: rawQty * perUnit, rawQty, baseSymbol: 'g', unitShort: 'hộp', needsConversionTag: true };
+  }
+  if (u === 'pack' || u === 'gói') {
+    const perUnit = Number(ing?.gramPerUnit || ing?.unitWeightGram) || 100;
+    return { grams: rawQty * perUnit, rawQty, baseSymbol: 'g', unitShort: 'gói', needsConversionTag: true };
+  }
+  return { grams: rawQty, rawQty, baseSymbol: 'g', unitShort: u || 'g', needsConversionTag: false };
+};
+
+const convertRecipeUnitQuantity = (prevQty, fromUnit, toUnit, ing = null) => {
+  const { grams } = resolveRecipeGramEquivalent(prevQty, fromUnit, ing);
+  if (grams <= 0) return inferDefaultPortionQuantity(ing, toUnit);
+  const target = String(toUnit || 'g').trim().toLowerCase();
+  if (target === 'kg' || target === 'l') return round3(grams / 1000);
+  if (target === 'piece') return round3(grams / (Number(ing?.gramPerUnit || ing?.unitWeightGram) || 55));
+  if (target === 'box') return round3(grams / (Number(ing?.gramPerUnit || ing?.unitWeightGram) || 110));
+  if (target === 'pack') return round3(grams / (Number(ing?.gramPerUnit || ing?.unitWeightGram) || 100));
+  return round1(grams);
+};
+
+const normalizeDishIngredientsForEditor = (rawItems = [], catalogIngredients = []) =>
+  (rawItems || []).map((item) => {
+    const ingId = String(item.ingredientId?._id || item.ingredientId || '');
+    const matchedIng = catalogIngredients.find((c) => String(c._id) === ingId) || null;
+    const rawUnit = String(item.unit || 'g').trim().toLowerCase();
+    const rawQty = Number(item.quantity);
+    if ((rawUnit === 'kg' || rawUnit === 'kilogram') && Number.isFinite(rawQty) && rawQty > 0 && rawQty < 5) {
+      return {
+        ingredientId: ingId,
+        ingredientName: item.ingredientName || matchedIng?.name || '',
+        quantity: round1(rawQty * 1000),
+        unit: 'g'
+      };
+    }
+    if ((rawUnit === 'l' || rawUnit === 'lit' || rawUnit === 'lít') && Number.isFinite(rawQty) && rawQty > 0 && rawQty < 5) {
+      return {
+        ingredientId: ingId,
+        ingredientName: item.ingredientName || matchedIng?.name || '',
+        quantity: round1(rawQty * 1000),
+        unit: 'ml'
+      };
+    }
+    return {
+      ingredientId: ingId,
+      ingredientName: item.ingredientName || matchedIng?.name || '',
+      quantity: item.quantity ?? '',
+      unit: RECIPE_PORTION_UNIT_OPTIONS.some((o) => o.value === rawUnit) ? rawUnit : 'g'
+    };
+  });
+
+const pickFiniteNumber = (...candidates) => {
+  for (const val of candidates) {
+    if (val !== null && val !== undefined && val !== '' && Number.isFinite(Number(val))) {
+      return Number(val);
+    }
+  }
+  return null;
+};
+
+/**
+ * Trích xuất hồ sơ chỉ số dinh dưỡng trên 100g (Kcal, P, L, G & 8 vi chất) của 1 nguyên liệu.
+ * Ưu tiên số liệu khai báo trực tiếp trên bản ghi nguyên liệu chuẩn Bộ Y tế; nếu nguyên liệu kho tự tạo
+ * chưa điền số liệu /100g thì đối chiếu sang danh mục chuẩn 100g cùng tên.
+ */
+const extractIngredientPer100gProfile = (ing, catalogIngredients = []) => {
+  if (!ing) {
+    return {
+      hasReference: false,
+      calories: 0,
+      protein: 0,
+      fat: 0,
+      carbs: 0,
+      fiber: 0,
+      calciumMg: 0,
+      ironMg: 0,
+      zincMg: 0,
+      vitaminAMcg: 0,
+      vitaminCMg: 0,
+      vitaminDMcg: 0,
+      sodiumMg: 0
+    };
+  }
+  const n100 = ing.nutritionPer100g || {};
+  let cal = pickFiniteNumber(ing.caloriesPer100g, n100.calories, n100.kcal);
+  let pro = pickFiniteNumber(ing.proteinPer100g, n100.protein);
+  let fat = pickFiniteNumber(ing.fatPer100g, n100.fat, n100.lipid);
+  let carbs = pickFiniteNumber(ing.carbsPer100g, n100.carbs, n100.glucid);
+  let fiber = pickFiniteNumber(ing.fiberPer100g, n100.fiber);
+  let calciumMg = pickFiniteNumber(ing.calciumMgPer100g, n100.calciumMg, n100.calcium);
+  let ironMg = pickFiniteNumber(ing.ironMgPer100g, n100.ironMg, n100.iron);
+  let zincMg = pickFiniteNumber(ing.zincMgPer100g, n100.zincMg, n100.zinc);
+  let vitaminAMcg = pickFiniteNumber(ing.vitaminAMcgPer100g, n100.vitaminAMcg, n100.vitaminA);
+  let vitaminCMg = pickFiniteNumber(ing.vitaminCMgPer100g, n100.vitaminCMg, n100.vitaminC);
+  let vitaminDMcg = pickFiniteNumber(ing.vitaminDMcgPer100g, n100.vitaminDMcg, n100.vitaminD);
+  let sodiumMg = pickFiniteNumber(ing.sodiumMgPer100g, n100.sodiumMg, n100.sodium);
+
+  let hasExplicit = cal !== null || pro !== null || fat !== null || carbs !== null;
+
+  if (!hasExplicit) {
+    const cleanTarget = normalizeFoodKeyVi(cleanFoodLabel(ing.name));
+    const stdMatch = catalogIngredients.find(
+      (cand) =>
+        cand._id !== ing._id &&
+        (cand.isSystemStandard || cand.caloriesPer100g != null) &&
+        normalizeFoodKeyVi(cleanFoodLabel(cand.name)) === cleanTarget
+    );
+    if (stdMatch) {
+      const std100 = stdMatch.nutritionPer100g || {};
+      cal = pickFiniteNumber(stdMatch.caloriesPer100g, std100.calories);
+      pro = pickFiniteNumber(stdMatch.proteinPer100g, std100.protein);
+      fat = pickFiniteNumber(stdMatch.fatPer100g, std100.fat);
+      carbs = pickFiniteNumber(stdMatch.carbsPer100g, std100.carbs);
+      fiber = pickFiniteNumber(stdMatch.fiberPer100g, std100.fiber);
+      calciumMg = pickFiniteNumber(stdMatch.calciumMgPer100g, std100.calciumMg);
+      ironMg = pickFiniteNumber(stdMatch.ironMgPer100g, std100.ironMg);
+      zincMg = pickFiniteNumber(stdMatch.zincMgPer100g, std100.zincMg);
+      vitaminAMcg = pickFiniteNumber(stdMatch.vitaminAMcgPer100g, std100.vitaminAMcg);
+      vitaminCMg = pickFiniteNumber(stdMatch.vitaminCMgPer100g, std100.vitaminCMg);
+      vitaminDMcg = pickFiniteNumber(stdMatch.vitaminDMcgPer100g, std100.vitaminDMcg);
+      sodiumMg = pickFiniteNumber(stdMatch.sodiumMgPer100g, std100.sodiumMg);
+      hasExplicit = cal !== null || pro !== null || fat !== null || carbs !== null;
+    }
+  }
+
+  if (!hasExplicit) {
+    const fallback100 = computeDishNutritionClient(
+      [{ ingredientId: String(ing._id || ''), ingredientName: ing.name || '', quantity: 100, unit: 'g' }],
+      catalogIngredients
+    );
+    if (Number(fallback100?.calories) > 0 || Number(fallback100?.protein) > 0) {
+      const fbMicro = fallback100.micronutrients || {};
+      cal = Number(fallback100.calories) || 0;
+      pro = Number(fallback100.protein) || 0;
+      fat = Number(fallback100.fat) || 0;
+      carbs = Number(fallback100.carbs) || 0;
+      fiber = pickFiniteNumber(fallback100.fiber, fbMicro.fiber) ?? 0;
+      calciumMg = pickFiniteNumber(fallback100.calciumMg, fbMicro.calciumMg) ?? 0;
+      ironMg = pickFiniteNumber(fallback100.ironMg, fbMicro.ironMg) ?? 0;
+      zincMg = pickFiniteNumber(fallback100.zincMg, fbMicro.zincMg) ?? 0;
+      vitaminAMcg = pickFiniteNumber(fallback100.vitaminAMcg, fbMicro.vitaminAMcg) ?? 0;
+      vitaminCMg = pickFiniteNumber(fallback100.vitaminCMg, fbMicro.vitaminCMg) ?? 0;
+      vitaminDMcg = pickFiniteNumber(fallback100.vitaminDMcg, fbMicro.vitaminDMcg) ?? 0;
+      sodiumMg = pickFiniteNumber(fallback100.sodiumMg, fbMicro.sodiumMg) ?? 0;
+      hasExplicit = true;
+    }
+  }
+
+  return {
+    hasReference: hasExplicit,
+    calories: round1(cal || 0),
+    protein: round1(pro || 0),
+    fat: round1(fat || 0),
+    carbs: round1(carbs || 0),
+    fiber: round1(fiber || 0),
+    calciumMg: round1(calciumMg || 0),
+    ironMg: round1(ironMg || 0),
+    zincMg: round1(zincMg || 0),
+    vitaminAMcg: round1(vitaminAMcg || 0),
+    vitaminCMg: round1(vitaminCMg || 0),
+    vitaminDMcg: round1(vitaminDMcg || 0),
+    sodiumMg: round1(sodiumMg || 0)
+  };
+};
+
+/**
+ * Tính toán dinh dưỡng món ăn chính xác 100% theo công thức chuẩn Bộ Y tế:
+ *   Chỉ số dòng = round1((Định lượng g / 100) × Chỉ số trên 100g)
+ * Tổng món bằng đúng tổng các dòng làm tròn 1 chữ số thập phân để đối chiếu minh bạch tuyệt đối.
+ */
+const computeExactDishNutritionFromRecipe = (recipeRows = [], catalogIngredients = []) => {
+  const ingMap = new Map(catalogIngredients.map((ing) => [String(ing._id), ing]));
+  const rows = [];
+  const allergenSet = new Set();
+
+  let totalGrams = 0;
+  let totalCalories = 0;
+  let totalProtein = 0;
+  let totalFat = 0;
+  let totalCarbs = 0;
+  let totalFiber = 0;
+  let totalCalciumMg = 0;
+  let totalIronMg = 0;
+  let totalZincMg = 0;
+  let totalVitaminAMcg = 0;
+  let totalVitaminCMg = 0;
+  let totalVitaminDMcg = 0;
+  let totalSodiumMg = 0;
+
+  recipeRows.forEach((item, idx) => {
+    const ingId = String(item?.ingredientId || '').trim();
+    const ing =
+      (ingId ? ingMap.get(ingId) : null) ||
+      (item?.ingredientName
+        ? catalogIngredients.find(
+            (c) => normalizeFoodKeyVi(cleanFoodLabel(c.name)) === normalizeFoodKeyVi(cleanFoodLabel(item.ingredientName))
+          )
+        : null);
+
+    if (!ing) return;
+
+    if (Array.isArray(ing.allergens)) {
+      ing.allergens.forEach((al) => {
+        if (al) allergenSet.add(al);
+      });
+    }
+
+    const eq = resolveRecipeGramEquivalent(item.quantity, item.unit || 'g', ing);
+    const per100g = extractIngredientPer100gProfile(ing, catalogIngredients);
+    const factor = eq.grams / 100;
+
+    const rowCalories = round1(factor * per100g.calories);
+    const rowProtein = round1(factor * per100g.protein);
+    const rowFat = round1(factor * per100g.fat);
+    const rowCarbs = round1(factor * per100g.carbs);
+    const rowFiber = round1(factor * per100g.fiber);
+    const rowCalciumMg = round1(factor * per100g.calciumMg);
+    const rowIronMg = round1(factor * per100g.ironMg);
+    const rowZincMg = round1(factor * per100g.zincMg);
+    const rowVitaminAMcg = round1(factor * per100g.vitaminAMcg);
+    const rowVitaminCMg = round1(factor * per100g.vitaminCMg);
+    const rowVitaminDMcg = round1(factor * per100g.vitaminDMcg);
+    const rowSodiumMg = round1(factor * per100g.sodiumMg);
+
+    if (eq.grams > 0) {
+      totalGrams += eq.grams;
+      totalCalories += rowCalories;
+      totalProtein += rowProtein;
+      totalFat += rowFat;
+      totalCarbs += rowCarbs;
+      totalFiber += rowFiber;
+      totalCalciumMg += rowCalciumMg;
+      totalIronMg += rowIronMg;
+      totalZincMg += rowZincMg;
+      totalVitaminAMcg += rowVitaminAMcg;
+      totalVitaminCMg += rowVitaminCMg;
+      totalVitaminDMcg += rowVitaminDMcg;
+      totalSodiumMg += rowSodiumMg;
+    }
+
+    const qtyText = eq.needsConversionTag
+      ? `${eq.rawQty} ${eq.unitShort} (= ${round1(eq.grams)}${eq.baseSymbol})`
+      : `${round1(eq.grams)}${eq.baseSymbol}`;
+
+    const formulaText = `${qtyText} × ${per100g.calories} Kcal/100${eq.baseSymbol} = ${rowCalories} Kcal · P: ${rowProtein}g · L: ${rowFat}g · G: ${rowCarbs}g`;
+
+    const microHints = [
+      rowCalciumMg > 0 ? `Ca: ${rowCalciumMg}mg` : '',
+      rowIronMg > 0 ? `Fe: ${rowIronMg}mg` : '',
+      rowZincMg > 0 ? `Zn: ${rowZincMg}mg` : '',
+      rowFiber > 0 ? `Xơ: ${rowFiber}g` : '',
+      rowVitaminAMcg > 0 ? `VitA: ${rowVitaminAMcg}mcg` : '',
+      rowVitaminCMg > 0 ? `VitC: ${rowVitaminCMg}mg` : ''
+    ].filter(Boolean);
+
+    rows.push({
+      rowIndex: idx,
+      ingredientId: String(ing._id),
+      ingredientName: ing.name,
+      grams: round1(eq.grams),
+      baseSymbol: eq.baseSymbol,
+      hasReference: per100g.hasReference,
+      per100g,
+      calories: rowCalories,
+      protein: rowProtein,
+      fat: rowFat,
+      carbs: rowCarbs,
+      fiber: rowFiber,
+      calciumMg: rowCalciumMg,
+      ironMg: rowIronMg,
+      zincMg: rowZincMg,
+      vitaminAMcg: rowVitaminAMcg,
+      vitaminCMg: rowVitaminCMg,
+      vitaminDMcg: rowVitaminDMcg,
+      sodiumMg: rowSodiumMg,
+      formulaText,
+      microSummaryText: microHints.join(' · ')
+    });
+  });
+
+  const legacyClientResult = computeDishNutritionClient(recipeRows, catalogIngredients);
+  if (Array.isArray(legacyClientResult?.allergens)) {
+    legacyClientResult.allergens.forEach((al) => {
+      if (al) allergenSet.add(al);
+    });
+  }
+
+  const validRowsCount = rows.filter((r) => r.grams > 0).length;
+  const micronutrients = {
+    fiber: round1(totalFiber),
+    calciumMg: round1(totalCalciumMg),
+    ironMg: round1(totalIronMg),
+    zincMg: round1(totalZincMg),
+    vitaminAMcg: round1(totalVitaminAMcg),
+    vitaminCMg: round1(totalVitaminCMg),
+    vitaminDMcg: round1(totalVitaminDMcg),
+    sodiumMg: round1(totalSodiumMg)
+  };
+
+  return {
+    rows,
+    hasValidRows: validRowsCount > 0,
+    servingSizeGram: validRowsCount > 0 ? Math.max(10, round1(totalGrams)) : 150,
+    calories: round1(totalCalories),
+    protein: round1(totalProtein),
+    fat: round1(totalFat),
+    carbs: round1(totalCarbs),
+    ...micronutrients,
+    micronutrients,
+    allergens: [...allergenSet]
+  };
+};
+
 const dateToInput = (date) => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -514,6 +895,7 @@ export default function NutritionManagement() {
   const [showNewDishModal, setShowNewDishModal] = useState(false);
   const [editingDishId, setEditingDishId] = useState(null);
   const [newDishForm, setNewDishForm] = useState(createEmptyDishForm);
+  const [recipeIngFilter, setRecipeIngFilter] = useState('');
 
   const [showImportStockModal, setShowImportStockModal] = useState(false);
   const [showExportStockModal, setShowExportStockModal] = useState(false);
@@ -953,9 +1335,26 @@ export default function NutritionManagement() {
 
   const dishPagination = paginate(filteredDishes, dishPage);
 
-  const availableRecipeIngredients = recipeIngredients.length > 0 ? recipeIngredients : ingredients;
+  const availableRecipeIngredients = useMemo(() => {
+    const rawList = recipeIngredients.length > 0 ? recipeIngredients : ingredients;
+    return [...rawList].sort((a, b) => {
+      const aStd = a.isSystemStandard ? 1 : 0;
+      const bStd = b.isSystemStandard ? 1 : 0;
+      if (aStd !== bStd) return bStd - aStd;
+      return cleanFoodLabel(a.name).localeCompare(cleanFoodLabel(b.name), 'vi');
+    });
+  }, [recipeIngredients, ingredients]);
+
+  const ingredient100gLookupMap = useMemo(() => {
+    const map = new Map();
+    for (const ing of availableRecipeIngredients) {
+      map.set(String(ing._id), extractIngredientPer100gProfile(ing, availableRecipeIngredients));
+    }
+    return map;
+  }, [availableRecipeIngredients]);
+
   const liveDishModalComputed = useMemo(
-    () => computeDishNutritionClient(newDishForm.ingredients || [], availableRecipeIngredients),
+    () => computeExactDishNutritionFromRecipe(newDishForm.ingredients || [], availableRecipeIngredients),
     [newDishForm.ingredients, availableRecipeIngredients]
   );
 
@@ -1518,18 +1917,37 @@ export default function NutritionManagement() {
         (item) => !item.ingredientId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || !item.unit
       )
     ) {
-      showFeedback('error', 'Vui lòng điền đủ nguyên liệu và định lượng trên 1 suất ăn.');
+      showFeedback('error', 'Vui lòng chọn rõ nguyên liệu và nhập định lượng lớn hơn 0 cho từng dòng.');
       return;
     }
-    const isAuto = newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0;
+    const isAuto = newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows;
+    const mergedAllergens = isAuto
+      ? [...new Set([...(newDishForm.allergens || []), ...(liveDishModalComputed.allergens || [])])]
+      : newDishForm.allergens || [];
     const payload = {
       ...newDishForm,
       name: String(newDishForm.name || '').trim(),
-      calories: isAuto ? liveDishModalComputed.calories : Number(newDishForm.calories) || 0,
-      protein: isAuto ? liveDishModalComputed.protein : Number(newDishForm.protein) || 0,
-      fat: isAuto ? liveDishModalComputed.fat : Number(newDishForm.fat) || 0,
-      carbs: isAuto ? liveDishModalComputed.carbs : Number(newDishForm.carbs) || 0,
-      servingSizeGram: isAuto ? liveDishModalComputed.servingSizeGram : Math.max(10, Number(newDishForm.servingSizeGram) || 150)
+      allergens: mergedAllergens,
+      calories: isAuto ? liveDishModalComputed.calories : round1(Number(newDishForm.calories) || 0),
+      protein: isAuto ? liveDishModalComputed.protein : round1(Number(newDishForm.protein) || 0),
+      fat: isAuto ? liveDishModalComputed.fat : round1(Number(newDishForm.fat) || 0),
+      carbs: isAuto ? liveDishModalComputed.carbs : round1(Number(newDishForm.carbs) || 0),
+      ...(isAuto
+        ? {
+            fiber: liveDishModalComputed.fiber,
+            calciumMg: liveDishModalComputed.calciumMg,
+            ironMg: liveDishModalComputed.ironMg,
+            zincMg: liveDishModalComputed.zincMg,
+            vitaminAMcg: liveDishModalComputed.vitaminAMcg,
+            vitaminCMg: liveDishModalComputed.vitaminCMg,
+            vitaminDMcg: liveDishModalComputed.vitaminDMcg,
+            sodiumMg: liveDishModalComputed.sodiumMg,
+            micronutrients: liveDishModalComputed.micronutrients
+          }
+        : {}),
+      servingSizeGram: isAuto
+        ? liveDishModalComputed.servingSizeGram
+        : Math.max(10, round1(Number(newDishForm.servingSizeGram) || 150))
     };
     setSubmitting(true);
     try {
@@ -1558,6 +1976,7 @@ export default function NutritionManagement() {
   const openEditDishModal = (dish) => {
     setCloningDishSourceId(null);
     setEditingDishId(dish._id);
+    setRecipeIngFilter('');
     setNewDishForm({
       name: dish.name || '',
       category: dish.category || 'main_course',
@@ -1570,12 +1989,7 @@ export default function NutritionManagement() {
       nutritionQualityNote: dish.nutritionQualityNote || '',
       recipe: dish.recipe || '',
       allergens: dish.allergens || [],
-      ingredients: (dish.ingredients || []).map((item) => ({
-        ingredientId: String(item.ingredientId?._id || item.ingredientId || ''),
-        ingredientName: item.ingredientName || '',
-        quantity: item.quantity || '',
-        unit: item.unit || 'g'
-      }))
+      ingredients: normalizeDishIngredientsForEditor(dish.ingredients || [], availableRecipeIngredients)
     });
     setShowNewDishModal(true);
   };
@@ -1583,6 +1997,7 @@ export default function NutritionManagement() {
   const openCloneDishModal = (dish) => {
     setEditingDishId(null);
     setCloningDishSourceId(dish._id);
+    setRecipeIngFilter('');
     setNewDishForm({
       name: `${cleanFoodLabel(dish.name)} (Riêng của trường)`,
       category: dish.category || 'main_course',
@@ -1595,12 +2010,7 @@ export default function NutritionManagement() {
       nutritionQualityNote: dish.nutritionQualityNote || '',
       recipe: dish.recipe || '',
       allergens: dish.allergens || [],
-      ingredients: (dish.ingredients || []).map((item) => ({
-        ingredientId: String(item.ingredientId?._id || item.ingredientId || ''),
-        ingredientName: item.ingredientName || '',
-        quantity: item.quantity || '',
-        unit: item.unit || 'g'
-      }))
+      ingredients: normalizeDishIngredientsForEditor(dish.ingredients || [], availableRecipeIngredients)
     });
     setShowNewDishModal(true);
   };
@@ -2077,6 +2487,7 @@ export default function NutritionManagement() {
               onClick={() => {
                 setEditingDishId(null);
                 setCloningDishSourceId(null);
+                setRecipeIngFilter('');
                 setNewDishForm(createEmptyDishForm());
                 setShowNewDishModal(true);
               }}
@@ -4961,18 +5372,24 @@ export default function NutritionManagement() {
                   </label>
                   <label>
                     Định lượng 1 suất (g/ml){' '}
-                    {newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
-                      ? '(tự cộng)'
+                    {newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows
+                      ? '(tự cộng từ nguyên liệu)'
                       : '*'}
                     <input
                       type="number"
                       min="10"
+                      step="0.1"
                       required
+                      className={
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows
+                          ? 'nutrition-readonly-input'
+                          : undefined
+                      }
                       readOnly={
-                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows
                       }
                       value={
-                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.rows.length > 0
+                        newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows
                           ? liveDishModalComputed.servingSizeGram
                           : newDishForm.servingSizeGram
                       }
@@ -4990,7 +5407,234 @@ export default function NutritionManagement() {
                   </label>
                 </div>
 
-                {/* Chuyển đổi Tự động tính P-L-G từ nguyên liệu 100g hoặc Nhập tay */}
+                {/* BƯỚC 1: Bảng định lượng nguyên liệu 1 trẻ (chuẩn 100g Bộ Y tế — hiển thị rõ công thức nhân từng dòng) */}
+                <div className="nt-slot-box" style={{ marginTop: 12 }}>
+                  <div className="nt-slot-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <strong>
+                        Bảng định lượng nguyên liệu cho 1 trẻ ({newDishForm.ingredients.length} nguyên liệu)
+                      </strong>
+                      <small style={{ display: 'block', color: '#475569', fontSize: 12, marginTop: 2 }}>
+                        Công thức chuẩn Bộ Y tế: <code>(Định lượng g hoặc ml ÷ 100) × Chỉ số / 100g</code> (làm tròn 1 chữ số thập phân).
+                      </small>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {availableRecipeIngredients.length > 8 && (
+                        <input
+                          type="search"
+                          value={recipeIngFilter}
+                          onChange={(e) => setRecipeIngFilter(e.target.value)}
+                          placeholder="Tìm nhanh nguyên liệu 100g..."
+                          style={{
+                            minHeight: 36,
+                            padding: '5px 11px',
+                            borderRadius: 9,
+                            border: '1.5px solid #D8CA9E',
+                            background: '#FFFFFF',
+                            color: '#0F172A',
+                            fontSize: 12.5,
+                            width: 210
+                          }}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={newDishForm.ingredients.length >= availableRecipeIngredients.length}
+                        onClick={() => {
+                          setNewDishForm((old) => ({
+                            ...old,
+                            ingredients: [
+                              ...old.ingredients,
+                              {
+                                ingredientId: '',
+                                ingredientName: '',
+                                quantity: 30,
+                                unit: 'g'
+                              }
+                            ]
+                          }));
+                        }}
+                      >
+                        + Thêm nguyên liệu
+                      </button>
+                    </div>
+                  </div>
+
+                  {newDishForm.ingredients.length === 0 ? (
+                    <small style={{ color: '#475569', display: 'block', padding: '6px 0', fontSize: 13 }}>
+                      Bấm <strong>&ldquo;+ Thêm nguyên liệu&rdquo;</strong> rồi chọn thực phẩm từ danh mục chuẩn 100g Bộ Y tế để hệ thống tự động tính chính xác Kcal, Đạm (P), Béo (L), Tinh bột (G) và vi chất.
+                    </small>
+                  ) : (
+                    newDishForm.ingredients.map((item, idx) => {
+                      const matchedRow = liveDishModalComputed.rows.find((r) => r.rowIndex === idx);
+                      const currentIng = availableRecipeIngredients.find(
+                        (ing) => String(ing._id) === String(item.ingredientId)
+                      );
+                      const usedByOthers = new Set(
+                        newDishForm.ingredients
+                          .filter((_, r) => r !== idx && Boolean(newDishForm.ingredients[r]?.ingredientId))
+                          .map((cur) => String(cur.ingredientId))
+                      );
+                      const qNorm = normalizeFoodKeyVi(recipeIngFilter);
+                      const visibleSelectIngredients = qNorm
+                        ? availableRecipeIngredients.filter(
+                            (ing) =>
+                              String(ing._id) === String(item.ingredientId) ||
+                              normalizeFoodKeyVi(cleanFoodLabel(ing.name)).includes(qNorm)
+                          )
+                        : availableRecipeIngredients;
+
+                      return (
+                        <div key={`recipe-row-${idx}`} className="nutrition-recipe-card">
+                          <div className="nutrition-recipe-row">
+                            <select
+                              required
+                              aria-label={`Chọn nguyên liệu dòng ${idx + 1}`}
+                              value={item.ingredientId}
+                              onChange={(ev) => {
+                                const sel = availableRecipeIngredients.find(
+                                  (ing) => String(ing._id) === String(ev.target.value)
+                                );
+                                setNewDishForm((old) => ({
+                                  ...old,
+                                  ingredients: old.ingredients.map((cur, r) => {
+                                    if (r !== idx) return cur;
+                                    if (!sel) {
+                                      return { ...cur, ingredientId: '', ingredientName: '' };
+                                    }
+                                    const nextUnit = inferPortionUnitForIngredient(sel);
+                                    const hadPrevIng = Boolean(cur.ingredientId);
+                                    const prevGrams = hadPrevIng
+                                      ? resolveRecipeGramEquivalent(cur.quantity, cur.unit, currentIng).grams
+                                      : Number(cur.quantity) || 0;
+                                    const nextQty =
+                                      hadPrevIng && prevGrams > 0
+                                        ? round1(prevGrams)
+                                        : !hadPrevIng && Number(cur.quantity) > 0 && cur.quantity !== 30
+                                          ? round1(Number(cur.quantity))
+                                          : inferDefaultPortionQuantity(sel, nextUnit);
+                                    return {
+                                      ingredientId: String(sel._id),
+                                      ingredientName: sel.name,
+                                      quantity: nextQty,
+                                      unit: nextUnit
+                                    };
+                                  })
+                                }));
+                              }}
+                            >
+                              <option value="">-- Chọn nguyên liệu chuẩn 100g Bộ Y tế --</option>
+                              {visibleSelectIngredients.map((ing) => {
+                                const ref100 = ingredient100gLookupMap.get(String(ing._id));
+                                return (
+                                  <option
+                                    key={ing._id}
+                                    value={ing._id}
+                                    disabled={usedByOthers.has(String(ing._id))}
+                                  >
+                                    {ing.isSystemStandard ? '★ ' : ''}
+                                    {cleanFoodLabel(ing.name)}
+                                    {ref100?.hasReference
+                                      ? ` — ${ref100.calories} Kcal · P:${ref100.protein}g · L:${ref100.fat}g · G:${ref100.carbs}g /100g`
+                                      : ` (${formatUnitVi(ing.unit, ing.name)} · chưa có chỉ số /100g)`}
+                                  </option>
+                                );
+                              })}
+                            </select>
+
+                            <input
+                              type="number"
+                              min="0.1"
+                              step="any"
+                              required
+                              aria-label={`Định lượng nguyên liệu dòng ${idx + 1}`}
+                              placeholder="Định lượng"
+                              value={item.quantity}
+                              onChange={(ev) =>
+                                setNewDishForm((old) => ({
+                                  ...old,
+                                  ingredients: old.ingredients.map((cur, r) =>
+                                    r === idx ? { ...cur, quantity: ev.target.value } : cur
+                                  )
+                                }))
+                              }
+                            />
+
+                            <select
+                              aria-label={`Đơn vị tính dòng ${idx + 1}`}
+                              value={item.unit || 'g'}
+                              onChange={(ev) => {
+                                const nextUnit = ev.target.value;
+                                setNewDishForm((old) => ({
+                                  ...old,
+                                  ingredients: old.ingredients.map((cur, r) =>
+                                    r === idx
+                                      ? {
+                                          ...cur,
+                                          quantity: convertRecipeUnitQuantity(
+                                            cur.quantity,
+                                            cur.unit || 'g',
+                                            nextUnit,
+                                            currentIng
+                                          ),
+                                          unit: nextUnit
+                                        }
+                                      : cur
+                                  )
+                                }));
+                              }}
+                            >
+                              {RECIPE_PORTION_UNIT_OPTIONS.map((uOpt) => (
+                                <option key={uOpt.value} value={uOpt.value}>
+                                  {uOpt.label}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              onClick={() =>
+                                setNewDishForm((old) => ({
+                                  ...old,
+                                  ingredients: old.ingredients.filter((_, r) => r !== idx)
+                                }))
+                              }
+                            >
+                              Xóa
+                            </button>
+                          </div>
+
+                          {!item.ingredientId ? (
+                            <div className="nutrition-recipe-formula is-empty">
+                              <span>Hãy chọn tên nguyên liệu ở ô bên trái để tự động nhân hàm lượng chuẩn 100g.</span>
+                            </div>
+                          ) : matchedRow && !matchedRow.hasReference ? (
+                            <div className="nutrition-recipe-formula is-missing-ref">
+                              <span>
+                                Nguyên liệu kho tự tạo này chưa khai báo chỉ số /100g (đang tính 0 Kcal). Hãy ưu tiên chọn nguyên liệu có dấu ★ Chuẩn Bộ Y tế hoặc khai báo chỉ số /100g.
+                              </span>
+                            </div>
+                          ) : matchedRow ? (
+                            <div className="nutrition-recipe-formula">
+                              <span>
+                                <strong>{matchedRow.formulaText}</strong>
+                              </span>
+                              {matchedRow.microSummaryText ? (
+                                <small style={{ color: '#166534', fontWeight: 700 }}>
+                                  Vi chất: {matchedRow.microSummaryText}
+                                </small>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* BƯỚC 2: Tổng hợp Kcal - P - L - G & Vi chất (Khóa readOnly khi ở chế độ Tự động tính từ nguyên liệu) */}
                 <div className="nt-slot-box" style={{ marginTop: 12 }}>
                   <div className="nt-slot-head" style={{ flexWrap: 'wrap', gap: 8 }}>
                     <strong>Phương thức tính Hàm lượng Dinh dưỡng (trên 1 suất trẻ)</strong>
@@ -5000,7 +5644,7 @@ export default function NutritionManagement() {
                         className={`finance-filter-pill ${newDishForm.nutritionSourceMode === 'auto_from_ingredients' ? 'is-active' : ''}`}
                         onClick={() => setNewDishForm((prev) => ({ ...prev, nutritionSourceMode: 'auto_from_ingredients' }))}
                       >
-                        Tự động tính từ nguyên liệu (chuẩn 100g)
+                        Tự động tính từ định lượng nguyên liệu (chuẩn 100g Bộ Y tế)
                       </button>
                       <button
                         type="button"
@@ -5009,10 +5653,13 @@ export default function NutritionManagement() {
                           setNewDishForm((prev) => ({
                             ...prev,
                             nutritionSourceMode: 'manual',
-                            calories: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.calories : prev.calories,
-                            protein: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.protein : prev.protein,
-                            fat: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.fat : prev.fat,
-                            carbs: liveDishModalComputed.rows.length > 0 ? liveDishModalComputed.carbs : prev.carbs
+                            calories: liveDishModalComputed.hasValidRows ? liveDishModalComputed.calories : prev.calories,
+                            protein: liveDishModalComputed.hasValidRows ? liveDishModalComputed.protein : prev.protein,
+                            fat: liveDishModalComputed.hasValidRows ? liveDishModalComputed.fat : prev.fat,
+                            carbs: liveDishModalComputed.hasValidRows ? liveDishModalComputed.carbs : prev.carbs,
+                            servingSizeGram: liveDishModalComputed.hasValidRows
+                              ? liveDishModalComputed.servingSizeGram
+                              : prev.servingSizeGram
                           }))
                         }
                       >
@@ -5021,48 +5668,107 @@ export default function NutritionManagement() {
                     </div>
                   </div>
 
-                  {newDishForm.nutritionSourceMode === 'manual' && (
-                    <div className="form-grid" style={{ marginTop: 10 }}>
-                      <label>
-                        Năng lượng (Kcal / suất) *
-                        <input
-                          type="number"
-                          min="0"
-                          required
-                          value={newDishForm.calories}
-                          onChange={(e) => setNewDishForm({ ...newDishForm, calories: Number(e.target.value) })}
-                        />
-                      </label>
-                      <label>
-                        Đạm — Protein (g)
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          value={newDishForm.protein}
-                          onChange={(e) => setNewDishForm({ ...newDishForm, protein: Number(e.target.value) })}
-                        />
-                      </label>
-                      <label>
-                        Chất béo — Lipid (g)
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          value={newDishForm.fat}
-                          onChange={(e) => setNewDishForm({ ...newDishForm, fat: Number(e.target.value) })}
-                        />
-                      </label>
-                      <label>
-                        Tinh bột — Carb (g)
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          value={newDishForm.carbs}
-                          onChange={(e) => setNewDishForm({ ...newDishForm, carbs: Number(e.target.value) })}
-                        />
-                      </label>
+                  {newDishForm.nutritionSourceMode === 'auto_from_ingredients' && (
+                    <div className="nutrition-auto-lock-note" role="status">
+                      Đang tự cộng dồn chính xác từ bảng nguyên liệu bên trên; chuyển sang Nhập tay nếu muốn tự điền.
+                    </div>
+                  )}
+
+                  <div className="form-grid" style={{ marginTop: 10 }}>
+                    <label>
+                      Năng lượng (Kcal / suất) *
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        required
+                        readOnly={newDishForm.nutritionSourceMode === 'auto_from_ingredients'}
+                        className={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? 'nutrition-readonly-input'
+                            : undefined
+                        }
+                        value={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? liveDishModalComputed.calories
+                            : newDishForm.calories
+                        }
+                        onChange={(e) => setNewDishForm({ ...newDishForm, calories: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      Đạm — Protein P (g)
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        readOnly={newDishForm.nutritionSourceMode === 'auto_from_ingredients'}
+                        className={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? 'nutrition-readonly-input'
+                            : undefined
+                        }
+                        value={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? liveDishModalComputed.protein
+                            : newDishForm.protein
+                        }
+                        onChange={(e) => setNewDishForm({ ...newDishForm, protein: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      Chất béo — Lipid L (g)
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        readOnly={newDishForm.nutritionSourceMode === 'auto_from_ingredients'}
+                        className={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? 'nutrition-readonly-input'
+                            : undefined
+                        }
+                        value={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? liveDishModalComputed.fat
+                            : newDishForm.fat
+                        }
+                        onChange={(e) => setNewDishForm({ ...newDishForm, fat: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      Tinh bột — Glucid G (g)
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        readOnly={newDishForm.nutritionSourceMode === 'auto_from_ingredients'}
+                        className={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? 'nutrition-readonly-input'
+                            : undefined
+                        }
+                        value={
+                          newDishForm.nutritionSourceMode === 'auto_from_ingredients'
+                            ? liveDishModalComputed.carbs
+                            : newDishForm.carbs
+                        }
+                        onChange={(e) => setNewDishForm({ ...newDishForm, carbs: Number(e.target.value) })}
+                      />
+                    </label>
+                  </div>
+
+                  {newDishForm.nutritionSourceMode === 'auto_from_ingredients' && liveDishModalComputed.hasValidRows && (
+                    <div className="nutrition-micro-strip" aria-label="Tổng hợp vi chất tự động từ nguyên liệu">
+                      <strong style={{ color: '#166534' }}>Vi chất tự cộng dồn / 1 suất:</strong>
+                      <span className="nutrition-micro-chip">Canxi: {liveDishModalComputed.calciumMg} mg</span>
+                      <span className="nutrition-micro-chip">Sắt: {liveDishModalComputed.ironMg} mg</span>
+                      <span className="nutrition-micro-chip">Kẽm: {liveDishModalComputed.zincMg} mg</span>
+                      <span className="nutrition-micro-chip">Chất xơ: {liveDishModalComputed.fiber} g</span>
+                      <span className="nutrition-micro-chip">Vitamin A: {liveDishModalComputed.vitaminAMcg} mcg</span>
+                      <span className="nutrition-micro-chip">Vitamin C: {liveDishModalComputed.vitaminCMg} mg</span>
+                      <span className="nutrition-micro-chip">Vitamin D: {liveDishModalComputed.vitaminDMcg} mcg</span>
+                      <span className="nutrition-micro-chip">Natri: {liveDishModalComputed.sodiumMg} mg</span>
                     </div>
                   )}
 
@@ -5077,134 +5783,6 @@ export default function NutritionManagement() {
                       title="HÀM LƯỢNG DINH DƯỠNG 1 KHẨU PHẦN BÉ"
                     />
                   </div>
-                </div>
-
-                {/* Bảng định lượng nguyên liệu 1 trẻ (chống chọn trùng lặp + hiển thị Kcal từng dòng) */}
-                <div className="nt-slot-box" style={{ marginTop: '12px' }}>
-                  <div className="nt-slot-head">
-                    <strong>Định lượng nguyên liệu cho 1 trẻ ({newDishForm.ingredients.length} nguyên liệu)</strong>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      disabled={newDishForm.ingredients.length >= availableRecipeIngredients.length}
-                      onClick={() => {
-                        const usedIds = new Set(newDishForm.ingredients.map((r) => String(r.ingredientId)));
-                        const nextIng = availableRecipeIngredients.find((ing) => !usedIds.has(String(ing._id)));
-                        if (!nextIng) {
-                          showFeedback('warning', 'Đã chọn hết danh sách nguyên liệu hiện có.');
-                          return;
-                        }
-                        const defaultQty =
-                          nextIng.unit === 'kg' || nextIng.unit === 'l'
-                            ? 0.04
-                            : nextIng.unit === 'piece' || nextIng.unit === 'box'
-                              ? 1
-                              : 30;
-                        setNewDishForm((old) => ({
-                          ...old,
-                          ingredients: [
-                            ...old.ingredients,
-                            {
-                              ingredientId: String(nextIng._id),
-                              ingredientName: nextIng.name,
-                              quantity: defaultQty,
-                              unit: nextIng.unit || 'g'
-                            }
-                          ]
-                        }));
-                      }}
-                    >
-                      + Thêm nguyên liệu
-                    </button>
-                  </div>
-
-                  {newDishForm.ingredients.length === 0 ? (
-                    <small style={{ color: '#58677E', display: 'block', padding: '4px 0' }}>
-                      Bấm <strong>&ldquo;+ Thêm nguyên liệu&rdquo;</strong> để hệ thống tự tính Kcal, Đạm, Béo, Tinh bột và đối chiếu tồn kho thực phẩm.
-                    </small>
-                  ) : (
-                    newDishForm.ingredients.map((item, idx) => {
-                      const matchedRow = liveDishModalComputed.rows.find((r) => r.rowIndex === idx);
-                      const usedByOthers = new Set(
-                        newDishForm.ingredients
-                          .filter((_, r) => r !== idx)
-                          .map((cur) => String(cur.ingredientId))
-                      );
-                      return (
-                        <div key={`${item.ingredientId}-${idx}`} className="nutrition-recipe-row" style={{ marginTop: '8px' }}>
-                          <select
-                            required
-                            value={item.ingredientId}
-                            onChange={(ev) => {
-                              const sel = availableRecipeIngredients.find((ing) => String(ing._id) === ev.target.value);
-                              setNewDishForm((old) => ({
-                                ...old,
-                                ingredients: old.ingredients.map((cur, r) =>
-                                  r === idx
-                                    ? {
-                                        ingredientId: sel?._id || '',
-                                        ingredientName: sel?.name || '',
-                                        quantity: cur.quantity || 30,
-                                        unit: sel?.unit || 'g'
-                                      }
-                                    : cur
-                                )
-                              }));
-                            }}
-                          >
-                            <option value="">-- Chọn nguyên liệu --</option>
-                            {availableRecipeIngredients.map((ing) => (
-                              <option
-                                key={ing._id}
-                                value={ing._id}
-                                disabled={usedByOthers.has(String(ing._id))}
-                              >
-                                {ing.isSystemStandard ? '★ ' : ''}
-                                {cleanFoodLabel(ing.name)} ({formatUnitVi(ing.unit, ing.name)}
-                                {ing.caloriesPer100g ? ` · ${ing.caloriesPer100g} Kcal/100g` : ''})
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="number"
-                            min="0.001"
-                            step="any"
-                            required
-                            placeholder="Lượng / trẻ"
-                            value={item.quantity}
-                            onChange={(ev) =>
-                              setNewDishForm((old) => ({
-                                ...old,
-                                ingredients: old.ingredients.map((cur, r) =>
-                                  r === idx ? { ...cur, quantity: ev.target.value } : cur
-                                )
-                              }))
-                            }
-                          />
-                          <span>
-                            {item.unit ? formatUnitVi(item.unit, item.ingredientName) : 'ĐVT'}
-                            {matchedRow ? (
-                              <small style={{ display: 'block', fontSize: 11, color: '#1E6A34', fontWeight: 700 }}>
-                                {matchedRow.calories} Kcal
-                              </small>
-                            ) : null}
-                          </span>
-                          <button
-                            type="button"
-                            className="button button-secondary"
-                            onClick={() =>
-                              setNewDishForm((old) => ({
-                                ...old,
-                                ingredients: old.ingredients.filter((_, r) => r !== idx)
-                              }))
-                            }
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
                 </div>
 
                 <div className="nt-slot-box" style={{ marginTop: '12px' }}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import api from '../api/axiosConfig';
 import Icon from './Icon';
 import { queueGuardOperation } from '../utils/guardOfflineQueue';
@@ -305,14 +306,28 @@ export function GuardDeliveryPanel({ date, onOfflineQueued }) {
   );
 }
 
-export function GuardEmergencyPanel({ onChanged }) {
+export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onConsumeAutoOpen }) {
   const storedUser = getStoredUser() || {};
   const canResolveEmergency =
-    ['admin', 'principal'].includes(storedUser.role) || isGeneralSupervisorTeacher(storedUser);
+    ['guard', 'admin', 'principal', 'general_supervisor'].includes(storedUser.role) ||
+    isGeneralSupervisorTeacher(storedUser);
   const [active, setActive] = useState(null);
   const [form, setForm] = useState(emergencyInitial);
+  const [resolveModalOpen, setResolveModalOpen] = useState(false);
   const [resolutionNote, setResolutionNote] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
   const [state, setState] = useState({ loading: true, saving: false, error: '', success: '' });
+
+  const showToast = useCallback((msg) => {
+    setToastMsg(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return undefined;
+    const timer = window.setTimeout(() => setToastMsg(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMsg]);
 
   const load = useCallback(async () => {
     try {
@@ -335,15 +350,41 @@ export function GuardEmergencyPanel({ onChanged }) {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (autoOpenResolve && active && canResolveEmergency) {
+      setModalError('');
+      setResolveModalOpen(true);
+      onConsumeAutoOpen?.();
+    }
+  }, [autoOpenResolve, active, canResolveEmergency, onConsumeAutoOpen]);
+
+  useEffect(() => {
+    if (!resolveModalOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !state.saving) {
+        setResolveModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [resolveModalOpen, state.saving]);
+
   const activate = async (event) => {
     event.preventDefault();
     if (state.saving) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-      await api.post('/guard/emergency-mode', form);
+      const res = await api.post('/guard/emergency-mode', form);
       setForm(emergencyInitial);
-      await Promise.all([load(), Promise.resolve(onChanged?.())]);
-      setState((old) => ({ ...old, saving: false, success: 'Đã phát cảnh báo khẩn cấp toàn trường.' }));
+      const msg = res.data?.message || 'Đã phát cảnh báo khẩn cấp toàn trường.';
+      await Promise.all([load(), Promise.resolve(onChanged?.(msg))]);
+      showToast(msg);
+      setState((old) => ({ ...old, saving: false, success: msg }));
     } catch (error) {
       setState((old) => ({
         ...old,
@@ -353,25 +394,92 @@ export function GuardEmergencyPanel({ onChanged }) {
     }
   };
 
-  const resolve = async () => {
+  const openResolveDialog = () => {
     if (state.saving || !active?._id) return;
+    setModalError('');
+    setResolveModalOpen(true);
+  };
+
+  const resolve = async (event) => {
+    if (event?.preventDefault) event.preventDefault();
+    if (state.saving || !active?._id) return;
+    const trimmed = resolutionNote.trim();
+    if (trimmed.length < 5) {
+      setModalError('Vui lòng nhập lý do xác nhận cổng/trường đã an toàn tối thiểu 5 ký tự.');
+      return;
+    }
     try {
+      setModalError('');
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-      await api.patch(`/guard/emergency-mode/${active._id}/resolve`, { resolutionNote });
+      const res = await api.patch(`/guard/emergency-mode/${active._id}/resolve`, {
+        resolutionNote: trimmed
+      });
+      const msg = res.data?.message || 'Đã giải tỏa chế độ khẩn cấp toàn trường an toàn.';
       setResolutionNote('');
-      await Promise.all([load(), Promise.resolve(onChanged?.())]);
-      setState((old) => ({ ...old, saving: false, success: 'Đã kết thúc chế độ khẩn cấp.' }));
+      setResolveModalOpen(false);
+      await Promise.all([load(), Promise.resolve(onChanged?.(msg))]);
+      showToast(msg);
+      setState((old) => ({ ...old, saving: false, success: msg }));
     } catch (error) {
+      const errMsg = error.response?.data?.message || 'Không thể giải tỏa chế độ khẩn cấp.';
+      setModalError(errMsg);
       setState((old) => ({
         ...old,
         saving: false,
-        error: error.response?.data?.message || 'Không thể kết thúc.'
+        error: errMsg
       }));
     }
   };
 
+  const trimmedLen = resolutionNote.trim().length;
+
   return (
     <section className="guard-emergency-page">
+      {toastMsg &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              position: 'fixed',
+              top: 20,
+              right: 20,
+              zIndex: 9999,
+              maxWidth: 420,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: '#065F46',
+              color: '#FFFFFF',
+              boxShadow: '0 14px 34px rgba(15, 23, 42, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 13.5,
+              fontWeight: 700
+            }}
+          >
+            <Icon name="checkCircle" size={18} />
+            <span style={{ flex: 1 }}>{toastMsg}</span>
+            <button
+              type="button"
+              onClick={() => setToastMsg('')}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#A7F3D0',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontSize: 15
+              }}
+              aria-label="Đóng thông báo"
+            >
+              ✕
+            </button>
+          </div>,
+          document.body
+        )}
+
       {state.error && <div className="form-error">{state.error}</div>}
       {state.success && <div className="timekeeping-notice success">{state.success}</div>}
       {active ? (
@@ -388,23 +496,18 @@ export function GuardEmergencyPanel({ onChanged }) {
             <p>{active.instructions}</p>
           </div>
           {canResolveEmergency && (
-            <div className="guard-emergency-resolve">
-              <label>
-                Kết quả xử lý & căn cứ giải tỏa *
-                <textarea
-                  value={resolutionNote}
-                  maxLength="1000"
-                  placeholder="Nhập kết quả kiểm tra an toàn trước khi kết thúc khẩn cấp..."
-                  onChange={(event) => setResolutionNote(event.target.value)}
-                />
-              </label>
+            <div className="guard-emergency-resolve" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
+              <small style={{ color: '#475569', fontWeight: 600 }}>
+                Khi đã kiểm tra cổng và khuôn viên trường an toàn, bấm nút dưới đây để lập biên bản giải tỏa báo động:
+              </small>
               <button
                 type="button"
                 className="button button-primary"
-                disabled={state.saving || !resolutionNote.trim()}
-                onClick={resolve}
+                disabled={state.saving}
+                onClick={openResolveDialog}
               >
-                {state.saving ? 'Đang xử lý...' : 'Kết thúc chế độ khẩn cấp'}
+                <Icon name="shield" size={16} />
+                {state.saving ? 'Đang xử lý...' : 'Giải tỏa báo động khẩn cấp'}
               </button>
             </div>
           )}
@@ -457,6 +560,143 @@ export function GuardEmergencyPanel({ onChanged }) {
           </div>
         </form>
       )}
+
+      {/* Hộp thoại xác nhận bắt buộc nhập lý do an toàn >= 5 ký tự trước khi giải tỏa khẩn cấp (BV-07) */}
+      {resolveModalOpen &&
+        active &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="guard-resolve-emergency-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !state.saving) {
+                setResolveModalOpen(false);
+              }
+            }}
+          >
+            <form
+              className="content-card student-form"
+              style={{
+                width: 'min(540px, calc(100vw - 28px))',
+                padding: '22px 24px',
+                borderRadius: 18,
+                background: '#FFFFFF',
+                boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)',
+                display: 'grid',
+                gap: 14
+              }}
+              onSubmit={resolve}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="card-heading" style={{ marginBottom: 0 }}>
+                <div>
+                  <p className="card-kicker" style={{ color: '#047857', fontWeight: 800 }}>
+                    BIÊN BẢN XÁC NHẬN AN TOÀN CỔNG &amp; TRƯỜNG HỌC
+                  </p>
+                  <h2 id="guard-resolve-emergency-title" style={{ margin: '4px 0 0', fontSize: 18.5 }}>
+                    Giải tỏa báo động khẩn cấp
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={state.saving}
+                  onClick={() => setResolveModalOpen(false)}
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  fontSize: 13,
+                  color: '#7F1D1D'
+                }}
+              >
+                <strong>Tình huống đang bật:</strong> {active.title} ({String(active.level || '').toUpperCase()})
+                <div style={{ marginTop: 3, color: '#991B1B' }}>{active.instructions}</div>
+              </div>
+
+              {modalError && (
+                <div className="form-error" role="alert" style={{ margin: 0 }}>
+                  {modalError}
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gap: 8 }}>
+                <label style={{ fontWeight: 700, fontSize: 13.5, color: '#0F172A' }}>
+                  Lý do xác nhận cổng / trường đã an toàn (tối thiểu 5 ký tự) *
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    required
+                    value={resolutionNote}
+                    onChange={(event) => {
+                      setResolutionNote(event.target.value);
+                      if (modalError) setModalError('');
+                    }}
+                    placeholder="Ví dụ: Đã kiểm tra toàn bộ cổng chính và khuôn viên trường, xác nhận an toàn tuyệt đối..."
+                    style={{ marginTop: 6, fontSize: 14 }}
+                  />
+                </label>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {[
+                    'Đã kiểm tra cổng chính và khuôn viên trường an toàn',
+                    'Đã xử lý dứt điểm tình huống và mở lại lưu thông cổng',
+                    'Hoàn tất diễn tập khẩn cấp, toàn trường trở lại bình thường'
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className="finance-filter-pill"
+                      style={{ fontSize: 12 }}
+                      onClick={() => {
+                        setResolutionNote(preset);
+                        if (modalError) setModalError('');
+                      }}
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <small style={{ color: trimmedLen >= 5 ? '#15803D' : '#B45309', fontWeight: 600 }}>
+                  {trimmedLen >= 5
+                    ? `✓ Đã đủ điều kiện xác nhận (${trimmedLen}/1000 ký tự — hệ thống sẽ ghi nhận vào Nhật ký kiểm toán AuditLog).`
+                    : `Cần nhập thêm tối thiểu ${5 - trimmedLen} ký tự để xác nhận giải tỏa khẩn cấp.`}
+                </small>
+              </div>
+
+              <div className="form-actions" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={state.saving}
+                  onClick={() => setResolveModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="button button-primary"
+                  disabled={state.saving || trimmedLen < 5}
+                >
+                  <Icon name="check" size={16} />
+                  {state.saving ? 'Đang giải tỏa...' : 'Xác nhận giải tỏa báo động'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

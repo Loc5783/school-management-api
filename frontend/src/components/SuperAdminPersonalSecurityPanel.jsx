@@ -542,12 +542,23 @@ export default function SuperAdminPersonalSecurityPanel({
             </div>
           </div>
 
-          {me?.twoFactorSetupRequired && (
+          {(me?.twoFactorRecommended || me?.twoFactorSetupRequired) && !twoFactorEnabled && (
             <div
-              role="alert"
-              style={{ margin: '4px 0 12px', padding: '12px 14px', borderRadius: 12, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontWeight: 700 }}
+              role="status"
+              style={{
+                margin: '4px 0 12px',
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: me?.twoFactorSetupRequired ? '#FEF2F2' : '#FFFBEB',
+                border: me?.twoFactorSetupRequired ? '1px solid #FCA5A5' : '1px solid #FDE68A',
+                color: me?.twoFactorSetupRequired ? '#991B1B' : '#92400E',
+                fontWeight: 600,
+                fontSize: 13.5
+              }}
             >
-              Hệ thống đã có trường đang hoạt động. Tài khoản Quản trị Tổng vào được mọi trường nên BẮT BUỘC bật Xác thực 2 lớp ngay.
+              {me?.twoFactorSetupRequired
+                ? 'Hệ thống đã có trường đang hoạt động. Tài khoản Quản trị Tổng cần bật Xác thực 2 lớp để bảo mật phiên điều hành.'
+                : 'Khuyến nghị bảo mật: Hệ thống đã có trường đang hoạt động — bạn nên bật Xác thực 2 lớp (Gmail OTP hoặc Authenticator QR) để bảo vệ tài khoản Quản trị Tổng.'}
             </div>
           )}
 

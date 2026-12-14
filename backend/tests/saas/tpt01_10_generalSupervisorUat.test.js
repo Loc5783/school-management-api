@@ -493,7 +493,7 @@ describe('UAT Tổng phụ trách (tpt_hoanglan): TPT-01 -> TPT-10 trên trườ
       .put(`/api/nutrition/dishes/${clonedDish._id}`)
       .set('Authorization', `Bearer ${tokens.tpt}`)
       .send({
-        name: 'Nước cam sành tươi pha ấm mật ong (Riêng trường Họa Mi)',
+        name: 'Nước cam sành tươi pha ấm ít đường (Riêng trường Họa Mi)',
         category: clonedDish.category,
         calories: Math.max(Number(clonedDish.calories) || 65, 65),
         protein: Number(clonedDish.protein) || 1,

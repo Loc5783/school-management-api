@@ -548,8 +548,9 @@ const hasLiveTenants = async () => {
 };
 
 const disableAdmin2fa = async (admin, totpCode) => {
+  const strictEnforce = process.env.SUPERADMIN_ENFORCE_2FA === 'true';
   if (admin.twoFactorEnabled) {
-    if (await hasLiveTenants()) {
+    if (strictEnforce && (await hasLiveTenants())) {
       const err = new Error('Hệ thống đã có trường đang hoạt động: không được tắt Xác thực 2 lớp của Quản trị Tổng. Có thể đổi phương thức (Ứng dụng / Gmail) thay vì tắt.');
       err.statusCode = 409;
       err.code = 'SUPERADMIN_2FA_REQUIRED';

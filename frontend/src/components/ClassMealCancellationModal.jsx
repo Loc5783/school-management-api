@@ -117,7 +117,10 @@ export default function ClassMealCancellationModal({
           ? listStudents({ classroomId, status: 'enrolled', limit: 200 }).catch(() => null)
           : Promise.resolve(null)
       ]);
-      setExistingList((res.data?.data || []).filter((item) => item.status !== 'cancelled'));
+      const sorted = (res.data?.data || [])
+        .filter((item) => item.status !== 'cancelled')
+        .sort((a, b) => String(a.targetDateKey || '').localeCompare(String(b.targetDateKey || '')));
+      setExistingList(sorted);
       if (rosterRes) {
         const list = rosterRes.data?.data || rosterRes.data?.students || [];
         if (Array.isArray(list)) setFetchedStudents(list);
@@ -204,9 +207,10 @@ export default function ClassMealCancellationModal({
         reason: reason.trim(),
         billingPolicy
       });
-      setNotice(res.data?.message || 'Đã gửi phiếu báo cắt suất ăn thành công.');
+      const msg = res.data?.message || 'Đã gửi phiếu báo cắt suất ăn thành công.';
+      setNotice(msg);
       await loadExisting();
-      onSuccess?.(res.data?.data);
+      onSuccess?.(res.data?.data, msg);
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể lưu phiếu báo cắt suất.');
     } finally {
@@ -216,16 +220,21 @@ export default function ClassMealCancellationModal({
 
   const handleCancelExisting = async (item) => {
     if (submitting) return;
-    if (!(await confirmAction(`Hủy phiếu báo cắt suất "${item.title}" ngày ${formatDateVN(item.targetDateKey)}?`))) {
+    if (
+      !(await confirmAction(
+        `Xác nhận hủy phiếu báo cắt suất "${item.title}" ngày ${formatDateVN(item.targetDateKey)}? Số suất ăn sẽ được khôi phục lại cho Bếp bán trú.`
+      ))
+    ) {
       return;
     }
     setSubmitting(true);
     setError('');
     try {
       const res = await cancelMealCancellation(item._id);
-      setNotice(res.data?.message || 'Đã hủy phiếu báo cắt suất.');
+      const msg = res.data?.message || 'Đã hủy phiếu báo cắt suất và khôi phục lại số suất nấu cho Bếp.';
+      setNotice(msg);
       await loadExisting();
-      onSuccess?.();
+      onSuccess?.(null, msg);
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể hủy phiếu báo cắt suất.');
     } finally {
@@ -535,10 +544,10 @@ export default function ClassMealCancellationModal({
             </button>
           </div>
 
-          {/* Danh sách các phiếu báo cắt suất sắp tới của lớp */}
+          {/* Danh sách các phiếu báo cắt suất đã đăng ký của lớp (GV-12) */}
           <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 12 }}>
             <strong style={{ display: 'block', fontSize: 13.5, color: '#334155', marginBottom: 8 }}>
-              Lịch cắt suất sắp tới của lớp ({existingList.length})
+              Phiếu báo cắt suất đã đăng ký của lớp ({existingList.length})
             </strong>
             {loadingList ? (
               <small style={{ color: '#64748B' }}>Đang tải lịch cắt suất...</small>
@@ -555,27 +564,38 @@ export default function ClassMealCancellationModal({
                       alignItems: 'center',
                       flexWrap: 'wrap',
                       gap: 8,
-                      padding: '8px 12px',
+                      padding: '9px 12px',
                       borderRadius: 9,
                       background: '#F8FAFC',
                       border: '1px solid #CBD5E1',
                       fontSize: 12.8
                     }}
                   >
-                    <div>
+                    <div style={{ display: 'grid', gap: 2 }}>
                       <strong>
                         Ngày {formatDateVN(item.targetDateKey)} — {item.title}
                       </strong>
                       <div style={{ color: '#475569' }}>
-                        Cắt:{' '}
-                        {(item.cancelledMeals || [])
-                          .map((m) => MEAL_OPTIONS.find((o) => o.key === m)?.label.split(' (')[0] || m)
-                          .join(', ')}{' '}
-                        · {item.scope === 'entire_class' ? 'Cả lớp' : `${item.studentIds?.length || 0} bé`} ·{' '}
+                        Bữa cắt:{' '}
+                        <strong>
+                          {(item.cancelledMeals || [])
+                            .map((m) => MEAL_OPTIONS.find((o) => o.key === m)?.label.split(' (')[0] || m)
+                            .join(', ')}
+                        </strong>{' '}
+                        · Phạm vi:{' '}
+                        <strong>
+                          {item.scope === 'entire_class' ? 'Cả lớp' : `${item.studentIds?.length || 0} học sinh`}
+                        </strong>{' '}
+                        ·{' '}
                         {item.billingPolicy === 'refund_to_parent'
                           ? `Hoàn ${Math.round((item.mealCreditWeight || 0) * 100)}% ngày ăn`
                           : 'Đổi sang quỹ liên hoan'}
                       </div>
+                      {item.reason && (
+                        <div style={{ color: '#64748B', fontSize: 12.2 }}>
+                          Lý do / Ghi chú: {item.reason}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                       <span
@@ -597,11 +617,19 @@ export default function ClassMealCancellationModal({
                         <button
                           type="button"
                           className="button button-secondary"
-                          style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                          style={{
+                            minHeight: 31,
+                            padding: '0 11px',
+                            fontSize: 12,
+                            borderColor: '#FCA5A5',
+                            background: '#FEF2F2',
+                            color: '#B91C1C',
+                            fontWeight: 700
+                          }}
                           disabled={submitting}
                           onClick={() => handleCancelExisting(item)}
                         >
-                          Hủy phiếu
+                          Hủy phiếu cắt suất
                         </button>
                       )}
                     </div>

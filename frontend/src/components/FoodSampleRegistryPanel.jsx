@@ -9,17 +9,20 @@
  * 4. Lưu tối thiểu đủ >= 24 giờ kể từ khi lấy mẫu xong; hết 24 giờ nếu không có nghi ngờ ngộ độc thực phẩm mới được hủy mẫu & ghi Sổ Mẫu số 5
  *    (cảnh báo đỏ nếu để tồn đọng quá 48 giờ trong tủ lưu mẫu chưa hủy vệ sinh hộp).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
+import { getStoredUser } from '../utils/storage';
+import { getEmployees } from '../api/hr';
 import {
   bulkCreateFoodSamples,
   bulkDisposeFoodSamples,
   createFoodSample,
   disposeFoodSample,
   getFoodSamples,
-  getKitchenSafetyDay
+  getKitchenSafetyDay,
+  getKitchenStaff
 } from '../api/nutrition';
 
 const MEAL_LABELS = {
@@ -36,6 +39,327 @@ const SAMPLE_STATUS_META = {
   investigating: { label: 'Đang niêm phong kiểm tra', cls: 'is-unpaid' },
   sent_to_lab: { label: 'Đã gửi xét nghiệm ATTP', cls: 'is-partial' }
 };
+
+const STAFF_POSITION_LABELS_VI = {
+  head_chef: 'Bếp trưởng',
+  sous_chef: 'Phó bếp',
+  chef: 'Đầu bếp chính',
+  prep_cook: 'Nhân viên sơ chế / Nấu ăn',
+  kitchen_helper: 'Phụ bếp / Cấp dưỡng',
+  storekeeper: 'Thủ kho thực phẩm',
+  dietitian: 'Nhân viên dinh dưỡng',
+  cleaner: 'Tạp vụ / Vệ sinh bếp',
+  principal: 'Hiệu trưởng',
+  vice_principal: 'Phó hiệu trưởng',
+  general_supervisor: 'Tổng phụ trách',
+  head_teacher: 'Quản lý chuyên môn / Tổng phụ trách',
+  nurse: 'Nhân viên Y tế trường',
+  admin: 'Quản trị trường',
+  hr: 'Nhân sự (HR)',
+  accountant: 'Kế toán bán trú',
+  chief_accountant: 'Kế toán trưởng',
+  teacher: 'Giáo viên'
+};
+
+/**
+ * Chuẩn hóa chuỗi tiếng Việt bỏ dấu để tìm kiếm tức thì theo tên / chức vụ / mã nhân sự.
+ */
+const normalizeSearchVi = (text = '') =>
+  String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+
+/**
+ * Combobox thông minh chọn nhanh nhân sự Tổ Bếp / Y tế / Ban Giám hiệu,
+ * kết hợp ô tìm kiếm lọc tức thì theo tên/chức vụ và vẫn cho phép gõ trực tiếp tên tùy chỉnh.
+ */
+function StaffPersonCombobox({
+  label,
+  required = false,
+  value = '',
+  onChange,
+  options = [],
+  placeholder = 'Chọn từ danh sách hoặc gõ trực tiếp họ tên...',
+  includeRoleSuffix = false,
+  disabled = false,
+  wide = false
+}) {
+  const [open, setOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const filteredOptions = useMemo(() => {
+    const q = normalizeSearchVi(quickQuery);
+    if (!q) return options;
+    return options.filter((opt) =>
+      normalizeSearchVi(`${opt.fullName} ${opt.roleLabel || ''} ${opt.staffCode || ''}`).includes(q)
+    );
+  }, [options, quickQuery]);
+
+  const formatChosenValue = (opt) => {
+    if (!opt?.fullName) return '';
+    if (!includeRoleSuffix || !opt.roleLabel || opt.fullName.includes('(')) {
+      return opt.fullName;
+    }
+    return `${opt.fullName} (${opt.roleLabel})`;
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={wide ? 'form-wide' : undefined}
+      style={{ position: 'relative', display: 'grid', gap: 6 }}
+    >
+      <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>
+        {label}
+        {required ? ' *' : ''}
+      </span>
+
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <input
+          type="text"
+          required={required}
+          disabled={disabled}
+          value={value}
+          placeholder={placeholder}
+          autoComplete="off"
+          onFocus={() => {
+            if (!disabled) {
+              setQuickQuery('');
+              setOpen(true);
+            }
+          }}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            onChange(nextVal);
+            setQuickQuery(nextVal);
+            if (!open) setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && open) {
+              e.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          style={{
+            width: '100%',
+            paddingRight: value ? 62 : 38,
+            background: '#FFFFFF',
+            color: '#0F172A',
+            borderColor: open ? '#2D8E47' : '#CBD5E1'
+          }}
+        />
+
+        {value && !disabled && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Xóa nhanh tên đang chọn"
+            onClick={() => {
+              onChange('');
+              setQuickQuery('');
+              setOpen(true);
+            }}
+            style={{
+              position: 'absolute',
+              right: 32,
+              border: 'none',
+              background: 'transparent',
+              color: '#64748B',
+              cursor: 'pointer',
+              padding: '4px 6px',
+              fontSize: 13,
+              fontWeight: 700
+            }}
+          >
+            ✕
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label="Mở danh sách nhân sự gợi ý"
+          onClick={() => {
+            setQuickQuery('');
+            setOpen((prev) => !prev);
+          }}
+          style={{
+            position: 'absolute',
+            right: 6,
+            border: 'none',
+            background: '#EFFBD9',
+            color: '#166534',
+            borderRadius: 7,
+            width: 26,
+            height: 26,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            fontSize: 12,
+            fontWeight: 800
+          }}
+        >
+          {open ? '▴' : '▾'}
+        </button>
+      </div>
+
+      {open && !disabled && (
+        <div
+          role="listbox"
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            zIndex: 60,
+            marginTop: 4,
+            background: '#FFFFFF',
+            border: '1.5px solid #BCE784',
+            borderRadius: 12,
+            boxShadow: '0 14px 32px rgba(15, 23, 42, 0.16)',
+            overflow: 'hidden'
+          }}
+        >
+          <div
+            style={{
+              padding: '8px 10px',
+              background: '#FAF3DF',
+              borderBottom: '1px solid #E5D8B4',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8
+            }}
+          >
+            <Icon name="search" size={14} />
+            <input
+              type="search"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Tìm nhanh theo tên, chức vụ (Bếp, Y tế, BGH)..."
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setOpen(false);
+                }
+              }}
+              style={{
+                width: '100%',
+                minHeight: 32,
+                padding: '4px 9px',
+                fontSize: 12.5,
+                borderRadius: 8,
+                border: '1px solid #D8CA9E',
+                background: '#FFFFFF',
+                color: '#0F172A'
+              }}
+            />
+          </div>
+
+          <div style={{ maxHeight: 210, overflowY: 'auto', padding: 6, display: 'grid', gap: 3 }}>
+            {filteredOptions.length > 0 ? (
+              filteredOptions.map((opt) => {
+                const formatted = formatChosenValue(opt);
+                const isCurrent = String(value || '').trim() === formatted || String(value || '').trim() === opt.fullName;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="option"
+                    aria-selected={isCurrent}
+                    onClick={() => {
+                      onChange(formatted);
+                      setOpen(false);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: isCurrent ? '1px solid #82D62E' : '1px solid transparent',
+                      background: isCurrent ? '#EFFBD9' : '#FFFDF9',
+                      color: '#0F172A',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      fontSize: 13
+                    }}
+                  >
+                    <div>
+                      <strong style={{ color: '#0F172A', fontWeight: 800 }}>{opt.fullName}</strong>
+                      {opt.staffCode ? (
+                        <span style={{ marginLeft: 6, fontSize: 11.5, color: '#475569', fontWeight: 700 }}>
+                          [{opt.staffCode}]
+                        </span>
+                      ) : null}
+                    </div>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        background: opt.isCurrentUser ? '#DCFCE7' : '#F1F5F9',
+                        color: opt.isCurrentUser ? '#166534' : '#334155',
+                        border: opt.isCurrentUser ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {opt.roleLabel}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <div style={{ padding: '8px 10px', fontSize: 12.5, color: '#475569' }}>
+                Không tìm thấy nhân sự khớp từ khóa. Bạn có thể gõ trực tiếp họ tên vào ô bên trên.
+              </div>
+            )}
+
+            {String(value || '').trim() && (
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                style={{
+                  marginTop: 2,
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  border: '1px dashed #9AE058',
+                  background: '#F8FCF3',
+                  color: '#166534',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  textAlign: 'left',
+                  cursor: 'pointer'
+                }}
+              >
+                ✓ Giữ tên đang nhập: &ldquo;{String(value).trim()}&rdquo;
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const LIQUID_DISH_KEYWORDS = [
   'canh',
@@ -87,7 +411,7 @@ const buildSampleCode = (mealType = 'lunch') => {
   return `MAU-${dateCompact}-${prefix}-${suffix}`;
 };
 
-const createInitialSampleForm = (preset = {}) => {
+const createInitialSampleForm = (preset = {}, defaultActorName = '') => {
   const mealType = preset.mealType || 'lunch';
   const dishName = preset.dishName || '';
   const guessed = guessUnitForDish(dishName);
@@ -102,7 +426,8 @@ const createInitialSampleForm = (preset = {}) => {
     storageTemperature: 4,
     storageFridge: 'Tủ lưu mẫu chuyên dụng 01',
     sealCode: `NP-${getVietnamTodayStr().replaceAll('-', '')}-${String(Date.now()).slice(-3)}`,
-    witnessName: '',
+    storedByName: preset.storedByName ?? defaultActorName,
+    witnessName: preset.witnessName || '',
     servingsCount: 30,
     isSterileContainer: true,
     notes: ''
@@ -194,35 +519,45 @@ const openPrintForm5Window = (rows = []) => {
 };
 
 export default function FoodSampleRegistryPanel({ canManageSamples = false, onFeedback }) {
+  const currentUser = useMemo(() => getStoredUser() || {}, []);
+  const currentUserDisplayName = useMemo(
+    () => String(currentUser?.profile?.fullName || currentUser?.fullName || currentUser?.username || '').trim(),
+    [currentUser]
+  );
+
   const [samples, setSamples] = useState([]);
   const [safetyToday, setSafetyToday] = useState(null);
+  const [kitchenStaffList, setKitchenStaffList] = useState([]);
+  const [schoolLeaderStaffList, setSchoolLeaderStaffList] = useState([]);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'stored' | 'ready_dispose' | 'overdue' | 'disposed_normal'
   const [dateFilter, setDateFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [sampleForm, setSampleForm] = useState(() => createInitialSampleForm());
+  const [sampleForm, setSampleForm] = useState(() => createInitialSampleForm({}, currentUserDisplayName));
 
   const [showBulkCreateModal, setShowBulkCreateModal] = useState(false);
-  const [bulkCreateForm, setBulkCreateForm] = useState({
+  const [bulkCreateForm, setBulkCreateForm] = useState(() => ({
     storageTemperature: 4,
     storageFridge: 'Tủ lưu mẫu chuyên dụng 01',
+    storedByName: currentUserDisplayName,
     witnessName: '',
     servingsCount: 35,
     notes: 'Lấy mẫu trước khi chia suất ăn về các lớp theo QĐ 1246/QĐ-BYT'
-  });
+  }));
 
   const [disposeTarget, setDisposeTarget] = useState(null);
   const [showBulkDisposeModal, setShowBulkDisposeModal] = useState(false);
   const [modalError, setModalError] = useState('');
   const [showSampleLawDetails, setShowSampleLawDetails] = useState(false);
-  const [disposeForm, setDisposeForm] = useState({
+  const [disposeForm, setDisposeForm] = useState(() => ({
     status: 'disposed_normal',
+    disposedByName: currentUserDisplayName,
     disposeWitnessName: '',
     disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
     notes: 'Đủ 24 giờ, cảm quan mẫu bình thường, không có sự cố ATTP'
-  });
+  }));
   const [nowTs, setNowTs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -247,18 +582,118 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     setLoading(true);
     try {
       const todayKey = getVietnamTodayStr();
-      const [samplesRes, safetyRes] = await Promise.all([
+      const canQueryHrDirectory = ['admin', 'principal', 'hr'].includes(currentUser?.role);
+      const [samplesRes, safetyRes, kitchenStaffRes, hrRes] = await Promise.all([
         getFoodSamples(dateFilter ? { date: dateFilter } : {}),
-        getKitchenSafetyDay(todayKey).catch(() => ({ data: { data: null } }))
+        getKitchenSafetyDay(todayKey).catch(() => ({ data: { data: null } })),
+        getKitchenStaff().catch(() => ({ data: { data: [] } })),
+        canQueryHrDirectory ? getEmployees().catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } })
       ]);
       setSamples(samplesRes.data?.data || []);
       setSafetyToday(safetyRes.data?.data || null);
+      setKitchenStaffList(kitchenStaffRes.data?.data || []);
+      setSchoolLeaderStaffList(hrRes.data?.data || []);
     } catch (err) {
       onFeedback?.('error', err.response?.data?.message || 'Không thể tải sổ lưu mẫu thực phẩm 24h.');
     } finally {
       setLoading(false);
     }
-  }, [dateFilter, onFeedback]);
+  }, [dateFilter, onFeedback, currentUser?.role]);
+
+  // Danh sách nhân sự gộp thông minh (Người đang đăng nhập + Tổ Bếp + BGH/Y tế + Lịch sử người đã ký sổ)
+  const staffDirectoryOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const pushPerson = ({ fullName, roleLabel, staffCode = '', isCurrentUser = false, keyPrefix = 'staff' }) => {
+      const clean = String(fullName || '').trim();
+      if (!clean) return;
+      const baseNameKey = normalizeSearchVi(clean.split('(')[0]);
+      if (!baseNameKey || seen.has(baseNameKey)) return;
+      seen.add(baseNameKey);
+      list.push({
+        key: `${keyPrefix}-${baseNameKey}`,
+        fullName: clean,
+        roleLabel: roleLabel || 'Nhân sự trường',
+        staffCode,
+        isCurrentUser
+      });
+    };
+
+    if (currentUserDisplayName) {
+      const myPos = currentUser?.employeeInfo?.position || currentUser?.role || '';
+      const myRoleLabel = STAFF_POSITION_LABELS_VI[myPos] || STAFF_POSITION_LABELS_VI[currentUser?.role] || 'Đang trực';
+      pushPerson({
+        fullName: currentUserDisplayName,
+        roleLabel: `${myRoleLabel} · Đang đăng nhập`,
+        staffCode: currentUser?.employeeInfo?.employeeId || '',
+        isCurrentUser: true,
+        keyPrefix: 'me'
+      });
+    }
+
+    for (const member of kitchenStaffList) {
+      if (member?.status === 'resigned') continue;
+      pushPerson({
+        fullName: member.fullName,
+        roleLabel: STAFF_POSITION_LABELS_VI[member.position] || 'Thành viên Tổ Bếp',
+        staffCode: member.staffCode || '',
+        keyPrefix: 'kitchen'
+      });
+    }
+
+    const relevantDepts = new Set(['BOARD_OF_DIRECTORS', 'HEALTH_MEDICAL', 'BOARDING_KITCHEN']);
+    const relevantPositions = new Set([
+      'principal',
+      'vice_principal',
+      'general_supervisor',
+      'head_teacher',
+      'nurse',
+      'head_chef',
+      'chef',
+      'kitchen_helper',
+      'admin'
+    ]);
+    for (const emp of schoolLeaderStaffList) {
+      if (emp?.status === 'resigned') continue;
+      if (
+        !relevantDepts.has(emp.departmentCode) &&
+        !relevantPositions.has(emp.position) &&
+        !['admin', 'principal', 'chef'].includes(emp?.userId?.role)
+      ) {
+        continue;
+      }
+      pushPerson({
+        fullName: emp.fullName,
+        roleLabel:
+          STAFF_POSITION_LABELS_VI[emp.position] ||
+          STAFF_POSITION_LABELS_VI[emp?.userId?.role] ||
+          'Ban Giám hiệu / Y tế',
+        staffCode: emp.employeeCode || '',
+        keyPrefix: 'hr'
+      });
+    }
+
+    for (const s of samples) {
+      if (s?.storedByName) {
+        pushPerson({ fullName: s.storedByName, roleLabel: 'Tổ Bếp (đã ký sổ)', keyPrefix: 'hist-store' });
+      }
+      if (s?.witnessName) {
+        pushPerson({ fullName: s.witnessName, roleLabel: 'Người chứng kiến (đã ký sổ)', keyPrefix: 'hist-wit' });
+      }
+      if (s?.disposedByName) {
+        pushPerson({ fullName: s.disposedByName, roleLabel: 'Người hủy mẫu (đã ký sổ)', keyPrefix: 'hist-disp' });
+      }
+      if (s?.disposeWitnessName) {
+        pushPerson({
+          fullName: s.disposeWitnessName,
+          roleLabel: 'Chứng kiến hủy mẫu (đã ký sổ)',
+          keyPrefix: 'hist-dispwit'
+        });
+      }
+    }
+
+    return list;
+  }, [currentUserDisplayName, currentUser, kitchenStaffList, schoolLeaderStaffList, samples]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -365,7 +800,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
 
   const openQuickSampleModal = (preset = {}) => {
     setModalError('');
-    setSampleForm(createInitialSampleForm(preset));
+    setSampleForm(createInitialSampleForm(preset, currentUserDisplayName));
     setShowCreateModal(true);
   };
 
@@ -408,6 +843,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     try {
       const res = await createFoodSample({
         ...sampleForm,
+        storedByName: String(sampleForm.storedByName || currentUserDisplayName || '').trim(),
+        witnessName: String(sampleForm.witnessName || '').trim(),
         sampleWeightGram: weightNum,
         storageTemperature: tempNum,
         servingsCount: servingsNum
@@ -458,7 +895,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         items: itemsPayload,
         storageTemperature: tempNum,
         storageFridge: bulkCreateForm.storageFridge,
-        witnessName: bulkCreateForm.witnessName,
+        storedByName: String(bulkCreateForm.storedByName || currentUserDisplayName || '').trim(),
+        witnessName: String(bulkCreateForm.witnessName || '').trim(),
         servingsCount: servingsNum,
         notes: bulkCreateForm.notes
       });
@@ -487,7 +925,8 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     try {
       if (showBulkDisposeModal) {
         const res = await bulkDisposeFoodSamples({
-          disposeWitnessName: disposeForm.disposeWitnessName,
+          disposedByName: String(disposeForm.disposedByName || currentUserDisplayName || '').trim(),
+          disposeWitnessName: String(disposeForm.disposeWitnessName || '').trim(),
           disposalMethod: disposeForm.disposalMethod,
           notes: disposeForm.notes
         });
@@ -495,7 +934,11 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
         setModalError('');
         setShowBulkDisposeModal(false);
       } else {
-        const res = await disposeFoodSample(disposeTarget._id, disposeForm);
+        const res = await disposeFoodSample(disposeTarget._id, {
+          ...disposeForm,
+          disposedByName: String(disposeForm.disposedByName || currentUserDisplayName || '').trim(),
+          disposeWitnessName: String(disposeForm.disposeWitnessName || '').trim()
+        });
         onFeedback?.('success', res.data?.message || 'Đã cập nhật trạng thái mẫu lưu.');
         setModalError('');
         setDisposeTarget(null);
@@ -572,6 +1015,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                 setModalError('');
                 setDisposeForm({
                   status: 'disposed_normal',
+                  disposedByName: currentUserDisplayName,
                   disposeWitnessName: '',
                   disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
                   notes: 'Đã quá 24 giờ lưu không phát sinh sự cố ATTP; tiến hành hủy mẫu và tiệt trùng hộp'
@@ -651,6 +1095,10 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
               disabled={submitting}
               onClick={() => {
                 setModalError('');
+                setBulkCreateForm((prev) => ({
+                  ...prev,
+                  storedByName: prev.storedByName || currentUserDisplayName
+                }));
                 setShowBulkCreateModal(true);
               }}
             >
@@ -720,6 +1168,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   setModalError('');
                   setDisposeForm({
                     status: 'disposed_normal',
+                    disposedByName: currentUserDisplayName,
                     disposeWitnessName: '',
                     disposalMethod: 'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
                     notes: 'Đã lưu đủ ≥ 24 giờ, mẫu bình thường, không có sự cố ATTP; hủy mẫu an toàn'
@@ -875,6 +1324,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'disposed_normal',
+                                    disposedByName: currentUserDisplayName,
                                     disposeWitnessName: sample.witnessName || '',
                                     disposalMethod:
                                       'Hủy bỏ vệ sinh & tiệt trùng lại hộp lưu mẫu theo Mẫu số 5 - QĐ 1246/QĐ-BYT',
@@ -892,6 +1342,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                   setDisposeTarget(sample);
                                   setDisposeForm({
                                     status: 'investigating',
+                                    disposedByName: currentUserDisplayName,
                                     disposeWitnessName: '',
                                     disposalMethod: '',
                                     notes: ''
@@ -910,6 +1361,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                                 setDisposeTarget(sample);
                                 setDisposeForm({
                                   status: 'sent_to_lab',
+                                  disposedByName: currentUserDisplayName,
                                   disposeWitnessName: '',
                                   disposalMethod: 'Bàn giao nguyên niêm phong cho cơ quan Y tế kiểm nghiệm',
                                   notes: 'Bàn giao mẫu niêm phong cho cơ quan y tế kiểm nghiệm'
@@ -1122,15 +1574,25 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   />
                 </label>
 
-                <label className="form-wide">
-                  Người chứng kiến niêm phong (Y tế học đường / Ban Giám hiệu)
-                  <input
-                    type="text"
-                    placeholder="VD: Cô Nguyễn Thị Hoa (Nhân viên Y tế trường)"
-                    value={sampleForm.witnessName}
-                    onChange={(e) => setSampleForm((prev) => ({ ...prev, witnessName: e.target.value }))}
-                  />
-                </label>
+                <StaffPersonCombobox
+                  label="Người lấy / lưu mẫu (Tổ Bếp)"
+                  required
+                  value={sampleForm.storedByName}
+                  onChange={(val) => setSampleForm((prev) => ({ ...prev, storedByName: val }))}
+                  options={staffDirectoryOptions}
+                  placeholder="Chọn nhân sự Tổ Bếp hoặc nhập họ tên..."
+                  disabled={submitting}
+                />
+
+                <StaffPersonCombobox
+                  label="Người kiểm tra / chứng kiến niêm phong (Y tế / BGH)"
+                  value={sampleForm.witnessName}
+                  onChange={(val) => setSampleForm((prev) => ({ ...prev, witnessName: val }))}
+                  options={staffDirectoryOptions}
+                  includeRoleSuffix
+                  placeholder="Chọn cán bộ Y tế / Ban Giám hiệu hoặc gõ trực tiếp..."
+                  disabled={submitting}
+                />
 
                 <label className="form-wide" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
                   <input
@@ -1264,15 +1726,25 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                     onChange={(e) => setBulkCreateForm((prev) => ({ ...prev, servingsCount: e.target.value }))}
                   />
                 </label>
-                <label>
-                  Người chứng kiến niêm phong (Y tế / BGH)
-                  <input
-                    type="text"
-                    placeholder="VD: Cô Nguyễn Thị Hoa (Y tế trường)"
-                    value={bulkCreateForm.witnessName}
-                    onChange={(e) => setBulkCreateForm((prev) => ({ ...prev, witnessName: e.target.value }))}
-                  />
-                </label>
+                <StaffPersonCombobox
+                  label="Người lấy / lưu mẫu (Tổ Bếp)"
+                  required
+                  value={bulkCreateForm.storedByName}
+                  onChange={(val) => setBulkCreateForm((prev) => ({ ...prev, storedByName: val }))}
+                  options={staffDirectoryOptions}
+                  placeholder="Chọn nhân sự Tổ Bếp hoặc nhập họ tên..."
+                  disabled={submitting}
+                />
+                <StaffPersonCombobox
+                  wide
+                  label="Người kiểm tra / chứng kiến niêm phong (Y tế / BGH)"
+                  value={bulkCreateForm.witnessName}
+                  onChange={(val) => setBulkCreateForm((prev) => ({ ...prev, witnessName: val }))}
+                  options={staffDirectoryOptions}
+                  includeRoleSuffix
+                  placeholder="Chọn cán bộ Y tế / Ban Giám hiệu hoặc gõ trực tiếp..."
+                  disabled={submitting}
+                />
               </div>
 
               <div className="form-actions">
@@ -1363,15 +1835,27 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
                   </label>
                 )}
 
-                <label className="form-wide">
-                  Người chứng kiến hủy mẫu (Nhân viên Y tế / BGH)
-                  <input
-                    type="text"
-                    placeholder="VD: Cô Nguyễn Thị Hoa (Nhân viên Y tế trường)"
-                    value={disposeForm.disposeWitnessName}
-                    onChange={(e) => setDisposeForm((prev) => ({ ...prev, disposeWitnessName: e.target.value }))}
-                  />
-                </label>
+                <StaffPersonCombobox
+                  wide
+                  required
+                  label="Người hủy / xử lý mẫu (Tổ Bếp)"
+                  value={disposeForm.disposedByName}
+                  onChange={(val) => setDisposeForm((prev) => ({ ...prev, disposedByName: val }))}
+                  options={staffDirectoryOptions}
+                  placeholder="Chọn nhân sự Tổ Bếp trực tiếp hủy mẫu..."
+                  disabled={submitting}
+                />
+
+                <StaffPersonCombobox
+                  wide
+                  label="Người chứng kiến hủy mẫu (Nhân viên Y tế / BGH)"
+                  value={disposeForm.disposeWitnessName}
+                  onChange={(val) => setDisposeForm((prev) => ({ ...prev, disposeWitnessName: val }))}
+                  options={staffDirectoryOptions}
+                  includeRoleSuffix
+                  placeholder="Chọn cán bộ Y tế / Ban Giám hiệu hoặc gõ trực tiếp..."
+                  disabled={submitting}
+                />
 
                 <label className="form-wide">
                   Ghi chú tình trạng mẫu khi hủy / xử lý *

@@ -1425,7 +1425,7 @@ describe('Golive Production TRG-HOAMI — Kịch bản Tích hợp Tuần tự E
     // Trong ngày todayKey, lớp MAM-01 có đúng 3 học sinh: 2 đi học (present) + 0 đi muộn (late) + 1 nghỉ có phép (absent_permission) + 0 vắng không phép (absent)
     // => Tỷ lệ chuyên cần chuẩn trên Kanban = (2 / 3) * 100 = 66.7%
     const mondayKey = resolveMondayOfWeek(todayKey);
-    const sundayKey = addWorkDays(mondayKey, 6); // Chủ Nhật của tuần hiện tại (trước nextSchoolDayKey là Thứ Hai tuần kế tiếp)
+    const prevSaturdayKey = addWorkDays(mondayKey, -2); // Luôn bao phủ trọn Thứ Bảy & Chủ Nhật liền trước mà không dính nextSchoolDayKey ở tương lai
 
     // 1. Gọi báo cáo chỉ trong đúng ngày todayKey
     const singleDayReportRes = await request(app)
@@ -1433,9 +1433,9 @@ describe('Golive Production TRG-HOAMI — Kịch bản Tích hợp Tuần tự E
       .set('Authorization', `Bearer ${tokens.tpt_hoanglan}`);
     expect(singleDayReportRes.status).toBe(200);
 
-    // 2. Gọi báo cáo kéo dài cả tuần từ Thứ Hai -> Chủ Nhật (bao gồm cả Thứ Bảy & Chủ Nhật không có bản ghi thừa)
+    // 2. Gọi báo cáo kéo qua cả Thứ Bảy & Chủ Nhật (prevSaturdayKey -> todayKey) để xác minh ngày nghỉ cuối tuần không làm sai tỷ lệ chuyên cần
     const fullWeekWithWeekendRes = await request(app)
-      .get(`/api/attendance/reports/absence?classroomId=${ids.mam01ClassId}&startDate=${mondayKey}&endDate=${sundayKey}`)
+      .get(`/api/attendance/reports/absence?classroomId=${ids.mam01ClassId}&startDate=${prevSaturdayKey}&endDate=${todayKey}`)
       .set('Authorization', `Bearer ${tokens.tpt_hoanglan}`);
     expect(fullWeekWithWeekendRes.status).toBe(200);
 

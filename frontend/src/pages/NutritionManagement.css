@@ -380,11 +380,117 @@
   .nutrition-archive-days { grid-template-columns: 1fr; }
   .nutrition-serving-kpis { grid-template-columns: repeat(2, 1fr); }
 }
-.nutrition-recipe-row { display: grid; grid-template-columns: minmax(160px, 2.2fr) minmax(96px, 0.9fr) minmax(74px, auto) auto; align-items: center; gap: 8px; margin-top: 8px; }
-.nutrition-recipe-row select { width: 100%; min-width: 0; padding: 9px 32px 9px 10px; border: 1px solid #D8CA9E; border-radius: 9px; background: #FFFDF9; color: #21365A; }
-.nutrition-recipe-row input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #D8CA9E; border-radius: 9px; background: #FFFDF9; color: #21365A; }
-.nutrition-recipe-row span { color: #21365A; font-size: 13px; font-weight: 700; line-height: 1.25; }
-@media (max-width: 620px) { .nutrition-recipe-row { grid-template-columns: 1fr 1fr; } }
+.nutrition-recipe-card {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border: 1.5px solid #DCECC9;
+  border-radius: 12px;
+  background: #FFFDF9;
+}
+.nutrition-recipe-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 2.3fr) minmax(90px, 0.85fr) minmax(92px, 0.75fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.nutrition-recipe-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 28px 9px 10px;
+  border: 1.5px solid #D8CA9E;
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-weight: 600;
+}
+.nutrition-recipe-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1.5px solid #D8CA9E;
+  border-radius: 9px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-weight: 700;
+}
+.nutrition-recipe-row span {
+  color: #21365A;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.nutrition-recipe-formula {
+  margin-top: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #F4FBE8;
+  border: 1px solid #CFE8B4;
+  color: #14532D;
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.nutrition-recipe-formula.is-empty {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #475569;
+}
+.nutrition-recipe-formula.is-missing-ref {
+  background: #FFFBEB;
+  border-color: #FCD34D;
+  color: #92400E;
+}
+.nutrition-readonly-input {
+  background: #F4FBE8 !important;
+  border-color: #BCE784 !important;
+  color: #14532D !important;
+  font-weight: 800 !important;
+  cursor: not-allowed;
+}
+.nutrition-auto-lock-note {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #EFFBD9;
+  border: 1px solid #BCE784;
+  color: #166534;
+  font-size: 12.8px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.nutrition-micro-strip {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #FFFDF7;
+  border: 1px solid #DCECC9;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12.5px;
+  color: #1E293B;
+}
+.nutrition-micro-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid #DCECC9;
+  color: #0F172A;
+  font-weight: 700;
+}
+@media (max-width: 620px) {
+  .nutrition-recipe-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
 
 /* ============================================================================
  * GIAO DIỆN BẾP ĂN BÁN TRÚ TINH GỌN, ĐỘ TƯƠNG PHẢN CAO & SỔ LƯU MẪU QĐ 1246/BYT

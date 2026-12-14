@@ -11,6 +11,21 @@ export const QUICK_HEALTH_CHIPS = [
   'Ăn ngoan'
 ];
 
+/**
+ * Bộ chip gắn nhanh ghi chú sức khỏe đầu ngày & lý do đi muộn (GV-10).
+ * Tách tại helper để tuân thủ chuẩn Fast Refresh (only-export-components).
+ */
+export const MORNING_AND_LATE_NOTE_CHIPS = Array.from(
+  new Set([
+    'Bình thường',
+    'Hơi sổ mũi',
+    'Nhờ cô theo dõi ăn/ngủ',
+    'Đón muộn / Đi tiêm về muộn',
+    'Kẹt xe / Gia đình báo muộn',
+    ...QUICK_HEALTH_CHIPS
+  ])
+);
+
 const ALLERGEN_LABELS_VI = {
   gluten: 'Gluten',
   crustacean: 'Tôm, cua (Giáp xác)',
