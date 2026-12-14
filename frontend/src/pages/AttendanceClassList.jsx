@@ -5,6 +5,9 @@ import { getDailyClassAttendanceOverview } from '../api/attendance';
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import { getSchoolCampuses } from '../api/multiSchool';
+import { formatAgeGroupLabel } from '../utils/preschoolOptions';
+import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
 
 const getVietnamToday = () =>
@@ -25,7 +28,9 @@ const shiftDateKey = (dateKey, deltaDays) => {
 export default function AttendanceClassList() {
   const location = useLocation();
   const navigate = useNavigate();
-  const role = getStoredUser()?.role || '';
+  const storedUser = getStoredUser() || {};
+  const role = storedUser.role || '';
+  const isSupervisor = isGeneralSupervisorTeacher(storedUser);
   const todayStr = getVietnamToday();
 
   const initialDate = (() => {
@@ -36,6 +41,7 @@ export default function AttendanceClassList() {
 
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [classrooms, setClassrooms] = useState([]);
+  const [schoolCampuses, setSchoolCampuses] = useState([]);
   const [overviewByClass, setOverviewByClass] = useState({});
   const [schoolSummary, setSchoolSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -51,13 +57,17 @@ export default function AttendanceClassList() {
 
     Promise.all([
       api.get('/classrooms'),
-      getDailyClassAttendanceOverview(selectedDate).catch(() => null)
+      getDailyClassAttendanceOverview(selectedDate).catch(() => null),
+      getSchoolCampuses().catch(() => null)
     ])
-      .then(([res, overviewRes]) => {
+      .then(([res, overviewRes, campusesRes]) => {
         if (!active) return;
         const list = res.data?.data || [];
-        // Nếu Giáo viên chủ nhiệm chỉ phụ trách đúng 1 lớp (và không chủ động bấm "Danh sách tất cả lớp"), tự mở thẳng Bảng 3 cột lớp đó
-        if (role === 'teacher' && list.length === 1 && list[0]?._id && !forceShowList) {
+        if (campusesRes?.data?.data?.campuses) {
+          setSchoolCampuses(campusesRes.data.data.campuses);
+        }
+        // Nếu Giáo viên chủ nhiệm thường chỉ phụ trách đúng 1 lớp (không phải Tổng phụ trách), tự mở thẳng Bảng 3 cột lớp đó
+        if (role === 'teacher' && !isSupervisor && list.length === 1 && list[0]?._id && !forceShowList) {
           const qs = selectedDate && selectedDate !== todayStr ? `?date=${selectedDate}` : '';
           navigate(`/attendance/class/${list[0]._id}${qs}`, { replace: true });
           return;
@@ -84,7 +94,7 @@ export default function AttendanceClassList() {
     return () => {
       active = false;
     };
-  }, [role, navigate, location.search, selectedDate, todayStr, reloadTick]);
+  }, [role, isSupervisor, navigate, location.search, selectedDate, todayStr, reloadTick]);
 
   const handleDateChange = (nextDate) => {
     const safe = nextDate && nextDate <= todayStr ? nextDate : todayStr;
@@ -112,10 +122,12 @@ export default function AttendanceClassList() {
     return qs ? `?${qs}` : '';
   }, [location.search, selectedDate, todayStr]);
 
-  const campusNamesFromClasses = useMemo(
-    () => [...new Set(classrooms.map((c) => String(c.campus || 'Cơ sở chính').trim()).filter(Boolean))],
-    [classrooms]
-  );
+  const campusOptionsForBar = useMemo(() => {
+    if (Array.isArray(schoolCampuses) && schoolCampuses.length > 0) {
+      return schoolCampuses;
+    }
+    return [...new Set(classrooms.map((c) => String(c.campus || 'Cơ sở chính').trim()).filter(Boolean))];
+  }, [schoolCampuses, classrooms]);
 
   const visibleClasses = classrooms.filter((item) => {
     if (campusFilter !== 'all') {
@@ -250,7 +262,11 @@ export default function AttendanceClassList() {
             {['admin', 'principal', 'teacher'].includes(role) && (
               <Link className="button button-soft-amber" to="/attendance/leave-requests">
                 <Icon name="attendance" size={17} />
-                {role === 'teacher' ? 'Đơn nghỉ lớp tôi' : 'Duyệt đơn nghỉ'}
+                {role === 'teacher'
+                  ? isSupervisor
+                    ? 'Đơn xin nghỉ các lớp'
+                    : 'Đơn nghỉ lớp tôi'
+                  : 'Duyệt đơn nghỉ'}
                 {schoolSummary?.pendingLeaveCount > 0 && (
                   <span
                     style={{
@@ -277,7 +293,7 @@ export default function AttendanceClassList() {
 
         <div style={{ padding: '0 22px 10px' }}>
           <CampusFilterBar
-            campuses={campusNamesFromClasses}
+            campuses={campusOptionsForBar}
             selectedCampus={campusFilter}
             onSelectCampus={setCampusFilter}
             totalCount={classrooms.length}
@@ -357,7 +373,7 @@ export default function AttendanceClassList() {
                     </div>
 
                     <p style={{ fontSize: '13.5px', color: '#475569', margin: '4px 0 8px' }}>
-                      {cls.fullName || `Lớp độ tuổi ${cls.ageGroup || '—'}`}
+                      {cls.fullName || (cls.ageGroup ? formatAgeGroupLabel(cls.ageGroup) : 'Chưa gắn khối tuổi')}
                       {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''} · Sĩ số: <b>{total}</b>/{cls.maxSize || 25}
                     </p>
 

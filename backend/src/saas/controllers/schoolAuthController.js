@@ -128,6 +128,7 @@ const buildSchoolUserPayload = async (user, tenant) => {
       _id: user._id,
       username: user.username,
       role: user.role,
+      position: employeeInfo?.position || '',
       profile: user.profile,
       employeeInfo,
       tenantId: tenant._id,
@@ -411,6 +412,7 @@ const getMe = async (req, res) => {
     const user = req.user.toObject ? req.user.toObject() : req.user;
     delete user.passwordHash;
     user.employeeInfo = await resolveEnrichedEmployeeInfo(user);
+    user.position = user.employeeInfo?.position || user.position || '';
 
     const resolvedModules = req.tenant
       ? (req.tenant.config?.moduleGateConfigured

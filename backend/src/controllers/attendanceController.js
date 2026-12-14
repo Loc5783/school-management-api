@@ -52,6 +52,15 @@ const parseWorkDate = (value) => {
 const isDuplicateKeyError = (error) => error?.code === 11000;
 const SCHOOL_WIDE_ATTENDANCE_ROLES = new Set(['admin', 'principal']);
 
+const buildCampusClassroomQuery = (rawCampus) => {
+    const cleanCampus = typeof rawCampus === 'string' ? rawCampus.trim() : '';
+    if (!cleanCampus || cleanCampus === 'all') return null;
+    if (cleanCampus === 'Cơ sở chính') {
+        return { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] };
+    }
+    return { campus: cleanCampus };
+};
+
 const formatWorkDateVi = (dateValue) => {
     const raw = String(dateValue || '').trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
@@ -1063,7 +1072,7 @@ const getLeaveRequests = async (req, res) => {
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req);
 
-        const { status, classroomId, startDate, endDate, search } = req.query;
+        const { status, classroomId, campus, startDate, endDate, search } = req.query;
         if (status && !['pending', 'approved', 'rejected', 'cancelled'].includes(status)) {
             return res.status(400).json({ success: false, message: 'Trạng thái đơn không hợp lệ' });
         }
@@ -1071,25 +1080,39 @@ const getLeaveRequests = async (req, res) => {
             return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
         }
         let filter = { ...tenantFilter };
+        let allowedClassroomIds = null;
         if (isParent(req.user)) {
             filter.requesterId = req.user._id;
-            if (classroomId) filter.classroomId = classroomId;
         } else if (SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role)) {
-            if (classroomId) filter.classroomId = classroomId;
+            allowedClassroomIds = null;
         } else if (req.user.role === 'teacher') {
             if (await hasSchoolWideReadAccessAsync(req.user, req)) {
-                if (classroomId) filter.classroomId = classroomId;
+                allowedClassroomIds = null;
             } else {
                 const classroomIds = await getTeacherClassroomIds(req.user, req);
-                if (classroomId) {
-                    const allowedSet = new Set(classroomIds.map(String));
-                    filter.classroomId = allowedSet.has(String(classroomId)) ? classroomId : { $in: [] };
-                } else {
-                    filter.classroomId = { $in: classroomIds };
-                }
+                allowedClassroomIds = classroomIds.map(String);
             }
         } else {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xem đơn xin nghỉ' });
+        }
+
+        const campusCond = !classroomId ? buildCampusClassroomQuery(campus) : null;
+        if (campusCond) {
+            const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+            const campusClassIds = campusClasses.map((c) => String(c._id));
+            allowedClassroomIds = allowedClassroomIds
+                ? allowedClassroomIds.filter((id) => campusClassIds.includes(id))
+                : campusClassIds;
+        }
+
+        if (classroomId) {
+            if (allowedClassroomIds) {
+                filter.classroomId = allowedClassroomIds.includes(String(classroomId)) ? classroomId : { $in: [] };
+            } else {
+                filter.classroomId = classroomId;
+            }
+        } else if (allowedClassroomIds) {
+            filter.classroomId = { $in: allowedClassroomIds };
         }
         if (status) filter.status = status;
         if (startDate && parseWorkDate(String(startDate))) {
@@ -1317,12 +1340,25 @@ const getAbsenceReport = async (req, res) => {
                 return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lớp này' });
             }
             baseRangeFilter.classroomId = classroom._id;
-        } else if (req.user.role === 'teacher' && !hasSchoolWideRead) {
-            const teacherClassroomIds = await getTeacherClassroomIds(req.user, req);
-            const castClassroomIds = teacherClassroomIds
-                .filter((cid) => isValidObjectId(cid))
-                .map((cid) => new mongoose.Types.ObjectId(String(cid)));
-            baseRangeFilter.classroomId = { $in: castClassroomIds };
+        } else {
+            let allowedObjIds = null;
+            if (req.user.role === 'teacher' && !hasSchoolWideRead) {
+                const teacherClassroomIds = await getTeacherClassroomIds(req.user, req);
+                allowedObjIds = teacherClassroomIds
+                    .filter((cid) => isValidObjectId(cid))
+                    .map((cid) => new mongoose.Types.ObjectId(String(cid)));
+            }
+            const campusCond = buildCampusClassroomQuery(req.query.campus);
+            if (campusCond) {
+                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
+                const campusIdSet = new Set(campusClasses.map((c) => String(c._id)));
+                allowedObjIds = allowedObjIds
+                    ? allowedObjIds.filter((oid) => campusIdSet.has(String(oid)))
+                    : campusClasses.map((c) => c._id);
+            }
+            if (allowedObjIds !== null) {
+                baseRangeFilter.classroomId = { $in: allowedObjIds };
+            }
         }
 
         // Chuyển đổi tenantId sang ObjectId nếu đang ở dạng chuỗi để $match trong aggregate khớp chính xác 100%
@@ -1475,6 +1511,10 @@ const getDailyClassAttendanceOverview = async (req, res) => {
         }
 
         let classroomFilter = { status: 'active', ...tenantFilter };
+        const campusCond = buildCampusClassroomQuery(req.query?.campus);
+        if (campusCond) {
+            Object.assign(classroomFilter, campusCond);
+        }
         if (req.user.role === 'teacher' && !await hasSchoolWideReadAccessAsync(req.user, req)) {
             const teacherClassIds = await getTeacherClassroomIds(req.user, req);
             classroomFilter._id = { $in: teacherClassIds };

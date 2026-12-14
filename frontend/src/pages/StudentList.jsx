@@ -9,6 +9,7 @@ import { listStudents } from '../api/students';
 import { autoSyncParentAccounts, previewAutoSyncParentAccounts } from '../api/systemUsers';
 import { getSchoolCampuses } from '../api/multiSchool';
 import api from '../api/axiosConfig';
+import { AGE_GROUP_OPTIONS } from '../utils/preschoolOptions';
 import { getStoredUser } from '../utils/storage';
 
 const PAGE_SIZE = 10;
@@ -34,6 +35,7 @@ export default function StudentList() {
   const [filters, setFilters] = useState(() => ({
     search: searchParams.get('search') || '',
     campus: searchParams.get('campus') || 'all',
+    ageGroup: searchParams.get('ageGroup') || 'all',
     classroomId: searchParams.get('classroomId') || '',
     status: searchParams.get('status') || 'all',
     schoolYear: searchParams.get('schoolYear') || '',
@@ -86,6 +88,7 @@ export default function StudentList() {
     const nextParams = new URLSearchParams();
     if (filters.search.trim()) nextParams.set('search', filters.search.trim());
     if (filters.campus && filters.campus !== 'all') nextParams.set('campus', filters.campus);
+    if (filters.ageGroup && filters.ageGroup !== 'all') nextParams.set('ageGroup', filters.ageGroup);
     if (filters.classroomId) nextParams.set('classroomId', filters.classroomId);
     if (filters.status && filters.status !== 'all') nextParams.set('status', filters.status);
     if (filters.schoolYear.trim()) nextParams.set('schoolYear', filters.schoolYear.trim());
@@ -129,10 +132,19 @@ export default function StudentList() {
       .catch(() => {});
   }, []);
 
-  const visibleClasses =
-    filters.campus && filters.campus !== 'all'
-      ? classes.filter((c) => String(c.campus || 'Cơ sở chính').trim().toLowerCase() === filters.campus.toLowerCase())
-      : classes;
+  const visibleClasses = classes.filter((c) => {
+    if (filters.campus && filters.campus !== 'all') {
+      if (String(c.campus || 'Cơ sở chính').trim().toLowerCase() !== filters.campus.toLowerCase()) {
+        return false;
+      }
+    }
+    if (filters.ageGroup && filters.ageGroup !== 'all') {
+      if (String(c.ageGroup || '').trim() !== filters.ageGroup) {
+        return false;
+      }
+    }
+    return true;
+  });
   const classCampusMap = new Map(classes.map((c) => [String(c._id), c.campus || 'Cơ sở chính']));
 
   const change = (key, value) =>
@@ -299,6 +311,25 @@ export default function StudentList() {
             />
           </label>
           <select
+            aria-label="Lọc theo khối tuổi"
+            value={filters.ageGroup || 'all'}
+            onChange={(e) =>
+              setFilters((old) => ({
+                ...old,
+                ageGroup: e.target.value,
+                classroomId: '',
+                page: 1
+              }))
+            }
+          >
+            <option value="all">Tất cả khối tuổi</option>
+            {AGE_GROUP_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <select
             aria-label="Lọc theo lớp học"
             value={filters.classroomId}
             onChange={(e) => change('classroomId', e.target.value)}
@@ -400,6 +431,12 @@ export default function StudentList() {
                               </span>
                             )}
                           </div>
+                        )}
+                        {(student.primaryParentName || student.primaryParentPhone) && (
+                          <small style={{ display: 'block', marginTop: 4, color: '#334155', fontWeight: 600 }}>
+                            PH: {student.primaryParentName || 'Phụ huynh'}
+                            {student.primaryParentPhone ? ` · ${student.primaryParentPhone}` : ''}
+                          </small>
                         )}
                       </td>
                       <td>{student.identityCode || '—'}</td>

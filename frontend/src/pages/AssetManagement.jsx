@@ -600,6 +600,10 @@ export default function AssetManagement() {
               <Field label="Đơn vị tính"><input value={newRequestForm.items[0].unit} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], unit: e.target.value }] })} required /></Field>
               <Field label="Đơn giá dự kiến (VNĐ)"><input type="number" min="0" step="1" value={newRequestForm.items[0].estimatedPrice} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], estimatedPrice: e.target.value }] })} /></Field>
             </div>
+            <div className="order-total-preview">
+              <span>Tổng dự toán đề xuất</span>
+              <strong>{money(Number(newRequestForm.items[0].quantity || 0) * Number(newRequestForm.items[0].estimatedPrice || 0))}</strong>
+            </div>
             <ModalActions onCancel={() => setShowRequestModal(false)} submitting={submitting} submit="Gửi đề xuất" />
           </form>
         </Modal>

@@ -248,8 +248,10 @@ const normalizeParentalConsentInput = (rawConsent, actorUser, existingConsent = 
         consentMethod: (typeof rawConsent === 'object' && rawConsent.consentMethod) || 'school_verified_form'
     };
 };
+const VALID_AGE_GROUPS = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6']);
 const scopedFilter = async (user, filter, classroomId, req) => {
-    if (!isParent(user) && user?.role !== 'teacher' && user?.role !== 'hr' && !hasSchoolWideReadAccess(user)) {
+    const hasSchoolWideRead = await hasSchoolWideReadAccessAsync(user, req);
+    if (!isParent(user) && user?.role !== 'teacher' && user?.role !== 'hr' && !hasSchoolWideRead) {
         throw httpError('Bạn không có quyền xem dữ liệu học sinh', 403);
     }
 
@@ -264,10 +266,13 @@ const scopedFilter = async (user, filter, classroomId, req) => {
 
     if (isParent(user)) {
         filter = applyStudentListScope(user, filter, req);
-    } else if (user.role === 'teacher' && !hasSchoolWideReadAccess(user)) {
+    } else if (user.role === 'teacher' && !hasSchoolWideRead) {
         const ids = await getTeacherClassroomIds(user, req);
         if (classroomId) {
             filter.classroomId = ids.includes(String(classroomId)) ? classroomId : { $in: [] };
+        } else if (filter.classroomId && Array.isArray(filter.classroomId.$in)) {
+            const allowedSet = new Set(ids.map(String));
+            filter.classroomId = { $in: filter.classroomId.$in.filter((cid) => allowedSet.has(String(cid))) };
         } else {
             filter.classroomId = { $in: ids };
         }
@@ -281,7 +286,7 @@ const scopedFilter = async (user, filter, classroomId, req) => {
 
 const createStudent = async (req, res) => {
     try {
-        const isLimitedTeacher = req.user.role === 'teacher' && !hasSchoolWideReadAccess(req.user);
+        const isLimitedTeacher = req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req));
         const effectiveFieldRole = isLimitedTeacher ? 'teacher' : (req.user.role === 'teacher' ? 'principal' : req.user.role);
         if (isLimitedTeacher) assertTeacherAllowedFields(req.body, true);
         const data = isLimitedTeacher
@@ -340,7 +345,7 @@ const createStudent = async (req, res) => {
 
 const getAllStudents = async (req, res) => {
     try {
-        const { classroomId, campus, status, schoolYear, search, includePickupContext, sortBy = 'fullName', sortOrder = 'asc' } = req.query;
+        const { classroomId, campus, ageGroup, status, schoolYear, search, includePickupContext, sortBy = 'fullName', sortOrder = 'asc' } = req.query;
         const page = Number(req.query.page || 1); const limit = Number(req.query.limit || 20);
         if (classroomId && !isValidStudentId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 150) return res.status(400).json({ message: 'Thông tin phân trang không hợp lệ' });
@@ -348,18 +353,44 @@ const getAllStudents = async (req, res) => {
         if (status && status !== 'all' && !STUDENT_STATUSES.includes(status)) return res.status(400).json({ message: 'Trạng thái học sinh không hợp lệ' });
         if (schoolYear !== undefined && typeof schoolYear !== 'string') return res.status(400).json({ message: 'Năm học lọc không hợp lệ' });
         if (campus !== undefined && typeof campus !== 'string') return res.status(400).json({ message: 'Phân hiệu lọc không hợp lệ' });
+        if (ageGroup !== undefined && typeof ageGroup !== 'string') return res.status(400).json({ message: 'Khối tuổi lọc không hợp lệ' });
+        const cleanAgeGroup = typeof ageGroup === 'string' ? ageGroup.trim() : '';
+        if (cleanAgeGroup && cleanAgeGroup !== 'all' && !VALID_AGE_GROUPS.has(cleanAgeGroup)) {
+            return res.status(400).json({ message: 'Khối tuổi lọc không hợp lệ' });
+        }
         if (search !== undefined && typeof search !== 'string') return res.status(400).json({ message: 'Từ khóa tìm kiếm không hợp lệ' });
         let filter = {};
+        const cleanCampus = typeof campus === 'string' ? campus.trim() : '';
+        const hasCampusFilter = Boolean(cleanCampus && cleanCampus !== 'all');
+        const hasAgeGroupFilter = Boolean(cleanAgeGroup && cleanAgeGroup !== 'all');
         if (classroomId) {
-            filter.classroomId = classroomId;
-        } else if (typeof campus === 'string' && campus.trim() && campus.trim() !== 'all') {
+            if (hasCampusFilter || hasAgeGroupFilter) {
+                const tenantFilter = buildTenantFilter(req);
+                const classMetaQuery = {
+                    _id: classroomId,
+                    ...tenantFilter,
+                    ...(hasAgeGroupFilter ? { ageGroup: cleanAgeGroup } : {}),
+                    ...(hasCampusFilter
+                        ? (cleanCampus === 'Cơ sở chính'
+                            ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
+                            : { campus: cleanCampus })
+                        : {})
+                };
+                const matched = await Classroom.exists(classMetaQuery);
+                filter.classroomId = matched ? classroomId : { $in: [] };
+            } else {
+                filter.classroomId = classroomId;
+            }
+        } else if (hasCampusFilter || hasAgeGroupFilter) {
             const tenantFilter = buildTenantFilter(req);
-            const cleanCampus = campus.trim();
             const campusClasses = await Classroom.find({
                 ...tenantFilter,
-                ...(cleanCampus === 'Cơ sở chính'
-                    ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
-                    : { campus: cleanCampus })
+                ...(hasAgeGroupFilter ? { ageGroup: cleanAgeGroup } : {}),
+                ...(hasCampusFilter
+                    ? (cleanCampus === 'Cơ sở chính'
+                        ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
+                        : { campus: cleanCampus })
+                    : {})
             }).select('_id').lean();
             filter.classroomId = { $in: campusClasses.map((c) => c._id) };
         }

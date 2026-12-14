@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axiosConfig';
+import { getSchoolCampuses } from '../api/multiSchool';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import { getVietnamToday } from '../utils/dateHelpers';
+import { getStoredUser } from '../utils/storage';
 
 const shiftIsoDate = (baseIso, offsetDays) => {
   const date = new Date(`${baseIso}T00:00:00Z`);
@@ -15,20 +18,29 @@ const shiftIsoDate = (baseIso, offsetDays) => {
 
 export default function AttendanceAbsenceReport() {
   const today = getVietnamToday();
+  const role = getStoredUser()?.role || '';
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState(() => ({
     startDate: shiftIsoDate(today, -29),
     endDate: today,
+    campus: 'all',
     classroomId: ''
   }));
   const [classrooms, setClassrooms] = useState([]);
+  const [campusesList, setCampusesList] = useState([]);
   const [report, setReport] = useState(null);
   const [state, setState] = useState({ loading: true, error: '' });
 
   const loadReport = useCallback(async (activeFilters) => {
     setState({ loading: true, error: '' });
     try {
-      const reportRes = await api.get('/attendance/reports/absence', { params: activeFilters });
+      const queryParams = {
+        startDate: activeFilters.startDate,
+        endDate: activeFilters.endDate,
+        ...(activeFilters.classroomId ? { classroomId: activeFilters.classroomId } : {}),
+        ...(activeFilters.campus && activeFilters.campus !== 'all' ? { campus: activeFilters.campus } : {})
+      };
+      const reportRes = await api.get('/attendance/reports/absence', { params: queryParams });
       setReport(reportRes.data?.data || null);
       setState({ loading: false, error: '' });
     } catch (err) {
@@ -47,6 +59,11 @@ export default function AttendanceAbsenceReport() {
         if (active) setClassrooms(classesRes.data?.data || []);
       })
       .catch(() => {});
+    getSchoolCampuses()
+      .then((campusesRes) => {
+        if (active) setCampusesList(campusesRes.data?.data?.campuses || []);
+      })
+      .catch(() => {});
     const timer = window.setTimeout(() => {
       void loadReport(filters);
     }, 0);
@@ -57,6 +74,21 @@ export default function AttendanceAbsenceReport() {
     // Chỉ tự tải lần đầu khi mở trang; các lần đổi ngày bấm "Xem báo cáo" hoặc chọn mốc nhanh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const visibleClassrooms = useMemo(
+    () =>
+      filters.campus && filters.campus !== 'all'
+        ? classrooms.filter(
+            (c) => String(c.campus || 'Cơ sở chính').trim().toLowerCase() === filters.campus.toLowerCase()
+          )
+        : classrooms,
+    [classrooms, filters.campus]
+  );
+
+  const campusOptionsForBar = useMemo(() => {
+    if (Array.isArray(campusesList) && campusesList.length > 0) return campusesList;
+    return [...new Set(classrooms.map((c) => String(c.campus || 'Cơ sở chính').trim()).filter(Boolean))];
+  }, [campusesList, classrooms]);
 
   const applyQuickRange = (daysBack) => {
     const next = {
@@ -117,6 +149,20 @@ export default function AttendanceAbsenceReport() {
           </div>
         </div>
 
+        <CampusFilterBar
+          campuses={campusOptionsForBar}
+          selectedCampus={filters.campus || 'all'}
+          onSelectCampus={(nextCampus) => {
+            const next = { ...filters, campus: nextCampus, classroomId: '' };
+            setFilters(next);
+            setPage(1);
+            void loadReport(next);
+          }}
+          totalCount={classrooms.length}
+          canManageCampuses={role === 'admin'}
+          compact
+        />
+
         <div className="student-filter-grid" style={{ alignItems: 'end' }}>
           <label style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
             Từ ngày
@@ -153,9 +199,9 @@ export default function AttendanceAbsenceReport() {
               style={{ marginTop: 4 }}
             >
               <option value="">Tất cả lớp được phân quyền</option>
-              {classrooms.map((item) => (
+              {visibleClassrooms.map((item) => (
                 <option key={item._id} value={item._id}>
-                  {item.name}
+                  {item.name}{item.campus ? ` (${item.campus})` : ''}
                 </option>
               ))}
             </select>

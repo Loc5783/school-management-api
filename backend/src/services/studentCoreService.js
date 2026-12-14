@@ -68,6 +68,7 @@ const serializeStudent = (student, role, mode = 'detail') => {
     // (Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP) — KHÔNG trả chi tiết dị ứng hay SĐT người đón ra danh sách chung
     if (mode === 'list') {
         if (['admin', 'principal', 'teacher', 'hr'].includes(role)) {
+            const firstParent = Array.isArray(raw.parents) && raw.parents.length > 0 ? raw.parents[0] : null;
             return {
                 ...base,
                 schoolYear: raw.schoolYear || '',
@@ -77,7 +78,9 @@ const serializeStudent = (student, role, mode = 'detail') => {
                     (raw.foodTexture && raw.foodTexture !== 'regular') ||
                     raw.dietaryNote
                 ),
-                parentalConsented: Boolean(raw.parentalConsent?.consented)
+                parentalConsented: Boolean(raw.parentalConsent?.consented),
+                primaryParentName: firstParent?.fullName || raw.emergencyContact?.name || '',
+                primaryParentPhone: firstParent?.phone || raw.emergencyContact?.phone || ''
             };
         }
         return base;

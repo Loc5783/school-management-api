@@ -23,7 +23,7 @@ const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest'
 const ParentFeedback = require('../models/zone3_school/ParentFeedback');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
-const { getTeacherClassroomIds } = require('./schoolDataAccessService');
+const { getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('./schoolDataAccessService');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules } = require('./superAdminControlService');
 
 // Bộ đệm ngắn 45 giây theo từng user trong trường để không truy vấn lặp mỗi lần polling chuông 5 giây
@@ -80,45 +80,50 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
 
   const { todayKey, todayDisplay, startOfToday, endOfToday, isWeekend } = getVietnamTodayContext();
   const role = user.role;
+  const isSchoolWideTeacher = role === 'teacher' && (await hasSchoolWideReadAccessAsync(user, req));
   const alerts = [];
 
-  // 1. Nhắc điểm danh học sinh hôm nay (dành cho Ban Giám đốc / Hiệu trưởng & Giáo viên — KHÔNG gửi cho Admin kỹ thuật trường)
+  // 1. Nhắc điểm danh học sinh hôm nay (dành cho Ban Giám đốc / Hiệu trưởng, Tổng phụ trách & Giáo viên — KHÔNG gửi cho Admin kỹ thuật trường)
   if (hasMod('attendance') && !isWeekend && ['principal', 'teacher'].includes(role)) {
     let classScopeFilter = {};
-    if (role === 'teacher') {
+    let skipAttendanceAlert = false;
+    if (role === 'teacher' && !isSchoolWideTeacher) {
       const teacherClassIds = await getTeacherClassroomIds(user, req);
       if (!teacherClassIds.length) {
-        return [];
+        skipAttendanceAlert = true;
+      } else {
+        classScopeFilter = { classroomId: { $in: teacherClassIds } };
       }
-      classScopeFilter = { classroomId: { $in: teacherClassIds } };
     }
 
-    const [enrolledCount, recordedTodayCount] = await Promise.all([
-      Student.countDocuments({ ...tenantFilter, ...classScopeFilter, status: 'enrolled' }),
-      StudentAttendance.countDocuments({
-        ...tenantFilter,
-        ...classScopeFilter,
-        $or: [
-          { attendanceDateKey: todayKey },
-          { attendDate: { $gte: startOfToday, $lte: endOfToday } }
-        ]
-      })
-    ]);
+    const [enrolledCount, recordedTodayCount] = skipAttendanceAlert
+      ? [0, 0]
+      : await Promise.all([
+          Student.countDocuments({ ...tenantFilter, ...classScopeFilter, status: 'enrolled' }),
+          StudentAttendance.countDocuments({
+            ...tenantFilter,
+            ...classScopeFilter,
+            $or: [
+              { attendanceDateKey: todayKey },
+              { attendDate: { $gte: startOfToday, $lte: endOfToday } }
+            ]
+          })
+        ]);
 
-    if (enrolledCount > 0 && recordedTodayCount === 0) {
+    if (!skipAttendanceAlert && enrolledCount > 0 && recordedTodayCount === 0) {
       alerts.push({
         key: `attendance-missing:${todayKey}`,
         severity: 'warning',
         type: 'attendance',
-        title: role === 'teacher'
+        title: role === 'teacher' && !isSchoolWideTeacher
           ? 'Lớp phụ trách chưa ghi nhận điểm danh hôm nay'
           : 'Nhà trường chưa ghi nhận điểm danh học sinh hôm nay',
-        message: role === 'teacher'
+        message: role === 'teacher' && !isSchoolWideTeacher
           ? `Lớp của bạn có ${enrolledCount} học sinh đang theo học nhưng chưa điểm danh ngày ${todayDisplay}.`
           : `Trường hiện có ${enrolledCount} học sinh đang theo học nhưng chưa phát sinh bản ghi điểm danh ngày ${todayDisplay}.`,
         link: role === 'principal' ? '/attendance/reports' : '/attendance'
       });
-    } else if (enrolledCount > recordedTodayCount && recordedTodayCount > 0 && role === 'teacher') {
+    } else if (!skipAttendanceAlert && enrolledCount > recordedTodayCount && recordedTodayCount > 0 && role === 'teacher' && !isSchoolWideTeacher) {
       const remaining = enrolledCount - recordedTodayCount;
       alerts.push({
         key: `attendance-partial:${todayKey}`,
@@ -131,10 +136,10 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
     }
   }
 
-  // 2. Nhắc đơn xin nghỉ phép của học sinh đang chờ duyệt (Ban Giám đốc / Hiệu trưởng & Giáo viên)
+  // 2. Nhắc đơn xin nghỉ phép của học sinh đang chờ duyệt (Ban Giám đốc / Hiệu trưởng, Tổng phụ trách & Giáo viên)
   if (hasMod('attendance') && ['principal', 'teacher'].includes(role)) {
     let leaveScope = {};
-    if (role === 'teacher') {
+    if (role === 'teacher' && !isSchoolWideTeacher) {
       const teacherClassIds = await getTeacherClassroomIds(user, req);
       leaveScope = { classroomId: { $in: teacherClassIds } };
     }

@@ -2556,7 +2556,7 @@ export default function NutritionManagement() {
               </section>
             )}
 
-            {/* Tóm tắt tách bạch rõ Trẻ Dị ứng thực phẩm vs Trẻ Chế độ ăn kiêng / Độ mềm riêng */}
+            {/* Tóm tắt tách bạch rõ Trẻ Dị ứng thực phẩm vs Trẻ Chế độ ăn kiêng / Độ mềm riêng + Bảng Tổng quan theo Lớp */}
             {!isParent && !isRegularTeacher && schoolAllergies && schoolAllergies.totalStudentsWithAlerts > 0 && (
               <section
                 style={{
@@ -2564,24 +2564,89 @@ export default function NutritionManagement() {
                   borderRadius: 12,
                   background: '#FFFDF7',
                   border: '1px solid #E5DAC0',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                  alignItems: 'center',
+                  display: 'grid',
+                  gap: 10,
                   fontSize: 13
                 }}
               >
-                <strong style={{ color: '#1E293B' }}>Tổng hợp Chế độ đặc biệt toàn trường:</strong>
-                <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B', fontWeight: 800 }}>
-                  Dị ứng thực phẩm: {schoolAllergies.totalAllergicStudents ?? 0} trẻ
-                </span>
-                <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', color: '#92400E', fontWeight: 800 }}>
-                  Chế độ ăn kiêng / Độ mềm riêng: {schoolAllergies.totalDietaryStudents ?? 0} trẻ
-                </span>
-                {(schoolAllergies.totalMedicalNoteStudents ?? 0) > 0 && (
-                  <span style={{ padding: '4px 10px', borderRadius: 999, background: '#E0F2FE', color: '#075985', fontWeight: 800 }}>
-                    Lưu ý bệnh lý y tế: {schoolAllergies.totalMedicalNoteStudents} trẻ
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+                  <strong style={{ color: '#1E293B' }}>Tổng hợp Chế độ đặc biệt toàn trường:</strong>
+                  <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEE2E2', color: '#991B1B', fontWeight: 800 }}>
+                    Dị ứng thực phẩm: {schoolAllergies.totalAllergicStudents ?? 0} trẻ
                   </span>
+                  <span style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', color: '#92400E', fontWeight: 800 }}>
+                    Chế độ ăn kiêng / Độ mềm riêng: {schoolAllergies.totalDietaryStudents ?? 0} trẻ
+                  </span>
+                  {(schoolAllergies.totalMedicalNoteStudents ?? 0) > 0 && (
+                    <span style={{ padding: '4px 10px', borderRadius: 999, background: '#E0F2FE', color: '#075985', fontWeight: 800 }}>
+                      Lưu ý bệnh lý y tế: {schoolAllergies.totalMedicalNoteStudents} trẻ
+                    </span>
+                  )}
+                </div>
+
+                {Array.isArray(schoolAllergies.students) && schoolAllergies.students.length > 0 && (
+                  <details className="nt-school-allergies-overview">
+                    <summary style={{ cursor: 'pointer', fontWeight: 700, color: '#1B6B32', userSelect: 'none' }}>
+                      Xem bảng Tổng quan Dị ứng &amp; Chế độ ăn học sinh các lớp ({schoolAllergies.students.length} hồ sơ cần lưu ý)
+                    </summary>
+                    <div className="table-wrap" style={{ marginTop: 10 }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Lớp học</th>
+                            <th>Họ và tên bé</th>
+                            <th>Nhóm dị nguyên đã gộp chuẩn</th>
+                            <th>Chế độ ăn kiêng / Độ mềm / Y tế</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {schoolAllergies.students.map((st) => (
+                            <tr key={String(st.studentId)}>
+                              <td>
+                                <strong>{st.className || 'Chưa xếp lớp'}</strong>
+                              </td>
+                              <td>
+                                <strong>{st.studentName}</strong>
+                              </td>
+                              <td>
+                                {Array.isArray(st.allergies) && st.allergies.length > 0 ? (
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                    {st.allergies.map((al) => (
+                                      <span
+                                        key={al.allergenCode || al.allergenLabel}
+                                        style={{
+                                          padding: '2px 8px',
+                                          borderRadius: 999,
+                                          background: ['severe', 'anaphylaxis'].includes(al.severity) ? '#FEE2E2' : '#FEF3C7',
+                                          color: ['severe', 'anaphylaxis'].includes(al.severity) ? '#991B1B' : '#92400E',
+                                          fontWeight: 700,
+                                          fontSize: 12
+                                        }}
+                                      >
+                                        {al.allergenLabel || al.allergenCode}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: '#64748b' }}>Không dị ứng</span>
+                                )}
+                              </td>
+                              <td>
+                                {[
+                                  ...(st.dietaryRestrictions || []).map((d) => d.label),
+                                  st.foodTexture && st.foodTexture !== 'regular' ? st.foodTextureLabel : '',
+                                  st.dietaryNote || '',
+                                  st.medicalNote || ''
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ') || 'Cơm thường'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
                 )}
               </section>
             )}

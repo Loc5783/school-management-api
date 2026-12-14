@@ -7,7 +7,7 @@ const Payment = require('../models/zone4_finance/Payment');
 const { getStaffingSnapshot } = require('../services/staffingService');
 const { collectSchoolOperationalAlerts } = require('../services/schoolOperationalNotificationService');
 const { buildPrincipalDashboardSummary } = require('../services/principalDashboardService');
-const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
+const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
@@ -39,7 +39,12 @@ const getDashboardStats = async (req, res) => {
         );
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
-        const teacherClassroomIds = req.user.role === 'teacher' ? await getTeacherClassroomIds(req.user, req) : null;
+        const isSchoolWideTeacher =
+            req.user.role === 'teacher' && (await hasSchoolWideReadAccessAsync(req.user, req));
+        const teacherClassroomIds =
+            req.user.role === 'teacher' && !isSchoolWideTeacher
+                ? await getTeacherClassroomIds(req.user, req)
+                : null;
         const classroomFilter = teacherClassroomIds ? { _id: { $in: teacherClassroomIds }, status: 'active', ...tenantFilter } : { status: 'active', ...tenantFilter };
         const studentFilter = teacherClassroomIds ? { classroomId: { $in: teacherClassroomIds }, status: 'enrolled', ...tenantFilter } : { status: 'enrolled', ...tenantFilter };
         const attendanceFilter = {
@@ -66,10 +71,10 @@ const getDashboardStats = async (req, res) => {
         ] = await Promise.all([
             Student.countDocuments(studentFilter),
             Classroom.countDocuments(classroomFilter),
-            req.user.role === 'teacher'
+            req.user.role === 'teacher' && !isSchoolWideTeacher
                 ? Promise.resolve([])
                 : Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter }).select('userId position').lean(),
-            req.user.role === 'teacher'
+            req.user.role === 'teacher' && !isSchoolWideTeacher
                 ? Promise.resolve([])
                 : User.find({
                     role: { $in: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] },
@@ -97,7 +102,7 @@ const getDashboardStats = async (req, res) => {
 
         let totalStaff = 1;
         let totalTeachers = 1;
-        if (req.user.role !== 'teacher') {
+        if (req.user.role !== 'teacher' || isSchoolWideTeacher) {
             const linkedUserIds = new Set(
                 activeEmployees.map((emp) => (emp.userId ? String(emp.userId) : '')).filter(Boolean)
             );
