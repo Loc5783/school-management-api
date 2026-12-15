@@ -43,9 +43,10 @@ const MULTI_TENANT_INDEX_GROUPS = [
   {
     col: 'feeschedules',
     legacyGlobalIndex: 'period_1_classroomId_1',
+    extraDropIndexes: ['tenantId_1_period_1_classroomId_1_unique', 'legacy_period_1_classroomId_1_unique'],
     specs: [
-      { name: 'tenantId_1_period_1_classroomId_1_unique', keys: { tenantId: 1, period: 1, classroomId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_period_1_classroomId_1_unique', keys: { period: 1, classroomId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'tenantId_1_period_1_campusCode_1_classroomId_1_unique', keys: { tenantId: 1, period: 1, campusCode: 1, classroomId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_period_1_campusCode_1_classroomId_1_unique', keys: { period: 1, campusCode: 1, classroomId: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
     ]
   },
   {
@@ -225,9 +226,10 @@ const MULTI_TENANT_INDEX_GROUPS = [
   {
     col: 'kitchendayclosings',
     legacyGlobalIndex: 'dateKey_1',
+    extraDropIndexes: ['tenantId_1_dateKey_1_unique', 'legacy_dateKey_1_unique'],
     specs: [
-      { name: 'tenantId_1_dateKey_1_unique', keys: { tenantId: 1, dateKey: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
-      { name: 'legacy_dateKey_1_unique', keys: { dateKey: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
+      { name: 'tenantId_1_dateKey_1_campusCode_1_unique', keys: { tenantId: 1, dateKey: 1, campusCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } } },
+      { name: 'legacy_dateKey_1_campusCode_1_unique', keys: { dateKey: 1, campusCode: 1 }, options: { unique: true, partialFilterExpression: { tenantId: null } } }
     ]
   },
   {

@@ -10,6 +10,10 @@ const {
     calculateDailyProcurementPlan,
     receiveDailyProcurementBatch
 } = require('../services/kitchenSupplyChainService');
+const {
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 const { getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
 
@@ -62,9 +66,11 @@ const getDailyProcurementPlanController = async (req, res) => {
             return res.status(400).json({ message: 'Ngày lập kế hoạch đi chợ không hợp lệ (định dạng chuẩn YYYY-MM-DD)' });
         }
 
+        const scopedClassIds = await getScopedClassroomIds(req, ctx.tenantFilter, { activeOnly: true });
         const plan = await calculateDailyProcurementPlan({
             dateKey,
-            tenantId: ctx.tenantId
+            tenantId: ctx.tenantId,
+            classroomIds: scopedClassIds
         });
 
         return res.json({
@@ -92,12 +98,14 @@ const receiveDailyProcurementBatchController = async (req, res) => {
             return res.status(403).json({ message: 'Ngữ cảnh trường học không hợp lệ' });
         }
 
+        const campusInfo = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
         const result = await receiveDailyProcurementBatch({
             payload: req.body || {},
             actorUser: req.user,
             tenantFilter: ctx.tenantFilter,
             tenantId: ctx.tenantId,
-            createBatchNumber: createSupplyBatchNumber
+            createBatchNumber: createSupplyBatchNumber,
+            campusInfo
         });
 
         const step1Summary = result.syncedStep1Meals?.length

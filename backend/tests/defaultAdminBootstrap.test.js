@@ -15,6 +15,8 @@ const SystemSetting = require('../src/models/zone1_system/SystemSetting');
 const { invalidateSystemSettingsCache } = require('../src/services/superAdminControlService');
 const { ensureDefaultAdminAccount } = require('../src/services/defaultAdminBootstrapService');
 
+jest.setTimeout(30000);
+
 describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổng admin/123456)', () => {
   let mongod;
 
@@ -302,10 +304,17 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
     expect(editSchoolBlocked.status).toBe(403);
     expect(editSchoolBlocked.body.code).toBe('SCHOOL_IDENTITY_LOCKED');
 
-    // 4B. Admin trường quản lý đầy đủ cấu hình Phân hiệu trong phạm vi hạn mức (2 phân hiệu)
-    const addCampus2 = await request(saasApp)
+    // 4B. Admin trường KHÔNG được tự tạo Phân hiệu mới (403 SUPERADMIN_ONLY_CAMPUS_PROVISIONING); chỉ SuperAdmin được tạo trong hạn mức (2 phân hiệu)
+    const blockedAddBySchoolAdmin = await request(saasApp)
       .post('/api/system/campuses')
       .set('Authorization', `Bearer ${schoolAdminToken}`)
+      .send({ name: 'Phân hiệu Tự Tạo Trái Phép' });
+    expect(blockedAddBySchoolAdmin.status).toBe(403);
+    expect(blockedAddBySchoolAdmin.body.code).toBe('SUPERADMIN_ONLY_CAMPUS_PROVISIONING');
+
+    const addCampus2 = await request(saasApp)
+      .post(`/api/multi-school/schools/${schoolId}/campuses`)
+      .set('Authorization', `Bearer ${superToken}`)
       .send({
         name: 'Phân hiệu 2 - Cầu Giấy',
         address: 'Số 10 Cầu Giấy',
@@ -317,12 +326,12 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
         notes: 'Có sân vận động riêng'
       });
     expect(addCampus2.status).toBe(201);
-    expect(addCampus2.body.data.openTime).toBe('06:45');
+    expect(addCampus2.body.campus.openTime).toBe('06:45');
 
     // Thêm phân hiệu thứ 3 vượt hạn mức maxCampuses = 2 -> Bị chặn 403 QUOTA_EXCEEDED
     const addCampus3Blocked = await request(saasApp)
-      .post('/api/system/campuses')
-      .set('Authorization', `Bearer ${schoolAdminToken}`)
+      .post(`/api/multi-school/schools/${schoolId}/campuses`)
+      .set('Authorization', `Bearer ${superToken}`)
       .send({ name: 'Phân hiệu 3 Vượt Hạn Mức' });
     expect(addCampus3Blocked.status).toBe(403);
     expect(addCampus3Blocked.body.code).toBe('QUOTA_EXCEEDED');

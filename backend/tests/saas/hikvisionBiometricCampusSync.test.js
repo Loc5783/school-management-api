@@ -807,6 +807,7 @@ describe('Multi-Campus Hikvision ISAPI 500-Slot & Biometric Face Sync Suite', ()
 
     const xmlRes = await request(app)
       .post('/api/v1/timekeeping/webhook/MN-SAOMAI')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .set('Content-Type', 'application/xml')
       .send(xmlWebhookBody);
     expect(xmlRes.status).toBe(200);
@@ -825,10 +826,30 @@ describe('Multi-Campus Hikvision ISAPI 500-Slot & Biometric Face Sync Suite', ()
       birthDate: new Date('2022-03-03')
     });
 
+    await TimekeepingDevice.create([
+      {
+        tenantId: tenantA._id,
+        deviceCode: 'GATE-CAM-1',
+        name: 'Camera Cổng 1',
+        vendor: 'HIKVISION',
+        host: '192.168.1.51',
+        enabled: true
+      },
+      {
+        tenantId: tenantA._id,
+        deviceCode: 'GATE-CAM-2',
+        name: 'Camera Cổng 2',
+        vendor: 'HIKVISION',
+        host: '192.168.1.52',
+        enabled: true
+      }
+    ]);
+
     const sameInstant = '2026-11-28T07:50:00.000+07:00';
     const [gate1Res, gate2Res] = await Promise.all([
       request(app)
         .post('/api/v1/timekeeping/webhook/MN-SAOMAI?deviceCode=GATE-CAM-1')
+        .set('X-Webhook-Token', tenantA.webhookSecret)
         .send({
           eventType: 'AccessControllerEvent',
           dateTime: sameInstant,
@@ -841,6 +862,7 @@ describe('Multi-Campus Hikvision ISAPI 500-Slot & Biometric Face Sync Suite', ()
         }),
       request(app)
         .post('/api/v1/timekeeping/webhook/MN-SAOMAI?deviceCode=GATE-CAM-2')
+        .set('X-Webhook-Token', tenantA.webhookSecret)
         .send({
           eventType: 'AccessControllerEvent',
           dateTime: sameInstant,

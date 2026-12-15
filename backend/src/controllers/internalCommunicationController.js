@@ -10,6 +10,14 @@ const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { fail, checkId, text, inTransaction, audit } = require('../services/credentialService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
+const {
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  findCampusInTenant
+} = require('../services/campusScopeService');
 
 /**
  * Kiểm tra quyền quản lý & phát thông báo nội bộ:
@@ -23,13 +31,67 @@ const ensureInternalNoticeAccess = async (req) => {
 
 const safeBodyOf = (req) => (req?.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
+const resolveSenderRoleLabel = (user, campusCtx = null) => {
+  if (!user) return 'Nhà trường';
+  const pos = user.employeeInfo?.position || user.position || '';
+  if (user.role === 'admin') {
+    return campusCtx?.isBranchLocked ? `Admin ${campusCtx.campusName}` : 'Trụ sở Cơ sở chính';
+  }
+  if (user.role === 'principal') {
+    return pos === 'vice_principal'
+      ? `Phó phụ trách${campusCtx?.campusName ? ` · ${campusCtx.campusName}` : ''}`
+      : 'Ban Giám hiệu';
+  }
+  if (user.role === 'hr') {
+    return campusCtx?.isBranchLocked ? `Nhân sự · ${campusCtx.campusName}` : 'Phòng Nhân sự (HR)';
+  }
+  if (user.role === 'teacher') {
+    return 'Quản lý Chuyên môn / TPT';
+  }
+  return 'Ban Điều hành';
+};
+
+const serializeAnnouncementForViewer = (doc, viewerId) => {
+  const creatorObj = doc.createdBy && typeof doc.createdBy === 'object' ? doc.createdBy : null;
+  const creatorId = creatorObj?._id || doc.createdBy;
+  const isMine = Boolean(viewerId && creatorId && String(creatorId) === String(viewerId));
+  const senderName =
+    doc.createdByName ||
+    creatorObj?.profile?.fullName ||
+    creatorObj?.username ||
+    'Ban Điều hành';
+  let senderRoleLabel = doc.createdByRoleLabel || '';
+  if (!senderRoleLabel && creatorObj) {
+    const pos = creatorObj.employeeInfo?.position || '';
+    if (creatorObj.role === 'admin') {
+      senderRoleLabel = creatorObj.campusScope === 'campus'
+        ? `Admin ${creatorObj.employeeInfo?.campus || 'Phân hiệu'}`
+        : 'Trụ sở Cơ sở chính';
+    } else if (creatorObj.role === 'principal') {
+      senderRoleLabel = pos === 'vice_principal' ? 'Phó phụ trách Phân hiệu' : 'Ban Giám hiệu';
+    } else if (creatorObj.role === 'hr') {
+      senderRoleLabel = 'Nhân sự (HR)';
+    } else {
+      senderRoleLabel = 'Quản lý Chuyên môn';
+    }
+  }
+  return {
+    ...doc,
+    createdBy: creatorId || doc.createdBy,
+    isMine,
+    senderName,
+    senderRoleLabel: senderRoleLabel || 'Nhà trường',
+    campusLabel: doc.campusScope === 'campus' && doc.campus ? doc.campus : 'Toàn trường'
+  };
+};
+
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (error) {
     const conflict = error.code === 11000 || error.code === 112 || error instanceof mongoose.Error.VersionError;
     const status = conflict
       ? 409
       : error.statusCode
-        || (error.name === 'ValidationError' ? 422 : error.name === 'CastError' ? 400 : 500);
+      || (error.name === 'ValidationError' ? 422 : error.name === 'CastError' ? 400 : 500);
     res.status(status).json({
       message: conflict
         ? 'Thông tin đã tồn tại hoặc vừa thay đổi. Hãy tải lại.'
@@ -39,6 +101,7 @@ const handle = (fn) => async (req, res) => {
     });
   }
 };
+
 const periodBounds = (period) => {
   if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || period >= getWorkDate().slice(0, 7)) throw fail('Chỉ lập bảng công cho tháng đã kết thúc (YYYY-MM)');
   const [year, month] = period.split('-').map(Number);
@@ -54,15 +117,67 @@ const overview = handle(async (req, res) => {
   const announcementPage = Math.max(1, Number(req.query.announcementPage) || 1);
   const timesheetPage = Math.max(1, Number(req.query.timesheetPage) || 1);
   if (!Number.isInteger(announcementPage) || !Number.isInteger(timesheetPage)) throw fail('Số trang không hợp lệ');
-  const [announcements, announcementCount, timesheets, timesheetCount, employees] = await Promise.all([
-    Announcement.find(tenantFilter).sort({ createdAt: -1 }).skip((announcementPage - 1) * 10).limit(10).lean(), Announcement.countDocuments(tenantFilter),
-    Timesheet.find(tenantFilter).sort({ period: -1, createdAt: -1 }).skip((timesheetPage - 1) * 10).limit(10).populate('employeeId', 'fullName employeeCode position').lean(), Timesheet.countDocuments(tenantFilter),
-    Employee.find({ status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).populate('userId', 'role status').select('fullName employeeCode position userId').sort({ fullName: 1 }).lean()
+
+  const effectiveCampus = resolveEffectiveReadCampus(req);
+  const empBaseFilter = { status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter };
+  const empFilter = effectiveCampus
+    ? mergeFilterWithCampus(empBaseFilter, buildCampusMongoCondition(effectiveCampus))
+    : empBaseFilter;
+
+  const employees = await Employee.find(empFilter)
+    .populate('userId', 'role status')
+    .select('fullName employeeCode position campus campusCode userId')
+    .sort({ fullName: 1 })
+    .lean();
+
+  const timesheetFilter = effectiveCampus
+    ? { ...tenantFilter, employeeId: { $in: employees.map((e) => e._id) } }
+    : tenantFilter;
+
+  const announcementFilter = effectiveCampus
+    ? mergeFilterWithCampus(
+      { ...tenantFilter },
+      {
+        $or: [
+          { campusScope: 'all' },
+          { campusCode: { $in: ['', null, effectiveCampus.code] } },
+          { createdBy: req.user._id },
+          { recipientIds: req.user._id }
+        ]
+      }
+    )
+    : tenantFilter;
+
+  const [rawAnnouncements, announcementCount, timesheets, timesheetCount] = await Promise.all([
+    Announcement.find(announcementFilter)
+      .sort({ createdAt: -1 })
+      .skip((announcementPage - 1) * 10)
+      .limit(10)
+      .populate('createdBy', 'username role campusScope profile.fullName employeeInfo.position employeeInfo.campus')
+      .lean(),
+    Announcement.countDocuments(announcementFilter),
+    Timesheet.find(timesheetFilter)
+      .sort({ period: -1, createdAt: -1 })
+      .skip((timesheetPage - 1) * 10)
+      .limit(10)
+      .populate('employeeId', 'fullName employeeCode position campus')
+      .lean(),
+    Timesheet.countDocuments(timesheetFilter)
   ]);
-  res.json({ data: { announcements, timesheets, employees: employees.filter((employee) => employee.userId?.status === 'active'),
-    announcementPagination: { page: announcementPage, total: announcementCount, totalPages: Math.max(1, Math.ceil(announcementCount / 10)) },
-    timesheetPagination: { page: timesheetPage, total: timesheetCount, totalPages: Math.max(1, Math.ceil(timesheetCount / 10)) } } });
+
+  const announcements = rawAnnouncements.map((a) => serializeAnnouncementForViewer(a, req.user._id));
+
+  res.json({
+    data: {
+      announcements,
+      timesheets,
+      employees: employees.filter((employee) => employee.userId?.status === 'active'),
+      announcementPagination: { page: announcementPage, total: announcementCount, totalPages: Math.max(1, Math.ceil(announcementCount / 10)) },
+      timesheetPagination: { page: timesheetPage, total: timesheetCount, totalPages: Math.max(1, Math.ceil(timesheetCount / 10)) }
+    }
+  });
 });
+
 const sendAnnouncement = handle(async (req, res) => {
   await ensureInternalNoticeAccess(req);
   const body = safeBodyOf(req);
@@ -84,35 +199,133 @@ const sendAnnouncement = handle(async (req, res) => {
   const employeeIds = Array.isArray(body.employeeIds) ? [...new Set(body.employeeIds)] : [];
   const roles = Array.isArray(body.roles) ? [...new Set(body.roles)] : [];
   const allowedRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
-  if (employeeIds.some((id) => !mongoose.isValidObjectId(id)) || roles.some((role) => !allowedRoles.includes(role)) || (!employeeIds.length && !roles.length)) throw fail('Cần chọn nhân viên hoặc vai trò nhận thông báo');
+  if (employeeIds.some((id) => !mongoose.isValidObjectId(id)) || roles.some((role) => !allowedRoles.includes(role)) || (!employeeIds.length && !roles.length)) {
+    throw fail('Cần chọn nhân viên hoặc vai trò nhận thông báo');
+  }
+
   const tenantFilter = buildTenantFilter(req);
   const tenantId = req.tenantId || req.user?.tenantId;
+  const actorCampusCtx = getReqCampusContext(req);
+
+  // Xác định phạm vi phân hiệu nhận thông báo:
+  // - Tài khoản phân hiệu con: bắt buộc khóa cứng trong phân hiệu của mình.
+  // - Cấp Cơ sở chính: mặc định Toàn trường ('all'), hoặc gửi riêng 1 phân hiệu nếu chọn body.targetCampus.
+  let announcementCampusScope = 'all';
+  let targetCampusObj = null;
+  if (actorCampusCtx.isBranchLocked) {
+    if (body.targetCampus && String(body.targetCampus).toLowerCase() !== 'all') {
+      assertCampusWriteAccess(req, body.targetCampus);
+    }
+    announcementCampusScope = 'campus';
+    targetCampusObj = actorCampusCtx.targetCampus;
+  } else if (body.targetCampus && String(body.targetCampus).trim() && String(body.targetCampus).trim().toLowerCase() !== 'all') {
+    const found = findCampusInTenant(req.tenant, body.targetCampus);
+    if (!found) throw fail('Phân hiệu nhận thông báo không hợp lệ', 422);
+    announcementCampusScope = 'campus';
+    targetCampusObj = found;
+  }
+
+  const senderName = req.user.profile?.fullName || req.user.username || 'Nhà trường';
+  const senderRoleLabel = resolveSenderRoleLabel(req.user, actorCampusCtx);
+
   const data = await inTransaction(async (session) => {
-    const employees = await Employee.find({ status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).populate('userId', 'role status').select('userId').session(session);
-    const selected = employees.filter((employee) => employee.userId?.status === 'active' && (employeeIds.includes(String(employee._id)) || roles.includes(employee.userId.role)));
-    if (!selected.length || selected.length > 1000 || employeeIds.some((id) => !selected.some((employee) => String(employee._id) === id))) throw fail('Danh sách người nhận không hợp lệ hoặc vượt 1.000 người');
+    const baseEmpFilter = { status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter };
+    const scopedEmpFilter = targetCampusObj
+      ? mergeFilterWithCampus(baseEmpFilter, buildCampusMongoCondition(targetCampusObj))
+      : baseEmpFilter;
+
+    const employees = await Employee.find(scopedEmpFilter)
+      .populate('userId', 'role status')
+      .select('userId campus campusCode')
+      .session(session);
+    const selected = employees.filter(
+      (employee) =>
+        employee.userId?.status === 'active' &&
+        (employeeIds.includes(String(employee._id)) || roles.includes(employee.userId.role))
+    );
+    if (!selected.length || selected.length > 1000 || employeeIds.some((id) => !selected.some((employee) => String(employee._id) === id))) {
+      throw fail(
+        actorCampusCtx.isBranchLocked
+          ? `Không có nhân sự hợp lệ thuộc "${actorCampusCtx.campusName}" trong danh sách người nhận đã chọn.`
+          : 'Danh sách người nhận không hợp lệ hoặc vượt 1.000 người'
+      );
+    }
     const recipientIds = [...new Set(selected.map((employee) => String(employee.userId._id)))];
-    const announcementDoc = { category: body.category, title, message, priority, targetRoles: roles, eventAt, location, recipientIds, requestId, createdBy: req.user._id };
+    const announcementDoc = {
+      category: body.category,
+      title,
+      message,
+      priority,
+      targetRoles: roles,
+      eventAt,
+      location,
+      recipientIds,
+      requestId,
+      createdBy: req.user._id,
+      createdByName: senderName,
+      createdByRoleLabel: senderRoleLabel,
+      campusScope: announcementCampusScope,
+      campusCode: targetCampusObj ? targetCampusObj.code : '',
+      campus: targetCampusObj ? targetCampusObj.name : ''
+    };
     if (tenantId) announcementDoc.tenantId = tenantId;
     const [announcement] = await Announcement.create([announcementDoc], { session });
     await Notification.insertMany(recipientIds.map((recipientId) => {
-      const notifDoc = { recipientId, title: `${priority === 'urgent' ? '[KHẨN] ' : priority === 'high' ? '[QUAN TRỌNG] ' : ''}${title}`, message: `${message}${eventAt ? ` · ${eventAt.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}` : ''}${location ? ` · ${location}` : ''}`, type: priority === 'urgent' ? 'warning' : 'info', link: '/internal-notices', createdBy: req.user._id, metadata: { announcementId: announcement._id, category: announcement.category, priority } };
+      const notifDoc = {
+        recipientId,
+        title: `${priority === 'urgent' ? '[KHẨN] ' : priority === 'high' ? '[QUAN TRỌNG] ' : ''}${title}`,
+        message: `${message}${eventAt ? ` · ${eventAt.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}` : ''}${location ? ` · ${location}` : ''}`,
+        type: priority === 'urgent' ? 'warning' : 'info',
+        link: '/internal-notices',
+        createdBy: req.user._id,
+        metadata: {
+          announcementId: announcement._id,
+          category: announcement.category,
+          priority,
+          senderName,
+          senderRoleLabel,
+          campus: announcementDoc.campus || 'Toàn trường'
+        }
+      };
       if (tenantId) notifDoc.tenantId = tenantId;
       return notifDoc;
     }), { session });
-    await audit(req.user, 'INTERNAL_ANNOUNCEMENT_SENT', 'InternalAnnouncement', announcement._id, {}, { category: announcement.category, priority, recipientCount: recipientIds.length, eventAt }, session);
-    return { announcement, recipientCount: recipientIds.length };
+    await audit(req.user, 'INTERNAL_ANNOUNCEMENT_SENT', 'InternalAnnouncement', announcement._id, {}, {
+      category: announcement.category,
+      priority,
+      campusScope: announcementCampusScope,
+      campusCode: announcementDoc.campusCode,
+      recipientCount: recipientIds.length,
+      eventAt
+    }, session);
+    return {
+      announcement: serializeAnnouncementForViewer(announcement.toObject(), req.user._id),
+      recipientCount: recipientIds.length
+    };
   });
-  res.json({ message: `Đã gửi thông báo tới ${data.recipientCount} nhân viên`, data });
+  res.json({ message: `Đã gửi thông báo tới ${data.recipientCount} nhân sự`, data });
 });
+
 const myAnnouncements = handle(async (req, res) => {
   const tenantFilter = buildTenantFilter(req);
   const page = Math.max(1, Number(req.query.page) || 1);
   if (!Number.isInteger(page)) throw fail('Số trang không hợp lệ');
   const filter = { recipientIds: req.user._id, ...tenantFilter };
-  const [rows, total] = await Promise.all([Announcement.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 10).limit(10).lean(), Announcement.countDocuments(filter)]);
-  res.json({ data: rows, pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
+  const [rows, total] = await Promise.all([
+    Announcement.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * 10)
+      .limit(10)
+      .populate('createdBy', 'username role campusScope profile.fullName employeeInfo.position employeeInfo.campus')
+      .lean(),
+    Announcement.countDocuments(filter)
+  ]);
+  res.json({
+    data: rows.map((a) => serializeAnnouncementForViewer(a, req.user._id)),
+    pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) }
+  });
 });
+
 const publishTimesheet = handle(async (req, res) => {
   const body = safeBodyOf(req);
   checkId(body.employeeId);
@@ -123,6 +336,7 @@ const publishTimesheet = handle(async (req, res) => {
   const data = await inTransaction(async (session) => {
     const employee = await Employee.findOne({ _id: body.employeeId, status: { $in: ['active', 'on_leave'] }, userId: { $ne: null }, ...tenantFilter }).populate('userId', 'status role').session(session);
     if (!employee || employee.userId?.status !== 'active') throw fail('Nhân viên chưa có tài khoản đang hoạt động');
+    assertCampusWriteAccess(req, employee.campusCode || employee.campus);
     const pendingCorrection = await Correction.exists({ userId: employee.userId._id, workDate: { $gte: start, $lt: end }, status: { $in: ['DRAFT', 'PENDING'] }, ...tenantFilter }).session(session);
     if (pendingCorrection) throw fail('Còn đơn điều chỉnh công chưa xử lý trong tháng. Hãy xử lý trước khi gửi bảng công.', 409);
     const records = await AttendanceRecord.find({ userId: employee.userId._id, workDate: { $gte: start, $lt: end }, ...tenantFilter }).sort({ workDate: 1 }).session(session);
@@ -151,6 +365,7 @@ const publishTimesheet = handle(async (req, res) => {
   });
   res.json({ message: 'Đã gửi bảng công cho nhân viên xác nhận', data });
 });
+
 const myTimesheets = handle(async (req, res) => {
   const tenantFilter = buildTenantFilter(req);
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -169,6 +384,7 @@ const myTimesheets = handle(async (req, res) => {
   }));
   res.json({ data: sanitized, pagination: { page, total, totalPages: Math.max(1, Math.ceil(total / 10)) } });
 });
+
 const respondTimesheet = handle(async (req, res) => {
   const body = safeBodyOf(req);
   checkId(req.params.id);
@@ -216,9 +432,12 @@ const getAnnouncementReceipts = handle(async (req, res) => {
   checkId(req.params.id);
   const tenantFilter = buildTenantFilter(req);
   const announcement = await Announcement.findOne({ _id: req.params.id, ...tenantFilter })
-    .populate('createdBy', 'username role profile.fullName')
+    .populate('createdBy', 'username role campusScope profile.fullName employeeInfo.position employeeInfo.campus')
     .lean();
   if (!announcement) throw fail('Không tìm thấy thông báo', 404);
+  if (getReqCampusContext(req).isBranchLocked && announcement.campusScope === 'campus') {
+    assertCampusWriteAccess(req, announcement.campusCode || announcement.campus);
+  }
 
   const notifications = await Notification.find({ 'metadata.announcementId': announcement._id, ...tenantFilter })
     .populate('recipientId', 'username role profile.fullName')
@@ -239,7 +458,7 @@ const getAnnouncementReceipts = handle(async (req, res) => {
 
   res.json({
     data: {
-      announcement,
+      announcement: serializeAnnouncementForViewer(announcement, req.user._id),
       total,
       readCount,
       unreadCount,

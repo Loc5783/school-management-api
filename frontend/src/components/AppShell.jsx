@@ -14,6 +14,7 @@ import {
   getEffectivePosition,
   getHomePathForUser,
   getUserRoleBadgeLabel,
+  isBranchLockedUser,
   isGeneralSupervisorTeacher,
   isNonSecuritySupportStaff,
   isVicePrincipal
@@ -1253,6 +1254,20 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   const displayName = user?.profile?.fullName || user?.username || 'Quản trị viên';
   const isAdmin = user?.role === 'admin';
   const isVendorSupportSession = Boolean(user?.isVendorSupport || localStorage.getItem('superadmin_token'));
+  const isBranchLocked = isBranchLockedUser(user) && !isVendorSupportSession;
+  const userCampusName = String(
+    user?.campusContext?.campusName || user?.campus || user?.employeeInfo?.campus || ''
+  ).trim();
+  const userCampusCode = String(
+    user?.campusContext?.campusCode || user?.campusCode || user?.employeeInfo?.campusCode || ''
+  )
+    .trim()
+    .toUpperCase();
+  const sidebarCampusSubline = isBranchLocked
+    ? `Phân hiệu: ${userCampusName || userCampusCode || 'Cơ sở trực thuộc'}`
+    : user?.role === 'parent'
+      ? tenant?.code || ''
+      : `Cơ sở chính · ${tenant?.code || 'Toàn trường'}`;
   const roleLabel = getUserRoleBadgeLabel(user, isVendorSupportSession);
   const totalUnread = unreadCount + chatUnread.total;
   const homePath = getHomePathForUser(user, tenant);
@@ -1367,8 +1382,21 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
   const renderNavigation = (mobile = false) => {
     if (isAdmin) {
+      const effectiveAdminSections = isBranchLocked
+        ? adminNavSections.map((sec) => ({
+            ...sec,
+            items: sec.items
+              .filter((it) => it.to !== '/accounting/report')
+              .map((it) => {
+                if (it.to === '/campuses') return { ...it, label: 'Thông tin Phân hiệu' };
+                if (it.to === '/students') return { ...it, label: 'Hồ sơ Học sinh Phân hiệu' };
+                if (it.to === '/internal-notices') return { ...it, label: 'Thông báo Phân hiệu' };
+                return it;
+              })
+          }))
+        : adminNavSections;
       return renderAccordionSections(
-        adminNavSections,
+        effectiveAdminSections,
         adminOpenSections,
         toggleAdminSection,
         mobile ? 'Menu chức năng quản trị di động' : 'Menu chức năng quản trị',
@@ -1557,11 +1585,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
               </button>
             </div>
             {tenant && (
-              <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} (${tenant.code})`}>
+              <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} · ${sidebarCampusSubline}`}>
                 <span className="tenant-status-dot" />
                 <div className="tenant-info-text">
                   <span className="tenant-school-name">{tenant.name || tenant.code}</span>
-                  <span className="tenant-school-code">{tenant.code}</span>
+                  <span className="tenant-school-code">{sidebarCampusSubline}</span>
                 </div>
               </div>
             )}
@@ -1632,11 +1660,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
           <HoaNangBrandMark title="Kindexa" subtitle="Mầm Non · Nuôi dưỡng" iconSize={44} />
         </NavLink>
         {tenant && (
-          <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} (${tenant.code})`}>
+          <div className="school-tenant-badge" title={`Trường học: ${tenant.name || tenant.code} · ${sidebarCampusSubline}`}>
             <span className="tenant-status-dot" />
             <div className="tenant-info-text">
               <span className="tenant-school-name">{tenant.name || tenant.code}</span>
-              <span className="tenant-school-code">{tenant.code}</span>
+              <span className="tenant-school-code">{sidebarCampusSubline}</span>
             </div>
           </div>
         )}
@@ -1709,9 +1737,10 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   <h1 title={typeof title === 'string' ? title : undefined}>{title}</h1>
                 )}
                 {tenant && (
-                  <span className="topbar-tenant-tag" title={`Trường học: ${tenant.name || tenant.code}`}>
+                  <span className="topbar-tenant-tag" title={`Trường học: ${tenant.name || tenant.code} · ${sidebarCampusSubline}`}>
                     <Icon name="shield" size={12} />
                     {tenant.code}
+                    {isBranchLocked && (userCampusName || userCampusCode) ? ` · ${userCampusName || userCampusCode}` : ''}
                   </span>
                 )}
               </div>

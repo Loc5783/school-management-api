@@ -1,4 +1,5 @@
 const Student = require('../models/zone3_school/Student');
+const Classroom = require('../models/zone3_school/Classroom');
 const mongoose = require('mongoose');
 const User = require('../models/zone1_system/User');
 const AuditLog = require('../models/zone1_system/AuditLog');
@@ -22,6 +23,19 @@ const crypto = require('crypto');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+  MAIN_CAMPUS_CODE,
+  MAIN_CAMPUS_DEFAULT_NAME,
+  findCampusInTenant,
+  recordMatchesCampus,
+  resolveUserCampusContext,
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  getScopedClassroomIds
+} = require('../services/campusScopeService');
 const {
   canAccessClassroom,
   getTeacherClassroomIds,
@@ -103,30 +117,145 @@ const parseOccurredAt = (value) => {
   return date;
 };
 
+/**
+ * Đảm bảo `req.tenant` đã được nạp đầy đủ cấu hình `campuses` trước khi kiểm tra phân hiệu
+ * (hỗ trợ cả luồng gọi trực tiếp controller trong test không đi qua `schoolAuthMiddleware`).
+ */
+const ensureReqTenantLoaded = async (req, tenantId) => {
+  if (!req || req.tenant || !tenantId || !isValidObjectId(tenantId)) return req?.tenant || null;
+  const tenantDoc = await Tenant.findById(tenantId)
+    .select('name code status subscriptionPlan quotas campuses config')
+    .lean();
+  if (tenantDoc) {
+    req.tenant = tenantDoc;
+    req.campusContext = null;
+  }
+  return tenantDoc;
+};
+
+/**
+ * Chuẩn hóa thông tin phân hiệu (`code`, `name`) từ hồ sơ lớp học.
+ */
+const resolveClassroomCampusInfo = (req, classroom) => {
+  const matched = findCampusInTenant(req?.tenant, classroom?.campusCode || classroom?.campus);
+  if (matched) return { code: matched.code, name: matched.name, campus: matched };
+  const fallbackCode = String(classroom?.campusCode || MAIN_CAMPUS_CODE).trim().toUpperCase() || MAIN_CAMPUS_CODE;
+  const fallbackName = String(classroom?.campus || MAIN_CAMPUS_DEFAULT_NAME).trim() || MAIN_CAMPUS_DEFAULT_NAME;
+  return {
+    code: fallbackCode,
+    name: fallbackName,
+    campus: { code: fallbackCode, name: fallbackName }
+  };
+};
+
+/**
+ * Xây dựng bộ lọc kiểm tra chốt sổ Bếp (`KitchenDayClosing`) cô lập theo từng phân hiệu:
+ * - Cơ sở chính (`CS-CHINH`): khớp cả bản ghi kế thừa chưa gắn `campusCode` (`''` hoặc `null`).
+ * - Phân hiệu con: chỉ khớp đúng `campusCode` của phân hiệu đó, tránh khóa chéo điểm danh cổng phân hiệu khác.
+ */
+const buildKitchenDayClosingFilter = (tenantFilter, dateKey, clsCampusCode) => {
+  const normalizedCode = String(clsCampusCode || MAIN_CAMPUS_CODE).trim().toUpperCase() || MAIN_CAMPUS_CODE;
+  if (normalizedCode === MAIN_CAMPUS_CODE) {
+    return {
+      ...tenantFilter,
+      dateKey,
+      isClosed: { $ne: false },
+      $or: [{ campusCode: MAIN_CAMPUS_CODE }, { campusCode: { $in: ['', null] } }]
+    };
+  }
+  return {
+    ...tenantFilter,
+    dateKey,
+    isClosed: { $ne: false },
+    campusCode: normalizedCode
+  };
+};
+
+/**
+ * Kiểm tra quyền thao tác trực cổng trên lớp học của học sinh khi tài khoản bị khóa theo phân hiệu.
+ */
+const assertGuardClassroomCampusAccess = async (req, classroomId, tenantFilter = {}) => {
+  const classroom = classroomId
+    ? await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id className campus campusCode').lean()
+    : null;
+  const ctx = getReqCampusContext(req);
+  if (ctx.isBranchLocked) {
+    if (!classroom) {
+      if (ctx.campusCode !== MAIN_CAMPUS_CODE) {
+        throw fail(`Tài khoản thuộc "${ctx.campusName}" không có quyền thao tác học sinh ngoài phân hiệu.`, 403);
+      }
+    } else {
+      assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
+    }
+  }
+  return {
+    classroom,
+    campusInfo: resolveClassroomCampusInfo(req, classroom)
+  };
+};
+
+/**
+ * Kiểm tra quyền ghi/cập nhật trên một bản ghi trực cổng có gắn `campus` / `campusCode`.
+ */
+const assertGuardRecordCampusAccess = (req, record) => {
+  if (!getReqCampusContext(req).isBranchLocked) return;
+  assertCampusWriteAccess(req, record?.campusCode || record?.campus || MAIN_CAMPUS_CODE);
+};
+
 const notifyParents = async (studentId, title, message, actorId, metadata = {}, tenantFilter = {}, tenantId = null) => {
   const parents = await User.find({ role: 'parent', status: 'active', 'parentInfo.studentIds': studentId, ...tenantFilter }).select('_id').lean();
   if (!parents.length) return;
   await Notification.insertMany(parents.map((parent) => ({ ...(tenantId ? { tenantId } : {}), recipientId: parent._id, title, message, type: 'attendance', link: '/parent-portal', createdBy: actorId, metadata: { studentId, ...metadata } })));
 };
 
-const notifyManagers = async (title, message, actorId, metadata = {}, session = null, tenantFilter = {}, tenantId = null) => {
-  const managers = await User.find({ role: { $in: ['admin', 'principal'] }, status: 'active', ...tenantFilter }).select('_id').lean();
+const notifyManagers = async (title, message, actorId, metadata = {}, session = null, tenantFilter = {}, tenantId = null, targetCampus = null, tenantDoc = null) => {
+  const managers = await User.find({ role: { $in: ['admin', 'principal'] }, status: 'active', ...tenantFilter })
+    .select('_id role campusScope employeeInfo.campus employeeInfo.campusCode employeeInfo.position')
+    .lean();
   if (!managers.length) return;
-  await Notification.insertMany(managers.map((manager) => ({ ...(tenantId ? { tenantId } : {}), recipientId: manager._id, title, message, type: 'warning', link: '/guard', createdBy: actorId, metadata: { ...metadata, priority: 'high' } })), session ? { session } : {});
+
+  let eligibleManagers = managers;
+  if (targetCampus) {
+    const managerIds = managers.map((m) => m._id);
+    const linkedEmployees = await Employee.find({ userId: { $in: managerIds }, ...tenantFilter })
+      .select('userId campus campusCode position')
+      .lean();
+    const empByUserId = new Map(linkedEmployees.map((emp) => [String(emp.userId), emp]));
+    // Chỉ thông báo cho Lãnh đạo cấp Cơ sở chính (campusScope = 'all') và Quản lý đúng phân hiệu phát sinh sự cố
+    eligibleManagers = managers.filter((manager) => {
+      const mCtx = resolveUserCampusContext(manager, tenantDoc, empByUserId.get(String(manager._id)) || null);
+      if (!mCtx.isBranchLocked) return true;
+      return recordMatchesCampus(targetCampus, mCtx.campusName, mCtx.campusCode);
+    });
+  }
+
+  if (!eligibleManagers.length) return;
+  await Notification.insertMany(eligibleManagers.map((manager) => ({ ...(tenantId ? { tenantId } : {}), recipientId: manager._id, title, message, type: 'warning', link: '/guard', createdBy: actorId, metadata: { ...metadata, priority: 'high' } })), session ? { session } : {});
 };
 
-const getGateState = async (gateDate, tenantFilter = {}) => {
+const getGateState = async (gateDate, tenantFilter = {}, scopedClassIds = null) => {
+  if (Array.isArray(scopedClassIds) && scopedClassIds.length === 0) {
+    return { events: [], latest: [], inside: [], presentAttendances: [] };
+  }
   const StudentAttendance = require('../models/zone3_school/StudentAttendance');
   const { start, end } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
+  const classScopeFilter = Array.isArray(scopedClassIds)
+    ? {
+        classroomId: {
+          $in: scopedClassIds.map((id) => (id instanceof mongoose.Types.ObjectId ? id : new mongoose.Types.ObjectId(String(id))))
+        }
+      }
+    : {};
   const [events, grouped, presentAttendances] = await Promise.all([
-    StudentGateEvent.find({ gateDate, ...tenantFilter }).sort({ occurredAt: -1 }).limit(500).lean(),
+    StudentGateEvent.find({ ...tenantFilter, gateDate, ...classScopeFilter }).sort({ occurredAt: -1 }).limit(500).lean(),
     StudentGateEvent.aggregate([
-      { $match: { gateDate, ...tenantFilter } },
+      { $match: { ...tenantFilter, gateDate, ...classScopeFilter } },
       { $sort: { occurredAt: -1, _id: -1 } },
       { $group: { _id: '$studentId', event: { $first: '$$ROOT' } } }
     ]),
     StudentAttendance.find({
       ...tenantFilter,
+      ...classScopeFilter,
       status: { $in: ['present', 'late'] },
       $or: [{ attendanceDateKey: gateDate }, { attendDate: { $gte: start, $lt: end } }]
     }).select('studentId studentName classroomId className checkInTime checkOutTime').lean()
@@ -156,12 +285,29 @@ const getDashboard = async (req, res) => {
     const gateDate = req.query.date || today();
     if (!isValidWorkDate(gateDate)) throw fail('Ngày trực không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const campusCond = buildCampusMongoCondition(targetCampus);
+    const visitorsFilter = mergeFilterWithCampus(
+      gateDate === today()
+        ? { ...tenantFilter, $or: [{ visitDate: gateDate }, { status: 'inside' }] }
+        : { ...tenantFilter, visitDate: gateDate },
+      campusCond
+    );
+    const incidentsFilter = mergeFilterWithCampus({ ...tenantFilter, status: { $ne: 'closed' } }, campusCond);
+    const handoversFilter = mergeFilterWithCampus(
+      gateDate === today()
+        ? { ...tenantFilter, $or: [{ handoverDate: gateDate }, { receiverId: req.user._id, status: 'pending' }] }
+        : { ...tenantFilter, handoverDate: gateDate },
+      campusCond
+    );
+
     const isGuard = req.user.role === 'guard';
     if (isGuard) {
       const [visitors, incidents, handovers] = await Promise.all([
-        SchoolVisitor.find(gateDate === today() ? { $or: [{ visitDate: gateDate }, { status: 'inside' }], ...tenantFilter } : { visitDate: gateDate, ...tenantFilter }).sort({ checkInAt: -1 }).lean(),
-        SecurityIncident.find({ status: { $ne: 'closed' }, ...tenantFilter }).sort({ createdAt: -1 }).lean(),
-        GuardShiftHandover.find(gateDate === today() ? { $or: [{ handoverDate: gateDate }, { receiverId: req.user._id, status: 'pending' }], ...tenantFilter } : { handoverDate: gateDate, ...tenantFilter }).select('-childrenSnapshot -childrenRemaining').sort({ handedOverAt: -1 }).limit(5).lean()
+        SchoolVisitor.find(visitorsFilter).sort({ checkInAt: -1 }).lean(),
+        SecurityIncident.find(incidentsFilter).sort({ createdAt: -1 }).lean(),
+        GuardShiftHandover.find(handoversFilter).select('-childrenSnapshot -childrenRemaining').sort({ handedOverAt: -1 }).limit(5).lean()
       ]);
       return res.json({
         success: true,
@@ -178,13 +324,22 @@ const getDashboard = async (req, res) => {
         }
       });
     }
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    const classScopeFilter = scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {};
+    const enrolledFilter = scopedClassIds !== null
+      ? {
+          ...tenantFilter,
+          status: 'enrolled',
+          classroomId: { $in: targetCampus?.code === MAIN_CAMPUS_CODE ? [...scopedClassIds, null] : scopedClassIds }
+        }
+      : { ...tenantFilter, status: 'enrolled' };
     const [{ events, inside, presentAttendances }, enrolled, pickups, visitors, incidents, handovers] = await Promise.all([
-      getGateState(gateDate, tenantFilter),
-      Student.countDocuments({ status: 'enrolled', ...tenantFilter }),
-      PickupRecord.find({ pickupDate: gateDate, ...tenantFilter }).sort({ expectedPickupTime: 1, createdAt: -1 }).lean(),
-      SchoolVisitor.find(gateDate === today() ? { $or: [{ visitDate: gateDate }, { status: 'inside' }], ...tenantFilter } : { visitDate: gateDate, ...tenantFilter }).sort({ checkInAt: -1 }).lean(),
-      SecurityIncident.find({ status: { $ne: 'closed' }, ...tenantFilter }).sort({ createdAt: -1 }).lean(),
-      GuardShiftHandover.find(gateDate === today() ? { $or: [{ handoverDate: gateDate }, { receiverId: req.user._id, status: 'pending' }], ...tenantFilter } : { handoverDate: gateDate, ...tenantFilter }).sort({ handedOverAt: -1 }).limit(5).lean()
+      getGateState(gateDate, tenantFilter, scopedClassIds),
+      Student.countDocuments(enrolledFilter),
+      PickupRecord.find({ ...tenantFilter, pickupDate: gateDate, ...classScopeFilter }).sort({ expectedPickupTime: 1, createdAt: -1 }).lean(),
+      SchoolVisitor.find(visitorsFilter).sort({ checkInAt: -1 }).lean(),
+      SecurityIncident.find(incidentsFilter).sort({ createdAt: -1 }).lean(),
+      GuardShiftHandover.find(handoversFilter).sort({ handedOverAt: -1 }).limit(5).lean()
     ]);
     const arrivalIds = new Set([
       ...events.filter((event) => event.direction === 'arrival').map((event) => String(event.studentId)),
@@ -311,10 +466,23 @@ const searchStudents = async (req, res) => {
     const page = Number(req.query.page || 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw fail('Trang tìm kiếm không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
-    const filter = { status: 'enrolled', ...tenantFilter };
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    const filter = { ...tenantFilter, status: 'enrolled' };
     if (req.user?.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
       const teacherClassIds = await getTeacherClassroomIds(req.user, req);
-      filter.classroomId = { $in: teacherClassIds };
+      if (scopedClassIds !== null) {
+        const scopedSet = new Set(scopedClassIds.map((id) => String(id)));
+        filter.classroomId = { $in: teacherClassIds.filter((id) => scopedSet.has(String(id))) };
+      } else {
+        filter.classroomId = { $in: teacherClassIds };
+      }
+    } else if (scopedClassIds !== null) {
+      // Học sinh chưa xếp lớp (classroomId = null) chỉ thuộc phạm vi Cơ sở chính
+      filter.classroomId = {
+        $in: targetCampus?.code === MAIN_CAMPUS_CODE ? [...scopedClassIds, null] : scopedClassIds
+      };
     }
     if (query) {
       const vnPattern = buildVietnameseSearchRegex(query);
@@ -376,7 +544,10 @@ const listGateEvents = async (req, res) => {
     const gateDate = req.query.date || today();
     if (!isValidWorkDate(gateDate)) throw fail('Ngày trực không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
-    const data = await StudentGateEvent.find({ gateDate, ...tenantFilter }).sort({ occurredAt: -1 }).lean();
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    const classScopeFilter = scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {};
+    const data = await StudentGateEvent.find({ ...tenantFilter, gateDate, ...classScopeFilter }).sort({ occurredAt: -1 }).lean();
     return res.json({ success: true, data });
   } catch (error) { return sendError(res, error, 'Không thể tải nhật ký cổng'); }
 };
@@ -423,16 +594,12 @@ const recordGateEvent = async (req, res) => {
       throw fail('Dữ liệu ngoại tuyến chỉ được đồng bộ trong đúng ngày phát sinh', 422);
     }
 
+    await ensureReqTenantLoaded(req, tenantId);
+
     if (direction === 'arrival') {
-      const [closedPeriod, closedKitchenDay] = await Promise.all([
-        AccountingPeriod.exists({ month: String(gateDate).slice(0, 7), status: 'closed', ...tenantFilter }),
-        KitchenDayClosing.exists({ dateKey: gateDate, isClosed: { $ne: false }, ...tenantFilter })
-      ]);
+      const closedPeriod = await AccountingPeriod.exists({ month: String(gateDate).slice(0, 7), status: 'closed', ...tenantFilter });
       if (closedPeriod) {
         throw fail(`Kỳ kế toán tháng ${String(gateDate).slice(0, 7)} đã khóa sổ nên không thể ghi nhận điểm danh qua cổng.`, 409);
-      }
-      if (closedKitchenDay) {
-        throw fail(`Sổ suất ăn Bếp ngày ${gateDate.split('-').reverse().join('/')} đã chốt nên không thể ghi nhận thêm điểm danh đến trường.`, 409);
       }
     }
 
@@ -441,6 +608,17 @@ const recordGateEvent = async (req, res) => {
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName studentCode classroomId className');
     if (!student) throw fail('Không tìm thấy học sinh đang theo học', 404);
     if (!student.classroomId) throw fail('Học sinh chưa được phân lớp nên chưa thể ghi nhận qua cổng', 409);
+
+    // Kiểm tra cách ly phân hiệu của lớp học sinh và kiểm tra chốt sổ Bếp theo đúng phân hiệu lớp đó
+    const { campusInfo: studentCampusInfo } = await assertGuardClassroomCampusAccess(req, student.classroomId, tenantFilter);
+    if (direction === 'arrival') {
+      const closedKitchenDay = await KitchenDayClosing.exists(
+        buildKitchenDayClosingFilter(tenantFilter, gateDate, studentCampusInfo.code)
+      );
+      if (closedKitchenDay) {
+        throw fail(`Sổ suất ăn Bếp ngày ${gateDate.split('-').reverse().join('/')} đã chốt nên không thể ghi nhận thêm điểm danh đến trường.`, 409);
+      }
+    }
     const opposite = direction === 'arrival' ? 'departure' : 'arrival';
     const oppositeEvent = await StudentGateEvent.exists({ studentId, gateDate, direction: opposite, ...tenantFilter });
     const todayAtt = await StudentAttendance.findOne({
@@ -555,8 +733,13 @@ const listVisitors = async (req, res) => {
     const visitDate = req.query.date || today();
     if (!isValidWorkDate(visitDate)) throw fail('Ngày không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
-    const dateFilter = visitDate === today() ? { $or: [{ visitDate }, { status: 'inside' }] } : { visitDate };
-    const data = await SchoolVisitor.find({ ...dateFilter, ...tenantFilter }).sort({ checkInAt: -1 }).lean();
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const baseFilter = visitDate === today()
+      ? { ...tenantFilter, $or: [{ visitDate }, { status: 'inside' }] }
+      : { ...tenantFilter, visitDate };
+    const filter = mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus));
+    const data = await SchoolVisitor.find(filter).sort({ checkInAt: -1 }).lean();
     return res.json({ success: true, data });
   } catch (error) { return sendError(res, error, 'Không thể tải danh sách khách'); }
 };
@@ -601,8 +784,11 @@ const createVisitor = async (req, res) => {
       throw fail('Dữ liệu ngoại tuyến chỉ được đồng bộ trong đúng ngày phát sinh', 422);
     }
 
+    await ensureReqTenantLoaded(req, tenantId);
+    const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+
     const item = await SchoolVisitor.create({
-      ...(tenantId ? { tenantId } : {}), fullName: clean(fullName, 120), phone: clean(phone, 20), organization: clean(organization, 160), purpose: clean(purpose, 500), hostName: clean(hostName, 120), allowedArea: clean(allowedArea, 160), identityLast4, vehiclePlate: clean(vehiclePlate, 20).toUpperCase(), badgeNumber: clean(badgeNumber, 30).toUpperCase(), visitDate, checkInAt: dateObj, note: clean(note), ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
+      ...(tenantId ? { tenantId } : {}), campus: validCampus.name, campusCode: validCampus.code, fullName: clean(fullName, 120), phone: clean(phone, 20), organization: clean(organization, 160), purpose: clean(purpose, 500), hostName: clean(hostName, 120), allowedArea: clean(allowedArea, 160), identityLast4, vehiclePlate: clean(vehiclePlate, 20).toUpperCase(), badgeNumber: clean(badgeNumber, 30).toUpperCase(), visitDate, checkInAt: dateObj, note: clean(note), ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
     return res.status(201).json({ success: true, message: 'Đã ghi nhận khách vào trường', data: item });
   } catch (error) {
     if (error?.code === 11000) {
@@ -667,8 +853,10 @@ const checkoutVisitor = async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) throw fail('ID lượt khách không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
     const item = await SchoolVisitor.findOne({ _id: req.params.id, ...tenantFilter });
     if (!item) throw fail('Không tìm thấy lượt khách', 404);
+    assertGuardRecordCampusAccess(req, item);
     if (item.status === 'checked_out') return res.json({ success: true, message: 'Khách đã được ghi nhận rời trường trước đó', data: item });
     if (item.status !== 'inside') throw fail('Lượt khách này không thể xác nhận rời trường', 409);
     item.status = 'checked_out'; item.checkOutAt = new Date(); item.checkedOutBy = req.user._id; item.checkedOutByName = actorName(req.user); await item.save();
@@ -679,8 +867,11 @@ const checkoutVisitor = async (req, res) => {
 const listIncidents = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req);
-    const filter = req.query.status ? { status: req.query.status, ...tenantFilter } : { ...tenantFilter };
     if (req.query.status && !['open', 'in_progress', 'handed_over', 'closed'].includes(req.query.status)) throw fail('Trạng thái sự cố không hợp lệ');
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const baseFilter = req.query.status ? { ...tenantFilter, status: req.query.status } : { ...tenantFilter };
+    const filter = mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus));
     const data = await SecurityIncident.find(filter).sort({ createdAt: -1 }).limit(200).lean();
     return res.json({ success: true, data });
   } catch (error) { return sendError(res, error, 'Không thể tải sự cố'); }
@@ -695,9 +886,23 @@ const createIncident = async (req, res) => {
 
     const tenantFilter = buildTenantFilter(req);
     const tenantId = req.tenantId || req.user?.tenantId;
+    await ensureReqTenantLoaded(req, tenantId);
 
     let student = null;
-    if (studentId) { if (!isValidObjectId(studentId)) throw fail('ID học sinh không hợp lệ'); student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName'); if (!student) throw fail('Không tìm thấy học sinh', 404); }
+    let validCampus = null;
+    if (studentId) {
+      if (!isValidObjectId(studentId)) throw fail('ID học sinh không hợp lệ');
+      student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName classroomId');
+      if (!student) throw fail('Không tìm thấy học sinh', 404);
+      if (student.classroomId) {
+        const { classroom } = await assertGuardClassroomCampusAccess(req, student.classroomId, tenantFilter);
+        validCampus = assertCampusWriteAccess(req, classroom?.campusCode || classroom?.campus);
+      } else {
+        validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+      }
+    } else {
+      validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+    }
 
     const { dateObj, normalizedOccurredAt, workDate: incidentDate } = resolveEventDateAndTime(occurredAt);
     const canonicalPayloadV2 = canonicalIncidentPayloadV2({ incidentDate, category, severity, location, description, actionTaken, studentId, occurredAt: normalizedOccurredAt });
@@ -731,8 +936,8 @@ const createIncident = async (req, res) => {
 
     const item = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
-      const [incident] = await SecurityIncident.create([{ ...(tenantId ? { tenantId } : {}), incidentDate, occurredAt: dateObj, category, severity, location: clean(location, 160), description: clean(description, 2000), actionTaken: clean(actionTaken, 1000), studentId: student?._id || null, studentName: student?.fullName || '', ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), reportedBy: req.user._id, reportedByName: actorName(req.user), nextReminderAt: severity === 'normal' ? null : new Date(Date.now() + REMINDER_INTERVAL_MS) }], sessionOpt);
-      if (severity !== 'normal') await notifyManagers(`Sự cố ${severity === 'emergency' ? 'khẩn cấp' : 'nghiêm trọng'} tại ${incident.location}`, incident.description, req.user._id, { incidentId: incident._id, severity }, session, tenantFilter, tenantId);
+      const [incident] = await SecurityIncident.create([{ ...(tenantId ? { tenantId } : {}), campus: validCampus.name, campusCode: validCampus.code, incidentDate, occurredAt: dateObj, category, severity, location: clean(location, 160), description: clean(description, 2000), actionTaken: clean(actionTaken, 1000), studentId: student?._id || null, studentName: student?.fullName || '', ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), reportedBy: req.user._id, reportedByName: actorName(req.user), nextReminderAt: severity === 'normal' ? null : new Date(Date.now() + REMINDER_INTERVAL_MS) }], sessionOpt);
+      if (severity !== 'normal') await notifyManagers(`Sự cố ${severity === 'emergency' ? 'khẩn cấp' : 'nghiêm trọng'} tại ${incident.location}`, incident.description, req.user._id, { incidentId: incident._id, severity, campusCode: validCampus.code }, session, tenantFilter, tenantId, validCampus.campus, req.tenant);
       return incident;
     });
     return res.status(201).json({ success: true, message: 'Đã ghi nhận sự cố và gửi cảnh báo phù hợp', data: item });
@@ -794,8 +999,10 @@ const updateIncident = async (req, res) => {
     const allowed = req.user.role === 'guard' ? ['in_progress', 'handed_over'] : ['in_progress', 'handed_over', 'closed'];
     if (!allowed.includes(status)) throw fail('Bạn không được chuyển sang trạng thái này', 403);
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
     const item = await SecurityIncident.findOne({ _id: req.params.id, ...tenantFilter });
     if (!item) throw fail('Không tìm thấy sự cố', 404);
+    assertGuardRecordCampusAccess(req, item);
     if (item.status === 'closed') throw fail('Sự cố đã đóng, không thể thay đổi', 409);
     if (item.status === 'handed_over' && req.user.role === 'guard') throw fail('Sự cố đã bàn giao cho quản lý', 409);
     if (status === 'closed' && !clean(req.body?.resolutionNote, 1000)) throw fail('Vui lòng ghi kết quả xử lý trước khi đóng sự cố');
@@ -812,15 +1019,19 @@ const acknowledgeIncident = async (req, res) => {
     if (!['admin', 'principal'].includes(req.user.role)) throw fail('Chỉ quản lý được xác nhận tiếp nhận cảnh báo', 403);
     if (!isValidObjectId(req.params.id)) throw fail('ID sự cố không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const existing = await SecurityIncident.findOne({ _id: req.params.id, ...tenantFilter });
+    if (!existing) throw fail('Không tìm thấy sự cố', 404);
+    assertGuardRecordCampusAccess(req, existing);
+    if (existing.acknowledgedAt) return res.json({ success: true, message: 'Cảnh báo đã được tiếp nhận', data: existing });
     const item = await SecurityIncident.findOneAndUpdate(
       { _id: req.params.id, severity: { $in: ['serious', 'emergency'] }, status: { $ne: 'closed' }, acknowledgedAt: null, ...tenantFilter },
       { $set: { acknowledgedAt: new Date(), acknowledgedBy: req.user._id, acknowledgedByName: actorName(req.user), nextReminderAt: null } },
       { returnDocument: 'after' }
     );
     if (item) return res.json({ success: true, message: 'Đã tiếp nhận cảnh báo sự cố', data: item });
-    const existing = await SecurityIncident.findOne({ _id: req.params.id, ...tenantFilter });
-    if (!existing) throw fail('Không tìm thấy sự cố', 404);
-    if (existing.acknowledgedAt) return res.json({ success: true, message: 'Cảnh báo đã được tiếp nhận', data: existing });
+    const reloaded = await SecurityIncident.findOne({ _id: req.params.id, ...tenantFilter });
+    if (reloaded?.acknowledgedAt) return res.json({ success: true, message: 'Cảnh báo đã được tiếp nhận', data: reloaded });
     throw fail('Sự cố không còn chờ tiếp nhận', 409);
   } catch (error) { return sendError(res, error, 'Không thể tiếp nhận cảnh báo'); }
 };
@@ -832,8 +1043,10 @@ const addManagementInstruction = async (req, res) => {
     const note = clean(req.body?.note, 1000);
     if (!note) throw fail('Nội dung chỉ đạo không được để trống');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
     const item = await SecurityIncident.findOne({ _id: req.params.id, ...tenantFilter });
     if (!item) throw fail('Không tìm thấy sự cố', 404);
+    assertGuardRecordCampusAccess(req, item);
     if (!item.managementNotes) item.managementNotes = [];
     item.managementNotes.push({
       authorId: req.user._id,
@@ -850,12 +1063,14 @@ const addManagementInstruction = async (req, res) => {
 const listReceivers = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
     const [users, employees] = await Promise.all([
       User.find({ role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', _id: { $ne: req.user._id }, ...tenantFilter })
-        .select('_id username role profile.fullName employeeInfo.employeeId employeeInfo.position')
+        .select('_id username role campusScope profile.fullName employeeInfo.employeeId employeeInfo.position employeeInfo.campus employeeInfo.campusCode')
         .sort({ 'profile.fullName': 1, username: 1 })
         .lean(),
-      Employee.find({ ...tenantFilter }).select('userId employeeCode status position').lean()
+      Employee.find({ ...tenantFilter }).select('userId employeeCode status position campus campusCode').lean()
     ]);
     const resignedUserIds = new Set(employees.filter((emp) => emp.status === 'resigned' && emp.userId).map((emp) => String(emp.userId)));
     const resignedEmployeeCodes = new Set(
@@ -864,16 +1079,24 @@ const listReceivers = async (req, res) => {
         .map((emp) => String(emp.employeeCode || '').trim().toUpperCase())
         .filter(Boolean)
     );
-    const empPositionByUserId = new Map(
-      employees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), String(emp.position || '').trim().toLowerCase()])
+    const empByUserId = new Map(
+      employees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), emp])
     );
     const activeReceivers = users.filter((item) => {
       if (resignedUserIds.has(String(item._id))) return false;
       const empCode = String(item.employeeInfo?.employeeId || '').trim().toUpperCase();
       if (empCode && resignedEmployeeCodes.has(empCode)) return false;
+      const linkedEmp = empByUserId.get(String(item._id)) || null;
       if (item.role === 'guard') {
-        const pos = String(item.employeeInfo?.position || empPositionByUserId.get(String(item._id)) || '').trim().toLowerCase();
+        const pos = String(item.employeeInfo?.position || linkedEmp?.position || '').trim().toLowerCase();
         if (pos && NON_SECURITY_GUARD_POSITION_SET.has(pos)) return false;
+      }
+      if (targetCampus) {
+        const uCtx = resolveUserCampusContext(item, req.tenant, linkedEmp);
+        // Cho phép người nhận ca cùng phân hiệu hoặc Quản trị/Hiệu trưởng cấp Cơ sở chính
+        if (uCtx.isBranchLocked && !recordMatchesCampus(targetCampus, uCtx.campusName, uCtx.campusCode)) {
+          return false;
+        }
       }
       return true;
     });
@@ -911,8 +1134,13 @@ const listHandovers = async (req, res) => {
     const handoverDate = req.query.date || today();
     if (!isValidWorkDate(handoverDate)) throw fail('Ngày bàn giao không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
-    const dateCondition = handoverDate === today() ? { $or: [{ handoverDate }, { receiverId: req.user._id, status: 'pending' }] } : { handoverDate };
-    let query = GuardShiftHandover.find({ ...dateCondition, ...tenantFilter }).sort({ handedOverAt: -1 }).limit(50);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const baseCondition = handoverDate === today()
+      ? { ...tenantFilter, $or: [{ handoverDate }, { receiverId: req.user._id, status: 'pending' }] }
+      : { ...tenantFilter, handoverDate };
+    const filter = mergeFilterWithCampus(baseCondition, buildCampusMongoCondition(targetCampus));
+    let query = GuardShiftHandover.find(filter).sort({ handedOverAt: -1 }).limit(50);
     if (req.user.role === 'guard') {
       query = query.select('-childrenSnapshot -childrenRemaining');
     }
@@ -929,18 +1157,34 @@ const createHandover = async (req, res) => {
     if (String(receiverId) === String(req.user._id)) throw fail('Không thể tự nhận ca của mình');
     const tenantFilter = buildTenantFilter(req);
     const tenantId = req.tenantId || req.user?.tenantId;
-    const receiver = await User.findOne({ _id: receiverId, role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', ...tenantFilter }).select('username profile.fullName role');
-    if (!receiver) throw fail('Tài khoản nhận bàn giao không còn hoạt động', 404);
+    await ensureReqTenantLoaded(req, tenantId);
+    const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+    const [receiver, receiverEmp] = await Promise.all([
+      User.findOne({ _id: receiverId, role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', ...tenantFilter })
+        .select('username profile.fullName role campusScope employeeInfo.campus employeeInfo.campusCode employeeInfo.position'),
+      Employee.findOne({ userId: receiverId, ...tenantFilter }).select('status position campus campusCode').lean()
+    ]);
+    if (!receiver || receiverEmp?.status === 'resigned') throw fail('Tài khoản nhận bàn giao không còn hoạt động', 404);
+    const receiverCtx = resolveUserCampusContext(receiver, req.tenant, receiverEmp);
+    if (receiverCtx.isBranchLocked && !recordMatchesCampus(validCampus.campus, receiverCtx.campusName, receiverCtx.campusCode)) {
+      throw fail('Tài khoản nhận bàn giao thuộc phân hiệu khác, không thể nhận ca trực cổng này', 403);
+    }
+    const campusCond = buildCampusMongoCondition(validCampus.campus);
     const isGuard = req.user.role === 'guard';
+    const handoverClassIds = isGuard
+      ? []
+      : (await Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').lean()).map((c) => c._id);
     const [inside, visitors, incidents] = await Promise.all([
-      isGuard ? Promise.resolve([]) : getGateState(today(), tenantFilter).then((res) => res.inside),
-      SchoolVisitor.find({ status: 'inside', ...tenantFilter }).select('fullName hostName').lean(),
-      SecurityIncident.find({ status: { $ne: 'closed' }, ...tenantFilter }).select('location description status').lean()
+      isGuard ? Promise.resolve([]) : getGateState(today(), tenantFilter, handoverClassIds).then((result) => result.inside),
+      SchoolVisitor.find(mergeFilterWithCampus({ ...tenantFilter, status: 'inside' }, campusCond)).select('fullName hostName').lean(),
+      SecurityIncident.find(mergeFilterWithCampus({ ...tenantFilter, status: { $ne: 'closed' } }, campusCond)).select('location description status').lean()
     ]);
     const item = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
       const [handover] = await GuardShiftHandover.create([{
         ...(tenantId ? { tenantId } : {}),
+        campus: validCampus.name,
+        campusCode: validCampus.code,
         handoverDate: today(),
         shiftName,
         receiverId: receiver._id,
@@ -985,6 +1229,10 @@ const acceptHandover = async (req, res) => {
     if (note.length > 500) throw fail('Ghi chú tiếp nhận tối đa 500 ký tự');
     const tenantFilter = buildTenantFilter(req);
     const tenantId = req.tenantId || req.user?.tenantId;
+    await ensureReqTenantLoaded(req, tenantId);
+    const preCheck = await GuardShiftHandover.findOne({ _id: req.params.id, ...tenantFilter });
+    if (!preCheck) throw fail('Không tìm thấy biên bản', 404);
+    assertGuardRecordCampusAccess(req, preCheck);
     const item = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
       const accepted = await GuardShiftHandover.findOneAndUpdate(
@@ -1057,9 +1305,11 @@ const resolveQrCode = async (req, res) => {
     const rawCode = clean(req.body?.code, 120).toUpperCase();
     if (!rawCode) throw fail('Vui lòng quét hoặc nhập mã QR');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
     const pickupCode = rawCode.startsWith('PICKUP:') ? rawCode.slice(7) : rawCode;
     const pickup = await PickupRecord.findOne({ pickupCode, pickupDate: today(), status: 'scheduled', ...tenantFilter }).lean();
     if (pickup) {
+      await assertGuardClassroomCampusAccess(req, pickup.classroomId, tenantFilter);
       const { pickupCode: hidden, ...safePickup } = pickup;
       const studentDoc = await Student.findOne({ _id: pickup.studentId, ...tenantFilter })
         .select('parents authorizedPickers')
@@ -1100,6 +1350,7 @@ const resolveQrCode = async (req, res) => {
       .select('fullName studentCode avatar classroomId className attendanceCardId parents authorizedPickers')
       .lean();
     if (!student) throw fail('Mã QR không hợp lệ hoặc không còn hiệu lực', 404);
+    await assertGuardClassroomCampusAccess(req, student.classroomId, tenantFilter);
     const [latest, pendingReq] = await Promise.all([
       StudentGateEvent.findOne({ studentId: student._id, gateDate: today(), ...tenantFilter }).sort({ occurredAt: -1 }).lean(),
       StudentProfileChangeRequest.findOne({ studentId: student._id, status: 'pending', ...tenantFilter }).select('changes.authorizedPickers').lean()
@@ -1132,8 +1383,10 @@ const requestPickupOtp = async (req, res) => {
     if (photoURL && !/^https?:\/\//i.test(photoURL)) throw fail('Ảnh người đón phải là đường dẫn http/https');
     const tenantFilter = buildTenantFilter(req);
     const tenantId = req.tenantId || req.user?.tenantId;
+    await ensureReqTenantLoaded(req, tenantId);
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName classroomId className');
     if (!student) throw fail('Không tìm thấy học sinh đang theo học', 404);
+    await assertGuardClassroomCampusAccess(req, student.classroomId, tenantFilter);
     if (req.user?.role === 'teacher' && !(await canAccessClassroom(req.user, student.classroomId, req))) {
       throw fail('Bạn chỉ được gửi OTP đón trả cho học sinh thuộc lớp mình phụ trách', 403);
     }
@@ -1157,8 +1410,10 @@ const verifyPickupOtp = async (req, res) => {
     if (!isValidObjectId(req.params.id) || !/^\d{6}$/.test(String(req.body?.otp || ''))) throw fail('Mã OTP không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
     const tenantId = req.tenantId || req.user?.tenantId;
+    await ensureReqTenantLoaded(req, tenantId);
     const candidate = await PickupOtpChallenge.findOne({ _id: req.params.id, ...tenantFilter }).select('+codeHash');
     if (!candidate) throw fail('Không tìm thấy yêu cầu OTP', 404);
+    await assertGuardClassroomCampusAccess(req, candidate.classroomId, tenantFilter);
     if (candidate.pickupDate !== today()) throw fail('Yêu cầu OTP đã qua ngày hiệu lực', 409);
     const incomingHash = hashOtp(req.body.otp);
     if (candidate.status === 'verified' && candidate.pickupRecordId && candidate.codeHash === incomingHash) {
@@ -1205,8 +1460,13 @@ const listSupplierDeliveries = async (req, res) => {
     const deliveryDate = req.query.date || today();
     if (!isValidWorkDate(deliveryDate)) throw fail('Ngày giao hàng không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
-    const dateFilter = deliveryDate === today() ? { $or: [{ deliveryDate }, { status: 'inside' }] } : { deliveryDate };
-    const data = await SupplierDelivery.find({ ...dateFilter, ...tenantFilter }).sort({ checkInAt: -1 }).lean();
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const baseFilter = deliveryDate === today()
+      ? { ...tenantFilter, $or: [{ deliveryDate }, { status: 'inside' }] }
+      : { ...tenantFilter, deliveryDate };
+    const filter = mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus));
+    const data = await SupplierDelivery.find(filter).sort({ checkInAt: -1 }).lean();
     return res.json({ success: true, data });
   } catch (error) { return sendError(res, error, 'Không thể tải sổ giao hàng'); }
 };
@@ -1214,7 +1474,13 @@ const listSupplierDeliveries = async (req, res) => {
 const listExpectedDeliveries = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req);
-    const data = await PurchaseOrder.find({ status: 'ordered', ...tenantFilter }).select('_id orderCode supplierName expectedDelivery items').sort({ expectedDelivery: 1 }).limit(100).lean();
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const filter = mergeFilterWithCampus(
+      { ...tenantFilter, status: 'ordered' },
+      buildCampusMongoCondition(targetCampus, { includeGlobalEmpty: true })
+    );
+    const data = await PurchaseOrder.find(filter).select('_id orderCode supplierName expectedDelivery items').sort({ expectedDelivery: 1 }).limit(100).lean();
     return res.json({ success: true, data });
   } catch (error) { return sendError(res, error, 'Không thể tải đơn hàng đang chờ'); }
 };
@@ -1281,30 +1547,37 @@ const createSupplierDelivery = async (req, res) => {
       throw fail('Dữ liệu ngoại tuyến chỉ được đồng bộ trong đúng ngày phát sinh', 422);
     }
 
+    await ensureReqTenantLoaded(req, tenantId);
+    const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+
     let order = null;
     if (purchaseOrderId) { if (!isValidObjectId(purchaseOrderId)) throw fail('Mã đơn hàng không hợp lệ'); order = await PurchaseOrder.findOne({ _id: purchaseOrderId, status: 'ordered', ...tenantFilter }).select('orderCode supplierName'); if (!order) throw fail('Đơn hàng không còn ở trạng thái chờ giao', 409); }
-    const item = await SupplierDelivery.create({ ...(tenantId ? { tenantId } : {}), deliveryDate, purchaseOrderId: order?._id || null, orderCode: order?.orderCode || '', supplierName: clean(supplierName || order?.supplierName, 160), driverName: clean(driverName, 120), phone: clean(phone, 20), vehiclePlate: clean(vehiclePlate, 20).toUpperCase(), itemsDescription: clean(itemsDescription, 1000), recipientName: clean(recipientName, 120), allowedArea: clean(allowedArea, 160), note: clean(note), checkInAt: dateObj, ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
+    const item = await SupplierDelivery.create({ ...(tenantId ? { tenantId } : {}), campus: validCampus.name, campusCode: validCampus.code, deliveryDate, purchaseOrderId: order?._id || null, orderCode: order?.orderCode || '', supplierName: clean(supplierName || order?.supplierName, 160), driverName: clean(driverName, 120), phone: clean(phone, 20), vehiclePlate: clean(vehiclePlate, 20).toUpperCase(), itemsDescription: clean(itemsDescription, 1000), recipientName: clean(recipientName, 120), allowedArea: clean(allowedArea, 160), note: clean(note), checkInAt: dateObj, ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
 
-    // Thông báo liên phòng ban: Bảo vệ ghi nhận xe NCC vào giao hàng -> báo Bếp trưởng (chef, loại trừ phụ bếp) và Kế toán (accountant)
+    // Thông báo liên phòng ban: Bảo vệ ghi nhận xe NCC vào giao hàng -> báo Bếp trưởng (chef, loại trừ phụ bếp) và Kế toán (accountant) cùng phân hiệu hoặc cấp Cơ sở chính
     try {
-      const [recipients, kitchenHelpers] = await Promise.all([
+      const [recipients, staffEmployees] = await Promise.all([
         User.find({
           ...tenantFilter,
           role: { $in: ['chef', 'accountant'] },
           status: 'active',
           _id: { $ne: req.user._id }
-        }).select('_id role employeeInfo.position').lean(),
+        }).select('_id role campusScope employeeInfo.position employeeInfo.campus employeeInfo.campusCode').lean(),
         Employee.find({
           ...tenantFilter,
-          position: 'kitchen_helper',
           userId: { $ne: null }
-        }).select('userId').lean()
+        }).select('userId position campus campusCode').lean()
       ]);
-      const helperIds = new Set(kitchenHelpers.map((e) => String(e.userId)));
+      const empByUserId = new Map(staffEmployees.map((e) => [String(e.userId), e]));
       const filteredRecipients = recipients.filter((u) => {
+        const linkedEmp = empByUserId.get(String(u._id)) || null;
         if (u.role === 'chef') {
-          const pos = String(u.employeeInfo?.position || '').trim().toLowerCase();
-          if (pos === 'kitchen_helper' || helperIds.has(String(u._id))) return false;
+          const pos = String(u.employeeInfo?.position || linkedEmp?.position || '').trim().toLowerCase();
+          if (pos === 'kitchen_helper') return false;
+        }
+        const uCtx = resolveUserCampusContext(u, req.tenant, linkedEmp);
+        if (uCtx.isBranchLocked && !recordMatchesCampus(validCampus.campus, uCtx.campusName, uCtx.campusCode)) {
+          return false;
         }
         return true;
       });
@@ -1389,8 +1662,10 @@ const checkoutSupplierDelivery = async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) throw fail('ID lượt giao hàng không hợp lệ');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
     const item = await SupplierDelivery.findOne({ _id: req.params.id, ...tenantFilter });
     if (!item) throw fail('Không tìm thấy lượt giao hàng', 404);
+    assertGuardRecordCampusAccess(req, item);
     if (item.status === 'completed') return res.json({ success: true, message: 'Lượt giao hàng đã hoàn tất trước đó', data: item });
     item.status = 'completed'; item.checkOutAt = new Date(); item.checkedOutBy = req.user._id; item.checkedOutByName = actorName(req.user); await item.save();
     return res.json({ success: true, message: 'Đã ghi nhận xe giao hàng rời trường', data: item });
@@ -1529,13 +1804,18 @@ const getGuardReport = async (req, res) => {
     const days = Math.floor((new Date(`${endDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`)) / 86400000) + 1;
     if (days > 92) throw fail('Báo cáo tối đa 92 ngày');
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const campusCond = buildCampusMongoCondition(targetCampus);
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    const classScopeFilter = scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {};
     const [gate, pickups, visitors, deliveries, incidents, handovers] = await Promise.all([
-      StudentGateEvent.find({ gateDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('gateDate direction').lean(),
-      PickupRecord.find({ pickupDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('pickupDate status authorizationMethod').lean(),
-      SchoolVisitor.find({ visitDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('visitDate status').lean(),
-      SupplierDelivery.find({ deliveryDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('deliveryDate status').lean(),
-      SecurityIncident.find({ incidentDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('incidentDate severity status').lean(),
-      GuardShiftHandover.find({ handoverDate: { $gte: startDate, $lte: endDate }, ...tenantFilter }).select('handoverDate status').lean()
+      StudentGateEvent.find({ ...tenantFilter, gateDate: { $gte: startDate, $lte: endDate }, ...classScopeFilter }).select('gateDate direction').lean(),
+      PickupRecord.find({ ...tenantFilter, pickupDate: { $gte: startDate, $lte: endDate }, ...classScopeFilter }).select('pickupDate status authorizationMethod').lean(),
+      SchoolVisitor.find(mergeFilterWithCampus({ ...tenantFilter, visitDate: { $gte: startDate, $lte: endDate } }, campusCond)).select('visitDate status').lean(),
+      SupplierDelivery.find(mergeFilterWithCampus({ ...tenantFilter, deliveryDate: { $gte: startDate, $lte: endDate } }, campusCond)).select('deliveryDate status').lean(),
+      SecurityIncident.find(mergeFilterWithCampus({ ...tenantFilter, incidentDate: { $gte: startDate, $lte: endDate } }, campusCond)).select('incidentDate severity status').lean(),
+      GuardShiftHandover.find(mergeFilterWithCampus({ ...tenantFilter, handoverDate: { $gte: startDate, $lte: endDate } }, campusCond)).select('handoverDate status').lean()
     ]);
     const daily = new Map();
     const row = (date) => { if (!daily.has(date)) daily.set(date, { date, arrivals: 0, departures: 0, pickups: 0, visitors: 0, deliveries: 0, incidents: 0, handovers: 0 }); return daily.get(date); };

@@ -192,10 +192,10 @@ describe('Golive Production TRG-HOAMI — Kịch bản Tích hợp Tuần tự E
     expect(saomaiAdminLogin.status).toBe(200);
     tokens.admin_saomai = saomaiAdminLogin.body.token;
 
-    // Thêm phân hiệu thứ 2 đang hoạt động cho TRG-HOAMI -> Tổng cộng 2/3 phân hiệu đang hoạt động
+    // Super Admin thêm phân hiệu thứ 2 đang hoạt động cho TRG-HOAMI -> Tổng cộng 2/3 phân hiệu đang hoạt động
     const addCampus2Res = await request(app)
-      .post('/api/system/campuses')
-      .set('Authorization', `Bearer ${tokens.admin_hoami}`)
+      .post(`/api/multi-school/schools/${ids.hoamiTenantId}/campuses`)
+      .set('Authorization', `Bearer ${superToken}`)
       .send({
         code: 'CS-02',
         name: 'Phân hiệu Mỹ Đình',

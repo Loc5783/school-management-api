@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
-import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
@@ -70,9 +69,7 @@ export default function Dashboard() {
         : isTeacher
           ? 'Tổng quan Lớp học của tôi'
           : 'Tổng quan',
-    subtitle: isSupervisor
-      ? `Điều phối chuyên môn, khung lớp học & chuyên cần toàn trường · ${todayText}.`
-      : `Hôm nay là ${todayText}.`,
+    subtitle: '',
     actions: (
       <Link
         className={`button ${isPrincipal ? 'button-primary' : 'button-emerald'}`}
@@ -383,48 +380,21 @@ export default function Dashboard() {
           </div>
         </section>
       ) : isTeacher ? (
-        <>
-          <section className="hn-teacher-meadow-banner" aria-label="Chào mừng giáo viên lớp học">
-            <div>
-              <p className="card-kicker" style={{ marginBottom: 4 }}>
-                KHÔNG GIAN LỚP HỌC KINDEXA · {tenant?.name || 'MẦM NON'}
-              </p>
-              <h2 style={{ margin: '0 0 6px', fontSize: '20px', color: '#21365A' }}>
-                Chúc thầy cô một ngày đón trẻ thật vui &amp; ấm áp!
-              </h2>
-              <p style={{ margin: 0, fontSize: '13.5px', color: '#3E5263', fontWeight: 600 }}>
-                Mọi cập nhật điểm danh, thực đơn dị ứng và sổ chăm sóc lớp đều được đồng bộ tức thời tới ứng dụng Kindexa của phụ huynh.
-              </p>
-            </div>
-            <img
-              className="hn-banner-mascot-art"
-              src={HOA_NANG_ASSETS.illustrations3D.fullBody}
-              alt=""
-              width={78}
-              height={78}
-              loading="lazy"
-              aria-hidden="true"
-            />
-          </section>
-          <section className="content-card" aria-label="Công việc lớp học hôm nay" style={{ padding: '18px 22px', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-            <div>
-              <p className="card-kicker" style={{ marginBottom: '2px', color: '#047857', fontWeight: 800 }}>
-                4 VIỆC TRỌNG TÂM HẰNG NGÀY CỦA GIÁO VIÊN
-              </p>
-              <h2 style={{ margin: 0, fontSize: '19px', color: '#0f172a' }}>
-                Chọn nhanh chức năng cần thực hiện (Phân màu trực quan)
-              </h2>
+        <section className="content-card" aria-label="Công việc lớp học hôm nay" style={{ padding: '14px 18px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '16px', color: '#0f172a' }}>Lối tắt Lớp học hôm nay</strong>
+              <span style={{ fontSize: 12.5, padding: '2px 10px', borderRadius: 999, background: '#FAF3DF', border: '1px solid #DFD3B6', fontWeight: 700, color: '#334155' }}>
+                {todayText}
+              </span>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: '10px' }}>
             {[
               {
-                title: isTenantModuleEnabled('pickups', tenant) ? '1. Điểm danh & Trả trẻ' : '1. Điểm danh Lớp học',
-                desc: isTenantModuleEnabled('pickups', tenant)
-                  ? 'Đón trẻ đến lớp buổi sáng & bàn giao trả trẻ buổi chiều'
-                  : 'Ghi nhận sĩ số học sinh có mặt, đi muộn, nghỉ phép',
-                cta: 'Mở Điểm danh ngay →',
+                title: isTenantModuleEnabled('pickups', tenant) ? '1. Điểm danh & Trả trẻ' : '1. Điểm danh Lớp',
+                desc: 'Đón sáng, báo bếp & trả trẻ chiều',
+                cta: 'Điểm danh →',
                 btnCls: 'button-emerald',
                 bg: '#ecfdf5',
                 border: '#34d399',
@@ -433,8 +403,8 @@ export default function Dashboard() {
               },
               {
                 title: '2. Sổ chăm sóc lớp',
-                desc: 'Cập nhật nhanh ăn, ngủ, sức khỏe & gửi thông báo lớp',
-                cta: 'Ghi Sổ chăm sóc →',
+                desc: 'Ăn, ngủ, sức khỏe & thông báo lớp',
+                cta: 'Ghi Sổ →',
                 btnCls: 'button-primary',
                 bg: '#F2FCE2',
                 border: '#82D62E',
@@ -442,9 +412,9 @@ export default function Dashboard() {
                 icon: 'card'
               },
               {
-                title: '3. Thực đơn & Trẻ dị ứng',
-                desc: 'Xem món ăn từng buổi, danh sách dị ứng & nhận suất ăn',
-                cta: 'Xem Thực đơn & Dị ứng →',
+                title: '3. Thực đơn & Dị ứng',
+                desc: 'Món ăn ngày & khay dị ứng riêng',
+                cta: 'Xem Thực đơn →',
                 btnCls: 'button-amber',
                 bg: '#fffbeb',
                 border: '#fbbf24',
@@ -453,8 +423,8 @@ export default function Dashboard() {
               },
               {
                 title: '4. Tin nhắn Phụ huynh',
-                desc: 'Nhắn tin riêng 1-1 với bố mẹ từng học sinh trong lớp',
-                cta: 'Mở Tin nhắn lớp →',
+                desc: 'Trao đổi 1-1 với phụ huynh lớp',
+                cta: 'Mở Tin nhắn →',
                 btnCls: 'button-primary',
                 bg: '#EFFBD9',
                 border: '#76C945',
@@ -470,34 +440,33 @@ export default function Dashboard() {
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    gap: '12px',
-                    padding: '16px',
+                    gap: '10px',
+                    padding: '12px 14px',
                     border: `1.5px solid ${item.border}`,
-                    borderRadius: '14px',
+                    borderRadius: '13px',
                     background: item.bg
                   }}
                 >
                   <div>
-                    <strong style={{ display: 'block', fontSize: '16.5px', color: '#0f172a', marginBottom: 4 }}>
+                    <strong style={{ display: 'block', fontSize: '15px', color: '#0f172a', marginBottom: 2 }}>
                       {item.title}
                     </strong>
-                    <p style={{ margin: 0, fontSize: '14px', color: '#1e293b', lineHeight: 1.45 }}>
+                    <p style={{ margin: 0, fontSize: '12.8px', color: '#334155', lineHeight: 1.4 }}>
                       {item.desc}
                     </p>
                   </div>
                   <Link
                     to={item.to}
                     className={`button ${item.btnCls}`}
-                    style={{ width: '100%', justifyContent: 'center' }}
+                    style={{ width: '100%', justifyContent: 'center', minHeight: 38 }}
                   >
-                    <Icon name={item.icon} size={17} />
+                    <Icon name={item.icon} size={16} />
                     {item.cta}
                   </Link>
                 </article>
               ))}
           </div>
-          </section>
-        </>
+        </section>
       ) : (
         <section className="content-card" aria-label="Quy trình bắt đầu nhanh 4 bước" style={{ padding: '18px 22px', marginBottom: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>

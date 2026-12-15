@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const AssetSchema = new mongoose.Schema({
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
+    campusCode: { type: String, trim: true, uppercase: true, default: 'CS-CHINH', index: true },
+    campus: { type: String, trim: true, default: 'Cơ sở chính' },
     itemId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'ItemMaster',

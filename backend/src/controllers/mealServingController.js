@@ -7,16 +7,28 @@ const { calculateDailyServingPlan, checkAllergyAndDiseaseConflicts } = require('
 const { getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const { getWorkDate, isValidWorkDate, startOfWorkDate, addWorkDays } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+    findCampusInTenant,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 
-const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const fail = (message, status = 400) => Object.assign(new Error(message), { status, statusCode: status });
 const sendError = (res, error) => {
     if (error?.name === 'ValidationError') {
         const firstMsg = Object.values(error.errors || {})[0]?.message;
         return res.status(422).json({ message: firstMsg || 'Dữ liệu suất ăn không hợp lệ' });
     }
     const conflict = error.name === 'VersionError' || error.code === 11000;
-    return res.status(error.status || (conflict ? 409 : 500)).json({
-        message: error.status ? error.message : conflict ? 'Dữ liệu suất ăn vừa thay đổi; vui lòng tải lại và thử lại' : 'Không thể xử lý suất ăn'
+    const status = error.status || error.statusCode || (conflict ? 409 : 500);
+    return res.status(status).json({
+        message: (error.status || error.statusCode)
+            ? error.message
+            : conflict
+                ? 'Dữ liệu suất ăn vừa thay đổi; vui lòng tải lại và thử lại'
+                : 'Không thể xử lý suất ăn'
     });
 };
 const validCount = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -34,16 +46,26 @@ const checkDate = (date) => {
 const onlyToday = (date) => {
     if (date !== getWorkDate()) throw fail('Chỉ ghi nhận suất của ngày hiện tại', 409);
 };
-const ensureOpenDay = async (date, req = null) => {
-    const filter = { dateKey: date, ...(req ? buildTenantFilter(req) : {}) };
-    if (await KitchenDayClosing.exists(filter)) throw fail('Ngày bếp đã chốt; không thể sửa suất ăn', 409);
+const ensureOpenDay = async (date, req = null, targetCampus = null) => {
+    const baseFilter = { dateKey: date, ...(req ? buildTenantFilter(req) : {}) };
+    const filter = targetCampus
+        ? mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus))
+        : baseFilter;
+    if (await KitchenDayClosing.exists(filter)) throw fail('Ngày bếp của phân hiệu đã chốt; không thể sửa suất ăn', 409);
 };
 const ensureClassroom = async (classroomId, req = null) => {
     if (!mongoose.isValidObjectId(classroomId)) throw fail('Lớp không hợp lệ');
     const filter = { _id: classroomId, status: 'active', ...(req ? buildTenantFilter(req) : {}) };
-    const classroom = await Classroom.findOne(filter).select('name').lean();
+    const classroom = await Classroom.findOne(filter).select('name campus campusCode').lean();
     if (!classroom) throw fail('Không tìm thấy lớp đang hoạt động', 404);
-    return classroom;
+    let targetCampus = null;
+    if (req) {
+        const verified = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
+        targetCampus = verified.campus;
+    } else {
+        targetCampus = findCampusInTenant(null, classroom.campusCode || classroom.campus);
+    }
+    return { ...classroom, targetCampus };
 };
 const ensurePublishedSafeMenu = async (classroomId, date, req = null) => {
     const start = startOfWorkDate(date);
@@ -70,9 +92,19 @@ const ensurePublishedSafeMenu = async (classroomId, date, req = null) => {
 const getMealServings = async (req, res) => {
     try {
         const date = checkDate(req.query.date || getWorkDate());
-        const query = { dateKey: date, ...buildTenantFilter(req) };
+        const tenantFilter = buildTenantFilter(req);
+        const query = { dateKey: date, ...tenantFilter };
+        const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
         if (req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
-            query.classroomId = { $in: await getTeacherClassroomIds(req.user, req) };
+            const teacherClassIds = await getTeacherClassroomIds(req.user, req);
+            if (scopedClassIds !== null) {
+                const scopedSet = new Set(scopedClassIds.map(String));
+                query.classroomId = { $in: teacherClassIds.filter((id) => scopedSet.has(String(id))) };
+            } else {
+                query.classroomId = { $in: teacherClassIds };
+            }
+        } else if (scopedClassIds !== null) {
+            query.classroomId = { $in: scopedClassIds };
         }
         const data = await MealServing.find(query).sort({ classroomId: 1 }).lean();
         res.json({ success: true, data });
@@ -83,11 +115,11 @@ const recordCooked = async (req, res) => {
     try {
         const date = checkDate(req.body?.date);
         onlyToday(date);
-        await ensureOpenDay(date, req);
         const classroom = await ensureClassroom(req.params.classroomId, req);
+        await ensureOpenDay(date, req, classroom.targetCampus);
         const { count, note } = readServingInput(req.body);
         if (count <= 0) throw fail('Số suất đã nấu phải lớn hơn 0.', 422);
-        const plan = await calculateDailyServingPlan(date, null, req.tenantId || req.user?.tenantId);
+        const plan = await calculateDailyServingPlan(date, [classroom._id], req.tenantId || req.user?.tenantId);
         const planned = plan.classBreakdown.find((item) => String(item.classroomId) === String(classroom._id))?.recommendedServings || 0;
         if (count !== planned && !note) throw fail('Số suất nấu khác điểm danh; cần nhập lý do', 409);
         await ensurePublishedSafeMenu(classroom._id, date, req);
@@ -107,8 +139,8 @@ const recordDelivered = async (req, res) => {
     try {
         const date = checkDate(req.body?.date);
         onlyToday(date);
-        await ensureOpenDay(date, req);
-        await ensureClassroom(req.params.classroomId, req);
+        const classroom = await ensureClassroom(req.params.classroomId, req);
+        await ensureOpenDay(date, req, classroom.targetCampus);
         const { count, note } = readServingInput(req.body);
         if (count <= 0) throw fail('Số suất giao lớp phải lớn hơn 0.', 422);
         const record = await MealServing.findOne({ dateKey: date, classroomId: req.params.classroomId, ...buildTenantFilter(req) });
@@ -131,8 +163,8 @@ const confirmReceived = async (req, res) => {
     try {
         const date = checkDate(req.body?.date);
         onlyToday(date);
-        await ensureOpenDay(date, req);
-        await ensureClassroom(req.params.classroomId, req);
+        const classroom = await ensureClassroom(req.params.classroomId, req);
+        await ensureOpenDay(date, req, classroom.targetCampus);
         const allowed = await getTeacherClassroomIds(req.user, req);
         if (!allowed.includes(String(req.params.classroomId))) throw fail('Bạn không phụ trách lớp này', 403);
         const { count, note } = readServingInput(req.body);

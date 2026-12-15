@@ -15,8 +15,9 @@
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from './tenantModules';
 
 export const POSITION_LABELS = {
+  campus_admin: 'Quản trị viên Phân hiệu',
   principal: 'Hiệu trưởng',
-  vice_principal: 'Phó Hiệu trưởng',
+  vice_principal: 'Phó phụ trách / Phó Hiệu trưởng',
   head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
   general_supervisor: 'Quản lý Chuyên môn / Tổng phụ trách',
   youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
@@ -37,6 +38,7 @@ export const POSITION_LABELS = {
 };
 
 export const ACCOUNT_ROLE_BY_POSITION = {
+  campus_admin: 'admin',
   principal: 'principal',
   vice_principal: 'principal',
   head_teacher: 'teacher',
@@ -97,31 +99,45 @@ export const PROVISIONING_ROLE_GROUPS = [
         value: 'principal',
         role: 'principal',
         adminOnly: true,
-        label: 'Hiệu trưởng',
+        hqAdminOnly: true,
+        label: 'Hiệu trưởng (Toàn trường)',
         homeLabel: 'Báo cáo Toàn trường & Phê duyệt (/principal)',
-        duty: 'Người đứng đầu nhà trường: xem Báo cáo Toàn trường (Thu–Chi–Công nợ, Sĩ số, Quỹ lương, Bán trú) & Phê duyệt chốt cuối Lương, Hoàn phí, Chi vận hành.',
+        duty: 'Lãnh đạo toàn trường: xem báo cáo hợp nhất các phân hiệu & phê duyệt lương, hoàn phí, chi vận hành.',
         allowedModules: [
-          'Báo cáo Tổng hợp Tài chính, Sĩ số, Quỹ lương & Kho báo cáo định kỳ',
-          'Phê duyệt chốt cuối Bảng lương tháng, Hoàn học phí & Chi vận hành',
-          'Tra cứu toàn diện Học sinh, Hồ sơ Nhân sự & Bếp ăn bán trú',
-          'Menu tinh gọn tập trung vào Báo cáo & Ra quyết định'
+          'Báo cáo Tổng hợp Tài chính, Sĩ số, Quỹ lương toàn trường',
+          'Phê duyệt Bảng lương tháng, Hoàn học phí & Chi vận hành',
+          'Điều phối & xem dữ liệu tất cả Phân hiệu trực thuộc'
         ],
-        isolatedNote: 'Chỉ Quản trị trường (Admin) mới có quyền bổ nhiệm hoặc thay đổi tài khoản Hiệu trưởng.'
+        isolatedNote: 'Chỉ Admin Tổng (Cơ sở chính) được bổ nhiệm Hiệu trưởng.'
+      },
+      {
+        value: 'campus_admin',
+        role: 'admin',
+        adminOnly: true,
+        hqAdminOnly: true,
+        label: 'Admin Phân hiệu',
+        homeLabel: 'Quản trị Phân hiệu (/campuses)',
+        duty: 'Quản trị hệ thống riêng của 1 Phân hiệu: lớp học, hồ sơ học sinh, cấp tài khoản nhân sự & máy chấm công trong cơ sở đó.',
+        allowedModules: [
+          'Quản lý Lớp học, Học sinh & Điểm danh trong Phân hiệu',
+          'Cấp tài khoản nhân sự & phụ huynh thuộc Phân hiệu',
+          'Kết nối Máy chấm công & Thông báo nội bộ Phân hiệu'
+        ],
+        isolatedNote: 'Cách ly 100% trong Phân hiệu được gán; không xem cơ sở khác hoặc khóa kỳ kế toán.'
       },
       {
         value: 'vice_principal',
         role: 'principal',
         adminOnly: false,
-        label: 'Phó Hiệu trưởng',
+        label: 'Phó phụ trách / Phó Hiệu trưởng',
         homeLabel: 'Điều hành Chuyên môn & Bán trú (/principal)',
-        duty: 'Điều hành Chuyên môn & Bán trú hàng ngày: giám sát Điểm danh các lớp, Sổ chăm sóc bé, Thực đơn – Lưu mẫu 24h, Duyệt nghỉ phép GV & Phản hồi phụ huynh.',
+        duty: 'Điều hành chuyên môn & bán trú tại Phân hiệu: lớp học, điểm danh, thực đơn – lưu mẫu 24h, duyệt nghỉ phép & sự cố.',
         allowedModules: [
-          'Điều hành Lớp học, Giám sát Điểm danh & Đón trả trẻ hàng ngày',
-          'Kiểm soát Thực đơn tuần, Suất ăn & Lưu mẫu thực phẩm 24h',
-          'Duyệt đơn nghỉ phép Giáo viên & Tiếp nhận phản hồi Phụ huynh',
-          'Tra cứu Hồ sơ Học sinh & Danh sách Lớp học'
+          'Điều hành Lớp học, Điểm danh & Đón trả trẻ tại cơ sở',
+          'Giám sát Thực đơn, Suất ăn & Lưu mẫu 24h',
+          'Duyệt đơn nghỉ phép & Tiếp nhận phản hồi Phụ huynh'
         ],
-        isolatedNote: 'Ẩn hoàn toàn Sổ quỹ thu-chi và Duyệt bảng lương tổng của Hiệu trưởng.'
+        isolatedNote: 'Ẩn Sổ quỹ thu-chi và Bảng lương tổng; khóa phạm vi theo Phân hiệu được giao.'
       },
       {
         value: 'head_teacher',
@@ -335,11 +351,37 @@ export const PROVISIONING_ROLE_GROUPS = [
 
 export function getEffectivePosition(userOrAccount) {
   if (!userOrAccount) return '';
+  if (userOrAccount.role === 'admin' && isBranchLockedUser(userOrAccount)) {
+    return 'campus_admin';
+  }
   const explicit = userOrAccount.position || userOrAccount.employeeInfo?.position || '';
   if (explicit && POSITION_LABELS[explicit]) {
     return explicit;
   }
   return DEFAULT_POSITION_BY_ROLE[userOrAccount.role] || '';
+}
+
+export function isBranchLockedUser(userOrAccount) {
+  if (!userOrAccount) return false;
+  if (userOrAccount.isVendorSupport) return false;
+  if (userOrAccount.campusContext && typeof userOrAccount.campusContext.isBranchLocked === 'boolean') {
+    return userOrAccount.campusContext.isBranchLocked;
+  }
+  if (userOrAccount.campusScope === 'all') return false;
+  if (userOrAccount.campusScope === 'campus') return true;
+  const code = String(
+    userOrAccount.campusCode || userOrAccount.employeeInfo?.campusCode || ''
+  )
+    .trim()
+    .toUpperCase();
+  if (userOrAccount.role === 'admin') {
+    return Boolean(code && code !== 'CS-CHINH');
+  }
+  return Boolean(code && code !== 'CS-CHINH');
+}
+
+export function isBranchCampusAdmin(userOrAccount) {
+  return Boolean(userOrAccount?.role === 'admin' && isBranchLockedUser(userOrAccount));
 }
 
 export function isVicePrincipal(userOrAccount) {
@@ -419,7 +461,8 @@ export function filterRoleGroupsByTenantModules(
   tenantObj = undefined,
   currentEditingRole = '',
   canAssignPrincipal = true,
-  currentEditingPosition = ''
+  currentEditingPosition = '',
+  isHqAdmin = canAssignPrincipal
 ) {
   return groups
     .map((group) => {
@@ -428,7 +471,9 @@ export function filterRoleGroupsByTenantModules(
       }
 
       let nextPositions = (group.positions || []).filter(
-        (p) => canAssignPrincipal || !p.adminOnly || p.value === currentEditingPosition
+        (p) =>
+          ((canAssignPrincipal || !p.adminOnly) && (isHqAdmin || !p.hqAdminOnly)) ||
+          p.value === currentEditingPosition
       );
 
       // Tương thích ngược nếu đang chỉnh sửa tài khoản cũ mang chức danh youth_leader / general_supervisor
@@ -492,11 +537,16 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
   if (isVendorSupport && role === 'admin') {
     return 'Kỹ thuật viên Nhà cung cấp';
   }
-  if (role === 'admin') return 'Quản trị viên Nhà trường';
+  if (role === 'admin') {
+    return isBranchLockedUser(userOrAccount) ? 'Admin Phân hiệu' : 'Quản trị viên Nhà trường';
+  }
   if (role === 'parent') return 'Phụ huynh học sinh';
   if (role === 'superadmin') return 'Quản trị Nền tảng SaaS';
 
   const pos = getEffectivePosition(userOrAccount);
+  if (role === 'principal' && pos === 'vice_principal' && isBranchLockedUser(userOrAccount)) {
+    return 'Phó phụ trách Phân hiệu';
+  }
   if (pos && POSITION_LABELS[pos]) {
     return POSITION_LABELS[pos];
   }
@@ -514,11 +564,14 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
 export function getWorkspaceSummaryForAccount(account) {
   if (!account) return { badgeLabel: '', workspaceLabel: '', tone: 'slate', groupKey: 'teacher' };
   if (account.role === 'admin') {
+    const branchLocked = isBranchLockedUser(account);
     return {
-      badgeLabel: 'Quản trị Nhà trường',
-      workspaceLabel: 'Cài đặt Nhà trường, Cấp TK & Máy chấm công',
+      badgeLabel: branchLocked ? 'Admin Phân hiệu' : 'Quản trị Nhà trường',
+      workspaceLabel: branchLocked
+        ? `Quản trị riêng ${account.campus || 'Phân hiệu'} (Lớp, HS, TK & Máy chấm công)`
+        : 'Toàn trường · Cài đặt, Phân hiệu, Cấp TK & Máy chấm công',
       tone: 'indigo',
-      groupKey: 'admin'
+      groupKey: branchLocked ? 'leadership' : 'admin'
     };
   }
   const pos = getEffectivePosition(account);
@@ -620,6 +673,7 @@ export function getWorkspaceSummaryForAccount(account) {
 }
 
 export function resolveGroupKeyFromRoleAndPosition(role, position) {
+  if (role === 'admin' && position === 'campus_admin') return 'leadership';
   if (role === 'principal') return 'leadership';
   if (role === 'teacher' && (position === 'youth_leader' || position === 'head_teacher' || position === 'general_supervisor')) {
     return 'leadership';
@@ -649,6 +703,7 @@ export function suggestUsernameFromFullName(fullName = '', position = '') {
   if (!clean) return '';
   const parts = clean.split(/\s+/).filter(Boolean);
   const prefixByPos = {
+    campus_admin: 'adph',
     principal: 'ht',
     vice_principal: 'pht',
     youth_leader: 'tpt',

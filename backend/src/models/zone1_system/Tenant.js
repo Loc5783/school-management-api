@@ -86,7 +86,7 @@ const TenantSchema = new mongoose.Schema({
     ref: 'Tenant',
     default: null
   },
-  // Danh sách các phân hiệu / cơ sở trực thuộc bên trong cùng một trường (do Admin trường vận hành chi tiết)
+  // Danh sách các phân hiệu / cơ sở trực thuộc bên trong cùng một trường (do SuperAdmin khởi tạo/cấp Quota, Admin trường vận hành chi tiết)
   campuses: [{
     code: { type: String, trim: true, uppercase: true },
     name: { type: String, trim: true, required: true },
@@ -96,10 +96,14 @@ const TenantSchema = new mongoose.Schema({
     openTime: { type: String, trim: true, default: '07:00' },
     closeTime: { type: String, trim: true, default: '17:00' },
     maxClassrooms: { type: Number, min: 1, max: 200, default: 20 },
+    maxStudents: { type: Number, min: 1, max: 20000, default: null },
+    maxStaff: { type: Number, min: 1, max: 5000, default: null },
+    campusAdminUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    vicePrincipalUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     notes: { type: String, trim: true, maxlength: 500, default: '' },
     isActive: { type: Boolean, default: true },
     // NOTE: Khóa do Quản trị Tổng (SuperAdmin) áp đặt — Admin trường KHÔNG tự mở lại được.
-    // Khi bị khóa: nhân sự thuộc phân hiệu này bị chặn đăng nhập / thu hồi phiên ngay (trừ Admin & Hiệu trưởng).
+    // Khi bị khóa: toàn bộ nhân sự thuộc phân hiệu này (kể cả Admin Phân hiệu & Phó phụ trách Phân hiệu) bị chặn đăng nhập ngay.
     platformLocked: { type: Boolean, default: false },
     platformLockReason: { type: String, trim: true, maxlength: 300, default: '' },
     platformLockedAt: { type: Date, default: null },

@@ -11,6 +11,12 @@ const StaffHandover = require('../models/zone2_hr/StaffHandover');
 const Notification = require('../models/zone1_system/Notification');
 const Classroom = require('../models/zone3_school/Classroom');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess
+} = require('../services/campusScopeService');
 const { lockOpenPeriod } = require('../services/accountingPeriodService');
 const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const {
@@ -192,6 +198,21 @@ const createProcurementRequest = async (req, res) => {
         });
 
         const tenantFilter = buildTenantFilter(req);
+        let writeCampus;
+        if (req.body?.classroomId) {
+            if (!isValidObjectId(req.body.classroomId)) {
+                return res.status(400).json({ message: 'ID lớp học gắn với đề xuất không hợp lệ' });
+            }
+            const targetClassroom = await Classroom.findOne({ _id: req.body.classroomId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (!targetClassroom) {
+                return res.status(404).json({ message: 'Không tìm thấy lớp học gắn với đề xuất' });
+            }
+            writeCampus = assertCampusWriteAccess(req, targetClassroom.campusCode || targetClassroom.campus);
+        } else {
+            writeCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+        }
         const requestedItemIds = [...new Set(items.map((it) => it?.itemId).filter(Boolean).map(String))];
         if (requestedItemIds.length > 0) {
             if (requestedItemIds.some((idVal) => !isValidObjectId(idVal))) {
@@ -207,6 +228,8 @@ const createProcurementRequest = async (req, res) => {
         const requesterName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
         const request = new ProcurementRequest({
             ...(tenantId ? { tenantId } : {}),
+            campusCode: writeCampus.code,
+            campus: writeCampus.name,
             ...(category ? { category: String(category).trim() } : {}),
             ...(requesterDepartment || department ? { requesterDepartment: String(requesterDepartment || department).trim().slice(0, 120) } : {}),
             ...(urgency ? { urgency } : {}),
@@ -267,7 +290,12 @@ const getProcurementRequests = async (req, res) => {
         if (typeof status === 'string' && status.trim()) filter.status = status.trim();
         if (typeof urgency === 'string' && urgency.trim()) filter.urgency = urgency.trim();
         const tenantFilter = buildTenantFilter(req);
-        const requests = await ProcurementRequest.find({ ...filter, ...tenantFilter }).sort({ createdAt: -1 }).lean();
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const finalQuery = mergeFilterWithCampus(
+            { ...filter, ...tenantFilter },
+            buildCampusMongoCondition(targetCampus)
+        );
+        const requests = await ProcurementRequest.find(finalQuery).sort({ createdAt: -1 }).lean();
         res.json({ message: 'Lấy danh sách đề xuất thành công', data: requests });
     } catch (err) {
         console.error(err);
@@ -286,6 +314,7 @@ const approveProcurementRequest = async (req, res) => {
         const tenantId = req.tenantId || req.user?.tenantId;
         const currentRequest = await ProcurementRequest.findOne({ _id: id, ...tenantFilter });
         if (!currentRequest) return res.status(404).json({ message: 'Không tìm thấy đề xuất' });
+        assertCampusWriteAccess(req, currentRequest.campusCode || currentRequest.campus);
 
         const currentStatus = currentRequest.status;
         if (!['pending', 'approved_l1'].includes(currentStatus)) {
@@ -396,7 +425,7 @@ const approveProcurementRequest = async (req, res) => {
         res.json({ message: 'Duyệt đề xuất thành công', data: request });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ message: 'Không thể xử lý phê duyệt đề xuất mua sắm' });
+        return sendControllerError(res, err, 'Không thể xử lý phê duyệt đề xuất mua sắm');
     }
 };
 
@@ -415,6 +444,7 @@ const createPurchaseOrder = async (req, res) => {
         const tenantId = req.tenantId || req.user?.tenantId;
         const request = await ProcurementRequest.findOne({ _id: requestId, ...tenantFilter });
         if (!request) return res.status(404).json({ message: 'Không tìm thấy đề xuất' });
+        assertCampusWriteAccess(req, request.campusCode || request.campus);
         if (request.status !== 'approved_l2') {
             return res.status(409).json({ message: request.status === 'purchased' ? 'Đề xuất này đã có đơn đặt hàng' : 'Đề xuất chưa được phê duyệt để đặt hàng' });
         }
@@ -512,6 +542,14 @@ const getPurchaseOrders = async (req, res) => {
         const filter = {};
         if (typeof status === 'string' && status.trim()) filter.status = status.trim();
         const tenantFilter = buildTenantFilter(req);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        if (targetCampus) {
+            const scopedReqIds = await ProcurementRequest.distinct(
+                '_id',
+                mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            );
+            filter.requestId = { $in: scopedReqIds };
+        }
         const orders = await PurchaseOrder.find({ ...filter, ...tenantFilter }).sort({ orderDate: -1 });
         res.json({ message: 'Lấy danh sách đơn hàng thành công', data: orders });
     } catch (err) {
@@ -529,6 +567,14 @@ const updatePurchaseOrderStatus = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const current = await PurchaseOrder.findOne({ _id: id, ...tenantFilter });
         if (!current) return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+        if (current.requestId) {
+            const linkedReq = await ProcurementRequest.findOne({ _id: current.requestId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (linkedReq) {
+                assertCampusWriteAccess(req, linkedReq.campusCode || linkedReq.campus);
+            }
+        }
         if (current.status !== 'ordered') return res.status(409).json({ message: 'Chỉ đơn đang đặt mới có thể xác nhận giao hoặc hủy' });
         if (status === 'cancelled') {
             if (Number(current.paidAmount || 0) > 0) {
@@ -573,6 +619,14 @@ const updatePurchaseOrderDetails = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const order = await PurchaseOrder.findOne({ _id: id, ...tenantFilter });
         if (!order) return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
+        if (order.requestId) {
+            const linkedReq = await ProcurementRequest.findOne({ _id: order.requestId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (linkedReq) {
+                assertCampusWriteAccess(req, linkedReq.campusCode || linkedReq.campus);
+            }
+        }
         if (order.status !== 'ordered') return res.status(409).json({ message: 'Chỉ đơn đang đặt mới được sửa ngày giao' });
         order.expectedDelivery = deliveryResult.date;
         order.note = String(req.body.note ?? order.note ?? '').trim().slice(0, 500);
@@ -580,7 +634,7 @@ const updatePurchaseOrderDetails = async (req, res) => {
         res.json({ message: 'Đã cập nhật thông tin giao hàng', data: order });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ message: 'Không thể cập nhật thông tin giao hàng' });
+        return sendControllerError(res, err, 'Không thể cập nhật thông tin giao hàng');
     }
 };
 
@@ -639,17 +693,22 @@ const createAsset = async (req, res) => {
         } else {
             delete allowed.assignedTo;
         }
+        let assetCampus;
         if (allowed.classroomId) {
             const targetClassroom = isValidObjectId(allowed.classroomId)
-                ? await Classroom.findOne({ _id: allowed.classroomId, ...tenantFilter }).select('_id name').lean()
+                ? await Classroom.findOne({ _id: allowed.classroomId, ...tenantFilter }).select('_id name campus campusCode').lean()
                 : null;
             if (!targetClassroom) {
                 return res.status(422).json({ message: 'Lớp học sử dụng tài sản không hợp lệ' });
             }
+            assetCampus = assertCampusWriteAccess(req, targetClassroom.campusCode || targetClassroom.campus);
             if (!allowed.location) allowed.location = targetClassroom.name;
         } else {
             delete allowed.classroomId;
+            assetCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
         }
+        allowed.campusCode = assetCampus.code;
+        allowed.campus = assetCampus.name;
         const asset = await runSafeTransaction(async (session) => {
             const sessionOpt = session ? { session } : undefined;
             const purchaseMonth = (resolvedOriginalCost > 0 || allowed.purchaseDate)
@@ -695,7 +754,12 @@ const getAssets = async (req, res) => {
                 ...(classNames.length ? [{ location: { $in: classNames } }] : [])
             ];
         }
-        const assets = await Asset.find({ ...filter, ...tenantFilter }).sort({ createdAt: -1 }).lean();
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const finalFilter = mergeFilterWithCampus(
+            { ...filter, ...tenantFilter },
+            buildCampusMongoCondition(targetCampus)
+        );
+        const assets = await Asset.find(finalFilter).sort({ createdAt: -1 }).lean();
         res.json({ message: 'Lấy danh sách tài sản thành công', data: assets });
     } catch (err) {
         console.error(err);
@@ -754,16 +818,27 @@ const updateAsset = async (req, res) => {
         }
         if (Object.hasOwn(allowed, 'classroomId')) {
             if (allowed.classroomId) {
-                if (!isValidObjectId(allowed.classroomId) || !(await Classroom.exists({ _id: allowed.classroomId, ...tenantFilter }))) {
+                const targetClassroom = isValidObjectId(allowed.classroomId)
+                    ? await Classroom.findOne({ _id: allowed.classroomId, ...tenantFilter }).select('_id campus campusCode').lean()
+                    : null;
+                if (!targetClassroom) {
                     return res.status(422).json({ message: 'Lớp học sử dụng tài sản không hợp lệ' });
                 }
+                const nextClsCampus = assertCampusWriteAccess(req, targetClassroom.campusCode || targetClassroom.campus);
+                allowed.campusCode = nextClsCampus.code;
+                allowed.campus = nextClsCampus.name;
             } else {
                 allowed.classroomId = null;
             }
+        } else if (req.body?.campusCode || req.body?.campus) {
+            const explicitCampus = assertCampusWriteAccess(req, req.body.campusCode || req.body.campus);
+            allowed.campusCode = explicitCampus.code;
+            allowed.campus = explicitCampus.name;
         }
         const asset = await runSafeTransaction(async (session) => {
             const existingAsset = await Asset.findOne({ _id: id, ...tenantFilter }).session(session);
             if (!existingAsset) return null;
+            assertCampusWriteAccess(req, existingAsset.campusCode || existingAsset.campus);
             const financialTouched =
                 Object.hasOwn(allowed, 'originalCost') ||
                 Object.hasOwn(allowed, 'residualValue') ||
@@ -802,6 +877,7 @@ const deleteAsset = async (req, res) => {
             if (!currentAsset) {
                 throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
             }
+            assertCampusWriteAccess(req, currentAsset.campusCode || currentAsset.campus);
 
             const hasMaintenance = Array.isArray(currentAsset.maintenanceHistory) && currentAsset.maintenanceHistory.length > 0;
             if (currentAsset.status === 'liquidated' || hasMaintenance || currentAsset.purchaseOrderId) {
@@ -868,10 +944,11 @@ const addMaintenance = async (req, res) => {
         };
 
         const asset = await runSafeTransaction(async (session) => {
-            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status').session(session);
+            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status campus campusCode').session(session);
             if (!current) {
                 throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
             }
+            assertCampusWriteAccess(req, current.campusCode || current.campus);
             if (current.status === 'liquidated') {
                 throw Object.assign(new Error('Tài sản đã thanh lý, không thể ghi nhận bảo trì mới'), { statusCode: 409 });
             }
@@ -910,10 +987,11 @@ const liquidateAsset = async (req, res) => {
         const effectiveLiqDate = liquidationDate || new Date();
 
         const asset = await runSafeTransaction(async (session) => {
-            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status').session(session);
+            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status campus campusCode').session(session);
             if (!current) {
                 throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
             }
+            assertCampusWriteAccess(req, current.campusCode || current.campus);
             if (current.status === 'liquidated') {
                 throw Object.assign(new Error('Tài sản này đã được thanh lý trước đó'), { statusCode: 409 });
             }

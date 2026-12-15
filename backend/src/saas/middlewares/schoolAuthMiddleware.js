@@ -1,10 +1,12 @@
 const { verifySaasToken } = require('../utils/saasJwt');
 const User = require('../../models/zone1_system/User');
 const Tenant = require('../../models/zone1_system/Tenant');
+const Employee = require('../../models/zone2_hr/Employee');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { getSystemSettings, sanitizeEnabledModules } = require('../../services/superAdminControlService');
 const { runWithActorContext } = require('../../utils/requestActorContext');
 const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
+const { resolveUserCampusContext } = require('../../services/campusScopeService');
 
 /**
  * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
@@ -259,10 +261,23 @@ const schoolAuthMiddleware = async (req, res, next) => {
       }
     }
 
+    // Nạp thông tin phân hiệu của nhân sự nếu trường có nhiều phân hiệu hoặc tài khoản chưa đồng bộ campusCode
+    let linkedEmployee = null;
+    if (
+      user.role !== 'parent' &&
+      user.role !== 'superadmin' &&
+      (!user.employeeInfo?.campusCode || !user.employeeInfo?.campus || (Array.isArray(tenant.campuses) && tenant.campuses.length > 1))
+    ) {
+      linkedEmployee = await Employee.findOne({ tenantId: tenant._id, userId: user._id })
+        .select('_id employeeCode campus campusCode position status')
+        .lean();
+    }
+
     // Bind authoritative context (ignore any spoofed X-Tenant-Id header)
     req.user = user;
     req.tenant = tenant;
     req.tenantId = user.tenantId.toString();
+    req.linkedEmployee = linkedEmployee;
     req.tokenJti = decoded.jti;
     req.tokenExp = decoded.exp;
     req.isVendorSupport = Boolean(decoded.isVendorSupport);
@@ -273,6 +288,11 @@ const schoolAuthMiddleware = async (req, res, next) => {
       user.isVendorSupport = true;
       user.vendorUsername = req.vendorUsername;
       user.supportReason = req.supportReason;
+    }
+
+    req.campusContext = resolveUserCampusContext(user, tenant, linkedEmployee);
+
+    if (req.isVendorSupport && req.vendorUsername) {
       return runWithActorContext(
         {
           isVendorSupport: true,

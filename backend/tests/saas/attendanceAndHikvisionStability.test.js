@@ -549,6 +549,7 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
 
     const whRes = await request(app)
       .post('/api/attendance/webhook/STAB-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .set('Content-Type', `multipart/form-data; boundary=${boundary}`)
       .send(multipartBuffer);
 
@@ -592,8 +593,8 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
           serialNo: 5002
         }
       });
-    expect(unscopedRes.status).toBe(200);
-    expect(unscopedRes.body.attendanceResult.status).toBe('NO_TENANT');
+    expect(unscopedRes.status).toBe(401);
+    expect(await StudentAttendance.countDocuments({ studentId: student2._id })).toBe(0);
   });
 
   test('3. /device/pull-events ("Đọc lượt điểm danh") filters out failed face scans (minor 76) & deduplicates serialNo 5001 across Webhook and Pull', async () => {
@@ -788,6 +789,7 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
     const outTime = new Date(savedCheckIn.getTime() + 15 * 60 * 1000);
     const gateOutRes = await request(app)
       .post('/api/attendance/webhook/STAB-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .send({
         ipAddress: '192.168.1.8',
         dateTime: outTime.toISOString(),
@@ -968,6 +970,7 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
     });
     const webhookEvRes = await request(app)
       .post('/api/attendance/webhook/STAB-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
       .set('Content-Type', 'application/json')
       .send(hikOutPayload);
     expect(webhookEvRes.status).toBe(200);
@@ -1041,7 +1044,7 @@ describe('Attendance, Staff Timekeeping & Hikvision DS-K1T320MX End-to-End Stabi
 
     // Danh sách học sinh của Giáo viên nhận đủ nickname, allergies và pickupCandidates không cần N+1 request
     const teacherListRes = await request(app)
-      .get(`/api/v1/students?classroomId=${classroomA._id}&status=enrolled`)
+      .get(`/api/v1/students?classroomId=${classroomA._id}&status=enrolled&includePickupContext=true`)
       .set('Authorization', `Bearer ${tokenTeacherA}`);
     expect(teacherListRes.status).toBe(200);
     const s1Row = teacherListRes.body.data.find((s) => String(s._id) === String(student1._id));

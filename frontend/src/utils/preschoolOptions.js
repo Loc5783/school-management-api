@@ -18,6 +18,7 @@ export const DEPARTMENT_OPTIONS = [
 ];
 
 export const DEFAULT_DEPARTMENT_BY_POSITION = {
+  campus_admin: 'BOARD_OF_DIRECTORS',
   principal: 'BOARD_OF_DIRECTORS',
   vice_principal: 'BOARD_OF_DIRECTORS',
   youth_leader: 'SUBJECT_COORDINATION',
@@ -252,14 +253,37 @@ export function formatHrMediaCategoryLabel(val) {
  * @param {Array<string | object>} [extraCampuses]
  * @returns {string[]}
  */
-export function buildCampusOptions(tenantObj = null, extraCampuses = []) {
+export function buildCampusOptions(tenantObj = null, extraCampuses = [], userObj = null) {
+  let currentUser = userObj;
+  if (!currentUser && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('user');
+      currentUser = raw ? JSON.parse(raw) : null;
+    } catch {
+      currentUser = null;
+    }
+  }
+
+  // Tài khoản khóa theo Phân hiệu con: chỉ hiển thị duy nhất phân hiệu được giao
+  const ctx = currentUser?.campusContext;
+  if (ctx?.isBranchLocked && ctx?.campusName) {
+    return [String(ctx.campusName).trim()];
+  }
+  if (
+    currentUser?.campusScope === 'campus' &&
+    currentUser?.campus &&
+    String(currentUser?.campusCode || '').toUpperCase() !== 'CS-CHINH'
+  ) {
+    return [String(currentUser.campus).trim()];
+  }
+
   const schoolFullName = String(tenantObj?.name || '').trim().toLowerCase();
   const names = new Set();
 
   if (Array.isArray(tenantObj?.campuses)) {
     tenantObj.campuses.forEach((c) => {
       const n = String(c?.name || c || '').trim();
-      if (n && c?.isActive !== false && n.toLowerCase() !== schoolFullName) {
+      if (n && c?.isActive !== false && !c?.platformLocked && n.toLowerCase() !== schoolFullName) {
         names.add(n);
       }
     });
@@ -268,7 +292,7 @@ export function buildCampusOptions(tenantObj = null, extraCampuses = []) {
   if (Array.isArray(extraCampuses)) {
     extraCampuses.forEach((c) => {
       const n = String(c?.name || c || '').trim();
-      if (n && c?.isActive !== false && n.toLowerCase() !== schoolFullName) {
+      if (n && c?.isActive !== false && !c?.platformLocked && n.toLowerCase() !== schoolFullName) {
         names.add(n);
       }
     });

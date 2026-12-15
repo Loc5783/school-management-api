@@ -11,6 +11,8 @@ const Classroom = require('../src/models/zone3_school/Classroom');
 const Student = require('../src/models/zone3_school/Student');
 const StudentAttendance = require('../src/models/zone3_school/StudentAttendance');
 const AttendanceRecord = require('../src/models/zone2_hr/AttendanceRecord');
+const TimekeepingDevice = require('../src/models/zone2_hr/TimekeepingDevice');
+const Tenant = require('../src/models/zone1_system/Tenant');
 const TuitionFee = require('../src/models/zone4_finance/TuitionFee');
 
 describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode + Analytics & School Logs', () => {
@@ -162,7 +164,17 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
       status: 'partial'
     });
 
-    // 6. Kiểm tra GET ping & POST đồng bộ Webhook đuôi /:schoolCode cho CẢ Học sinh & Nhân viên
+    // 6. Kiểm tra GET ping & POST đồng bộ Webhook đuôi /:schoolCode cho CẢ Học sinh & Nhân viên (có xác thực token + máy chấm công đăng ký)
+    const schoolADoc = await Tenant.findById(schoolAId).select('webhookSecret').lean();
+    await TimekeepingDevice.create({
+      tenantId: schoolAId,
+      deviceCode: 'HIK-CSA-01',
+      name: 'Máy chấm công Cổng A',
+      vendor: 'HIKVISION',
+      host: '192.168.1.50',
+      enabled: true
+    });
+
     const pingRes = await request(saasApp).get('/api/attendance/webhook/HOANANG-A');
     expect(pingRes.status).toBe(200);
     expect(pingRes.body.schoolCode).toBe('HOANANG-A');
@@ -171,6 +183,7 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
     // 6a. Quẹt khuôn mặt HỌC SINH qua /api/attendance/webhook/HOANANG-A
     const punchStudentRes = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', schoolADoc.webhookSecret)
       .send({
         ipAddress: '192.168.1.50',
         dateTime: '2026-11-27T07:35:00+07:00',
@@ -202,6 +215,7 @@ describe('E2E: SuperAdmin -> School Admin -> Staff Roles + Webhook /:schoolCode 
     const teacherEmpCode = createdStaff.teacher.employeeId || 'giaovien_a';
     const punchTeacherRes = await request(saasApp)
       .post('/api/timekeeping/webhook/HOANANG-A')
+      .set('X-Webhook-Token', schoolADoc.webhookSecret)
       .send({
         ipAddress: '192.168.1.50',
         dateTime: '2026-11-27T07:20:00+07:00',

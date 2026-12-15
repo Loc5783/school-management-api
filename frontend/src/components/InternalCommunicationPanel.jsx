@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getInternalOverview, publishMonthlyTimesheet, sendInternalAnnouncement } from '../api/hr';
-import { generateClientId, getStoredUser } from '../utils/storage';
+import { generateClientId, getStoredTenant, getStoredUser } from '../utils/storage';
 
 const roles = { admin: 'Quản trị', principal: 'Hiệu trưởng', teacher: 'Giáo viên', accountant: 'Kế toán', chef: 'Nhà bếp', guard: 'Bảo vệ', hr: 'Nhân sự' };
 const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour12: false }) : '';
@@ -8,7 +8,12 @@ const freshForm = () => ({ category: 'meeting', title: '', message: '', eventAt:
 const previousMonth = () => { const date = new Date(); return `${date.getFullYear() - (date.getMonth() === 0 ? 1 : 0)}-${String(date.getMonth() || 12).padStart(2, '0')}`; };
 
 export default function InternalCommunicationPanel() {
-  const currentRole = getStoredUser()?.role || '';
+  const currentUser = getStoredUser() || {};
+  const myUserId = String(currentUser?._id || currentUser?.id || '');
+  const currentRole = currentUser.role || '';
+  const campusCtx = currentUser.campusContext || {};
+  const isBranchLocked = Boolean(campusCtx.isBranchLocked);
+  const tenantCampuses = (getStoredTenant()?.campuses || []).filter((c) => c && c.isActive !== false && !c.platformLocked);
   const canPublishTimesheets = ['admin', 'hr'].includes(currentRole);
   const [data, setData] = useState(null);
   const [announcementPage, setAnnouncementPage] = useState(1);
@@ -39,6 +44,22 @@ export default function InternalCommunicationPanel() {
     {error && <div className="form-error internal-full" role="alert">{error}</div>}{notice && <div className="timekeeping-notice success internal-full" role="status">{notice}</div>}
     <section className="content-card internal-panel"><div className="card-heading"><div><p className="card-kicker">THÔNG BÁO NỘI BỘ</p><h2>Gửi lịch họp, ca trực, thông tin chung</h2></div></div>
       <form className="internal-form" onSubmit={send}>
+        {!isBranchLocked && tenantCampuses.length > 1 && (
+          <label className="internal-full">
+            Phạm vi phân hiệu nhận
+            <select
+              value={form.targetCampus || 'all'}
+              onChange={(e) => setForm({ ...form, targetCampus: e.target.value, employeeIds: [] })}
+            >
+              <option value="all">Toàn trường</option>
+              {tenantCampuses.map((cp) => (
+                <option key={cp.code || cp.name} value={cp.code || cp.name}>
+                  Riêng phân hiệu: {cp.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>Loại thông báo<select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, eventAt: e.target.value === 'general' ? '' : form.eventAt })}><option value="meeting">Lịch họp</option><option value="shift">Ca trực</option><option value="general">Thông tin chung</option></select></label>
         <label>Tiêu đề<input required maxLength="160" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
         <label className="internal-full">Nội dung<textarea required maxLength="2000" rows="4" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></label>
@@ -49,8 +70,7 @@ export default function InternalCommunicationPanel() {
         <div className="internal-full form-actions"><button className="button button-primary" disabled={busy || (!form.roles.length && !form.employeeIds.length)}>Gửi thông báo</button></div>
       </form>
     </section>
-    <section className="content-card internal-panel"><div className="card-heading"><div><p className="card-kicker">BẢNG CÔNG CẦN XÁC NHẬN</p><h2>Gửi cho từng nhân viên đối chiếu</h2></div></div>
-      <p>Chỉ gửi tháng đã kết thúc, sau khi xử lý đơn điều chỉnh và chốt đủ lượt chấm. Nhân viên có thể xác nhận hoặc phản hồi để HR đối soát.</p>
+    <section className="content-card internal-panel"><div className="card-heading"><div><p className="card-kicker">BẢNG CÔNG THÁNG</p><h2>Đối chiếu công nhân sự</h2></div></div>
       {canPublishTimesheets && (
         <form className="internal-form" onSubmit={publish}>
           <label>
@@ -106,6 +126,26 @@ export default function InternalCommunicationPanel() {
       </div>
       <div className="handover-pagination"><span>Trang {data?.timesheetPagination?.page || 1}/{data?.timesheetPagination?.totalPages || 1}</span><div><button type="button" className="button button-secondary" disabled={timesheetPage <= 1} onClick={() => setTimesheetPage(timesheetPage - 1)}>Trước</button><button type="button" className="button button-secondary" disabled={timesheetPage >= (data?.timesheetPagination?.totalPages || 1)} onClick={() => setTimesheetPage(timesheetPage + 1)}>Sau</button></div></div>
     </section>
-    <section className="content-card internal-panel internal-full"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ GỬI</p><h2>Thông báo đã phát</h2></div></div><div className="internal-list">{(data?.announcements || []).map((item) => <article key={item._id}><div><small>{when(item.createdAt)} · {item.category === 'meeting' ? 'Lịch họp' : item.category === 'shift' ? 'Ca trực' : 'Thông tin chung'} · {item.recipientIds?.length ?? 0} người</small><strong>{item.title}</strong><p>{item.message}</p>{item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}</div></article>)}{!data?.announcements?.length && <p>Chưa gửi thông báo nào.</p>}</div><div className="handover-pagination"><span>Trang {data?.announcementPagination?.page || 1}/{data?.announcementPagination?.totalPages || 1}</span><div><button type="button" className="button button-secondary" disabled={announcementPage <= 1} onClick={() => setAnnouncementPage(announcementPage - 1)}>Trước</button><button type="button" className="button button-secondary" disabled={announcementPage >= (data?.announcementPagination?.totalPages || 1)} onClick={() => setAnnouncementPage(announcementPage + 1)}>Sau</button></div></div></section>
+    <section className="content-card internal-panel internal-full"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ THÔNG BÁO</p><h2>Thông báo đã phát</h2></div></div><div className="internal-list">{(data?.announcements || []).map((item) => {
+      const mine = typeof item.isMine === 'boolean' ? item.isMine : Boolean(myUserId && String(item.createdBy?._id || item.createdBy || '') === myUserId);
+      return (
+        <article key={item._id} className={`hn-notice-card ${mine ? 'is-mine' : 'is-other'}`}>
+          <div>
+            <div className="hn-notice-badge-row">
+              {mine ? (
+                <span className="hn-notice-sender-pill is-mine">Bạn đã gửi</span>
+              ) : (
+                <span className="hn-notice-sender-pill is-other">Từ: {item.senderRoleLabel || 'Nhà trường'}{item.senderName ? ` · ${item.senderName}` : ''}</span>
+              )}
+              <span className="hn-notice-campus-pill">{item.campusLabel || (item.campus ? item.campus : 'Toàn trường')}</span>
+              <small style={{ margin: 0 }}>{when(item.createdAt)} · {item.category === 'meeting' ? 'Lịch họp' : item.category === 'shift' ? 'Ca trực' : 'Thông tin chung'} · {item.recipientIds?.length ?? 0} người</small>
+            </div>
+            <strong>{item.title}</strong>
+            <p>{item.message}</p>
+            {item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}
+          </div>
+        </article>
+      );
+    })}{!data?.announcements?.length && <p>Chưa gửi thông báo nào.</p>}</div><div className="handover-pagination"><span>Trang {data?.announcementPagination?.page || 1}/{data?.announcementPagination?.totalPages || 1}</span><div><button type="button" className="button button-secondary" disabled={announcementPage <= 1} onClick={() => setAnnouncementPage(announcementPage - 1)}>Trước</button><button type="button" className="button button-secondary" disabled={announcementPage >= (data?.announcementPagination?.totalPages || 1)} onClick={() => setAnnouncementPage(announcementPage + 1)}>Sau</button></div></div></section>
   </div>;
 }

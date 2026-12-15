@@ -23,6 +23,7 @@ import {
   filterRoleGroupsByTenantModules,
   getEffectivePosition,
   getWorkspaceSummaryForAccount,
+  isBranchLockedUser,
   resolveGroupKeyFromRoleAndPosition,
   resolveRoleFromPosition,
   suggestUsernameFromFullName
@@ -93,11 +94,14 @@ const createInitialForm = (defaultCampus = 'Cơ sở chính') => ({
 
 export default function AccountManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const storedUser = getStoredUser();
+  const storedUser = getStoredUser() || {};
   const [storedTenant, setStoredTenant] = useState(() => getStoredTenant());
   const currentRole = storedUser.role;
-  const currentUserId = storedUser._id;
+  const currentUserId = storedUser._id || storedUser.id;
+  const isVendorSupport = Boolean(storedUser.isVendorSupport || localStorage.getItem('superadmin_token'));
+  const isBranchLocked = isBranchLockedUser(storedUser) && !isVendorSupport;
   const isAdmin = currentRole === 'admin';
+  const isHqAdmin = isAdmin && !isBranchLocked;
   const canAssignPrincipal = isAdmin;
   const isModuleEnabled = useCallback(
     (moduleKey) => isTenantModuleEnabled(moduleKey, storedTenant),
@@ -131,9 +135,10 @@ export default function AccountManagement() {
         storedTenant,
         editingAccount?.role || '',
         canAssignPrincipal,
-        editingAccount ? getEffectivePosition(editingAccount) : ''
+        editingAccount ? getEffectivePosition(editingAccount) : '',
+        isHqAdmin
       ),
-    [canAssignPrincipal, storedTenant, editingAccount]
+    [canAssignPrincipal, isHqAdmin, storedTenant, editingAccount]
   );
 
   const tabParam = searchParams.get('tab');
@@ -172,6 +177,7 @@ export default function AccountManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilterKey, setQuickFilterKey] = useState('all');
   const [statusFilter, setStatusFilter] = useState('');
+  const [campusFilter, setCampusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -222,6 +228,7 @@ export default function AccountManagement() {
         ...(activeQuickFilter.role ? { role: activeQuickFilter.role } : {}),
         ...(activeQuickFilter.position ? { position: activeQuickFilter.position } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(!isBranchLocked && campusFilter ? { campus: campusFilter } : {}),
         ...(searchQuery.trim() ? { search: searchQuery.trim() } : {})
       });
       if (requestId !== accountRequestRef.current) return;
@@ -247,7 +254,7 @@ export default function AccountManagement() {
         setLoading(false);
       }
     }
-  }, [page, activeQuickFilter, statusFilter, searchQuery]);
+  }, [page, activeQuickFilter, statusFilter, campusFilter, isBranchLocked, searchQuery]);
 
   useEffect(() => {
     if (activeTab !== 'internal') return;
@@ -560,6 +567,7 @@ export default function AccountManagement() {
           role: form.role,
           position: form.position,
           campus: form.campus.trim(),
+          ...(form.role === 'admin' && form.position === 'campus_admin' ? { campusScope: 'campus' } : {}),
           departmentCode: form.departmentCode,
           departmentName: getDepartmentLabel(form.departmentCode, form.position),
           status: form.status,
@@ -592,6 +600,7 @@ export default function AccountManagement() {
           role: form.role,
           position: form.position,
           campus: form.campus.trim(),
+          ...(form.role === 'admin' && form.position === 'campus_admin' ? { campusScope: 'campus' } : {}),
           departmentCode: form.departmentCode,
           departmentName: getDepartmentLabel(form.departmentCode, form.position),
           ...(form.sourceMode === 'link_existing' && form.existingEmployeeId
@@ -710,12 +719,7 @@ export default function AccountManagement() {
 
   return (
     <AppShell
-      title="Cấp phát Tài khoản & Phân quyền Vai trò"
-      subtitle={
-        currentRole === 'hr'
-          ? 'Cấp tài khoản nhân viên, gán đúng chức danh thực tế và tự động phân tách giao diện làm việc cho từng bộ phận.'
-          : 'Quản lý tài khoản nhân sự theo đúng chức trách (Ban Giám hiệu, Tổng phụ trách, Giáo viên, Kế toán, HR, Bếp, Bảo vệ, Y tế, Tạp vụ...) và tự động cấp Tài khoản Phụ huynh từ danh sách học sinh.'
-      }
+      title={isBranchLocked ? 'Tài khoản Nhân sự Phân hiệu' : 'Tài khoản & Phân quyền Vai trò'}
       actions={
         activeTab === 'internal' ? (
           <button
@@ -793,15 +797,6 @@ export default function AccountManagement() {
 
       {activeTab === 'parents' && isAdmin && hasStudentsModule && (
         <section className="account-parent-workspace">
-          <div className="account-workspace-heading">
-            <div>
-              <p className="card-kicker">CỔNG GIA ĐÌNH · TỰ ĐỘNG CẤP TÀI KHOẢN &amp; GỘP NHIỀU CON</p>
-              <h2>Quản lý Tài khoản Phụ huynh &amp; Liên kết Học sinh</h2>
-              <p>
-                Nhà trường trực tiếp cấp tài khoản Phụ huynh từ danh sách học sinh (ưu tiên <strong>Phụ huynh 1</strong>, tài khoản là <strong>Số điện thoại hoặc Email</strong>, mật khẩu mặc định <strong>12345678</strong>). Nếu phụ huynh có nhiều con theo học tại trường, hệ thống tự động gộp tất cả các bé vào chung một tài khoản.
-              </p>
-            </div>
-          </div>
           <ParentAccountPanel
             embedded
             onAccountIssued={(created) => {
@@ -920,6 +915,33 @@ export default function AccountManagement() {
                   placeholder="Tìm theo Họ tên, @username, Số điện thoại, Email hoặc Mã nhân sự..."
                 />
               </label>
+
+              {!isBranchLocked && campusOptions.length > 1 && (
+                <select
+                  value={campusFilter}
+                  onChange={(e) => {
+                    setCampusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  style={{
+                    height: 39,
+                    padding: '0 12px',
+                    borderRadius: 9,
+                    border: '1px solid #DFD3B6',
+                    background: '#FFFDF7',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: '#334155'
+                  }}
+                >
+                  <option value="">Tất cả phân hiệu</option>
+                  {campusOptions.map((cpName) => (
+                    <option key={cpName} value={cpName}>
+                      {cpName}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <select
                 value={statusFilter}
@@ -1069,11 +1091,11 @@ export default function AccountManagement() {
                             <td style={{ whiteSpace: 'nowrap', fontSize: 12, color: '#64748b' }}>
                               {account.lastLogin
                                 ? new Date(account.lastLogin).toLocaleString('vi-VN', {
-                                    day: '2-digit',
-                                    month: '2-digit',
-                                    hour: '2-digit',
-                                    minute: '2-digit'
-                                  })
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  hour: '2-digit',
+                                  minute: '2-digit'
+                                })
                                 : 'Chưa đăng nhập'}
                             </td>
 
@@ -1083,9 +1105,11 @@ export default function AccountManagement() {
 
                             <td>
                               {(() => {
+                                const isTargetBranchAdmin = account.role === 'admin' && isBranchLockedUser(account);
                                 const isTargetProtected =
-                                  account.role === 'admin' ||
                                   String(account._id) === String(currentUserId) ||
+                                  (account.role === 'admin' && !(isHqAdmin && isTargetBranchAdmin)) ||
+                                  (isBranchLocked && account.role === 'principal' && getEffectivePosition(account) === 'principal') ||
                                   (currentRole === 'principal' && account.role === 'principal') ||
                                   (currentRole === 'hr' &&
                                     account.role === 'principal' &&
@@ -1198,10 +1222,6 @@ export default function AccountManagement() {
                 </div>
               </div>
             )}
-
-            <p className="account-list-hint">
-              Mỗi chức danh được định tuyến sang không gian giao diện riêng biệt ngay khi đăng nhập (Bảo vệ vào Trực cổng, Y tế/Lao công vào Cổng Nhân viên vận hành, Trưởng bếp vào Bếp bán trú, Giáo viên vào Lớp học...). Mức lương được bảo mật riêng tại phân hệ <b>Nhân sự &amp; Tiền lương</b>.
-            </p>
           </section>
         </div>
       )}
@@ -1572,9 +1592,13 @@ export default function AccountManagement() {
                       Phân hiệu / Cơ sở làm việc
                       <select
                         value={form.campus || campusOptions[0] || 'Cơ sở chính'}
+                        disabled={isBranchLocked}
                         onChange={(e) => setForm((c) => ({ ...c, campus: e.target.value }))}
                       >
-                        {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                        {(isBranchLocked
+                          ? campusOptions
+                          : [...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])]
+                        ).map((cpName) => (
                           <option key={cpName} value={cpName}>
                             {cpName}
                           </option>

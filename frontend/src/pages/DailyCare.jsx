@@ -298,13 +298,13 @@ export default function DailyCare() {
           health: matched.health || '',
           studentNotes: Array.isArray(matched.studentNotes)
             ? matched.studentNotes.map((n) => {
-                const parsed = parseNoteWithSeverity(n.note || '');
-                return {
-                  studentId: String(n.studentId),
-                  severity: parsed.severity,
-                  note: parsed.note
-                };
-              })
+              const parsed = parseNoteWithSeverity(n.note || '');
+              return {
+                studentId: String(n.studentId),
+                severity: parsed.severity,
+                note: parsed.note
+              };
+            })
             : []
         });
         setLoadedReportMeta({
@@ -399,13 +399,13 @@ export default function DailyCare() {
                 health: matched.health || '',
                 studentNotes: Array.isArray(matched.studentNotes)
                   ? matched.studentNotes.map((n) => {
-                      const parsed = parseNoteWithSeverity(n.note || '');
-                      return {
-                        studentId: String(n.studentId),
-                        severity: parsed.severity,
-                        note: parsed.note
-                      };
-                    })
+                    const parsed = parseNoteWithSeverity(n.note || '');
+                    return {
+                      studentId: String(n.studentId),
+                      severity: parsed.severity,
+                      note: parsed.note
+                    };
+                  })
                   : []
               };
             }
@@ -609,7 +609,7 @@ export default function DailyCare() {
           'warning',
           'Đã lưu Sổ chăm sóc lớp (Chưa có tài khoản Phụ huynh nhận tin đẩy)',
           response.data?.message ||
-            'Nội dung sổ đã lưu an toàn cho lớp, nhưng lớp hiện chưa có học sinh hoặc tài khoản Phụ huynh đang hoạt động.'
+          'Nội dung sổ đã lưu an toàn cho lớp, nhưng lớp hiện chưa có học sinh hoặc tài khoản Phụ huynh đang hoạt động.'
         );
       } else {
         showBanner(
@@ -654,7 +654,7 @@ export default function DailyCare() {
           'warning',
           'Đã đăng bảng tin lớp (Lưu ý số Phụ huynh nhận tin)',
           response.data?.message ||
-            'Bảng tin đã được lưu cho lớp, tuy nhiên lớp hiện chưa có tài khoản Phụ huynh đang hoạt động để nhận chuông thông báo.'
+          'Bảng tin đã được lưu cho lớp, tuy nhiên lớp hiện chưa có tài khoản Phụ huynh đang hoạt động để nhận chuông thông báo.'
         );
       } else {
         showBanner(
@@ -850,25 +850,13 @@ export default function DailyCare() {
             {activeMode === 'care' ? (
               <section className="daily-care-layout">
                 <form className="content-card student-form" onSubmit={submitCare}>
-                  <div className="card-heading">
-                    <div>
-                      <p className="card-kicker" style={{ color: '#047857', fontWeight: 800 }}>
-                        SỔ BÉ NGOAN &amp; CHĂM SÓC HẰNG NGÀY
-                      </p>
-                      <h2 style={{ fontSize: '19px', color: '#0f172a' }}>Tình hình sinh hoạt cả lớp trong ngày</h2>
-                    </div>
-                  </div>
-
-                  {/* Bộ chọn Lớp & Ngày thông minh cho Sổ chăm sóc */}
+                  {/* Bộ chọn Lớp & Ngày thông minh gọn trên 1 khung đầu trang */}
                   <div className="dc-class-picker-card">
                     <div className="dc-picker-top">
                       <div>
                         <span className="dc-picker-label">
-                          Chọn lớp ghi sổ ({classrooms.length} lớp phụ trách)
+                          Chọn lớp ghi sổ ({classrooms.length} lớp)
                         </span>
-                        <small className="dc-picker-sub">
-                          Chấm xanh báo hiệu lớp đã lưu sổ trong ngày {formatDateVN(care.reportDate)}
-                        </small>
                       </div>
 
                       <div className="dc-date-inline">
@@ -1340,13 +1328,12 @@ export default function DailyCare() {
                       </div>
                     ) : (
                       <div
-                        className={`dc-inline-alert ${
-                          announcementSummary.totalStudents === 0 ||
-                          announcementSummary.totalActiveParents === 0 ||
-                          announcementSummary.emptyClasses.length > 0
+                        className={`dc-inline-alert ${announcementSummary.totalStudents === 0 ||
+                            announcementSummary.totalActiveParents === 0 ||
+                            announcementSummary.emptyClasses.length > 0
                             ? 'is-warning'
                             : 'is-success'
-                        }`}
+                          }`}
                         style={{ margin: 0, padding: '10px 12px', borderRadius: 10 }}
                       >
                         <span>
@@ -1801,59 +1788,59 @@ function CareHistory({
                   <b>Giấc ngủ:</b> {report.sleep}
                 </p>
               )}
-               {report.health && (
-                 <p style={{ fontSize: '14px', color: '#1e293b', margin: '4px 0' }}>
-                   <b>Sức khỏe:</b> {report.health}
-                 </p>
-               )}
-               {report.studentNotes?.length > 0 && (
-                 <div
-                   className="care-private-summary"
-                   style={{
-                     background: '#FFFDF7',
-                     border: '1px solid #FDE68A',
-                     padding: '10px 12px',
-                     borderRadius: 10,
-                     marginTop: 8,
-                     display: 'grid',
-                     gap: 8
-                   }}
-                 >
-                   <strong style={{ fontSize: '13px', color: '#92400E' }}>
-                     Danh sách sự cố lớp &amp; lưu ý riêng ({report.studentNotes.length} học sinh):
-                   </strong>
-                   <div style={{ display: 'grid', gap: 6 }}>
-                     {report.studentNotes.map((note, idx) => {
-                       const parsed = parseNoteWithSeverity(note.note || '');
-                       return (
-                         <div
-                           key={note._id || `${note.studentId}-${idx}`}
-                           style={{
-                             padding: '7px 10px',
-                             borderRadius: 8,
-                             background: '#FFFFFF',
-                             border: '1px solid #E2E8F0',
-                             display: 'grid',
-                             gap: 4
-                           }}
-                         >
-                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                             <strong style={{ fontSize: 13.5, color: '#0F172A' }}>
-                               {note.studentName || 'Học sinh'}
-                             </strong>
-                             <IncidentSeverityBadge severity={parsed.severity} />
-                           </div>
-                           {parsed.note && (
-                             <p style={{ margin: 0, fontSize: 13.2, color: '#334155', lineHeight: 1.45 }}>
-                               {parsed.note}
-                             </p>
-                           )}
-                         </div>
-                       );
-                     })}
-                   </div>
-                 </div>
-               )}
+              {report.health && (
+                <p style={{ fontSize: '14px', color: '#1e293b', margin: '4px 0' }}>
+                  <b>Sức khỏe:</b> {report.health}
+                </p>
+              )}
+              {report.studentNotes?.length > 0 && (
+                <div
+                  className="care-private-summary"
+                  style={{
+                    background: '#FFFDF7',
+                    border: '1px solid #FDE68A',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    marginTop: 8,
+                    display: 'grid',
+                    gap: 8
+                  }}
+                >
+                  <strong style={{ fontSize: '13px', color: '#92400E' }}>
+                    Danh sách sự cố lớp &amp; lưu ý riêng ({report.studentNotes.length} học sinh):
+                  </strong>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {report.studentNotes.map((note, idx) => {
+                      const parsed = parseNoteWithSeverity(note.note || '');
+                      return (
+                        <div
+                          key={note._id || `${note.studentId}-${idx}`}
+                          style={{
+                            padding: '7px 10px',
+                            borderRadius: 8,
+                            background: '#FFFFFF',
+                            border: '1px solid #E2E8F0',
+                            display: 'grid',
+                            gap: 4
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <strong style={{ fontSize: 13.5, color: '#0F172A' }}>
+                              {note.studentName || 'Học sinh'}
+                            </strong>
+                            <IncidentSeverityBadge severity={parsed.severity} />
+                          </div>
+                          {parsed.note && (
+                            <p style={{ margin: 0, fontSize: 13.2, color: '#334155', lineHeight: 1.45 }}>
+                              {parsed.note}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </article>
           ))
         ) : (

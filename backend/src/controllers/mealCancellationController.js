@@ -8,11 +8,13 @@
  */
 
 const ClassMealCancellation = require('../models/zone5_nutrition/ClassMealCancellation');
+const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const Employee = require('../models/zone2_hr/Employee');
 const { buildTenantFilter, resolveTenantContext } = require('../services/tenantFilterService');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { getLinkedStudentIds } = require('../services/studentAccessService');
+const { assertCampusWriteAccess, getScopedClassroomIds } = require('../services/campusScopeService');
 const { calculateDailyServingPlan } = require('../services/nutritionService');
 const {
     createClassMealCancellation,
@@ -90,17 +92,9 @@ const getClassMealCancellations = async (req, res) => {
             query.status = status;
         }
 
-        // Phân quyền phạm vi lớp cho Giáo viên và Phụ huynh
+        // Phân quyền phạm vi lớp & phân hiệu cho Giáo viên, Bếp, BGH và Phụ huynh
         let parentStudentIdStrings = null;
-        if (req.user.role === 'teacher' && !(await isSupervisorTeacher(req.user, req))) {
-            const teacherClassIds = await getTeacherClassroomIds(req.user, req);
-            if (classroomId && !teacherClassIds.includes(String(classroomId))) {
-                return res.status(403).json({ message: 'Bạn không phụ trách lớp học này' });
-            }
-            if (!classroomId) {
-                query.classroomId = { $in: teacherClassIds };
-            }
-        } else if (req.user.role === 'parent') {
+        if (req.user.role === 'parent') {
             const linkedStudentIds = getLinkedStudentIds(req.user);
             parentStudentIdStrings = new Set(linkedStudentIds.map(String));
             const childClassIds = linkedStudentIds.length
@@ -118,6 +112,26 @@ const getClassMealCancellations = async (req, res) => {
                 query.classroomId = { $in: childClassIds };
             }
             query.status = 'approved';
+        } else {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+            const scopedSet = scopedClassIds !== null ? new Set(scopedClassIds.map(String)) : null;
+            if (classroomId && scopedSet && !scopedSet.has(String(classroomId))) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
+            }
+            if (req.user.role === 'teacher' && !(await isSupervisorTeacher(req.user, req))) {
+                const teacherClassIds = await getTeacherClassroomIds(req.user, req);
+                const allowedTeacherIds = scopedSet
+                    ? teacherClassIds.filter((id) => scopedSet.has(String(id)))
+                    : teacherClassIds;
+                if (classroomId && !allowedTeacherIds.includes(String(classroomId))) {
+                    return res.status(403).json({ message: 'Bạn không phụ trách lớp học này' });
+                }
+                if (!classroomId) {
+                    query.classroomId = { $in: allowedTeacherIds };
+                }
+            } else if (!classroomId && scopedClassIds !== null) {
+                query.classroomId = { $in: scopedClassIds };
+            }
         }
 
         const [total, rawRows] = await Promise.all([
@@ -167,6 +181,14 @@ const createMealCancellation = async (req, res) => {
         }
 
         const tenantFilter = buildTenantFilter(req);
+        if (classroomId && isValidObjectId(classroomId)) {
+            const targetCls = await Classroom.findOne({ _id: classroomId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (targetCls) {
+                assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+            }
+        }
         const tenantId = resolveReqTenantId(req);
         const created = await createClassMealCancellation({
             payload: req.body,
@@ -198,6 +220,19 @@ const createMealCancellation = async (req, res) => {
 const reviewMealCancellation = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req);
+        if (isValidObjectId(req.params.id)) {
+            const existingCancel = await ClassMealCancellation.findOne({ _id: req.params.id, ...tenantFilter })
+                .select('classroomId')
+                .lean();
+            if (existingCancel?.classroomId) {
+                const targetCls = await Classroom.findOne({ _id: existingCancel.classroomId, ...tenantFilter })
+                    .select('campus campusCode')
+                    .lean();
+                if (targetCls) {
+                    assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+                }
+            }
+        }
         const tenantId = resolveReqTenantId(req);
         const { status, reviewNote = '' } = req.body || {};
         const updated = await reviewClassMealCancellation({
@@ -238,6 +273,14 @@ const cancelMealCancellation = async (req, res) => {
             .lean();
         if (!existing) {
             return res.status(404).json({ message: 'Không tìm thấy phiếu báo cắt suất' });
+        }
+        if (existing.classroomId) {
+            const targetCls = await Classroom.findOne({ _id: existing.classroomId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (targetCls) {
+                assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+            }
         }
         if (
             req.user.role === 'teacher' &&
@@ -289,6 +332,12 @@ const confirmMorningClassMealReport = async (req, res) => {
         const dateKey = req.body?.date || getWorkDate();
         const tenantId = resolveReqTenantId(req);
         const tenantFilter = buildTenantFilter(req);
+        const targetCls = await Classroom.findOne({ _id: classroomId, ...tenantFilter })
+            .select('campus campusCode')
+            .lean();
+        if (targetCls) {
+            assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+        }
 
         const plan = await calculateDailyServingPlan(dateKey, [classroomId], tenantId);
         const classPlanItem = (plan.classBreakdown || [])[0];

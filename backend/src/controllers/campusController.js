@@ -27,6 +27,19 @@ const {
 } = require('../services/superAdminControlService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { countActiveCampuses } = require('../services/campusLockService');
+const {
+  getReqCampusContext,
+  assertCampusWriteAccess,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
+const { hashPassword } = require('../utils/passwordHash');
+const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
+const {
+  normalizeLoginUsername,
+  normalizeAccountEmail,
+  checkAccountIdentityConflict
+} = require('../services/accountIdentityService');
+const { generateNextPersonCode } = require('../services/personCodeService');
 
 const CAMPUS_CODE_REGEX = /^[A-Z0-9_-]{2,20}$/;
 const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -180,20 +193,56 @@ const listCampuses = async (req, res) => {
       closeTime: defaultClose
     });
 
-    const mergedCampuses = declaredCampuses.map((c) => {
+    const leaderIds = [
+      ...new Set(
+        declaredCampuses
+          .flatMap((c) => [c.campusAdminUserId, c.vicePrincipalUserId])
+          .filter(Boolean)
+          .map(String)
+      )
+    ];
+    const leaderUsers = leaderIds.length
+      ? await User.find({ _id: { $in: leaderIds }, ...tenantFilter })
+          .select('_id username role status profile.fullName profile.phone employeeInfo.position')
+          .lean()
+      : [];
+    const leaderById = new Map(
+      leaderUsers.map((u) => [
+        String(u._id),
+        {
+          _id: String(u._id),
+          username: u.username,
+          fullName: u.profile?.fullName || u.username,
+          phone: u.profile?.phone || '',
+          status: u.status
+        }
+      ])
+    );
+
+    const campusCtx = getReqCampusContext(req);
+    const mergedCampusesAll = declaredCampuses.map((c) => {
       const lowerName = String(c.name || '').trim().toLowerCase();
       const isMain = String(c.code || '').toUpperCase() === 'CS-CHINH';
       const stat = statsByCampusName.get(lowerName) || (isMain ? statsByCampusName.get('cơ sở chính') : null);
       const staffCount = staffByCampusName.get(lowerName) ?? (isMain ? (staffByCampusName.get('cơ sở chính') || 0) : 0);
+      const campusAdmin = c.campusAdminUserId ? leaderById.get(String(c.campusAdminUserId)) || null : null;
+      const vicePrincipal = c.vicePrincipalUserId ? leaderById.get(String(c.vicePrincipalUserId)) || null : null;
       return {
+        _id: c._id || null,
         code: c.code || normalizeCampusCode('', c.name),
         name: c.name,
         address: c.address || '',
         phone: c.phone || '',
-        managerName: c.managerName || '',
+        managerName: c.managerName || vicePrincipal?.fullName || campusAdmin?.fullName || '',
         openTime: c.openTime || defaultOpen,
         closeTime: c.closeTime || defaultClose,
         maxClassrooms: c.maxClassrooms || 20,
+        maxStudents: c.maxStudents || null,
+        maxStaff: c.maxStaff || null,
+        campusAdminUserId: c.campusAdminUserId ? String(c.campusAdminUserId) : null,
+        vicePrincipalUserId: c.vicePrincipalUserId ? String(c.vicePrincipalUserId) : null,
+        campusAdmin,
+        vicePrincipal,
         notes: c.notes || '',
         isActive: c.isActive !== false,
         platformLocked: Boolean(c.platformLocked),
@@ -204,6 +253,10 @@ const listCampuses = async (req, res) => {
         totalCapacity: stat?.totalCapacity || 0
       };
     });
+
+    const mergedCampuses = campusCtx.isBranchLocked
+      ? mergedCampusesAll.filter((c) => recordMatchesCampus(campusCtx.targetCampus, c.name, c.code))
+      : mergedCampusesAll;
 
     const quotas = {
       maxCampuses: tenant?.quotas?.maxCampuses || settings.preschoolStandards?.defaultMaxCampusesPerSchool || 10,
@@ -255,7 +308,15 @@ const listCampuses = async (req, res) => {
               schoolSettings
             },
         systemStandards: settings.preschoolStandards,
-        campuses: mergedCampuses
+        campuses: mergedCampuses,
+        campusContext: {
+          campusScope: campusCtx.campusScope,
+          isBranchLocked: campusCtx.isBranchLocked,
+          isMainCampus: campusCtx.isMainCampus,
+          isCampusAdmin: campusCtx.isCampusAdmin,
+          campusCode: campusCtx.campusCode,
+          campusName: campusCtx.campusName
+        }
       }
     });
   } catch (err) {
@@ -265,10 +326,18 @@ const listCampuses = async (req, res) => {
 };
 
 /**
- * Thêm mới một Phân hiệu / Cơ sở trực thuộc trường (kiểm tra hạn mức `maxCampuses` do SuperAdmin cấp).
+ * Thêm mới một Phân hiệu / Cơ sở trực thuộc trường:
+ * CHỈ Quản trị Hệ thống (Super Admin nền tảng tại `/multi-school` hoặc phiên hỗ trợ kỹ thuật) mới được tạo Phân hiệu.
  */
 const createCampus = async (req, res) => {
   try {
+    if (!req.isVendorSupport) {
+      return res.status(403).json({
+        success: false,
+        code: 'SUPERADMIN_ONLY_CAMPUS_PROVISIONING',
+        message: 'Chỉ Quản trị Hệ thống (Super Admin) mới có quyền khởi tạo Phân hiệu mới cho trường.'
+      });
+    }
     const tenantId = req.tenantId || req.user?.tenantId;
     if (!tenantId) {
       return res.status(400).json({ success: false, message: 'Chức năng phân hiệu yêu cầu ngữ cảnh trường học xác định' });
@@ -388,6 +457,32 @@ const updateCampus = async (req, res) => {
     }
 
     const targetCode = String(req.params.campusCode || '').trim().toUpperCase();
+    const campusCtx = getReqCampusContext(req);
+    if (campusCtx.isBranchLocked) {
+      try {
+        assertCampusWriteAccess(req, targetCode);
+      } catch (scopeErr) {
+        return res.status(scopeErr.statusCode || 403).json({
+          success: false,
+          code: scopeErr.code,
+          message: scopeErr.message
+        });
+      }
+      if (
+        req.body?.isActive !== undefined ||
+        req.body?.campusAdminUserId !== undefined ||
+        req.body?.vicePrincipalUserId !== undefined ||
+        req.body?.newCampusAdmin ||
+        req.body?.newVicePrincipal
+      ) {
+        return res.status(403).json({
+          success: false,
+          code: 'HQ_ADMIN_REQUIRED',
+          message: 'Chỉ Quản trị viên Cơ sở chính mới có quyền bật/tắt trạng thái hoặc bổ nhiệm lãnh đạo phân hiệu.'
+        });
+      }
+    }
+
     const nextName = String(req.body?.name || '').trim();
     const address = String(req.body?.address ?? '').trim().slice(0, 300);
     const phone = String(req.body?.phone ?? '').trim().slice(0, 20);
@@ -534,21 +629,169 @@ const updateCampus = async (req, res) => {
         tenant.campuses[idx].isActive = isActive;
       }
 
-      tenant.campuses[idx].name = nextName;
+      tenant.campuses[idx].name = campusCtx.isBranchLocked ? previousName : nextName;
       tenant.campuses[idx].code = targetCode;
       tenant.campuses[idx].address = address;
       tenant.campuses[idx].phone = phone;
       tenant.campuses[idx].managerName = managerName;
       if (openTime !== undefined) tenant.campuses[idx].openTime = openTime;
       if (closeTime !== undefined) tenant.campuses[idx].closeTime = closeTime;
-      if (maxClassrooms !== undefined) tenant.campuses[idx].maxClassrooms = maxClassrooms;
+      if (!campusCtx.isBranchLocked && maxClassrooms !== undefined) tenant.campuses[idx].maxClassrooms = maxClassrooms;
       if (notes !== undefined) tenant.campuses[idx].notes = notes;
 
+      const effectiveCampusName = tenant.campuses[idx].name;
       const sessionOpt = session ? { session } : undefined;
+
+      // Bước 2.5: Gắn hoặc khởi tạo nhanh tài khoản Admin Phân hiệu & Phó phụ trách Phân hiệu (dành cho Admin Cơ sở chính)
+      const provisionOrAssignCampusLeader = async ({
+        existingUserId,
+        newAccountPayload,
+        leaderKind // 'campus_admin' | 'vice_principal'
+      }) => {
+        const isCampusAdminRole = leaderKind === 'campus_admin';
+        const assignedRole = isCampusAdminRole ? 'admin' : 'principal';
+        const assignedPosition = isCampusAdminRole ? 'office_admin' : 'vice_principal';
+        const assignedDeptCode = isCampusAdminRole ? 'ADMIN_HR' : 'BOARD_OF_DIRECTORS';
+        const assignedDeptName = isCampusAdminRole ? 'Hành chính - Nhân sự' : 'Ban Giám hiệu';
+        const assignedScope = isMainCampus && isCampusAdminRole ? 'all' : 'campus';
+
+        if (newAccountPayload && typeof newAccountPayload === 'object' && newAccountPayload.username) {
+          const cleanUname = normalizeLoginUsername(newAccountPayload.username);
+          const cleanPass = String(newAccountPayload.password || '');
+          const cleanFull = String(newAccountPayload.fullName || '').trim();
+          const cleanMail = normalizeAccountEmail(newAccountPayload.email);
+          const cleanPhone = String(newAccountPayload.phone || '').trim();
+
+          if (!cleanUname || cleanUname.length < 3) {
+            throw Object.assign(new Error('Tên đăng nhập người phụ trách phải từ 3 ký tự trở lên'), { statusCode: 422 });
+          }
+          if (cleanPass.length < 8) {
+            throw Object.assign(new Error('Mật khẩu tài khoản phụ trách phân hiệu tối thiểu 8 ký tự'), { statusCode: 422 });
+          }
+          if (!cleanFull) {
+            throw Object.assign(new Error('Vui lòng nhập họ tên người phụ trách phân hiệu'), { statusCode: 422 });
+          }
+
+          const conflict = await checkAccountIdentityConflict({
+            tenantFilter: { tenantId },
+            username: cleanUname,
+            email: cleanMail,
+            session
+          });
+          if (conflict.hasConflict) {
+            throw Object.assign(new Error(conflict.message), { statusCode: 409, code: conflict.code });
+          }
+
+          const passwordHash = await hashPassword(cleanPass);
+          const empCode = await generateNextPersonCode({ tenantId, session });
+          const [createdUser] = await User.create([{
+            tenantId,
+            username: cleanUname,
+            passwordHash,
+            role: assignedRole,
+            campusScope: assignedScope,
+            status: 'active',
+            profile: {
+              fullName: cleanFull,
+              phone: cleanPhone,
+              email: cleanMail
+            },
+            employeeInfo: {
+              employeeId: empCode,
+              position: assignedPosition,
+              departmentCode: assignedDeptCode,
+              campus: effectiveCampusName,
+              campusCode: targetCode
+            },
+            handoverSlip: {
+              issuedAt: new Date(),
+              issuedBy: req.user._id,
+              issuedByName: req.user.profile?.fullName || req.user.username || 'Admin Cơ sở chính',
+              issueType: 'new_account',
+              encryptedPassword: encryptHandoverPassword(tenantId, cleanPass),
+              deliveredAt: null,
+              deliveredByName: '',
+              passwordChangedByUser: false
+            }
+          }], sessionOpt || {});
+
+          await Employee.create([{
+            tenantId,
+            userId: createdUser._id,
+            employeeCode: empCode,
+            fullName: cleanFull,
+            phone: cleanPhone,
+            email: cleanMail,
+            campus: effectiveCampusName,
+            campusCode: targetCode,
+            departmentCode: assignedDeptCode,
+            departmentName: assignedDeptName,
+            position: assignedPosition,
+            payrollRole: isCampusAdminRole ? 'principal' : 'principal',
+            status: 'active',
+            salaryConfig: { baseSalary: 0, positionAllowance: 0, lunchAllowance: 0 }
+          }], sessionOpt || {});
+
+          return createdUser._id;
+        }
+
+        if (existingUserId === undefined) return undefined;
+        if (!existingUserId) return null;
+        if (!User.db.base.isValidObjectId(existingUserId)) {
+          throw Object.assign(new Error('ID tài khoản người phụ trách không hợp lệ'), { statusCode: 422 });
+        }
+
+        const existingUser = await User.findOne({ _id: existingUserId, tenantId, role: { $ne: 'parent' } }).session(session);
+        if (!existingUser) {
+          throw Object.assign(new Error('Không tìm thấy tài khoản nhân sự để bổ nhiệm phụ trách phân hiệu'), { statusCode: 404 });
+        }
+        existingUser.role = assignedRole;
+        existingUser.campusScope = assignedScope;
+        existingUser.set('employeeInfo.position', assignedPosition);
+        existingUser.set('employeeInfo.campus', effectiveCampusName);
+        existingUser.set('employeeInfo.campusCode', targetCode);
+        existingUser.authVersion = (existingUser.authVersion || 0) + 1;
+        await existingUser.save(sessionOpt);
+
+        await Employee.updateOne(
+          { tenantId, userId: existingUser._id },
+          {
+            $set: {
+              campus: effectiveCampusName,
+              campusCode: targetCode,
+              position: assignedPosition
+            }
+          },
+          sessionOpt
+        );
+
+        return existingUser._id;
+      };
+
+      if (!campusCtx.isBranchLocked) {
+        const nextCampusAdminId = await provisionOrAssignCampusLeader({
+          existingUserId: req.body?.campusAdminUserId,
+          newAccountPayload: req.body?.newCampusAdmin,
+          leaderKind: 'campus_admin'
+        });
+        if (nextCampusAdminId !== undefined) {
+          tenant.campuses[idx].campusAdminUserId = nextCampusAdminId;
+        }
+
+        const nextViceId = await provisionOrAssignCampusLeader({
+          existingUserId: req.body?.vicePrincipalUserId,
+          newAccountPayload: req.body?.newVicePrincipal,
+          leaderKind: 'vice_principal'
+        });
+        if (nextViceId !== undefined) {
+          tenant.campuses[idx].vicePrincipalUserId = nextViceId;
+        }
+      }
+
       await tenant.save(sessionOpt);
 
       // Bước 3: Đồng bộ tên phân hiệu mới và chuẩn hóa campusCode sang Classroom, Employee, TimekeepingDevice, User trong cùng Transaction
-      if (previousName && previousName !== nextName) {
+      if (!campusCtx.isBranchLocked && previousName && previousName !== nextName) {
         const exactOldRegex = { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' };
         const campusMatchFilter = isMainCampus
           ? {
@@ -656,6 +899,14 @@ const updateCampus = async (req, res) => {
  */
 const updateCurrentSchoolInfo = async (req, res) => {
   try {
+    const campusCtx = getReqCampusContext(req);
+    if (campusCtx.isBranchLocked) {
+      return res.status(403).json({
+        success: false,
+        code: 'HQ_ADMIN_REQUIRED',
+        message: 'Tài khoản Admin Phân hiệu không có quyền sửa cài đặt hệ thống gốc toàn trường.'
+      });
+    }
     const tenantId = req.tenantId || req.user?.tenantId;
     if (!tenantId) {
       return res.status(400).json({ success: false, message: 'Thiếu ngữ cảnh trường học để lưu cài đặt' });
@@ -810,6 +1061,13 @@ const updateCurrentSchoolInfo = async (req, res) => {
  */
 const deleteCampus = async (req, res) => {
   try {
+    if (!req.isVendorSupport) {
+      return res.status(403).json({
+        success: false,
+        code: 'SUPERADMIN_ONLY_CAMPUS_PROVISIONING',
+        message: 'Chỉ Quản trị Hệ thống (Super Admin) mới có quyền xóa Phân hiệu của trường.'
+      });
+    }
     const tenantId = req.tenantId || req.user?.tenantId;
     if (!tenantId) return res.status(400).json({ success: false, message: 'Thiếu ngữ cảnh trường học' });
 

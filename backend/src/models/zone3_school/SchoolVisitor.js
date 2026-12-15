@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const SchoolVisitorSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
+  campusCode: { type: String, trim: true, uppercase: true, default: 'CS-CHINH', index: true },
+  campus: { type: String, trim: true, default: 'Cơ sở chính' },
   fullName: { type: String, required: true, trim: true, maxlength: 120 },
   phone: { type: String, trim: true, maxlength: 20, default: '' },
   organization: { type: String, trim: true, maxlength: 160, default: '' },

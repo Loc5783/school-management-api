@@ -15,6 +15,15 @@ const {
   InvalidTenantContextError
 } = require('../services/tenantFilterService');
 const { getStaffingSnapshot, getStaffingTimetable, leaveOn, weekdayOf, worksOn } = require('../services/staffingService');
+const {
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  getScopedClassroomIds,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
 const { addWorkDays, getWorkDate, isValidWorkDate, isValidTime } = require('../utils/dateHelpers');
 
 const fail = (message, status = 422) => Object.assign(new Error(message), { status, statusCode: status });
@@ -65,31 +74,82 @@ const getStaffing = async (req, res) => {
     assertTenantContext(req);
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const date = getWorkDate(req.query.date);
+    const targetCampus = resolveEffectiveReadCampus(req);
+
+    let scopedClassIds = null;
+    let scopedEmpIds = null;
+    if (targetCampus) {
+      const [clsIds, empDocs] = await Promise.all([
+        getScopedClassroomIds(req, tenantFilter),
+        Employee.find(
+          mergeFilterWithCampus({ status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+        )
+          .select('_id')
+          .lean()
+      ]);
+      scopedClassIds = clsIds || [];
+      scopedEmpIds = empDocs.map((e) => e._id);
+    }
+
+    const shiftFilter = {
+      status: 'active',
+      validFrom: { $lte: date },
+      validUntil: { $gte: date },
+      ...(scopedEmpIds ? { employeeId: { $in: scopedEmpIds } } : {}),
+      ...tenantFilter
+    };
+    const replacementFilter = {
+      date,
+      status: 'active',
+      ...(scopedEmpIds || scopedClassIds
+        ? {
+            $or: [
+              ...(scopedClassIds ? [{ classroomId: { $in: scopedClassIds } }] : []),
+              ...(scopedEmpIds ? [{ absentEmployeeId: { $in: scopedEmpIds } }, { replacementEmployeeId: { $in: scopedEmpIds } }] : [])
+            ]
+          }
+        : {}),
+      ...tenantFilter
+    };
+
     const [snapshot, shifts, replacements] = await Promise.all([
       getStaffingSnapshot(date, req),
-      StaffShift.find({ status: 'active', validFrom: { $lte: date }, validUntil: { $gte: date }, ...tenantFilter })
-        .populate({ path: 'employeeId', match: tenantFilter, select: 'fullName employeeCode' })
+      StaffShift.find(shiftFilter)
+        .populate({ path: 'employeeId', match: tenantFilter, select: 'fullName employeeCode campus campusCode' })
         .sort({ startTime: 1 }).lean(),
-      StaffReplacement.find({ date, status: 'active', ...tenantFilter })
+      StaffReplacement.find(replacementFilter)
         .populate({ path: 'absentEmployeeId', match: tenantFilter, select: 'fullName employeeCode' })
         .populate({ path: 'replacementEmployeeId', match: tenantFilter, select: 'fullName employeeCode' })
         .populate({ path: 'classroomId', match: tenantFilter, select: 'name' })
         .populate({ path: 'shiftId', match: tenantFilter, select: 'name startTime endTime' })
         .lean()
     ]);
+
+    const classSet = scopedClassIds ? new Set(scopedClassIds.map(String)) : null;
+    const empSet = scopedEmpIds ? new Set(scopedEmpIds.map(String)) : null;
+    const filteredClassrooms = classSet
+      ? snapshot.classrooms.filter((c) => classSet.has(String(c._id)))
+      : snapshot.classrooms;
+    const filteredDuties = empSet
+      ? (snapshot.duties || []).filter((d) => empSet.has(String(d.employeeId)))
+      : (snapshot.duties || []);
+    const filteredShortages = filteredClassrooms.filter((item) => item.missingTeachers > 0);
+    const missingTeacherTotal = filteredClassrooms.reduce((sum, item) => sum + (item.missingTeachers || 0), 0);
+    const uncoveredShifts = filteredDuties.filter((item) => item.uncovered).length;
+
     const responseData = {
       date,
-      classrooms: snapshot.classrooms,
-      duties: snapshot.duties || [],
+      classrooms: filteredClassrooms,
+      duties: filteredDuties,
       shifts,
       replacements,
-      teacherShortages: snapshot.teacherShortages || [],
-      missingTeacherTotal: snapshot.missingTeacherTotal || 0,
-      uncoveredShifts: snapshot.uncoveredShifts || 0,
+      teacherShortages: filteredShortages,
+      missingTeacherTotal,
+      uncoveredShifts,
       summary: {
-        totalClassrooms: snapshot.classrooms.length,
-        teacherShortages: snapshot.missingTeacherTotal || 0,
-        uncoveredShifts: snapshot.uncoveredShifts || 0,
+        totalClassrooms: filteredClassrooms.length,
+        teacherShortages: missingTeacherTotal,
+        uncoveredShifts,
         activeReplacements: replacements.length
       }
     };
@@ -109,14 +169,24 @@ const getTimetable = async (req, res) => {
     if (employeeId && !id(employeeId)) throw fail('Nhân viên không hợp lệ');
     if (shiftId && !id(shiftId)) throw fail('Ca trực không hợp lệ');
 
-    if (classroomId && !await Classroom.exists({ _id: classroomId, status: 'active', ...tenantFilter })) {
-      throw fail('Không tìm thấy lớp học', 404);
+    const campusCtx = getReqCampusContext(req);
+    if (classroomId) {
+      const clsDoc = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('campus campusCode').lean();
+      if (!clsDoc) throw fail('Không tìm thấy lớp học', 404);
+      if (campusCtx.isBranchLocked) assertCampusWriteAccess(req, clsDoc.campusCode || clsDoc.campus);
     }
-    if (employeeId && !await Employee.exists({ _id: employeeId, status: { $ne: 'resigned' }, ...tenantFilter })) {
-      throw fail('Không tìm thấy nhân viên', 404);
+    if (employeeId) {
+      const empDoc = await Employee.findOne({ _id: employeeId, status: { $ne: 'resigned' }, ...tenantFilter }).select('campus campusCode').lean();
+      if (!empDoc) throw fail('Không tìm thấy nhân viên', 404);
+      if (campusCtx.isBranchLocked) assertCampusWriteAccess(req, empDoc.campusCode || empDoc.campus);
     }
-    if (shiftId && !await StaffShift.exists({ _id: shiftId, status: 'active', ...tenantFilter })) {
-      throw fail('Không tìm thấy ca trực', 404);
+    if (shiftId) {
+      const shiftDoc = await StaffShift.findOne({ _id: shiftId, status: 'active', ...tenantFilter }).select('employeeId').lean();
+      if (!shiftDoc) throw fail('Không tìm thấy ca trực', 404);
+      if (campusCtx.isBranchLocked && shiftDoc.employeeId) {
+        const shiftEmp = await Employee.findOne({ _id: shiftDoc.employeeId, ...tenantFilter }).select('campus campusCode').lean();
+        if (shiftEmp) assertCampusWriteAccess(req, shiftEmp.campusCode || shiftEmp.campus);
+      }
     }
 
     const data = await getStaffingTimetable({
@@ -129,6 +199,34 @@ const getTimetable = async (req, res) => {
       shiftId,
       context: req
     });
+
+    const targetCampus = resolveEffectiveReadCampus(req);
+    if (targetCampus) {
+      const [clsIds, empDocs] = await Promise.all([
+        getScopedClassroomIds(req, tenantFilter),
+        Employee.find(
+          mergeFilterWithCampus({ status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+        )
+          .select('_id')
+          .lean()
+      ]);
+      const classSet = new Set((clsIds || []).map(String));
+      const empSet = new Set(empDocs.map((e) => String(e._id)));
+      data.classes = (data.classes || []).filter((c) => classSet.has(String(c._id)));
+      data.timetable = (data.timetable || []).map((day) => {
+        const dayClasses = (day.classrooms || []).filter((c) => classSet.has(String(c._id)));
+        const dayDuties = (day.duties || []).filter((d) => empSet.has(String(d.employeeId)));
+        return {
+          ...day,
+          classrooms: dayClasses,
+          duties: dayDuties,
+          shortages:
+            dayClasses.filter((c) => c.quotaStatus === 'shortage').length +
+            dayDuties.filter((d) => d.quotaStatus === 'shortage').length
+        };
+      });
+    }
+
     res.json({ success: true, data, ...data });
   } catch (error) { respond(res, error); }
 };
@@ -220,6 +318,7 @@ const assignClassroomStaff = async (req, res) => {
       const classroom = await Classroom.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
       if (!classroom) throw fail('Không tìm thấy lớp học', 404);
       if (classroom.status !== 'active') throw fail('Không thể phân công cho lớp đã lưu trữ', 409);
+      const validClassCampus = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
 
       // Check alien employee link on teachers (supports both User._id and unlinked Employee._id)
       if (teacherIds.length) {
@@ -288,6 +387,15 @@ const assignClassroomStaff = async (req, res) => {
 
       const profiles = resolvedTeacherEntries.map((x) => x.employee);
       const canonicalTeacherIds = [...new Set(resolvedTeacherEntries.map((x) => x.canonicalId))];
+
+      if (getReqCampusContext(req).isBranchLocked) {
+        const hasCrossCampusTeacher = profiles.some(
+          (emp) => !recordMatchesCampus(validClassCampus.campus, emp.campus, emp.campusCode)
+        );
+        if (hasCrossCampusTeacher) {
+          throw fail(`Không thể phân công giáo viên thuộc phân hiệu khác vào lớp thuộc "${validClassCampus.name}"`, 403);
+        }
+      }
 
       if (await StaffHandover.exists({ employeeId: { $in: profiles.map((employee) => employee._id) }, kind: 'resignation', status: 'scheduled', ...tenantFilter }).session(session)) {
         throw fail('Giáo viên đã hẹn nghỉ việc. Không thể phân công lớp mới.', 409);
@@ -390,11 +498,12 @@ const createShift = async (req, res) => {
       }).session(session);
       if (!currentActor) throw fail('Tài khoản thực hiện không còn quyền hoặc đã bị khóa/hạ quyền', 403);
 
-      // 2. Re-verify employee in transaction
+      // 2. Re-verify employee in transaction & enforce campus scope
       const emp = await Employee.findOne({ _id: employeeId, ...tenantFilter }).session(session);
       if (!emp || emp.status !== 'active') {
         throw fail('Chỉ phân ca cho nhân viên bếp hoặc bảo vệ đang hoạt động');
       }
+      assertCampusWriteAccess(req, emp.campusCode || emp.campus);
 
       let unscopedUser = null;
       if (emp.userId) {
@@ -483,6 +592,11 @@ const cancelShift = async (req, res) => {
       const before = await StaffShift.findOne({ _id: req.params.id, status: 'active', ...tenantFilter }).session(session).lean();
       if (!before) throw fail('Không tìm thấy ca đang hoạt động', 404);
 
+      const shiftEmp = await Employee.findOne({ _id: before.employeeId, ...tenantFilter }).session(session).select('userId campus campusCode').lean();
+      if (shiftEmp && getReqCampusContext(req).isBranchLocked) {
+        assertCampusWriteAccess(req, shiftEmp.campusCode || shiftEmp.campus);
+      }
+
       const updated = await StaffShift.findOneAndUpdate(
         { _id: req.params.id, status: 'active', ...tenantFilter },
         { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: currentActor._id }, $inc: { __v: 1 } },
@@ -491,8 +605,7 @@ const cancelShift = async (req, res) => {
 
       await credentialService.audit(currentActor, 'STAFF_SHIFT_CANCELLED', StaffShift.modelName, updated._id, before, updated.toObject(), session);
 
-      const emp = await Employee.findOne({ _id: updated.employeeId, ...tenantFilter }).session(session).select('userId').lean();
-      return { shift: updated, employee: emp };
+      return { shift: updated, employee: shiftEmp };
     });
 
     await notifyAssignment(employee?.userId, 'Ca làm đã kết thúc', `Ca ${shift.name} (${shift.validFrom}–${shift.validUntil}) đã được kết thúc.`, req.user._id, `shift-cancelled:${shift._id}`, req);
@@ -527,6 +640,10 @@ const createReplacement = async (req, res) => {
 
       if (!absent || !repl || repl.status !== 'active') {
         throw fail('Nhân viên thay thế phải đang làm việc');
+      }
+      if (getReqCampusContext(req).isBranchLocked) {
+        assertCampusWriteAccess(req, absent.campusCode || absent.campus);
+        assertCampusWriteAccess(req, repl.campusCode || repl.campus);
       }
 
       const [absentUserMeta, replUserMeta] = await Promise.all([
@@ -567,6 +684,9 @@ const createReplacement = async (req, res) => {
           throw fail('Thay lớp chỉ áp dụng cho giáo viên');
         }
         tgt = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).session(session);
+        if (tgt && getReqCampusContext(req).isBranchLocked) {
+          assertCampusWriteAccess(req, tgt.campusCode || tgt.campus);
+        }
         const classAssignedIds = [tgt?.homeroomTeacherId, ...(tgt?.teachers || []).map((entry) => entry.teacherId)]
           .filter(Boolean)
           .map(String);
@@ -642,6 +762,15 @@ const cancelReplacement = async (req, res) => {
       const before = await StaffReplacement.findOne({ _id: req.params.id, status: 'active', ...tenantFilter }).session(session).lean();
       if (!before) throw fail('Không tìm thấy phân công thay thế', 404);
 
+      const emp = await Employee.findOne({ _id: before.replacementEmployeeId, ...tenantFilter }).session(session).select('userId campus campusCode').lean();
+      if (getReqCampusContext(req).isBranchLocked) {
+        if (emp) assertCampusWriteAccess(req, emp.campusCode || emp.campus);
+        if (before.classroomId) {
+          const cls = await Classroom.findOne({ _id: before.classroomId, ...tenantFilter }).session(session).select('campus campusCode').lean();
+          if (cls) assertCampusWriteAccess(req, cls.campusCode || cls.campus);
+        }
+      }
+
       const updated = await StaffReplacement.findOneAndUpdate(
         { _id: req.params.id, status: 'active', ...tenantFilter },
         { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: currentActor._id }, $inc: { __v: 1 } },
@@ -650,7 +779,6 @@ const cancelReplacement = async (req, res) => {
 
       await credentialService.audit(currentActor, 'STAFF_REPLACEMENT_CANCELLED', StaffReplacement.modelName, updated._id, before, updated.toObject(), session);
 
-      const emp = await Employee.findOne({ _id: updated.replacementEmployeeId, ...tenantFilter }).session(session).select('userId').lean();
       return { item: updated, employee: emp };
     });
 

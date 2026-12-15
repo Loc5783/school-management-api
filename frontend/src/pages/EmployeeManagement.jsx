@@ -67,6 +67,7 @@ import {
 import {
   ACCOUNT_ROLE_BY_POSITION,
   PROVISIONING_ROLE_GROUPS,
+  isBranchLockedUser,
   isVicePrincipal
 } from '../utils/roleWorkspaceConfig';
 import AccountStatusBadge from '../components/AccountStatusBadge';
@@ -79,8 +80,9 @@ const LOW_MONTHLY_SALARY = 1000000;
 const salaryInMonth = (form) => Number(form.baseSalary || 0) * (form.salaryUnit === 'daily' ? Number(form.standardWorkDays || 26) : 1);
 
 const positionText = {
+  campus_admin: 'Admin Phân hiệu',
   principal: 'Hiệu trưởng',
-  vice_principal: 'Phó hiệu trưởng',
+  vice_principal: 'Phó phụ trách / Phó hiệu trưởng',
   general_supervisor: 'Tổng phụ trách',
   head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
   youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
@@ -361,7 +363,7 @@ export default function EmployeeManagement() {
     'employees',
     'staffing',
     ...(hasStudentTransfer ? ['transfers'] : []),
-    ...(hasTimekeeping ? ['timekeeping', 'devices'] : []),
+    ...(hasTimekeeping ? ['timekeeping', 'devices', 'corrections'] : []),
     'leave',
     ...(hasNotifications ? ['internal'] : []),
     ...(['admin', 'principal', 'hr'].includes(userRole) ? ['audit'] : [])
@@ -488,6 +490,9 @@ export default function EmployeeManagement() {
 
   const storedUser = getStoredUser() || {};
   const role = storedUser.role || '';
+  const isVendorSupport = Boolean(storedUser.isVendorSupport || localStorage.getItem('superadmin_token'));
+  const isBranchLocked = isBranchLockedUser(storedUser) && !isVendorSupport;
+  const isHqAdmin = role === 'admin' && !isBranchLocked;
   const isVicePrincipalUser = isVicePrincipal(storedUser);
   const canOperateHr = ['admin', 'hr'].includes(role);
   const canManageHr = canOperateHr;
@@ -601,7 +606,7 @@ export default function EmployeeManagement() {
   useEffect(() => {
     const allowed = [
       'employees',
-      ...(hasTimekeeping ? ['timekeeping'] : []),
+      ...(hasTimekeeping ? ['timekeeping', 'corrections'] : []),
       ...(canReviewHr && hasTimekeeping ? ['devices'] : []),
       ...(canReviewHr ? ['audit'] : []),
       ...(canReviewHr ? ['staffing'] : []),
@@ -815,10 +820,10 @@ export default function EmployeeManagement() {
       setNotice({
         type: 'success',
         text: `${editingEmployee
-            ? 'Đã cập nhật hồ sơ và dữ liệu đa phương tiện nhân sự.'
-            : isCreatingAccountInline
-              ? `Đã tạo đồng thời hồ sơ nhân sự và tài khoản đăng nhập @${String(form.accountUsername).trim()} thành công.`
-              : 'Đã tạo hồ sơ nhân sự mới thành công.'
+          ? 'Đã cập nhật hồ sơ và dữ liệu đa phương tiện nhân sự.'
+          : isCreatingAccountInline
+            ? `Đã tạo đồng thời hồ sơ nhân sự và tài khoản đăng nhập @${String(form.accountUsername).trim()} thành công.`
+            : 'Đã tạo hồ sơ nhân sự mới thành công.'
           }${mediaUploadWarn}`
       });
     } catch (err) {
@@ -1198,15 +1203,71 @@ export default function EmployeeManagement() {
 
   const resolveDisplayPosition = (item) => {
     if (item.userId?.role === 'admin') {
+      if (item.position === 'campus_admin' || isBranchLockedUser(item.userId)) return 'Admin Phân hiệu';
       return item.position === 'vice_principal' ? 'Phó hiệu trưởng (QT)' : 'Quản trị trường';
     }
     return positionText[item.position] || item.position || 'Nhân viên';
   };
 
+  // Gom 9 tab rời rạc xuống đúng 4 nhóm chức năng chính để giao diện gọn trong 1 màn hình (1366x768 & Mobile)
+  const hrNavGroups = [
+    {
+      id: 'roster',
+      label: '1. Hồ sơ & Phân công',
+      icon: 'users',
+      subTabs: [
+        ['employees', `Hồ sơ nhân sự (${employees.length})`, 'users'],
+        ...(canReviewHr ? [['staffing', 'Phân công & Lịch dạy', 'classes']] : []),
+        ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : [])
+      ]
+    },
+    ...(hasTimekeeping
+      ? [
+        {
+          id: 'timekeeping_hub',
+          label: '2. Chấm công & Thiết bị',
+          icon: 'clock',
+          subTabs: [
+            ['timekeeping', 'Chấm công ngày', 'clock'],
+            ...(canReviewHr ? [['devices', 'Máy chấm công', 'shield']] : [])
+          ]
+        }
+      ]
+      : []),
+    ...(canReviewHr || hasTimekeeping
+      ? [
+        {
+          id: 'approvals',
+          label: `3. Đơn bù công & Nghỉ phép${pendingCorrections.length ? ` (${pendingCorrections.length})` : ''}`,
+          icon: 'calendar',
+          subTabs: [
+            ...(hasTimekeeping ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']] : []),
+            ...(canReviewHr ? [['leave', 'Đơn nghỉ phép', 'calendar']] : [])
+          ]
+        }
+      ]
+      : []),
+    ...((canManageHr && hasNotifications) || canReviewHr
+      ? [
+        {
+          id: 'logs',
+          label: '4. Thông báo & Nhật ký',
+          icon: 'fileText',
+          subTabs: [
+            ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
+            ...(canReviewHr ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
+          ]
+        }
+      ]
+      : [])
+  ].filter((g) => g.subTabs.length > 0);
+
+  const activeHrGroup =
+    hrNavGroups.find((g) => g.subTabs.some(([subKey]) => subKey === tab)) || hrNavGroups[0];
+
   return (
     <AppShell
-      title="Nhân sự"
-      subtitle="Quản lý hồ sơ nhân viên, phân công công việc, chấm công và thông báo nội bộ."
+      title={isBranchLocked ? 'Nhân sự Phân hiệu' : 'Quản trị Nhân sự'}
       actions={(
         <div className="toolbar-buttons">
           <button type="button" className="button button-secondary" onClick={load} disabled={loading}>
@@ -1214,7 +1275,7 @@ export default function EmployeeManagement() {
           </button>
           {canOperateHr && tab === 'employees' && (
             <button type="button" className="button button-primary" onClick={() => openEmployeeForm()}>
-              <Icon name="plus" size={15} /> Thêm nhân viên
+              <Icon name="plus" size={15} /> Thêm nhân sự
             </button>
           )}
         </div>
@@ -1228,70 +1289,67 @@ export default function EmployeeManagement() {
           </div>
         )}
 
-        <div className="hr-summary">
-          <article>
-            <span><Icon name="users" size={19} /></span>
-            <div>
-              <small>NHÂN SỰ ĐANG LÀM VIỆC</small>
-              <strong>{activeCount} / {employees.length} hồ sơ</strong>
+        {/* Thanh điều hướng 4 nhóm chính + chỉ số nhanh trên 1 dải gọn */}
+        <nav className="timekeeping-hub" aria-label="4 nhóm quản trị nhân sự" style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="timekeeping-hub-tabs" role="tablist" style={{ flex: '1 1 auto' }}>
+              {hrNavGroups.map((grp) => {
+                const isGrpActive = activeHrGroup?.id === grp.id;
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isGrpActive}
+                    key={grp.id}
+                    className={isGrpActive ? 'active' : ''}
+                    onClick={() => changeTab(grp.subTabs[0][0])}
+                  >
+                    <Icon name={grp.icon} size={16} />
+                    <span>{grp.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          </article>
-          <article>
-            <span><Icon name="clock" size={19} /></span>
-            <div>
-              <small>ĐƠN CÔNG BÙ CHỜ DUYỆT</small>
-              <strong>{pendingCorrections.length} đơn</strong>
-            </div>
-          </article>
-          <article>
-            <span><Icon name="shield" size={19} /></span>
-            <div>
-              <small>{canManageHr ? 'CHƯA LIÊN KẾT HỒ SƠ' : 'ĐÃ LIÊN KẾT TÀI KHOẢN'}</small>
-              <strong>
-                {canManageHr
-                  ? `${unlinkedAccounts.length} tài khoản`
-                  : `${employees.filter((e) => Boolean(e.userId)).length} nhân sự`}
-              </strong>
-            </div>
-          </article>
-        </div>
 
-        <nav className="timekeeping-hub" aria-label="Các phân hệ quản trị nhân sự">
-          <div className="timekeeping-hub-tabs" role="tablist">
-            {[
-              ['employees', 'Hồ sơ nhân sự', 'users'],
-              ...(canReviewHr ? [['staffing', 'Phân công công việc', 'classes']] : []),
-              ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : []),
-              ...(hasTimekeeping ? [['timekeeping', canApproveTimekeeping ? 'Quản lý & duyệt chấm công' : 'Theo dõi chấm công', 'clock']] : []),
-              ...(canReviewHr && hasTimekeeping ? [['devices', 'Máy chấm công (ISAPI)', 'shield']] : []),
-              ...(canReviewHr ? [['leave', 'Nghỉ phép nhân viên', 'calendar']] : []),
-              ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
-              ...(canReviewHr ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
-            ].map(([key, label, icon]) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                key={key}
-                className={tab === key ? 'active' : ''}
-                onClick={() => changeTab(key)}
-              >
-                <Icon name={icon} size={16} />
-                <span>{label}</span>
-              </button>
-            ))}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12.5, padding: '4px 6px' }}>
+              <span style={{ padding: '4px 10px', borderRadius: 999, background: '#F2FCE2', border: '1px solid #BCE784', fontWeight: 700, color: '#166534' }}>
+                Đang làm: {activeCount}/{employees.length}
+              </span>
+              {pendingCorrections.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => changeTab('corrections')}
+                  style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', fontWeight: 800, color: '#92400E', cursor: 'pointer', fontSize: 12.5 }}
+                >
+                  Chờ duyệt bù công: {pendingCorrections.length}
+                </button>
+              )}
+            </div>
           </div>
+
+          {activeHrGroup && activeHrGroup.subTabs.length > 1 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '8px 4px 2px' }}>
+              {activeHrGroup.subTabs.map(([subKey, subLabel, subIcon]) => (
+                <button
+                  key={subKey}
+                  type="button"
+                  onClick={() => changeTab(subKey)}
+                  className={tab === subKey ? 'button button-primary' : 'button button-secondary'}
+                  style={{ minHeight: 32, padding: '4px 12px', fontSize: 12.5, borderRadius: 999 }}
+                >
+                  <Icon name={subIcon} size={13} />
+                  <span>{subLabel}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
 
         {tab === 'employees' && (
           <section className="content-card student-list-card">
-            <div className="list-toolbar">
+            <div className="list-toolbar" style={{ paddingBottom: 8 }}>
               <div>
-                <p className="card-kicker">DANH SÁCH NHÂN SỰ &amp; BẢO MẬT DỮ LIỆU</p>
-                <h2>Hồ sơ nhân viên &amp; liên kết tài khoản</h2>
-                <p>
-                  Mặc định che bảo mật (<code>***</code>) đối với Mức lương, Số điện thoại, Email và CCCD. Bấm biểu tượng con mắt để xem khi cần đối chiếu.
-                </p>
+                <h2 style={{ margin: 0 }}>Danh sách Nhân sự ({filteredEmployees.length})</h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 {!isVicePrincipalUser && (
@@ -1309,10 +1367,9 @@ export default function EmployeeManagement() {
                     }}
                   >
                     <Icon name={showSensitiveTable ? 'eyeOff' : 'eye'} size={15} />
-                    {showSensitiveTable ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
+                    {showSensitiveTable ? 'Ẩn lương & SĐT (***)' : 'Hiện lương & SĐT'}
                   </button>
                 )}
-                <span className="history-count">{filteredEmployees.length} / {employees.length} hồ sơ</span>
               </div>
             </div>
 
@@ -1328,24 +1385,26 @@ export default function EmployeeManagement() {
                   placeholder="Tìm theo họ tên, mã nhân viên, SĐT, email hoặc tài khoản..."
                 />
               </label>
-              <select
-                aria-label="Lọc theo phân hiệu / cơ sở làm việc"
-                value={campusFilter}
-                onChange={(e) => {
-                  setCampusFilter(e.target.value);
-                  setEmpPage(1);
-                }}
-              >
-                <option value="all">Tất cả phân hiệu ({employees.length})</option>
-                {availableFilterCampuses.map((cpName) => {
-                  const count = empCountsByCampus.get(cpName.toLowerCase()) || 0;
-                  return (
-                    <option key={cpName} value={cpName}>
-                      {cpName} ({count})
-                    </option>
-                  );
-                })}
-              </select>
+              {!isBranchLocked && (
+                <select
+                  aria-label="Lọc theo phân hiệu / cơ sở làm việc"
+                  value={campusFilter}
+                  onChange={(e) => {
+                    setCampusFilter(e.target.value);
+                    setEmpPage(1);
+                  }}
+                >
+                  <option value="all">Tất cả phân hiệu ({employees.length})</option>
+                  {availableFilterCampuses.map((cpName) => {
+                    const count = empCountsByCampus.get(cpName.toLowerCase()) || 0;
+                    return (
+                      <option key={cpName} value={cpName}>
+                        {cpName} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
               <select
                 aria-label="Lọc theo bộ phận chuyên môn"
                 value={departmentFilter}
@@ -1667,17 +1726,61 @@ export default function EmployeeManagement() {
 
         {tab === 'timekeeping' && (
           <div className="timekeeping-management-container">
+            {pendingCorrections.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  padding: '10px 14px',
+                  marginBottom: 12,
+                  borderRadius: 12,
+                  background: '#FFFBEB',
+                  border: '1px solid #FCD34D',
+                  fontSize: 13
+                }}
+              >
+                <strong style={{ color: '#92400E' }}>
+                  Có {pendingCorrections.length} đơn bù công đang chờ phê duyệt
+                </strong>
+                <button type="button" className="button button-primary" style={{ padding: '5px 12px', fontSize: 12.5 }} onClick={() => changeTab('corrections')}>
+                  Mở duyệt đơn bù công →
+                </button>
+              </div>
+            )}
             {canReviewHr && <DailyTimekeepingPanel />}
+            {['admin', 'principal'].includes(role) && (
+              <section className="content-card" style={{ marginTop: 14, padding: '14px 18px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: 14 }}>Tính lại ngày chấm công đã chốt</strong>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="date"
+                      value={selectedRecalcDate}
+                      onChange={(e) => setSelectedRecalcDate(e.target.value)}
+                      style={{ padding: '6px 10px', border: '1px solid #ddd', borderRadius: 8 }}
+                    />
+                    <button type="button" className="button button-primary" disabled={recalculatingDate} onClick={handleRecalculateAttendance}>
+                      <Icon name="refresh" size={15} /> {recalculatingDate ? 'Đang tính...' : 'Tính lại công'}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {tab === 'corrections' && (
+          <div className="timekeeping-management-container">
             <section className="content-card student-list-card">
               <div className="card-heading">
                 <div>
                   <p className="card-kicker">PHÊ DUYỆT CHẤM CÔNG</p>
-                  <h2>Đơn chấm công bù chờ duyệt ({pendingCorrections.length})</h2>
-                  <p>
-                    {canApproveTimekeeping
-                      ? 'Phê duyệt đơn giải trình / quên chấm công trước khi chốt dữ liệu tính lương.'
-                      : 'Theo dõi đơn giải trình đang chờ Nhân sự (HR) hoặc Hiệu trưởng xử lý.'}
-                  </p>
+                  <h2>Đơn bù công chờ duyệt ({pendingCorrections.length})</h2>
                 </div>
               </div>
               {pendingCorrections.length === 0 ? (
@@ -1737,29 +1840,6 @@ export default function EmployeeManagement() {
                 </div>
               )}
             </section>
-
-            {['admin', 'principal'].includes(role) && (
-              <section className="content-card" style={{ marginTop: 20 }}>
-                <div className="card-heading">
-                  <div>
-                    <p className="card-kicker">CÔNG CỤ ĐỒNG BỘ CÔNG</p>
-                    <h2>Tính lại ngày chấm công đã chốt</h2>
-                    <p>Hệ thống sẽ quét lại các sự kiện quẹt thẻ / chấm công bằng mã để cập nhật lại ngày công chính xác.</p>
-                  </div>
-                </div>
-                <div style={{ padding: '0 23px 23px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <input
-                    type="date"
-                    value={selectedRecalcDate}
-                    onChange={(e) => setSelectedRecalcDate(e.target.value)}
-                    style={{ padding: '8px 12px', border: '1px solid #ddd', borderRadius: 6 }}
-                  />
-                  <button type="button" className="button button-primary" disabled={recalculatingDate} onClick={handleRecalculateAttendance}>
-                    <Icon name="refresh" size={16} /> {recalculatingDate ? 'Đang tính lại...' : 'Tính lại công'}
-                  </button>
-                </div>
-              </section>
-            )}
           </div>
         )}
 
@@ -1948,7 +2028,7 @@ export default function EmployeeManagement() {
                           <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
                           {PROVISIONING_ROLE_GROUPS.map((grp) => {
                             const visiblePositions = grp.positions.filter(
-                              (p) => role === 'admin' || !p.adminOnly
+                              (p) => (role === 'admin' || !p.adminOnly) && (isHqAdmin || !p.hqAdminOnly)
                             );
                             if (!visiblePositions.length) return null;
                             return (
@@ -2215,7 +2295,9 @@ export default function EmployeeManagement() {
                       <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
                       {PROVISIONING_ROLE_GROUPS.map((grp) => {
                         const visiblePositions = grp.positions.filter(
-                          (p) => role === 'admin' || !p.adminOnly || editingEmployee?.position === p.value
+                          (p) =>
+                            ((role === 'admin' || !p.adminOnly) && (isHqAdmin || !p.hqAdminOnly)) ||
+                            editingEmployee?.position === p.value
                         );
                         const includeLegacyYouthLeader =
                           grp.groupKey === 'leadership' && editingEmployee?.position === 'youth_leader';
@@ -2242,9 +2324,13 @@ export default function EmployeeManagement() {
                     Phân hiệu / Cơ sở *
                     <select
                       value={form.campus || campusOptions[0] || 'Cơ sở chính'}
+                      disabled={isBranchLocked}
                       onChange={(e) => setForm({ ...form, campus: e.target.value })}
                     >
-                      {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                      {(isBranchLocked
+                        ? campusOptions
+                        : [...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])]
+                      ).map((cpName) => (
                         <option key={cpName} value={cpName}>
                           {cpName}
                         </option>

@@ -68,6 +68,33 @@ const KitchenStaff = require('../models/zone5_nutrition/KitchenStaff');
 const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
 const { buildAccessStatusInfo } = require('../services/accountAccessLifecycleService');
 const { isVicePrincipal } = require('../middlewares/subRoleAccessMiddleware');
+const {
+    MAIN_CAMPUS_CODE,
+    findCampusInTenant,
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds,
+    assertCampusResourceQuota
+} = require('../services/campusScopeService');
+
+/**
+ * Đảm bảo `req.tenant` đã được nạp đầy đủ danh sách `campuses` trước khi kiểm tra phạm vi & hạn mức phân hiệu.
+ */
+const ensureReqTenantLoaded = async (req, tenantId, session = null) => {
+    if (!req.tenant && tenantId && mongoose.isValidObjectId(tenantId)) {
+        const query = Tenant.findById(tenantId).select('name campuses quotas');
+        if (session) query.session(session);
+        const tenantDoc = await query.lean();
+        if (tenantDoc) {
+            req.tenant = tenantDoc;
+            req.campusContext = null;
+        }
+    }
+};
 
 const CLASSROOM_TEACHING_POSITIONS = new Set(['teacher', 'head_teacher', 'assistant_teacher']);
 
@@ -173,6 +200,7 @@ const EMPLOYEE_FIELDS = [
     'socialInsuranceNumber',
     'familyInfo',
     'campus',
+    'campusCode',
     'departmentId',
     'departmentCode',
     'departmentName',
@@ -201,6 +229,7 @@ const PROFILE_HISTORY_FIELDS = [
     'email',
     'address',
     'campus',
+    'campusCode',
     'position',
     'payrollRole',
     'qualification',
@@ -451,10 +480,23 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}, option
             : user.role;
     const roleChanged = nextRole !== user.role;
     const positionChanged = Boolean(options.previousPosition && options.previousPosition !== employee.position);
+    const campusChanged = Boolean(options.campusChanged);
+    const resolvedEmpCampusCode = String(employee.campusCode || MAIN_CAMPUS_CODE).trim().toUpperCase() || MAIN_CAMPUS_CODE;
+    const resolvedEmpCampusName = String(employee.campus || 'Cơ sở chính').trim() || 'Cơ sở chính';
+
+    const campusScopePatch = {};
+    if (campusChanged) {
+        if (resolvedEmpCampusCode !== MAIN_CAMPUS_CODE) {
+            campusScopePatch.campusScope = 'campus';
+        } else if (options.transferredToMain && user.campusScope === 'campus') {
+            campusScopePatch.campusScope = '';
+        }
+    }
 
     const updateDoc = {
         $set: {
             ...(roleChanged ? { role: nextRole } : {}),
+            ...campusScopePatch,
             'profile.fullName': employee.fullName.trim(),
             ...(employee.avatarUrl ? { 'profile.avatar': employee.avatarUrl } : {}),
             'profile.gender': employee.gender || '',
@@ -480,11 +522,13 @@ const syncLinkedUser = async (user, employee, session, tenantFilter = {}, option
             'employeeInfo.employeeId': code,
             'employeeInfo.baseSalary': Number(employee.salaryConfig?.baseSalary || 0),
             'employeeInfo.position': employee.position,
+            'employeeInfo.campus': resolvedEmpCampusName,
+            'employeeInfo.campusCode': resolvedEmpCampusCode,
             'employeeInfo.departmentCode': employee.departmentCode || normalizeDepartmentCode(employee.departmentName, employee.position)
         }
     };
 
-    if (roleChanged) {
+    if (roleChanged || campusChanged) {
         updateDoc.$inc = { authVersion: 1, assignmentVersion: 1 };
     } else if (positionChanged) {
         updateDoc.$inc = { assignmentVersion: 1 };
@@ -685,18 +729,29 @@ const updateDepartment = async (req, res) => {
 const getStaffAccounts = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+        const targetCampus = resolveEffectiveReadCampus(req);
         const isVpCaller = await isVicePrincipal(req);
         const users = await User.find({ role: { $in: STAFF_ACCOUNT_ROLES }, ...tenantFilter })
-            .select('username role status profile employeeInfo tenantId')
+            .select('username role status profile employeeInfo campusScope tenantId')
             .sort({ 'profile.fullName': 1, username: 1 })
             .lean();
         const linkedProfiles = await Employee.find({ userId: { $in: users.map((user) => user._id) }, ...tenantFilter })
-            .select('userId employeeCode fullName departmentId departmentName position payrollRole status tenantId')
+            .select('userId employeeCode fullName campus campusCode departmentId departmentName position payrollRole status tenantId')
             .lean();
         const profileByUserId = new Map(linkedProfiles.map((profile) => [String(profile.userId), profile]));
+        const visibleUsers = targetCampus
+            ? users.filter((user) => {
+                  const empProfile = profileByUserId.get(String(user._id));
+                  if (empProfile) {
+                      return recordMatchesCampus(targetCampus, empProfile.campus, empProfile.campusCode);
+                  }
+                  return recordMatchesCampus(targetCampus, user.employeeInfo?.campus, user.employeeInfo?.campusCode);
+              })
+            : users;
         res.json({
             message: 'Lấy danh sách tài khoản nhân sự thành công',
-            data: users.map((user) => {
+            data: visibleUsers.map((user) => {
                 const safeUser = { ...user };
                 if (isVpCaller) {
                     if (safeUser.employeeInfo) {
@@ -749,11 +804,20 @@ const syncStaffAccounts = async (req, res) => {
             if (!currentActor) {
                 throw httpError('Tài khoản thực hiện không còn quyền hoặc đã bị khóa/hạ quyền', 403);
             }
-            const accounts = await User.find({ role: { $in: STAFF_ACCOUNT_ROLES }, status: 'active', ...tenantFilter })
-                .select('username role profile employeeInfo status tenantId')
+            await ensureReqTenantLoaded(req, tenantContext.tenantId, session);
+            const campusCtx = getReqCampusContext(req);
+            const rawAccounts = await User.find({ role: { $in: STAFF_ACCOUNT_ROLES }, status: 'active', ...tenantFilter })
+                .select('username role profile employeeInfo campusScope status tenantId')
                 .session(session);
-            const allEmployees = await Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter })
-                .session(session);
+            const empQueryFilter = campusCtx.isBranchLocked
+                ? mergeFilterWithCampus({ status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(campusCtx.targetCampus))
+                : { status: { $ne: 'resigned' }, ...tenantFilter };
+            const allEmployees = await Employee.find(empQueryFilter).session(session);
+            const accounts = campusCtx.isBranchLocked
+                ? rawAccounts.filter((acc) =>
+                      recordMatchesCampus(campusCtx.targetCampus, acc.employeeInfo?.campus, acc.employeeInfo?.campusCode)
+                  )
+                : rawAccounts;
             const linkedUserIds = new Set(
                 allEmployees.filter((emp) => emp.userId).map((emp) => String(emp.userId))
             );
@@ -808,6 +872,18 @@ const syncStaffAccounts = async (req, res) => {
                     continue;
                 }
 
+                const resolvedAccCampus =
+                    findCampusInTenant(req.tenant, account.employeeInfo?.campusCode || account.employeeInfo?.campus) ||
+                    campusCtx.targetCampus ||
+                    { code: MAIN_CAMPUS_CODE, name: 'Cơ sở chính' };
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: resolvedAccCampus.code,
+                    resource: 'staff',
+                    addCount: 1,
+                    session
+                });
                 const employeeCode = await getAvailableEmployeeCode(account, session, tenantFilter);
                 const employee = (await Employee.create([{
                     userId: account._id,
@@ -815,6 +891,8 @@ const syncStaffAccounts = async (req, res) => {
                     fullName: String(account.profile?.fullName || account.username).trim(),
                     phone: String(account.profile?.phone || '').trim(),
                     email: String(account.profile?.email || '').trim().toLowerCase(),
+                    campus: resolvedAccCampus.name,
+                    campusCode: resolvedAccCampus.code,
                     position: account.employeeInfo?.position || DEFAULT_POSITION_BY_ROLE[account.role],
                     payrollRole: DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[account.role],
                     // A zero salary deliberately means “needs HR setup”; it is excluded from payroll.
@@ -853,7 +931,12 @@ const mergeDuplicateEmployees = async (req, res) => {
                 throw httpError('Tài khoản thực hiện không còn quyền hoặc đã bị khóa', 403);
             }
 
-            const employees = await Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter })
+            await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId, session);
+            const mergeCampusCtx = getReqCampusContext(req);
+            const mergeEmpFilter = mergeCampusCtx.isBranchLocked
+                ? mergeFilterWithCampus({ status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(mergeCampusCtx.targetCampus))
+                : { status: { $ne: 'resigned' }, ...tenantFilter };
+            const employees = await Employee.find(mergeEmpFilter)
                 .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
                 .session(session);
 
@@ -1197,25 +1280,27 @@ const employeeView = (employee, role, { isVicePrincipalCaller = false } = {}) =>
     }
 
     if (role !== 'accountant') return item;
-    const result = Object.fromEntries(['_id', 'employeeCode', 'fullName', 'avatarUrl', 'status', 'position', 'payrollRole', 'startDate', 'contractType', 'contractStartDate', 'endDate', 'salaryConfig', 'departmentId'].map((key) => [key, item[key]]));
+    const result = Object.fromEntries(['_id', 'employeeCode', 'fullName', 'avatarUrl', 'status', 'campus', 'campusCode', 'position', 'payrollRole', 'startDate', 'contractType', 'contractStartDate', 'endDate', 'salaryConfig', 'departmentId'].map((key) => [key, item[key]]));
     result.userId = item.userId ? Object.fromEntries(['_id', 'username', 'role', 'status'].map((key) => [key, item.userId[key]])) : null;
     return result;
 };
 const getEmployees = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const { status, position, payrollRole, departmentId, departmentCode, search, campus } = req.query;
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+        const { status, position, payrollRole, departmentId, departmentCode, search, campus, campusCode } = req.query;
         if (
             (status !== undefined && typeof status !== 'string') ||
             (position !== undefined && typeof position !== 'string') ||
             (payrollRole !== undefined && typeof payrollRole !== 'string') ||
             (departmentCode !== undefined && typeof departmentCode !== 'string') ||
             (search !== undefined && typeof search !== 'string') ||
-            (campus !== undefined && typeof campus !== 'string')
+            (campus !== undefined && typeof campus !== 'string') ||
+            (campusCode !== undefined && typeof campusCode !== 'string')
         ) {
             return res.status(400).json({ message: 'Tham số lọc nhân sự không hợp lệ' });
         }
-        const filter = { ...tenantFilter };
+        let filter = { ...tenantFilter };
         if (status) filter.status = status;
         if (position) filter.position = position;
         if (payrollRole) filter.payrollRole = payrollRole;
@@ -1241,14 +1326,6 @@ const getEmployees = async (req, res) => {
             ];
         }
 
-        if (campus && campus.trim() && campus.trim() !== 'all') {
-            const cleanCampus = campus.trim();
-            if (cleanCampus === 'Cơ sở chính') {
-                filter.$and = [...(filter.$and || []), { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }];
-            } else {
-                filter.campus = cleanCampus;
-            }
-        }
         if (departmentId) {
             if (typeof departmentId !== 'string' || !isValidObjectId(departmentId)) return res.status(400).json({ message: 'ID tổ/bộ phận không hợp lệ' });
             filter.departmentId = departmentId;
@@ -1267,6 +1344,12 @@ const getEmployees = async (req, res) => {
                     }
                 ];
             }
+        }
+
+        // Cách ly Đa Phân hiệu: tự động khóa phân hiệu con hoặc lọc theo ?campus=... / ?campusCode=...
+        const targetCampus = resolveEffectiveReadCampus(req, campusCode || campus);
+        if (targetCampus) {
+            filter = mergeFilterWithCampus(filter, buildCampusMongoCondition(targetCampus));
         }
         const isVpCaller = await isVicePrincipal(req);
         const employees = await Employee.find(filter)
@@ -1306,12 +1389,16 @@ const getEmployees = async (req, res) => {
 const getEmployeeById = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
         const employee = await Employee.findOne({ _id: req.params.id, ...tenantFilter })
             .populate({ path: 'departmentId', match: tenantFilter, select: 'name code tenantId' })
             .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
             .lean();
         if (!employee) return res.status(404).json({ message: 'Không tìm thấy nhân viên' });
+        if (getReqCampusContext(req).isBranchLocked) {
+            assertCampusWriteAccess(req, employee.campusCode || employee.campus);
+        }
         const item = { ...employee };
         if (!item.departmentId || String(item.departmentId.tenantId || '') !== String(employee.tenantId || '')) {
             item.departmentId = null;
@@ -1357,11 +1444,15 @@ const logSensitiveHrAccess = async (req, res) => {
             if (!isValidObjectId(rawEmployeeId)) {
                 return res.status(400).json({ message: 'ID nhân viên không hợp lệ.' });
             }
+            await ensureReqTenantLoaded(req, tenantContext.tenantId);
             targetEmployee = await Employee.findOne({ _id: rawEmployeeId, ...tenantFilter })
-                .select('_id employeeCode fullName position departmentName')
+                .select('_id employeeCode fullName position departmentName campus campusCode')
                 .lean();
             if (!targetEmployee) {
                 return res.status(404).json({ message: 'Không tìm thấy hồ sơ nhân sự trong phạm vi trường.' });
+            }
+            if (getReqCampusContext(req).isBranchLocked) {
+                assertCampusWriteAccess(req, targetEmployee.campusCode || targetEmployee.campus);
             }
         }
 
@@ -1454,9 +1545,13 @@ const logSensitiveHrAccess = async (req, res) => {
 const getEmployeeHistory = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
-        const employee = await Employee.findOne({ _id: req.params.id, ...tenantFilter }).select('createdAt');
+        const employee = await Employee.findOne({ _id: req.params.id, ...tenantFilter }).select('createdAt campus campusCode');
         if (!employee) return res.status(404).json({ message: 'Không tìm thấy nhân viên' });
+        if (getReqCampusContext(req).isBranchLocked) {
+            assertCampusWriteAccess(req, employee.campusCode || employee.campus);
+        }
         const history = await AuditLog.find({
             targetType: 'Employee', targetId: employee._id,
             ...tenantFilter,
@@ -1480,6 +1575,16 @@ const createEmployee = async (req, res) => {
         }
         const data = pickEmployeeFields(body);
         normalizeProfileDates(data);
+        await ensureReqTenantLoaded(req, tenantContext.tenantId);
+
+        // Chuẩn hóa campus & campusCode và kiểm tra quyền ghi phân hiệu ngay từ đầu
+        const requestedCampusInput = Object.hasOwn(body, 'campusCode') && String(body.campusCode || '').trim()
+            ? body.campusCode
+            : body.campus;
+        const validCampus = assertCampusWriteAccess(req, requestedCampusInput);
+        data.campus = validCampus.name;
+        data.campusCode = validCampus.code;
+
         const requestedUserId = Object.hasOwn(body, 'userId') ? body.userId : null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
@@ -1491,7 +1596,25 @@ const createEmployee = async (req, res) => {
             if (!currentActor) {
                 throw httpError('Tài khoản thực hiện không còn quyền hoặc đã bị khóa/hạ quyền', 403);
             }
+            if ((data.status || 'active') !== 'resigned') {
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: validCampus.code,
+                    resource: 'staff',
+                    addCount: 1,
+                    session
+                });
+            }
             let linkedUser = await resolveStaffAccount(requestedUserId, null, session, tenantFilter);
+            if (
+                linkedUser &&
+                getReqCampusContext(req).isBranchLocked &&
+                (linkedUser.employeeInfo?.campusCode || linkedUser.employeeInfo?.campus) &&
+                !recordMatchesCampus(validCampus.campus, linkedUser.employeeInfo?.campus, linkedUser.employeeInfo?.campusCode)
+            ) {
+                throw httpError('Không thể liên kết tài khoản nhân sự thuộc phân hiệu khác', 403);
+            }
 
             // Hỗ trợ luồng 1 bước: Tạo đồng thời Tài khoản đăng nhập & Hồ sơ Nhân sự ngay trong cùng 1 form
             if (!linkedUser && body.createAccount === true) {
@@ -1539,6 +1662,11 @@ const createEmployee = async (req, res) => {
                             passwordHash,
                             role: requestedAccountRole,
                             permissions: [],
+                            campusScope: validCampus.code === MAIN_CAMPUS_CODE ? '' : 'campus',
+                            employeeInfo: {
+                                campus: validCampus.name,
+                                campusCode: validCampus.code
+                            },
                             profile: {
                                 fullName: String(data.fullName || cleanUsername).trim(),
                                 phone: String(data.phone || '').trim(),
@@ -1570,7 +1698,13 @@ const createEmployee = async (req, res) => {
                             action: 'INTERNAL_ACCOUNT_CREATED',
                             targetType: 'User',
                             targetId: linkedUser._id,
-                            after: { username: linkedUser.username, role: linkedUser.role, status: 'active' }
+                            after: {
+                                username: linkedUser.username,
+                                role: linkedUser.role,
+                                campusScope: linkedUser.campusScope,
+                                campusCode: validCampus.code,
+                                status: 'active'
+                            }
                         }
                     ],
                     { session }
@@ -1587,16 +1721,6 @@ const createEmployee = async (req, res) => {
             data.position = data.position || linkedUser?.employeeInfo?.position || DEFAULT_POSITION_BY_ROLE[linkedUser?.role] || 'teacher';
             data.payrollRole = data.payrollRole || DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[linkedUser?.role] || payrollRoleFromPosition(data.position);
             data.salaryConfig = data.salaryConfig || { baseSalary: 0, positionAllowance: 0, lunchAllowance: 0 };
-            if (tenantContext.tenantId && mongoose.isValidObjectId(tenantContext.tenantId)) {
-                const tenantDoc = await Tenant.findById(tenantContext.tenantId).select('name campuses').session(session).lean();
-                const resolvedCampus = resolveValidTenantCampus(
-                    tenantDoc,
-                    Object.hasOwn(body, 'campus') ? data.campus : (typeof body.campusCode === 'string' ? body.campusCode : ''),
-                    { strict: true }
-                );
-                data.campus = resolvedCampus.campusName;
-                data.campusCode = resolvedCampus.campusCode;
-            }
             validateEmployeeData(data, linkedUser);
             const department = await resolveDepartment(data.departmentId, session, tenantFilter);
             const resolvedDeptCode = normalizeDepartmentCode(
@@ -1660,6 +1784,41 @@ const updateEmployee = async (req, res) => {
             }
             const current = await Employee.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!current) throw httpError('Không tìm thấy nhân viên', 404);
+            await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId || current.tenantId, session);
+            const campusCtx = getReqCampusContext(req);
+
+            // Kiểm tra quyền điều chuyển liên phân hiệu TRƯỚC khi kiểm tra khóa phân hiệu thông thường
+            const hasCampusChangeInput = Object.hasOwn(body, 'campus') || Object.hasOwn(body, 'campusCode');
+            let campusChanged = false;
+            let transferredToMain = false;
+            if (hasCampusChangeInput) {
+                const rawRequestedCampus = Object.hasOwn(body, 'campusCode') && String(body.campusCode || '').trim()
+                    ? body.campusCode
+                    : fields.campus;
+                const currentMatched = findCampusInTenant(req.tenant, current.campusCode || current.campus) || {
+                    code: current.campusCode || MAIN_CAMPUS_CODE,
+                    name: current.campus || 'Cơ sở chính'
+                };
+                const targetMatched = findCampusInTenant(req.tenant, rawRequestedCampus);
+                const isDifferentCampus = targetMatched
+                    ? String(targetMatched.code).toUpperCase() !== String(currentMatched.code).toUpperCase()
+                    : (String(rawRequestedCampus || '').trim() !== '' &&
+                        !recordMatchesCampus(currentMatched, rawRequestedCampus, rawRequestedCampus));
+
+                if (isDifferentCampus && !campusCtx.canTransferAcrossCampuses) {
+                    throw httpError('Chỉ Quản trị / Hiệu trưởng / HR cấp Cơ sở chính mới được điều chuyển nhân sự liên phân hiệu', 403);
+                }
+                if (campusCtx.isBranchLocked) {
+                    assertCampusWriteAccess(req, current.campusCode || current.campus);
+                }
+                const validCampus = assertCampusWriteAccess(req, rawRequestedCampus);
+                fields.campus = validCampus.name;
+                fields.campusCode = validCampus.code;
+                campusChanged = isDifferentCampus;
+                transferredToMain = isDifferentCampus && validCampus.code === MAIN_CAMPUS_CODE;
+            } else if (campusCtx.isBranchLocked) {
+                assertCampusWriteAccess(req, current.campusCode || current.campus);
+            }
             if (await StaffHandover.exists({ employeeId: req.params.id, status: 'scheduled', ...tenantFilter }).session(session)) throw httpError('Hồ sơ đang chờ bàn giao có hiệu lực. Hãy hủy lịch bàn giao trước khi sửa.', 409);
             const formerLinkedUser = current.userId ? await User.findOne({ _id: current.userId, ...tenantFilter }).session(session) : null;
             const linkedUser = userIdWasProvided
@@ -1776,16 +1935,45 @@ const updateEmployee = async (req, res) => {
                 }
             }
 
-            if ((Object.hasOwn(fields, 'campus') || Object.hasOwn(body, 'campusCode')) && current.tenantId && mongoose.isValidObjectId(current.tenantId)) {
-                const tenantDoc = await Tenant.findById(current.tenantId).select('name campuses').session(session).lean();
-                const resolvedCampus = resolveValidTenantCampus(
-                    tenantDoc,
-                    Object.hasOwn(fields, 'campus') ? fields.campus : (typeof body.campusCode === 'string' ? body.campusCode : ''),
-                    { strict: true }
-                );
-                fields.campus = resolvedCampus.campusName;
-                fields.campusCode = resolvedCampus.campusCode;
+            // Kiểm tra hạn mức nhân sự phân hiệu khi điều chuyển sang phân hiệu mới hoặc khôi phục nhân sự đã nghỉ việc
+            const nextEffectiveStatus = next.status || current.status;
+            if (['active', 'on_leave'].includes(nextEffectiveStatus)) {
+                if (campusChanged) {
+                    await assertCampusResourceQuota({
+                        tenant: req.tenant,
+                        tenantFilter,
+                        campusCodeOrName: fields.campusCode || fields.campus,
+                        resource: 'staff',
+                        addCount: 1,
+                        session
+                    });
+                } else if (current.status === 'resigned') {
+                    await assertCampusResourceQuota({
+                        tenant: req.tenant,
+                        tenantFilter,
+                        campusCodeOrName: current.campusCode || current.campus,
+                        resource: 'staff',
+                        addCount: 1,
+                        session
+                    });
+                }
             }
+
+            if (campusChanged && shouldReleaseClassrooms) {
+                await cleanupStaffOperationalAssignments({
+                    userId: linkedUser?._id || null,
+                    employeeId: current._id,
+                    employeeCode: current.employeeCode,
+                    tenantFilter,
+                    session,
+                    releaseClassrooms: true,
+                    cancelFutureShifts: false,
+                    deactivateDeviceMappings: false,
+                    deactivateKitchenStaff: false,
+                    closePendingRequests: false
+                });
+            }
+
             const department = Object.hasOwn(fields, 'departmentId') ? await resolveDepartment(fields.departmentId, session, tenantFilter) : {};
             if (Object.hasOwn(fields, 'departmentCode') || Object.hasOwn(fields, 'departmentName') || Object.hasOwn(fields, 'position')) {
                 const nextDeptCode = normalizeDepartmentCode(
@@ -1841,7 +2029,9 @@ const updateEmployee = async (req, res) => {
             await syncLinkedUser(linkedUser, updated, session, tenantFilter, {
                 nextAccountRole,
                 actor: currentActor,
-                previousPosition: current.position
+                previousPosition: current.position,
+                campusChanged,
+                transferredToMain
             });
             await syncEmployeeToKitchenStaffIfApplicable(updated, linkedUser, {
                 tenantFilter,
@@ -1990,9 +2180,13 @@ const createLeaveRequest = async (req, res) => {
                 throw httpError('Phát hiện liên kết hồ sơ nhân sự ngoại lai không hợp lệ', 409);
             }
 
-            // Ownership check
+            // Ownership & campus isolation check
             if (!['admin', 'principal'].includes(currentActor.role) && String(emp.userId?._id) !== String(currentActor._id)) {
                 throw httpError('Bạn chỉ có thể tạo đơn nghỉ cho hồ sơ nhân sự của mình', 403);
+            }
+            await ensureReqTenantLoaded(req, tenantContext.tenantId, session);
+            if (String(emp.userId?._id || '') !== String(currentActor._id) && getReqCampusContext(req).isBranchLocked) {
+                assertCampusWriteAccess(req, emp.campusCode || emp.campus);
             }
 
             // 3. Write skew coordination: touch employee document in session
@@ -2065,6 +2259,7 @@ const createLeaveRequest = async (req, res) => {
 const getLeaveRequests = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const { employeeId, status, leaveType, year } = req.query;
         if (
             (status !== undefined && typeof status !== 'string') ||
@@ -2073,9 +2268,31 @@ const getLeaveRequests = async (req, res) => {
             return res.status(400).json({ message: 'Tham số lọc đơn nghỉ phép không hợp lệ' });
         }
         const filter = { ...tenantFilter };
+        const targetCampus = resolveEffectiveReadCampus(req);
+        let scopedEmpIdSet = null;
+        let scopedEmpIds = null;
+        if (targetCampus) {
+            const scopedEmployees = await Employee.find(
+                mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            )
+                .select('_id')
+                .lean();
+            scopedEmpIds = scopedEmployees.map((e) => e._id);
+            scopedEmpIdSet = new Set(scopedEmpIds.map(String));
+        }
+
         if (employeeId) {
             if (typeof employeeId !== 'string' || !isValidObjectId(employeeId)) return res.status(400).json({ message: 'ID nhân viên không hợp lệ' });
-            filter.employeeId = employeeId;
+            if (scopedEmpIdSet && !scopedEmpIdSet.has(String(employeeId))) {
+                if (getReqCampusContext(req).isBranchLocked && (await Employee.exists({ _id: employeeId, ...tenantFilter }))) {
+                    return res.status(403).json({ message: 'Tài khoản không có quyền xem đơn nghỉ phép của nhân sự thuộc phân hiệu khác' });
+                }
+                filter.employeeId = { $in: [] };
+            } else {
+                filter.employeeId = employeeId;
+            }
+        } else if (scopedEmpIds !== null) {
+            filter.employeeId = { $in: scopedEmpIds };
         }
         if (status) filter.status = status;
         if (leaveType) filter.leaveType = leaveType;
@@ -2162,12 +2379,16 @@ const processLeaveRequest = async (req, res) => {
                 throw httpError('Đơn này đã được xử lý', 409);
             }
 
-            // Bước 2: Đối chiếu nhân sự và phân quyền cấp bậc (HR không tự duyệt đơn của mình hoặc của Hiệu trưởng / Phó Hiệu trưởng)
+            // Bước 2: Đối chiếu nhân sự, cách ly phân hiệu và phân quyền cấp bậc
             const employee = await Employee.findOne({ _id: leaveRequest.employeeId, ...tenantFilter })
-                .select('userId position payrollRole status tenantId')
+                .select('userId position payrollRole status campus campusCode tenantId')
                 .populate({ path: 'userId', match: tenantFilter, select: 'role employeeInfo tenantId' })
                 .session(session);
             if (!employee || employee.status === 'resigned') throw httpError('Nhân viên đã nghỉ việc, không thể duyệt đơn', 409);
+            await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId || employee.tenantId, session);
+            if (getReqCampusContext(req).isBranchLocked) {
+                assertCampusWriteAccess(req, employee.campusCode || employee.campus);
+            }
 
             const empUserId = employee.userId?._id || employee.userId || null;
             if (empUserId && String(empUserId) === String(currentActor._id)) {
@@ -2312,9 +2533,14 @@ const generateMonthlyPayroll = async (req, res) => {
 
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const tenantId = req.tenantId || req.user?.tenantId || null;
+        await ensureReqTenantLoaded(req, tenantId);
+        const targetCampus = resolveEffectiveReadCampus(req, body.campusCode || body.campus);
+        const empPayrollFilter = targetCampus
+            ? mergeFilterWithCampus({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            : { status: { $in: ['active', 'on_leave'] }, ...tenantFilter };
 
-        // Hỗ trợ tính lương đầy đủ cho toàn bộ hồ sơ Nhân sự đang làm việc, kể cả nhân sự chưa tạo tài khoản đăng nhập Web (`userId: null`)
-        const employees = await Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter })
+        // Hỗ trợ tính lương đầy đủ cho toàn bộ hồ sơ Nhân sự đang làm việc thuộc phạm vi phân hiệu
+        const employees = await Employee.find(empPayrollFilter)
             .populate('userId', 'role')
             .lean();
         if (employees.length === 0) {
@@ -2638,8 +2864,19 @@ const getPayrollByMonth = async (req, res) => {
             return res.status(400).json({ message: 'Tháng hoặc năm tra cứu bảng lương không hợp lệ' });
         }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const payrolls = await Payroll.find({ month: numMonth, year: numYear, ...tenantFilter })
-            .populate({ path: 'employeeId', select: 'employeeCode fullName position', match: tenantFilter })
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const payrollQuery = { month: numMonth, year: numYear, ...tenantFilter };
+        if (targetCampus) {
+            const scopedEmployees = await Employee.find(
+                mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            )
+                .select('_id')
+                .lean();
+            payrollQuery.employeeId = { $in: scopedEmployees.map((e) => e._id) };
+        }
+        const payrolls = await Payroll.find(payrollQuery)
+            .populate({ path: 'employeeId', select: 'employeeCode fullName position campus campusCode', match: tenantFilter })
             .sort({ payrollRole: 1, employeeName: 1 });
         const salaryReviewCount = payrolls.filter((payroll) => payroll.baseSalary > 0 && payroll.baseSalary < REVIEW_MONTHLY_SALARY_BELOW).length;
         const totalNet = payrolls.reduce((sum, p) => sum + p.netSalary, 0);
@@ -2663,14 +2900,31 @@ const getPayrollByMonth = async (req, res) => {
 const getLeaveOverview = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const year = Number(req.query.year || new Date().getFullYear());
         const date = String(req.query.date || getWorkDate());
         if (!Number.isInteger(year) || year < 2000 || year > 2100 || !isValidWorkDate(date)) return res.status(422).json({ message: 'Năm hoặc ngày theo dõi không hợp lệ' });
-        const [employees, requests, staffing] = await Promise.all([
-            Employee.find(tenantFilter).select('_id employeeCode fullName payrollRole status').lean(),
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const empFilter = targetCampus
+            ? mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            : { ...tenantFilter };
+        const [employees, requests, staffing, scopedClassIds] = await Promise.all([
+            Employee.find(empFilter).select('_id employeeCode fullName payrollRole status campus campusCode').lean(),
             LeaveRequest.find({ startDate: { $lte: new Date(`${year}-12-31T23:59:59.999Z`) }, endDate: { $gte: new Date(`${year}-01-01T00:00:00.000Z`) }, ...tenantFilter }).select('employeeId employeeName leaveType startDate endDate totalDays workDates status approvedByName approvedAt').lean(),
-            getStaffingSnapshot(date, req)
+            getStaffingSnapshot(date, req),
+            getScopedClassroomIds(req, tenantFilter)
         ]);
+        const empIdSet = new Set(employees.map((e) => String(e._id)));
+        const scopedClassSet = scopedClassIds ? new Set(scopedClassIds.map(String)) : null;
+        const filteredShortages = scopedClassSet
+            ? (staffing.teacherShortages || []).filter((cls) => scopedClassSet.has(String(cls._id)))
+            : staffing.teacherShortages;
+        const filteredMissingTotal = scopedClassSet
+            ? filteredShortages.reduce((sum, cls) => sum + (cls.missingTeachers || 0), 0)
+            : staffing.missingTeacherTotal;
+        const filteredUncoveredDuties = (staffing.duties || []).filter(
+            (shift) => shift.uncovered && (!targetCampus || empIdSet.has(String(shift.employeeId)))
+        );
         const byEmployee = new Map(employees.map((employee) => [String(employee._id), { ...employee, approvedDays: 0, pendingDays: 0, byType: {}, legacyDays: 0 }]));
         for (const request of requests) {
             const row = byEmployee.get(String(request.employeeId));
@@ -2686,8 +2940,8 @@ const getLeaveOverview = async (req, res) => {
             data: {
                 year, date, employees: [...byEmployee.values()],
                 impact: {
-                    teacherShortages: staffing.teacherShortages, missingTeacherTotal: staffing.missingTeacherTotal,
-                    uncoveredShifts: staffing.duties.filter((shift) => shift.uncovered).map((shift) => ({ _id: shift._id, name: shift.name, employeeName: shift.employeeName }))
+                    teacherShortages: filteredShortages, missingTeacherTotal: filteredMissingTotal,
+                    uncoveredShifts: filteredUncoveredDuties.map((shift) => ({ _id: shift._id, name: shift.name, employeeName: shift.employeeName }))
                 }
             }
         });
@@ -2765,8 +3019,13 @@ const updatePayrollStatus = async (req, res) => {
             return res.status(400).json({ message: 'Trạng thái không hợp lệ (reviewed | confirmed | paid)' });
         }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const payroll = await Payroll.findOne({ _id: req.params.id, ...tenantFilter });
         if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
+        if (getReqCampusContext(req).isBranchLocked) {
+            const empForScope = await Employee.findOne({ _id: payroll.employeeId, ...tenantFilter }).select('campus campusCode').lean();
+            if (empForScope) assertCampusWriteAccess(req, empForScope.campusCode || empForScope.campus);
+        }
         if (payroll.status === 'paid') return res.status(400).json({ message: 'Bảng lương đã thanh toán, không thể thay đổi' });
 
         let nextInsuranceConfirmed = Boolean(payroll.insuranceConfirmed);
@@ -2953,9 +3212,17 @@ const reopenConfirmedPayroll = async (req, res) => {
         if (reason.length < 10 || reason.length > 500) return res.status(422).json({ message: 'Cần ghi lý do mở lại phiếu từ 10 đến 500 ký tự.' });
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const tenantId = req.tenantId || req.user?.tenantId || null;
+        await ensureReqTenantLoaded(req, tenantId);
         const payroll = await runHrTransaction(async (session) => {
             const sessionOpt = session ? { session } : undefined;
-            const periodPayroll = await Payroll.findOne({ _id: req.params.id, ...tenantFilter }).select('month year').session(session);
+            const periodPayroll = await Payroll.findOne({ _id: req.params.id, ...tenantFilter }).select('month year employeeId').session(session);
+            if (periodPayroll && getReqCampusContext(req).isBranchLocked) {
+                const empForScope = await Employee.findOne({ _id: periodPayroll.employeeId, ...tenantFilter })
+                    .select('campus campusCode')
+                    .session(session)
+                    .lean();
+                if (empForScope) assertCampusWriteAccess(req, empForScope.campusCode || empForScope.campus);
+            }
             if (periodPayroll) await lockOpenPeriod(`${periodPayroll.year}-${String(periodPayroll.month).padStart(2, '0')}`, session, req);
             const current = await Payroll.findOne({ _id: req.params.id, status: 'confirmed', ...tenantFilter }).session(session);
             if (!current) throw httpError('Chỉ mở lại được phiếu đã xác nhận nhưng chưa chi trả.', 409);
@@ -2984,8 +3251,13 @@ const updatePayrollAdjustment = async (req, res) => {
             return res.status(400).json({ message: 'ID bảng lương không hợp lệ' });
         }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const payroll = await Payroll.findOne({ _id: req.params.id, ...tenantFilter });
         if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
+        if (getReqCampusContext(req).isBranchLocked) {
+            const empForScope = await Employee.findOne({ _id: payroll.employeeId, ...tenantFilter }).select('campus campusCode').lean();
+            if (empForScope) assertCampusWriteAccess(req, empForScope.campusCode || empForScope.campus);
+        }
         if (payroll.status !== 'draft') return res.status(409).json({ message: 'Chỉ được điều chỉnh bảng lương nháp; bảng lương đã xác nhận hoặc chi trả không thể sửa trực tiếp' });
 
         const body = safeBodyOf(req);
@@ -3054,8 +3326,20 @@ const updatePayrollAdjustment = async (req, res) => {
 
 // ==================== EMPLOYEE MULTIMEDIA & DOCUMENTS ====================
 
+const assertEmployeeMediaCampusAccess = async (req) => {
+    if (!req?.params?.id || !isValidObjectId(req.params.id)) return;
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    if (!getReqCampusContext(req).isBranchLocked) return;
+    const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const emp = await Employee.findOne({ _id: req.params.id, ...tenantFilter }).select('campus campusCode').lean();
+    if (emp) {
+        assertCampusWriteAccess(req, emp.campusCode || emp.campus);
+    }
+};
+
 const addEmployeeMedia = async (req, res) => {
     try {
+        await assertEmployeeMediaCampusAccess(req);
         const { employee, mediaItem } = await addMediaToEmployee(req);
         return res.status(201).json({
             success: true,
@@ -3077,6 +3361,7 @@ const addEmployeeMedia = async (req, res) => {
 
 const getEmployeeMediaFile = async (req, res) => {
     try {
+        await assertEmployeeMediaCampusAccess(req);
         await streamEmployeeMediaFile(req, res);
     } catch (error) {
         if (res.headersSent) return;
@@ -3090,6 +3375,7 @@ const getEmployeeMediaFile = async (req, res) => {
 
 const deleteEmployeeMedia = async (req, res) => {
     try {
+        await assertEmployeeMediaCampusAccess(req);
         const employee = await removeEmployeeMedia(req);
         return res.json({
             success: true,

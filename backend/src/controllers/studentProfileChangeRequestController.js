@@ -8,6 +8,13 @@ const AuditLog = require('../models/zone1_system/AuditLog');
 const { NON_SECURITY_GUARD_POSITION_SET } = require('../middlewares/subRoleAccessMiddleware');
 const { canAccessStudent, isParent } = require('../services/studentAccessService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+  MAIN_CAMPUS_CODE,
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  assertCampusWriteAccess,
+  getScopedClassroomIds
+} = require('../services/campusScopeService');
 const { runStudentTransaction } = require('../services/studentCoreService');
 const { cascadeStudentRename } = require('../services/schoolEntityCascadeService');
 const { isValidObjectId } = require('../utils/idValidation');
@@ -178,7 +185,7 @@ const createRequest = async (req, res) => {
 
     return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu cập nhật hồ sơ. Nhà trường sẽ phê duyệt trước khi áp dụng.', data: request });
   } catch (err) {
-    const status = err.status || (err.name === 'ValidationError' ? 422 : 500);
+    const status = err.status || err.statusCode || (err.name === 'ValidationError' ? 422 : 500);
     return res.status(status).json({ success: false, message: status === 422 ? 'Dữ liệu hồ sơ gửi duyệt không hợp lệ' : (err.message || 'Không thể gửi yêu cầu cập nhật') });
   }
 };
@@ -187,7 +194,35 @@ const listRequests = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req);
     const filter = req.user.role === 'parent' ? { requesterId: req.user._id, ...tenantFilter } : { ...tenantFilter };
-    if (req.query.studentId) { if (!isValidObjectId(req.query.studentId)) throw error('ID học sinh không hợp lệ'); if (req.user.role === 'parent' && !canAccessStudent(req.user, req.query.studentId, req)) throw error('Bạn không có quyền xem yêu cầu của học sinh này', 403); filter.studentId = req.query.studentId; }
+    if (req.user.role !== 'parent') {
+      const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+      if (scopedClassIds !== null) {
+        const targetCampus = resolveEffectiveReadCampus(req);
+        filter.classroomId = targetCampus?.code === MAIN_CAMPUS_CODE
+          ? { $in: [...scopedClassIds, null] }
+          : { $in: scopedClassIds };
+      }
+    }
+    if (req.query.studentId) {
+      if (!isValidObjectId(req.query.studentId)) throw error('ID học sinh không hợp lệ');
+      if (req.user.role === 'parent' && !canAccessStudent(req.user, req.query.studentId, req)) {
+        throw error('Bạn không có quyền xem yêu cầu của học sinh này', 403);
+      }
+      if (req.user.role !== 'parent' && getReqCampusContext(req).isBranchLocked) {
+        const stDoc = await Student.findOne({ _id: req.query.studentId, ...tenantFilter }).select('classroomId').lean();
+        if (stDoc) {
+          if (!stDoc.classroomId) {
+            if (!getReqCampusContext(req).isMainCampus) {
+              throw error('Tài khoản phân hiệu không có quyền xem yêu cầu của học sinh chưa xếp lớp thuộc Cơ sở chính', 403);
+            }
+          } else {
+            const clsDoc = await Classroom.findOne({ _id: stDoc.classroomId, ...tenantFilter }).select('campus campusCode').lean();
+            if (clsDoc) assertCampusWriteAccess(req, clsDoc.campusCode || clsDoc.campus);
+          }
+        }
+      }
+      filter.studentId = req.query.studentId;
+    }
     if (req.query.status) { if (!['pending', 'approved', 'rejected', 'cancelled'].includes(req.query.status)) throw error('Trạng thái không hợp lệ'); filter.status = req.query.status; }
     const rawRows = await StudentProfileChangeRequest.find(filter).sort({ createdAt: -1 }).limit(200).lean();
     // Với các bản ghi cũ chưa chụp sẵn previousValues, gom truy vấn 1 lượt bằng $in (tránh N+1) để đối chiếu Thông tin cũ vs Mới
@@ -217,7 +252,7 @@ const listRequests = async (req, res) => {
       return { ...row, previousValues };
     });
     return res.json({ success: true, data });
-  } catch (err) { return res.status(err.status || 500).json({ success: false, message: err.message || 'Không thể tải yêu cầu cập nhật' }); }
+  } catch (err) { return res.status(err.status || err.statusCode || 500).json({ success: false, message: err.message || 'Không thể tải yêu cầu cập nhật' }); }
 };
 
 const reviewRequest = async (req, res) => {
@@ -235,6 +270,22 @@ const reviewRequest = async (req, res) => {
       if (reqDoc.status !== 'pending') throw error('Yêu cầu này đã được xử lý', 409);
       const student = await Student.findOne({ _id: reqDoc.studentId, ...tenantFilter }).session(session);
       if (!student) throw error('Học sinh không còn tồn tại', 404);
+      if (getReqCampusContext(req).isBranchLocked) {
+        const targetClassId = student.classroomId || reqDoc.classroomId || null;
+        if (!targetClassId) {
+          if (!getReqCampusContext(req).isMainCampus) {
+            throw error('Tài khoản phân hiệu không có quyền duyệt hồ sơ của học sinh chưa xếp lớp thuộc Cơ sở chính', 403);
+          }
+        } else {
+          const clsDoc = await Classroom.findOne({ _id: targetClassId, ...tenantFilter })
+            .select('campus campusCode')
+            .session(session)
+            .lean();
+          if (clsDoc) {
+            assertCampusWriteAccess(req, clsDoc.campusCode || clsDoc.campus);
+          }
+        }
+      }
       const oldFullName = student.fullName;
 
       if (decision === 'approved') {
@@ -410,7 +461,7 @@ const reviewRequest = async (req, res) => {
 
     return res.json({ success: true, message: decision === 'approved' ? 'Đã duyệt và cập nhật hồ sơ học sinh' : 'Đã từ chối yêu cầu cập nhật', data: request });
   } catch (err) {
-    const status = err.status || (err.name === 'ValidationError' ? 422 : 500);
+    const status = err.status || err.statusCode || (err.name === 'ValidationError' ? 422 : 500);
     return res.status(status).json({ success: false, message: status === 422 ? 'Dữ liệu hồ sơ không hợp lệ khi áp dụng cập nhật' : (err.message || 'Không thể xử lý yêu cầu') });
   }
 };

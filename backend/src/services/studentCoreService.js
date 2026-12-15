@@ -124,6 +124,22 @@ const serializeStudent = (student, role, mode = 'detail') => {
         }
         return base;
     }
+    if (role === 'accountant') {
+        const firstParent = Array.isArray(raw.parents) && raw.parents.length > 0 ? raw.parents[0] : null;
+        return {
+            ...base,
+            schoolYear: raw.schoolYear || '',
+            mealProvisionMode: raw.mealProvisionMode || 'school_kitchen',
+            primaryParentName: firstParent?.fullName || raw.emergencyContact?.name || '',
+            primaryParentPhone: firstParent?.phone || raw.emergencyContact?.phone || '',
+            parents: (raw.parents || []).map((p) => ({
+                fullName: p.fullName || '',
+                relationship: p.relationship || '',
+                phone: p.phone || '',
+                email: p.email || ''
+            }))
+        };
+    }
     if (role === 'hr') {
         return {
             ...base,

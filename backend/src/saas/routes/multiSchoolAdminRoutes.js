@@ -41,6 +41,9 @@ const {
 } = require('../controllers/multiSchoolAdminController');
 const {
   listSchoolCampusesBySuperAdmin,
+  createSchoolCampusBySuperAdmin,
+  updateSchoolCampusBySuperAdmin,
+  deleteSchoolCampusBySuperAdmin,
   setSchoolCampusLockBySuperAdmin
 } = require('../controllers/superAdminCampusController');
 const {
@@ -85,6 +88,9 @@ router.post('/schools/:id/accounts', requirePlatformRole(['platform_lead']), cre
 router.patch('/schools/:id/accounts/:accountId', requirePlatformRole(['platform_lead']), updateSchoolAccountHandler);
 // NOTE: SuperAdmin KHÔNG test Webhook thay trường (khóa bí mật thuộc về trường) — trường tự test tại Cài đặt máy chấm công.
 router.get('/schools/:id/campuses', listSchoolCampusesBySuperAdmin);
+router.post('/schools/:id/campuses', requirePlatformRole(['platform_lead']), createSchoolCampusBySuperAdmin);
+router.put('/schools/:id/campuses/:campusId', requirePlatformRole(['platform_lead']), updateSchoolCampusBySuperAdmin);
+router.delete('/schools/:id/campuses/:campusId', requirePlatformRole(['platform_lead']), deleteSchoolCampusBySuperAdmin);
 router.patch('/schools/:id/campuses/:campusId/lock', requirePlatformRole(['platform_lead']), setSchoolCampusLockBySuperAdmin);
 router.post('/schools', requirePlatformRole(['platform_lead']), createSchoolWithAdmin);
 router.put('/schools/:id', requirePlatformRole(['platform_lead']), updateSchoolAndAdmin);

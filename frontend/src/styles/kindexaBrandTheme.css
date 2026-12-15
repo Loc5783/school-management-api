@@ -2544,13 +2544,215 @@ html body .parent-account.active {
 }
 
 html body .chat-bubble.mine {
-  background: linear-gradient(135deg, #2D8E47 0%, #1F7337 100%) !important;
-  border-color: #1F7337 !important;
+  background: linear-gradient(135deg, #217C3B 0%, #165D2B 100%) !important;
+  border-color: #165D2B !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(22, 93, 43, 0.2) !important;
+}
+
+html body .chat-bubble.mine p,
+html body .chat-bubble.mine .hn-msg-body-text {
   color: #FFFFFF !important;
 }
 
 html body .chat-bubble.mine time {
   color: #DCF8B4 !important;
+}
+
+html body .chat-bubble.other {
+  background: #FFFFFF !important;
+  border: 1.5px solid #C8B998 !important;
+  color: #0F172A !important;
+  box-shadow: 0 3px 10px rgba(33, 54, 90, 0.06) !important;
+}
+
+html body .chat-bubble.other p,
+html body .chat-bubble.other .hn-msg-body-text {
+  color: #0F172A !important;
+}
+
+html body .chat-bubble.other time {
+  color: #475569 !important;
+}
+
+html body .hn-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
+}
+
+html body .hn-msg-row.is-mine {
+  justify-content: flex-end;
+}
+
+html body .hn-msg-row.is-other {
+  justify-content: flex-start;
+}
+
+html body .hn-msg-row > .chat-bubble {
+  align-self: auto;
+  max-width: min(76%, 540px);
+  padding: 10px 14px 8px;
+}
+
+html body .hn-msg-peer-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #21365A 0%, #334E7B 100%);
+  color: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(33, 54, 90, 0.16);
+}
+
+html body .hn-msg-sender-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+html body .hn-msg-row.is-mine .hn-msg-sender-line {
+  justify-content: flex-end;
+}
+
+html body .hn-msg-you-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #F0FDF4;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+html body .hn-msg-peer-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1E3A5F;
+}
+
+html body .hn-msg-peer-role {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E40AF;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+html body .hn-msg-body-text {
+  margin: 0;
+  font-size: 14.5px !important;
+  line-height: 1.52 !important;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+html body .hn-msg-delivery-state {
+  font-size: 11px;
+  font-weight: 700;
+  color: #DCF8B4;
+}
+
+html body .chat-bubble.mine .chat-message-actions {
+  opacity: 0.92;
+}
+
+html body .hn-chat-you-prefix {
+  color: #1B6B32;
+  font-weight: 800;
+}
+
+html body .hn-chat-room-header--compact {
+  padding: 12px 20px !important;
+  gap: 10px 12px !important;
+}
+
+html body .hn-chat-peer-summary {
+  flex: 1;
+  min-width: 0;
+}
+
+html body .hn-chat-peer-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html body .hn-chat-peer-top h2 {
+  font-size: 17px !important;
+  color: #1B2A38 !important;
+  margin: 0 !important;
+}
+
+html body .hn-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Huy hiệu phân biệt người gửi trên Bảng Thông báo nội bộ (/notices) */
+html body .hn-notice-card.is-mine {
+  border-left: 4px solid #237B3D !important;
+}
+
+html body .hn-notice-card.is-other {
+  border-left: 4px solid #21365A !important;
+}
+
+html body .hn-notice-badge-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+html body .hn-notice-sender-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+html body .hn-notice-sender-pill.is-mine {
+  background: #DCFCE7;
+  border: 1px solid #86EFAC;
+  color: #166534;
+}
+
+html body .hn-notice-sender-pill.is-other {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E3A8A;
+}
+
+html body .hn-notice-campus-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 /* Công tắc bật/tắt, Thanh Tab bổ sung, Tiêu đề bảng & Nút phân trang đồng bộ 100% */

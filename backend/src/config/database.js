@@ -248,6 +248,16 @@ const connectDB = async () => {
           console.log(`✅ Đã kết nối MongoDB thành công (${mongoose.connection.host}:${mongoose.connection.port}/${mongoose.connection.name} - ReplicaSet: ${hello.setName || 'cluster'})!`);
         }
 
+        if (!isTestEnv) {
+          // Dọn index cũ trước khi nâng cấp đa phân hiệu độc lập cho Chốt sổ bếp & Biểu phí mẫu
+          await Promise.allSettled([
+            mongoose.connection.db.collection('kitchendayclosings').dropIndex('tenantId_1_dateKey_1_unique'),
+            mongoose.connection.db.collection('kitchendayclosings').dropIndex('legacy_dateKey_1_unique'),
+            mongoose.connection.db.collection('feeschedules').dropIndex('tenantId_1_period_1_classroomId_1_unique'),
+            mongoose.connection.db.collection('feeschedules').dropIndex('legacy_period_1_classroomId_1_unique')
+          ]);
+        }
+
         return mongoose.connection;
       } catch (err) {
         lastError = err;

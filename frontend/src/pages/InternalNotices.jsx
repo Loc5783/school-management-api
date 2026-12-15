@@ -12,7 +12,7 @@ import {
   sendInternalAnnouncement
 } from '../api/hr';
 import api from '../api/axiosConfig';
-import { generateClientId, getStoredUser } from '../utils/storage';
+import { generateClientId, getStoredTenant, getStoredUser } from '../utils/storage';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 
@@ -28,9 +28,10 @@ const TARGET_ROLE_OPTIONS = [
 
 const ALL_TARGET_ROLE_VALUES = TARGET_ROLE_OPTIONS.map((r) => r.value);
 
-const createFreshComposeForm = () => ({
+const createFreshComposeForm = (defaultTargetCampus = 'all') => ({
   category: 'general',
   priority: 'normal',
+  targetCampus: defaultTargetCampus,
   title: '',
   message: '',
   eventAt: '',
@@ -60,7 +61,15 @@ const formatDateVN = (dateStr) => {
 
 export default function InternalNotices() {
   const currentUser = getStoredUser() || {};
+  const storedTenant = getStoredTenant() || {};
+  const myUserId = String(currentUser?._id || currentUser?.id || '');
   const role = currentUser.role || '';
+  const campusCtx = currentUser.campusContext || {};
+  const isBranchLocked = Boolean(campusCtx.isBranchLocked);
+  const tenantCampuses = Array.isArray(storedTenant?.campuses)
+    ? storedTenant.campuses.filter((c) => c && c.isActive !== false && !c.platformLocked)
+    : [];
+  const defaultComposeCampus = isBranchLocked ? (campusCtx.campusCode || campusCtx.campusName || 'all') : 'all';
   const isSupervisor = isGeneralSupervisorTeacher(currentUser);
   const canBroadcastNotice = ['admin', 'principal', 'hr'].includes(role) || isSupervisor;
   const canReadOverviewApi = ['admin', 'principal', 'hr'].includes(role);
@@ -75,7 +84,7 @@ export default function InternalNotices() {
   const [data, setData] = useState({ data: [], pagination: { page: 1, totalPages: 1 } });
   const [reply, setReply] = useState(null);
   const [showComposeModal, setShowComposeModal] = useState(false);
-  const [composeForm, setComposeForm] = useState(createFreshComposeForm);
+  const [composeForm, setComposeForm] = useState(() => createFreshComposeForm(defaultComposeCampus));
   const [composeError, setComposeError] = useState('');
   const [sendingCompose, setSendingCompose] = useState(false);
   const [staffCandidates, setStaffCandidates] = useState([]);
@@ -199,7 +208,7 @@ export default function InternalNotices() {
   const openComposeModal = () => {
     setComposeError('');
     setNotice('');
-    setComposeForm(createFreshComposeForm());
+    setComposeForm(createFreshComposeForm(defaultComposeCampus));
     setShowComposeModal(true);
     if (canReadOverviewApi && staffCandidates.length === 0) {
       getInternalOverview({ announcementPage: 1, timesheetPage: 1 })
@@ -208,7 +217,7 @@ export default function InternalNotices() {
             setStaffCandidates(res.data.data.employees);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   };
 
@@ -250,6 +259,7 @@ export default function InternalNotices() {
       const payload = {
         category: composeForm.category,
         priority: composeForm.priority,
+        targetCampus: isBranchLocked ? (campusCtx.campusCode || campusCtx.campusName) : composeForm.targetCampus,
         title: composeForm.title.trim(),
         message: composeForm.message.trim(),
         location: composeForm.location.trim(),
@@ -260,7 +270,7 @@ export default function InternalNotices() {
       };
       const res = await sendInternalAnnouncement(payload);
       setShowComposeModal(false);
-      setComposeForm(createFreshComposeForm());
+      setComposeForm(createFreshComposeForm(defaultComposeCampus));
       setNotice(res.data?.message || 'Đã phát thông báo nội bộ thành công.');
       if (tab !== 'announcements') {
         setPage(1);
@@ -309,12 +319,12 @@ export default function InternalNotices() {
   return (
     <AppShell
       title="Thông báo nội bộ"
-      subtitle="Lịch họp, ca trực, chỉ đạo điều hành và đối chiếu bảng công nội bộ nhà trường."
+      subtitle=""
       actions={
         canBroadcastNotice ? (
           <button type="button" className="button button-primary" onClick={openComposeModal}>
             <Icon name="send" size={16} />
-            <span>+ Phát thông báo nội bộ</span>
+            <span>+ Phát thông báo</span>
           </button>
         ) : null
       }
@@ -362,30 +372,52 @@ export default function InternalNotices() {
           <div className="internal-list">
             {tab === 'announcements' && (
               items.length > 0 ? (
-                items.map((item) => (
-                  <article key={item._id}>
-                    <div>
-                      <small>
-                        {when(item.createdAt)} · {CATEGORY_LABELS[item.category] || 'Thông tin chung'}
-                        {Array.isArray(item.recipientIds) && item.recipientIds.length > 0
-                          ? ` · ${item.recipientIds.length} người nhận`
-                          : ''}
-                      </small>
-                      <strong>
-                        {item.priority === 'urgent'
-                          ? '[KHẨN] '
-                          : item.priority === 'high'
-                            ? '[QUAN TRỌNG] '
-                            : ''}
-                        {item.title}
-                      </strong>
-                      <p>{item.message}</p>
-                      {item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}
-                    </div>
-                  </article>
-                ))
+                items.map((item) => {
+                  const mine =
+                    typeof item.isMine === 'boolean'
+                      ? item.isMine
+                      : Boolean(myUserId && String(item.createdBy?._id || item.createdBy || '') === myUserId);
+                  return (
+                    <article
+                      key={item._id}
+                      className={`hn-notice-card ${mine ? 'is-mine' : 'is-other'}`}
+                    >
+                      <div>
+                        <div className="hn-notice-badge-row">
+                          {mine ? (
+                            <span className="hn-notice-sender-pill is-mine">Bạn đã gửi</span>
+                          ) : (
+                            <span className="hn-notice-sender-pill is-other">
+                              Từ: {item.senderRoleLabel || 'Nhà trường'}
+                              {item.senderName ? ` · ${item.senderName}` : ''}
+                            </span>
+                          )}
+                          <span className="hn-notice-campus-pill">
+                            {item.campusLabel || (item.campus ? item.campus : 'Toàn trường')}
+                          </span>
+                          <small style={{ margin: 0 }}>
+                            {when(item.createdAt)} · {CATEGORY_LABELS[item.category] || 'Thông tin chung'}
+                            {Array.isArray(item.recipientIds) && item.recipientIds.length > 0
+                              ? ` · ${item.recipientIds.length} người nhận`
+                              : ''}
+                          </small>
+                        </div>
+                        <strong>
+                          {item.priority === 'urgent'
+                            ? '[KHẨN] '
+                            : item.priority === 'high'
+                              ? '[QUAN TRỌNG] '
+                              : ''}
+                          {item.title}
+                        </strong>
+                        <p>{item.message}</p>
+                        {item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}
+                      </div>
+                    </article>
+                  );
+                })
               ) : (
-                <p className="empty-state">Chưa có thông báo nào dành cho bạn.</p>
+                <p className="empty-state">Chưa có thông báo nào.</p>
               )
             )}
 
@@ -570,6 +602,33 @@ export default function InternalNotices() {
                     {canSendDirective && <option value="urgent">Khẩn cấp</option>}
                   </select>
                 </label>
+
+                {isBranchLocked ? (
+                  <div className="form-wide" style={{ padding: '10px 14px', borderRadius: 10, background: '#EFFBD9', border: '1px solid #BCE784', fontSize: 13.5, fontWeight: 700, color: '#166534' }}>
+                    Phạm vi gửi: Nhân sự thuộc {campusCtx.campusName || 'Phân hiệu của bạn'}
+                  </div>
+                ) : tenantCampuses.length > 1 ? (
+                  <label className="form-wide">
+                    Phạm vi phân hiệu nhận
+                    <select
+                      value={composeForm.targetCampus}
+                      onChange={(e) =>
+                        setComposeForm((curr) => ({
+                          ...curr,
+                          targetCampus: e.target.value,
+                          employeeIds: []
+                        }))
+                      }
+                    >
+                      <option value="all">Toàn trường (Tất cả phân hiệu)</option>
+                      {tenantCampuses.map((cp) => (
+                        <option key={cp.code || cp.name} value={cp.code || cp.name}>
+                          Riêng phân hiệu: {cp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
 
                 <label className="form-wide">
                   Tiêu đề thông báo *

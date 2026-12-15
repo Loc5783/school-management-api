@@ -164,8 +164,20 @@ const MenuSchema = new mongoose.Schema({
     },
     menuScope: {
         type: String,
-        enum: ['school_wide', 'preschool_group', 'nursery_group', 'single_class'],
+        enum: ['school_wide', 'campus_wide', 'preschool_group', 'nursery_group', 'single_class'],
         default: 'single_class'
+    },
+    campusCode: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        default: '',
+        index: true
+    },
+    campus: {
+        type: String,
+        trim: true,
+        default: ''
     },
     sharedGroupKey: {
         type: String,

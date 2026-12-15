@@ -13,11 +13,15 @@
  *   ngay ở request kế tiếp; Admin trường & Hiệu trưởng vẫn vào được để xử lý chuyển đổi dữ liệu / nhân sự.
  */
 
+const User = require('../models/zone1_system/User');
 const Employee = require('../models/zone2_hr/Employee');
 const Classroom = require('../models/zone3_school/Classroom');
+const Student = require('../models/zone3_school/Student');
+const { resolveUserCampusContext } = require('./campusScopeService');
 
-/** Vai trò điều hành toàn trường — không bị chặn khi 1 phân hiệu bị khóa. */
-const CAMPUS_LOCK_EXEMPT_ROLES = Object.freeze(['admin', 'principal', 'parent', 'superadmin']);
+/** Vai trò miễn trừ luôn luôn (Phụ huynh & SuperAdmin); Admin Tổng / Hiệu trưởng Cơ sở chính được miễn trừ qua `!campusCtx.isBranchLocked`. */
+const ALWAYS_EXEMPT_ROLES = Object.freeze(['parent', 'superadmin']);
+const CAMPUS_LOCK_EXEMPT_ROLES = ALWAYS_EXEMPT_ROLES;
 const MIN_LOCK_REASON_LENGTH = 5;
 const MAX_LOCK_REASON_LENGTH = 300;
 const DEFAULT_MAX_CAMPUSES = 1;
@@ -63,15 +67,20 @@ const buildCampusLockedMessage = (campus) => {
  * @returns {Promise<object|null>} Phân hiệu bị khóa hoặc null.
  */
 const findPlatformLockedCampusForUser = async (user, tenant) => {
-  if (!user?._id || !tenant || CAMPUS_LOCK_EXEMPT_ROLES.includes(user.role)) return null;
+  if (!user?._id || !tenant || ALWAYS_EXEMPT_ROLES.includes(user.role)) return null;
   const lockedCampuses = (tenant.campuses || []).filter((c) => c && c.platformLocked);
   if (!lockedCampuses.length) return null;
 
   const employee = await Employee.findOne({ tenantId: tenant._id, userId: user._id })
-    .select('campus campusCode')
+    .select('campus campusCode position')
     .lean();
-  const campusName = employee?.campus || user.employeeInfo?.campus || '';
-  const campusCode = employee?.campusCode || user.employeeInfo?.campusCode || '';
+  const ctx = resolveUserCampusContext(user, tenant, employee);
+  // Admin Tổng & Hiệu trưởng cấp Cơ sở chính (campusScope === 'all') vẫn vào được để điều chuyển dữ liệu
+  if (!ctx.isBranchLocked && ['admin', 'principal'].includes(user.role)) {
+    return null;
+  }
+  const campusName = employee?.campus || user.employeeInfo?.campus || ctx.campusName || '';
+  const campusCode = employee?.campusCode || user.employeeInfo?.campusCode || ctx.campusCode || '';
   return lockedCampuses.find((c) => matchesCampus(c, campusName, campusCode)) || null;
 };
 
@@ -84,44 +93,124 @@ const findPlatformLockedCampusForUser = async (user, tenant) => {
  */
 const listCampusesWithUsage = async (tenant) => {
   const tenantId = tenant._id;
-  const [staffByCampus, classByCampus] = await Promise.all([
+  const [staffByCampus, classGroups] = await Promise.all([
     Employee.aggregate([
       { $match: { tenantId, status: { $in: ['active', 'on_leave'] } } },
       { $group: { _id: { name: '$campus', code: '$campusCode' }, count: { $sum: 1 } } }
     ]),
     Classroom.aggregate([
       { $match: { tenantId, status: 'active' } },
-      { $group: { _id: { name: '$campus', code: '$campusCode' }, count: { $sum: 1 } } }
+      {
+        $group: {
+          _id: { name: '$campus', code: '$campusCode' },
+          count: { $sum: 1 },
+          classroomIds: { $push: '$_id' }
+        }
+      }
     ])
   ]);
 
+  const allClassIds = classGroups.flatMap((g) => g.classroomIds || []);
+  const studentCounts = allClassIds.length
+    ? await Student.aggregate([
+        {
+          $match: {
+            tenantId,
+            classroomId: { $in: allClassIds },
+            status: { $in: ['enrolled', 'temporarily_absent'] }
+          }
+        },
+        { $group: { _id: '$classroomId', count: { $sum: 1 } } }
+      ])
+    : [];
+  const studentByClassId = new Map(studentCounts.map((r) => [String(r._id), r.count]));
+
   const sumFor = (rows, campus) => rows
-    .filter((row) => matchesCampus(campus, row._id?.name, row._id?.code))
+    .filter((row) => {
+      const isMain = normalize(campus.code) === 'cs-chinh';
+      if (isMain && !row._id?.name && !row._id?.code) return true;
+      return matchesCampus(campus, row._id?.name, row._id?.code);
+    })
     .reduce((total, row) => total + row.count, 0);
+
+  const sumStudentsFor = (campus) => classGroups
+    .filter((row) => {
+      const isMain = normalize(campus.code) === 'cs-chinh';
+      if (isMain && !row._id?.name && !row._id?.code) return true;
+      return matchesCampus(campus, row._id?.name, row._id?.code);
+    })
+    .reduce(
+      (total, row) =>
+        total + (row.classroomIds || []).reduce((acc, cid) => acc + (studentByClassId.get(String(cid)) || 0), 0),
+      0
+    );
 
   const sourceCampuses = Array.isArray(tenant.campuses) && tenant.campuses.length
     ? tenant.campuses
     : [{ _id: null, code: 'CS-CHINH', name: 'Cơ sở chính', isActive: true }];
+
+  const leaderIds = [
+    ...new Set(
+      sourceCampuses
+        .flatMap((c) => [c.campusAdminUserId, c.vicePrincipalUserId])
+        .filter(Boolean)
+        .map(String)
+    )
+  ];
+  const leaderDocs = leaderIds.length
+    ? await User.find({ _id: { $in: leaderIds }, tenantId })
+        .select('_id username role status profile.fullName profile.phone employeeInfo.position')
+        .lean()
+    : [];
+  const leaderMap = new Map(
+    leaderDocs.map((u) => [
+      String(u._id),
+      {
+        _id: String(u._id),
+        username: u.username,
+        fullName: u.profile?.fullName || u.username,
+        phone: u.profile?.phone || '',
+        status: u.status
+      }
+    ])
+  );
 
   const campuses = sourceCampuses.map((c) => ({
     _id: c._id ? String(c._id) : null,
     code: c.code || '',
     name: c.name,
     address: c.address || '',
+    phone: c.phone || '',
     managerName: c.managerName || '',
+    openTime: c.openTime || '07:00',
+    closeTime: c.closeTime || '17:00',
+    maxClassrooms: c.maxClassrooms || 20,
+    maxStudents: c.maxStudents || null,
+    maxStaff: c.maxStaff || null,
+    notes: c.notes || '',
+    campusAdminUserId: c.campusAdminUserId ? String(c.campusAdminUserId) : null,
+    vicePrincipalUserId: c.vicePrincipalUserId ? String(c.vicePrincipalUserId) : null,
+    campusAdmin: c.campusAdminUserId ? leaderMap.get(String(c.campusAdminUserId)) || null : null,
+    vicePrincipal: c.vicePrincipalUserId ? leaderMap.get(String(c.vicePrincipalUserId)) || null : null,
     isActive: c.isActive !== false,
     platformLocked: Boolean(c.platformLocked),
     platformLockReason: c.platformLockReason || '',
     platformLockedAt: c.platformLockedAt || null,
     platformLockedBy: c.platformLockedBy || '',
     staffCount: sumFor(staffByCampus, c),
-    classroomCount: sumFor(classByCampus, c)
+    classroomCount: sumFor(classGroups, c),
+    studentCount: sumStudentsFor(c)
   }));
 
   return {
     campuses,
     activeCount: countActiveCampuses(tenant),
-    maxCampuses: tenant.quotas?.maxCampuses || DEFAULT_MAX_CAMPUSES
+    maxCampuses: tenant.quotas?.maxCampuses || DEFAULT_MAX_CAMPUSES,
+    schoolQuotas: {
+      maxCampuses: tenant.quotas?.maxCampuses || DEFAULT_MAX_CAMPUSES,
+      maxStudents: tenant.quotas?.maxStudents || 800,
+      maxStaff: tenant.quotas?.maxStaff || 200
+    }
   };
 };
 

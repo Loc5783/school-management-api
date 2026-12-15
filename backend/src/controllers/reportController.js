@@ -11,6 +11,14 @@ const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccessAsync
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
+const {
     DEFAULT_SCHOOL_TIMEZONE,
     getWorkDate,
     getWorkDateRange,
@@ -39,17 +47,37 @@ const getDashboardStats = async (req, res) => {
         );
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const campusCond = buildCampusMongoCondition(targetCampus);
+        const scopedClassIds = await getScopedClassroomIds(req, tenantFilter, { activeOnly: true });
+        const allScopedClassIds = targetCampus ? await getScopedClassroomIds(req, tenantFilter) : null;
+
         const isSchoolWideTeacher =
             req.user.role === 'teacher' && (await hasSchoolWideReadAccessAsync(req.user, req));
         const teacherClassroomIds =
             req.user.role === 'teacher' && !isSchoolWideTeacher
                 ? await getTeacherClassroomIds(req.user, req)
                 : null;
-        const classroomFilter = teacherClassroomIds ? { _id: { $in: teacherClassroomIds }, status: 'active', ...tenantFilter } : { status: 'active', ...tenantFilter };
-        const studentFilter = teacherClassroomIds ? { classroomId: { $in: teacherClassroomIds }, status: 'enrolled', ...tenantFilter } : { status: 'enrolled', ...tenantFilter };
+
+        let effectiveActiveClassIds = scopedClassIds;
+        if (teacherClassroomIds) {
+            if (scopedClassIds !== null) {
+                const scopedSet = new Set(scopedClassIds.map(String));
+                effectiveActiveClassIds = teacherClassroomIds.filter((id) => scopedSet.has(String(id)));
+            } else {
+                effectiveActiveClassIds = teacherClassroomIds;
+            }
+        }
+
+        const classroomFilter = effectiveActiveClassIds !== null
+            ? { _id: { $in: effectiveActiveClassIds }, status: 'active', ...tenantFilter }
+            : { status: 'active', ...tenantFilter };
+        const studentFilter = effectiveActiveClassIds !== null
+            ? { classroomId: { $in: effectiveActiveClassIds }, status: 'enrolled', ...tenantFilter }
+            : { status: 'enrolled', ...tenantFilter };
         const attendanceFilter = {
             attendDate: { $gte: today, $lt: tomorrow },
-            ...(teacherClassroomIds ? { classroomId: { $in: teacherClassroomIds } } : {}),
+            ...(effectiveActiveClassIds !== null ? { classroomId: { $in: effectiveActiveClassIds } } : {}),
             ...tenantFilter
         };
 
@@ -58,12 +86,17 @@ const getDashboardStats = async (req, res) => {
 
         const User = require('../models/zone1_system/User');
         const Employee = require('../models/zone2_hr/Employee');
+        const employeeQuery = mergeFilterWithCampus(
+            { status: { $in: ['active', 'on_leave'] }, ...tenantFilter },
+            campusCond
+        );
         const [
             totalStudents,
             totalClassrooms,
             activeEmployees,
+            allLinkedEmployees,
             activeInternalUsers,
-            todayRevenue,
+            todayRevenueData,
             attendedToday,
             recentAttendance,
             totalAttendance,
@@ -73,18 +106,39 @@ const getDashboardStats = async (req, res) => {
             Classroom.countDocuments(classroomFilter),
             req.user.role === 'teacher' && !isSchoolWideTeacher
                 ? Promise.resolve([])
-                : Employee.find({ status: { $in: ['active', 'on_leave'] }, ...tenantFilter }).select('userId position').lean(),
+                : Employee.find(employeeQuery).select('userId position').lean(),
+            targetCampus && !(req.user.role === 'teacher' && !isSchoolWideTeacher)
+                ? Employee.find({ ...tenantFilter, userId: { $ne: null } }).select('userId').lean()
+                : Promise.resolve([]),
             req.user.role === 'teacher' && !isSchoolWideTeacher
                 ? Promise.resolve([])
                 : User.find({
                     role: { $in: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] },
                     status: 'active',
                     ...tenantFilter
-                }).select('_id role').lean(),
-            req.user.role === 'teacher' ? Promise.resolve([]) : Payment.aggregate([
-                { $match: paymentMatch },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
+                }).select('_id role employeeInfo.campus employeeInfo.campusCode').lean(),
+            req.user.role === 'teacher'
+                ? Promise.resolve(0)
+                : (async () => {
+                    if (allScopedClassIds === null) {
+                        const agg = await Payment.aggregate([
+                            { $match: paymentMatch },
+                            { $group: { _id: null, total: { $sum: '$amount' } } }
+                        ]);
+                        return agg[0]?.total || 0;
+                    }
+                    const todayPayments = await Payment.find(paymentMatch).select('invoiceId amount').lean();
+                    if (!todayPayments.length) return 0;
+                    const validInvoices = await TuitionFee.find({
+                        _id: { $in: todayPayments.map((p) => p.invoiceId) },
+                        classroomId: { $in: allScopedClassIds },
+                        ...tenantFilter
+                    }).select('_id').lean();
+                    const validSet = new Set(validInvoices.map((inv) => String(inv._id)));
+                    return todayPayments
+                        .filter((p) => validSet.has(String(p.invoiceId)))
+                        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+                })(),
             // Thống nhất nghiệp vụ với Bếp ăn: trẻ đi muộn (`late`) vẫn tính là có mặt đến trường
             StudentAttendance.countDocuments({ ...attendanceFilter, status: { $in: ['present', 'late'] } }),
             StudentAttendance.find(attendanceFilter)
@@ -104,9 +158,15 @@ const getDashboardStats = async (req, res) => {
         let totalTeachers = 1;
         if (req.user.role !== 'teacher' || isSchoolWideTeacher) {
             const linkedUserIds = new Set(
-                activeEmployees.map((emp) => (emp.userId ? String(emp.userId) : '')).filter(Boolean)
+                (targetCampus ? allLinkedEmployees : activeEmployees)
+                    .map((emp) => (emp.userId ? String(emp.userId) : ''))
+                    .filter(Boolean)
             );
-            const unlinkedUsers = activeInternalUsers.filter((u) => !linkedUserIds.has(String(u._id)));
+            const unlinkedUsers = activeInternalUsers.filter((u) => {
+                if (linkedUserIds.has(String(u._id))) return false;
+                if (!targetCampus) return true;
+                return recordMatchesCampus(targetCampus, u.employeeInfo?.campus, u.employeeInfo?.campusCode);
+            });
             totalStaff = activeEmployees.length + unlinkedUsers.length;
             totalTeachers =
                 activeEmployees.filter((emp) => emp.position === 'teacher').length +
@@ -117,8 +177,25 @@ const getDashboardStats = async (req, res) => {
         let staffing = null;
         let staffingError = false;
         if (['admin', 'principal'].includes(req.user.role)) {
-            try { staffing = await getStaffingSnapshot(getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE), req); }
-            catch (error) { staffingError = true; console.error('Không thể tính phân công nhân sự:', error); }
+            try {
+                const rawStaffing = await getStaffingSnapshot(getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE), req);
+                if (rawStaffing && effectiveActiveClassIds !== null) {
+                    const allowedClsSet = new Set(effectiveActiveClassIds.map(String));
+                    const filteredShortages = (rawStaffing.teacherShortages || []).filter((item) =>
+                        allowedClsSet.has(String(item._id || item.classroomId))
+                    );
+                    staffing = {
+                        ...rawStaffing,
+                        teacherShortages: filteredShortages,
+                        missingTeacherTotal: filteredShortages.reduce((s, it) => s + (Number(it.missingTeachers) || 0), 0)
+                    };
+                } else {
+                    staffing = rawStaffing;
+                }
+            } catch (error) {
+                staffingError = true;
+                console.error('Không thể tính phân công nhân sự:', error);
+            }
         }
 
         const operationalAlerts = await collectSchoolOperationalAlerts({
@@ -135,7 +212,7 @@ const getDashboardStats = async (req, res) => {
                     totalClassrooms,
                     totalTeachers,
                     totalStaff,
-                    todayRevenue: todayRevenue[0]?.total || 0,
+                    todayRevenue: todayRevenueData || 0,
                     attendedToday,
                     attendanceRate: totalStudents > 0 ? Math.round((attendedToday / totalStudents) * 100) : 0
                 },
@@ -185,10 +262,14 @@ const getClassReport = async (req, res) => {
         }
 
         const tenantFilter = buildTenantFilter(req);
-        // Kiểm tra lớp tồn tại
-        const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('name').lean();
+        // Kiểm tra lớp tồn tại & thuộc phạm vi phân hiệu được phép
+        const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('name campus campusCode').lean();
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+        }
+        const targetCampus = resolveEffectiveReadCampus(req);
+        if (targetCampus && !recordMatchesCampus(targetCampus, classroom.campus, classroom.campusCode)) {
+            return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
         }
 
         // Lấy danh sách học sinh trong lớp
@@ -249,8 +330,15 @@ const getFinanceReport = async (req, res) => {
         const cleanPeriod = period.trim();
 
         const tenantFilter = buildTenantFilter(req);
-        // Tất cả hóa đơn trong kỳ
-        const invoices = await TuitionFee.find({ period: cleanPeriod, status: { $ne: 'cancelled' }, ...tenantFilter })
+        const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+        const invoiceMatch = {
+            period: cleanPeriod,
+            status: { $ne: 'cancelled' },
+            ...(scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {}),
+            ...tenantFilter
+        };
+        // Tất cả hóa đơn trong kỳ thuộc phạm vi phân hiệu
+        const invoices = await TuitionFee.find(invoiceMatch)
             .select('totalAmount paidAmount status')
             .lean();
 
@@ -265,7 +353,7 @@ const getFinanceReport = async (req, res) => {
 
         // Chi tiết theo lớp
         const byClass = await TuitionFee.aggregate([
-            { $match: { period: cleanPeriod, status: { $ne: 'cancelled' }, ...tenantFilter } },
+            { $match: invoiceMatch },
             {
                 $group: {
                     _id: '$classroomId',
@@ -358,6 +446,27 @@ const getReports = async (req, res) => {
         }
         const tenantFilter = buildTenantFilter(req);
         const filter = { ...tenantFilter };
+        const targetCampus = resolveEffectiveReadCampus(req);
+        if (targetCampus) {
+            const User = require('../models/zone1_system/User');
+            const Employee = require('../models/zone2_hr/Employee');
+            const [allEmps, allUsers] = await Promise.all([
+                Employee.find({ ...tenantFilter, userId: { $ne: null } }).select('userId campus campusCode').lean(),
+                User.find({ ...tenantFilter }).select('_id employeeInfo.campus employeeInfo.campusCode').lean()
+            ]);
+            const empByUid = new Map(allEmps.map((e) => [String(e.userId), e]));
+            const scopedUserIds = allUsers
+                .filter((u) => {
+                    const emp = empByUid.get(String(u._id));
+                    return recordMatchesCampus(
+                        targetCampus,
+                        emp?.campus || u.employeeInfo?.campus || '',
+                        emp?.campusCode || u.employeeInfo?.campusCode || ''
+                    );
+                })
+                .map((u) => u._id);
+            filter.generatedBy = { $in: scopedUserIds };
+        }
         if (typeof reportType === 'string' && reportType.trim()) filter.reportType = reportType.trim();
         if (typeof period === 'string' && period.trim()) filter.period = period.trim();
 
@@ -393,6 +502,23 @@ const getReportById = async (req, res) => {
         if (!report) {
             return res.status(404).json({ message: 'Không tìm thấy báo cáo' });
         }
+        const campusCtx = getReqCampusContext(req);
+        if (campusCtx.isBranchLocked && report.generatedBy) {
+            const User = require('../models/zone1_system/User');
+            const Employee = require('../models/zone2_hr/Employee');
+            const [authorEmp, authorUser] = await Promise.all([
+                Employee.findOne({ ...tenantFilter, userId: report.generatedBy }).select('campus campusCode').lean(),
+                User.findOne({ ...tenantFilter, _id: report.generatedBy }).select('employeeInfo.campus employeeInfo.campusCode').lean()
+            ]);
+            const matches = recordMatchesCampus(
+                campusCtx.targetCampus,
+                authorEmp?.campus || authorUser?.employeeInfo?.campus || '',
+                authorEmp?.campusCode || authorUser?.employeeInfo?.campusCode || ''
+            );
+            if (!matches) {
+                return res.status(403).json({ message: 'Báo cáo này không thuộc phạm vi phân hiệu của bạn' });
+            }
+        }
         res.json({
             message: 'Lấy chi tiết báo cáo thành công',
             data: report
@@ -413,6 +539,29 @@ const publishReport = async (req, res) => {
             return res.status(400).json({ message: 'ID báo cáo không hợp lệ' });
         }
         const tenantFilter = buildTenantFilter(req);
+        const campusCtx = getReqCampusContext(req);
+        if (campusCtx.isBranchLocked) {
+            const existingReport = await Report.findOne({ _id: id, ...tenantFilter }).select('generatedBy').lean();
+            if (!existingReport) {
+                return res.status(404).json({ message: 'Không tìm thấy báo cáo' });
+            }
+            if (existingReport.generatedBy) {
+                const User = require('../models/zone1_system/User');
+                const Employee = require('../models/zone2_hr/Employee');
+                const [authorEmp, authorUser] = await Promise.all([
+                    Employee.findOne({ ...tenantFilter, userId: existingReport.generatedBy }).select('campus campusCode').lean(),
+                    User.findOne({ ...tenantFilter, _id: existingReport.generatedBy }).select('employeeInfo.campus employeeInfo.campusCode').lean()
+                ]);
+                const matches = recordMatchesCampus(
+                    campusCtx.targetCampus,
+                    authorEmp?.campus || authorUser?.employeeInfo?.campus || '',
+                    authorEmp?.campusCode || authorUser?.employeeInfo?.campusCode || ''
+                );
+                if (!matches) {
+                    return res.status(403).json({ message: 'Báo cáo này không thuộc phạm vi phân hiệu của bạn' });
+                }
+            }
+        }
         const report = await Report.findOneAndUpdate(
             { _id: id, ...tenantFilter },
             { status: 'published' },

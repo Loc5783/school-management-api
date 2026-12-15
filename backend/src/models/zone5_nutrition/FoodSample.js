@@ -6,6 +6,18 @@ const FoodSampleSchema = new mongoose.Schema({
         ref: 'Tenant',
         index: true
     },
+    campusCode: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        default: 'CS-CHINH',
+        index: true
+    },
+    campus: {
+        type: String,
+        trim: true,
+        default: 'Cơ sở chính'
+    },
     sampleCode: {
         type: String,
         required: true,

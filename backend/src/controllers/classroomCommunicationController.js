@@ -22,6 +22,14 @@ const ClassroomDailyCareReport = require('../models/zone3_school/ClassroomDailyC
 const { canAccessClassroom, getTeacherClassroomIds, hasSchoolWideReadAccess } = require('../services/schoolDataAccessService');
 const { getLinkedStudentIds, isParent } = require('../services/studentAccessService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    getScopedClassroomIds,
+    recordMatchesCampus
+} = require('../services/campusScopeService');
 const { DEFAULT_SCHOOL_TIMEZONE, getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
 
 const SUPERVISOR_POSITIONS = new Set(['head_teacher', 'youth_leader', 'general_supervisor']);
@@ -50,9 +58,19 @@ const isSupervisorTeacher = async (user, req = null) => {
 };
 
 const hasClassroomBroadcastAccess = async (req, classroomId) => {
+    const tenantFilter = buildTenantFilter(req);
+    const classroom = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter })
+        .select('_id campus campusCode')
+        .lean();
+    if (!classroom) return false;
+
+    const campusCtx = getReqCampusContext(req);
+    if (campusCtx.isBranchLocked && !recordMatchesCampus(campusCtx.targetCampus, classroom.campus, classroom.campusCode)) {
+        return false;
+    }
+
     if (hasSchoolWideReadAccess(req.user) || (await isSupervisorTeacher(req.user, req))) {
-        const tenantFilter = buildTenantFilter(req);
-        return Boolean(await Classroom.exists({ _id: classroomId, status: 'active', ...tenantFilter }));
+        return true;
     }
     if (req.user?.role === 'teacher') {
         return canAccessClassroom(req.user, classroomId, req);
@@ -62,12 +80,6 @@ const hasClassroomBroadcastAccess = async (req, classroomId) => {
 
 const readableClassroomIds = async (req, tenantFilter = {}) => {
     const user = req.user;
-    if (hasSchoolWideReadAccess(user) || (await isSupervisorTeacher(user, req))) {
-        return null; // Toàn bộ lớp thuộc tenant hiện tại
-    }
-    if (user?.role === 'teacher') {
-        return getTeacherClassroomIds(user, req);
-    }
     if (isParent(user)) {
         const students = await Student.find({
             _id: { $in: getLinkedStudentIds(user) },
@@ -77,6 +89,19 @@ const readableClassroomIds = async (req, tenantFilter = {}) => {
             .select('classroomId')
             .lean();
         return [...new Set(students.map((student) => String(student.classroomId)).filter(Boolean))];
+    }
+
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    const scopedIdStrings = scopedClassIds ? scopedClassIds.map(String) : null;
+
+    if (hasSchoolWideReadAccess(user) || (await isSupervisorTeacher(user, req))) {
+        return scopedIdStrings; // null nếu xem Toàn trường, hoặc mảng lớp thuộc phân hiệu hiệu lực
+    }
+    if (user?.role === 'teacher') {
+        const teacherIds = await getTeacherClassroomIds(user, req);
+        if (!scopedIdStrings) return teacherIds;
+        const scopedSet = new Set(scopedIdStrings);
+        return teacherIds.filter((cid) => scopedSet.has(String(cid)));
     }
     return [];
 };
@@ -121,14 +146,18 @@ const listClassroomTargets = async (req, res) => {
             });
         }
 
-        const classFilter = {
+        const baseClassFilter = {
             status: 'active',
             ...tenantFilter,
             ...(allowedIds ? { _id: { $in: allowedIds } } : {})
         };
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const classFilter = targetCampus
+            ? mergeFilterWithCampus(baseClassFilter, buildCampusMongoCondition(targetCampus))
+            : baseClassFilter;
 
         const classrooms = await Classroom.find(classFilter)
-            .select('_id name fullName ageGroup campus schoolYear maxSize homeroomTeacherId teachers statistics')
+            .select('_id name fullName ageGroup campus campusCode schoolYear maxSize homeroomTeacherId teachers statistics')
             .sort({ name: 1 })
             .lean();
 

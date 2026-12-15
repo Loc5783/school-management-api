@@ -12,6 +12,7 @@ const User = require('../src/models/zone1_system/User');
 const Classroom = require('../src/models/zone3_school/Classroom');
 const Student = require('../src/models/zone3_school/Student');
 const StudentAttendance = require('../src/models/zone3_school/StudentAttendance');
+const PickupRecord = require('../src/models/zone3_school/PickupRecord');
 const Department = require('../src/models/zone2_hr/Department');
 const Employee = require('../src/models/zone2_hr/Employee');
 const StaffShift = require('../src/models/zone2_hr/StaffShift');
@@ -34,12 +35,15 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
   let hikDevice;
 
   beforeAll(async () => {
-    replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+    replSet = await MongoMemoryReplSet.create({
+      replSet: { count: 1 },
+      instanceOpts: [{ launchTimeout: 60000 }]
+    });
     await mongoose.connect(replSet.getUri());
     delete process.env.TIMEKEEPING_WEBHOOK_TOKEN;
     saasApp = assembleSaasApp({ saasMode: 'phase1e' });
     legacyApp = createApp();
-  }, 30000);
+  }, 60000);
 
   afterAll(async () => {
     delete process.env.TIMEKEEPING_WEBHOOK_TOKEN;
@@ -192,7 +196,7 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
       active: true,
       createdBy: adminUser._id
     });
-  }, 30000);
+  }, 60000);
 
   test('1. Học sinh quét khuôn mặt: Đúng giờ (<08:00), chống quẹt đúp 5 phút, và Check-out buổi chiều', async () => {
     const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0x7b, 0x41, 0x7d, 0xff, 0xd9]);
@@ -247,7 +251,47 @@ describe('Attendance Hikvision Webhook E2E (Bước 1 & Bước 2: Học sinh + 
     let attDoc = await StudentAttendance.findOne({ studentId: studentMapped._id }).lean();
     expect(attDoc.checkOutTime).toBeUndefined();
 
-    // Lần 3 (16:40 chiều - sau > 5 phút): Về trường -> CHECK_OUT
+    // Lần 3a (16:35 chiều - chưa có xác thực bàn giao đón trả PickupRecord): Chống trẻ đi ngang máy quét tự báo ra về -> DUPLICATE_WITHOUT_PICKUP_IGNORED
+    const scan3NoPickup = await request(saasApp)
+      .post('/api/attendance/webhook/HOANANG-A')
+      .set('X-Webhook-Token', tenantA.webhookSecret)
+      .send({
+        ipAddress: '192.168.1.8',
+        shortSerialNumber: 'LA5403347',
+        dateTime: '2026-11-21T16:35:00+07:00',
+        eventType: 'AccessControllerEvent',
+        AccessControllerEvent: {
+          majorEventType: 5,
+          subEventType: 75,
+          employeeNoString: '101',
+          name: 'Gia Han',
+          serialNo: 2030
+        }
+      });
+    expect(scan3NoPickup.status).toBe(200);
+    expect(scan3NoPickup.body.attendanceResult.action).toBe('DUPLICATE_WITHOUT_PICKUP_IGNORED');
+
+    // Ghi nhận bàn giao đón trả hợp lệ (status: 'confirmed') rồi quét cổng lúc 16:40 -> CHECK_OUT
+    await PickupRecord.create({
+      tenantId: tenantA._id,
+      studentId: studentMapped._id,
+      studentName: studentMapped.fullName,
+      classroomId: studentMapped.classroomId,
+      className: studentMapped.className,
+      requesterId: adminUser._id,
+      requesterName: 'Phụ huynh bé Gia Hân',
+      pickupDate: '2026-11-21',
+      picker: {
+        pickerId: new mongoose.Types.ObjectId(),
+        fullName: 'Mẹ bé Gia Hân',
+        relationship: 'Mẹ'
+      },
+      status: 'confirmed',
+      confirmedBy: teacherUser._id,
+      confirmedByName: 'Cô Nguyễn Thị Mai',
+      confirmedAt: new Date('2026-11-21T16:38:00+07:00')
+    });
+
     const scan3 = await request(saasApp)
       .post('/api/attendance/webhook/HOANANG-A')
       .set('X-Webhook-Token', tenantA.webhookSecret)

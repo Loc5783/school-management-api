@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const SupplierDeliverySchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
+  campusCode: { type: String, trim: true, uppercase: true, default: 'CS-CHINH', index: true },
+  campus: { type: String, trim: true, default: 'Cơ sở chính' },
   deliveryDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/, index: true },
   purchaseOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', default: null, index: true },
   orderCode: { type: String, trim: true, uppercase: true, maxlength: 50, default: '' },

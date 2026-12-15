@@ -235,13 +235,13 @@ export default function ClassKitchenReportBar({
       <section
         aria-label="Thanh báo suất ăn cho Bếp và báo cắt suất liên hoan"
         style={{
-          marginBottom: 14,
-          padding: '12px 16px',
-          borderRadius: 14,
+          marginBottom: 10,
+          padding: '8px 14px',
+          borderRadius: 12,
           background: 'linear-gradient(180deg, #FFFDF7 0%, #F6FBE9 100%)',
           border: '1.5px solid #CBE5AE',
           display: 'grid',
-          gap: 10
+          gap: 7
         }}
       >
         <div

@@ -18,7 +18,6 @@ import {
   undoHandoverPickup
 } from '../api/pickups';
 import AppShell from '../components/AppShell';
-import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
 import {
@@ -238,8 +237,8 @@ export default function AttendanceDetail() {
             viewMode === 'list' && prevRec
               ? prevSaved
                 ? prevRec.status !== prevSaved.status ||
-                  (prevRec.note || '') !== (prevSaved.note || '') ||
-                  (prevRec.checkInTime || '') !== (prevSaved.checkInTime || '')
+                (prevRec.note || '') !== (prevSaved.note || '') ||
+                (prevRec.checkInTime || '') !== (prevSaved.checkInTime || '')
                 : Boolean(prevRec.status || prevRec.note)
               : false;
 
@@ -484,16 +483,16 @@ export default function AttendanceDetail() {
           pickupDate: attendDate,
           ...(chosenOption
             ? {
-                pickerKey: chosenOption.key,
-                pickerId: chosenOption.pickerId || undefined,
-                pickerFullName: chosenOption.fullName,
-                pickerPhone: chosenOption.phone || '',
-                pickerRelationship: chosenOption.relationship || 'Phụ huynh'
-              }
+              pickerKey: chosenOption.key,
+              pickerId: chosenOption.pickerId || undefined,
+              pickerFullName: chosenOption.fullName,
+              pickerPhone: chosenOption.phone || '',
+              pickerRelationship: chosenOption.relationship || 'Phụ huynh'
+            }
             : {
-                pickerFullName: customFullName,
-                pickerRelationship: customRelationship || 'Người thân'
-              })
+              pickerFullName: customFullName,
+              pickerRelationship: customRelationship || 'Người thân'
+            })
         });
       } else if (record?._id) {
         const fallbackIso = isToday ? new Date().toISOString() : buildVietnamCheckInIso(attendDate, '16:30');
@@ -898,29 +897,20 @@ export default function AttendanceDetail() {
     <AppShell
       title={
         currentClassMeta?.name
-          ? `Điểm danh & Nuôi dạy trẻ — ${currentClassMeta.name}`
+          ? `Điểm danh — ${currentClassMeta.name}`
           : hasPickups
             ? 'Điểm danh & Đón trả trẻ'
             : 'Điểm danh lớp học'
       }
-      subtitle="Theo dõi trực quan trẻ Chưa điểm danh · Đi học (Chưa về / Đã về) · Nghỉ học, đồng bộ tức thì với Bếp ăn, Máy khuôn mặt và Sổ liên lạc Phụ huynh."
       actions={
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button type="button" className="button button-secondary" onClick={() => navigate(backListPath)}>
             <Icon name="arrowLeft" size={16} />
-            Danh sách tất cả lớp
+            Danh sách lớp
           </button>
         </div>
       }
     >
-      <PageBackBar
-        to={backListPath}
-        label="Quay lại danh sách lớp điểm danh"
-        breadcrumbs={[
-          { label: 'Điểm danh các lớp', to: backListPath },
-          { label: currentClassMeta?.name || 'Bảng điểm danh lớp' }
-        ]}
-      />
 
       {/* Thanh Sub-Navigation không gian lớp học đồng bộ như các nền tảng Mầm non hiện đại */}
       <nav className="akb-hub-nav" aria-label="Không gian nghiệp vụ lớp học">
@@ -1197,193 +1187,193 @@ export default function AttendanceDetail() {
               </div>
 
               <div className="akb-board-grid">
-              {/* CỘT 1: CHƯA ĐIỂM DANH */}
-              <section
-                className={`akb-column ${mobileColTab !== 'unmarked' ? 'mobile-hidden' : ''}`}
-                aria-label="Cột học sinh chưa điểm danh"
-              >
-                <header className="akb-col-header unmarked">
-                  <div className="akb-col-title">
-                    <span className="akb-col-icon"><Icon name="clock" size={16} /></span>
-                    <span>Chưa điểm danh</span>
-                  </div>
-                  <span className="akb-col-count">
-                    {unmarkedCount}/{totalCount}
-                  </span>
-                </header>
-
-                <div className="akb-col-body">
-                  {kanbanUnmarkedList.length === 0 ? (
-                    <div className="akb-empty-state">
-                      <BunnyCarrotEmptyIllustration />
-                      <p>Không có bé nào chưa điểm danh.</p>
-                      {query && unmarkedCount > 0 && (
-                        <small>Đang lọc theo từ khóa &ldquo;{query}&rdquo;.</small>
-                      )}
+                {/* CỘT 1: CHƯA ĐIỂM DANH */}
+                <section
+                  className={`akb-column ${mobileColTab !== 'unmarked' ? 'mobile-hidden' : ''}`}
+                  aria-label="Cột học sinh chưa điểm danh"
+                >
+                  <header className="akb-col-header unmarked">
+                    <div className="akb-col-title">
+                      <span className="akb-col-icon"><Icon name="clock" size={16} /></span>
+                      <span>Chưa điểm danh</span>
                     </div>
-                  ) : (
-                    kanbanUnmarkedList.map((student) => (
-                      <UnmarkedStudentCard
-                        key={student._id}
-                        student={student}
-                        leaveReq={leaveByStudentMap[String(student._id)]}
-                        busy={Boolean(busyStudentIds[String(student._id)])}
-                        onQuickMark={handleKanbanQuickMark}
-                        onOpenHistory={openStudentHistory}
-                      />
-                    ))
-                  )}
-                </div>
-              </section>
+                    <span className="akb-col-count">
+                      {unmarkedCount}/{totalCount}
+                    </span>
+                  </header>
 
-              {/* CỘT 2: ĐI HỌC (TẤT CẢ / CHƯA VỀ / ĐÃ VỀ) */}
-              <section
-                className={`akb-column ${mobileColTab !== 'present' ? 'mobile-hidden' : ''}`}
-                aria-label="Cột học sinh đi học"
-              >
-                <header className="akb-col-header present">
-                  <div className="akb-col-title">
-                    <span className="akb-col-icon"><Icon name="checkCircle" size={16} /></span>
-                    <span>Đi học</span>
-                  </div>
-                  <span className="akb-col-count">
-                    {arrivedCount}/{totalCount}
-                  </span>
-                </header>
-
-                <div className="akb-subtabs" role="tablist">
-                  <button
-                    type="button"
-                    className={`akb-subtab ${presentSubTab === 'all' ? 'active-present' : ''}`}
-                    onClick={() => setPresentSubTab('all')}
-                  >
-                    Tất cả ({arrivedCount})
-                  </button>
-                  <button
-                    type="button"
-                    className={`akb-subtab ${presentSubTab === 'staying' ? 'active-present' : ''}`}
-                    onClick={() => setPresentSubTab('staying')}
-                  >
-                    Chưa về ({stayingCount})
-                  </button>
-                  <button
-                    type="button"
-                    className={`akb-subtab ${presentSubTab === 'departed' ? 'active-present' : ''}`}
-                    onClick={() => setPresentSubTab('departed')}
-                  >
-                    Đã về ({checkedOutCount})
-                  </button>
-                </div>
-
-                <div className="akb-col-body">
-                  {kanbanPresentList.length === 0 ? (
-                    <div className="akb-empty-state">
-                      <BunnyCarrotEmptyIllustration />
-                      <p>
-                        {presentSubTab === 'departed'
-                          ? 'Chưa có bé nào ra về.'
-                          : presentSubTab === 'staying' && arrivedCount > 0
-                            ? 'Tất cả các bé đi học hôm nay đã được đón về an toàn!'
-                            : 'Chưa có bé nào được ghi nhận đi học.'}
-                      </p>
-                    </div>
-                  ) : (
-                    kanbanPresentList.map((student) => {
-                      const sid = String(student._id);
-                      return (
-                        <PresentStudentCard
-                          key={sid}
+                  <div className="akb-col-body">
+                    {kanbanUnmarkedList.length === 0 ? (
+                      <div className="akb-empty-state">
+                        <BunnyCarrotEmptyIllustration />
+                        <p>Không có bé nào chưa điểm danh.</p>
+                        {query && unmarkedCount > 0 && (
+                          <small>Đang lọc theo từ khóa &ldquo;{query}&rdquo;.</small>
+                        )}
+                      </div>
+                    ) : (
+                      kanbanUnmarkedList.map((student) => (
+                        <UnmarkedStudentCard
+                          key={student._id}
                           student={student}
-                          record={attendanceMap[sid]}
-                          rosterItem={pickupRosterMap[sid]}
-                          busy={Boolean(busyStudentIds[sid])}
-                          isToday={isToday}
-                          hasPickups={hasPickups}
-                          canMessageParent={canMessageParent}
+                          leaveReq={leaveByStudentMap[String(student._id)]}
+                          busy={Boolean(busyStudentIds[String(student._id)])}
                           onQuickMark={handleKanbanQuickMark}
-                          onSaveNote={handleKanbanSaveNote}
-                          onSaveCheckInClock={handleKanbanSaveCheckInClock}
-                          onCheckoutStudent={handleKanbanCheckoutStudent}
-                          onUndoCheckout={handleKanbanUndoCheckout}
-                          onResetUnmarked={handleKanbanResetUnmarked}
                           onOpenHistory={openStudentHistory}
-                          onNavigateMessages={() => navigate('/messages')}
                         />
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-
-              {/* CỘT 3: NGHỈ HỌC (TẤT CẢ / CÓ PHÉP / KHÔNG PHÉP) */}
-              <section
-                className={`akb-column ${mobileColTab !== 'absent' ? 'mobile-hidden' : ''}`}
-                aria-label="Cột học sinh nghỉ học"
-              >
-                <header className="akb-col-header absent">
-                  <div className="akb-col-title">
-                    <span className="akb-col-icon"><Icon name="fileText" size={16} /></span>
-                    <span>Nghỉ học</span>
+                      ))
+                    )}
                   </div>
-                  <span className="akb-col-count">
-                    {absentCount}/{totalCount}
-                  </span>
-                </header>
+                </section>
 
-                {absentCount > 0 && (
+                {/* CỘT 2: ĐI HỌC (TẤT CẢ / CHƯA VỀ / ĐÃ VỀ) */}
+                <section
+                  className={`akb-column ${mobileColTab !== 'present' ? 'mobile-hidden' : ''}`}
+                  aria-label="Cột học sinh đi học"
+                >
+                  <header className="akb-col-header present">
+                    <div className="akb-col-title">
+                      <span className="akb-col-icon"><Icon name="checkCircle" size={16} /></span>
+                      <span>Đi học</span>
+                    </div>
+                    <span className="akb-col-count">
+                      {arrivedCount}/{totalCount}
+                    </span>
+                  </header>
+
                   <div className="akb-subtabs" role="tablist">
                     <button
                       type="button"
-                      className={`akb-subtab ${absentSubTab === 'all' ? 'active-absent' : ''}`}
-                      onClick={() => setAbsentSubTab('all')}
+                      className={`akb-subtab ${presentSubTab === 'all' ? 'active-present' : ''}`}
+                      onClick={() => setPresentSubTab('all')}
                     >
-                      Tất cả ({absentCount})
+                      Tất cả ({arrivedCount})
                     </button>
                     <button
                       type="button"
-                      className={`akb-subtab ${absentSubTab === 'excused' ? 'active-absent' : ''}`}
-                      onClick={() => setAbsentSubTab('excused')}
+                      className={`akb-subtab ${presentSubTab === 'staying' ? 'active-present' : ''}`}
+                      onClick={() => setPresentSubTab('staying')}
                     >
-                      Có phép ({absentPermissionCount})
+                      Chưa về ({stayingCount})
                     </button>
                     <button
                       type="button"
-                      className={`akb-subtab ${absentSubTab === 'unexcused' ? 'active-absent' : ''}`}
-                      onClick={() => setAbsentSubTab('unexcused')}
+                      className={`akb-subtab ${presentSubTab === 'departed' ? 'active-present' : ''}`}
+                      onClick={() => setPresentSubTab('departed')}
                     >
-                      Không phép ({absentUnexcusedCount})
+                      Đã về ({checkedOutCount})
                     </button>
                   </div>
-                )}
 
-                <div className="akb-col-body">
-                  {kanbanAbsentList.length === 0 ? (
-                    <div className="akb-empty-state">
-                      <KiteChildEmptyIllustration />
-                      <p>Không có bé nào nghỉ học.</p>
+                  <div className="akb-col-body">
+                    {kanbanPresentList.length === 0 ? (
+                      <div className="akb-empty-state">
+                        <BunnyCarrotEmptyIllustration />
+                        <p>
+                          {presentSubTab === 'departed'
+                            ? 'Chưa có bé nào ra về.'
+                            : presentSubTab === 'staying' && arrivedCount > 0
+                              ? 'Tất cả các bé đi học hôm nay đã được đón về an toàn!'
+                              : 'Chưa có bé nào được ghi nhận đi học.'}
+                        </p>
+                      </div>
+                    ) : (
+                      kanbanPresentList.map((student) => {
+                        const sid = String(student._id);
+                        return (
+                          <PresentStudentCard
+                            key={sid}
+                            student={student}
+                            record={attendanceMap[sid]}
+                            rosterItem={pickupRosterMap[sid]}
+                            busy={Boolean(busyStudentIds[sid])}
+                            isToday={isToday}
+                            hasPickups={hasPickups}
+                            canMessageParent={canMessageParent}
+                            onQuickMark={handleKanbanQuickMark}
+                            onSaveNote={handleKanbanSaveNote}
+                            onSaveCheckInClock={handleKanbanSaveCheckInClock}
+                            onCheckoutStudent={handleKanbanCheckoutStudent}
+                            onUndoCheckout={handleKanbanUndoCheckout}
+                            onResetUnmarked={handleKanbanResetUnmarked}
+                            onOpenHistory={openStudentHistory}
+                            onNavigateMessages={() => navigate('/messages')}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                </section>
+
+                {/* CỘT 3: NGHỈ HỌC (TẤT CẢ / CÓ PHÉP / KHÔNG PHÉP) */}
+                <section
+                  className={`akb-column ${mobileColTab !== 'absent' ? 'mobile-hidden' : ''}`}
+                  aria-label="Cột học sinh nghỉ học"
+                >
+                  <header className="akb-col-header absent">
+                    <div className="akb-col-title">
+                      <span className="akb-col-icon"><Icon name="fileText" size={16} /></span>
+                      <span>Nghỉ học</span>
                     </div>
-                  ) : (
-                    kanbanAbsentList.map((student) => {
-                      const sid = String(student._id);
-                      return (
-                        <AbsentStudentCard
-                          key={sid}
-                          student={student}
-                          record={attendanceMap[sid]}
-                          leaveReq={leaveByStudentMap[sid]}
-                          busy={Boolean(busyStudentIds[sid])}
-                          canMessageParent={canMessageParent}
-                          onQuickMark={handleKanbanQuickMark}
-                          onSaveNote={handleKanbanSaveNote}
-                          onResetUnmarked={handleKanbanResetUnmarked}
-                          onOpenHistory={openStudentHistory}
-                          onNavigateMessages={() => navigate('/messages')}
-                        />
-                      );
-                    })
+                    <span className="akb-col-count">
+                      {absentCount}/{totalCount}
+                    </span>
+                  </header>
+
+                  {absentCount > 0 && (
+                    <div className="akb-subtabs" role="tablist">
+                      <button
+                        type="button"
+                        className={`akb-subtab ${absentSubTab === 'all' ? 'active-absent' : ''}`}
+                        onClick={() => setAbsentSubTab('all')}
+                      >
+                        Tất cả ({absentCount})
+                      </button>
+                      <button
+                        type="button"
+                        className={`akb-subtab ${absentSubTab === 'excused' ? 'active-absent' : ''}`}
+                        onClick={() => setAbsentSubTab('excused')}
+                      >
+                        Có phép ({absentPermissionCount})
+                      </button>
+                      <button
+                        type="button"
+                        className={`akb-subtab ${absentSubTab === 'unexcused' ? 'active-absent' : ''}`}
+                        onClick={() => setAbsentSubTab('unexcused')}
+                      >
+                        Không phép ({absentUnexcusedCount})
+                      </button>
+                    </div>
                   )}
-                </div>
-              </section>
+
+                  <div className="akb-col-body">
+                    {kanbanAbsentList.length === 0 ? (
+                      <div className="akb-empty-state">
+                        <KiteChildEmptyIllustration />
+                        <p>Không có bé nào nghỉ học.</p>
+                      </div>
+                    ) : (
+                      kanbanAbsentList.map((student) => {
+                        const sid = String(student._id);
+                        return (
+                          <AbsentStudentCard
+                            key={sid}
+                            student={student}
+                            record={attendanceMap[sid]}
+                            leaveReq={leaveByStudentMap[sid]}
+                            busy={Boolean(busyStudentIds[sid])}
+                            canMessageParent={canMessageParent}
+                            onQuickMark={handleKanbanQuickMark}
+                            onSaveNote={handleKanbanSaveNote}
+                            onResetUnmarked={handleKanbanResetUnmarked}
+                            onOpenHistory={openStudentHistory}
+                            onNavigateMessages={() => navigate('/messages')}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                </section>
               </div>
             </>
           ) : (
@@ -1674,9 +1664,8 @@ export default function AttendanceDetail() {
                             </td>
                             <td>
                               <span
-                                className={`student-status ${
-                                  ['present', 'late'].includes(item.status) ? 'enrolled' : 'temporarily_absent'
-                                }`}
+                                className={`student-status ${['present', 'late'].includes(item.status) ? 'enrolled' : 'temporarily_absent'
+                                  }`}
                               >
                                 {STATUS_LABELS[item.status] || item.status}
                               </span>

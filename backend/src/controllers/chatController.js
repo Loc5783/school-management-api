@@ -227,7 +227,7 @@ const unreadCountsFor = async (conversations, userId, tenantFilter = {}) => {
     return new Map(counts.map((item) => [String(item._id), item]));
 };
 
-const conversationView = (item, role, unreadCount = 0, teacherRoleLabel = '') => {
+const conversationView = (item, role, unreadCount = 0, teacherRoleLabel = '', lastMessageByMe = false) => {
     const rawStudent = item.studentId || {};
     const rawOther = role === 'parent' ? item.teacherId : item.parentId;
     const parentMeta =
@@ -266,6 +266,7 @@ const conversationView = (item, role, unreadCount = 0, teacherRoleLabel = '') =>
         student: enrichedStudent,
         lastMessageText: item.lastMessageText,
         lastMessageAt: item.lastMessageAt,
+        lastMessageByMe: Boolean(lastMessageByMe),
         unreadCount,
         archived: (item.archivedBy || []).some(
             (id) =>
@@ -275,9 +276,17 @@ const conversationView = (item, role, unreadCount = 0, teacherRoleLabel = '') =>
     };
 };
 
-const messageView = (message) => {
+const messageView = (message, viewerId = null) => {
     const raw = typeof message.toObject === 'function' ? message.toObject() : message;
-    return { ...raw, body: raw.deletedAt ? '' : raw.body, deleted: Boolean(raw.deletedAt), edited: Boolean(raw.editedAt) };
+    const rawSender = raw.senderId?._id || raw.senderId;
+    const isMine = viewerId ? String(rawSender) === String(viewerId) : undefined;
+    return {
+        ...raw,
+        ...(isMine !== undefined ? { isMine } : {}),
+        body: raw.deletedAt ? '' : raw.body,
+        deleted: Boolean(raw.deletedAt),
+        edited: Boolean(raw.editedAt)
+    };
 };
 
 const refreshConversationPreview = async (conversationId, tenantFilter = {}) => {
@@ -572,7 +581,18 @@ const listConversations = async (req, res) => {
             tenantFilter
         );
         const selected = accessible.slice((page - 1) * limit, page * limit);
-        const unread = await unreadCountsFor(selected, req.user._id, tenantFilter);
+        const selectedIds = selected.map((item) => item._id);
+        const [unread, latestSenders] = await Promise.all([
+            unreadCountsFor(selected, req.user._id, tenantFilter),
+            selectedIds.length
+                ? ChatMessage.aggregate([
+                    { $match: { conversationId: { $in: selectedIds }, deletedAt: null, ...tenantFilter } },
+                    { $sort: { _id: -1 } },
+                    { $group: { _id: '$conversationId', senderId: { $first: '$senderId' } } }
+                ])
+                : Promise.resolve([])
+        ]);
+        const latestSenderByConv = new Map(latestSenders.map((r) => [String(r._id), String(r.senderId)]));
 
         return res.json({
             data: selected.map((item) =>
@@ -580,7 +600,8 @@ const listConversations = async (req, res) => {
                     item,
                     req.user.role,
                     unread.get(String(item._id))?.count || 0,
-                    item._teacherRoleLabel
+                    item._teacherRoleLabel,
+                    latestSenderByConv.get(String(item._id)) === String(req.user._id)
                 )
             ),
             pagination: {
@@ -676,13 +697,20 @@ const getConversation = async (req, res) => {
             }
         }
 
-        const unread = await unreadCountsFor([conversation], req.user._id, tenantFilter);
+        const [unread, latestMsg] = await Promise.all([
+            unreadCountsFor([conversation], req.user._id, tenantFilter),
+            ChatMessage.findOne({ conversationId: conversation._id, deletedAt: null, ...tenantFilter })
+                .sort({ _id: -1 })
+                .select('senderId')
+                .lean()
+        ]);
         return res.json({
             data: conversationView(
                 conversation.toObject(),
                 req.user.role,
                 unread.get(String(conversation._id))?.count || 0,
-                teacherRoleLabel
+                teacherRoleLabel,
+                Boolean(latestMsg?.senderId && String(latestMsg.senderId) === String(req.user._id))
             )
         });
     } catch (error) {
@@ -743,7 +771,7 @@ const listMessages = async (req, res) => {
         if (req.query.before) filter._id = { $lt: req.query.before };
         const messages = await ChatMessage.find(filter).sort({ _id: -1 }).limit(limit + 1).lean();
         return res.json({
-            data: messages.slice(0, limit).reverse().map(messageView),
+            data: messages.slice(0, limit).reverse().map((m) => messageView(m, req.user._id)),
             hasMore: messages.length > limit
         });
     } catch (error) {
@@ -774,7 +802,7 @@ const sendMessage = async (req, res) => {
                 $pull: { archivedBy: { $in: [conversation.parentId, conversation.teacherId] } }
             }
         );
-        return res.status(201).json({ data: messageView(message) });
+        return res.status(201).json({ data: messageView(message, req.user._id) });
     } catch (error) {
         return fail(res, error, 'Không thể gửi tin nhắn');
     }
@@ -822,7 +850,7 @@ const updateMessage = async (req, res) => {
                 { $set: { lastMessageText: body } }
             );
         }
-        return res.json({ success: true, data: messageView(message) });
+        return res.json({ success: true, data: messageView(message, req.user._id) });
     } catch (error) {
         return fail(res, error, 'Không thể chỉnh sửa tin nhắn');
     }
@@ -851,7 +879,7 @@ const deleteMessage = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy tin nhắn của bạn để xóa' });
         }
         await refreshConversationPreview(conversation._id, tenantFilter);
-        return res.json({ success: true, data: messageView(message) });
+        return res.json({ success: true, data: messageView(message, req.user._id) });
     } catch (error) {
         return fail(res, error, 'Không thể xóa tin nhắn');
     }

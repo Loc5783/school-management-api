@@ -31,9 +31,9 @@ import { getStoredUser } from '../utils/storage';
 const timeLabel = (value) =>
   value
     ? new Date(value).toLocaleTimeString('vi-VN', {
-        hour: '2-digit',
-        minute: '2-digit'
-      })
+      hour: '2-digit',
+      minute: '2-digit'
+    })
     : '';
 
 const dateGroupLabel = (value) => {
@@ -153,8 +153,19 @@ const PARENT_SMART_TEMPLATES = {
 export default function Messages() {
   const [searchParams, setSearchParams] = useSearchParams();
   const conversationParam = searchParams.get('conversation');
-  const currentUser = getStoredUser();
-  const isTeacher = currentUser.role === 'teacher';
+  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
+  const myUserId = String(currentUser?._id || currentUser?.id || '');
+  const isTeacher = currentUser?.role === 'teacher';
+
+  useEffect(() => {
+    const syncUser = () => setCurrentUser(getStoredUser());
+    window.addEventListener('user-updated', syncUser);
+    window.addEventListener('storage', syncUser);
+    return () => {
+      window.removeEventListener('user-updated', syncUser);
+      window.removeEventListener('storage', syncUser);
+    };
+  }, []);
 
   const [threads, setThreads] = useState([]);
   const [threadPage, setThreadPage] = useState(1);
@@ -185,7 +196,7 @@ export default function Messages() {
   const [archivingChat, setArchivingChat] = useState(false);
   const [editingMessage, setEditingMessage] = useState(null);
   const [templateCategory, setTemplateCategory] = useState('care');
-  const [showTemplates, setShowTemplates] = useState(true);
+  const [showTemplates, setShowTemplates] = useState(false);
   const [mobileListHidden, setMobileListHidden] = useState(Boolean(conversationParam));
 
   const messagePaneRef = useRef(null);
@@ -600,12 +611,8 @@ export default function Messages() {
 
   return (
     <AppShell
-      title={isTeacher ? 'Tin nhắn Phụ huynh Lớp' : 'Tin nhắn với Giáo viên'}
-      subtitle={
-        isTeacher
-          ? 'Trao đổi riêng 1-1 với Phụ huynh từng bé (hỗ trợ cả GV Chủ nhiệm, Bảo mẫu phụ lớp & GV dạy thay).'
-          : 'Kết nối trực tiếp cùng các cô giáo phụ trách lớp của bé mọi lúc trong ngày.'
-      }
+      title={isTeacher ? 'Tin nhắn Phụ huynh' : 'Tin nhắn Giáo viên'}
+      subtitle=""
       actions={
         <button
           type="button"
@@ -613,11 +620,7 @@ export default function Messages() {
           onClick={() => switchTab('contacts')}
         >
           <Icon name="plus" size={16} />
-          <span>
-            {isTeacher
-              ? `Chọn Phụ huynh để Nhắn tin (${contactTotalCount})`
-              : `Chọn Giáo viên để Nhắn tin (${contactTotalCount})`}
-          </span>
+          <span>{isTeacher ? `Danh bạ (${contactTotalCount})` : `Chọn Giáo viên (${contactTotalCount})`}</span>
         </button>
       }
     >
@@ -751,9 +754,8 @@ export default function Messages() {
                     <button
                       key={item._id}
                       type="button"
-                      className={`hn-chat-thread-card ${isActive ? 'active' : ''} ${
-                        item.unreadCount > 0 ? 'unread' : ''
-                      }`}
+                      className={`hn-chat-thread-card ${isActive ? 'active' : ''} ${item.unreadCount > 0 ? 'unread' : ''
+                        }`}
                       onClick={() => chooseThread(item)}
                     >
                       <span className="chat-avatar">
@@ -769,7 +771,14 @@ export default function Messages() {
                           {item.student?.className ? ` (${item.student.className})` : ''}
                         </span>
                         <span className="hn-chat-thread-preview">
-                          {item.lastMessageText || 'Bấm để bắt đầu gửi tin nhắn'}
+                          {item.lastMessageText ? (
+                            <>
+                              {item.lastMessageByMe && <b className="hn-chat-you-prefix">Bạn: </b>}
+                              {item.lastMessageText}
+                            </>
+                          ) : (
+                            'Bấm để nhắn tin'
+                          )}
                         </span>
                       </span>
                       {item.unreadCount > 0 && (
@@ -950,40 +959,52 @@ export default function Messages() {
         <section className="content-card chat-room hn-smart-chat-room">
           {selected ? (
             <>
-              <div className="chat-room-heading hn-chat-room-header">
+              <div className="chat-room-heading hn-chat-room-header hn-chat-room-header--compact">
                 <button
                   type="button"
                   className="button button-secondary hn-chat-mobile-back"
                   onClick={() => setMobileListHidden(false)}
                 >
                   <Icon name="arrowLeft" size={16} />
-                  <span>Danh sách</span>
+                  <span>Hộp thư</span>
                 </button>
                 <span className="chat-avatar large">
                   {(selected.otherUser?.profile?.fullName || 'N').charAt(0).toUpperCase()}
                 </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <h2 style={{ fontSize: '18.5px', color: '#1B2A38', margin: 0 }}>
-                      {selected.otherUser?.profile?.fullName || 'Người dùng'}
-                    </h2>
+                <div className="hn-chat-peer-summary">
+                  <div className="hn-chat-peer-top">
+                    <h2>{selected.otherUser?.profile?.fullName || 'Người dùng'}</h2>
                     {selected.otherUser?.relationLabel && (
                       <span className="hn-chat-role-tag">{selected.otherUser.relationLabel}</span>
                     )}
+                    <span className="hn-context-chip">
+                      <strong>Bé {selected.student?.fullName}</strong>
+                      {selected.student?.className ? ` · ${selected.student.className}` : ''}
+                    </span>
+                    {activeAllergies.length > 0 && (
+                      <span className="hn-context-chip allergy-alert">
+                        <Icon name="alertTriangle" size={13} />
+                        <span>Dị ứng: {activeAllergies.join(', ')}</span>
+                      </span>
+                    )}
                   </div>
-                  <p style={{ fontSize: '13.5px', color: '#475569', fontWeight: 600, margin: '3px 0 0' }}>
-                    Trao đổi riêng về bé{' '}
-                    <strong style={{ color: '#1B6B32' }}>{selected.student?.fullName}</strong>
-                    {selected.student?.className ? ` · Lớp ${selected.student.className}` : ''}
-                  </p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="hn-chat-header-actions">
+                  {isTeacher ? (
+                    <Link to="/daily-care" className="hn-context-link">
+                      Sổ chăm sóc
+                    </Link>
+                  ) : (
+                    <Link to="/parent-care" className="hn-context-link">
+                      Sổ bé
+                    </Link>
+                  )}
                   {otherPhone && (
                     <a
                       href={`tel:${otherPhone}`}
                       className="button button-secondary"
-                      style={{ padding: '7px 12px', fontSize: '12.5px' }}
-                      title={`Gọi điện trực tiếp: ${otherPhone}`}
+                      style={{ padding: '6px 10px', fontSize: '12.5px' }}
+                      title={`Gọi: ${otherPhone}`}
                     >
                       <Icon name="phone" size={14} />
                       <span>{otherPhone}</span>
@@ -992,71 +1013,16 @@ export default function Messages() {
                   <button
                     type="button"
                     className="button button-secondary"
-                    style={{ padding: '7px 12px', fontSize: '12.5px' }}
+                    style={{ padding: '6px 10px', fontSize: '12.5px' }}
                     disabled={archivingChat}
                     aria-busy={archivingChat}
                     onClick={toggleArchive}
                   >
                     <Icon name="archive" size={14} />
                     <span>
-                      {archivingChat
-                        ? 'Đang xử lý...'
-                        : activeTab === 'archived'
-                          ? 'Khôi phục hộp thư'
-                          : 'Lưu trữ'}
+                      {archivingChat ? '...' : activeTab === 'archived' ? 'Khôi phục' : 'Lưu trữ'}
                     </span>
                   </button>
-                </div>
-              </div>
-
-              {/* Thẻ ngữ cảnh thông minh của Bé (Lớp, Cảnh báo Dị ứng thực phẩm & Lối tắt nghiệp vụ) */}
-              <div className="hn-chat-student-context-bar">
-                <div className="hn-chat-context-badges">
-                  <span className="hn-context-chip">
-                    <Icon name="students" size={14} />
-                    <span>
-                      <strong>{selected.student?.fullName}</strong>
-                      {selected.student?.studentCode ? ` (${selected.student.studentCode})` : ''}
-                    </span>
-                  </span>
-                  {activeAllergies.length > 0 ? (
-                    <span className="hn-context-chip allergy-alert">
-                      <Icon name="alertTriangle" size={14} />
-                      <span>Lưu ý dị ứng: {activeAllergies.join(', ')}</span>
-                    </span>
-                  ) : (
-                    <span className="hn-context-chip safe">
-                      <Icon name="check" size={13} />
-                      <span>Không ghi nhận dị ứng thực phẩm</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="hn-chat-context-links">
-                  {isTeacher ? (
-                    <>
-                      <Link to="/daily-care" className="hn-context-link">
-                        Sổ chăm sóc lớp
-                      </Link>
-                      <Link to="/attendance" className="hn-context-link">
-                        Điểm danh &amp; Trả trẻ
-                      </Link>
-                      {selected.student?._id && (
-                        <Link to={`/students/${selected.student._id}`} className="hn-context-link">
-                          Hồ sơ bé →
-                        </Link>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <Link to="/parent-care" className="hn-context-link">
-                        Sổ chăm sóc bé
-                      </Link>
-                      <Link to="/parent-portal" className="hn-context-link">
-                        Đón trẻ &amp; Xin nghỉ →
-                      </Link>
-                    </>
-                  )}
                 </div>
               </div>
 
@@ -1093,44 +1059,71 @@ export default function Messages() {
                       );
                     }
                     const item = row.item;
-                    const mine = String(item.senderId) === String(currentUser._id);
+                    const rawSenderId = String(item.senderId?._id || item.senderId || '');
+                    const mine =
+                      typeof item.isMine === 'boolean'
+                        ? item.isMine
+                        : Boolean(myUserId && rawSenderId === myUserId);
+                    const peerFullName = selected.otherUser?.profile?.fullName || 'Người gửi';
+                    const peerRoleLabel = selected.otherUser?.relationLabel || (isTeacher ? 'Phụ huynh' : 'Giáo viên');
                     return (
-                      <article
-                        key={item._id}
-                        className={`chat-bubble ${mine ? 'mine' : ''} ${item.deleted ? 'deleted' : ''}`}
-                      >
-                        {item.deleted ? (
-                          <p className="chat-deleted-text">Tin nhắn đã được thu hồi</p>
-                        ) : (
-                          <p style={{ fontSize: '14.5px', lineHeight: 1.55 }}>{item.body}</p>
+                      <div key={item._id} className={`hn-msg-row ${mine ? 'is-mine' : 'is-other'}`}>
+                        {!mine && (
+                          <span className="hn-msg-peer-avatar" aria-hidden="true">
+                            {peerFullName.charAt(0).toUpperCase()}
+                          </span>
                         )}
-                        <div className="chat-message-meta">
-                          <time dateTime={item.createdAt} style={{ fontSize: '12px' }}>
-                            {timeLabel(item.createdAt)}
-                            {item.edited ? ' · Đã chỉnh sửa' : ''}
-                          </time>
-                          {mine && !item.deleted && (
-                            <span className="chat-message-actions">
-                              <button
-                                type="button"
-                                disabled={Boolean(recallingMessageId)}
-                                onClick={() => beginEdit(item)}
-                              >
-                                Sửa
-                              </button>
-                              <button
-                                type="button"
-                                className="danger"
-                                disabled={Boolean(recallingMessageId)}
-                                aria-busy={recallingMessageId === String(item._id)}
-                                onClick={() => removeMessage(item)}
-                              >
-                                {recallingMessageId === String(item._id) ? 'Đang thu hồi...' : 'Thu hồi'}
-                              </button>
-                            </span>
+                        <article
+                          className={`chat-bubble ${mine ? 'mine' : 'other'} ${item.deleted ? 'deleted' : ''}`}
+                        >
+                          <div className="hn-msg-sender-line">
+                            {mine ? (
+                              <span className="hn-msg-you-badge">Bạn</span>
+                            ) : (
+                              <>
+                                <strong className="hn-msg-peer-name">{peerFullName}</strong>
+                                <span className="hn-msg-peer-role">{peerRoleLabel}</span>
+                              </>
+                            )}
+                          </div>
+                          {item.deleted ? (
+                            <p className="chat-deleted-text">Tin nhắn đã thu hồi</p>
+                          ) : (
+                            <p className="hn-msg-body-text">{item.body}</p>
                           )}
-                        </div>
-                      </article>
+                          <div className="chat-message-meta">
+                            <time dateTime={item.createdAt}>
+                              {timeLabel(item.createdAt)}
+                              {item.edited ? ' · Đã sửa' : ''}
+                            </time>
+                            {mine && !item.deleted && (
+                              <span className="hn-msg-delivery-state">
+                                {item.readAt ? '✓✓ Đã xem' : '✓ Đã gửi'}
+                              </span>
+                            )}
+                            {mine && !item.deleted && (
+                              <span className="chat-message-actions">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(recallingMessageId)}
+                                  onClick={() => beginEdit(item)}
+                                >
+                                  Sửa
+                                </button>
+                                <button
+                                  type="button"
+                                  className="danger"
+                                  disabled={Boolean(recallingMessageId)}
+                                  aria-busy={recallingMessageId === String(item._id)}
+                                  onClick={() => removeMessage(item)}
+                                >
+                                  {recallingMessageId === String(item._id) ? '...' : 'Thu hồi'}
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                        </article>
+                      </div>
                     );
                   })
                 ) : (
@@ -1241,21 +1234,13 @@ export default function Messages() {
             <div className="hn-chat-smart-launchpad">
               <div className="hn-launchpad-hero">
                 <span className="hn-chat-welcome-badge">
-                  <Icon name="chat" size={32} />
+                  <Icon name="chat" size={30} />
                 </span>
-                <h2>
-                  {isTeacher
-                    ? 'Trao đổi trực tiếp & chu đáo cùng Phụ huynh học sinh'
-                    : 'Kết nối trực tiếp cùng Giáo viên phụ trách lớp của bé'}
-                </h2>
+                <h2>{isTeacher ? 'Chọn Phụ huynh để nhắn tin' : 'Chọn Giáo viên lớp của bé'}</h2>
                 <p>
                   {contacts.length > 0
-                    ? isTeacher
-                      ? 'Chọn ngay một Phụ huynh bên dưới để mở cuộc trò chuyện 1-1 kèm thông tin sức khỏe & dị ứng của bé, không cần tìm kiếm qua nhiều bước.'
-                      : 'Chọn ngay Giáo viên chủ nhiệm hoặc Giáo viên phụ lớp bên dưới để gửi lời dặn ăn ngủ, sức khỏe hoặc lịch đón bé hôm nay.'
-                    : isTeacher
-                      ? 'Khi học sinh trong lớp của bạn đã có tài khoản Phụ huynh (gắn SĐT hoặc Email), danh sách liên hệ 1 chạm sẽ hiển thị ngay tại đây.'
-                      : 'Danh sách Giáo viên phụ trách lớp của bé sẽ tự động hiển thị tại đây ngay khi nhà trường hoàn tất phân công lớp.'}
+                    ? 'Bấm vào liên hệ bên dưới để mở ngay hội thoại 1-1.'
+                    : 'Danh bạ tự động hiển thị khi học sinh trong lớp đã gắn tài khoản Phụ huynh.'}
                 </p>
               </div>
 

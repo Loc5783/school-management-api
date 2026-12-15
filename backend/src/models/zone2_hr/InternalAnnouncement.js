@@ -5,6 +5,35 @@ const schema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Tenant'
   },
+  campusScope: {
+    type: String,
+    enum: ['all', 'campus'],
+    default: 'all'
+  },
+  campusCode: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: '',
+    index: true
+  },
+  campus: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  createdByName: {
+    type: String,
+    trim: true,
+    maxlength: 140,
+    default: ''
+  },
+  createdByRoleLabel: {
+    type: String,
+    trim: true,
+    maxlength: 120,
+    default: ''
+  },
   category: { type: String, enum: ['shift', 'meeting', 'general', 'directive'], required: true },
   title: { type: String, trim: true, required: true, maxlength: 160 },
   message: { type: String, trim: true, required: true, maxlength: 2000 },

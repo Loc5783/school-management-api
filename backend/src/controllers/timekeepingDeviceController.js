@@ -9,8 +9,18 @@ const DeviceSyncLog = require('../models/zone2_hr/DeviceSyncLog');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const User = require('../models/zone1_system/User');
 const AuditLog = require('../models/zone1_system/AuditLog');
+const Employee = require('../models/zone2_hr/Employee');
+const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const Tenant = require('../models/zone1_system/Tenant');
+const {
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
 const { testDeviceConnection, syncDeviceEvents } = require('../services/hikvisionSyncService');
 const { validateDeviceHost } = require('../services/hikvisionIsapiService');
 const biometricSyncService = require('../services/hikvisionBiometricSyncService');
@@ -109,13 +119,124 @@ async function resolveTenantCode(req, tenantId) {
 }
 
 /**
- * List all timekeeping devices for current tenant.
+ * Đảm bảo `req.tenant` đã được nạp đầy đủ danh sách `campuses` để áp dụng cách ly phân hiệu cho máy chấm công.
+ */
+async function ensureReqTenantForDevice(req, tenantId) {
+  if (!req.tenant && tenantId && mongoose.isValidObjectId(tenantId)) {
+    const tenantDoc = await Tenant.findById(tenantId).select('code name campuses quotas webhookSecret').lean();
+    if (tenantDoc) {
+      req.tenant = tenantDoc;
+      req.campusContext = null;
+    }
+  }
+}
+
+/**
+ * Sinh điều kiện lọc MongoDB cho `TimekeepingDevice` theo phân hiệu hiệu lực (khớp cả tên và mã phân hiệu).
+ */
+function buildDeviceCampusFilter(targetCampus) {
+  if (!targetCampus) return {};
+  const baseCond = buildCampusMongoCondition(targetCampus, { hasCodeField: false, hasNameField: true });
+  const code = String(targetCampus.code || '').trim().toUpperCase();
+  if (!code) return baseCond;
+  const escapedCode = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const codeRegex = new RegExp(`^${escapedCode}$`, 'i');
+  if (baseCond.$or) {
+    return { $or: [...baseCond.$or, { campus: codeRegex }, { campusCode: code }] };
+  }
+  return { $or: [baseCond, { campus: codeRegex }, { campusCode: code }] };
+}
+
+/**
+ * Kiểm tra quyền thao tác của người dùng lên một thiết bị chấm công cụ thể.
+ * Tài khoản bị khóa phân hiệu chỉ được xem/sửa/đồng bộ thiết bị thuộc đúng phân hiệu của mình.
+ */
+function assertDeviceCampusAccess(req, device) {
+  if (!device) return;
+  const ctx = getReqCampusContext(req);
+  if (!ctx.isBranchLocked) return;
+  const rawDeviceCampus = String(device.campusCode || device.campus || '').trim();
+  if (rawDeviceCampus.toUpperCase() === 'ALL') {
+    const err = new Error('Thiết bị dùng chung toàn trường chỉ do Quản trị viên cấp Cơ sở chính cấu hình.');
+    err.statusCode = 403;
+    err.code = 'CAMPUS_ACCESS_FORBIDDEN';
+    throw err;
+  }
+  assertCampusWriteAccess(req, rawDeviceCampus);
+}
+
+/**
+ * Kiểm tra quyền ánh xạ / tải ảnh sinh trắc của một đối tượng (`EMPLOYEE` hoặc `STUDENT`) theo phạm vi phân hiệu.
+ */
+async function assertSubjectCampusAccess(req, tenantId, subjectType, subjectId) {
+  const ctx = getReqCampusContext(req);
+  if (!ctx.isBranchLocked || !mongoose.isValidObjectId(subjectId)) return;
+  const cleanType = String(subjectType || '').trim().toUpperCase();
+  if (cleanType === 'EMPLOYEE') {
+    const [empDoc, userDoc] = await Promise.all([
+      Employee.findOne({ tenantId, $or: [{ _id: subjectId }, { userId: subjectId }] })
+        .select('campus campusCode')
+        .lean(),
+      User.findOne({ _id: subjectId, tenantId })
+        .select('employeeInfo.campus employeeInfo.campusCode')
+        .lean()
+    ]);
+    if (empDoc || userDoc) {
+      assertCampusWriteAccess(
+        req,
+        empDoc?.campusCode || userDoc?.employeeInfo?.campusCode || empDoc?.campus || userDoc?.employeeInfo?.campus
+      );
+    }
+  } else if (cleanType === 'STUDENT') {
+    const stDoc = await Student.findOne({ _id: subjectId, tenantId }).select('classroomId').lean();
+    if (!stDoc) return;
+    if (!stDoc.classroomId) {
+      if (!ctx.isMainCampus) {
+        const err = new Error('Tài khoản phân hiệu không có quyền thao tác sinh trắc cho học sinh chưa xếp lớp thuộc Cơ sở chính');
+        err.statusCode = 403;
+        err.code = 'CAMPUS_ACCESS_FORBIDDEN';
+        throw err;
+      }
+      return;
+    }
+    const clsDoc = await Classroom.findOne({ _id: stDoc.classroomId, tenantId }).select('campus campusCode').lean();
+    if (clsDoc) {
+      assertCampusWriteAccess(req, clsDoc.campusCode || clsDoc.campus);
+    }
+  }
+}
+
+/**
+ * Tải thiết bị trong phạm vi `tenantId` và kiểm tra quyền phân hiệu của người gọi.
+ */
+async function loadAuthorizedDeviceOrThrow(req, tenantId, deviceId) {
+  if (!mongoose.isValidObjectId(deviceId)) {
+    const err = new Error('ID thiết bị không hợp lệ');
+    err.statusCode = 400;
+    throw err;
+  }
+  await ensureReqTenantForDevice(req, tenantId);
+  const device = await TimekeepingDevice.findOne({ _id: deviceId, tenantId });
+  if (!device) {
+    const err = new Error('Không tìm thấy thiết bị trong trường này');
+    err.statusCode = 404;
+    throw err;
+  }
+  assertDeviceCampusAccess(req, device);
+  return device;
+}
+
+/**
+ * List all timekeeping devices for current tenant (scoped by campus).
  */
 async function listDevices(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const deviceFilter = mergeFilterWithCampus({ tenantId }, buildDeviceCampusFilter(targetCampus));
     const [devices, schoolCode, tenantDoc] = await Promise.all([
-      TimekeepingDevice.find({ tenantId }).sort({ createdAt: -1 }),
+      TimekeepingDevice.find(deviceFilter).sort({ createdAt: -1 }),
       resolveTenantCode(req, tenantId),
       Tenant.findById(tenantId).select('code webhookSecret')
     ]);
@@ -176,10 +297,12 @@ async function listDevices(req, res) {
 async function createDevice(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
     const {
       deviceCode,
       name,
       campus = 'Cơ sở chính',
+      campusCode,
       location = 'Sảnh đón trẻ',
       vendor = 'HIKVISION',
       model = 'DS-K1T320MX',
@@ -211,6 +334,9 @@ async function createDevice(req, res) {
         message: 'Client không được phép chỉ định credentialKey. Hệ thống tự động xác định theo trường.'
       });
     }
+
+    const validCampus = assertCampusWriteAccess(req, campusCode || (Object.hasOwn(req.body || {}, 'campus') ? campus : ''));
+    const resolvedCampusName = validCampus.name;
 
     if (!deviceCode || !name || !host) {
       return res.status(400).json({
@@ -288,8 +414,9 @@ async function createDevice(req, res) {
         $or: sameCampusConditions
       });
       if (existingSameCampus) {
+        assertDeviceCampusAccess(req, existingSameCampus);
         existingSameCampus.name = String(name).trim();
-        existingSameCampus.campus = String(campus || 'Cơ sở chính').trim() || 'Cơ sở chính';
+        existingSameCampus.campus = resolvedCampusName;
         existingSameCampus.location = String(location || 'Sảnh đón trẻ').trim();
         existingSameCampus.model = String(connectorVerifiedInfo?.model || model).trim();
         existingSameCampus.host = host.trim();
@@ -373,7 +500,7 @@ async function createDevice(req, res) {
       tenantId,
       deviceCode: cleanDeviceCode,
       name: String(name).trim(),
-      campus: String(campus || 'Cơ sở chính').trim() || 'Cơ sở chính',
+      campus: resolvedCampusName,
       location: String(location || 'Sảnh đón trẻ').trim(),
       vendor,
       model: String(connectorVerifiedInfo?.model || model).trim(),
@@ -452,10 +579,12 @@ async function getDeviceById(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const unmappedCount = await RawAttendanceEvent.countDocuments({
       deviceId: device.deviceCode,
@@ -483,15 +612,18 @@ async function getDeviceById(req, res) {
  * Update device details.
  */
 async function updateDevice(req, res) {
+  let device = null;
   try {
     const tenantId = assertTenantContext(req);
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
-    const device = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
+    await ensureReqTenantForDevice(req, tenantId);
+    device = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị' });
     }
+    assertDeviceCampusAccess(req, device);
 
     // Strict contract: Client is NOT allowed to specify or update credentialKey
     if (req.body.credentialKey !== undefined) {
@@ -530,7 +662,10 @@ async function updateDevice(req, res) {
       device.host = host.trim();
     }
     if (name) device.name = String(name).trim();
-    if (campus !== undefined) device.campus = String(campus || 'Cơ sở chính').trim() || 'Cơ sở chính';
+    if (campus !== undefined || req.body?.campusCode !== undefined) {
+      const nextValidCampus = assertCampusWriteAccess(req, req.body?.campusCode || campus);
+      device.campus = nextValidCampus.name;
+    }
     if (location !== undefined) device.location = String(location || '').trim();
     if (model) device.model = String(model).trim();
     if (serialNumber !== undefined) {
@@ -652,9 +787,14 @@ async function deleteDevice(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
-    const DeviceSyncLog = require('../models/zone2_hr/DeviceSyncLog');
+    await ensureReqTenantForDevice(req, tenantId);
+    const targetDevice = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
+    if (!targetDevice) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
+    }
+    assertDeviceCampusAccess(req, targetDevice);
     const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
-    const deleted = await TimekeepingDevice.findOneAndDelete({ _id: req.params.id, tenantId });
+    const deleted = await TimekeepingDevice.findOneAndDelete({ _id: targetDevice._id, tenantId });
     if (!deleted) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
@@ -689,10 +829,12 @@ async function testDeviceConn(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const result = await testDeviceConnection(device);
     return res.json({ success: result.success, ...result });
@@ -714,10 +856,12 @@ async function triggerDeviceSync(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: req.params.id, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const result = await syncDeviceEvents(device, {
       actorId: req.user?._id,
@@ -748,10 +892,12 @@ async function listPersonMappings(req, res) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
 
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: deviceId, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const mappings = await AttendanceDevicePersonMapping.find({ tenantId, deviceId: device._id })
       .populate('userId', 'username profile role employeeInfo')
@@ -794,10 +940,13 @@ async function upsertPersonMapping(req, res) {
       return res.status(400).json({ success: false, message: 'subjectType phải là EMPLOYEE hoặc STUDENT' });
     }
 
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: deviceId, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
+    assertDeviceCampusAccess(req, device);
+    await assertSubjectCampusAccess(req, tenantId, subjectType, subjectId);
 
     let verifiedUser = null;
     let verifiedEmployee = null;
@@ -955,10 +1104,12 @@ async function deletePersonMapping(req, res) {
       return res.status(400).json({ success: false, message: 'ID thiết bị hoặc ID ánh xạ không hợp lệ' });
     }
 
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: deviceId, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const result = await AttendanceDevicePersonMapping.findOneAndDelete({
       _id: mappingId,
@@ -970,8 +1121,8 @@ async function deletePersonMapping(req, res) {
     }
 
     return res.json({ success: true, message: 'Đã xóa bản ghi ánh xạ' });
-  } catch {
-    return res.status(500).json({ success: false, message: 'Lỗi xóa ánh xạ người' });
+    } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, code: err.code, message: err.message || 'Lỗi xóa ánh xạ người' });
   }
 }
 
@@ -986,10 +1137,12 @@ async function getSyncLogs(req, res) {
       return res.status(400).json({ success: false, message: 'ID thiết bị không hợp lệ' });
     }
 
+    await ensureReqTenantForDevice(req, tenantId);
     const device = await TimekeepingDevice.findOne({ _id: deviceId, tenantId });
     if (!device) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thiết bị trong trường này' });
     }
+    assertDeviceCampusAccess(req, device);
 
     const logs = await DeviceSyncLog.find({ tenantId, deviceId: device._id })
       .sort({ startedAt: -1 })
@@ -1011,12 +1164,38 @@ async function getSyncLogs(req, res) {
 async function getUnmappedEvents(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    const tenantObjectId = mongoose.isValidObjectId(tenantId)
+      ? new mongoose.Types.ObjectId(String(tenantId))
+      : tenantId;
     const filter = {
-      tenantId,
+      tenantId: tenantObjectId,
       mappingStatus: 'UNMAPPED'
     };
+    const targetCampus = resolveEffectiveReadCampus(req);
     const deviceCode = req.params.deviceCode || req.query.deviceCode;
-    if (deviceCode) {
+    if (targetCampus) {
+      const campusDevices = await TimekeepingDevice.find(
+        mergeFilterWithCampus({ tenantId }, buildDeviceCampusFilter(targetCampus))
+      )
+        .select('deviceCode')
+        .lean();
+      const allowedCodes = campusDevices.map((d) => d.deviceCode);
+      if (deviceCode) {
+        const cleanReqCode = String(deviceCode).trim();
+        if (!allowedCodes.includes(cleanReqCode)) {
+          if (getReqCampusContext(req).isBranchLocked) {
+            const foreignDevice = await TimekeepingDevice.findOne({ tenantId, deviceCode: cleanReqCode }).lean();
+            if (foreignDevice) assertDeviceCampusAccess(req, foreignDevice);
+          }
+          filter.deviceId = { $in: [] };
+        } else {
+          filter.deviceId = cleanReqCode;
+        }
+      } else {
+        filter.deviceId = { $in: allowedCodes };
+      }
+    } else if (deviceCode) {
       filter.deviceId = String(deviceCode).trim();
     }
 
@@ -1042,7 +1221,7 @@ async function getUnmappedEvents(req, res) {
 
     return res.json({ success: true, data: unmapped });
   } catch (err) {
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
       code: err.code || 'GET_UNMAPPED_FAILED',
       message: err.message || 'Lỗi tải danh sách sự kiện chưa ánh xạ'
@@ -1056,6 +1235,11 @@ async function getUnmappedEvents(req, res) {
 async function simulateWebhook(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    if (req.body?.deviceCode && getReqCampusContext(req).isBranchLocked) {
+      const targetDev = await TimekeepingDevice.findOne({ tenantId, deviceCode: String(req.body.deviceCode).trim().toUpperCase() }).lean();
+      if (targetDev) assertDeviceCampusAccess(req, targetDev);
+    }
     const schoolCode = await resolveTenantCode(req, tenantId);
     if (!schoolCode) {
       return res.status(404).json({
@@ -1102,6 +1286,14 @@ async function simulateWebhook(req, res) {
 async function rotateWebhookSecret(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    if (getReqCampusContext(req).isBranchLocked) {
+      return res.status(403).json({
+        success: false,
+        code: 'CAMPUS_ACCESS_FORBIDDEN',
+        message: 'Chỉ Quản trị viên hoặc Hiệu trưởng cấp Cơ sở chính mới được xoay vòng khóa bí mật Webhook toàn trường.'
+      });
+    }
     const tenantDoc = await Tenant.findById(tenantId);
     if (!tenantDoc) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy trường học' });
@@ -1152,7 +1344,15 @@ async function rotateWebhookSecret(req, res) {
 async function getBiometricOverview(req, res) {
   try {
     const tenantId = assertTenantContext(req);
-    const data = await biometricSyncService.getBiometricOverview(tenantId, req.query || {}, sanitizeDevice);
+    await ensureReqTenantForDevice(req, tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const overviewQuery = targetCampus
+      ? { ...(req.query || {}), campus: targetCampus.name, campusCode: targetCampus.code }
+      : (req.query || {});
+    const data = await biometricSyncService.getBiometricOverview(tenantId, overviewQuery, sanitizeDevice);
+    if (targetCampus && Array.isArray(data?.devices)) {
+      data.devices = data.devices.filter((d) => recordMatchesCampus(targetCampus, d.campus, d.campusCode));
+    }
     const dynamicOrigin = resolveDynamicPublicBaseUrl(req, req.header('Origin') || '');
     const canSeeWebhookSecret = ['admin', 'principal'].includes(req.user?.role);
     if (data?.webhookMeta) {
@@ -1211,6 +1411,7 @@ async function checkDeviceCapacity(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
     }
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const health = await biometricSyncService.checkDeviceCapacityAndHealth(tenantId, req.params.id);
     return res.json({
       success: Boolean(health.online),
@@ -1229,6 +1430,7 @@ async function checkDeviceCapacity(req, res) {
 async function pullUsersFromDevice(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const overwriteExistingFaces =
       req.body?.overwriteExistingFaces !== undefined ? Boolean(req.body.overwriteExistingFaces) : true;
 
@@ -1254,6 +1456,7 @@ async function pullUsersFromDevice(req, res) {
 async function pushSmartSyncToDevice(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const report = await biometricSyncService.syncSmartToDevices(tenantId, {
       deviceId: req.params.id,
       fastDelta: req.body?.fastDelta !== false,
@@ -1278,9 +1481,18 @@ async function pushSmartSyncToDevice(req, res) {
 async function syncAllDevicesSmart(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    if (req.body?.deviceId) {
+      await loadAuthorizedDeviceOrThrow(req, tenantId, req.body.deviceId);
+    }
+    let effectiveCampus = req.body?.campus || null;
+    if (getReqCampusContext(req).isBranchLocked) {
+      const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+      effectiveCampus = validCampus.name;
+    }
     const report = await biometricSyncService.syncSmartToDevices(tenantId, {
       deviceId: req.body?.deviceId || null,
-      campus: req.body?.campus || null,
+      campus: effectiveCampus,
       fastDelta: req.body?.fastDelta !== false,
       forceFullSync: Boolean(req.body?.forceFullSync),
       actorId: req.user?._id
@@ -1302,9 +1514,18 @@ async function syncAllDevicesSmart(req, res) {
 async function pullAllDevicesFast(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    if (req.body?.deviceId) {
+      await loadAuthorizedDeviceOrThrow(req, tenantId, req.body.deviceId);
+    }
+    let effectiveCampus = req.body?.campus || null;
+    if (getReqCampusContext(req).isBranchLocked) {
+      const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+      effectiveCampus = validCampus.name;
+    }
     const report = await biometricSyncService.pullAllFromDevices(tenantId, {
       deviceId: req.body?.deviceId || null,
-      campus: req.body?.campus || null,
+      campus: effectiveCampus,
       overwriteExistingFaces: req.body?.overwriteExistingFaces !== undefined ? Boolean(req.body.overwriteExistingFaces) : false,
       includeEvents: req.body?.includeEvents !== false,
       actorId: req.user?._id
@@ -1326,10 +1547,19 @@ async function pullAllDevicesFast(req, res) {
 async function quickBidirectionalSync(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
     const deviceId = req.params.id || req.body?.deviceId || null;
+    if (deviceId) {
+      await loadAuthorizedDeviceOrThrow(req, tenantId, deviceId);
+    }
+    let effectiveCampus = req.body?.campus || null;
+    if (getReqCampusContext(req).isBranchLocked) {
+      const validCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+      effectiveCampus = validCampus.name;
+    }
     const report = await biometricSyncService.quickBidirectionalSync(tenantId, {
       deviceId,
-      campus: req.body?.campus || null,
+      campus: effectiveCampus,
       actorId: req.user?._id
     });
     const sec = Math.max(0.1, Math.round((report.durationMs / 1000) * 10) / 10);
@@ -1353,6 +1583,8 @@ async function linkPulledDeviceUser(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
     }
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
+    await assertSubjectCampusAccess(req, tenantId, req.body?.subjectType, req.body?.subjectId);
     const result = await biometricSyncService.linkPulledDeviceUserToSubject(tenantId, req.params.id, {
       externalPersonId: req.body?.externalPersonId,
       subjectType: req.body?.subjectType,
@@ -1380,6 +1612,7 @@ async function importPulledUsersToWeb(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Mã thiết bị máy chấm công không hợp lệ.' });
     }
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const result = await biometricSyncService.importPulledUsersToWebRoster(tenantId, req.params.id, {
       externalPersonIds: req.body?.externalPersonIds || [],
       importAll: Boolean(req.body?.importAll),
@@ -1404,6 +1637,7 @@ async function importPulledUsersToWeb(req, res) {
 async function pruneDeviceInactiveSlots(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const result = await biometricSyncService.pruneInactiveUsersOnDevice(tenantId, req.params.id);
     return res.json({
       success: true,
@@ -1422,6 +1656,7 @@ async function pruneDeviceInactiveSlots(req, res) {
 async function unlockDeviceDoor(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const rawDoor = req.body?.doorNo !== undefined ? Number(req.body.doorNo) : 1;
     if (!Number.isInteger(rawDoor) || rawDoor < 1 || rawDoor > 8) {
       return res.status(400).json({
@@ -1444,7 +1679,9 @@ async function unlockDeviceDoor(req, res) {
 async function uploadBiometricFace(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
     const { subjectType, subjectId } = req.params;
+    await assertSubjectCampusAccess(req, tenantId, subjectType, subjectId);
     const { imageBase64, source = 'UPLOAD' } = req.body || {};
 
     const saved = await biometricSyncService.saveBiometricFacePhoto({
@@ -1473,7 +1710,9 @@ async function uploadBiometricFace(req, res) {
 async function removeBiometricFace(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
     const { subjectType, subjectId } = req.params;
+    await assertSubjectCampusAccess(req, tenantId, subjectType, subjectId);
     await biometricSyncService.deleteBiometricFacePhoto({ tenantId, subjectType, subjectId });
     return res.json({
       success: true,
@@ -1491,7 +1730,12 @@ async function removeBiometricFace(req, res) {
 async function pushSingleBiometricPerson(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
     const { subjectType, subjectId } = req.params;
+    await assertSubjectCampusAccess(req, tenantId, subjectType, subjectId);
+    if (req.body?.deviceId) {
+      await loadAuthorizedDeviceOrThrow(req, tenantId, req.body.deviceId);
+    }
     const result = await biometricSyncService.pushSinglePersonToCampusDevices(tenantId, {
       subjectType,
       subjectId,
@@ -1625,6 +1869,7 @@ async function enrichConnectorLanScan(req, res) {
 async function prepareConnectorAction(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const taskPayload = await biometricSyncService.prepareConnectorDeviceTask(
       tenantId,
       req.params.id,
@@ -1668,6 +1913,7 @@ async function prepareConnectorAction(req, res) {
 async function ingestConnectorPull(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const result = await biometricSyncService.ingestConnectorPulledPayload(tenantId, req.params.id, {
       ...(req.body || {}),
       actorId: req.user?._id
@@ -1692,6 +1938,7 @@ async function ingestConnectorPull(req, res) {
 async function completeConnectorPush(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const result = await biometricSyncService.completeConnectorPushedPayload(tenantId, req.params.id, {
       ...(req.body || {}),
       actorId: req.user?._id
@@ -1716,6 +1963,7 @@ async function completeConnectorPush(req, res) {
 async function configureDeviceWebhook(req, res) {
   try {
     const tenantId = assertTenantContext(req);
+    await loadAuthorizedDeviceOrThrow(req, tenantId, req.params.id);
     const publicBaseUrl = resolveDynamicPublicBaseUrl(req, req.body?.clientOrigin || req.header('Origin') || '');
     const result = await biometricSyncService.configureDeviceWebhookEndpoint(tenantId, req.params.id, {
       publicBaseUrl,

@@ -36,6 +36,7 @@ const {
 } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { buildCampusMongoCondition, mergeFilterWithCampus } = require('./campusScopeService');
 
 const VSATTP_WARNING_DAYS = 30;
 
@@ -266,7 +267,13 @@ const toLunchItems = (lunch = {}, listKey, legacyKey) =>
  */
 const MAX_STOCK_RESERVATION_DAYS = 7;
 
-const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate = new Date(), skipStockReservation = false }) => {
+const calculateDailyProcurementPlan = async ({
+    dateKey,
+    tenantId = null,
+    classroomIds = null,
+    nowDate = new Date(),
+    skipStockReservation = false
+}) => {
     const resolvedDate = dateKey || getWorkDate(nowDate, DEFAULT_SCHOOL_TIMEZONE);
     if (!isValidWorkDate(resolvedDate)) {
         throw buildHttpError('Ngày lập dự trù mua nguyên liệu không hợp lệ (YYYY-MM-DD)', 400);
@@ -289,10 +296,12 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
         : { tenantId: null };
 
     // Bước 1: Gom toàn bộ dữ liệu Thực đơn, Suất ăn từng bữa, Kho & Đối tác NCC trong 1 lượt Promise.all (không N+1)
+    const menuScopeFilter = Array.isArray(classroomIds) ? { classroomId: { $in: classroomIds } } : {};
     const [servingPlan, publishedMenus, activeLots, allIngredients, rawSuppliers] = await Promise.all([
-        calculateDailyServingPlan(resolvedDate, null, tenantId, { nowDate }),
+        calculateDailyServingPlan(resolvedDate, classroomIds, tenantId, { nowDate }),
         Menu.find({
             ...tenantFilter,
+            ...menuScopeFilter,
             status: 'published',
             startDate: { $lt: nextDayStart },
             endDate: { $gte: serviceDayStart }
@@ -577,6 +586,7 @@ const calculateDailyProcurementPlan = async ({ dateKey, tenantId = null, nowDate
             const earlierPlan = await calculateDailyProcurementPlan({
                 dateKey: cursor,
                 tenantId,
+                classroomIds,
                 nowDate,
                 skipStockReservation: true
             });
@@ -767,7 +777,8 @@ const receiveDailyProcurementBatch = async ({
     tenantFilter,
     tenantId = null,
     createBatchNumber,
-    nowDate = new Date()
+    nowDate = new Date(),
+    campusInfo = null
 }) => {
     const todayKey = getWorkDate(nowDate, DEFAULT_SCHOOL_TIMEZONE);
     const todayStart = startOfWorkDate(todayKey, DEFAULT_SCHOOL_TIMEZONE);
@@ -815,10 +826,14 @@ const receiveDailyProcurementBatch = async ({
     }
     const deliveryNoteCode = String(payload.deliveryNoteCode || '').trim().slice(0, 80);
 
-    // Chốt chặn vòng đời: Ca bếp đã chốt sổ cuối ngày (`KitchenDayClosing`) hoặc Kỳ kế toán đã khóa (`AccountingPeriod`)
+    // Chốt chặn vòng đời: Ca bếp phân hiệu đã chốt sổ cuối ngày (`KitchenDayClosing`) hoặc Kỳ kế toán đã khóa (`AccountingPeriod`)
     const currentAccountingMonth = todayKey.slice(0, 7);
+    const closingCampusCond = campusInfo?.campus
+        ? buildCampusMongoCondition(campusInfo.campus)
+        : (campusInfo?.code ? { campusCode: campusInfo.code } : {});
+    const closingQuery = mergeFilterWithCampus({ ...tenantFilter, dateKey: serviceDate }, closingCampusCond);
     const [isKitchenClosed, isAccountingClosed] = await Promise.all([
-        KitchenDayClosing.exists({ ...tenantFilter, dateKey: serviceDate }),
+        KitchenDayClosing.exists(closingQuery),
         payload.syncAccountingOrder !== false
             ? AccountingPeriod.exists({ ...tenantFilter, month: currentAccountingMonth, status: 'closed' })
             : Promise.resolve(false)
@@ -983,8 +998,8 @@ const receiveDailyProcurementBatch = async ({
     const txResult = await runSafeTransaction(async (session) => {
         const sessionOpt = session ? { session } : undefined;
 
-        // Tái kiểm tra khóa ca bếp & khóa kỳ kế toán bên trong Transaction chống race condition
-        const txKitchenClosed = await KitchenDayClosing.exists({ ...tenantFilter, dateKey: serviceDate }).session(session);
+        // Tái kiểm tra khóa ca bếp phân hiệu & khóa kỳ kế toán bên trong Transaction chống race condition
+        const txKitchenClosed = await KitchenDayClosing.exists(closingQuery).session(session);
         if (txKitchenClosed) {
             throw buildHttpError(
                 `Ca bếp ngày ${serviceDate.split('-').reverse().join('/')} đã chốt sổ đối chiếu cuối ngày, không thể nghiệm thu phát sinh thêm nguyên liệu vào ca bếp này.`,
@@ -1277,6 +1292,8 @@ const receiveDailyProcurementBatch = async ({
 
             const [procReq] = await ProcurementRequest.create([{
                 ...(tenantId ? { tenantId } : {}),
+                campusCode: campusInfo?.code || 'CS-CHINH',
+                campus: campusInfo?.name || 'Cơ sở chính',
                 requesterId: userCtx._id,
                 requesterName: actorName,
                 requesterDepartment: 'Bếp ăn Bán trú',

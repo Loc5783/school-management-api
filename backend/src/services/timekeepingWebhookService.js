@@ -428,7 +428,9 @@ const resolveTenantAndDevice = async ({
     }
 
     const cleanExplicitCode = rawDeviceCode ? String(rawDeviceCode).trim().toUpperCase() : '';
-    const isDefaultSimCode = isInternalSimulator && (!cleanExplicitCode || cleanExplicitCode === 'SIMULATOR-WEB');
+    const isDefaultSimCode =
+      isInternalSimulator &&
+      (!cleanExplicitCode || cleanExplicitCode === 'SIMULATOR-WEB' || cleanExplicitCode === 'SIMULATOR-SCHOOL-UI');
 
     // Nếu đã xác thực bằng khóa API riêng của thiết bị mà gửi kèm deviceCode khác -> từ chối ngay
     if (deviceDoc && cleanExplicitCode && !isDefaultSimCode && deviceDoc.deviceCode !== cleanExplicitCode) {

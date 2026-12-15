@@ -162,10 +162,11 @@ describe('UAT Hiệu trưởng (ht_minhtam - principal): HT-05, HT-09, HT-11', (
     const adminLogin = await login('admin_hoami', 'SchoolAdmin@2026');
     tokens.admin = adminLogin.token;
 
-    // Tạo thêm 1 Phân hiệu để xác thực đầy đủ bối cảnh Tenant + Campus
+    // Super Admin tạo thêm 1 Phân hiệu để xác thực đầy đủ bối cảnh Tenant + Campus
+    const createdSchoolId = schoolRes.body.data?.school?._id;
     const campusRes = await request(app)
-      .post('/api/system/campuses')
-      .set('Authorization', `Bearer ${tokens.admin}`)
+      .post(`/api/multi-school/schools/${createdSchoolId}/campuses`)
+      .set('Authorization', `Bearer ${generatePlatformAdminToken(superAdmin)}`)
       .send({
         code: 'CS-CAUGIAY',
         name: 'Cơ sở Cầu Giấy',

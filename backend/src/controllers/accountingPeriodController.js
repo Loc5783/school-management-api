@@ -7,6 +7,9 @@ const { getWorkDate } = require('../utils/dateHelpers');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { monthPattern, lockOpenPeriod } = require('../services/accountingPeriodService');
 const { buildTenantFilter, assertTenantContext } = require('../services/tenantFilterService');
+const { getReqCampusContext } = require('../services/campusScopeService');
+
+const PERIOD_CLOSE_FORBIDDEN_MSG = 'Chỉ Kế toán trưởng hoặc Quản trị viên Cơ sở chính mới có quyền khóa/mở kỳ kế toán toàn trường';
 const reject = (message, statusCode = 409) => { const error = new Error(message); error.statusCode = statusCode; throw error; };
 
 const signature = (report) => createHash('sha256').update(JSON.stringify({
@@ -28,7 +31,7 @@ const getPeriod = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await AccountingPeriod.findOne({ ...tenantFilter, month }).lean();
         if (!record) return res.json({ success: true, data: { month, status: 'open', history: [] } });
-        const live = await buildAccountingReport(month, null, req);
+        const live = await buildAccountingReport(month, null, req, { schoolWide: true });
         return res.json({ success: true, data: { ...record, sourceChanged: record.status === 'closed' && record.sourceHash !== signature(live) } });
     } catch (error) {
         return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể tải trạng thái kỳ kế toán' });
@@ -37,6 +40,16 @@ const getPeriod = async (req, res) => {
 
 const closePeriod = async (req, res) => {
     try {
+        assertTenantContext(req);
+        if (!['admin', 'principal', 'accountant'].includes(req.user?.role)) {
+            return res.status(403).json({ message: 'Người dùng không có quyền chốt kỳ kế toán' });
+        }
+        if (getReqCampusContext(req).canCloseSchoolAccountingPeriod !== true) {
+            return res.status(403).json({
+                code: 'CAMPUS_ACCOUNTING_CLOSE_FORBIDDEN',
+                message: PERIOD_CLOSE_FORBIDDEN_MSG
+            });
+        }
         const rawMonth = req.params?.month;
         if (typeof rawMonth !== 'string' || !VALID_MONTH_REGEX.test(rawMonth) || !monthPattern.test(rawMonth)) {
             return res.status(422).json({ message: 'Tháng kỳ kế toán không hợp lệ (định dạng YYYY-MM)' });
@@ -53,8 +66,6 @@ const closePeriod = async (req, res) => {
         if (reason.length < 10 || reason.length > 500) {
             return res.status(422).json({ message: 'Ghi căn cứ chốt kỳ từ 10 đến 500 ký tự' });
         }
-
-        assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await runSafeTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
@@ -62,7 +73,7 @@ const closePeriod = async (req, res) => {
                 reject('Người dùng không có quyền chốt kỳ kế toán hoặc tài khoản đã bị khóa', 403);
             }
             const open = await lockOpenPeriod(month, session, req);
-            const report = await buildAccountingReport(month, session, req);
+            const report = await buildAccountingReport(month, session, req, { schoolWide: true });
             const states = report.cashFlow?.reconciliation || {};
             // Chỉ chặn khóa kỳ nếu có ngày đối soát bị lệch số thực tế hoặc còn bảng lương đã duyệt nhưng chưa chi
             if ((Number(states.difference) || 0) > 0) {
@@ -104,6 +115,16 @@ const closePeriod = async (req, res) => {
 
 const reopenPeriod = async (req, res) => {
     try {
+        assertTenantContext(req);
+        if (!['admin', 'principal'].includes(req.user?.role)) {
+            return res.status(403).json({ message: 'Người dùng không có quyền mở lại kỳ kế toán' });
+        }
+        if (getReqCampusContext(req).canCloseSchoolAccountingPeriod !== true) {
+            return res.status(403).json({
+                code: 'CAMPUS_ACCOUNTING_CLOSE_FORBIDDEN',
+                message: 'Chỉ Hiệu trưởng hoặc Quản trị viên Cơ sở chính mới có quyền mở lại kỳ kế toán toàn trường'
+            });
+        }
         const rawMonth = req.params?.month;
         if (typeof rawMonth !== 'string' || !VALID_MONTH_REGEX.test(rawMonth) || !monthPattern.test(rawMonth)) {
             return res.status(422).json({ message: 'Tháng kỳ kế toán không hợp lệ (định dạng YYYY-MM)' });
@@ -118,8 +139,6 @@ const reopenPeriod = async (req, res) => {
         if (reason.length < 10 || reason.length > 500) {
             return res.status(422).json({ message: 'Cần lý do mở lại từ 10 đến 500 ký tự' });
         }
-
-        assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const record = await runSafeTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);

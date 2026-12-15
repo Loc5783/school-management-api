@@ -22,6 +22,16 @@ const { recordPayment } = require('../services/paymentTransactionService');
 const { runStudentTransaction } = require('../services/studentCoreService');
 const { lockOpenPeriod, fromPeriod } = require('../services/accountingPeriodService');
 const { assertTenantContext, buildTenantFilter, resolveTenantContext } = require('../services/tenantFilterService');
+const {
+    findCampusInTenant,
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 
 const { escapeRegex } = require('../utils/controllerError');
 const PERIOD_PATTERN = /^(0[1-9]|1[0-2])-20\d{2}$/;
@@ -296,11 +306,44 @@ const invoiceScope = async (req, invoice) => {
         if (invoice.tenantId != null) return false;
     }
 
-    if (!isParent(req.user)) return true;
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    if (!isParent(req.user)) {
+        const campusCtx = getReqCampusContext(req);
+        if (!campusCtx.isBranchLocked) return true;
+        if (!invoice.classroomId) return false;
+        const cls = await Classroom.findOne({ _id: invoice.classroomId, ...tenantFilter })
+            .select('campus campusCode')
+            .lean();
+        return Boolean(cls && recordMatchesCampus(campusCtx.targetCampus, cls.campus, cls.campusCode));
+    }
     const student = await Student.findOne({ _id: invoice.studentId, ...tenantFilter }).select('_id tenantId');
     if (!student) return false;
     return canAccessStudent(req.user, student, req);
+};
+
+const assertInvoiceClassroomWriteScope = async (req, invoice, tenantFilter, session = null) => {
+    const campusCtx = getReqCampusContext(req);
+    if (!invoice?.classroomId) {
+        if (campusCtx.isBranchLocked) {
+            throw Object.assign(new Error('Hóa đơn không thuộc phạm vi phân hiệu của bạn'), {
+                statusCode: 403,
+                code: 'CAMPUS_ACCESS_FORBIDDEN'
+            });
+        }
+        return;
+    }
+    const clsQuery = Classroom.findOne({ _id: invoice.classroomId, ...tenantFilter }).select('campus campusCode');
+    if (session) clsQuery.session(session);
+    const cls = await clsQuery.lean();
+    if (!cls && campusCtx.isBranchLocked) {
+        throw Object.assign(new Error('Lớp học của hóa đơn không thuộc phạm vi phân hiệu của bạn'), {
+            statusCode: 403,
+            code: 'CAMPUS_ACCESS_FORBIDDEN'
+        });
+    }
+    if (cls) {
+        assertCampusWriteAccess(req, cls.campusCode || cls.campus);
+    }
 };
 
 const buildCampusMatchCondition = (rawCampus) => {
@@ -335,7 +378,12 @@ const getFinanceClassrooms = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const data = await Classroom.find({ status: 'active', ...tenantFilter })
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const filter = mergeFilterWithCampus(
+            { status: 'active', ...tenantFilter },
+            buildCampusMongoCondition(targetCampus)
+        );
+        const data = await Classroom.find(filter)
             .select('_id name fullName ageGroup campus campusCode')
             .sort({ campus: 1, name: 1 })
             .lean();
@@ -353,13 +401,21 @@ const getFinanceStudents = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const scopedClassIds = req.user?.role !== 'parent'
+            ? await getScopedClassroomIds(req, tenantFilter)
+            : null;
         const { classroomId, search = '' } = req.query;
         const filter = { status: 'enrolled', ...tenantFilter };
         if (classroomId) {
             if (!isValidObjectId(classroomId)) {
                 return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
             }
+            if (scopedClassIds !== null && !scopedClassIds.some((id) => String(id) === String(classroomId))) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
+            }
             filter.classroomId = classroomId;
+        } else if (scopedClassIds !== null) {
+            filter.classroomId = { $in: scopedClassIds };
         }
         const cleanSearch = String(search || '').trim();
         if (cleanSearch) {
@@ -517,14 +573,29 @@ const getFeeSchedules = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const campusCtx = getReqCampusContext(req);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const scopedClassIds = targetCampus ? await getScopedClassroomIds(req, tenantFilter) : null;
+        const scopedClassSet = scopedClassIds !== null ? new Set(scopedClassIds.map(String)) : null;
         const includeInactive = req.query?.includeInactive === 'true';
-        const raw = await FeeSchedule.find({
+        const rawAll = await FeeSchedule.find({
             period,
             ...(includeInactive ? {} : { isActive: { $ne: false } }),
             ...tenantFilter
         }).sort({ classroomName: 1 }).lean();
+        const raw = targetCampus
+            ? rawAll.filter((item) => {
+                if (item.classroomId) {
+                    return scopedClassSet ? scopedClassSet.has(String(item.classroomId)) : true;
+                }
+                // Biểu phí mặc định toàn trường (`campusCode: ''` & `campus: ''`) luôn trả kèm để phân hiệu tham khảo
+                if (!item.campusCode && !item.campus) return true;
+                return recordMatchesCampus(targetCampus, item.campus, item.campusCode);
+            })
+            : rawAll;
         const data = raw.map((item) => ({
             ...item,
+            isGlobalReferenceOnly: Boolean(campusCtx.isBranchLocked && !item.classroomId && !item.campusCode && !item.campus),
             totalAmount:
                 typeof item.totalAmount === 'number' && item.totalAmount > 0
                     ? item.totalAmount
@@ -548,19 +619,49 @@ const saveFeeSchedule = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
+        const campusCtx = getReqCampusContext(req);
 
         const body = req.body || {};
         const { classroomId, period, note } = body;
         const input = validateInvoiceInput(body);
         if (classroomId && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
-        const classroom = classroomId ? await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('name') : null;
+        const classroom = classroomId
+            ? await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('name campus campusCode')
+            : null;
         if (classroomId && !classroom) return res.status(404).json({ message: 'Không tìm thấy lớp đang hoạt động' });
+
+        let resolvedCampusCode = '';
+        let resolvedCampusName = '';
+        if (classroom) {
+            const clsCampus = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
+            resolvedCampusCode = clsCampus.code;
+            resolvedCampusName = clsCampus.name;
+        } else {
+            const rawReqCampus = String(body.campusCode || body.campus || req.query?.campusCode || req.query?.campus || '').trim();
+            if (campusCtx.isBranchLocked) {
+                if (rawReqCampus && rawReqCampus.toLowerCase() !== 'all') {
+                    assertCampusWriteAccess(req, rawReqCampus);
+                } else if (body.isSchoolWideDefault === true || rawReqCampus.toLowerCase() === 'all') {
+                    return res.status(403).json({
+                        code: 'CAMPUS_ACCESS_FORBIDDEN',
+                        message: 'Tài khoản phân hiệu không có quyền sửa biểu phí mặc định toàn trường'
+                    });
+                }
+                resolvedCampusCode = campusCtx.campusCode;
+                resolvedCampusName = campusCtx.campusName;
+            } else if (rawReqCampus && rawReqCampus.toLowerCase() !== 'all') {
+                const verified = assertCampusWriteAccess(req, rawReqCampus);
+                resolvedCampusCode = verified.code;
+                resolvedCampusName = verified.name;
+            }
+        }
+
         if (note !== undefined && note !== null && typeof note !== 'string') {
             return res.status(422).json({ message: 'Ghi chú mức thu phải là chuỗi ký tự' });
         }
         const normalizedNote = typeof note === 'string' ? note.trim() : '';
         if (normalizedNote.length > 1000) return res.status(422).json({ message: 'Ghi chú tối đa 1000 ký tự' });
-        const scope = { period, classroomId: classroom?._id || null, ...tenantFilter };
+        const scope = { period, campusCode: resolvedCampusCode, classroomId: classroom?._id || null, ...tenantFilter };
         const data = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
             if (!actor || !['admin', 'accountant'].includes(actor.role)) {
@@ -569,9 +670,44 @@ const saveFeeSchedule = async (req, res) => {
                 throw err;
             }
             await lockOpenPeriod(fromPeriod(period), session, req);
+            if (classroom && resolvedCampusCode) {
+                const legacyDoc = await FeeSchedule.findOne({
+                    period,
+                    classroomId: classroom._id,
+                    campusCode: { $in: ['', null] },
+                    ...tenantFilter
+                }).session(session);
+                const exactDoc = await FeeSchedule.exists(scope).session(session);
+                if (legacyDoc && !exactDoc) {
+                    return FeeSchedule.findOneAndUpdate(
+                        { _id: legacyDoc._id, ...tenantFilter },
+                        {
+                            $set: {
+                                ...input,
+                                period,
+                                campusCode: resolvedCampusCode,
+                                campus: resolvedCampusName,
+                                classroomId: classroom._id,
+                                classroomName: classroom.name || '',
+                                note: normalizedNote,
+                                isActive: true,
+                                updatedBy: actor._id
+                            }
+                        },
+                        { returnDocument: 'after', runValidators: true, strict: false, session }
+                    );
+                }
+            }
             return FeeSchedule.findOneAndUpdate(scope, { $set: {
-                ...input, period, classroomId: scope.classroomId, classroomName: classroom?.name || '',
-                note: normalizedNote, isActive: true, updatedBy: actor._id
+                ...input,
+                period,
+                campusCode: resolvedCampusCode,
+                campus: resolvedCampusName,
+                classroomId: scope.classroomId,
+                classroomName: classroom?.name || '',
+                note: normalizedNote,
+                isActive: true,
+                updatedBy: actor._id
             }, $setOnInsert: {
                 ...(tenantId ? { tenantId } : { tenantId: null })
             } }, { upsert: true, returnDocument: 'after', runValidators: true, strict: false, session });
@@ -587,6 +723,7 @@ const deleteFeeSchedule = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const campusCtx = getReqCampusContext(req);
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID mức thu không hợp lệ' });
         const outcome = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
@@ -597,13 +734,44 @@ const deleteFeeSchedule = async (req, res) => {
             }
             const schedule = await FeeSchedule.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!schedule) return null;
+
+            if (campusCtx.isBranchLocked) {
+                if (!schedule.classroomId && !schedule.campusCode && !schedule.campus) {
+                    const err = new Error('Tài khoản phân hiệu không có quyền sửa hoặc xóa biểu phí mặc định dùng chung toàn trường');
+                    err.statusCode = 403;
+                    err.code = 'CAMPUS_ACCESS_FORBIDDEN';
+                    throw err;
+                }
+                if (schedule.classroomId) {
+                    const cls = await Classroom.findOne({ _id: schedule.classroomId, ...tenantFilter })
+                        .select('campus campusCode')
+                        .session(session)
+                        .lean();
+                    assertCampusWriteAccess(req, schedule.campusCode || schedule.campus || cls?.campusCode || cls?.campus);
+                } else {
+                    assertCampusWriteAccess(req, schedule.campusCode || schedule.campus);
+                }
+            }
+
             await lockOpenPeriod(fromPeriod(schedule.period), session, req);
 
-            const hasIssuedInvoices = await TuitionFee.exists({
+            const invoiceCheckFilter = {
                 ...tenantFilter,
-                period: schedule.period,
-                ...(schedule.classroomId ? { classroomId: schedule.classroomId } : {})
-            }).session(session);
+                period: schedule.period
+            };
+            if (schedule.classroomId) {
+                invoiceCheckFilter.classroomId = schedule.classroomId;
+            } else if (schedule.campusCode || schedule.campus) {
+                const targetCamp = findCampusInTenant(req.tenant, schedule.campusCode || schedule.campus);
+                if (targetCamp) {
+                    const campClasses = await Classroom.find(
+                        mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCamp))
+                    ).select('_id').session(session).lean();
+                    invoiceCheckFilter.classroomId = { $in: campClasses.map((c) => c._id) };
+                }
+            }
+
+            const hasIssuedInvoices = await TuitionFee.exists(invoiceCheckFilter).session(session);
 
             if (hasIssuedInvoices) {
                 const deactivated = await FeeSchedule.findOneAndUpdate(
@@ -640,10 +808,29 @@ const getAccountingProcurementOverview = async (req, res) => {
         const start = startOfWorkDate(`${year}-${String(month).padStart(2, '0')}-01`);
         const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
         const end = startOfWorkDate(nextMonth);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const campusCond = buildCampusMongoCondition(targetCampus);
+        const reqFilter = mergeFilterWithCampus(
+            { createdAt: { $gte: start, $lt: end }, status: { $in: ['pending', 'approved_l1'] }, ...tenantFilter },
+            campusCond
+        );
+        let scopedReqIdsForOrders = null;
+        if (targetCampus) {
+            scopedReqIdsForOrders = await ProcurementRequest.distinct(
+                '_id',
+                mergeFilterWithCampus({ ...tenantFilter }, campusCond)
+            );
+        }
+        const poFilter = {
+            orderDate: { $gte: start, $lt: end },
+            status: 'ordered',
+            ...tenantFilter,
+            ...(scopedReqIdsForOrders !== null ? { requestId: { $in: scopedReqIdsForOrders } } : {})
+        };
         const [requests, orders] = await Promise.all([
-            ProcurementRequest.find({ createdAt: { $gte: start, $lt: end }, status: { $in: ['pending', 'approved_l1'] }, ...tenantFilter })
-                .select('requesterName category totalEstimatedCost status createdAt').sort({ createdAt: -1 }).lean(),
-            PurchaseOrder.find({ orderDate: { $gte: start, $lt: end }, status: 'ordered', ...tenantFilter })
+            ProcurementRequest.find(reqFilter)
+                .select('requesterName category totalEstimatedCost status createdAt campus campusCode').sort({ createdAt: -1 }).lean(),
+            PurchaseOrder.find(poFilter)
                 .select('orderCode supplierName totalAmount status orderDate').sort({ orderDate: -1 }).lean()
         ]);
         return res.json({ success: true, data: {
@@ -703,6 +890,7 @@ const createTuitionFee = async (req, res) => {
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học của học sinh' });
         }
+        assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
 
         // Kiểm tra đã có hóa đơn cho kỳ này chưa trong tenant
         const existing = await TuitionFee.findOne({ studentId, period, status: { $ne: 'cancelled' }, ...tenantFilter });
@@ -816,10 +1004,35 @@ const createBulkTuitionFees = async (req, res) => {
             return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         }
 
-        const classrooms = applyToAll
-            ? await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name')
-            : [await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('_id name')];
-        if (!classrooms.length || classrooms.some((classroom) => !classroom)) return res.status(404).json({ message: applyToAll ? 'Không có lớp đang hoạt động' : 'Không tìm thấy lớp học' });
+        const campusCtx = getReqCampusContext(req);
+        const rawBulkCampus = String(body.campusCode || body.campus || req.query?.campusCode || req.query?.campus || '').trim();
+        const cleanBulkCampus = rawBulkCampus && rawBulkCampus.toLowerCase() !== 'all' ? rawBulkCampus : '';
+
+        let classrooms;
+        if (applyToAll) {
+            let effectiveBulkCampus = null;
+            if (campusCtx.isBranchLocked) {
+                if (cleanBulkCampus) {
+                    assertCampusWriteAccess(req, cleanBulkCampus);
+                }
+                effectiveBulkCampus = campusCtx.targetCampus;
+            } else if (cleanBulkCampus) {
+                effectiveBulkCampus = assertCampusWriteAccess(req, cleanBulkCampus).campus;
+            }
+            const bulkClsFilter = mergeFilterWithCampus(
+                { status: 'active', ...tenantFilter },
+                buildCampusMongoCondition(effectiveBulkCampus)
+            );
+            classrooms = await Classroom.find(bulkClsFilter).select('_id name campus campusCode');
+        } else {
+            const singleCls = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter })
+                .select('_id name campus campusCode');
+            if (singleCls) {
+                assertCampusWriteAccess(req, singleCls.campusCode || singleCls.campus);
+            }
+            classrooms = [singleCls];
+        }
+        if (!classrooms.length || classrooms.some((classroom) => !classroom)) return res.status(404).json({ message: applyToAll ? 'Không có lớp đang hoạt động trong phạm vi phân hiệu' : 'Không tìm thấy lớp học' });
         const classroomIds = classrooms.map((classroom) => classroom._id);
         const classroomNames = new Map(classrooms.map((classroom) => [String(classroom._id), classroom.name]));
         const students = await Student.find({ classroomId: { $in: classroomIds }, status: 'enrolled', ...tenantFilter });
@@ -827,25 +1040,42 @@ const createBulkTuitionFees = async (req, res) => {
             return res.status(404).json({ message: applyToAll ? 'Không có học sinh đang theo học trong các lớp hoạt động' : 'Không có học sinh nào trong lớp' });
         }
 
-        // Hỗ trợ tự động áp dụng biểu phí mẫu riêng của từng lớp khi phát hành toàn trường
+        // Hỗ trợ tự động áp dụng biểu phí mẫu riêng của từng lớp (hoặc biểu phí mặc định phân hiệu) khi phát hành hàng loạt
         const classInputMap = new Map();
         if (applyToAll && useSavedClassSchedules) {
             const schedules = await FeeSchedule.find({ period, isActive: { $ne: false }, ...tenantFilter }).lean();
+            const campusDefaultInputs = [];
             for (const sch of schedules) {
-                if (sch.classroomId) {
-                    try {
-                        classInputMap.set(String(sch.classroomId), validateInvoiceInput({
-                            period,
-                            tuitionBase: sch.tuitionBase,
-                            mealFee: sch.mealFee,
-                            busFee: sch.busFee,
-                            extraFee: sch.extraFee,
-                            discount: sch.discount,
-                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : dueDate,
-                            additionalItems: sch.additionalItems || additionalItems
-                        }));
-                    } catch {
-                        // Bỏ qua nếu biểu phí mẫu cũ không hợp lệ, dùng mức thu mặc định từ form
+                try {
+                    const parsedSch = validateInvoiceInput({
+                        period,
+                        tuitionBase: sch.tuitionBase,
+                        mealFee: sch.mealFee,
+                        busFee: sch.busFee,
+                        extraFee: sch.extraFee,
+                        discount: sch.discount,
+                        dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : dueDate,
+                        additionalItems: sch.additionalItems || additionalItems
+                    });
+                    if (sch.classroomId) {
+                        classInputMap.set(String(sch.classroomId), parsedSch);
+                    } else if (sch.campusCode || sch.campus) {
+                        campusDefaultInputs.push({ sch, parsedSch });
+                    }
+                } catch {
+                    // Bỏ qua nếu biểu phí mẫu cũ không hợp lệ, dùng mức thu mặc định từ form
+                }
+            }
+            if (campusDefaultInputs.length > 0) {
+                for (const cls of classrooms) {
+                    const cid = String(cls._id);
+                    if (classInputMap.has(cid)) continue;
+                    const clsCamp = findCampusInTenant(req.tenant, cls.campusCode || cls.campus);
+                    const matchedDefault = clsCamp
+                        ? campusDefaultInputs.find((d) => recordMatchesCampus(clsCamp, d.sch.campus, d.sch.campusCode))
+                        : null;
+                    if (matchedDefault) {
+                        classInputMap.set(cid, matchedDefault.parsedSch);
                     }
                 }
             }
@@ -1012,9 +1242,22 @@ const previewBulkTuitionFees = async (req, res) => {
         } = body;
         const input = validateInvoiceInput(body);
         if (!applyToAll && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'Vui lòng chọn lớp hợp lệ' });
-        const classrooms = applyToAll
-            ? await Classroom.find({ status: 'active', ...tenantFilter }).select('_id name').lean()
-            : [await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter }).select('_id name').lean()];
+        const rawPreviewCampus = String(body.campusCode || body.campus || req.query?.campusCode || req.query?.campus || '').trim();
+        const targetPreviewCampus = resolveEffectiveReadCampus(req, rawPreviewCampus);
+        let classrooms;
+        if (applyToAll) {
+            classrooms = await Classroom.find(
+                mergeFilterWithCampus({ status: 'active', ...tenantFilter }, buildCampusMongoCondition(targetPreviewCampus))
+            ).select('_id name campus campusCode').lean();
+        } else {
+            const singleCls = await Classroom.findOne({ _id: classroomId, status: 'active', ...tenantFilter })
+                .select('_id name campus campusCode')
+                .lean();
+            if (singleCls && targetPreviewCampus && !recordMatchesCampus(targetPreviewCampus, singleCls.campus, singleCls.campusCode)) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
+            }
+            classrooms = [singleCls];
+        }
         if (!classrooms.length || classrooms.some((item) => !item)) return res.status(404).json({ message: 'Không tìm thấy lớp đang hoạt động' });
         const classIds = classrooms.map((item) => item._id);
         const classNameMap = new Map(classrooms.map((c) => [String(c._id), c.name]));
@@ -1022,21 +1265,38 @@ const previewBulkTuitionFees = async (req, res) => {
         const classInputMap = new Map();
         if (applyToAll && useSavedClassSchedules) {
             const schedules = await FeeSchedule.find({ period, isActive: { $ne: false }, ...tenantFilter }).lean();
+            const campusDefaultInputs = [];
             for (const sch of schedules) {
-                if (sch.classroomId) {
-                    try {
-                        classInputMap.set(String(sch.classroomId), validateInvoiceInput({
-                            period,
-                            tuitionBase: sch.tuitionBase,
-                            mealFee: sch.mealFee,
-                            busFee: sch.busFee,
-                            extraFee: sch.extraFee,
-                            discount: sch.discount,
-                            dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : body.dueDate,
-                            additionalItems: sch.additionalItems || body.additionalItems
-                        }));
-                    } catch {
-                        // Dùng mức thu chung nếu bản mẫu lớp lỗi
+                try {
+                    const parsedSch = validateInvoiceInput({
+                        period,
+                        tuitionBase: sch.tuitionBase,
+                        mealFee: sch.mealFee,
+                        busFee: sch.busFee,
+                        extraFee: sch.extraFee,
+                        discount: sch.discount,
+                        dueDate: sch.dueDate ? new Date(sch.dueDate).toISOString().slice(0, 10) : body.dueDate,
+                        additionalItems: sch.additionalItems || body.additionalItems
+                    });
+                    if (sch.classroomId) {
+                        classInputMap.set(String(sch.classroomId), parsedSch);
+                    } else if (sch.campusCode || sch.campus) {
+                        campusDefaultInputs.push({ sch, parsedSch });
+                    }
+                } catch {
+                    // Dùng mức thu chung nếu bản mẫu lớp lỗi
+                }
+            }
+            if (campusDefaultInputs.length > 0) {
+                for (const cls of classrooms) {
+                    const cid = String(cls._id);
+                    if (classInputMap.has(cid)) continue;
+                    const clsCamp = findCampusInTenant(req.tenant, cls.campusCode || cls.campus);
+                    const matchedDefault = clsCamp
+                        ? campusDefaultInputs.find((d) => recordMatchesCampus(clsCamp, d.sch.campus, d.sch.campusCode))
+                        : null;
+                    if (matchedDefault) {
+                        classInputMap.set(cid, matchedDefault.parsedSch);
                     }
                 }
             }
@@ -1156,6 +1416,14 @@ const makePayment = async (req, res) => {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const body = req.body || {};
+        if (isValidObjectId(body.invoiceId)) {
+            const preCheckInvoice = await TuitionFee.findOne({ _id: body.invoiceId, ...tenantFilter })
+                .select('classroomId')
+                .lean();
+            if (preCheckInvoice) {
+                await assertInvoiceClassroomWriteScope(req, preCheckInvoice, tenantFilter);
+            }
+        }
         const idempotencyKey = req.get('Idempotency-Key') || body.idempotencyKey || body.txnRef;
         const { payment, invoice, replayed } = await recordPayment(body, req.user, idempotencyKey, req);
         if (!replayed) {
@@ -1227,8 +1495,18 @@ const getTuitionByStudent = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy học sinh' });
         }
 
-        if (isParent(req.user) && !canAccessStudent(req.user, student, req)) {
-            return res.status(403).json({ message: 'Bạn không có quyền xem học phí của học sinh này' });
+        if (isParent(req.user)) {
+            if (!canAccessStudent(req.user, student, req)) {
+                return res.status(403).json({ message: 'Bạn không có quyền xem học phí của học sinh này' });
+            }
+        } else {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+            if (
+                scopedClassIds !== null &&
+                (!student.classroomId || !scopedClassIds.some((id) => String(id) === String(student.classroomId)))
+            ) {
+                return res.status(403).json({ message: 'Học sinh không thuộc phạm vi phân hiệu của bạn' });
+            }
         }
 
         const rawFees = await TuitionFee.find({ studentId, ...tenantFilter }).limit(120).lean();
@@ -1254,9 +1532,15 @@ const getTuitionByClass = async (req, res) => {
         if (!isValidObjectId(classroomId)) {
             return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         }
-        const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
+        const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id campus campusCode').lean();
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+        }
+        if (!isParent(req.user)) {
+            const targetCampus = resolveEffectiveReadCampus(req);
+            if (targetCampus && !recordMatchesCampus(targetCampus, classroom.campus, classroom.campusCode)) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
+            }
         }
         const filter = { classroomId, ...tenantFilter };
         if (period !== undefined && period !== '') {
@@ -1284,17 +1568,19 @@ const getInvoices = async (req, res) => {
         const { classroomId, campus, period, status, search = '', page = 1, limit = 20 } = req.query;
         const { safePage, safeLimit } = normalizeSafePagination(page, limit, 20);
         const filter = { ...tenantFilter };
+        const scopedClassIds = !isParent(req.user)
+            ? await getScopedClassroomIds(req, tenantFilter, { requestedCampus: campus })
+            : null;
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
             const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
-            filter.classroomId = new mongoose.Types.ObjectId(classroomId);
-        } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
-            const campusCond = buildCampusMatchCondition(campus);
-            if (campusCond) {
-                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
-                filter.classroomId = { $in: campusClasses.map((cls) => cls._id) };
+            if (scopedClassIds !== null && !scopedClassIds.some((id) => String(id) === String(classroomId))) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
             }
+            filter.classroomId = new mongoose.Types.ObjectId(classroomId);
+        } else if (scopedClassIds !== null) {
+            filter.classroomId = { $in: scopedClassIds };
         }
         if (period !== undefined && period !== '') {
             if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
@@ -1361,17 +1647,19 @@ const getDebtReport = async (req, res) => {
             }
             filter.status = status.trim();
         }
+        const scopedDebtClassIds = !isParent(req.user)
+            ? await getScopedClassroomIds(req, tenantFilter, { requestedCampus: campus })
+            : null;
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
             const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
-            filter.classroomId = new mongoose.Types.ObjectId(classroomId);
-        } else if (typeof campus === 'string' && campus.trim() && campus.trim().toLowerCase() !== 'all') {
-            const campusCond = buildCampusMatchCondition(campus);
-            if (campusCond) {
-                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
-                filter.classroomId = { $in: campusClasses.map((cls) => cls._id) };
+            if (scopedDebtClassIds !== null && !scopedDebtClassIds.some((id) => String(id) === String(classroomId))) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
             }
+            filter.classroomId = new mongoose.Types.ObjectId(classroomId);
+        } else if (scopedDebtClassIds !== null) {
+            filter.classroomId = { $in: scopedDebtClassIds };
         }
         if (period !== undefined && period !== '') {
             if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) {
@@ -1408,7 +1696,7 @@ const getPaymentsByInvoice = async (req, res) => {
         if (!isValidObjectId(invoiceId)) {
             return res.status(400).json({ message: 'ID hóa đơn không hợp lệ' });
         }
-        const invoice = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter }).select('studentId tenantId');
+        const invoice = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter }).select('studentId classroomId tenantId');
         if (!invoice) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
         if (!await invoiceScope(req, invoice)) return res.status(403).json({ message: 'Bạn không có quyền xem biên lai của học sinh này' });
         const payments = await Payment.find({ invoiceId, ...tenantFilter }).sort({ paidAt: -1 }).limit(100).lean();
@@ -1457,6 +1745,7 @@ const cancelTuitionFee = async (req, res) => {
         }
         const current = await TuitionFee.findOne({ _id: id, ...tenantFilter });
         if (!current) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
+        await assertInvoiceClassroomWriteScope(req, current, tenantFilter);
         if (current.status === 'cancelled') return res.status(409).json({ message: 'Hóa đơn đã được hủy trước đó' });
         const [hasPayment, hasRefund, hasAdjustment] = await Promise.all([
             Payment.exists({ invoiceId: current._id, ...tenantFilter }),
@@ -1519,9 +1808,17 @@ const sendDebtReminders = async (req, res) => {
         filter.period = period;
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
-            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id campus campusCode').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+            assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
             filter.classroomId = classroomId;
+        } else {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter, {
+                requestedCampus: body.campusCode || body.campus || ''
+            });
+            if (scopedClassIds !== null) {
+                filter.classroomId = { $in: scopedClassIds };
+            }
         }
         const today = getWorkDate();
         if (overdueOnly) filter.dueDate = { $lt: new Date(`${today}T00:00:00.000Z`) };
@@ -1584,7 +1881,17 @@ const notifyBillingPeriod = async (req, res) => {
         const filter = { period, status: { $in: ['unpaid', 'partial'] }, ...tenantFilter };
         if (classroomId) {
             if (!isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id campus campusCode').lean();
+            if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+            assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
             filter.classroomId = classroomId;
+        } else {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter, {
+                requestedCampus: req.body?.campusCode || req.body?.campus || ''
+            });
+            if (scopedClassIds !== null) {
+                filter.classroomId = { $in: scopedClassIds };
+            }
         }
         const invoices = await TuitionFee.find(filter)
             .select('_id studentId studentName period status totalAmount paidAmount dueDate note')
@@ -1663,6 +1970,7 @@ const adjustTuitionFee = async (req, res) => {
             }
             const invoice = await TuitionFee.findOne({ _id: id, ...tenantFilter }).session(session);
             if (!invoice) throw Object.assign(new Error('Không tìm thấy hóa đơn'), { statusCode: 404 });
+            await assertInvoiceClassroomWriteScope(req, invoice, tenantFilter, session);
             await lockOpenPeriod(fromPeriod(invoice.period), session, req);
             if (invoice.status === 'cancelled') throw Object.assign(new Error('Không thể điều chỉnh hóa đơn đã hủy'), { statusCode: 409 });
             const before = { totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount, status: invoice.status };
@@ -1706,8 +2014,11 @@ const addBulkInvoiceItem = async (req, res) => {
         if (typeof period !== 'string' || !PERIOD_PATTERN.test(period.trim())) return res.status(400).json({ message: 'Kỳ thu phải có dạng MM-YYYY' });
         if (classroomId && !isValidObjectId(classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         if (classroomId) {
-            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id');
+            const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter }).select('_id campus campusCode').lean();
             if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+            assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
+        } else if (body.campusCode || body.campus) {
+            assertCampusWriteAccess(req, body.campusCode || body.campus);
         }
         if (typeof name !== 'string') return res.status(422).json({ message: 'Tên khoản thu bổ sung phải là chuỗi ký tự hợp lệ' });
         if (reason !== undefined && reason !== null && typeof reason !== 'string') {
@@ -1717,7 +2028,16 @@ const addBulkInvoiceItem = async (req, res) => {
         const normalizedReason = (typeof reason === 'string' && reason.trim()) ? reason.trim() : `Bổ sung khoản thu: ${item.name}`;
         if (normalizedReason.length < 5 || normalizedReason.length > 1000) return res.status(422).json({ message: 'Lý do bổ sung phải có từ 5 đến 1000 ký tự' });
         const filter = { period, status: { $ne: 'cancelled' }, ...tenantFilter };
-        if (classroomId) filter.classroomId = classroomId;
+        if (classroomId) {
+            filter.classroomId = classroomId;
+        } else {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter, {
+                requestedCampus: body.campusCode || body.campus || ''
+            });
+            if (scopedClassIds !== null) {
+                filter.classroomId = { $in: scopedClassIds };
+            }
+        }
 
         const result = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
@@ -1897,7 +2217,7 @@ const getInvoiceAdjustments = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const { id } = req.params;
         if (!isValidObjectId(id)) return res.status(400).json({ message: 'ID hóa đơn không hợp lệ' });
-        const invoice = await TuitionFee.findOne({ _id: id, ...tenantFilter }).select('studentId tenantId');
+        const invoice = await TuitionFee.findOne({ _id: id, ...tenantFilter }).select('studentId classroomId tenantId');
         if (!invoice) return res.status(404).json({ message: 'Không tìm thấy hóa đơn' });
         if (!await invoiceScope(req, invoice)) return res.status(403).json({ message: 'Bạn không có quyền xem lịch sử điều chỉnh' });
         const fields = req.user.role === 'parent' ? 'type amount reason paidAt createdAt' : undefined;

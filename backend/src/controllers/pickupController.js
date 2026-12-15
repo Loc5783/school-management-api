@@ -27,6 +27,15 @@ const { canAccessStudent, getLinkedStudentIds, isParent } = require('../services
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildTenantFilter, resolveTenantContext } = require('../services/tenantFilterService');
+const {
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  getScopedClassroomIds,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const {
   DEFAULT_SCHOOL_TIMEZONE,
@@ -253,6 +262,29 @@ const buildParentPickerDirectory = (student, pendingPickers = []) => {
 
 const accessStudent = async (user, student, req = null) => {
   if (isParent(user)) return canAccessStudent(user, student?._id || student, req);
+
+  if (req && getReqCampusContext(req).isBranchLocked) {
+    const campusCtx = getReqCampusContext(req);
+    const tenantFilter = buildTenantFilter(req);
+    let targetClassroomId = student?.classroomId || null;
+    if (!targetClassroomId && (student?._id || isValidObjectId(student))) {
+      const stDoc = await Student.findOne({ _id: student?._id || student, ...tenantFilter })
+        .select('classroomId')
+        .lean();
+      targetClassroomId = stDoc?.classroomId || null;
+    }
+    if (!targetClassroomId) {
+      if (!campusCtx.isMainCampus) return false;
+    } else {
+      const clsDoc = await Classroom.findOne({ _id: targetClassroomId, ...tenantFilter })
+        .select('campus campusCode')
+        .lean();
+      if (!clsDoc || !recordMatchesCampus(campusCtx.targetCampus, clsDoc.campus, clsDoc.campusCode)) {
+        return false;
+      }
+    }
+  }
+
   if (user?.role === 'teacher') return canAccessClassroom(user, student?.classroomId, req || user);
   if (['guard', 'admin', 'principal'].includes(user?.role)) {
     const resolved = resolveTenantContext(req || user);
@@ -331,13 +363,17 @@ const listPickupClassrooms = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Bạn không có quyền xem danh sách lớp trả trẻ' });
     }
     const tenantFilter = buildTenantFilter(req);
-    const filter = { ...tenantFilter, status: 'active' };
+    let filter = { ...tenantFilter, status: 'active' };
     if (req.user.role === 'teacher') {
       const teacherClassIds = await getTeacherClassroomIds(req.user, req);
       filter._id = { $in: teacherClassIds };
     }
+    const targetCampus = resolveEffectiveReadCampus(req);
+    if (targetCampus) {
+      filter = mergeFilterWithCampus(filter, buildCampusMongoCondition(targetCampus));
+    }
     const classrooms = await Classroom.find(filter)
-      .select('_id name fullName campus ageGroup statistics')
+      .select('_id name fullName campus campusCode ageGroup statistics')
       .sort({ campus: 1, name: 1 })
       .lean();
     return res.json({ success: true, data: classrooms });
@@ -352,12 +388,40 @@ const listPickupRecords = async (req, res) => {
     if (!isValidWorkDate(pickupDate)) return res.status(400).json({ success: false, message: 'Ngày đón không hợp lệ' });
     const tenantFilter = buildTenantFilter(req);
     const filter = { ...tenantFilter, pickupDate };
-    if (isParent(req.user)) filter.studentId = { $in: getLinkedStudentIds(req.user) };
-    else if (req.user.role === 'teacher') filter.classroomId = { $in: await getTeacherClassroomIds(req.user, req) };
-    else if (!['guard', 'admin', 'principal'].includes(req.user.role)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón trẻ' });
+    let scopedClassIds = null;
+
+    if (isParent(req.user)) {
+      filter.studentId = { $in: getLinkedStudentIds(req.user) };
+    } else if (req.user.role === 'teacher') {
+      const [teacherIds, campusIds] = await Promise.all([
+        getTeacherClassroomIds(req.user, req),
+        getScopedClassroomIds(req, tenantFilter)
+      ]);
+      scopedClassIds = campusIds;
+      const scopedSet = campusIds ? new Set(campusIds.map(String)) : null;
+      filter.classroomId = {
+        $in: scopedSet ? teacherIds.filter((id) => scopedSet.has(String(id))) : teacherIds
+      };
+    } else if (['guard', 'admin', 'principal'].includes(req.user.role)) {
+      scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+      if (scopedClassIds !== null) {
+        filter.classroomId = { $in: scopedClassIds };
+      }
+    } else {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón trẻ' });
+    }
+
     if (req.query.studentId) {
       if (!isValidObjectId(req.query.studentId)) return res.status(400).json({ success: false, message: 'ID học sinh không hợp lệ' });
-      if (isParent(req.user) && !canAccessStudent(req.user, req.query.studentId, req)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón của học sinh này' });
+      if (isParent(req.user) && !canAccessStudent(req.user, req.query.studentId, req)) {
+        return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón của học sinh này' });
+      }
+      if (!isParent(req.user) && getReqCampusContext(req).isBranchLocked) {
+        const stCheck = await Student.findOne({ _id: req.query.studentId, ...tenantFilter }).select('_id classroomId').lean();
+        if (stCheck && !(await accessStudent(req.user, stCheck, req))) {
+          return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lịch đón của học sinh thuộc phân hiệu khác' });
+        }
+      }
       filter.studentId = req.query.studentId;
     }
     if (req.query.classroomId) {
@@ -368,7 +432,19 @@ const listPickupRecords = async (req, res) => {
           return res.status(403).json({ success: false, message: 'Bạn không có quyền truy cập lớp học này' });
         }
       }
-      filter.classroomId = req.query.classroomId;
+      if (!isParent(req.user) && getReqCampusContext(req).isBranchLocked) {
+        const clsCheck = await Classroom.findOne({ _id: req.query.classroomId, ...tenantFilter })
+          .select('campus campusCode')
+          .lean();
+        if (clsCheck) {
+          assertCampusWriteAccess(req, clsCheck.campusCode || clsCheck.campus);
+        }
+      }
+      if (!isParent(req.user) && scopedClassIds !== null && !scopedClassIds.some((id) => String(id) === String(req.query.classroomId))) {
+        filter.classroomId = { $in: [] };
+      } else {
+        filter.classroomId = req.query.classroomId;
+      }
     }
     const records = await PickupRecord.find(filter).sort({ expectedPickupTime: 1, createdAt: -1 }).lean();
     const recordStudentIds = [...new Set(records.map((r) => String(r.studentId)).filter(Boolean))];
@@ -471,7 +547,7 @@ const getClassroomPickupRoster = async (req, res) => {
 
     // Chạy song song 5 truy vấn chỉ đọc (.lean() + .select()) tránh N+1
     const [classroom, students, attendances, pickupRecords, gateDepartures] = await Promise.all([
-      Classroom.findOne({ ...tenantFilter, _id: classroomId }).select('_id name fullName campus').lean(),
+      Classroom.findOne({ ...tenantFilter, _id: classroomId }).select('_id name fullName campus campusCode').lean(),
       Student.find({ ...tenantFilter, classroomId, status: 'enrolled' })
         .select('_id studentCode fullName classroomId currentClassName className parents authorizedPickers')
         .sort({ fullName: 1 })
@@ -507,6 +583,9 @@ const getClassroomPickupRoster = async (req, res) => {
 
     if (!classroom) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học' });
+    }
+    if (getReqCampusContext(req).isBranchLocked) {
+      assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
     }
 
     const attendanceMap = new Map(attendances.map((item) => [String(item.studentId), item]));
@@ -1466,7 +1545,10 @@ const cancelPickupRecord = async (req, res) => {
     const tenantId = resolveRequestTenantId(req);
     const record = await PickupRecord.findOne({ ...tenantFilter, _id: req.params.id });
     if (!record) throw fail('Không tìm thấy lịch đón trẻ', 404);
-    const isAdminActor = req.user?.role === 'admin' && resolveTenantContext(req).isValid;
+    const isAdminActor =
+      req.user?.role === 'admin' &&
+      resolveTenantContext(req).isValid &&
+      (await accessStudent(req.user, { _id: record.studentId, classroomId: record.classroomId }, req));
     const canCancel = isAdminActor || (isParent(req.user) && canAccessStudent(req.user, record.studentId, req));
     if (!canCancel) throw fail('Bạn không có quyền hủy lịch đón này', 403);
     if (record.status !== 'scheduled') throw fail('Chỉ có thể hủy lịch đang chờ bàn giao', 409);

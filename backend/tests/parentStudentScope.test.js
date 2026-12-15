@@ -48,14 +48,19 @@ const createUser = (overrides = {}) => User.create({
 const authHeader = (user) => ({ Authorization: `Bearer ${generateToken(user)}` });
 
 beforeAll(async () => {
-    mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+    mongoServer = await MongoMemoryReplSet.create({
+        replSet: { count: 1, storageEngine: 'wiredTiger' },
+        instanceOpts: [{ launchTimeout: 60000 }]
+    });
     await mongoose.connect(mongoServer.getUri());
-});
+}, 60000);
 
 afterAll(async () => {
     await mongoose.disconnect();
-    await mongoServer.stop();
-});
+    if (mongoServer) {
+        await mongoServer.stop();
+    }
+}, 30000);
 
 beforeEach(async () => {
     await Promise.all([

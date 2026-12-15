@@ -1,9 +1,16 @@
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const Payroll = require('../models/zone2_hr/Payroll');
+const Employee = require('../models/zone2_hr/Employee');
+const Classroom = require('../models/zone3_school/Classroom');
 const DailyCashReconciliation = require('../models/zone4_finance/DailyCashReconciliation');
 const { loadEntries, statusOf } = require('./cashbookController');
 const { getWorkDate } = require('../utils/dateHelpers');
 const { resolveTenantContext, assertTenantContext } = require('../services/tenantFilterService');
+const {
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus
+} = require('../services/campusScopeService');
 
 const monthPattern = /^(20\d{2})-(0[1-9]|1[0-2])$/;
 const sum = (items, field) => items.reduce((value, item) => value + (Number(item[field]) || 0), 0);
@@ -22,16 +29,37 @@ const getTenantFilter = (context) => {
     return resolved.isSaaS ? { tenantId: resolved.tenantId } : { tenantId: null };
 };
 
-const buildAccountingReport = async (month, session = null, context = null) => {
+const buildAccountingReport = async (month, session = null, context = null, options = {}) => {
     const [year, monthNumber] = month.split('-').map(Number);
     const period = `${String(monthNumber).padStart(2, '0')}-${year}`;
     const from = `${month}-01`;
     const to = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
     const tenantFilter = getTenantFilter(context);
+    const targetCampus = !options.schoolWide && context?.user
+        ? resolveEffectiveReadCampus(context)
+        : null;
+
+    let classFilter = {};
+    let payrollEmpFilter = {};
+    if (targetCampus) {
+        const campusCond = buildCampusMongoCondition(targetCampus);
+        const [campusClasses, campusEmployees] = session
+            ? [
+                await Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').session(session).lean(),
+                await Employee.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').session(session).lean()
+            ]
+            : await Promise.all([
+                Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').lean(),
+                Employee.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').lean()
+            ]);
+        classFilter = { classroomId: { $in: campusClasses.map((c) => c._id) } };
+        payrollEmpFilter = { employeeId: { $in: campusEmployees.map((e) => e._id) } };
+    }
+
     const sources = [
-        () => TuitionFee.find({ ...tenantFilter, period, status: { $ne: 'cancelled' } }).select('classroomId className totalAmount paidAmount dueDate status').session(session).lean(),
-        () => Payroll.find({ ...tenantFilter, month: monthNumber, year }).select('status netSalary').session(session).lean(),
-        () => loadEntries(from, to, session, context),
+        () => TuitionFee.find({ ...tenantFilter, ...classFilter, period, status: { $ne: 'cancelled' } }).select('classroomId className totalAmount paidAmount dueDate status').session(session).lean(),
+        () => Payroll.find({ ...tenantFilter, ...payrollEmpFilter, month: monthNumber, year }).select('status netSalary').session(session).lean(),
+        () => loadEntries(from, to, session, context, options),
         () => DailyCashReconciliation.find({ ...tenantFilter, workDate: { $gte: from, $lte: to } }).select('workDate actual bookSnapshot sourceSignature').session(session).lean()
     ];
     const [invoices, payrolls, cashbook, reconciliations] = session

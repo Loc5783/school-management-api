@@ -138,46 +138,34 @@ export default function AttendanceClassList() {
   });
 
   return (
-    <AppShell
-      title="Điểm danh & Chuyên cần các lớp"
-      subtitle="Theo dõi tiến độ điểm danh Chưa điểm danh · Đi học · Nghỉ học trực tiếp của từng lớp và báo suất ăn bếp theo thời gian thực."
-    >
-      {/* Thanh tổng hợp toàn trường trong ngày giúp Ban Giám hiệu & Giáo vụ nắm bắt ngay tiến độ */}
+    <AppShell title="Điểm danh & Chuyên cần các lớp">
+      {/* Thanh chỉ số chuyên cần 1 dòng gọn gàng trên mọi màn hình */}
       {schoolSummary && !loading && (
         <div
+          className="content-card"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-            gap: 12,
-            marginBottom: 14
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '10px 16px',
+            marginBottom: 12
           }}
         >
-          <div className="content-card" style={{ padding: '12px 16px' }}>
-            <small style={{ color: '#64748B', fontWeight: 700 }}>TỔNG SĨ SỐ ĐANG HỌC</small>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#0F172A', marginTop: 2 }}>
-              {schoolSummary.totalStudents || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
-            </div>
-          </div>
-          <div className="content-card" style={{ padding: '12px 16px', background: '#F2FCF6', borderColor: '#BCE784' }}>
-            <small style={{ color: '#166534', fontWeight: 800 }}>ĐI HỌC / BÁO SUẤT BẾP</small>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#15803D', marginTop: 2 }}>
-              {schoolSummary.arrivedCount || 0}{' '}
-              <span style={{ fontSize: 12.5, fontWeight: 700 }}>
-                ({schoolSummary.checkedOutCount || 0} đã về)
-              </span>
-            </div>
-          </div>
-          <div className="content-card" style={{ padding: '12px 16px', background: '#FFFBEB', borderColor: '#FDE68A' }}>
-            <small style={{ color: '#9A3412', fontWeight: 800 }}>CHƯA ĐIỂM DANH</small>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#D97706', marginTop: 2 }}>
-              {schoolSummary.unmarkedCount || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
-            </div>
-          </div>
-          <div className="content-card" style={{ padding: '12px 16px', background: '#FEF2F2', borderColor: '#FECACA' }}>
-            <small style={{ color: '#991B1B', fontWeight: 800 }}>NGHỈ HỌC HÔM NAY</small>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#DC2626', marginTop: 2 }}>
-              {schoolSummary.absentCount || 0} <span style={{ fontSize: 13, fontWeight: 600 }}>bé</span>
-            </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: 13.5 }}>
+            <span style={{ padding: '4px 11px', borderRadius: 999, background: '#F8FAFC', border: '1px solid #CBD5E1', fontWeight: 700 }}>
+              Tổng sĩ số: <strong>{schoolSummary.totalStudents || 0}</strong> bé
+            </span>
+            <span style={{ padding: '4px 11px', borderRadius: 999, background: '#DCFCE7', border: '1px solid #86EFAC', color: '#166534', fontWeight: 800 }}>
+              Đi học / Báo bếp: {schoolSummary.arrivedCount || 0} ({schoolSummary.checkedOutCount || 0} đã về)
+            </span>
+            <span style={{ padding: '4px 11px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', color: '#92400E', fontWeight: 800 }}>
+              Chưa ĐD: {schoolSummary.unmarkedCount || 0}
+            </span>
+            <span style={{ padding: '4px 11px', borderRadius: 999, background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', fontWeight: 800 }}>
+              Nghỉ: {schoolSummary.absentCount || 0}
+            </span>
           </div>
         </div>
       )}

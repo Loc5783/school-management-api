@@ -151,8 +151,8 @@ describe('UAT Tổng phụ trách (tpt_hoanglan): TPT-01 -> TPT-10 trên trườ
     expect(renameMainRes.status).toBe(200);
 
     const createSouthCampusRes = await request(app)
-      .post('/api/system/campuses')
-      .set('Authorization', `Bearer ${tokens.admin}`)
+      .post(`/api/multi-school/schools/${tenantId}/campuses`)
+      .set('Authorization', `Bearer ${superToken}`)
       .send({
         code: 'PH-NAM',
         name: 'Phân hiệu Nam',

@@ -5,6 +5,18 @@ const ProcurementRequestSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Tenant'
     },
+    campusCode: {
+        type: String,
+        trim: true,
+        uppercase: true,
+        default: 'CS-CHINH',
+        index: true
+    },
+    campus: {
+        type: String,
+        trim: true,
+        default: 'Cơ sở chính'
+    },
     requesterId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',

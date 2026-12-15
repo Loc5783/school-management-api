@@ -5,6 +5,8 @@ const FeeScheduleSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Tenant'
     },
+    campusCode: { type: String, trim: true, uppercase: true, default: '' },
+    campus: { type: String, trim: true, default: '' },
     period: { type: String, required: true },
     classroomId: { type: mongoose.Schema.Types.ObjectId, ref: 'Classroom', default: null },
     classroomName: { type: String, default: '' },
@@ -22,12 +24,12 @@ const FeeScheduleSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 FeeScheduleSchema.index(
-    { tenantId: 1, period: 1, classroomId: 1 },
-    { name: 'tenantId_1_period_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+    { tenantId: 1, period: 1, campusCode: 1, classroomId: 1 },
+    { name: 'tenantId_1_period_1_campusCode_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
 );
 FeeScheduleSchema.index(
-    { period: 1, classroomId: 1 },
-    { name: 'legacy_period_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+    { period: 1, campusCode: 1, classroomId: 1 },
+    { name: 'legacy_period_1_campusCode_1_classroomId_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
 );
 
 module.exports = mongoose.model('FeeSchedule', FeeScheduleSchema);

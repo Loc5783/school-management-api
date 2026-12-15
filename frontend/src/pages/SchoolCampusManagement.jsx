@@ -11,7 +11,9 @@ import {
   updateSchoolSystemSettings,
   updateCampus
 } from '../api/multiSchool';
+import { getInternalAccounts } from '../api/systemUsers';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { isBranchLockedUser, suggestUsernameFromFullName } from '../utils/roleWorkspaceConfig';
 import {
   MODULE_LABELS,
   isRouteAllowedByTenant,
@@ -36,11 +38,14 @@ const DEFAULT_SCHOOL_SETTINGS = {
   internalAnnouncementFooter: ''
 };
 
-// Đã đồng bộ nhãn MODULE_LABELS từ trung tâm `tenantModules.js`
+const EMPTY_NEW_LEADER = {
+  fullName: '',
+  username: '',
+  password: '',
+  phone: '',
+  email: ''
+};
 
-/**
- * Cộng số phút cho phép trễ vào giờ mở cửa đón trẻ để hiển thị mốc giờ tính đi muộn trực quan.
- */
 function computeLateThresholdPreview(checkInTime, graceMinutes) {
   const match = String(checkInTime || '07:00').match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return checkInTime || '07:15';
@@ -53,11 +58,11 @@ function computeLateThresholdPreview(checkInTime, graceMinutes) {
 }
 
 /**
- * Trang Quản trị Cài đặt Vận hành & Hồ sơ Phân hiệu dành cho Admin Phân hiệu Trường (`role === 'admin'`).
- *
- * Bố cục tách bạch rõ 2 chế độ:
- * - `/campuses?tab=settings`: Đưa ngay biểu mẫu 3 khối gọn gàng + cột Tóm tắt trực quan lên đầu màn hình (không bị đẩy trôi xuống đáy).
- * - `/campuses`: Hiển thị 4 thẻ chỉ số tổng quan, lối tắt điều hành, hồ sơ phân hiệu, đường dẫn nhận điểm danh động và gói phần mềm.
+ * Trang Quản trị Phân hiệu & Cài đặt Vận hành (`/campuses`).
+ * - Chỉ SuperAdmin được Tạo mới / Xóa phân hiệu hoặc đặt hạn mức phân hiệu.
+ * - Admin Tổng (Cơ sở chính): Bổ nhiệm / tạo nhanh `Admin Phân hiệu` + `Phó phụ trách` cho từng cơ sở,
+ *   tạm ngưng/mở lại phân hiệu con và cấu hình giờ đón trả toàn trường.
+ * - Admin Phân hiệu: Xem thông tin riêng phân hiệu của mình, cập nhật giờ mở-đóng/SĐT/ghi chú cơ sở và đi tới Lớp/HS/TK/Thiết bị.
  */
 export default function SchoolCampusManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -65,12 +70,20 @@ export default function SchoolCampusManagement() {
   const userRole = storedUser.role;
   const isAdmin = userRole === 'admin';
   const isVendorSupport = Boolean(storedUser.isVendorSupport || localStorage.getItem('superadmin_token'));
+  const isBranchLocked = isBranchLockedUser(storedUser) && !isVendorSupport;
+  const isHqAdmin = isAdmin && !isBranchLocked;
 
-  // Mặc định mở thẳng tab đầu tiên "Cài đặt Vận hành Nhà trường"; chuyển sang tab "Hồ sơ Nhà trường & Gói Phần mềm" qua ?tab=overview
-  const activeTab = searchParams.get('tab') === 'overview' ? 'overview' : 'settings';
+  const activeTab = isBranchLocked
+    ? 'campuses'
+    : searchParams.get('tab') === 'overview'
+      ? 'overview'
+      : searchParams.get('tab') === 'hours'
+        ? 'hours'
+        : 'campuses';
+
   const switchTab = (nextTab) => {
     const next = new URLSearchParams(searchParams);
-    if (nextTab === 'settings') next.delete('tab');
+    if (nextTab === 'campuses') next.delete('tab');
     else next.set('tab', nextTab);
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -79,6 +92,7 @@ export default function SchoolCampusManagement() {
   const [school, setSchool] = useState(null);
   const [primaryCampus, setPrimaryCampus] = useState(null);
   const [campuses, setCampuses] = useState([]);
+  const [staffCandidates, setStaffCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -87,8 +101,7 @@ export default function SchoolCampusManagement() {
   const [savedSnapshot, setSavedSnapshot] = useState(DEFAULT_SCHOOL_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Quản lý trực tiếp Danh sách Đa Phân hiệu (Thêm / Sửa / Tạm ngưng / Xóa phân hiệu trống)
-  const [campusModal, setCampusModal] = useState(null); // { mode: 'create' | 'edit', originalCode?: string, code, name, address, phone, managerName, openTime, closeTime, maxClassrooms, notes, isActive }
+  const [campusModal, setCampusModal] = useState(null);
   const [campusSaving, setCampusSaving] = useState(false);
   const [campusModalError, setCampusModalError] = useState('');
   const [busyCampusCode, setBusyCampusCode] = useState('');
@@ -145,15 +158,24 @@ export default function SchoolCampusManagement() {
       };
       setSettingsForm(hydrated);
       setSavedSnapshot(hydrated);
+
+      if (isHqAdmin) {
+        try {
+          const accRes = await getInternalAccounts({ page: 1, limit: 100, status: 'active' });
+          setStaffCandidates(accRes.data?.data || []);
+        } catch {
+          setStaffCandidates([]);
+        }
+      }
     } catch (err) {
       setNotice({
         type: 'error',
-        text: toFriendlyVietnameseNotice(err, 'Chưa tải được thông tin cài đặt của phân hiệu. Bạn hãy bấm Làm mới để thử lại nhé.')
+        text: toFriendlyVietnameseNotice(err, 'Chưa tải được thông tin phân hiệu. Vui lòng bấm Làm mới.')
       });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isHqAdmin]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -179,12 +201,12 @@ export default function SchoolCampusManagement() {
 
   const handleSaveCampusSettings = async (e) => {
     e.preventDefault();
-    if (!isAdmin || savingSettings) return;
+    if (!isHqAdmin || savingSettings) return;
     const cleanHotline = settingsForm.hotline.trim();
     if (cleanHotline && (!/^[0-9+().\s-]{6,30}$/.test(cleanHotline) || cleanHotline.replace(/\D/g, '').length < 6)) {
       setNotice({
         type: 'error',
-        text: 'Điện thoại / Hotline văn phòng không hợp lệ (chỉ nhập chữ số, khoảng trắng hoặc +, -, () từ 6–15 chữ số).'
+        text: 'Hotline văn phòng không hợp lệ (6–15 chữ số).'
       });
       return;
     }
@@ -192,7 +214,7 @@ export default function SchoolCampusManagement() {
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setNotice({
         type: 'error',
-        text: 'Email liên hệ văn phòng trường không đúng định dạng (ví dụ: vanphong@truong.edu.vn).'
+        text: 'Email liên hệ không đúng định dạng.'
       });
       return;
     }
@@ -229,16 +251,12 @@ export default function SchoolCampusManagement() {
         });
       }
 
-      setNotice({
-        type: 'success',
-        text: 'Đã lưu thành công toàn bộ cài đặt vận hành cho nhà trường!'
-      });
+      setNotice({ type: 'success', text: 'Đã lưu cài đặt vận hành nhà trường.' });
       await load();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setNotice({
         type: 'error',
-        text: toFriendlyVietnameseNotice(err, 'Chưa lưu được cài đặt của nhà trường. Bạn vui lòng kiểm tra lại các ô vừa nhập nhé.')
+        text: toFriendlyVietnameseNotice(err, 'Chưa lưu được cài đặt nhà trường.')
       });
     } finally {
       setSavingSettings(false);
@@ -246,7 +264,7 @@ export default function SchoolCampusManagement() {
   };
 
   const dynamicWebhookUrl = school?.code
-    ? `${window.location.origin}/api/attendance/webhook/token/<KHOA-BI-MAT-TAI-MUC-MAY-CHAM-CONG>/${school.code}`
+    ? `${window.location.origin}/api/attendance/webhook/token/<KHOA-BI-MAT-MAY-CHAM-CONG>/${school.code}`
     : `${window.location.origin}/api/attendance/webhook`;
 
   const copyWebhookUrl = async () => {
@@ -256,25 +274,19 @@ export default function SchoolCampusManagement() {
       setCopiedWebhook(true);
       window.setTimeout(() => setCopiedWebhook(false), 2200);
     } catch {
-      // ignore clipboard restriction
+      // ignore clipboard block
     }
   };
 
   const totalClasses = campuses.reduce((sum, c) => sum + (c.classCount || 0), 0);
   const totalStudents = campuses.reduce((sum, c) => sum + (c.studentCount || 0), 0);
   const maxCampusesQuota = school?.quotas?.maxCampuses || 3;
-  const activeCampusesCount = campuses.filter((c) => c.isActive !== false && !c.isPlatformLocked).length;
+  const activeCampusesCount = campuses.filter((c) => c.isActive !== false && !c.platformLocked).length;
   const maxStudentsQuota = school?.quotas?.maxStudents || 800;
   const maxStaffQuota = school?.quotas?.maxStaff || 200;
 
   const openCreateCampusModal = () => {
-    if (activeCampusesCount >= maxCampusesQuota) {
-      setNotice({
-        type: 'error',
-        text: `Đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu đang hoạt động theo gói cấp phép của trường. Vui lòng liên hệ Quản trị hệ thống để nâng hạn mức.`
-      });
-      return;
-    }
+    if (!isVendorSupport) return;
     setCampusModalError('');
     setCampusModal({
       mode: 'create',
@@ -287,7 +299,13 @@ export default function SchoolCampusManagement() {
       closeTime: settingsForm.standardCheckOutTime || '16:30',
       maxClassrooms: 20,
       notes: '',
-      isActive: true
+      isActive: true,
+      adminMode: 'none',
+      campusAdminUserId: '',
+      newCampusAdmin: { ...EMPTY_NEW_LEADER },
+      vpMode: 'none',
+      vicePrincipalUserId: '',
+      newVicePrincipal: { ...EMPTY_NEW_LEADER }
     });
   };
 
@@ -305,7 +323,13 @@ export default function SchoolCampusManagement() {
       closeTime: cp.closeTime || '16:30',
       maxClassrooms: cp.maxClassrooms || 20,
       notes: cp.notes || '',
-      isActive: cp.isActive !== false
+      isActive: cp.isActive !== false,
+      adminMode: 'existing',
+      campusAdminUserId: cp.campusAdminUserId || '',
+      newCampusAdmin: { ...EMPTY_NEW_LEADER },
+      vpMode: 'existing',
+      vicePrincipalUserId: cp.vicePrincipalUserId || '',
+      newVicePrincipal: { ...EMPTY_NEW_LEADER }
     });
   };
 
@@ -314,14 +338,30 @@ export default function SchoolCampusManagement() {
     if (!campusModal || campusSaving) return;
     const cleanName = String(campusModal.name || '').trim();
     if (!cleanName) {
-      setCampusModalError('Vui lòng nhập tên phân hiệu / cơ sở.');
+      setCampusModalError('Vui lòng nhập tên phân hiệu.');
       return;
     }
     const cleanModalPhone = String(campusModal.phone || '').trim();
     if (cleanModalPhone && (!/^[0-9+().\s-]{6,30}$/.test(cleanModalPhone) || cleanModalPhone.replace(/\D/g, '').length < 6)) {
-      setCampusModalError('Số điện thoại phân hiệu không hợp lệ (cần từ 6–15 chữ số, không chứa chữ cái).');
+      setCampusModalError('Số điện thoại phân hiệu cần 6–15 chữ số.');
       return;
     }
+
+    if (campusModal.adminMode === 'create_new') {
+      const a = campusModal.newCampusAdmin;
+      if (!a.fullName.trim() || !a.username.trim() || (a.password || '').length < 8) {
+        setCampusModalError('Tạo mới Admin Phân hiệu cần đủ Họ tên, @username và mật khẩu tối thiểu 8 ký tự.');
+        return;
+      }
+    }
+    if (campusModal.vpMode === 'create_new') {
+      const v = campusModal.newVicePrincipal;
+      if (!v.fullName.trim() || !v.username.trim() || (v.password || '').length < 8) {
+        setCampusModalError('Tạo mới Phó phụ trách cần đủ Họ tên, @username và mật khẩu tối thiểu 8 ký tự.');
+        return;
+      }
+    }
+
     setCampusSaving(true);
     setCampusModalError('');
     try {
@@ -337,12 +377,39 @@ export default function SchoolCampusManagement() {
         notes: String(campusModal.notes || '').trim(),
         isActive: campusModal.isActive !== false
       };
+
+      if (isHqAdmin && campusModal.mode === 'edit' && campusModal.originalCode !== 'CS-CHINH') {
+        if (campusModal.adminMode === 'create_new') {
+          payload.newCampusAdmin = {
+            fullName: campusModal.newCampusAdmin.fullName.trim(),
+            username: campusModal.newCampusAdmin.username.trim().replace(/^@+/, ''),
+            password: campusModal.newCampusAdmin.password,
+            phone: campusModal.newCampusAdmin.phone.trim(),
+            email: campusModal.newCampusAdmin.email.trim().toLowerCase()
+          };
+        } else {
+          payload.campusAdminUserId = campusModal.campusAdminUserId || null;
+        }
+
+        if (campusModal.vpMode === 'create_new') {
+          payload.newVicePrincipal = {
+            fullName: campusModal.newVicePrincipal.fullName.trim(),
+            username: campusModal.newVicePrincipal.username.trim().replace(/^@+/, ''),
+            password: campusModal.newVicePrincipal.password,
+            phone: campusModal.newVicePrincipal.phone.trim(),
+            email: campusModal.newVicePrincipal.email.trim().toLowerCase()
+          };
+        } else {
+          payload.vicePrincipalUserId = campusModal.vicePrincipalUserId || null;
+        }
+      }
+
       if (campusModal.mode === 'create') {
         await createCampus(payload);
-        setNotice({ type: 'success', text: `Đã thêm phân hiệu mới "${cleanName}" thành công!` });
+        setNotice({ type: 'success', text: `Đã tạo phân hiệu "${cleanName}".` });
       } else {
         await updateCampus(campusModal.originalCode, payload);
-        setNotice({ type: 'success', text: `Đã cập nhật thông tin "${cleanName}" và đồng bộ tự động sang Lớp học & Nhân sự.` });
+        setNotice({ type: 'success', text: `Đã cập nhật phân hiệu "${cleanName}".` });
       }
       setCampusModal(null);
       await load();
@@ -354,16 +421,16 @@ export default function SchoolCampusManagement() {
   };
 
   const handleToggleCampusActive = async (cp) => {
-    if (!isAdmin || busyCampusCode) return;
+    if (!isHqAdmin || busyCampusCode) return;
     const nextActive = cp.isActive === false;
     if (!nextActive && cp.code === 'CS-CHINH') {
-      setNotice({ type: 'error', text: 'Không thể tạm ngưng phân hiệu gốc của nhà trường.' });
+      setNotice({ type: 'error', text: 'Không thể tạm ngưng Cơ sở chính.' });
       return;
     }
     const confirmed = await confirmAction(
       nextActive
-        ? `Xác nhận kích hoạt mở lại phân hiệu "${cp.name}" (${cp.code})?`
-        : `Xác nhận tạm ngưng phân hiệu "${cp.name}" (${cp.code})?\n\nLưu ý: Khi phân hiệu tạm ngưng, hệ thống sẽ chặn mở lớp mới hoặc bổ nhiệm thêm nhân sự vào cơ sở này.`
+        ? `Mở hoạt động lại cho "${cp.name}" (${cp.code})?`
+        : `Tạm ngưng "${cp.name}" (${cp.code})? Hệ thống sẽ chặn mở lớp hoặc thêm nhân sự mới vào cơ sở này.`
     );
     if (!confirmed) return;
     setBusyCampusCode(cp.code);
@@ -375,69 +442,49 @@ export default function SchoolCampusManagement() {
       });
       await load();
     } catch (err) {
-      setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể cập nhật trạng thái phân hiệu.' });
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể đổi trạng thái phân hiệu.' });
     } finally {
       setBusyCampusCode('');
     }
   };
 
   const handleDeleteCampus = async (cp) => {
-    if (!isAdmin || cp.code === 'CS-CHINH' || busyCampusCode) return;
-    if ((cp.classCount || 0) > 0) {
-      setNotice({
-        type: 'error',
-        text: `Không thể xóa phân hiệu đang có ${cp.classCount} lớp học hoạt động. Vui lòng chuyển lớp sang phân hiệu khác hoặc dùng nút Tạm ngưng.`
-      });
-      return;
-    }
-    if ((cp.staffCount || 0) > 0) {
-      setNotice({
-        type: 'error',
-        text: `Không thể xóa phân hiệu đang có ${cp.staffCount} nhân sự đang làm việc. Vui lòng chuyển nhân sự sang phân hiệu khác hoặc dùng nút Tạm ngưng.`
-      });
-      return;
-    }
-    if (!(await confirmAction(`Xác nhận xóa phân hiệu "${cp.name}"? (Chỉ xóa được khi chưa có lớp học hoặc nhân sự gắn vào phân hiệu này)`))) {
-      return;
-    }
+    if (!isVendorSupport || cp.code === 'CS-CHINH' || busyCampusCode) return;
+    if (!(await confirmAction(`Xóa vĩnh viễn phân hiệu trống "${cp.name}"?`))) return;
     setBusyCampusCode(cp.code);
     try {
       await deleteCampus(cp.code);
       setNotice({ type: 'success', text: `Đã xóa phân hiệu "${cp.name}".` });
       await load();
     } catch (err) {
-      setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể xóa phân hiệu này.' });
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể xóa phân hiệu.' });
     } finally {
       setBusyCampusCode('');
     }
   };
+
   const canOpenDevices = isRouteAllowedByTenant('/devices');
   const canOpenAccounts = isRouteAllowedByTenant('/accounts');
   const canOpenClassrooms = isRouteAllowedByTenant('/classrooms');
+  const canOpenStudents = isRouteAllowedByTenant('/students');
   const hasTimekeepingAddon = isTenantModuleEnabled('timekeeping');
 
   return (
     <AppShell
-      title={
-        activeTab === 'settings'
-          ? 'Cài đặt Vận hành Nhà trường'
-          : isAdmin
-            ? 'Hồ sơ Nhà trường & Gói Phần mềm'
-            : 'Thông tin Nhà trường'
-      }
-      subtitle={
-        activeTab === 'settings'
-          ? 'Thiết lập thông tin liên hệ, khung giờ đón trả trẻ, giờ chốt suất ăn bếp và quy tắc an toàn của nhà trường.'
-          : 'Theo dõi quy mô lớp học, thông tin nhà trường, đường dẫn nhận điểm danh tự động và các phân hệ được cấp phép.'
-      }
+      title={isBranchLocked ? 'Thông tin Phân hiệu' : 'Quản lý Phân hiệu & Vận hành'}
       actions={(
         <div className="toolbar-buttons">
-          <button type="button" className="button button-secondary" onClick={load} disabled={loading} aria-busy={loading}>
-            <Icon name="refresh" size={15} /> {loading ? 'Đang làm mới...' : 'Làm mới'}
+          <button type="button" className="button button-secondary" onClick={load} disabled={loading}>
+            <Icon name="refresh" size={15} /> {loading ? 'Đang tải...' : 'Làm mới'}
           </button>
+          {isAdmin && canOpenAccounts && (
+            <Link className="button button-secondary" to="/accounts">
+              <Icon name="shield" size={15} /> Cấp tài khoản
+            </Link>
+          )}
           {isAdmin && canOpenDevices && (
             <Link className="button button-primary" to="/devices">
-              <Icon name="clock" size={15} /> Máy chấm công &amp; Cầu nối nội bộ
+              <Icon name="clock" size={15} /> Máy chấm công
             </Link>
           )}
         </div>
@@ -452,309 +499,345 @@ export default function SchoolCampusManagement() {
               justifyContent: 'space-between',
               gap: 12,
               flexWrap: 'wrap',
-              padding: '12px 18px',
-              marginBottom: 18,
-              borderRadius: 14,
-              background: 'linear-gradient(115deg, #fffbeb, #fef3c7)',
-              border: '1px solid #fcd34d',
-              color: '#92400e',
+              padding: '10px 16px',
+              marginBottom: 14,
+              borderRadius: 12,
+              background: '#FFFBEB',
+              border: '1px solid #FCD34D',
+              color: '#92400E',
               fontSize: 13
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Icon name="wrench" size={16} />
-              <span>
-                <strong>Phiên Hỗ trợ Kỹ thuật (SuperAdmin):</strong> Đang hỗ trợ cấu hình trực tiếp cho{' '}
-                <strong>{school?.name || '—'} ({school?.code || '—'})</strong>.
-              </span>
-            </div>
-            {canOpenDevices && (
-              <Link className="button button-secondary" to="/devices" style={{ minHeight: 36 }}>
-                Quét &amp; Gán Máy Chấm Công →
-              </Link>
-            )}
+            <span>
+              <strong>Hỗ trợ Kỹ thuật SuperAdmin:</strong> {school?.name || '—'} ({school?.code || '—'})
+            </span>
+            <button type="button" className="button button-primary" style={{ minHeight: 34 }} onClick={openCreateCampusModal}>
+              <Icon name="plus" size={14} /> + Tạo Phân hiệu (SuperAdmin)
+            </button>
           </div>
         )}
 
-        {/* THANH CHUYỂN CHẾ ĐỘ NGAY ĐẦU TRANG — KHÔNG ĐẨY BIỂU MẪU TRÔI XUỐNG DƯỚI */}
-        <div className="account-tabs" style={{ marginBottom: 20 }}>
-          <button
-            type="button"
-            className={activeTab === 'settings' ? 'active' : ''}
-            onClick={() => switchTab('settings')}
-          >
-            <Icon name="settings" size={15} />
-            <span>Cài đặt Vận hành Nhà trường</span>
-          </button>
-          <button
-            type="button"
-            className={activeTab === 'overview' ? 'active' : ''}
-            onClick={() => switchTab('overview')}
-          >
-            <Icon name="shield" size={15} />
-            <span>Hồ sơ Nhà trường &amp; Gói Phần mềm</span>
-          </button>
-        </div>
+        {!isBranchLocked && (
+          <div className="account-tabs" style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className={activeTab === 'campuses' ? 'active' : ''}
+              onClick={() => switchTab('campuses')}
+            >
+              <Icon name="building" size={15} />
+              <span>Phân hiệu &amp; Phụ trách ({campuses.length}/{maxCampusesQuota})</span>
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'hours' ? 'active' : ''}
+              onClick={() => switchTab('hours')}
+            >
+              <Icon name="clock" size={15} />
+              <span>Giờ đón trả &amp; Quy tắc trường</span>
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'overview' ? 'active' : ''}
+              onClick={() => switchTab('overview')}
+            >
+              <Icon name="shield" size={15} />
+              <span>Gói phần mềm &amp; Webhook</span>
+            </button>
+          </div>
+        )}
 
         {notice && (
           <div
             className={notice.type === 'error' ? 'form-error' : 'timekeeping-notice success'}
             role="status"
-            style={{ marginBottom: 18, fontSize: 13 }}
+            style={{ marginBottom: 14, fontSize: 13 }}
           >
             <Icon name={notice.type === 'error' ? 'alertCircle' : 'check'} size={16} />
             <span>{notice.text}</span>
           </div>
         )}
 
-        {/* KHỐI QUẢN LÝ ĐA PHÂN HIỆU TRỰC QUAN — HIỂN THỊ NGAY ĐẦU TRANG CHO ADMIN & BGH */}
-        {!loading && (
-          <section
-            className="content-card"
-            style={{
-              padding: '20px 24px',
-              marginBottom: 20,
-              border: '1.5px solid #BCE784',
-              background: 'linear-gradient(135deg, #F9FEF2 0%, #FFFDF7 100%)'
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 12,
-                marginBottom: 14
-              }}
-            >
-              <div>
-                <p className="card-kicker" style={{ color: '#1B6B32' }}>
-                  HỆ THỐNG PHÂN HIỆU / CƠ SỞ TRỰC THUỘC ({activeCampusesCount} / {maxCampusesQuota} PHÂN HIỆU ĐANG HOẠT ĐỘNG)
-                </p>
-                <h3 style={{ margin: '4px 0 2px', fontSize: 18, color: '#0f172a' }}>
-                  Danh sách Phân hiệu đang vận hành của {school?.name || 'Nhà trường'}
-                </h3>
-                <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
-                  Mỗi Lớp học, Nhân sự và Máy chấm công đều gắn với một Phân hiệu chuẩn trong danh sách này để tách bạch báo cáo &amp; tránh nhập sai tên phân hiệu.
-                </p>
-              </div>
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={activeCampusesCount >= maxCampusesQuota ? 'button button-secondary' : 'button button-primary'}
-                  title={
-                    activeCampusesCount >= maxCampusesQuota
-                      ? `Trường đã đạt giới hạn tối đa ${maxCampusesQuota} phân hiệu đang hoạt động theo gói cấp phép`
-                      : 'Thêm phân hiệu / cơ sở mới cho trường'
-                  }
-                  onClick={openCreateCampusModal}
-                >
-                  <Icon name="plus" size={16} />
-                  <span>+ Thêm Phân hiệu mới</span>
-                </button>
-              )}
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                gap: 14
-              }}
-            >
-              {campuses.map((cp, idx) => (
-                <article
-                  key={cp.code || idx}
-                  style={{
-                    padding: '15px 16px',
-                    borderRadius: 14,
-                    background: cp.isActive === false ? '#F8FAFC' : '#FFFFFF',
-                    border: cp.isActive === false ? '1px dashed #CBD5E1' : '1.5px solid #D5EAB8',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    boxShadow: '0 4px 12px rgba(27, 107, 50, 0.05)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 800,
-                            padding: '2px 8px',
-                            borderRadius: 999,
-                            background: '#EBF8DA',
-                            color: '#1B6B32'
-                          }}
-                        >
-                          Mã: {cp.code}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 800,
-                            padding: '2px 8px',
-                            borderRadius: 999,
-                            background: cp.isActive === false ? '#FEE2E2' : '#DCFCE7',
-                            color: cp.isActive === false ? '#991B1B' : '#166534'
-                          }}
-                        >
-                          {cp.platformLocked ? 'Bị Quản trị hệ thống khóa' : cp.isActive === false ? 'Tạm ngưng' : 'Đang hoạt động'}
-                        </span>
-                      </div>
-                      <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 16, color: '#0F172A' }}>
-                        <Icon name="mapPin" size={16} />
-                        <span>{cp.name}</span>
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
-                      <Icon name="building" size={14} /> {cp.classCount || 0} lớp
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
-                      <Icon name="graduationCap" size={14} /> {cp.studentCount || 0} trẻ
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
-                      <Icon name="users" size={14} /> {cp.staffCount || 0} nhân sự
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: 13.5, color: '#334155', lineHeight: 1.6 }}>
-                    <div>• Địa chỉ: <strong style={{ color: '#0F172A' }}>{cp.address || 'Chưa cập nhật'}</strong></div>
-                    <div>
-                      • Phụ trách: <strong style={{ color: '#0F172A' }}>{cp.managerName || '—'}</strong>
-                      {cp.phone ? ` · SĐT: ${cp.phone}` : ''}
-                    </div>
-                    <div>• Giờ mở – đóng cửa: <strong style={{ color: '#0F172A' }}>{cp.openTime || '07:00'} – {cp.closeTime || '16:30'}</strong></div>
-                    {cp.platformLocked && (
-                      <div style={{ marginTop: 6, color: '#991B1B', fontWeight: 700 }}>
-                        • Phân hiệu đang bị Quản trị hệ thống khóa{cp.platformLockReason ? ` (Lý do: ${cp.platformLockReason})` : ''}. Liên hệ Quản trị hệ thống để mở lại.
-                      </div>
-                    )}
-                  </div>
-
-                  {isAdmin && (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 10, borderTop: '1px solid #EAE0C8' }}>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        style={{ padding: '6px 13px', fontSize: 13 }}
-                        onClick={() => openEditCampusModal(cp)}
-                      >
-                        <Icon name="edit" size={14} /> Sửa thông tin
-                      </button>
-                      {cp.code !== 'CS-CHINH' && !cp.platformLocked && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          style={{ padding: '5px 11px', fontSize: 12 }}
-                          disabled={Boolean(busyCampusCode)}
-                          onClick={() => handleToggleCampusActive(cp)}
-                        >
-                          {cp.isActive === false ? 'Kích hoạt lại' : 'Tạm ngưng'}
-                        </button>
-                      )}
-                      {cp.code !== 'CS-CHINH' && (
-                        <button
-                          type="button"
-                          className={(cp.classCount || 0) > 0 || (cp.staffCount || 0) > 0 ? 'button button-secondary' : 'button button-danger'}
-                          style={
-                            (cp.classCount || 0) > 0 || (cp.staffCount || 0) > 0
-                              ? {
-                                padding: '5px 11px',
-                                fontSize: 12,
-                                borderColor: '#FCD34D',
-                                background: '#FFFBEB',
-                                color: '#B45309',
-                                fontWeight: 700
-                              }
-                              : { padding: '5px 11px', fontSize: 12 }
-                          }
-                          disabled={Boolean(busyCampusCode)}
-                          onClick={() => handleDeleteCampus(cp)}
-                        >
-                          Xóa
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          </section>
-        )}
-
         {loading ? (
           <div className="content-card inline-loader">
             <span className="loading-orb" />
-            Đang tải thông tin cấu hình của nhà trường...
+            Đang tải cấu hình phân hiệu...
           </div>
-        ) : activeTab === 'settings' ? (
-          /* ─── CHẾ ĐỘ 1: BIỂU MẪU CÀI ĐẶT VẬN HÀNH 3 KHỐI CÂN ĐỐI + CỘT TÓM TẮT TRỰC QUAN ─── */
-          <div className="hn-campus-settings-layout">
-            <form
-              className="hn-campus-settings-form"
-              autoComplete="off"
-              onSubmit={handleSaveCampusSettings}
+        ) : activeTab === 'campuses' ? (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <section
+              className="content-card"
+              style={{
+                padding: '16px 20px',
+                border: '1.5px solid #BCE784',
+                background: 'linear-gradient(135deg, #F9FEF2 0%, #FFFDF7 100%)'
+              }}
             >
-              {/* KHỐI 1: THÔNG TIN ĐƠN VỊ & LIÊN HỆ NHÀ TRƯỜNG */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  marginBottom: 12
+                }}
+              >
+                <div>
+                  <p className="card-kicker" style={{ color: '#1B6B32', margin: 0 }}>
+                    {isBranchLocked
+                      ? 'PHẠM VI QUẢN TRỊ RIÊNG PHÂN HIỆU'
+                      : `ĐIỀU PHỐI ĐA PHÂN HIỆU · ${activeCampusesCount}/${maxCampusesQuota} CƠ SỞ HOẠT ĐỘNG`}
+                  </p>
+                  <h3 style={{ margin: '2px 0 0', fontSize: 17, color: '#0f172a' }}>
+                    {isBranchLocked ? campuses[0]?.name || 'Phân hiệu trực thuộc' : school?.name || 'Hệ thống Phân hiệu'}
+                  </h3>
+                </div>
+
+                {!isVendorSupport && isHqAdmin && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: '5px 11px',
+                      borderRadius: 999,
+                      background: '#FAF3DF',
+                      border: '1px solid #DFD3B6',
+                      color: '#334155'
+                    }}
+                  >
+                    Hạn mức &amp; khởi tạo phân hiệu do SuperAdmin cấp phép
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                  gap: 12
+                }}
+              >
+                {campuses.map((cp, idx) => {
+                  const isMain = cp.code === 'CS-CHINH';
+                  return (
+                    <article
+                      key={cp.code || idx}
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 14,
+                        background: cp.isActive === false || cp.platformLocked ? '#F8FAFC' : '#FFFFFF',
+                        border: cp.isActive === false || cp.platformLocked ? '1px dashed #CBD5E1' : '1.5px solid #D5EAB8',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 9
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <div>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: '#EBF8DA', color: '#1B6B32' }}>
+                              {cp.code}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 800,
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                background: cp.platformLocked || cp.isActive === false ? '#FEE2E2' : '#DCFCE7',
+                                color: cp.platformLocked || cp.isActive === false ? '#991B1B' : '#166534'
+                              }}
+                            >
+                              {cp.platformLocked ? 'SuperAdmin khóa' : cp.isActive === false ? 'Tạm ngưng' : isMain ? 'Trụ sở chính' : 'Đang hoạt động'}
+                            </span>
+                          </div>
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 16, color: '#0F172A' }}>
+                            <Icon name="mapPin" size={15} />
+                            <span>{cp.name}</span>
+                          </strong>
+                        </div>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                          {cp.openTime || '07:00'} – {cp.closeTime || '16:30'}
+                        </span>
+                      </div>
+
+                      {/* Dải chỉ số Lớp / Học sinh / Nhân sự so với Hạn mức */}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
+                        <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                          Lớp: {cp.classCount || 0}/{cp.maxClassrooms || 20}
+                        </span>
+                        <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                          HS: {cp.studentCount || 0}{cp.maxStudents ? `/${cp.maxStudents}` : ''}
+                        </span>
+                        <span style={{ padding: '4px 9px', borderRadius: 8, background: '#FAF3DF', border: '1px solid #E5D9BE', fontWeight: 700, color: '#0F172A' }}>
+                          NS: {cp.staffCount || 0}{cp.maxStaff ? `/${cp.maxStaff}` : ''}
+                        </span>
+                      </div>
+
+                      {/* Ban quản trị Phân hiệu */}
+                      <div style={{ fontSize: 12.8, color: '#334155', lineHeight: 1.55, background: '#F8FAF5', padding: '8px 10px', borderRadius: 10, border: '1px solid #E2ECD5' }}>
+                        {isMain ? (
+                          <div>
+                            <strong>Điều hành:</strong> Ban Giám hiệu &amp; Admin Tổng ({settingsForm.managerName || 'Toàn trường'})
+                          </div>
+                        ) : (
+                          <>
+                            <div>
+                              <strong>Admin PH:</strong>{' '}
+                              {cp.campusAdmin ? (
+                                <span style={{ color: '#166534', fontWeight: 700 }}>
+                                  {cp.campusAdmin.fullName} (@{cp.campusAdmin.username})
+                                </span>
+                              ) : (
+                                <span style={{ color: '#94A3B8' }}>Chưa bổ nhiệm</span>
+                              )}
+                            </div>
+                            <div>
+                              <strong>Phó phụ trách:</strong>{' '}
+                              {cp.vicePrincipal ? (
+                                <span style={{ color: '#1E40AF', fontWeight: 700 }}>
+                                  {cp.vicePrincipal.fullName} (@{cp.vicePrincipal.username})
+                                </span>
+                              ) : (
+                                <span style={{ color: '#94A3B8' }}>{cp.managerName || 'Chưa bổ nhiệm'}</span>
+                              )}
+                            </div>
+                          </>
+                        )}
+                        <div style={{ color: '#64748B', fontSize: 12 }}>
+                          {cp.address || 'Chưa cập nhật địa chỉ'}{cp.phone ? ` · ${cp.phone}` : ''}
+                        </div>
+                      </div>
+
+                      {cp.platformLocked && (
+                        <div style={{ fontSize: 12, color: '#991B1B', fontWeight: 700 }}>
+                          Đã khóa bởi SuperAdmin{cp.platformLockReason ? `: ${cp.platformLockReason}` : ''}
+                        </div>
+                      )}
+
+                      {isAdmin && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 6 }}>
+                          <button
+                            type="button"
+                            className="button button-primary"
+                            style={{ padding: '5px 12px', fontSize: 12.5 }}
+                            onClick={() => openEditCampusModal(cp)}
+                          >
+                            <Icon name="edit" size={13} />
+                            {isHqAdmin && !isMain ? 'Cấu hình & Bổ nhiệm' : 'Sửa thông tin'}
+                          </button>
+                          {isHqAdmin && !isMain && !cp.platformLocked && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              style={{ padding: '5px 11px', fontSize: 12.5 }}
+                              disabled={Boolean(busyCampusCode)}
+                              onClick={() => handleToggleCampusActive(cp)}
+                            >
+                              {cp.isActive === false ? 'Kích hoạt lại' : 'Tạm ngưng'}
+                            </button>
+                          )}
+                          {isVendorSupport && !isMain && (cp.classCount || 0) === 0 && (cp.staffCount || 0) === 0 && (
+                            <button
+                              type="button"
+                              className="button button-danger"
+                              style={{ padding: '5px 11px', fontSize: 12.5 }}
+                              disabled={Boolean(busyCampusCode)}
+                              onClick={() => handleDeleteCampus(cp)}
+                            >
+                              Xóa
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Lối tắt 1 hàng gọn cho Admin */}
+            {isAdmin && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                {canOpenClassrooms && (
+                  <Link to="/classrooms" className="content-card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
+                    <span className="quick-icon green"><Icon name="classes" size={17} /></span>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học</strong>
+                      <small style={{ fontSize: 12, color: '#64748b' }}>Mở lớp &amp; gán GVCN</small>
+                    </div>
+                  </Link>
+                )}
+                {canOpenStudents && (
+                  <Link to="/students" className="content-card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
+                    <span className="quick-icon amber"><Icon name="students" size={17} /></span>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Hồ sơ Học sinh</strong>
+                      <small style={{ fontSize: 12, color: '#64748b' }}>Tiếp nhận &amp; dị ứng</small>
+                    </div>
+                  </Link>
+                )}
+                {canOpenAccounts && (
+                  <Link to="/accounts" className="content-card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
+                    <span className="quick-icon blue"><Icon name="users" size={17} /></span>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Tài khoản Nhân sự</strong>
+                      <small style={{ fontSize: 12, color: '#64748b' }}>Cấp TK &amp; phân quyền</small>
+                    </div>
+                  </Link>
+                )}
+                {canOpenDevices && (
+                  <Link to="/devices" className="content-card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
+                    <span className="quick-icon violet"><Icon name="clock" size={17} /></span>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Máy chấm công</strong>
+                      <small style={{ fontSize: 12, color: '#64748b' }}>Quét mạng &amp; khuôn mặt</small>
+                    </div>
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'hours' ? (
+          <div className="hn-campus-settings-layout">
+            <form className="hn-campus-settings-form" autoComplete="off" onSubmit={handleSaveCampusSettings}>
               <section className="hn-form-section-card">
                 <div className="hn-section-head">
-                  <span className="hn-section-icon blue">
-                    <Icon name="shield" size={20} />
-                  </span>
+                  <span className="hn-section-icon blue"><Icon name="shield" size={18} /></span>
                   <div>
-                    <h3>1. Thông tin Đại diện &amp; Liên hệ của Nhà trường</h3>
-                    <p>
-                      Hiển thị trên phiếu thông báo, sổ liên lạc điện tử và thông tin liên hệ dành cho phụ huynh của{' '}
-                      <strong>{school?.name || 'nhà trường'}</strong>.
-                    </p>
+                    <h3>1. Liên hệ &amp; Trụ sở chính</h3>
                   </div>
                 </div>
 
                 <div className="hn-fields-stack">
                   <div className="hn-grid-contact-top">
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-school-year">
-                        Năm học áp dụng <span className="hn-field-req">*</span>
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-school-year">Năm học *</label>
                       <input
                         id="cfg-school-year"
                         required
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         placeholder="2026-2027"
                         value={settingsForm.schoolYear}
                         onChange={(e) => setSettingsForm({ ...settingsForm, schoolYear: e.target.value })}
                       />
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-manager-name">
-                        Người phụ trách / Hiệu trưởng
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-manager-name">Đại diện / Hiệu trưởng</label>
                       <input
                         id="cfg-manager-name"
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         maxLength={120}
                         placeholder="VD: Cô Nguyễn Thị Minh"
                         value={settingsForm.managerName}
                         onChange={(e) => setSettingsForm({ ...settingsForm, managerName: e.target.value })}
                       />
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-hotline">
-                        Điện thoại / Hotline văn phòng
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-hotline">Hotline nhà trường</label>
                       <input
                         id="cfg-hotline"
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         maxLength={30}
                         placeholder="VD: 0243 888 9999"
                         value={settingsForm.hotline}
@@ -765,28 +848,23 @@ export default function SchoolCampusManagement() {
 
                   <div className="hn-grid-contact-bottom">
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-email">
-                        Email liên hệ chính thức
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-email">Email văn phòng</label>
                       <input
                         id="cfg-email"
                         type="email"
-                        disabled={!isAdmin}
-                        placeholder="vanphong@ten-truong.edu.vn"
+                        disabled={!isHqAdmin}
+                        placeholder="vanphong@truong.edu.vn"
                         value={settingsForm.contactEmail}
                         onChange={(e) => setSettingsForm({ ...settingsForm, contactEmail: e.target.value })}
                       />
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-address">
-                        Địa chỉ nhà trường
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-address">Địa chỉ trụ sở chính</label>
                       <input
                         id="cfg-address"
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         maxLength={300}
-                        placeholder="Số nhà, đường/phố, phường/xã, quận/huyện, tỉnh/thành phố"
+                        placeholder="Số nhà, đường, quận/huyện, tỉnh/TP"
                         value={settingsForm.headquartersAddress}
                         onChange={(e) => setSettingsForm({ ...settingsForm, headquartersAddress: e.target.value })}
                       />
@@ -795,589 +873,205 @@ export default function SchoolCampusManagement() {
                 </div>
               </section>
 
-              {/* KHỐI 2: KHUNG GIỜ ĐÓN TRẢ TRẺ & CHỐT SUẤT ĂN BẾP */}
               <section className="hn-form-section-card">
                 <div className="hn-section-head">
-                  <span className="hn-section-icon amber">
-                    <Icon name="clock" size={20} />
-                  </span>
+                  <span className="hn-section-icon amber"><Icon name="clock" size={18} /></span>
                   <div>
-                    <h3>2. Khung giờ Đón trả trẻ &amp; Chốt suất ăn Bếp</h3>
-                    <p>
-                      Làm mốc tự động phân loại <strong>Đúng giờ / Đi muộn</strong> khi trẻ quét khuôn mặt tại máy chấm công và chốt số lượng khẩu phần nấu trong ngày cho nhà bếp.
-                    </p>
+                    <h3>2. Giờ đón trả trẻ &amp; Chốt bếp</h3>
                   </div>
                 </div>
 
                 <div className="hn-fields-stack">
                   <div className="hn-grid-time-4">
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-checkin">
-                        Giờ mở cửa đón trẻ <span className="hn-field-req">*</span>
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-checkin">Giờ mở cửa đón *</label>
                       <input
                         id="cfg-checkin"
                         type="time"
                         required
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         value={settingsForm.standardCheckInTime}
                         onChange={(e) => setSettingsForm({ ...settingsForm, standardCheckInTime: e.target.value })}
                       />
-                      <span className="hn-field-hint">Giờ bắt đầu ca đón sáng</span>
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-grace">
-                        Cho phép trễ tối đa
-                      </label>
-                      <div className="hn-input-suffix-wrap">
-                        <input
-                          id="cfg-grace"
-                          type="number"
-                          min={0}
-                          max={120}
-                          disabled={!isAdmin}
-                          value={settingsForm.lateGraceMinutes}
-                          onChange={(e) => setSettingsForm({ ...settingsForm, lateGraceMinutes: e.target.value })}
-                        />
-                        <span className="hn-input-suffix-tag">phút</span>
-                      </div>
-                      <span className="hn-field-hint">
-                        Quét sau <strong>{lateThresholdPreview}</strong> tính đi muộn
-                      </span>
+                      <label className="hn-field-label" htmlFor="cfg-grace">Cho phép trễ (phút)</label>
+                      <input
+                        id="cfg-grace"
+                        type="number"
+                        min={0}
+                        max={120}
+                        disabled={!isHqAdmin}
+                        value={settingsForm.lateGraceMinutes}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, lateGraceMinutes: e.target.value })}
+                      />
+                      <span className="hn-field-hint">Sau <strong>{lateThresholdPreview}</strong> tính đi muộn</span>
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-meal-cutoff">
-                        Giờ chốt báo nghỉ bếp <span className="hn-field-req">*</span>
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-meal-cutoff">Giờ chốt cắt ăn *</label>
                       <input
                         id="cfg-meal-cutoff"
                         type="time"
                         required
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         value={settingsForm.mealCancelCutoffTime}
                         onChange={(e) => setSettingsForm({ ...settingsForm, mealCancelCutoffTime: e.target.value })}
                       />
-                      <span className="hn-field-hint">Báo nghỉ trước giờ này được trừ ăn</span>
                     </div>
-
                     <div className="hn-field">
-                      <label className="hn-field-label" htmlFor="cfg-checkout">
-                        Giờ trả trẻ buổi chiều <span className="hn-field-req">*</span>
-                      </label>
+                      <label className="hn-field-label" htmlFor="cfg-checkout">Giờ trả trẻ chiều *</label>
                       <input
                         id="cfg-checkout"
                         type="time"
                         required
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         value={settingsForm.standardCheckOutTime}
                         onChange={(e) => setSettingsForm({ ...settingsForm, standardCheckOutTime: e.target.value })}
                       />
-                      <span className="hn-field-hint">Giờ tan học chuẩn chiều</span>
                     </div>
                   </div>
 
-                  <div className="hn-field">
-                    <label className="hn-field-label" htmlFor="cfg-gate-notes">
-                      Hướng dẫn đón trả trẻ tại cổng trường
-                    </label>
-                    <textarea
-                      id="cfg-gate-notes"
-                      rows={2}
-                      disabled={!isAdmin}
-                      maxLength={300}
-                      placeholder="VD: Cổng chính mở từ 06:45 sáng; phụ huynh đưa đón bé vui lòng quét khuôn mặt hoặc xuất trình mã QR tại sảnh tầng 1..."
-                      value={settingsForm.campusNotes}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, campusNotes: e.target.value })}
-                    />
-                  </div>
-                </div>
-              </section>
-
-              {/* KHỐI 3: QUY TẮC AN TOÀN ĐÓN TRẢ & CHÂN TRANG PHIẾU THU */}
-              <section className="hn-form-section-card">
-                <div className="hn-section-head">
-                  <span className="hn-section-icon green">
-                    <Icon name="check" size={20} />
-                  </span>
-                  <div>
-                    <h3>3. Quy tắc An toàn Đón trả &amp; Ghi chú Phiếu thu</h3>
-                    <p>
-                      Bật/tắt quy trình kiểm tra người đón hộ tại cổng và lời nhắn cuối phiếu thu học phí gửi tới phụ huynh.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="hn-fields-stack">
                   <div className="hn-grid-2">
                     <label className={`hn-switch-card ${settingsForm.requirePickupQrVerification ? 'is-on' : ''}`}>
                       <div className="hn-switch-copy">
-                        <strong>Bắt buộc xác thực Mã QR khi bàn giao trẻ</strong>
-                        <span>
-                          Giáo viên và bảo vệ kiểm tra Mã QR hoặc danh sách người đón đã đăng ký trước khi giao trẻ về nhà.
-                        </span>
+                        <strong>Xác thực Mã QR khi đón trẻ</strong>
+                        <span>Kiểm tra QR / người đón ủy quyền trước khi trả trẻ.</span>
                       </div>
                       <input
                         type="checkbox"
                         className="hn-switch-input"
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         checked={settingsForm.requirePickupQrVerification}
-                        onChange={(e) =>
-                          setSettingsForm({ ...settingsForm, requirePickupQrVerification: e.target.checked })
-                        }
+                        onChange={(e) => setSettingsForm({ ...settingsForm, requirePickupQrVerification: e.target.checked })}
                       />
                       <span className="hn-switch-pill" aria-hidden="true" />
                     </label>
 
                     <label className={`hn-switch-card ${settingsForm.allowParentOnlineLeave ? 'is-on' : ''}`}>
                       <div className="hn-switch-copy">
-                        <strong>Cho phép Phụ huynh gửi đơn xin nghỉ trực tuyến</strong>
-                        <span>
-                          Phụ huynh có thể báo nghỉ cho bé ngay trên ứng dụng Web để giáo viên chủ nhiệm và nhà bếp nắm số lượng kịp thời.
-                        </span>
+                        <strong>Phụ huynh xin nghỉ trực tuyến</strong>
+                        <span>Gửi đơn báo nghỉ ngay trên Cổng Phụ huynh.</span>
                       </div>
                       <input
                         type="checkbox"
                         className="hn-switch-input"
-                        disabled={!isAdmin}
+                        disabled={!isHqAdmin}
                         checked={settingsForm.allowParentOnlineLeave}
-                        onChange={(e) =>
-                          setSettingsForm({ ...settingsForm, allowParentOnlineLeave: e.target.checked })
-                        }
+                        onChange={(e) => setSettingsForm({ ...settingsForm, allowParentOnlineLeave: e.target.checked })}
                       />
                       <span className="hn-switch-pill" aria-hidden="true" />
                     </label>
                   </div>
-
-                  <div className="hn-field">
-                    <label className="hn-field-label" htmlFor="cfg-receipt-footer">
-                      Lời nhắn cuối Phiếu thu học phí &amp; Thông báo gửi Phụ huynh
-                    </label>
-                    <textarea
-                      id="cfg-receipt-footer"
-                      rows={2}
-                      disabled={!isAdmin}
-                      maxLength={300}
-                      placeholder="VD: Mọi thắc mắc về học phí và khẩu phần ăn, Quý Phụ huynh vui lòng liên hệ Văn phòng Nhà trường trong giờ hành chính."
-                      value={settingsForm.internalAnnouncementFooter}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, internalAnnouncementFooter: e.target.value })}
-                    />
-                  </div>
                 </div>
               </section>
 
-              {/* THANH HÀNH ĐỘNG LƯU CÀI ĐẶT RÕ RÀNG, THOÁNG ĐÃNG */}
-              {isAdmin && (
+              {isHqAdmin && (
                 <div className="hn-settings-save-bar">
                   <div className={`hn-save-status ${hasUnsavedChanges ? 'dirty' : ''}`}>
                     <span className="hn-save-dot" />
-                    <span>
-                      {hasUnsavedChanges
-                        ? 'Bạn có thay đổi mới chưa lưu — hãy bấm Lưu cài đặt để áp dụng cho nhà trường.'
-                        : 'Toàn bộ thông số đang đồng bộ với cấu hình hiện hành của nhà trường.'}
-                    </span>
+                    <span>{hasUnsavedChanges ? 'Có thay đổi chưa lưu.' : 'Đã đồng bộ cấu hình.'}</span>
                   </div>
-
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 10 }}>
                     {hasUnsavedChanges && (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={savingSettings}
-                        onClick={handleResetChanges}
-                      >
-                        Hoàn tác thay đổi
+                      <button type="button" className="button button-secondary" disabled={savingSettings} onClick={handleResetChanges}>
+                        Hoàn tác
                       </button>
                     )}
                     <button type="submit" className="button button-primary" disabled={savingSettings}>
                       <Icon name="check" size={16} />
-                      {savingSettings ? 'Đang lưu cài đặt...' : 'Lưu cài đặt nhà trường'}
+                      {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}
                     </button>
                   </div>
                 </div>
               )}
             </form>
 
-            {/* CỘT TÓM TẮT TRỰC QUAN BÊN PHẢI */}
             <aside className="hn-settings-summary-aside">
               <div className="hn-summary-card">
-                <p className="card-kicker" style={{ color: '#237B3D' }}>TÓM TẮT ĐANG ÁP DỤNG</p>
-                <h3 style={{ margin: '4px 0 4px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                  {school?.name || 'Nhà trường'}
-                </h3>
-                <p style={{ margin: 0, fontSize: 12.2, color: '#64748b', lineHeight: 1.45 }}>
-                  Bảng xem nhanh các mốc vận hành tự động của trường <strong>{school?.code || '—'}</strong>.
-                </p>
-
+                <p className="card-kicker" style={{ color: '#237B3D' }}>TÓM TẮT VẬN HÀNH</p>
+                <h3 style={{ margin: '4px 0 8px', fontSize: 16, fontWeight: 800 }}>{school?.name || 'Nhà trường'}</h3>
                 <div className="hn-summary-list">
-                  <div className="hn-summary-row">
-                    <span>Mã trường học</span>
-                    <strong>{school?.code || '—'}</strong>
-                  </div>
-                  <div className="hn-summary-row">
-                    <span>Năm học</span>
-                    <strong>{settingsForm.schoolYear || '—'}</strong>
-                  </div>
-                  <div className="hn-summary-row">
-                    <span>Khung giờ đón – trả</span>
-                    <strong>{settingsForm.standardCheckInTime} – {settingsForm.standardCheckOutTime}</strong>
-                  </div>
-                  <div className="hn-summary-row">
-                    <span>Mốc tính đi muộn</span>
-                    <strong style={{ color: '#d97706' }}>Sau {lateThresholdPreview}</strong>
-                  </div>
-                  <div className="hn-summary-row">
-                    <span>Chốt cắt suất bếp</span>
-                    <strong style={{ color: '#237B3D' }}>{settingsForm.mealCancelCutoffTime}</strong>
-                  </div>
-                  <div className="hn-summary-row">
-                    <span>Quét QR đón trẻ</span>
-                    <strong style={{ color: settingsForm.requirePickupQrVerification ? '#15803d' : '#64748b' }}>
-                      {settingsForm.requirePickupQrVerification ? 'Đang bật' : 'Tắt'}
-                    </strong>
-                  </div>
+                  <div className="hn-summary-row"><span>Mã trường</span><strong>{school?.code || '—'}</strong></div>
+                  <div className="hn-summary-row"><span>Năm học</span><strong>{settingsForm.schoolYear}</strong></div>
+                  <div className="hn-summary-row"><span>Đón – trả</span><strong>{settingsForm.standardCheckInTime} – {settingsForm.standardCheckOutTime}</strong></div>
+                  <div className="hn-summary-row"><span>Đi muộn</span><strong style={{ color: '#d97706' }}>Sau {lateThresholdPreview}</strong></div>
+                  <div className="hn-summary-row"><span>Chốt cắt bếp</span><strong style={{ color: '#237B3D' }}>{settingsForm.mealCancelCutoffTime}</strong></div>
                 </div>
               </div>
-
-              {isAdmin && (
-                <div className="hn-summary-card" style={{ background: '#FFFDF7', borderColor: '#DFD3B6' }}>
-                  <p className="card-kicker">LỐI TẮT QUẢN TRỊ NHÀ TRƯỜNG</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                    {canOpenAccounts && (
-                      <Link
-                        to="/accounts"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 12px',
-                          borderRadius: 11,
-                          background: '#FAF3DF',
-                          border: '1px solid #DFD3B6',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          color: '#0f172a'
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <Icon name="users" size={15} /> Cấp Tài khoản Chức năng
-                        </span>
-                        <Icon name="chevronRight" size={15} />
-                      </Link>
-                    )}
-                    {canOpenClassrooms && (
-                      <Link
-                        to="/classrooms"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 12px',
-                          borderRadius: 11,
-                          background: '#FAF3DF',
-                          border: '1px solid #DFD3B6',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          color: '#0f172a'
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <Icon name="classes" size={15} /> Quản lý Khung Lớp học
-                        </span>
-                        <Icon name="chevronRight" size={15} />
-                      </Link>
-                    )}
-                    {canOpenDevices && (
-                      <Link
-                        to="/devices"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 12px',
-                          borderRadius: 11,
-                          background: '#FAF3DF',
-                          border: '1px solid #DFD3B6',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          color: '#0f172a'
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <Icon name="clock" size={15} /> Máy chấm công &amp; Khuôn mặt
-                        </span>
-                        <Icon name="chevronRight" size={15} />
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              )}
             </aside>
           </div>
         ) : (
-          /* ─── CHẾ ĐỘ 2: HỒ SƠ NHÀ TRƯỜNG, CHỈ SỐ TỔNG QUAN & GÓI PHẦN MỀM ─── */
-          <div style={{ display: 'grid', gap: 20 }}>
+          <div style={{ display: 'grid', gap: 16 }}>
             <div className="classroom-summary-grid" style={{ marginBottom: 0 }}>
               <article>
                 <span className="summary-badge blue"><Icon name="shield" size={20} /></span>
-                <div>
-                  <small>MÃ ĐỊNH DANH TRƯỜNG</small>
-                  <strong>{school?.code || 'HOANANG'}</strong>
-                </div>
+                <div><small>MÃ TRƯỜNG</small><strong>{school?.code || '—'}</strong></div>
               </article>
               <article>
-                <span className="summary-badge amber"><Icon name="clock" size={20} /></span>
-                <div>
-                  <small>GIỜ ĐÓN – TRẢ TRẺ CHUẨN</small>
-                  <strong>{settingsForm.standardCheckInTime} – {settingsForm.standardCheckOutTime}</strong>
-                </div>
+                <span className="summary-badge green"><Icon name="building" size={20} /></span>
+                <div><small>PHÂN HIỆU</small><strong>{activeCampusesCount} / {maxCampusesQuota} cơ sở</strong></div>
               </article>
               <article>
-                <span className="summary-badge green"><Icon name="grid" size={20} /></span>
-                <div>
-                  <small>SỐ LỚP HỌC ĐANG MỞ</small>
-                  <strong>{totalClasses} lớp học</strong>
-                </div>
+                <span className="summary-badge amber"><Icon name="grid" size={20} /></span>
+                <div><small>LỚP ĐANG MỞ</small><strong>{totalClasses} lớp</strong></div>
               </article>
               <article>
                 <span className="summary-badge purple"><Icon name="students" size={20} /></span>
-                <div>
-                  <small>SĨ SỐ / HẠN MỨC CẤP PHÉP</small>
-                  <strong>{totalStudents} / {maxStudentsQuota} bé</strong>
-                </div>
+                <div><small>SĨ SỐ / HẠN MỨC</small><strong>{totalStudents} / {maxStudentsQuota} bé (NS ≤ {maxStaffQuota})</strong></div>
               </article>
             </div>
 
-            <section className="content-card" style={{ padding: '24px 26px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
-                <div>
-                  <p className="card-kicker">THÔNG TIN ĐƠN VỊ TRƯỜNG HỌC</p>
-                  <h2 style={{ margin: '4px 0 6px', fontSize: 20, color: '#0f172a' }}>
-                    {school?.name || 'Trường Mầm non'} ({school?.code || '—'})
-                  </h2>
-                  <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-                    Thông tin hồ sơ và định mức hoạt động của nhà trường. Bấm <strong>Chỉnh sửa cài đặt nhà trường</strong> để đổi giờ đón trả, hotline hoặc địa chỉ.
-                  </p>
-                </div>
-                {isAdmin && (
-                  <button type="button" className="button button-primary" onClick={() => switchTab('settings')}>
-                    <Icon name="settings" size={15} /> Chỉnh sửa cài đặt nhà trường
+            <section className="content-card" style={{ padding: '18px 22px' }}>
+              <p className="card-kicker">GÓI PHÂN HỆ &amp; CỔNG WEBHOOK</p>
+              {hasTimekeepingAddon && school?.code && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    padding: '10px 14px',
+                    margin: '8px 0 14px',
+                    borderRadius: 12,
+                    background: '#FAF3DF',
+                    border: '1px dashed #9AE058'
+                  }}
+                >
+                  <span style={{ fontSize: 12.5, wordBreak: 'break-all' }}>
+                    Webhook: <code style={{ fontWeight: 800, color: '#165B2B' }}>{dynamicWebhookUrl}</code>
+                  </span>
+                  <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
+                    <Icon name="copy" size={14} /> {copiedWebhook ? 'Đã sao chép!' : 'Sao chép URL'}
                   </button>
-                )}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                  gap: 14
-                }}
-              >
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
-                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>ĐỊA CHỈ NHÀ TRƯỜNG</small>
-                  <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{settingsForm.headquartersAddress || 'Chưa cập nhật địa chỉ'}</strong>
                 </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
-                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>NGƯỜI PHỤ TRÁCH &amp; ĐIỆN THOẠI</small>
-                  <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
-                    {settingsForm.managerName || 'Chưa cập nhật'} {settingsForm.hotline ? `· ${settingsForm.hotline}` : ''}
-                  </strong>
-                </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
-                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>KHUNG GIỜ HOẠT ĐỘNG &amp; BẾP ĂN</small>
-                  <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
-                    Đón {settingsForm.standardCheckInTime} – Trả {settingsForm.standardCheckOutTime} · Chốt bếp {settingsForm.mealCancelCutoffTime}
-                  </strong>
-                </div>
-                <div style={{ padding: '14px 16px', borderRadius: 12, background: '#FAF3DF', border: '1px solid #DFD3B6' }}>
-                  <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>HẠN MỨC CẤP PHÉP TỪ NHÀ CUNG CẤP</small>
-                  <strong style={{ fontSize: 13.5, color: '#0f172a' }}>
-                    Tối đa {maxCampusesQuota} phân hiệu · {maxStudentsQuota} học sinh · {maxStaffQuota} nhân sự
-                  </strong>
-                </div>
-              </div>
-            </section>
-
-            {isAdmin && (
-              <section
-                className="content-card"
-                style={{
-                  padding: '20px 24px',
-                  border: '1px solid #BCE784',
-                  background: 'linear-gradient(135deg, #FFFDF7 0%, #F2FCE2 100%)'
-                }}
-              >
-                <div style={{ marginBottom: 14 }}>
-                  <p className="card-kicker" style={{ color: '#1B6B32' }}>ĐIỀU HÀNH NHANH NHÀ TRƯỜNG ({school?.code || 'TRƯỜNG'})</p>
-                  <h3 style={{ margin: '4px 0 4px', fontSize: 17, color: '#0f172a' }}>
-                    Quản lý tài khoản chức năng, lớp học &amp; thiết bị của nhà trường
-                  </h3>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                  {canOpenAccounts && (
-                    <Link
-                      to="/accounts"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '13px 15px',
-                        borderRadius: 14,
-                        background: '#FFFDF7',
-                        border: '1px solid #E5F7CA'
-                      }}
-                    >
-                      <span className="quick-icon blue"><Icon name="users" size={18} /></span>
-                      <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Cấp Tài khoản Chức năng</strong>
-                        <small style={{ color: '#64748b', fontSize: 12 }}>Tạo Giám đốc, Giáo viên, Đầu bếp, Kế toán...</small>
-                      </span>
-                    </Link>
-                  )}
-
-                  {canOpenClassrooms && (
-                    <Link
-                      to="/classrooms"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '13px 15px',
-                        borderRadius: 14,
-                        background: '#FFFDF7',
-                        border: '1px solid #E5F7CA'
-                      }}
-                    >
-                      <span className="quick-icon green"><Icon name="classes" size={18} /></span>
-                      <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Khung Lớp học của Trường</strong>
-                        <small style={{ color: '#64748b', fontSize: 12 }}>Mở lớp mới &amp; gán Giáo viên chủ nhiệm</small>
-                      </span>
-                    </Link>
-                  )}
-
-                  {canOpenDevices && (
-                    <Link
-                      to="/devices"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '13px 15px',
-                        borderRadius: 14,
-                        background: '#FFFDF7',
-                        border: '1px solid #E5F7CA'
-                      }}
-                    >
-                      <span className="quick-icon violet"><Icon name="clock" size={18} /></span>
-                      <span style={{ minWidth: 0 }}>
-                        <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Máy chấm công &amp; Khuôn mặt</strong>
-                        <small style={{ color: '#64748b', fontSize: 12 }}>Quét mạng trường, kéo &amp; đẩy khuôn mặt</small>
-                      </span>
-                    </Link>
-                  )}
-
-                  <Link
-                    to="/audit-logs"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '13px 15px',
-                      borderRadius: 14,
-                      background: '#FFFDF7',
-                      border: '1px solid #E5F7CA'
-                    }}
-                  >
-                    <span className="quick-icon amber"><Icon name="fileText" size={18} /></span>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>Nhật ký Hoạt động Trường</strong>
-                      <small style={{ color: '#64748b', fontSize: 12 }}>Tra cứu lịch sử thao tác trong nhà trường</small>
-                    </span>
-                  </Link>
-                </div>
-              </section>
-            )}
-
-            <section className="content-card" style={{ padding: '24px 26px' }}>
-              <p className="card-kicker">GÓI TÍNH NĂNG &amp; PHÂN HỆ ĐANG CẤP PHÉP</p>
-              <h3 style={{ margin: '4px 0 8px', fontSize: 17, color: '#165B2B' }}>
-                {hasTimekeepingAddon
-                  ? 'Địa chỉ nhận điểm danh khuôn mặt tự động & Danh sách phân hệ mở'
-                  : 'Danh sách các phân hệ phần mềm đang kích hoạt cho nhà trường'}
-              </h3>
-              {hasTimekeepingAddon && (
-                <>
-                  <p style={{ margin: '0 0 14px', color: '#475569', fontSize: 13, lineHeight: 1.55 }}>
-                    Địa chỉ dưới đây tự động cập nhật theo tên miền trang Web bạn đang truy cập. Khi đổi tên miền mới trong tương lai, bạn chỉ cần mở mục <strong>Máy chấm công</strong> và bấm 1 chạm để đẩy địa chỉ mới xuống máy.
-                  </p>
-
-                  {school?.code && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                        padding: '12px 16px',
-                        marginBottom: 18,
-                        borderRadius: 12,
-                        background: '#FAF3DF',
-                        border: '1px dashed #9AE058'
-                      }}
-                    >
-                      <span style={{ fontSize: 13, wordBreak: 'break-all' }}>
-                        Địa chỉ nhận dữ liệu tự động của trường:{' '}
-                        <code style={{ fontWeight: 800, color: '#165B2B' }}>{dynamicWebhookUrl}</code>
-                      </span>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
-                          <Icon name="copy" size={14} /> {copiedWebhook ? 'Đã sao chép địa chỉ!' : 'Sao chép địa chỉ'}
-                        </button>
-                        {isAdmin && canOpenDevices && (
-                          <Link className="button button-primary" to="/devices">
-                            Mở trang Máy chấm công →
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
               )}
 
               {Array.isArray(school?.enabledModules) && school.enabledModules.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: '#475569', marginBottom: 10 }}>
-                    CÁC PHÂN HỆ CHỨC NĂNG ĐANG ĐƯỢC BẬT CHO NHÀ TRƯỜNG ({school.enabledModules.length} phân hệ):
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {school.enabledModules.map((modKey) => (
-                      <span
-                        key={modKey}
-                        style={{
-                          padding: '6px 13px',
-                          borderRadius: '999px',
-                          background: '#F2FCE2',
-                          border: '1px solid #BCE784',
-                          color: '#18622D',
-                          fontSize: '12.5px',
-                          fontWeight: 600
-                        }}
-                      >
-                        ✓ {MODULE_LABELS[modKey] || modKey}
-                      </span>
-                    ))}
-                  </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                  {school.enabledModules.map((modKey) => (
+                    <span
+                      key={modKey}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: 999,
+                        background: '#F2FCE2',
+                        border: '1px solid #BCE784',
+                        color: '#18622D',
+                        fontSize: 12.5,
+                        fontWeight: 600
+                      }}
+                    >
+                      ✓ {MODULE_LABELS[modKey] || modKey}
+                    </span>
+                  ))}
                 </div>
               )}
             </section>
           </div>
         )}
 
-        {/* MODAL THÊM / SỬA PHÂN HIỆU TRỰC TIẾP */}
+        {/* MODAL CẤU HÌNH PHÂN HIỆU & BỔ NHIỆM ADMIN PHÂN HIỆU / PHÓ PHỤ TRÁCH */}
         {campusModal &&
           createPortal(
             <div
@@ -1389,6 +1083,7 @@ export default function SchoolCampusManagement() {
             >
               <form
                 className="content-card classroom-form classroom-modal"
+                style={{ maxWidth: 680 }}
                 role="dialog"
                 aria-modal="true"
                 onSubmit={handleSubmitCampusModal}
@@ -1396,16 +1091,11 @@ export default function SchoolCampusManagement() {
                 <div className="card-heading">
                   <div>
                     <p className="card-kicker">
-                      {campusModal.mode === 'create' ? 'THÊM PHÂN HIỆU / CƠ SỞ MỚI' : `CHỈNH SỬA PHÂN HIỆU (${campusModal.originalCode})`}
+                      {campusModal.mode === 'create' ? 'TẠO PHÂN HIỆU MỚI' : `CẤU HÌNH PHÂN HIỆU · ${campusModal.originalCode}`}
                     </p>
-                    <h2>{campusModal.mode === 'create' ? 'Khai báo Phân hiệu trực thuộc' : `Cập nhật ${campusModal.name}`}</h2>
+                    <h2>{campusModal.mode === 'create' ? 'Khai báo Phân hiệu' : campusModal.name}</h2>
                   </div>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={campusSaving}
-                    onClick={() => setCampusModal(null)}
-                  >
+                  <button type="button" className="button button-secondary" disabled={campusSaving} onClick={() => setCampusModal(null)}>
                     Đóng
                   </button>
                 </div>
@@ -1414,43 +1104,42 @@ export default function SchoolCampusManagement() {
 
                 <div className="classroom-form-fields">
                   <label>
-                    <span className="field-label-inline">
-                      Tên phân hiệu / cơ sở <span className="field-required">*</span>
-                    </span>
+                    <span className="field-label-inline">Tên phân hiệu <span className="field-required">*</span></span>
                     <input
                       required
                       maxLength={120}
-                      placeholder="VD: Phân hiệu Bắc, Cơ sở Cầu Giấy..."
+                      disabled={isBranchLocked}
+                      placeholder="VD: Phân hiệu Nam"
                       value={campusModal.name}
                       onChange={(e) => setCampusModal({ ...campusModal, name: e.target.value })}
                     />
                   </label>
                   <label>
-                    Mã phân hiệu {campusModal.mode === 'create' ? '(tự sinh nếu để trống)' : ''}
+                    Mã phân hiệu
                     <input
                       maxLength={24}
                       disabled={campusModal.mode === 'edit'}
-                      placeholder="VD: PH-BAC, PH-NAM"
+                      placeholder="VD: PH-NAM"
                       value={campusModal.code}
                       onChange={(e) => setCampusModal({ ...campusModal, code: e.target.value.toUpperCase() })}
                     />
                   </label>
                   <label>
-                    Người phụ trách cơ sở
-                    <input
-                      maxLength={120}
-                      placeholder="VD: Cô Nguyễn Thị Lan (Phó Hiệu trưởng)"
-                      value={campusModal.managerName}
-                      onChange={(e) => setCampusModal({ ...campusModal, managerName: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Số điện thoại liên hệ cơ sở
+                    Điện thoại cơ sở
                     <input
                       maxLength={25}
                       placeholder="VD: 0912345678"
                       value={campusModal.phone}
                       onChange={(e) => setCampusModal({ ...campusModal, phone: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Người đại diện hiển thị
+                    <input
+                      maxLength={120}
+                      placeholder="Tự điền theo Phó phụ trách nếu trống"
+                      value={campusModal.managerName}
+                      onChange={(e) => setCampusModal({ ...campusModal, managerName: e.target.value })}
                     />
                   </label>
                   <label>
@@ -1473,37 +1162,206 @@ export default function SchoolCampusManagement() {
                     Địa chỉ phân hiệu
                     <input
                       maxLength={300}
-                      placeholder="Nhập địa chỉ chi tiết của cơ sở này"
+                      placeholder="Nhập địa chỉ cơ sở"
                       value={campusModal.address}
                       onChange={(e) => setCampusModal({ ...campusModal, address: e.target.value })}
                     />
                   </label>
-                  <label className="form-wide">
-                    Ghi chú vận hành phân hiệu
-                    <input
-                      maxLength={300}
-                      placeholder="Ghi chú thêm về sân chơi, bếp ăn hoặc sảnh đón trả trẻ..."
-                      value={campusModal.notes}
-                      onChange={(e) => setCampusModal({ ...campusModal, notes: e.target.value })}
-                    />
-                  </label>
                 </div>
 
-                <div className="form-actions">
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={campusSaving}
-                    onClick={() => setCampusModal(null)}
-                  >
+                {/* Khối bổ nhiệm / tạo nhanh Admin Phân hiệu & Phó phụ trách (dành cho Admin Tổng trên các Phân hiệu con) */}
+                {isHqAdmin && campusModal.mode === 'edit' && campusModal.originalCode !== 'CS-CHINH' && (
+                  <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
+                    {/* 1. Admin Phân hiệu */}
+                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#F6FBF2', border: '1px solid #CFE8B4' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13.5, color: '#14532D' }}>1. Tài khoản Admin Phân hiệu (Quản trị cơ sở này)</strong>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className={campusModal.adminMode === 'existing' ? 'button button-primary' : 'button button-secondary'}
+                            style={{ padding: '3px 10px', fontSize: 12 }}
+                            onClick={() => setCampusModal({ ...campusModal, adminMode: 'existing' })}
+                          >
+                            Chọn TK có sẵn
+                          </button>
+                          <button
+                            type="button"
+                            className={campusModal.adminMode === 'create_new' ? 'button button-primary' : 'button button-secondary'}
+                            style={{ padding: '3px 10px', fontSize: 12 }}
+                            onClick={() => setCampusModal({ ...campusModal, adminMode: 'create_new' })}
+                          >
+                            + Tạo TK mới
+                          </button>
+                        </div>
+                      </div>
+
+                      {campusModal.adminMode === 'existing' ? (
+                        <select
+                          value={campusModal.campusAdminUserId || ''}
+                          onChange={(e) => setCampusModal({ ...campusModal, campusAdminUserId: e.target.value })}
+                          style={{ width: '100%' }}
+                        >
+                          <option value="">-- Chưa gán Admin Phân hiệu --</option>
+                          {staffCandidates
+                            .filter((u) => !(u.role === 'admin' && !isBranchLockedUser(u)))
+                            .map((u) => (
+                              <option key={u._id} value={u._id}>
+                                {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
+                              </option>
+                            ))}
+                        </select>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                          <input
+                            placeholder="Họ tên Admin PH *"
+                            value={campusModal.newCampusAdmin.fullName}
+                            onChange={(e) => {
+                              const fullName = e.target.value;
+                              setCampusModal((m) => ({
+                                ...m,
+                                newCampusAdmin: {
+                                  ...m.newCampusAdmin,
+                                  fullName,
+                                  username: m.newCampusAdmin.username || suggestUsernameFromFullName(fullName, 'campus_admin')
+                                }
+                              }));
+                            }}
+                          />
+                          <input
+                            placeholder="Tên đăng nhập (@username) *"
+                            value={campusModal.newCampusAdmin.username}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newCampusAdmin: { ...m.newCampusAdmin, username: e.target.value }
+                              }))
+                            }
+                          />
+                          <input
+                            type="text"
+                            placeholder="Mật khẩu (>= 8 ký tự) *"
+                            value={campusModal.newCampusAdmin.password}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newCampusAdmin: { ...m.newCampusAdmin, password: e.target.value }
+                              }))
+                            }
+                          />
+                          <input
+                            placeholder="Số điện thoại"
+                            value={campusModal.newCampusAdmin.phone}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newCampusAdmin: { ...m.newCampusAdmin, phone: e.target.value }
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Phó phụ trách Phân hiệu */}
+                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#F8FAFC', border: '1px solid #CBD5E1' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13.5, color: '#1E3A8A' }}>2. Phó phụ trách Phân hiệu (Điều hành chuyên môn &amp; bán trú)</strong>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className={campusModal.vpMode === 'existing' ? 'button button-primary' : 'button button-secondary'}
+                            style={{ padding: '3px 10px', fontSize: 12 }}
+                            onClick={() => setCampusModal({ ...campusModal, vpMode: 'existing' })}
+                          >
+                            Chọn TK có sẵn
+                          </button>
+                          <button
+                            type="button"
+                            className={campusModal.vpMode === 'create_new' ? 'button button-primary' : 'button button-secondary'}
+                            style={{ padding: '3px 10px', fontSize: 12 }}
+                            onClick={() => setCampusModal({ ...campusModal, vpMode: 'create_new' })}
+                          >
+                            + Tạo TK mới
+                          </button>
+                        </div>
+                      </div>
+
+                      {campusModal.vpMode === 'existing' ? (
+                        <select
+                          value={campusModal.vicePrincipalUserId || ''}
+                          onChange={(e) => setCampusModal({ ...campusModal, vicePrincipalUserId: e.target.value })}
+                          style={{ width: '100%' }}
+                        >
+                          <option value="">-- Chưa gán Phó phụ trách --</option>
+                          {staffCandidates
+                            .filter((u) => u.role !== 'admin')
+                            .map((u) => (
+                              <option key={u._id} value={u._id}>
+                                {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
+                              </option>
+                            ))}
+                        </select>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                          <input
+                            placeholder="Họ tên Phó phụ trách *"
+                            value={campusModal.newVicePrincipal.fullName}
+                            onChange={(e) => {
+                              const fullName = e.target.value;
+                              setCampusModal((m) => ({
+                                ...m,
+                                newVicePrincipal: {
+                                  ...m.newVicePrincipal,
+                                  fullName,
+                                  username: m.newVicePrincipal.username || suggestUsernameFromFullName(fullName, 'vice_principal')
+                                }
+                              }));
+                            }}
+                          />
+                          <input
+                            placeholder="Tên đăng nhập (@username) *"
+                            value={campusModal.newVicePrincipal.username}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newVicePrincipal: { ...m.newVicePrincipal, username: e.target.value }
+                              }))
+                            }
+                          />
+                          <input
+                            type="text"
+                            placeholder="Mật khẩu (>= 8 ký tự) *"
+                            value={campusModal.newVicePrincipal.password}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newVicePrincipal: { ...m.newVicePrincipal, password: e.target.value }
+                              }))
+                            }
+                          />
+                          <input
+                            placeholder="Số điện thoại"
+                            value={campusModal.newVicePrincipal.phone}
+                            onChange={(e) =>
+                              setCampusModal((m) => ({
+                                ...m,
+                                newVicePrincipal: { ...m.newVicePrincipal, phone: e.target.value }
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-actions" style={{ marginTop: 14 }}>
+                  <button type="button" className="button button-secondary" disabled={campusSaving} onClick={() => setCampusModal(null)}>
                     Hủy
                   </button>
                   <button type="submit" className="button button-primary" disabled={campusSaving}>
-                    {campusSaving
-                      ? 'Đang lưu...'
-                      : campusModal.mode === 'create'
-                        ? '+ Tạo Phân hiệu'
-                        : 'Lưu cập nhật Phân hiệu'}
+                    {campusSaving ? 'Đang lưu...' : 'Lưu cấu hình Phân hiệu'}
                   </button>
                 </div>
               </form>

@@ -8,6 +8,13 @@ const { expectedDishes } = require('./kitchenSafetyController');
 const { calculateDailyServingPlan } = require('../services/nutritionService');
 const { getWorkDate, isValidWorkDate, startOfWorkDate, addWorkDays } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess
+} = require('../services/campusScopeService');
 
 const MIN_CLOSING_EXPLANATION_LENGTH = 5;
 const CLOSING_WARNING_MARKER = '\n[Biên bản cảnh báo khi chốt ngày: ';
@@ -63,28 +70,45 @@ const hydrateClosingRecord = (closingDoc) => {
  * // NOTE: Chỉ kiểm tra điều kiện suất ăn bắt buộc trên các lớp có thực đơn đã công bố trong ngày (hoặc đã phát sinh nấu)
  *          để lớp mới tạo chưa áp thực đơn không làm kẹt chốt sổ toàn trường.
  */
-const loadReport = async (dateKey, req = null) => {
+const resolveClosingTargetCampus = (req, explicitCampus = null) => {
+    if (explicitCampus) return explicitCampus;
+    if (!req) return null;
+    // NOTE: Mỗi phân hiệu chốt sổ bếp cuối ngày độc lập theo { tenantId, dateKey, campusCode }.
+    // Nếu Cơ sở chính đang xem mà không truyền ?campus=..., mặc định đối soát & chốt cho CS-CHINH.
+    return resolveEffectiveReadCampus(req) || getReqCampusContext(req).targetCampus;
+};
+
+const loadReport = async (dateKey, req = null, explicitCampus = null) => {
     const start = startOfWorkDate(dateKey);
     const end = startOfWorkDate(addWorkDays(dateKey, 1));
     const tenantFilter = req ? buildTenantFilter(req) : {};
     const tenantId = req?.tenantId || req?.user?.tenantId;
+    const targetCampus = resolveClosingTargetCampus(req, explicitCampus);
+    const campusCond = buildCampusMongoCondition(targetCampus);
     const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
         new Date(`${dateKey}T00:00:00.000Z`).getUTCDay()
     ];
 
+    const campusClassDocs = targetCampus
+        ? await Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').lean()
+        : null;
+    const scopedClassIds = campusClassDocs ? campusClassDocs.map((c) => c._id) : null;
+    const classScopeFilter = scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {};
+
     const [plan, servings, movements, rawClosing, safetyDishes, inspections, publishedMenus] = await Promise.all([
-        calculateDailyServingPlan(dateKey, null, tenantId),
-        MealServing.find({ dateKey, ...tenantFilter }).lean(),
+        calculateDailyServingPlan(dateKey, scopedClassIds, tenantId),
+        MealServing.find({ dateKey, ...tenantFilter, ...classScopeFilter }).lean(),
         InventoryTransaction.find({
             type: { $in: ['export', 'return', 'spoilage', 'adjustment'] },
             ...tenantFilter,
             createdAt: { $gte: start, $lt: end }
         }).sort({ createdAt: 1 }).lean(),
-        KitchenDayClosing.findOne({ dateKey, ...tenantFilter }).lean(),
-        expectedDishes(dateKey, req),
+        KitchenDayClosing.findOne(mergeFilterWithCampus({ dateKey, ...tenantFilter }, campusCond)).lean(),
+        expectedDishes(dateKey, req, targetCampus),
         FoodInspection.find({ mealDateKey: dateKey, ...tenantFilter }).select('mealType stage').lean(),
         Menu.find({
             ...tenantFilter,
+            ...classScopeFilter,
             status: 'published',
             startDate: { $lt: end },
             endDate: { $gte: start }
@@ -231,6 +255,8 @@ const loadReport = async (dateKey, req = null) => {
     const closing = hydrateClosingRecord(rawClosing);
     return {
         dateKey,
+        campusCode: targetCampus?.code || 'CS-CHINH',
+        campus: targetCampus?.name || 'Cơ sở chính',
         rows,
         scopedClassesCount: scopedRows.length,
         skippedUnpublishedClasses,
@@ -286,8 +312,13 @@ const closeReconciliation = async (req, res) => {
         return res.status(400).json({ message: 'Số suất còn lại/hủy phải là số nguyên không âm' });
     }
     try {
-        const report = await loadReport(dateKey, req);
-        if (report.closing) return res.status(409).json({ message: 'Ngày này đã được chốt' });
+        const rawRequestedCampus = String(
+            body.campusCode || body.campus || req.query?.campusCode || req.query?.campus || ''
+        ).trim();
+        const normalizedReqCampus = rawRequestedCampus.toLowerCase() === 'all' ? '' : rawRequestedCampus;
+        const writeCampus = assertCampusWriteAccess(req, normalizedReqCampus);
+        const report = await loadReport(dateKey, req, writeCampus.campus);
+        if (report.closing) return res.status(409).json({ message: 'Ngày này đã được chốt tại phân hiệu hiện tại' });
         if (report.blockers.length) return res.status(409).json({ message: report.blockers.join(' ') });
 
         const undeliveredCooked = Math.max(0, report.totals.cooked - report.totals.delivered);
@@ -306,6 +337,8 @@ const closeReconciliation = async (req, res) => {
         const persistedNote = composeClosingNote(note, report.warnings);
         const closing = await KitchenDayClosing.create({
             tenantId: req.tenantId || req.user?.tenantId,
+            campusCode: writeCampus.code,
+            campus: writeCampus.name,
             dateKey,
             note: persistedNote,
             closedBy: req.user._id,

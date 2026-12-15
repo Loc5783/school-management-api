@@ -46,6 +46,18 @@ const {
 } = require('../services/accountAccessLifecycleService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { isValidWorkDate } = require('../utils/dateHelpers');
+const {
+  findCampusInTenant,
+  getReqCampusContext,
+  resolveUserCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  getScopedClassroomIds,
+  assertCampusResourceQuota,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
 
 const safeBodyOf = (req) => (req?.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
@@ -56,6 +68,7 @@ const usernamePattern = /^[a-zA-Z0-9._-]{3,50}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^[0-9+().\s-]{8,20}$/;
 const positionByRole = {
+  admin: 'office_admin',
   principal: 'principal',
   teacher: 'teacher',
   accountant: 'accountant',
@@ -64,6 +77,7 @@ const positionByRole = {
   hr: 'hr'
 };
 const validPositionsByRole = {
+  admin: ['office_admin'],
   principal: ['principal', 'vice_principal'],
   teacher: ['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader', 'general_supervisor'],
   accountant: ['accountant', 'chief_accountant'],
@@ -91,15 +105,15 @@ const serializeParent = (user, studentMap = null) => {
   const uniqueIds = [...new Set((user.parentInfo?.studentIds || []).map((id) => id.toString()))];
   const linkedStudents = studentMap
     ? uniqueIds
-        .map((sid) => studentMap.get(sid))
-        .filter(Boolean)
-        .map((s) => ({
-          _id: s._id,
-          fullName: s.fullName,
-          studentCode: s.studentCode || '',
-          className: s.className || '',
-          status: s.status || 'enrolled'
-        }))
+      .map((sid) => studentMap.get(sid))
+      .filter(Boolean)
+      .map((s) => ({
+        _id: s._id,
+        fullName: s.fullName,
+        studentCode: s.studentCode || '',
+        className: s.className || '',
+        status: s.status || 'enrolled'
+      }))
     : [];
 
   return {
@@ -131,7 +145,7 @@ const isValidGeneralSupervisorPosition = (role, userPos, employeePos) =>
   && userPos === 'general_supervisor'
   && (!employeePos || ['general_supervisor', 'youth_leader', 'head_teacher'].includes(employeePos));
 
-const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
+const serializeInternalAccount = (user, employee = null, faceDataUrl = '', tenant = null) => {
   const userSpecificPos = isValidGeneralSupervisorPosition(user.role, user.employeeInfo?.position, employee?.position)
     ? 'general_supervisor'
     : '';
@@ -144,12 +158,16 @@ const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
     employee?.departmentCode || user.employeeInfo?.departmentCode || employee?.departmentName,
     resolvedPosition
   );
+  const resolvedCampusCtx = resolveUserCampusContext(user, tenant, employee);
   return {
     _id: user._id,
     username: user.username,
     role: user.role,
     position: resolvedPosition,
-    campus: employee?.campus || 'Cơ sở chính',
+    campus: employee?.campus || user.employeeInfo?.campus || resolvedCampusCtx.campusName || 'Cơ sở chính',
+    campusCode: employee?.campusCode || user.employeeInfo?.campusCode || resolvedCampusCtx.campusCode || 'CS-CHINH',
+    campusScope: resolvedCampusCtx.campusScope,
+    isCampusAdmin: resolvedCampusCtx.isCampusAdmin,
     departmentCode: resolvedDepartmentCode,
     departmentName: employee?.departmentName || getDepartmentLabel(resolvedDepartmentCode, resolvedPosition),
     faceDataUrl: faceDataUrl || '',
@@ -162,11 +180,11 @@ const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
     // Tóm tắt lần Tạm ngưng / Thu hồi / Mở lại gần nhất để giao diện hiển thị lý do & người thao tác
     accessStatusInfo: user.accessStatusInfo?.action
       ? {
-          action: user.accessStatusInfo.action,
-          reason: user.accessStatusInfo.reason || '',
-          changedAt: user.accessStatusInfo.changedAt || null,
-          changedByName: user.accessStatusInfo.changedByName || ''
-        }
+        action: user.accessStatusInfo.action,
+        reason: user.accessStatusInfo.reason || '',
+        changedAt: user.accessStatusInfo.changedAt || null,
+        changedByName: user.accessStatusInfo.changedByName || ''
+      }
       : null,
     employeeId: employee?.employeeCode || '',
     createdAt: user.createdAt,
@@ -174,8 +192,17 @@ const serializeInternalAccount = (user, employee = null, faceDataUrl = '') => {
   };
 };
 
-const canAssignStaffRole = (actor, role, requestedPosition = '') => {
-  if (actor?.role === 'admin') return assignableStaffRoles.includes(role);
+const canAssignStaffRole = (actor, role, requestedPosition = '', actorCampusCtx = null) => {
+  if (actor?.role === 'admin') {
+    if (actorCampusCtx?.isBranchLocked) {
+      // Admin Phân hiệu chỉ quản lý nhân sự trong phân hiệu, không cấp thêm Admin hay Hiệu trưởng toàn trường
+      if (['teacher', 'accountant', 'chef', 'guard', 'hr'].includes(role)) return true;
+      if (role === 'principal' && requestedPosition === 'vice_principal') return true;
+      return false;
+    }
+    // Admin Tổng tại Cơ sở chính được cấp cả Admin Phân hiệu (role === 'admin') lẫn đầy đủ vai trò nhân sự
+    return internalRoles.includes(role);
+  }
   if (actor?.role === 'hr') {
     if (['teacher', 'accountant', 'chef', 'guard', 'hr'].includes(role)) return true;
     // Nhân sự (HR) được phép bổ nhiệm / thăng chức nhân viên lên Phó Hiệu trưởng, nhưng KHÔNG được tự bổ nhiệm Hiệu trưởng
@@ -185,36 +212,61 @@ const canAssignStaffRole = (actor, role, requestedPosition = '') => {
 };
 
 /**
- * Kiểm tra hành vi vượt thẩm quyền phân cấp của Nhân sự (HR) để trả đúng mã HTTP 403 (HR-05).
+ * Kiểm tra hành vi vượt thẩm quyền phân cấp của Nhân sự (HR) hoặc Admin Phân hiệu để trả đúng mã HTTP 403.
  */
-const getHrRoleAssignmentForbiddenMessage = (actor, role, requestedPosition = '') => {
-  if (actor?.role !== 'hr') return null;
-  if (role === 'admin') {
-    return 'Nhân sự (HR) không có quyền tạo hoặc nâng quyền tài khoản Quản trị viên (Admin)';
+const getHrRoleAssignmentForbiddenMessage = (actor, role, requestedPosition = '', actorCampusCtx = null) => {
+  if (actor?.role === 'hr') {
+    if (role === 'admin') {
+      return 'Nhân sự (HR) không có quyền tạo hoặc nâng quyền tài khoản Quản trị viên (Admin)';
+    }
+    if (role === 'principal' && requestedPosition !== 'vice_principal') {
+      return 'Nhân sự (HR) không có quyền tạo hoặc bổ nhiệm tài khoản Hiệu trưởng';
+    }
   }
-  if (role === 'principal' && requestedPosition !== 'vice_principal') {
-    return 'Nhân sự (HR) không có quyền tạo hoặc bổ nhiệm tài khoản Hiệu trưởng';
+  if (actor?.role === 'admin' && actorCampusCtx?.isBranchLocked) {
+    if (role === 'admin') {
+      return 'Admin Phân hiệu không có quyền tạo hoặc nâng quyền tài khoản Quản trị viên khác';
+    }
+    if (role === 'principal' && requestedPosition !== 'vice_principal') {
+      return 'Admin Phân hiệu không có quyền tạo hoặc bổ nhiệm tài khoản Hiệu trưởng toàn trường';
+    }
   }
   return null;
 };
 
-const validateInternalAccount = ({ username, password, profile, role, position = '' }, actor) => {
+const validateInternalAccount = ({ username, password, profile, role, position = '' }, actor, actorCampusCtx = null) => {
   if (typeof username !== 'string' || !usernamePattern.test(username.trim())) return 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)';
   if (typeof password !== 'string' || password.length < 8 || password.length > 72) return 'Mật khẩu phải có từ 8 đến 72 ký tự';
   if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) return 'Họ và tên phải có từ 1 đến 120 ký tự';
   if (profile?.email && (typeof profile.email !== 'string' || profile.email.length > 254 || !emailPattern.test(profile.email.trim()))) return 'Email không hợp lệ';
   if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) return 'Số điện thoại không hợp lệ';
-  if (!assignableStaffRoles.includes(role) || !canAssignStaffRole(actor, role, position)) return 'Bạn không có quyền gán vai trò này';
+  if (!internalRoles.includes(role) || !canAssignStaffRole(actor, role, position, actorCampusCtx)) return 'Bạn không có quyền gán vai trò này';
   return null;
 };
 
 /**
- * Kiểm tra thẩm quyền tác động lên tài khoản nội bộ mục tiêu.
- * Khi `hr` cố sửa/khóa tài khoản `'admin'` hoặc `'principal'` (không phải Phó Hiệu trưởng), trả đúng `statusCode: 403`.
+ * Kiểm tra thẩm quyền tác động lên tài khoản nội bộ mục tiêu (bao gồm kiểm soát cách ly phân hiệu).
  */
-const checkManageInternalTarget = (actor, account, linkedEmployee = null) => {
+const checkManageInternalTarget = (actor, account, linkedEmployee = null, actorCampusCtx = null, tenant = null) => {
   if (String(actor?._id) === String(account?._id)) {
     return { statusCode: 409, message: 'Không thể tự thay đổi hoặc thu hồi tài khoản của chính mình' };
+  }
+  if (actorCampusCtx?.isBranchLocked) {
+    const targetCampusName = linkedEmployee?.campus || account?.employeeInfo?.campus || '';
+    const targetCampusCode = linkedEmployee?.campusCode || account?.employeeInfo?.campusCode || '';
+    const targetCtx = resolveUserCampusContext(account, tenant, linkedEmployee);
+    if (!targetCtx.isBranchLocked || !recordMatchesCampus(actorCampusCtx.targetCampus, targetCampusName, targetCampusCode)) {
+      return { statusCode: 403, message: `Tài khoản thuộc "${actorCampusCtx.campusName}" không có quyền quản lý tài khoản của phân hiệu khác` };
+    }
+    if (account?.role === 'admin') {
+      return { statusCode: 403, message: 'Admin Phân hiệu không có quyền thay đổi hoặc khóa tài khoản Quản trị viên khác' };
+    }
+    if (account?.role === 'principal') {
+      const targetPos = linkedEmployee?.position || account?.employeeInfo?.position || 'principal';
+      if (targetPos !== 'vice_principal') {
+        return { statusCode: 403, message: 'Admin Phân hiệu không có quyền thay đổi hoặc khóa tài khoản Hiệu trưởng toàn trường' };
+      }
+    }
   }
   if (actor?.role === 'hr') {
     if (account?.role === 'admin') {
@@ -228,7 +280,11 @@ const checkManageInternalTarget = (actor, account, linkedEmployee = null) => {
     }
   }
   if (account?.role === 'admin') {
-    return { statusCode: 409, message: 'Không thể thay đổi tài khoản quản trị hệ thống' };
+    const targetCtx = resolveUserCampusContext(account, tenant, linkedEmployee);
+    // Admin Tổng tại Cơ sở chính ĐƯỢC phép sửa/khóa Admin Phân hiệu con (isBranchLocked === true), nhưng không khóa Admin Tổng gốc
+    if (!targetCtx.isBranchLocked) {
+      return { statusCode: 409, message: 'Không thể thay đổi tài khoản quản trị hệ thống gốc của trường' };
+    }
   }
   if (actor?.role === 'principal' && account?.role === 'principal') {
     return { statusCode: 409, message: 'Hiệu trưởng không thể thay đổi tài khoản Hiệu trưởng khác' };
@@ -270,6 +326,13 @@ const listParents = async (req, res) => {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
     const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
     const filter = { role: 'parent', ...tenantFilter };
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    if (scopedClassIds !== null) {
+      const scopedStudents = scopedClassIds.length
+        ? await Student.find({ ...tenantFilter, classroomId: { $in: scopedClassIds } }).select('_id').lean()
+        : [];
+      filter['parentInfo.studentIds'] = { $in: scopedStudents.map((s) => s._id) };
+    }
     if (req.query.status) {
       if (!manageableStatuses.includes(req.query.status)) {
         return res.status(400).json({ message: 'Trạng thái lọc không hợp lệ' });
@@ -311,8 +374,8 @@ const listParents = async (req, res) => {
 
     const linkedStudentsList = allStudentIds.length > 0
       ? await Student.find({ _id: { $in: allStudentIds }, ...tenantFilter })
-          .select('_id fullName studentCode className status')
-          .lean()
+        .select('_id fullName studentCode className status')
+        .lean()
       : [];
     const studentMap = new Map(linkedStudentsList.map((s) => [String(s._id), s]));
 
@@ -808,6 +871,22 @@ const listInternalAccounts = async (req, res) => {
       ...tenantFilter
     };
 
+    const effectiveReadCampus = resolveEffectiveReadCampus(req);
+    if (effectiveReadCampus) {
+      const empCampusFilter = mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(effectiveReadCampus));
+      const matchedCampusEmps = await Employee.find(empCampusFilter).select('userId').lean();
+      const matchedUserIds = matchedCampusEmps.map((e) => e.userId).filter(Boolean);
+      const userCampusCond = buildCampusMongoCondition(effectiveReadCampus, {
+        codeField: 'employeeInfo.campusCode',
+        nameField: 'employeeInfo.campus'
+      });
+      const userOr = [...(userCampusCond.$or || [userCampusCond]).filter((c) => Object.keys(c).length > 0)];
+      if (matchedUserIds.length) {
+        userOr.push({ _id: { $in: matchedUserIds } });
+      }
+      filter.$and = [...(filter.$and || []), { $or: userOr }];
+    }
+
     if (req.query.status) {
       if (!manageableStatuses.includes(req.query.status)) {
         return res.status(400).json({ success: false, message: 'Trạng thái lọc không hợp lệ' });
@@ -861,7 +940,7 @@ const listInternalAccounts = async (req, res) => {
 
     const [accounts, total] = await Promise.all([
       User.find(filter)
-        .select('username role status profile employeeInfo createdAt lastLogin accessStatusInfo')
+        .select('username role status campusScope profile employeeInfo createdAt lastLogin accessStatusInfo')
         .sort(req.query.sortBy === 'name' ? { role: 1, 'profile.fullName': 1, username: 1 } : { createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -874,7 +953,7 @@ const listInternalAccounts = async (req, res) => {
       userId: { $in: accountIds },
       ...tenantFilter
     })
-      .select('userId employeeCode position campus departmentCode departmentName')
+      .select('userId employeeCode position campus campusCode departmentCode departmentName')
       .lean();
 
     const employeeByUserId = new Map(employees.map((employee) => [String(employee.userId), employee]));
@@ -889,18 +968,25 @@ const listInternalAccounts = async (req, res) => {
       const hasObjectIdTenant = Boolean(tenantFilter.tenantId && mongoose.isValidObjectId(tenantFilter.tenantId));
       const empDocIds = employees.map((e) => String(e._id));
 
+      const unlinkedFilter = effectiveReadCampus
+        ? mergeFilterWithCampus({ userId: null, status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(effectiveReadCampus))
+        : { userId: null, status: { $ne: 'resigned' }, ...tenantFilter };
+      const statsMatchFilter = effectiveReadCampus
+        ? { ...filter, status: { $exists: true } }
+        : { role: { $in: internalRoles }, ...tenantFilter };
+
       const [faceProfiles, roleStatusStats, rawUnlinked, tenantDoc] = await Promise.all([
         hasObjectIdTenant && empDocIds.length > 0
           ? BiometricFaceProfile.find({
-              tenantId: tenantFilter.tenantId,
-              subjectType: 'EMPLOYEE',
-              subjectId: { $in: empDocIds }
-            })
-              .select('subjectId mimeType imageBase64')
-              .lean()
+            tenantId: tenantFilter.tenantId,
+            subjectType: 'EMPLOYEE',
+            subjectId: { $in: empDocIds }
+          })
+            .select('subjectId mimeType imageBase64')
+            .lean()
           : Promise.resolve([]),
         User.aggregate([
-          { $match: { role: { $in: internalRoles }, ...tenantFilter } },
+          { $match: statsMatchFilter },
           {
             $group: {
               _id: { role: '$role', status: '$status' },
@@ -908,12 +994,8 @@ const listInternalAccounts = async (req, res) => {
             }
           }
         ]),
-        Employee.find({
-          userId: null,
-          status: { $ne: 'resigned' },
-          ...tenantFilter
-        })
-          .select('_id employeeCode fullName phone email position campus departmentCode departmentName')
+        Employee.find(unlinkedFilter)
+          .select('_id employeeCode fullName phone email position campus campusCode departmentCode departmentName')
           .sort({ fullName: 1 })
           .limit(200)
           .lean(),
@@ -921,7 +1003,9 @@ const listInternalAccounts = async (req, res) => {
           ? Tenant.findById(tenantFilter.tenantId).select('name campuses').lean()
           : Promise.resolve(null)
       ]);
-      campuses = resolveValidTenantCampus(tenantDoc, '').validCampusNames;
+      campuses = effectiveReadCampus
+        ? [effectiveReadCampus.name]
+        : resolveValidTenantCampus(tenantDoc, '').validCampusNames;
 
       faceProfiles.forEach((fp) => {
         if (fp.imageBase64) {
@@ -993,7 +1077,7 @@ const listInternalAccounts = async (req, res) => {
           ? { ...account, employeeInfo: { ...account.employeeInfo, position: '' } }
           : account;
         const faceUrl = emp ? (faceByEmployeeDocId.get(String(emp._id)) || '') : '';
-        return serializeInternalAccount(safeAccount, emp, faceUrl);
+        return serializeInternalAccount(safeAccount, emp, faceUrl, req.tenant);
       }),
       ...(summary ? { summary } : {}),
       ...(unlinkedEmployees ? { unlinkedEmployees } : {}),
@@ -1031,12 +1115,13 @@ const createInternalAccount = async (req, res) => {
     if (body.employeeCode !== undefined && body.employeeCode !== null && typeof body.employeeCode !== 'string') {
       return res.status(422).json({ success: false, message: 'Mã nhân viên không hợp lệ' });
     }
+    const actorCampusCtx = getReqCampusContext(req);
     const requestedPosition = position ? position.trim() : '';
-    const hrForbiddenCreate = getHrRoleAssignmentForbiddenMessage(req.user, role, requestedPosition);
+    const hrForbiddenCreate = getHrRoleAssignmentForbiddenMessage(req.user, role, requestedPosition, actorCampusCtx);
     if (hrForbiddenCreate) {
       return res.status(403).json({ success: false, message: hrForbiddenCreate });
     }
-    const validationError = validateInternalAccount({ username, password, profile, role, position: requestedPosition }, req.user);
+    const validationError = validateInternalAccount({ username, password, profile, role, position: requestedPosition }, req.user, actorCampusCtx);
     if (validationError) return res.status(422).json({ success: false, message: validationError });
 
     if (requestedPosition && !validPositionsByRole[role]?.includes(requestedPosition)) {
@@ -1044,9 +1129,26 @@ const createInternalAccount = async (req, res) => {
     }
     const effectivePosition = requestedPosition || positionByRole[role] || 'teacher';
     const tenantDoc = targetTenantId && mongoose.isValidObjectId(targetTenantId)
-      ? await Tenant.findById(targetTenantId).select('name campuses').lean()
+      ? await Tenant.findById(targetTenantId).select('name campuses quotas').lean()
       : null;
-    const { campusName: cleanCampus } = resolveValidTenantCampus(tenantDoc, campus);
+    if (tenantDoc && !req.tenant) req.tenant = tenantDoc;
+    const validCampus = assertCampusWriteAccess(req, body.campusCode || campus);
+    const cleanCampus = validCampus.name;
+    const cleanCampusCode = validCampus.code;
+    if (
+      role === 'admin' &&
+      (cleanCampusCode === 'CS-CHINH' || cleanCampus.trim().toLowerCase() === 'cơ sở chính')
+    ) {
+      return res.status(422).json({
+        success: false,
+        message: 'Bạn không có quyền gán vai trò này (chỉ bổ nhiệm Quản trị viên cho Phân hiệu con)'
+      });
+    }
+    const effectiveCampusScope =
+      cleanCampusCode !== 'CS-CHINH' || body.campusScope === 'campus' || role === 'admin'
+        ? 'campus'
+        : (body.campusScope === 'all' ? 'all' : '');
+    const payrollRoleForEmployee = role === 'admin' ? 'principal' : role;
     const cleanDepartmentCode = normalizeDepartmentCode(departmentCode || departmentName, effectivePosition);
     const cleanDepartmentName = getDepartmentLabel(cleanDepartmentCode, effectivePosition);
 
@@ -1092,6 +1194,7 @@ const createInternalAccount = async (req, res) => {
         username: normalizedUsername,
         passwordHash,
         role,
+        campusScope: effectiveCampusScope,
         status: 'active',
         permissions: [],
         tenantId: targetTenantId,
@@ -1178,12 +1281,15 @@ const createInternalAccount = async (req, res) => {
         resolvedEmployee.fullName = createdAccount.profile.fullName;
         if (createdAccount.profile.phone) resolvedEmployee.phone = createdAccount.profile.phone;
         if (createdAccount.profile.email) resolvedEmployee.email = createdAccount.profile.email;
-        if (cleanCampus) resolvedEmployee.campus = cleanCampus;
+        if (cleanCampus) {
+          resolvedEmployee.campus = cleanCampus;
+          resolvedEmployee.campusCode = cleanCampusCode;
+        }
         if (cleanDepartmentCode) {
           resolvedEmployee.departmentCode = cleanDepartmentCode;
           resolvedEmployee.departmentName = cleanDepartmentName;
         }
-        resolvedEmployee.payrollRole = role;
+        resolvedEmployee.payrollRole = payrollRoleForEmployee;
         if (requestedPosition) {
           resolvedEmployee.position = resolveSafeEmployeeSchemaPosition(requestedPosition);
         } else if (!validPositionsByRole[role]?.includes(resolvedEmployee.position)) {
@@ -1227,6 +1333,14 @@ const createInternalAccount = async (req, res) => {
           session
         });
       } else {
+        await assertCampusResourceQuota({
+          tenant: tenantDoc || req.tenant,
+          tenantFilter,
+          campusCodeOrName: cleanCampusCode,
+          resource: 'staff',
+          addCount: 1,
+          session
+        });
         const employeeCode = rawRequestedCode
           ? await assertPersonCodeAvailable({ code: rawRequestedCode, tenantId: targetTenantId, excludeUserId: createdAccount._id, session })
           : await generateNextPersonCode({ tenantId: targetTenantId, session });
@@ -1239,6 +1353,7 @@ const createInternalAccount = async (req, res) => {
           phone: createdAccount.profile.phone,
           email: createdAccount.profile.email,
           campus: cleanCampus || 'Cơ sở chính',
+          campusCode: cleanCampusCode || 'CS-CHINH',
           departmentCode: cleanDepartmentCode,
           departmentName: cleanDepartmentName,
           gender: null,
@@ -1246,7 +1361,7 @@ const createInternalAccount = async (req, res) => {
           startDate: null,
           qualification: { degree: '', major: '' },
           position: resolveSafeEmployeeSchemaPosition(effectivePosition),
-          payrollRole: role,
+          payrollRole: payrollRoleForEmployee,
           status: 'active',
           salaryConfig: { baseSalary: 0, positionAllowance: 0, lunchAllowance: 0 }
         }], txOpts(session));
@@ -1257,6 +1372,8 @@ const createInternalAccount = async (req, res) => {
         employeeId: resolvedEmployee.employeeCode,
         position: effectivePosition === 'general_supervisor' ? 'general_supervisor' : (resolvedEmployee.position || effectivePosition),
         departmentCode: resolvedEmployee.departmentCode || cleanDepartmentCode,
+        campus: resolvedEmployee.campus || cleanCampus || 'Cơ sở chính',
+        campusCode: resolvedEmployee.campusCode || cleanCampusCode || 'CS-CHINH',
         baseSalary: Number(resolvedEmployee.salaryConfig?.baseSalary || 0)
       };
       await createdAccount.save(txOpts(session));
@@ -1277,7 +1394,7 @@ const createInternalAccount = async (req, res) => {
       message: linkedExisting
         ? 'Đã tạo tài khoản và gắn với hồ sơ nhân sự có sẵn (giữ nguyên mức lương & hợp đồng)'
         : 'Đã tạo tài khoản và khởi tạo hồ sơ nhân sự mới',
-      data: serializeInternalAccount(account, employee)
+      data: serializeInternalAccount(account, employee, '', req.tenant)
     });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
@@ -1324,12 +1441,13 @@ const updateInternalAccountRole = async (req, res) => {
   if (body.position !== undefined && body.position !== null && typeof body.position !== 'string') {
     return res.status(422).json({ success: false, message: 'Chức danh công việc không hợp lệ' });
   }
+  const actorCampusCtx = getReqCampusContext(req);
   const requestedPosition = body.position ? body.position.trim() : '';
-  const hrForbiddenRole = getHrRoleAssignmentForbiddenMessage(req.user, body.role, requestedPosition);
+  const hrForbiddenRole = getHrRoleAssignmentForbiddenMessage(req.user, body.role, requestedPosition, actorCampusCtx);
   if (hrForbiddenRole) {
     return res.status(403).json({ success: false, message: hrForbiddenRole });
   }
-  if (!assignableStaffRoles.includes(body.role) || !canAssignStaffRole(req.user, body.role, requestedPosition)) {
+  if (!internalRoles.includes(body.role) || !canAssignStaffRole(req.user, body.role, requestedPosition, actorCampusCtx)) {
     return res.status(422).json({ success: false, message: 'Bạn không có quyền gán vai trò này' });
   }
   req.body = {
@@ -1358,11 +1476,13 @@ const updateInternalAccount = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản nội bộ' });
     }
 
+    const actorCampusCtx = getReqCampusContext(req);
+    const preCheckBody = safeBodyOf(req);
     const preCheckPrincipalEmp =
-      req.user?.role === 'hr' && account.role === 'principal'
-        ? await Employee.findOne({ userId: account._id, ...tenantFilter }).select('position').lean()
+      (req.user?.role === 'hr' || actorCampusCtx.isBranchLocked || account.role === 'admin' || preCheckBody.role === 'admin')
+        ? await Employee.findOne({ userId: account._id, ...tenantFilter }).select('position campus campusCode').lean()
         : null;
-    const targetDenied = checkManageInternalTarget(req.user, account, preCheckPrincipalEmp);
+    const targetDenied = checkManageInternalTarget(req.user, account, preCheckPrincipalEmp, actorCampusCtx, req.tenant);
     if (targetDenied) {
       return res.status(targetDenied.statusCode).json({ success: false, message: targetDenied.message });
     }
@@ -1418,16 +1538,38 @@ const updateInternalAccount = async (req, res) => {
       const hrForbiddenUpdateRole = getHrRoleAssignmentForbiddenMessage(
         req.user,
         effectiveCheckRole,
-        effectivePositionForAuth
+        effectivePositionForAuth,
+        actorCampusCtx
       );
       if (hrForbiddenUpdateRole) {
         return res.status(403).json({ success: false, message: hrForbiddenUpdateRole });
       }
       if (
-        !assignableStaffRoles.includes(effectiveCheckRole) ||
-        !canAssignStaffRole(req.user, effectiveCheckRole, effectivePositionForAuth)
+        !internalRoles.includes(effectiveCheckRole) ||
+        !canAssignStaffRole(req.user, effectiveCheckRole, effectivePositionForAuth, actorCampusCtx)
       ) {
         return res.status(422).json({ success: false, message: 'Bạn không có quyền gán vai trò này' });
+      }
+      if (effectiveCheckRole === 'admin') {
+        const rawTargetCampus =
+          body.campusCode ||
+          campus ||
+          preCheckPrincipalEmp?.campusCode ||
+          preCheckPrincipalEmp?.campus ||
+          account.employeeInfo?.campusCode ||
+          account.employeeInfo?.campus ||
+          '';
+        const resolvedUpdateCampus = findCampusInTenant(tenantDocForUpdate || req.tenant, rawTargetCampus);
+        const isTargetMain =
+          !resolvedUpdateCampus ||
+          resolvedUpdateCampus.code === 'CS-CHINH' ||
+          String(resolvedUpdateCampus.name || '').trim().toLowerCase() === 'cơ sở chính';
+        if (isTargetMain) {
+          return res.status(422).json({
+            success: false,
+            message: 'Bạn không có quyền gán vai trò này (chỉ bổ nhiệm Quản trị viên cho Phân hiệu con)'
+          });
+        }
       }
     }
     if (status !== undefined && !manageableStatuses.includes(status)) {
@@ -1556,7 +1698,7 @@ const updateInternalAccount = async (req, res) => {
         : null;
 
       // 5. Re-check checkManageInternalTarget on fresh target, employee and actor (prevent targeting Principal, other admins, or self)
-      const targetDeniedInTx = checkManageInternalTarget(currentActor, target, employee);
+      const targetDeniedInTx = checkManageInternalTarget(currentActor, target, employee, actorCampusCtx, req.tenant);
       if (targetDeniedInTx) {
         const error = new Error(targetDeniedInTx.message);
         error.statusCode = targetDeniedInTx.statusCode;
@@ -1567,19 +1709,39 @@ const updateInternalAccount = async (req, res) => {
       const txNextRole = role !== undefined ? role : target.role;
       const txNextPosition = requestedUpdatePosition || employee?.position || target.employeeInfo?.position || '';
       if (role !== undefined || (requestedUpdatePosition && txNextRole === 'principal')) {
-        const txHrForbidden = getHrRoleAssignmentForbiddenMessage(currentActor, txNextRole, txNextPosition);
+        const txHrForbidden = getHrRoleAssignmentForbiddenMessage(currentActor, txNextRole, txNextPosition, actorCampusCtx);
         if (txHrForbidden) {
           const error = new Error(txHrForbidden);
           error.statusCode = 403;
           throw error;
         }
         if (
-          !assignableStaffRoles.includes(txNextRole) ||
-          !canAssignStaffRole(currentActor, txNextRole, txNextPosition)
+          !internalRoles.includes(txNextRole) ||
+          !canAssignStaffRole(currentActor, txNextRole, txNextPosition, actorCampusCtx)
         ) {
           const error = new Error('Bạn không có quyền gán vai trò này');
           error.statusCode = 422;
           throw error;
+        }
+        if (txNextRole === 'admin') {
+          const rawTxCampus =
+            body.campusCode ||
+            campus ||
+            employee?.campusCode ||
+            employee?.campus ||
+            target.employeeInfo?.campusCode ||
+            target.employeeInfo?.campus ||
+            '';
+          const resolvedTxCampus = findCampusInTenant(tenantDocForUpdate || req.tenant, rawTxCampus);
+          const isTxMain =
+            !resolvedTxCampus ||
+            resolvedTxCampus.code === 'CS-CHINH' ||
+            String(resolvedTxCampus.name || '').trim().toLowerCase() === 'cơ sở chính';
+          if (isTxMain) {
+            const error = new Error('Bạn không có quyền gán vai trò này (chỉ bổ nhiệm Quản trị viên cho Phân hiệu con)');
+            error.statusCode = 422;
+            throw error;
+          }
         }
       }
 
@@ -1669,7 +1831,12 @@ const updateInternalAccount = async (req, res) => {
       if (profile.fullName !== undefined) target.profile.fullName = profile.fullName.trim();
       if (profile.phone !== undefined) target.profile.phone = String(profile.phone || '').trim();
       if (profile.email !== undefined) target.profile.email = String(profile.email || '').trim().toLowerCase();
-      if (role !== undefined) target.role = role;
+      if (role !== undefined) {
+        target.role = role;
+        if (role === 'admin') {
+          target.campusScope = 'campus';
+        }
+      }
       if (status !== undefined && status !== target.status) {
         const statusActionMap = { suspended: 'suspended', inactive: 'revoked', active: target.status === 'inactive' ? 'restored' : 'resumed' };
         target.accessStatusInfo = buildAccessStatusInfo(statusActionMap[status] || '', 'Cập nhật từ biểu mẫu sửa tài khoản', req.user);
@@ -1691,14 +1858,43 @@ const updateInternalAccount = async (req, res) => {
       target.authVersion = (target.authVersion || 0) + 1;
       target.assignmentVersion = (target.assignmentVersion || 0) + 1;
 
+      if (campus !== undefined && String(campus).trim()) {
+        if (tenantDocForUpdate && !req.tenant) req.tenant = tenantDocForUpdate;
+        const checkedCampus = assertCampusWriteAccess(req, body.campusCode || campus);
+        if (
+          employee &&
+          !recordMatchesCampus(checkedCampus.campus, employee.campus, employee.campusCode) &&
+          !actorCampusCtx.canTransferAcrossCampuses
+        ) {
+          const transferErr = new Error('Chỉ Quản trị / Hiệu trưởng / HR cấp Cơ sở chính mới được điều chuyển tài khoản liên phân hiệu.');
+          transferErr.statusCode = 403;
+          throw transferErr;
+        }
+        target.set('employeeInfo.campus', checkedCampus.name);
+        target.set('employeeInfo.campusCode', checkedCampus.code);
+        target.campusScope =
+          checkedCampus.code !== 'CS-CHINH' || body.campusScope === 'campus' || target.role === 'admin'
+            ? 'campus'
+            : (body.campusScope === 'all' ? 'all' : target.campusScope || '');
+      } else if (body.campusScope !== undefined && ['all', 'campus'].includes(body.campusScope)) {
+        if (actorCampusCtx.isBranchLocked && body.campusScope === 'all') {
+          const scopeErr = new Error('Admin Phân hiệu không thể mở rộng phạm vi tài khoản ra toàn trường.');
+          scopeErr.statusCode = 403;
+          throw scopeErr;
+        }
+        target.campusScope = target.role === 'admin' ? 'campus' : body.campusScope;
+      }
+
       if (employee) {
         if (profile.fullName !== undefined) employee.fullName = target.profile.fullName;
         if (profile.phone !== undefined) employee.phone = target.profile.phone || '';
         if (profile.email !== undefined) employee.email = target.profile.email || '';
         if (campus !== undefined && String(campus).trim()) {
-          employee.campus = resolveValidTenantCampus(tenantDocForUpdate, campus).campusName;
+          const checkedCampus = assertCampusWriteAccess(req, body.campusCode || campus);
+          employee.campus = checkedCampus.name;
+          employee.campusCode = checkedCampus.code;
         }
-        employee.payrollRole = target.role;
+        employee.payrollRole = target.role === 'admin' ? 'principal' : target.role;
         const prevEmployeePosition = employee.position;
         if (requestedUpdatePosition) {
           employee.position = resolveSafeEmployeeSchemaPosition(requestedUpdatePosition);
@@ -1709,7 +1905,7 @@ const updateInternalAccount = async (req, res) => {
           requestedUpdatePosition === 'general_supervisor'
             ? 'general_supervisor'
             : !requestedUpdatePosition &&
-                isValidGeneralSupervisorPosition(target.role, target.employeeInfo?.position, employee.position)
+              isValidGeneralSupervisorPosition(target.role, target.employeeInfo?.position, employee.position)
               ? 'general_supervisor'
               : employee.position;
         if (departmentCode !== undefined || departmentName !== undefined || employee.position !== prevEmployeePosition) {
@@ -1784,7 +1980,7 @@ const updateInternalAccount = async (req, res) => {
     return res.json({
       success: true,
       message: 'Đã cập nhật tài khoản',
-      data: serializeInternalAccount(updated.target, updated.employee)
+      data: serializeInternalAccount(updated.target, updated.employee, '', req.tenant)
     });
   } catch (error) {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
@@ -1848,9 +2044,9 @@ const deactivateInternalAccount = async (req, res) => {
     const linkedEmployee = await Employee.findOne({
       userId: account._id,
       ...tenantFilter
-    }).select('employeeCode position');
+    }).select('employeeCode position campus campusCode');
 
-    const targetDenied = checkManageInternalTarget(req.user, account, linkedEmployee);
+    const targetDenied = checkManageInternalTarget(req.user, account, linkedEmployee, getReqCampusContext(req), req.tenant);
     if (targetDenied) {
       return res.status(targetDenied.statusCode).json({ success: false, message: targetDenied.message });
     }
@@ -1911,8 +2107,8 @@ const loadManageableInternalAccount = async (req) => {
   }
   const account = await User.findOne({ _id: req.params.id, role: { $in: internalRoles }, ...tenantFilter });
   if (!account) return { error: { statusCode: 404, message: 'Không tìm thấy tài khoản nội bộ' } };
-  const linkedEmployee = await Employee.findOne({ userId: account._id, ...tenantFilter }).select('_id employeeCode position status campus');
-  const denied = checkManageInternalTarget(req.user, account, linkedEmployee);
+  const linkedEmployee = await Employee.findOne({ userId: account._id, ...tenantFilter }).select('_id employeeCode position status campus campusCode');
+  const denied = checkManageInternalTarget(req.user, account, linkedEmployee, getReqCampusContext(req), req.tenant);
   if (denied) return { error: denied };
   return { account, linkedEmployee, tenantFilter };
 };
@@ -2073,19 +2269,55 @@ const listAccountHandoverSlips = async (req, res) => {
       }
     ];
 
-    // Giới hạn phạm vi nhóm tài khoản theo đúng thẩm quyền người tra cứu
+    // Giới hạn phạm vi nhóm tài khoản theo đúng thẩm quyền người tra cứu (kèm Admin Phân hiệu con khi Admin Tổng xem)
     const accountType = typeof req.query.accountType === 'string' ? req.query.accountType.trim() : 'all';
+    const actorCampusCtx = getReqCampusContext(req);
+    const staffRoleMatch =
+      !isHrActor && !actorCampusCtx.isBranchLocked
+        ? { $or: [{ role: { $in: assignableStaffRoles } }, { role: 'admin', campusScope: 'campus' }] }
+        : { role: { $in: assignableStaffRoles } };
     if (isHrActor) {
       andConditions.push({
         role: { $in: assignableStaffRoles },
         $nor: [{ role: 'principal', 'employeeInfo.position': { $in: ['principal', '', null] } }]
       });
     } else if (accountType === 'staff') {
-      andConditions.push({ role: { $in: assignableStaffRoles } });
+      andConditions.push(staffRoleMatch);
     } else if (accountType === 'parent') {
       andConditions.push({ role: 'parent' });
     } else {
-      andConditions.push({ role: { $in: [...assignableStaffRoles, 'parent'] } });
+      andConditions.push(
+        !actorCampusCtx.isBranchLocked
+          ? { $or: [{ role: { $in: [...assignableStaffRoles, 'parent'] } }, { role: 'admin', campusScope: 'campus' }] }
+          : { role: { $in: [...assignableStaffRoles, 'parent'] } }
+      );
+    }
+
+    const effectiveReadCampus = resolveEffectiveReadCampus(req);
+    if (effectiveReadCampus) {
+      const empCampusFilter = mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(effectiveReadCampus));
+      const [matchedEmps, scopedClassIds] = await Promise.all([
+        Employee.find(empCampusFilter).select('userId').lean(),
+        getScopedClassroomIds(req, tenantFilter)
+      ]);
+      const matchedStaffUserIds = matchedEmps.map((e) => e.userId).filter(Boolean);
+      const scopedStudents = scopedClassIds && scopedClassIds.length
+        ? await Student.find({ ...tenantFilter, classroomId: { $in: scopedClassIds } }).select('_id').lean()
+        : [];
+      const userCampusCond = buildCampusMongoCondition(effectiveReadCampus, {
+        codeField: 'employeeInfo.campusCode',
+        nameField: 'employeeInfo.campus'
+      });
+      const slipCampusOr = [
+        ...(userCampusCond.$or || [userCampusCond]).filter((c) => Object.keys(c).length > 0).map((c) => ({ role: { $ne: 'parent' }, ...c }))
+      ];
+      if (matchedStaffUserIds.length) {
+        slipCampusOr.push({ role: { $ne: 'parent' }, _id: { $in: matchedStaffUserIds } });
+      }
+      if (scopedStudents.length) {
+        slipCampusOr.push({ role: 'parent', 'parentInfo.studentIds': { $in: scopedStudents.map((s) => s._id) } });
+      }
+      andConditions.push(slipCampusOr.length ? { $or: slipCampusOr } : { _id: null });
     }
 
     // Lọc chuẩn theo Ngày cấp (`handoverSlip.issuedAt`, fallback sang `createdAt` cho tài khoản chưa có issuedAt)
@@ -2158,13 +2390,13 @@ const listAccountHandoverSlips = async (req, res) => {
     const [employees, students] = await Promise.all([
       staffUserIds.length > 0
         ? Employee.find({ userId: { $in: staffUserIds }, ...tenantFilter })
-            .select('userId employeeCode position campus departmentName')
-            .lean()
+          .select('userId employeeCode position campus departmentName')
+          .lean()
         : Promise.resolve([]),
       allStudentIds.length > 0
         ? Student.find({ _id: { $in: allStudentIds }, ...tenantFilter })
-            .select('fullName className studentCode')
-            .lean()
+          .select('fullName className studentCode')
+          .lean()
         : Promise.resolve([])
     ]);
 
@@ -2190,14 +2422,14 @@ const listAccountHandoverSlips = async (req, res) => {
         const linkedStudents =
           u.role === 'parent'
             ? (u.parentInfo?.studentIds || [])
-                .map((sid) => stuById.get(String(sid)))
-                .filter(Boolean)
-                .map((s) => ({
-                  _id: s._id,
-                  fullName: s.fullName,
-                  className: s.className || '',
-                  studentCode: s.studentCode || ''
-                }))
+              .map((sid) => stuById.get(String(sid)))
+              .filter(Boolean)
+              .map((s) => ({
+                _id: s._id,
+                fullName: s.fullName,
+                className: s.className || '',
+                studentCode: s.studentCode || ''
+              }))
             : [];
 
         const passwordChangedByUser = Boolean(u.handoverSlip?.passwordChangedByUser);
@@ -2278,9 +2510,9 @@ const markHandoverSlipsDelivered = async (req, res) => {
     const roleConstraint =
       req.user?.role === 'hr'
         ? {
-            role: { $in: assignableStaffRoles },
-            $nor: [{ role: 'principal', 'employeeInfo.position': { $in: ['principal', '', null] } }]
-          }
+          role: { $in: assignableStaffRoles },
+          $nor: [{ role: 'principal', 'employeeInfo.position': { $in: ['principal', '', null] } }]
+        }
         : { role: { $in: [...assignableStaffRoles, 'parent'] } };
 
     const updateSet = delivered
@@ -2402,11 +2634,11 @@ const reissueHandoverPassword = async (req, res) => {
           isValidGeneralSupervisorPosition(target.role, target.employeeInfo?.position, linkedEmployee?.position)
             ? 'general_supervisor'
             : linkedEmployee?.position ||
-              (target.role === 'parent'
-                ? 'parent'
-                : (validPositionsByRole[target.role]?.includes(target.employeeInfo?.position)
-                    ? target.employeeInfo.position
-                    : (positionByRole[target.role] || ''))),
+            (target.role === 'parent'
+              ? 'parent'
+              : (validPositionsByRole[target.role]?.includes(target.employeeInfo?.position)
+                ? target.employeeInfo.position
+                : (positionByRole[target.role] || ''))),
         fullName: target.profile?.fullName || target.username,
         phone: target.profile?.phone || '',
         email: target.profile?.email || '',

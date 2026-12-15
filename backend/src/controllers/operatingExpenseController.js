@@ -1,5 +1,6 @@
 const OperatingExpense = require('../models/zone4_finance/OperatingExpense');
 const OperatingExpenseRequest = require('../models/zone4_finance/OperatingExpenseRequest');
+const Employee = require('../models/zone2_hr/Employee');
 const User = require('../models/zone1_system/User');
 const mongoose = require('mongoose');
 const { getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
@@ -10,6 +11,11 @@ const {
     buildTenantFilter,
     resolveTenantContext
 } = require('../services/tenantFilterService');
+const {
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus
+} = require('../services/campusScopeService');
 
 const fail = (message, statusCode = 422) => { const error = new Error(message); error.statusCode = statusCode; throw error; };
 const monthPattern = /^20\d{2}-(0[1-9]|1[0-2])$/;
@@ -21,6 +27,25 @@ const handleError = (res, error, fallback) => {
     return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : fallback });
 };
 
+const getScopedCampusUserIds = async (tenantFilter, targetCampus, session = null) => {
+    if (!targetCampus) return null;
+    const [allEmps, allUsers] = await Promise.all([
+        Employee.find({ ...tenantFilter, userId: { $ne: null } }).select('userId campus campusCode').session(session).lean(),
+        User.find({ ...tenantFilter }).select('_id employeeInfo.campus employeeInfo.campusCode').session(session).lean()
+    ]);
+    const empByUid = new Map(allEmps.map((e) => [String(e.userId), e]));
+    return allUsers
+        .filter((u) => {
+            const emp = empByUid.get(String(u._id));
+            return recordMatchesCampus(
+                targetCampus,
+                emp?.campus || u.employeeInfo?.campus || '',
+                emp?.campusCode || u.employeeInfo?.campusCode || ''
+            );
+        })
+        .map((u) => u._id);
+};
+
 const listOperatingExpenseRequests = async (req, res) => {
     try {
         assertTenantContext(req);
@@ -29,7 +54,13 @@ const listOperatingExpenseRequests = async (req, res) => {
         if (!['active', 'all'].includes(status)) return res.status(400).json({ message: 'Bộ lọc không hợp lệ' });
         const page = Number(req.query.page || 1);
         if (!Number.isInteger(page) || page < 1) return res.status(400).json({ message: 'Trang không hợp lệ' });
-        const filter = { ...(status === 'active' ? { status: { $in: ['pending', 'approved'] } } : {}), ...tenantFilter };
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const scopedUserIds = await getScopedCampusUserIds(tenantFilter, targetCampus);
+        const filter = {
+            ...(status === 'active' ? { status: { $in: ['pending', 'approved'] } } : {}),
+            ...(scopedUserIds !== null ? { requestedBy: { $in: scopedUserIds } } : {}),
+            ...tenantFilter
+        };
         const [data, total] = await Promise.all([
             OperatingExpenseRequest.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(20).lean(),
             OperatingExpenseRequest.countDocuments(filter)
@@ -96,6 +127,13 @@ const reviewOperatingExpenseRequest = async (req, res) => {
             }
             const request = await OperatingExpenseRequest.findOne({ _id: req.params.id, ...tenantFilter }).session(session).select('status requestedBy');
             if (!request) fail('Không tìm thấy đề nghị', 404);
+            const campusCtx = getReqCampusContext(req);
+            if (campusCtx.isBranchLocked) {
+                const scopedUserIds = await getScopedCampusUserIds(tenantFilter, campusCtx.targetCampus, session);
+                if (!scopedUserIds.some((uid) => String(uid) === String(request.requestedBy))) {
+                    fail('Đề nghị chi này không thuộc phạm vi phân hiệu của bạn', 403);
+                }
+            }
             if (String(request.requestedBy) === String(reviewer._id)) fail('Người lập không được tự duyệt', 403);
             if (request.status !== 'pending') fail('Đề nghị đã được xử lý. Hãy tải lại.', 409);
             const resDoc = await OperatingExpenseRequest.findOneAndUpdate({ _id: request._id, status: 'pending', ...tenantFilter }, {
@@ -119,7 +157,13 @@ const getOperatingExpenses = async (req, res) => {
         const [year, monthNumber] = month.split('-').map(Number);
         const from = startOfWorkDate(`${month}-01`);
         const to = startOfWorkDate(new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10));
-        const filter = { paidAt: { $gte: from, $lt: to }, ...tenantFilter };
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const scopedUserIds = await getScopedCampusUserIds(tenantFilter, targetCampus);
+        const filter = {
+            paidAt: { $gte: from, $lt: to },
+            ...(scopedUserIds !== null ? { recordedBy: { $in: scopedUserIds } } : {}),
+            ...tenantFilter
+        };
         const [data, totals] = await Promise.all([
             OperatingExpense.find(filter).sort({ paidAt: -1, _id: -1 }).skip((page - 1) * 20).limit(20).lean(),
             OperatingExpense.aggregate([{ $match: filter }, { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } }])
@@ -156,6 +200,13 @@ const recordOperatingExpense = async (req, res) => {
             }
             const request = await OperatingExpenseRequest.findOne({ _id: requestId, ...tenantFilter }).session(session);
             if (!request) fail('Không tìm thấy đề nghị chi', 404);
+            const campusCtx = getReqCampusContext(req);
+            if (campusCtx.isBranchLocked) {
+                const scopedUserIds = await getScopedCampusUserIds(tenantFilter, campusCtx.targetCampus, session);
+                if (!scopedUserIds.some((uid) => String(uid) === String(request.requestedBy))) {
+                    fail('Đề nghị chi này không thuộc phạm vi phân hiệu của bạn', 403);
+                }
+            }
             if (request.status === 'paid') {
                 const expense = await OperatingExpense.findOne({ _id: request.expenseId, ...tenantFilter }).session(session);
                 if (request.paymentKey !== idempotencyKey || !expense || getWorkDate(expense.paidAt) !== paidAt

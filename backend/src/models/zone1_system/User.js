@@ -104,6 +104,12 @@ const UserSchema = new mongoose.Schema({
       familyNote: { type: String, trim: true, maxlength: 500, default: '' }
     }
   },
+  // Phạm vi quản trị phân hiệu: 'all' = Trụ sở Cơ sở chính (xem toàn trường), 'campus' = Khóa cứng trong 1 phân hiệu
+  campusScope: {
+    type: String,
+    enum: ['all', 'campus', ''],
+    default: ''
+  },
   employeeInfo: {
     employeeId: {
       type: String,

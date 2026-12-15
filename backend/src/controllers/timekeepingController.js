@@ -30,6 +30,14 @@ const {
   InvalidTenantContextError
 } = require('../services/tenantFilterService');
 const {
+  getReqCampusContext,
+  resolveEffectiveReadCampus,
+  buildCampusMongoCondition,
+  mergeFilterWithCampus,
+  assertCampusWriteAccess,
+  recordMatchesCampus
+} = require('../services/campusScopeService');
+const {
   DEFAULT_SCHOOL_TIMEZONE,
   addWorkDays,
   createDateTime,
@@ -450,9 +458,14 @@ const getDailyTimekeeping = async (req, res) => {
     if (!isValidWorkDate(date)) return res.status(400).json({ message: 'Ngày công phải có định dạng YYYY-MM-DD' });
     const { start: dayStart, end: dayEnd } = getWorkDateRange(date, DEFAULT_SCHOOL_TIMEZONE);
 
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const empQueryFilter = targetCampus
+      ? mergeFilterWithCampus({ status: { $ne: 'resigned' }, ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+      : { status: { $ne: 'resigned' }, ...tenantFilter };
+
     const [employees, shifts, records, approvedLeaves, unlinkedRawEvents] = await Promise.all([
-      Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter })
-        .select('fullName employeeCode payrollRole position userId tenantId')
+      Employee.find(empQueryFilter)
+        .select('fullName employeeCode payrollRole position campus campusCode userId tenantId')
         .sort({ fullName: 1 })
         .lean(),
       StaffShift.find({ status: 'active', validFrom: { $lte: date }, validUntil: { $gte: date }, ...tenantFilter }).lean(),
@@ -557,6 +570,8 @@ const getDailyTimekeeping = async (req, res) => {
           userId: employee.userId || null,
           employeeName: employee.fullName,
           employeeCode: employee.employeeCode,
+          campus: employee.campus || 'Cơ sở chính',
+          campusCode: employee.campusCode || 'CS-CHINH',
           role: employee.payrollRole,
           position: employee.position,
           shift: shiftObj ? { name: shiftObj.name, startTime: shiftObj.startTime, endTime: shiftObj.endTime } : null,
@@ -610,15 +625,47 @@ const getMyAdjustment = async (req, res) => {
   }
 };
 
+const assertCorrectionRequestCampusAccess = async (req, requestId) => {
+  if (!getReqCampusContext(req).isBranchLocked) return;
+  if (!mongoose.isValidObjectId(requestId)) return;
+  const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+  const reqDoc = await TimekeepingCorrectionRequest.findOne({ _id: requestId, ...tenantFilter })
+    .select('userId')
+    .lean();
+  if (!reqDoc?.userId) return;
+  const [empDoc, userDoc] = await Promise.all([
+    Employee.findOne({ userId: reqDoc.userId, ...tenantFilter }).select('campus campusCode').lean(),
+    User.findOne({ _id: reqDoc.userId, ...tenantFilter }).select('employeeInfo.campus employeeInfo.campusCode').lean()
+  ]);
+  assertCampusWriteAccess(
+    req,
+    empDoc?.campusCode || userDoc?.employeeInfo?.campusCode || empDoc?.campus || userDoc?.employeeInfo?.campus
+  );
+};
+
 const getPendingCorrectionRequests = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    const targetCampus = resolveEffectiveReadCampus(req);
     const requests = await TimekeepingCorrectionRequest.find({ status: 'PENDING', ...tenantFilter })
-      .populate({ path: 'userId', match: tenantFilter, select: 'username profile role tenantId' })
+      .populate({ path: 'userId', match: tenantFilter, select: 'username profile role employeeInfo tenantId' })
       .sort({ submittedAt: 1 });
 
     // Filter out items whose populated userId is null (alien user or mismatch)
-    const validRequests = requests.filter((r) => r.userId !== null && r.userId !== undefined);
+    let validRequests = requests.filter((r) => r.userId !== null && r.userId !== undefined);
+    if (targetCampus && validRequests.length > 0) {
+      const reqUserIds = [...new Set(validRequests.map((r) => r.userId._id))];
+      const empProfiles = await Employee.find({ userId: { $in: reqUserIds }, ...tenantFilter })
+        .select('userId campus campusCode')
+        .lean();
+      const empByUserId = new Map(empProfiles.map((e) => [String(e.userId), e]));
+      validRequests = validRequests.filter((r) => {
+        const emp = empByUserId.get(String(r.userId._id));
+        const cName = emp?.campus || r.userId.employeeInfo?.campus || '';
+        const cCode = emp?.campusCode || r.userId.employeeInfo?.campusCode || '';
+        return recordMatchesCampus(targetCampus, cName, cCode);
+      });
+    }
     return res.json({ message: 'Lấy danh sách đơn chờ duyệt thành công', data: validRequests });
   } catch (error) {
     return sendError(res, error);
@@ -628,6 +675,7 @@ const getPendingCorrectionRequests = async (req, res) => {
 const approveCorrectionRequest = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
+    await assertCorrectionRequestCampusAccess(req, req.params.id);
     const body = safeBodyOf(req);
     const version = body.version !== undefined ? body.version : body.expectedVersion;
     const rawReviewNote = body.reviewNote !== undefined ? body.reviewNote : body.note;
@@ -654,6 +702,7 @@ const approveCorrectionRequest = async (req, res) => {
 const rejectCorrectionRequest = async (req, res) => {
   try {
     const tenantContext = assertTenantContext(req);
+    await assertCorrectionRequestCampusAccess(req, req.params.id);
     const body = safeBodyOf(req);
     const version = body.version !== undefined ? body.version : body.expectedVersion;
     const rawReason = body.reviewNote !== undefined
@@ -672,6 +721,30 @@ const recalculateAttendance = async (req, res) => {
     const tenantContext = assertTenantContext(req);
     if (!isValidWorkDate(req.params.date)) {
       return res.status(400).json({ message: 'Ngày công phải có định dạng YYYY-MM-DD' });
+    }
+    const campusCtx = getReqCampusContext(req);
+    if (campusCtx.isBranchLocked) {
+      const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+      const scopedEmps = await Employee.find(
+        mergeFilterWithCampus(
+          { status: { $ne: 'resigned' }, userId: { $ne: null }, ...tenantFilter },
+          buildCampusMongoCondition(campusCtx.targetCampus)
+        )
+      )
+        .select('userId')
+        .lean();
+      const records = [];
+      for (const emp of scopedEmps) {
+        const rec = await calculateAttendanceForUserDate({
+          userId: emp.userId,
+          workDate: req.params.date,
+          actorId: req.user._id,
+          calculatedBy: 'admin',
+          context: tenantContext
+        });
+        if (rec) records.push(rec);
+      }
+      return res.json({ message: 'Đã đưa dữ liệu phân hiệu vào tính lại', data: records });
     }
     const records = await recalculateAttendanceForDate(req.params.date, req.user._id, tenantContext);
     return res.json({ message: 'Đã đưa dữ liệu vào tính lại', data: records });
@@ -821,6 +894,7 @@ const manualTimekeepingOverride = async (req, res) => {
       if (!employee) {
         throw fail('Không tìm thấy nhân viên đang làm việc trong phạm vi trường.', 404);
       }
+      assertCampusWriteAccess(req, employee.campusCode || employee.campus);
 
       const weekday = new Date(`${cleanWorkDate}T00:00:00.000Z`).getUTCDay();
       const activeShift = await StaffShift.findOne({
@@ -1074,6 +1148,18 @@ const getDeviceEvents = async (req, res) => {
       return res.status(400).json({ message: 'Cần gửi userId và workDate theo định dạng YYYY-MM-DD' });
     }
     const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+    if (getReqCampusContext(req).isBranchLocked && mongoose.isValidObjectId(req.query.userId)) {
+      const [empDoc, userDoc] = await Promise.all([
+        Employee.findOne({ userId: req.query.userId, ...tenantFilter }).select('campus campusCode').lean(),
+        User.findOne({ _id: req.query.userId, ...tenantFilter }).select('employeeInfo.campus employeeInfo.campusCode').lean()
+      ]);
+      if (empDoc || userDoc) {
+        assertCampusWriteAccess(
+          req,
+          empDoc?.campusCode || userDoc?.employeeInfo?.campusCode || empDoc?.campus || userDoc?.employeeInfo?.campus
+        );
+      }
+    }
     const workDate = startOfWorkDate(req.query.workDate, DEFAULT_SCHOOL_TIMEZONE);
     const events = await RawAttendanceEvent.find({ userId: req.query.userId, workDate, ...tenantFilter })
       .sort({ occurredAt: 1 })

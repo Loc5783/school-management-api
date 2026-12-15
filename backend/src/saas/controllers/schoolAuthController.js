@@ -37,6 +37,7 @@ const {
   buildFlexibleUserLoginOr,
   scoreUserIdentifierMatch
 } = require('../../services/accountIdentityService');
+const { resolveUserCampusContext } = require('../../services/campusScopeService');
 
 /**
  * Tạo điều kiện đối chiếu đăng nhập linh hoạt cho TẤT CẢ vai trò trong trường:
@@ -62,7 +63,7 @@ const resolveEnrichedEmployeeInfo = async (user) => {
   }
   const empFilter = user.tenantId ? { userId: user._id, tenantId: user.tenantId } : { userId: user._id, tenantId: null };
   const linkedEmp = await Employee.findOne(empFilter)
-    .select('employeeCode position campus departmentName')
+    .select('employeeCode position campus campusCode departmentName')
     .lean();
   if (!linkedEmp) {
     return baseInfo;
@@ -78,6 +79,7 @@ const resolveEnrichedEmployeeInfo = async (user) => {
     employeeId: linkedEmp.employeeCode || baseInfo.employeeId || '',
     position: resolvedPosition,
     campus: linkedEmp.campus || baseInfo.campus || '',
+    campusCode: linkedEmp.campusCode || baseInfo.campusCode || '',
     departmentName: linkedEmp.departmentName || baseInfo.departmentName || ''
   };
 };
@@ -109,6 +111,13 @@ const buildSchoolUserPayload = async (user, tenant) => {
     ? sanitizeEnabledModules(tenant.enabledModules)
     : [...ALL_ENABLED_MODULES];
 
+  const plainUser = typeof user.toObject === 'function' ? user.toObject() : user;
+  const campusCtx = resolveUserCampusContext(
+    { ...plainUser, employeeInfo },
+    tenant,
+    employeeInfo
+  );
+
   return {
     success: true,
     message: 'Đăng nhập thành công',
@@ -126,9 +135,22 @@ const buildSchoolUserPayload = async (user, tenant) => {
     },
     user: {
       _id: user._id,
+      id: user._id,
       username: user.username,
       role: user.role,
       position: employeeInfo?.position || '',
+      campusScope: campusCtx.campusScope,
+      campusContext: {
+        campusScope: campusCtx.campusScope,
+        isBranchLocked: campusCtx.isBranchLocked,
+        isMainCampus: campusCtx.isMainCampus,
+        isCampusAdmin: campusCtx.isCampusAdmin,
+        isVicePrincipal: campusCtx.isVicePrincipal,
+        canSwitchCampusView: campusCtx.canSwitchCampusView,
+        canTransferAcrossCampuses: campusCtx.canTransferAcrossCampuses,
+        campusCode: campusCtx.campusCode,
+        campusName: campusCtx.campusName
+      },
       profile: user.profile,
       employeeInfo,
       tenantId: tenant._id,
@@ -411,8 +433,22 @@ const getMe = async (req, res) => {
   try {
     const user = req.user.toObject ? req.user.toObject() : req.user;
     delete user.passwordHash;
+    user.id = user._id;
     user.employeeInfo = await resolveEnrichedEmployeeInfo(user);
     user.position = user.employeeInfo?.position || user.position || '';
+    const campusCtx = resolveUserCampusContext(user, req.tenant || null, user.employeeInfo);
+    user.campusScope = campusCtx.campusScope;
+    user.campusContext = {
+      campusScope: campusCtx.campusScope,
+      isBranchLocked: campusCtx.isBranchLocked,
+      isMainCampus: campusCtx.isMainCampus,
+      isCampusAdmin: campusCtx.isCampusAdmin,
+      isVicePrincipal: campusCtx.isVicePrincipal,
+      canSwitchCampusView: campusCtx.canSwitchCampusView,
+      canTransferAcrossCampuses: campusCtx.canTransferAcrossCampuses,
+      campusCode: campusCtx.campusCode,
+      campusName: campusCtx.campusName
+    };
 
     const resolvedModules = req.tenant
       ? (req.tenant.config?.moduleGateConfigured

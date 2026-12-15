@@ -5,12 +5,23 @@ const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const PurchaseExpense = require('../models/zone4_finance/PurchaseExpense');
 const OperatingExpense = require('../models/zone4_finance/OperatingExpense');
 const Payroll = require('../models/zone2_hr/Payroll');
+const Employee = require('../models/zone2_hr/Employee');
+const Classroom = require('../models/zone3_school/Classroom');
+const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
+const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const DailyCashReconciliation = require('../models/zone4_finance/DailyCashReconciliation');
 const User = require('../models/zone1_system/User');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { runStudentTransaction } = require('../services/studentCoreService');
 const { lockOpenPeriod } = require('../services/accountingPeriodService');
 const { buildTenantFilter, resolveTenantContext, assertTenantContext } = require('../services/tenantFilterService');
+const {
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus
+} = require('../services/campusScopeService');
 
 const keys = ['cashIn', 'cashOut', 'bankIn', 'bankOut', 'walletIn', 'walletOut'];
 const emptyTotals = () => Object.fromEntries(keys.map((key) => [key, 0]));
@@ -34,22 +45,80 @@ const getTenantFilter = (context) => {
 const validRange = (from, to) => isValidWorkDate(from) && isValidWorkDate(to) && from <= to
     && (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 <= 30;
 
-const loadEntries = async (from, to, session = null, context = null) => {
+const resolveCampusUserAndEntityScope = async (tenantFilter, targetCampus, session = null) => {
+    const campusCond = buildCampusMongoCondition(targetCampus);
+    const run = async () => {
+        const [classes, allEmpsWithUser, campusEmps, campusProcReqs, allUsers] = await Promise.all([
+            Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').session(session).lean(),
+            Employee.find({ ...tenantFilter, userId: { $ne: null } }).select('userId campus campusCode').session(session).lean(),
+            Employee.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id userId').session(session).lean(),
+            ProcurementRequest.find(mergeFilterWithCampus({ ...tenantFilter }, campusCond)).select('_id').session(session).lean(),
+            User.find({ ...tenantFilter }).select('_id employeeInfo.campus employeeInfo.campusCode').session(session).lean()
+        ]);
+        const empByUid = new Map(allEmpsWithUser.map((e) => [String(e.userId), e]));
+        const scopedUserIds = [];
+        for (const u of allUsers) {
+            const linked = empByUid.get(String(u._id));
+            const cName = linked?.campus || u.employeeInfo?.campus || '';
+            const cCode = linked?.campusCode || u.employeeInfo?.campusCode || '';
+            if (recordMatchesCampus(targetCampus, cName, cCode)) {
+                scopedUserIds.push(u._id);
+            }
+        }
+        const procReqIds = campusProcReqs.map((r) => r._id);
+        const campusPos = procReqIds.length
+            ? await PurchaseOrder.find({ ...tenantFilter, requestId: { $in: procReqIds } }).select('_id').session(session).lean()
+            : [];
+        return {
+            classroomIds: classes.map((c) => c._id),
+            employeeIds: campusEmps.map((e) => e._id),
+            userIds: scopedUserIds,
+            purchaseOrderIds: campusPos.map((po) => po._id)
+        };
+    };
+    return run();
+};
+
+const loadEntries = async (from, to, session = null, context = null, options = {}) => {
     const range = { $gte: startOfWorkDate(from), $lt: startOfWorkDate(addWorkDays(to, 1)) };
     const tenantFilter = getTenantFilter(context);
+    const targetCampus = !options.schoolWide && context?.user
+        ? resolveEffectiveReadCampus(context)
+        : null;
+    const campusEntities = targetCampus
+        ? await resolveCampusUserAndEntityScope(tenantFilter, targetCampus, session)
+        : null;
+
+    const purchaseFilter = campusEntities
+        ? { ...tenantFilter, paidAt: range, orderId: { $in: campusEntities.purchaseOrderIds } }
+        : { ...tenantFilter, paidAt: range };
+    const opExpFilter = campusEntities
+        ? { ...tenantFilter, paidAt: range, recordedBy: { $in: campusEntities.userIds } }
+        : { ...tenantFilter, paidAt: range };
+    const payrollFilter = campusEntities
+        ? { ...tenantFilter, status: 'paid', paidAt: range, employeeId: { $in: campusEntities.employeeIds } }
+        : { ...tenantFilter, status: 'paid', paidAt: range };
+
     const sources = [
         () => Payment.find({ ...tenantFilter, paidAt: range }).select('_id invoiceId amount paidAt method txnRef receiptNumber').session(session).lean(),
         () => InvoiceAdjustment.find({ ...tenantFilter, type: 'refund', paidAt: range }).select('_id invoiceId amount paidAt method transactionRef documentNumber').session(session).lean(),
-        () => PurchaseExpense.find({ ...tenantFilter, paidAt: range }).select('_id orderCode supplierName amount paidAt method transactionRef documentNumber').session(session).lean(),
-        () => OperatingExpense.find({ ...tenantFilter, paidAt: range }).select('_id category payee description amount paidAt method transactionRef documentNumber approvalReference').session(session).lean(),
-        () => Payroll.find({ ...tenantFilter, status: 'paid', paidAt: range }).select('_id employeeName month year netSalary paidAt paymentMethod paymentReference').session(session).lean()
+        () => PurchaseExpense.find(purchaseFilter).select('_id orderCode supplierName amount paidAt method transactionRef documentNumber').session(session).lean(),
+        () => OperatingExpense.find(opExpFilter).select('_id category payee description amount paidAt method transactionRef documentNumber approvalReference').session(session).lean(),
+        () => Payroll.find(payrollFilter).select('_id employeeName month year netSalary paidAt paymentMethod paymentReference').session(session).lean()
     ];
-    const [payments, refunds, expenses, operatingExpenses, payrolls] = session
+    const [rawPayments, rawRefunds, expenses, operatingExpenses, payrolls] = session
         ? await sources.reduce(async (previous, source) => [...await previous, await source()], Promise.resolve([]))
         : await Promise.all(sources.map((source) => source()));
-    const invoiceIds = [...new Set([...payments, ...refunds].map((item) => String(item.invoiceId)))];
-    const invoices = invoiceIds.length ? await TuitionFee.find({ ...tenantFilter, _id: { $in: invoiceIds } }).select('_id studentName className period').session(session).lean() : [];
+    const invoiceIds = [...new Set([...rawPayments, ...rawRefunds].map((item) => String(item.invoiceId)))];
+    const invoiceQuery = {
+        ...tenantFilter,
+        _id: { $in: invoiceIds },
+        ...(campusEntities ? { classroomId: { $in: campusEntities.classroomIds } } : {})
+    };
+    const invoices = invoiceIds.length ? await TuitionFee.find(invoiceQuery).select('_id studentName className period').session(session).lean() : [];
     const invoiceById = new Map(invoices.map((item) => [String(item._id), item]));
+    const payments = campusEntities ? rawPayments.filter((item) => invoiceById.has(String(item.invoiceId))) : rawPayments;
+    const refunds = campusEntities ? rawRefunds.filter((item) => invoiceById.has(String(item.invoiceId))) : rawRefunds;
     const rows = [
         ...payments.map((item) => {
             const invoice = invoiceById.get(String(item.invoiceId));
@@ -161,6 +230,12 @@ const getCashbook = async (req, res) => {
 const saveDailyReconciliation = async (req, res) => {
     try {
         assertTenantContext(req);
+        if (getReqCampusContext(req).isBranchLocked) {
+            return res.status(403).json({
+                code: 'CAMPUS_RECONCILIATION_FORBIDDEN',
+                message: 'Chỉ Kế toán trưởng hoặc Ban Giám hiệu Cơ sở chính mới có quyền chốt đối soát sổ quỹ tổng toàn trường'
+            });
+        }
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         const resolvedTenant = resolveTenantContext(req);
         const tenantId = resolvedTenant.isValid && resolvedTenant.isSaaS ? resolvedTenant.tenantId : null;
@@ -188,7 +263,7 @@ const saveDailyReconciliation = async (req, res) => {
                 bad('Người dùng không có quyền đối soát sổ quỹ hoặc tài khoản đã bị khóa', 403);
             }
             await lockOpenPeriod(workDate.slice(0, 7), session, req);
-            const { daily } = await loadEntries(workDate, workDate, session, req);
+            const { daily } = await loadEntries(workDate, workDate, session, req, { schoolWide: true });
             const book = daily[0] || { ...emptyTotals(), unknownAmount: 0, issues: 0,
                 sourceSignature: createHash('sha256').update('').digest('hex') };
             const bookSnapshot = Object.fromEntries(keys.map((key) => [key, book[key]]));

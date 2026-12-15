@@ -245,10 +245,17 @@ describe('Golive Production E2E-01 -> E2E-10: Trường Mầm non Họa Mi Kinde
     expect(renameRes.status).toBe(200);
     expect(renameRes.body.data?.name).toBe('Phân hiệu Trung tâm');
 
-    // Bước 4: Thêm phân hiệu mới "Phân hiệu Nam" (PH-NAM)
-    const addCampusRes = await request(app)
+    // Bước 4: Admin trường bị chặn tạo Phân hiệu mới (403); Super Admin cấp thêm "Phân hiệu Nam" (PH-NAM)
+    const blockedBySchoolAdmin = await request(app)
       .post('/api/system/campuses')
       .set('Authorization', `Bearer ${tokens.admin}`)
+      .send({ code: 'PH-NAM', name: 'Phân hiệu Nam' });
+    expect(blockedBySchoolAdmin.status).toBe(403);
+    expect(blockedBySchoolAdmin.body.code).toBe('SUPERADMIN_ONLY_CAMPUS_PROVISIONING');
+
+    const addCampusRes = await request(app)
+      .post(`/api/multi-school/schools/${tenantId}/campuses`)
+      .set('Authorization', `Bearer ${superToken}`)
       .send({
         code: 'PH-NAM',
         name: 'Phân hiệu Nam',
@@ -256,7 +263,7 @@ describe('Golive Production E2E-01 -> E2E-10: Trường Mầm non Họa Mi Kinde
         phone: '024 3999 8686'
       });
     expect(addCampusRes.status).toBe(201);
-    expect(addCampusRes.body.data).toMatchObject({
+    expect(addCampusRes.body.campus).toMatchObject({
       code: 'PH-NAM',
       name: 'Phân hiệu Nam',
       address: '88 Nguyễn Tuân',

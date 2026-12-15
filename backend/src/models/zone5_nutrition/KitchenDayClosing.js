@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const kitchenDayClosingSchema = new mongoose.Schema({
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
+    campusCode: { type: String, trim: true, uppercase: true, default: 'CS-CHINH' },
+    campus: { type: String, trim: true, default: 'Cơ sở chính' },
     dateKey: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     rows: [{
         classroomId: { type: mongoose.Schema.Types.ObjectId, ref: 'Classroom', required: true },
@@ -42,13 +44,14 @@ const kitchenDayClosingSchema = new mongoose.Schema({
     closedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 
+// Mỗi phân hiệu chốt sổ bếp cuối ngày độc lập theo { tenantId, dateKey, campusCode }
 kitchenDayClosingSchema.index(
-    { tenantId: 1, dateKey: 1 },
-    { name: 'tenantId_1_dateKey_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
+    { tenantId: 1, dateKey: 1, campusCode: 1 },
+    { name: 'tenantId_1_dateKey_1_campusCode_1_unique', unique: true, partialFilterExpression: { tenantId: { $type: 'objectId' } } }
 );
 kitchenDayClosingSchema.index(
-    { dateKey: 1 },
-    { name: 'legacy_dateKey_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
+    { dateKey: 1, campusCode: 1 },
+    { name: 'legacy_dateKey_1_campusCode_1_unique', unique: true, partialFilterExpression: { tenantId: null } }
 );
 
 module.exports = mongoose.model('KitchenDayClosing', kitchenDayClosingSchema);

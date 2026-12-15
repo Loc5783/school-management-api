@@ -5,10 +5,24 @@ const Classroom = require('../models/zone3_school/Classroom');
 const StudentTransferHistory = require('../models/zone3_school/StudentTransferHistory');
 const AuditLog = require('../models/zone1_system/AuditLog');
 const User = require('../models/zone1_system/User');
+const Tenant = require('../models/zone1_system/Tenant');
 const Notification = require('../models/zone1_system/Notification');
 const ImportIdempotency = require('../models/zone1_system/ImportIdempotency');
+const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const { applyStudentListScope, canAccessStudent, isParent, isValidStudentId } = require('../services/studentAccessService');
 const { buildTenantFilter, applyTenantFilter, assertTenantContext } = require('../services/tenantFilterService');
+const {
+    MAIN_CAMPUS_CODE,
+    findCampusInTenant,
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds,
+    assertCampusResourceQuota
+} = require('../services/campusScopeService');
 const {
     canAccessClassroom,
     getTeacherClassroomIds,
@@ -69,6 +83,7 @@ const respondError = (res, err, fallback = 'Lỗi server') => {
     const status = err.statusCode || (err.code === 11000 ? 409 : 500);
     return res.status(status).json({
         success: false,
+        ...(typeof err.code === 'string' ? { code: err.code } : {}),
         message: err.code === 11000 ? (duplicateMessages[field] || 'Dữ liệu trùng lặp') : (status < 500 ? (err.message || fallback) : fallback)
     });
 };
@@ -250,7 +265,64 @@ const normalizeParentalConsentInput = (rawConsent, actorUser, existingConsent = 
     };
 };
 const VALID_AGE_GROUPS = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6']);
-const scopedFilter = async (user, filter, classroomId, req) => {
+const QUOTA_COUNTED_STUDENT_STATUSES = new Set(['enrolled', 'temporarily_absent']);
+
+/**
+ * Đảm bảo `req.tenant` được nạp sẵn danh sách `campuses` để kiểm tra cách ly và hạn mức phân hiệu chính xác.
+ */
+const ensureReqTenantLoaded = async (req, tenantId) => {
+    if (!req.tenant && tenantId && isValidStudentId(tenantId)) {
+        const tenantDoc = await Tenant.findById(tenantId).select('name campuses quotas').lean();
+        if (tenantDoc) {
+            req.tenant = tenantDoc;
+            req.campusContext = null;
+        }
+    }
+};
+
+/**
+ * Kiểm tra 2 lớp học có thuộc 2 phân hiệu khác nhau hay không.
+ */
+const areClassroomsInDifferentCampuses = (req, oldClassroom, newClassroom) => {
+    if (!oldClassroom || !newClassroom) return false;
+    const oldCampus = findCampusInTenant(req?.tenant, oldClassroom.campusCode || oldClassroom.campus);
+    const newCampus = findCampusInTenant(req?.tenant, newClassroom.campusCode || newClassroom.campus);
+    if (oldCampus && newCampus) {
+        return String(oldCampus.code).toUpperCase() !== String(newCampus.code).toUpperCase();
+    }
+    return !recordMatchesCampus(
+        { code: oldClassroom.campusCode || MAIN_CAMPUS_CODE, name: oldClassroom.campus || 'Cơ sở chính' },
+        newClassroom.campus,
+        newClassroom.campusCode
+    );
+};
+
+/**
+ * Kiểm tra quyền thao tác / xem chi tiết của nhân sự phân hiệu lên 1 học sinh cụ thể.
+ * Học sinh chưa xếp lớp (`classroomId: null`) chỉ thuộc phạm vi Cơ sở chính.
+ */
+const assertStudentCampusAccess = async (req, student, { session = null } = {}) => {
+    if (!req?.user || isParent(req.user)) return null;
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId || student?.tenantId);
+    const ctx = getReqCampusContext(req);
+    if (!student?.classroomId) {
+        if (ctx.isBranchLocked && !ctx.isMainCampus) {
+            throw httpError('Học sinh chưa xếp lớp thuộc quản lý của Cơ sở chính, tài khoản phân hiệu không có quyền thao tác.', 403);
+        }
+        return null;
+    }
+    const tenantFilter = buildTenantFilter(req);
+    const clsQuery = Classroom.findOne({ _id: student.classroomId, ...tenantFilter })
+        .select('_id name campus campusCode schoolYear');
+    if (session) clsQuery.session(session);
+    const cls = await clsQuery.lean();
+    if (cls && ctx.isBranchLocked) {
+        assertCampusWriteAccess(req, cls.campusCode || cls.campus);
+    }
+    return cls;
+};
+
+const scopedFilter = async (user, filter, classroomId, req, { hasAgeGroupFilter = false, cleanAgeGroup = '' } = {}) => {
     const hasSchoolWideRead = await hasSchoolWideReadAccessAsync(user, req);
     if (
         !isParent(user) &&
@@ -262,22 +334,89 @@ const scopedFilter = async (user, filter, classroomId, req) => {
     }
 
     const tenantFilter = buildTenantFilter(req);
-
-    if (classroomId) {
-        const classroomExists = await Classroom.exists({ _id: classroomId, ...tenantFilter });
-        if (!classroomExists) {
-            filter.classroomId = { $in: [] };
-        }
-    }
+    await ensureReqTenantLoaded(req, req.tenantId || user?.tenantId);
 
     if (isParent(user)) {
-        filter = applyStudentListScope(user, filter, req);
-    } else if (user.role === 'teacher' && !hasSchoolWideRead) {
-        const ids = await getTeacherClassroomIds(user, req);
         if (classroomId) {
-            filter.classroomId = ids.includes(String(classroomId)) ? classroomId : { $in: [] };
+            const clsExists = await Classroom.exists({
+                _id: classroomId,
+                ...(hasAgeGroupFilter ? { ageGroup: cleanAgeGroup } : {}),
+                ...tenantFilter
+            });
+            filter.classroomId = clsExists ? classroomId : { $in: [] };
+        } else if (hasAgeGroupFilter) {
+            const ageClasses = await Classroom.find({ ...tenantFilter, ageGroup: cleanAgeGroup }).select('_id').lean();
+            filter.classroomId = { $in: ageClasses.map((c) => c._id) };
+        }
+        return applyStudentListScope(user, filter, req);
+    }
+
+    const ctx = getReqCampusContext(req);
+    const targetCampus = resolveEffectiveReadCampus(req);
+    const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+
+    let ageGroupIdSet = null;
+    if (hasAgeGroupFilter) {
+        const ageClasses = await Classroom.find({ ...tenantFilter, ageGroup: cleanAgeGroup }).select('_id').lean();
+        ageGroupIdSet = new Set(ageClasses.map((c) => String(c._id)));
+    }
+
+    if (classroomId) {
+        const targetCls = await Classroom.findOne({ _id: classroomId, ...tenantFilter })
+            .select('_id ageGroup campus campusCode')
+            .lean();
+        if (!targetCls) {
+            filter.classroomId = { $in: [] };
+        } else {
+            if (ctx.isBranchLocked) {
+                assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+            }
+            const matchesScopedCampus = !scopedClassIds || scopedClassIds.some((id) => String(id) === String(classroomId));
+            const matchesAge = !ageGroupIdSet || ageGroupIdSet.has(String(classroomId));
+            filter.classroomId = (matchesScopedCampus && matchesAge) ? classroomId : { $in: [] };
+        }
+    } else if (scopedClassIds !== null) {
+        const filteredIds = ageGroupIdSet
+            ? scopedClassIds.filter((id) => ageGroupIdSet.has(String(id)))
+            : scopedClassIds;
+
+        // Học sinh chưa xếp lớp (classroomId: null) chỉ hiển thị tại Cơ sở chính khi không lọc theo khối tuổi
+        if (!hasAgeGroupFilter && targetCampus?.code === MAIN_CAMPUS_CODE && !(user.role === 'teacher' && !hasSchoolWideRead)) {
+            const classOrUnassigned = {
+                $or: [
+                    { classroomId: { $in: filteredIds } },
+                    { classroomId: null },
+                    { classroomId: { $exists: false } }
+                ]
+            };
+            if (filter.$or || filter.$and) {
+                const existingAnd = Array.isArray(filter.$and) ? [...filter.$and] : [];
+                if (filter.$or) {
+                    existingAnd.push({ $or: filter.$or });
+                    delete filter.$or;
+                }
+                existingAnd.push(classOrUnassigned);
+                filter.$and = existingAnd;
+            } else {
+                filter.$or = classOrUnassigned.$or;
+            }
+        } else {
+            filter.classroomId = { $in: filteredIds };
+        }
+    } else if (ageGroupIdSet !== null) {
+        filter.classroomId = { $in: [...ageGroupIdSet] };
+    }
+
+    if (user.role === 'teacher' && !hasSchoolWideRead) {
+        const ids = await getTeacherClassroomIds(user, req);
+        const allowedSet = new Set(ids.map(String));
+        if (classroomId) {
+            if (filter.classroomId && typeof filter.classroomId === 'object' && Array.isArray(filter.classroomId.$in) && filter.classroomId.$in.length === 0) {
+                // Giữ nguyên tập rỗng
+            } else {
+                filter.classroomId = allowedSet.has(String(classroomId)) ? classroomId : { $in: [] };
+            }
         } else if (filter.classroomId && Array.isArray(filter.classroomId.$in)) {
-            const allowedSet = new Set(ids.map(String));
             filter.classroomId = { $in: filter.classroomId.$in.filter((cid) => allowedSet.has(String(cid))) };
         } else {
             filter.classroomId = { $in: ids };
@@ -302,8 +441,10 @@ const createStudent = async (req, res) => {
         if (!isValidStudentId(data.classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
+        await ensureReqTenantLoaded(req, tenantId);
         const classroom = await Classroom.findOne({ _id: data.classroomId, status: 'active', ...tenantFilter });
         if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+        const validCampus = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
         if (isLimitedTeacher && !await canAccessClassroom(req.user, classroom._id, req)) return res.status(403).json({ message: 'Bạn không có quyền thêm học sinh vào lớp này' });
         const status = isLimitedTeacher ? 'enrolled' : (req.body.status || 'enrolled');
         if (!STUDENT_STATUSES.includes(status)) return res.status(422).json({ message: 'Trạng thái học sinh không hợp lệ' });
@@ -314,6 +455,16 @@ const createStudent = async (req, res) => {
             classroomSchoolYear: classroom.schoolYear
         });
         const student = await runStudentTransaction(async (session) => {
+            if (QUOTA_COUNTED_STUDENT_STATUSES.has(status)) {
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: validCampus.code,
+                    resource: 'students',
+                    addCount: 1,
+                    session
+                });
+            }
             const rawManualCode = String(data.studentCode || '').trim();
             const resolvedStudentCode = rawManualCode
                 ? await assertPersonCodeAvailable({ code: rawManualCode, tenantId, session })
@@ -359,6 +510,7 @@ const getAllStudents = async (req, res) => {
         if (status && status !== 'all' && !STUDENT_STATUSES.includes(status)) return res.status(400).json({ message: 'Trạng thái học sinh không hợp lệ' });
         if (schoolYear !== undefined && typeof schoolYear !== 'string') return res.status(400).json({ message: 'Năm học lọc không hợp lệ' });
         if (campus !== undefined && typeof campus !== 'string') return res.status(400).json({ message: 'Phân hiệu lọc không hợp lệ' });
+        if (req.query.campusCode !== undefined && typeof req.query.campusCode !== 'string') return res.status(400).json({ message: 'Mã phân hiệu lọc không hợp lệ' });
         if (ageGroup !== undefined && typeof ageGroup !== 'string') return res.status(400).json({ message: 'Khối tuổi lọc không hợp lệ' });
         const cleanAgeGroup = typeof ageGroup === 'string' ? ageGroup.trim() : '';
         if (cleanAgeGroup && cleanAgeGroup !== 'all' && !VALID_AGE_GROUPS.has(cleanAgeGroup)) {
@@ -366,40 +518,7 @@ const getAllStudents = async (req, res) => {
         }
         if (search !== undefined && typeof search !== 'string') return res.status(400).json({ message: 'Từ khóa tìm kiếm không hợp lệ' });
         let filter = {};
-        const cleanCampus = typeof campus === 'string' ? campus.trim() : '';
-        const hasCampusFilter = Boolean(cleanCampus && cleanCampus !== 'all');
         const hasAgeGroupFilter = Boolean(cleanAgeGroup && cleanAgeGroup !== 'all');
-        if (classroomId) {
-            if (hasCampusFilter || hasAgeGroupFilter) {
-                const tenantFilter = buildTenantFilter(req);
-                const classMetaQuery = {
-                    _id: classroomId,
-                    ...tenantFilter,
-                    ...(hasAgeGroupFilter ? { ageGroup: cleanAgeGroup } : {}),
-                    ...(hasCampusFilter
-                        ? (cleanCampus === 'Cơ sở chính'
-                            ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
-                            : { campus: cleanCampus })
-                        : {})
-                };
-                const matched = await Classroom.exists(classMetaQuery);
-                filter.classroomId = matched ? classroomId : { $in: [] };
-            } else {
-                filter.classroomId = classroomId;
-            }
-        } else if (hasCampusFilter || hasAgeGroupFilter) {
-            const tenantFilter = buildTenantFilter(req);
-            const campusClasses = await Classroom.find({
-                ...tenantFilter,
-                ...(hasAgeGroupFilter ? { ageGroup: cleanAgeGroup } : {}),
-                ...(hasCampusFilter
-                    ? (cleanCampus === 'Cơ sở chính'
-                        ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
-                        : { campus: cleanCampus })
-                    : {})
-            }).select('_id').lean();
-            filter.classroomId = { $in: campusClasses.map((c) => c._id) };
-        }
         if (typeof schoolYear === 'string' && schoolYear.trim()) filter.schoolYear = schoolYear.trim();
         if (status && status !== 'all') filter.status = status; else if (!status) filter.status = 'enrolled';
         if (typeof search === 'string' && search.trim()) {
@@ -413,7 +532,7 @@ const getAllStudents = async (req, res) => {
                 ];
             }
         }
-        filter = await scopedFilter(req.user, filter, classroomId, req);
+        filter = await scopedFilter(req.user, filter, classroomId, req, { hasAgeGroupFilter, cleanAgeGroup });
         const allowPickupInList = Boolean(classroomId && includePickupContext === 'true');
         const listMode = allowPickupInList ? 'attendance_list' : 'list';
         const [students, total] = await Promise.all([
@@ -425,8 +544,7 @@ const getAllStudents = async (req, res) => {
                 .lean(),
             Student.countDocuments(filter)
         ]);
-        const effectiveListMode = req.user.role === 'accountant' ? true : listMode;
-        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, effectiveListMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, listMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
 
@@ -437,6 +555,7 @@ const getStudentById = async (req, res) => {
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ message: 'Không tìm thấy học sinh' });
         if (isParent(req.user) && !canAccessStudent(req.user, student, req)) return res.status(403).json({ message: 'Bạn không có quyền xem thông tin học sinh này' });
+        await assertStudentCampusAccess(req, student);
         if (req.user?.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) return res.status(403).json({ message: 'Bạn không có quyền xem thông tin học sinh này' });
         if (
             !isParent(req.user) &&
@@ -457,6 +576,13 @@ const updateStudent = async (req, res) => {
         const current = await Student.findOne({ _id: req.params.id, ...tenantFilter }); if (!current) return res.status(404).json({ message: 'Không tìm thấy học sinh' });
         if (isParent(req.user) && !canAccessStudent(req.user, current._id, req)) return res.status(403).json({ message: 'Bạn chỉ được cập nhật hồ sơ của con đã liên kết với tài khoản' });
         if (isParent(req.user)) return res.status(403).json({ success: false, message: 'Phụ huynh cần gửi yêu cầu cập nhật hồ sơ để nhà trường phê duyệt' });
+        await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId || current.tenantId);
+        const oldClassroom = current.classroomId
+            ? await Classroom.findOne({ _id: current.classroomId, ...tenantFilter }).select('_id name campus campusCode schoolYear').lean()
+            : null;
+        if (!getReqCampusContext(req).canTransferAcrossCampuses) {
+            await assertStudentCampusAccess(req, current);
+        }
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, current.classroomId, req)) return res.status(403).json({ message: 'Bạn không có quyền cập nhật học sinh này' });
         if (req.user.role === 'teacher') assertTeacherAllowedFields(req.body);
         const updates = pick(req.body, req.user.role);
@@ -473,10 +599,28 @@ const updateStudent = async (req, res) => {
                 return existing ? { ...picker, identityCard: existing.identityCard || '', photoURL: picker.photoURL || existing.photoURL || '' } : picker;
             });
         }
-        validatePayload(updates); let target;
+        validatePayload(updates); let target; let isCrossCampusTransfer = false;
         if (Object.hasOwn(updates, 'classroomId')) {
             if (!isValidStudentId(updates.classroomId)) return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
             target = await Classroom.findOne({ _id: updates.classroomId, status: 'active', ...tenantFilter }); if (!target) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+            if (String(current.classroomId || '') !== String(target._id)) {
+                isCrossCampusTransfer = oldClassroom
+                    ? areClassroomsInDifferentCampuses(req, oldClassroom, target)
+                    : !recordMatchesCampus(
+                        findCampusInTenant(req.tenant, MAIN_CAMPUS_CODE),
+                        target.campus,
+                        target.campusCode
+                    );
+                if (isCrossCampusTransfer && !getReqCampusContext(req).canTransferAcrossCampuses) {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'Chỉ Lãnh đạo / Nhân sự cấp Cơ sở chính mới có quyền điều chuyển học sinh giữa các phân hiệu'
+                    });
+                }
+                if (!isCrossCampusTransfer) {
+                    assertCampusWriteAccess(req, target.campusCode || target.campus);
+                }
+            }
             if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, target._id, req)) return res.status(403).json({ message: 'Bạn không có quyền chuyển học sinh sang lớp này' });
             updates.classroomId = target._id; updates.className = target.name;
         }
@@ -507,6 +651,30 @@ const updateStudent = async (req, res) => {
             if (Object.hasOwn(updates, 'fullName')) {
                 updates.fullName = String(updates.fullName || '').trim();
             }
+            const classChanged = Boolean(target && String(currentInTx.classroomId) !== String(target._id));
+            let oldCampusInvoiceSnapshots = [];
+            if (classChanged && isCrossCampusTransfer) {
+                if (QUOTA_COUNTED_STUDENT_STATUSES.has(currentInTx.status)) {
+                    await assertCampusResourceQuota({
+                        tenant: req.tenant,
+                        tenantFilter,
+                        campusCodeOrName: target.campusCode || target.campus,
+                        resource: 'students',
+                        addCount: 1,
+                        session
+                    });
+                }
+                if (currentInTx.classroomId) {
+                    oldCampusInvoiceSnapshots = await TuitionFee.find({
+                        ...tenantFilter,
+                        studentId: currentInTx._id,
+                        classroomId: currentInTx.classroomId
+                    })
+                        .select('_id classroomId className')
+                        .session(session)
+                        .lean();
+                }
+            }
             const updated = await Student.findOneAndUpdate(
                 { _id: currentInTx._id, ...tenantFilter },
                 { $set: updates },
@@ -518,7 +686,6 @@ const updateStudent = async (req, res) => {
                 }
                 await unlinkRemovedParentsFromStudent({ studentDoc: updated, tenantFilter, session });
             }
-            const classChanged = Boolean(target && String(currentInTx.classroomId) !== String(target._id));
             if (classChanged) {
                 if (isClassroomCountedStatus(currentInTx.status)) {
                     const decOk = await adjustHeadcount(currentInTx.classroomId, -1, session, { tenantFilter, gender: currentInTx.gender });
@@ -533,6 +700,23 @@ const updateStudent = async (req, res) => {
                     tenantFilter,
                     session
                 });
+                // NOTE: Khi điều chuyển học sinh liên phân hiệu, giữ nguyên tuyệt đối lịch sử hóa đơn đã lập ở lớp/phân hiệu cũ
+                if (isCrossCampusTransfer && oldCampusInvoiceSnapshots.length > 0 && currentInTx.classroomId) {
+                    const preservedClassName = oldClassroom?.name || currentInTx.className || '';
+                    await TuitionFee.updateMany(
+                        {
+                            ...tenantFilter,
+                            _id: { $in: oldCampusInvoiceSnapshots.map((inv) => inv._id) }
+                        },
+                        {
+                            $set: {
+                                classroomId: currentInTx.classroomId,
+                                ...(preservedClassName ? { className: preservedClassName } : {})
+                            }
+                        },
+                        { session }
+                    );
+                }
                 // Ghi vết lịch sử chuyển lớp khi cập nhật trực tiếp classroomId của học sinh đang theo học / tạm vắng
                 if (['enrolled', 'temporarily_absent'].includes(currentInTx.status) && currentInTx.classroomId) {
                     let resolvedFromClassName = String(currentInTx.className || '').trim();
@@ -608,6 +792,7 @@ const changeStudentStatus = async (req, res) => {
         const savedStudent = await runStudentTransaction(async (session) => {
             const student = await Student.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!student) throw httpError('Không tìm thấy học sinh', 404);
+            const studentCls = await assertStudentCampusAccess(req, student, { session });
             if (student.admissionDate && new Date(effectiveDate) < new Date(student.admissionDate)) {
                 throw httpError('Ngày thôi học không được trước ngày nhập học', 422);
             }
@@ -618,6 +803,16 @@ const changeStudentStatus = async (req, res) => {
                 throw httpError(`Không thể chuyển từ ${student.status} sang ${status}`, 409);
             }
             const fromStatus = student.status;
+            if (!QUOTA_COUNTED_STUDENT_STATUSES.has(fromStatus) && QUOTA_COUNTED_STUDENT_STATUSES.has(status) && studentCls) {
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: studentCls.campusCode || studentCls.campus,
+                    resource: 'students',
+                    addCount: 1,
+                    session
+                });
+            }
             student.status = status;
             student.updatedBy = req.user._id;
             if (['withdrawn', 'transferred', 'graduated'].includes(status)) {
@@ -684,6 +879,7 @@ const getDailyReports = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter }).select('fullName classroomId dailyReports tenantId');
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (!await canReadStudentCare(req.user, student, req)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem sổ chăm sóc của học sinh này' });
         const reports = [...(student.dailyReports || [])].sort((a, b) => new Date(b.reportDate) - new Date(a.reportDate)).slice(0, 60);
         return res.json({ success: true, data: reports });
@@ -697,6 +893,7 @@ const saveDailyReport = async (req, res) => {
         const tenantId = req.tenantId || req.user?.tenantId;
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) return res.status(403).json({ success: false, message: 'Bạn không được ghi sổ cho học sinh ngoài lớp phụ trách' });
         const reportDate = new Date(req.body.reportDate || new Date());
         if (Number.isNaN(reportDate.getTime())) return res.status(422).json({ success: false, message: 'Ngày ghi nhận không hợp lệ' });
@@ -749,15 +946,21 @@ const {
  */
 const getAccessibleActiveClassroomsForImport = async (req) => {
     const tenantFilter = buildTenantFilter(req);
+    await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
+    const targetCampus = resolveEffectiveReadCampus(req);
     if (req.user?.role === 'teacher' && !await hasSchoolWideReadAccessAsync(req.user, req)) {
         const teacherClassIds = await getTeacherClassroomIds(req.user, req);
-        return Classroom.find({ _id: { $in: teacherClassIds }, status: 'active', ...tenantFilter })
-            .select('name fullName campus maxSize statistics status schoolYear')
+        const baseFilter = { _id: { $in: teacherClassIds }, status: 'active', ...tenantFilter };
+        const scoped = targetCampus ? mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus)) : baseFilter;
+        return Classroom.find(scoped)
+            .select('name fullName campus campusCode maxSize statistics status schoolYear')
             .sort({ campus: 1, name: 1 })
             .lean();
     }
-    return Classroom.find({ status: 'active', ...tenantFilter })
-        .select('name fullName campus maxSize statistics status schoolYear')
+    const baseFilter = { status: 'active', ...tenantFilter };
+    const scoped = targetCampus ? mergeFilterWithCampus(baseFilter, buildCampusMongoCondition(targetCampus)) : baseFilter;
+    return Classroom.find(scoped)
+        .select('name fullName campus campusCode maxSize statistics status schoolYear')
         .sort({ campus: 1, name: 1 })
         .lean();
 };
@@ -808,10 +1011,12 @@ const previewExcelImport = async (req, res) => {
                 });
             }
         } else {
+            await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
             selectedClassroom = await Classroom.findOne({ _id: rawClassroomId, status: 'active', ...tenantFilter }).lean();
             if (!selectedClassroom) {
                 return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học hoặc lớp đã bị lưu trữ/khóa.' });
             }
+            assertCampusWriteAccess(req, selectedClassroom.campusCode || selectedClassroom.campus);
             if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, selectedClassroom._id, req)) {
                 return res.status(403).json({ success: false, message: 'Bạn không có quyền quản lý lớp học này.' });
             }
@@ -860,6 +1065,29 @@ const previewExcelImport = async (req, res) => {
                 exceededMessages.push(
                     `Lớp ${cls.name} hiện có ${currentCount}/${maxSize} học sinh, thêm ${addingCount} học sinh sẽ vượt sĩ số tối đa (${prospectiveCount}/${maxSize})`
                 );
+            }
+        }
+
+        // Kiểm tra thêm hạn mức học sinh theo từng phân hiệu tiếp nhận
+        const incomingByCampusCode = new Map();
+        for (const [clsId, addingCount] of incomingByClass.entries()) {
+            const cls = classMap.get(clsId);
+            if (!cls) continue;
+            const resolvedC = findCampusInTenant(req.tenant, cls.campusCode || cls.campus);
+            const cKey = resolvedC ? resolvedC.code : (cls.campusCode || cls.campus || MAIN_CAMPUS_CODE);
+            incomingByCampusCode.set(cKey, (incomingByCampusCode.get(cKey) || 0) + addingCount);
+        }
+        for (const [campusKey, addingCount] of incomingByCampusCode.entries()) {
+            try {
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: campusKey,
+                    resource: 'students',
+                    addCount: addingCount
+                });
+            } catch (quotaErr) {
+                exceededMessages.push(quotaErr.message);
             }
         }
 
@@ -952,10 +1180,12 @@ const confirmExcelImport = async (req, res) => {
                 });
             }
         } else {
+            await ensureReqTenantLoaded(req, tenantId);
             selectedClassroom = await Classroom.findOne({ _id: rawClassroomId, status: 'active', ...tenantFilter }).lean();
             if (!selectedClassroom) {
                 return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học hoặc lớp đã bị lưu trữ.' });
             }
+            assertCampusWriteAccess(req, selectedClassroom.campusCode || selectedClassroom.campus);
             if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, selectedClassroom._id, req)) {
                 return res.status(403).json({ success: false, message: 'Bạn không có quyền thêm học sinh vào lớp này.' });
             }
@@ -1187,7 +1417,7 @@ const confirmExcelImport = async (req, res) => {
                     await ImportIdempotency.updateOne(
                         { _id: idempotencyDoc._id, lockToken: currentLockToken, status: 'processing' },
                         { $set: { status: 'failed' } }
-                    ).catch(() => {});
+                    ).catch(() => { });
                 }
                 return res.status(422).json({
                     success: false,
@@ -1212,6 +1442,27 @@ const confirmExcelImport = async (req, res) => {
 
             if (lockedClassrooms.length !== targetClassIds.length) {
                 throw httpError('Một hoặc nhiều lớp học tiếp nhận không tồn tại hoặc đã bị lưu trữ.', 404);
+            }
+
+            // Kiểm tra quyền ghi vào phân hiệu và hạn mức số học sinh của từng phân hiệu tiếp nhận
+            const addingByCampusCode = new Map();
+            for (const lockedCls of lockedClassrooms) {
+                const validClassCampus = assertCampusWriteAccess(req, lockedCls.campusCode || lockedCls.campus);
+                const stats = incomingByClass.get(String(lockedCls._id));
+                addingByCampusCode.set(
+                    validClassCampus.code,
+                    (addingByCampusCode.get(validClassCampus.code) || 0) + (stats?.total || 0)
+                );
+            }
+            for (const [campusCode, addCount] of addingByCampusCode.entries()) {
+                await assertCampusResourceQuota({
+                    tenant: req.tenant,
+                    tenantFilter,
+                    campusCodeOrName: campusCode,
+                    resource: 'students',
+                    addCount,
+                    session
+                });
             }
 
             if (req.tenant?.quotas?.maxStudents) {
@@ -1424,7 +1675,7 @@ const confirmExcelImport = async (req, res) => {
             await ImportIdempotency.updateOne(
                 { _id: idempotencyDoc._id, lockToken: currentLockToken, status: 'processing' },
                 { $set: { status: 'failed' } }
-            ).catch(() => {});
+            ).catch(() => { });
         }
         console.error('Lỗi xác nhận import học sinh từ Excel:', err);
         return respondError(res, err, 'Không thể nhập học sinh từ Excel.');
@@ -1626,7 +1877,7 @@ const transferStudentClassroom = async (req, res) => {
                         status: 'processing'
                     },
                     { $set: { status: 'failed' } }
-                ).catch(() => {});
+                ).catch(() => { });
             }
             return res.status(422).json({
                 success: false,
@@ -1657,6 +1908,38 @@ const transferStudentClassroom = async (req, res) => {
 
             if (!fromClassroom) throw httpError('Không tìm thấy lớp học hiện tại của học sinh', 404);
             if (!toClassroom) throw httpError('Không tìm thấy lớp chuyển đến hoặc lớp không hoạt động', 404);
+
+            await ensureReqTenantLoaded(req, tenantContext.tenantId || studentDoc.tenantId);
+            const isCrossCampusTransfer = areClassroomsInDifferentCampuses(req, fromClassroom, toClassroom);
+            if (isCrossCampusTransfer) {
+                if (!getReqCampusContext(req).canTransferAcrossCampuses) {
+                    throw httpError('Chỉ Lãnh đạo / Nhân sự cấp Cơ sở chính mới có quyền điều chuyển học sinh giữa các phân hiệu', 403);
+                }
+                if (QUOTA_COUNTED_STUDENT_STATUSES.has(studentDoc.status)) {
+                    await assertCampusResourceQuota({
+                        tenant: req.tenant,
+                        tenantFilter,
+                        campusCodeOrName: toClassroom.campusCode || toClassroom.campus,
+                        resource: 'students',
+                        addCount: 1,
+                        session
+                    });
+                }
+            } else {
+                assertCampusWriteAccess(req, fromClassroom.campusCode || fromClassroom.campus);
+                assertCampusWriteAccess(req, toClassroom.campusCode || toClassroom.campus);
+            }
+
+            const oldCampusInvoiceSnapshots = isCrossCampusTransfer
+                ? await TuitionFee.find({
+                    ...tenantFilter,
+                    studentId: studentDoc._id,
+                    classroomId: fromClassroom._id
+                })
+                    .select('_id classroomId className')
+                    .session(session)
+                    .lean()
+                : [];
 
             // Same school year constraint
             if (studentDoc.schoolYear && toClassroom.schoolYear && studentDoc.schoolYear !== toClassroom.schoolYear) {
@@ -1737,6 +2020,23 @@ const transferStudentClassroom = async (req, res) => {
                 tenantFilter,
                 session
             });
+
+            // NOTE: Điều chuyển học sinh liên phân hiệu giữ nguyên tuyệt đối lịch sử hóa đơn cũ đã lập ở lớp/phân hiệu cũ
+            if (isCrossCampusTransfer && oldCampusInvoiceSnapshots.length > 0) {
+                await TuitionFee.updateMany(
+                    {
+                        ...tenantFilter,
+                        _id: { $in: oldCampusInvoiceSnapshots.map((inv) => inv._id) }
+                    },
+                    {
+                        $set: {
+                            classroomId: fromClassroom._id,
+                            className: fromClassroom.name
+                        }
+                    },
+                    { session }
+                );
+            }
 
             // Record Transfer History inside session
             const [historyEntry] = await StudentTransferHistory.create([{
@@ -1844,7 +2144,7 @@ const transferStudentClassroom = async (req, res) => {
                     status: 'processing'
                 },
                 { $set: { status: 'failed' } }
-            ).catch(() => {});
+            ).catch(() => { });
         }
         console.error('Lỗi chuyển lớp học sinh:', err);
         return respondError(res, err, 'Không thể chuyển lớp cho học sinh.');
@@ -1857,15 +2157,19 @@ const getStudentTransferHistory = async (req, res) => {
         const StudentTransferHistory = require('../models/zone3_school/StudentTransferHistory');
         const tenantContext = assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req);
-        
+
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter })
             .select('_id classroomId parents fullName studentCode tenantId')
             .lean();
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
 
+        await ensureReqTenantLoaded(req, tenantContext.tenantId || student.tenantId);
+
         // Scoped access control
         if (['admin', 'principal', 'hr'].includes(req.user.role) || await hasSchoolWideReadAccessAsync(req.user, req)) {
-            // Full access within tenant
+            if (getReqCampusContext(req).isBranchLocked) {
+                await assertStudentCampusAccess(req, student);
+            }
         } else if (req.user.role === 'teacher') {
             const teacherClassIds = await getTeacherClassroomIds(req.user, req);
             const isCurrentClass = student.classroomId && teacherClassIds.includes(String(student.classroomId));
@@ -1937,6 +2241,7 @@ const saveGrowthRecord = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền cập nhật sức khỏe học sinh ngoài lớp phụ trách' });
         }
@@ -2010,6 +2315,7 @@ const deleteGrowthRecord = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa chỉ số sức khỏe của học sinh ngoài lớp phụ trách' });
         }
@@ -2042,6 +2348,7 @@ const addVaccinationRecord = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền cập nhật sổ tiêm chủng ngoài lớp phụ trách' });
         }
@@ -2109,6 +2416,7 @@ const deleteVaccinationRecord = async (req, res) => {
         const tenantFilter = buildTenantFilter(req);
         const student = await Student.findOne({ _id: req.params.id, ...tenantFilter });
         if (!student) return res.status(404).json({ success: false, message: 'Không tìm thấy học sinh' });
+        await assertStudentCampusAccess(req, student);
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa mũi tiêm của học sinh ngoài lớp phụ trách' });
         }

@@ -2,14 +2,31 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const MealServing = require('../models/zone5_nutrition/MealServing');
+const Classroom = require('../models/zone3_school/Classroom');
 const Employee = require('../models/zone2_hr/Employee');
 const { calculateDailyServingPlan, checkAllergyAndDiseaseConflicts } = require('../services/nutritionService');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 
 const MEALS = ['breakfast', 'morningSnack', 'lunch', 'afternoonSnack'];
-const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const sendError = (res, error) => res.status(error.status || (error.code === 11000 ? 409 : 500)).json({ message: error.status ? error.message : error.code === 11000 ? 'Bữa ăn vừa được cập nhật; tải lại trang' : 'Không thể ghi nhận an toàn thực phẩm' });
+const fail = (message, status = 400) => Object.assign(new Error(message), { status, statusCode: status });
+const sendError = (res, error) => {
+    const status = error.status || error.statusCode || (error.code === 11000 ? 409 : 500);
+    return res.status(status).json({
+        message: (error.status || error.statusCode)
+            ? error.message
+            : error.code === 11000
+                ? 'Bữa ăn vừa được cập nhật; tải lại trang'
+                : 'Không thể ghi nhận an toàn thực phẩm'
+    });
+};
 const dateRange = (date) => ({ $gte: startOfWorkDate(date), $lt: startOfWorkDate(addWorkDays(date, 1)) });
 const getMealItems = (day, mealType) => {
     const simple = (meal) => meal?.items?.length ? meal.items : meal?.dishId ? [meal] : [];
@@ -17,12 +34,27 @@ const getMealItems = (day, mealType) => {
     if (mealType !== 'lunch') return simple(day[mealType]);
     return [...lunch('mainDishes', 'mainDish'), ...lunch('stirFryDishes', 'stirFryDish'), ...lunch('soupDishes', 'soupDish'), ...lunch('desserts', 'dessert')];
 };
-const expectedDishes = async (date, req = null) => {
+const expectedDishes = async (date, req = null, overrideCampus = null) => {
     const tenantFilter = req ? buildTenantFilter(req) : {};
     const tenantId = req?.tenantId || req?.user?.tenantId || null;
-    const plan = await calculateDailyServingPlan(date, null, tenantId);
+    let scopedClassIds = null;
+    if (overrideCampus) {
+        const clsDocs = await Classroom.find(
+            mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(overrideCampus))
+        ).select('_id').lean();
+        scopedClassIds = clsDocs.map((c) => c._id);
+    } else if (req) {
+        scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+    }
+    const plan = await calculateDailyServingPlan(date, scopedClassIds, tenantId);
     const planByClass = new Map(plan.classBreakdown.map((item) => [String(item.classroomId), item]));
-    const cooked = await MealServing.find({ dateKey: date, ...tenantFilter, cookedCount: { $gt: 0 } }).select('classroomId').lean();
+    const cookedFilter = {
+        dateKey: date,
+        ...tenantFilter,
+        cookedCount: { $gt: 0 },
+        ...(scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {})
+    };
+    const cooked = await MealServing.find(cookedFilter).select('classroomId').lean();
     const activeClassIds = [...new Set([...plan.classBreakdown.filter((item) => item.recommendedServings > 0).map((item) => String(item.classroomId)), ...cooked.map((item) => String(item.classroomId))])];
     const menus = await Menu.find({ classroomId: { $in: activeClassIds }, ...tenantFilter, status: 'published', startDate: { $lt: dateRange(date).$lt }, endDate: { $gte: dateRange(date).$gte } }).lean();
     const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${date}T00:00:00.000Z`).getUTCDay()];
@@ -75,16 +107,24 @@ const getKitchenSafetyDay = async (req, res) => {
         const date = req.query.date || getWorkDate();
         if (!isValidWorkDate(date)) throw fail('Ngày không hợp lệ');
         const tenantFilter = buildTenantFilter(req);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+        const sampleFilter = mergeFilterWithCampus(
+            { mealDate: dateRange(date), ...tenantFilter },
+            buildCampusMongoCondition(targetCampus)
+        );
+        const menuFilter = {
+            ...tenantFilter,
+            ...(scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {}),
+            status: 'published',
+            startDate: { $lt: dateRange(date).$lt },
+            endDate: { $gte: dateRange(date).$gte }
+        };
         const [inspections, samples, dishes, publishedMenusToday] = await Promise.all([
             FoodInspection.find({ mealDate: dateRange(date), ...tenantFilter }).sort({ mealType: 1 }).lean(),
-            FoodSample.find({ mealDate: dateRange(date), ...tenantFilter }).sort({ mealType: 1, dishName: 1 }).lean(),
-            expectedDishes(date, req),
-            Menu.find({
-                ...tenantFilter,
-                status: 'published',
-                startDate: { $lt: dateRange(date).$lt },
-                endDate: { $gte: dateRange(date).$gte }
-            }).select('days allergySubstitutions allergyWarnings').lean()
+            FoodSample.find(sampleFilter).sort({ mealType: 1, dishName: 1 }).lean(),
+            expectedDishes(date, req, targetCampus),
+            Menu.find(menuFilter).select('days allergySubstitutions allergyWarnings').lean()
         ]);
         const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${date}T00:00:00.000Z`).getUTCDay()];
         const publishedByMeal = Object.fromEntries(MEALS.map((m) => [m, new Set(dishes.expected[m] || [])]));
@@ -141,6 +181,8 @@ const recordKitchenSafetyStep = async (req, res) => {
         if (typeof noteInput !== 'string') throw fail('Ghi chú kiểm thực không hợp lệ');
         const note = noteInput.trim();
         if (note.length > 500 || (!passed && !note)) throw fail('Mục không đạt phải có ghi chú xử lý, tối đa 500 ký tự');
+        const writeCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+        const effectiveCampus = resolveEffectiveReadCampus(req, req.body?.campusCode || req.body?.campus) || null;
         const tenantFilter = buildTenantFilter(req);
         let inspection = await FoodInspection.findOne({ mealDateKey: date, mealType, ...tenantFilter });
         if (!inspection) {
@@ -159,10 +201,14 @@ const recordKitchenSafetyStep = async (req, res) => {
         if (step === 2 && inspection.stage !== 'raw_checked' && !(inspection.stage === 'held' && inspection.step2Check?.checkTime)) throw fail('Cần hoàn tất bước kiểm tra nguyên liệu trước', 409);
         if (step === 3 && inspection.stage !== 'processing_checked' && !(inspection.stage === 'held' && inspection.step3Check?.checkTime)) throw fail('Cần hoàn tất bước kiểm tra chế biến trước', 409);
         if (step === 3 && passed) {
-            const dishes = await expectedDishes(date, req);
+            const dishes = await expectedDishes(date, req, effectiveCampus);
             if (dishes.missingMenus || !dishes.expected[mealType].length) throw fail('Thiếu thực đơn đã công bố hoặc chưa có món cho bữa này', 409);
             if (dishes.allergyConflicts[mealType]) throw fail('Thực đơn bữa này còn xung đột dị ứng theo hồ sơ hiện tại; chưa thể xác nhận phục vụ', 409);
-            const samples = await FoodSample.find({ mealDate: dateRange(date), mealType, status: 'stored', ...tenantFilter }).select('dishName').lean();
+            const sampleStepFilter = mergeFilterWithCampus(
+                { mealDate: dateRange(date), mealType, status: 'stored', ...tenantFilter },
+                buildCampusMongoCondition(effectiveCampus || writeCampus?.campus || null)
+            );
+            const samples = await FoodSample.find(sampleStepFilter).select('dishName').lean();
             const sampled = new Set(samples.map((item) => item.dishName.trim().toLocaleLowerCase('vi')));
             const missing = dishes.expected[mealType].filter((name) => !sampled.has(name.toLocaleLowerCase('vi')));
             if (missing.length) throw fail(`Chưa lưu mẫu các món: ${missing.join(', ')}`, 409);

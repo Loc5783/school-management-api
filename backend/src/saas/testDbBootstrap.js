@@ -118,15 +118,23 @@ function getRegisteredRecordByUri(uri) {
 }
 
 async function startTestDb(options = {}) {
+  if (!process.env.MONGOMS_LAUNCH_TIMEOUT) {
+    process.env.MONGOMS_LAUNCH_TIMEOUT = '60000';
+  }
   // Nạp lười (lazy-load) thư viện devDependency chỉ khi chạy kiểm thử, tránh lỗi thiếu gói trong môi trường Production (--omit=dev)
   const { MongoMemoryReplSet } = require('mongodb-memory-server');
+  const normalizedInstanceOpts = Array.isArray(options.instanceOpts) && options.instanceOpts.length
+    ? options.instanceOpts.map((opt) => ({ launchTimeout: 60000, ...opt }))
+    : [{ launchTimeout: 60000 }];
   // 1. Controlled bootstrap spawns MongoMemoryReplSet
   const replSet = await MongoMemoryReplSet.create({
     replSet: {
       count: 1,
-      storageEngine: 'wiredTiger'
+      storageEngine: 'wiredTiger',
+      ...(options.replSet || {})
     },
-    ...options
+    ...options,
+    instanceOpts: normalizedInstanceOpts
   });
 
   const uri = normalizeUri(replSet.getUri());

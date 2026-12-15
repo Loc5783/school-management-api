@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const InvoiceAdjustment = require('../models/zone4_finance/InvoiceAdjustment');
 const TuitionRefundRequest = require('../models/zone4_finance/TuitionRefundRequest');
+const Classroom = require('../models/zone3_school/Classroom');
 const Notification = require('../models/zone1_system/Notification');
 const User = require('../models/zone1_system/User');
 const { getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
@@ -12,6 +13,11 @@ const {
     buildTenantFilter,
     resolveTenantContext
 } = require('../services/tenantFilterService');
+const {
+    getReqCampusContext,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 
 const fail = (message, statusCode = 422) => { const error = new Error(message); error.statusCode = statusCode; throw error; };
 const actorName = (user) => user.profile?.fullName || user.username;
@@ -22,17 +28,56 @@ const handleError = (res, error, fallback) => {
     return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : fallback });
 };
 
+const assertInvoiceCampusAccess = async (req, invoice, tenantFilter, session = null) => {
+    if (!invoice?.classroomId) {
+        if (getReqCampusContext(req).isBranchLocked) {
+            fail('Hóa đơn không thuộc phạm vi phân hiệu của bạn', 403);
+        }
+        return;
+    }
+    const clsQuery = Classroom.findOne({ _id: invoice.classroomId, ...tenantFilter }).select('campus campusCode');
+    if (session) clsQuery.session(session);
+    const cls = await clsQuery.lean();
+    if (!cls && getReqCampusContext(req).isBranchLocked) {
+        fail('Không tìm thấy lớp học của hóa đơn trong phạm vi phân hiệu của bạn', 403);
+    }
+    if (cls) {
+        assertCampusWriteAccess(req, cls.campusCode || cls.campus);
+    }
+};
+
 const listRefundRequests = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
+        const scopedClassIds = req.user?.role !== 'parent'
+            ? await getScopedClassroomIds(req, tenantFilter)
+            : null;
+        const scopedClassSet = scopedClassIds !== null ? new Set(scopedClassIds.map(String)) : null;
+
         const invoiceId = String(req.query.invoiceId || '');
         if (invoiceId && !mongoose.isValidObjectId(invoiceId)) return res.status(400).json({ message: 'ID hóa đơn không hợp lệ' });
         if (invoiceId) {
-            const invoiceExists = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter }).select('_id');
+            const invoiceExists = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter })
+                .select('_id classroomId')
+                .lean();
             if (!invoiceExists) return res.json({ success: true, data: [] });
+            if (scopedClassSet && !scopedClassSet.has(String(invoiceExists.classroomId))) {
+                return res.status(403).json({ message: 'Hóa đơn không thuộc phạm vi phân hiệu của bạn' });
+            }
         }
-        const filter = { ...(invoiceId ? { invoiceId } : { status: { $in: ['pending', 'approved'] } }), ...tenantFilter };
+        let scopedInvoiceFilter = {};
+        if (!invoiceId && scopedClassIds !== null) {
+            const scopedInvoiceIds = await TuitionFee.distinct('_id', {
+                ...tenantFilter,
+                classroomId: { $in: scopedClassIds }
+            });
+            scopedInvoiceFilter = { invoiceId: { $in: scopedInvoiceIds } };
+        }
+        const filter = {
+            ...(invoiceId ? { invoiceId } : { status: { $in: ['pending', 'approved'] }, ...scopedInvoiceFilter }),
+            ...tenantFilter
+        };
         const requests = await TuitionRefundRequest.find(filter).sort({ createdAt: -1 }).limit(100).lean();
         const invoices = await TuitionFee.find({ _id: { $in: requests.map((item) => item.invoiceId) }, ...tenantFilter })
             .select('studentName className period paidAmount').lean();
@@ -62,6 +107,7 @@ const createRefundRequest = async (req, res) => {
             }
             const invoice = await TuitionFee.findOne({ _id: invoiceId, ...tenantFilter }).session(session);
             if (!invoice) fail('Không tìm thấy hóa đơn', 404);
+            await assertInvoiceCampusAccess(req, invoice, tenantFilter, session);
             if (invoice.status === 'cancelled' || value > invoice.paidAmount) fail('Hóa đơn không còn đủ số đã thu để đề nghị hoàn');
 
             const existingPending = await TuitionRefundRequest.find({
@@ -155,7 +201,9 @@ const reviewRefundRequest = async (req, res) => {
             if (request.status !== 'pending') fail('Yêu cầu đã được xử lý. Hãy tải lại.', 409);
             const invoice = await TuitionFee.findOne({ _id: request.invoiceId, ...tenantFilter })
                 .session(session)
-                .select('studentId studentName className period paidAmount status');
+                .select('studentId studentName classroomId className period paidAmount status');
+            if (!invoice) fail('Không tìm thấy hóa đơn của yêu cầu hoàn phí', 404);
+            await assertInvoiceCampusAccess(req, invoice, tenantFilter, session);
             if (decision === 'approved') {
                 if (!invoice || invoice.status === 'cancelled' || invoice.paidAmount < request.amount) {
                     fail('Hóa đơn không còn đủ số đã thu để duyệt hoàn', 409);
@@ -281,7 +329,9 @@ const payRefundRequest = async (req, res) => {
             if (paidDate < getWorkDate(request.reviewedAt)) fail('Ngày chi không được trước ngày phê duyệt');
             await lockOpenPeriod(paidDate.slice(0, 7), session, req);
             const invoice = await TuitionFee.findOne({ _id: request.invoiceId, ...tenantFilter }).session(session);
-            if (!invoice || invoice.status === 'cancelled' || request.amount > invoice.paidAmount) fail('Hóa đơn không còn đủ số đã thu để hoàn', 409);
+            if (!invoice) fail('Không tìm thấy hóa đơn', 404);
+            await assertInvoiceCampusAccess(req, invoice, tenantFilter, session);
+            if (invoice.status === 'cancelled' || request.amount > invoice.paidAmount) fail('Hóa đơn không còn đủ số đã thu để hoàn', 409);
             const before = { totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount, status: invoice.status };
             invoice.paidAmount -= request.amount;
             invoice.status = invoice.paidAmount >= invoice.totalAmount ? 'paid' : (invoice.paidAmount > 0 ? 'partial' : 'unpaid');

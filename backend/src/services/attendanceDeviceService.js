@@ -19,11 +19,13 @@
  */
 
 const User = require('../models/zone1_system/User');
+const Tenant = require('../models/zone1_system/Tenant');
 const AttendanceAuditLog = require('../models/zone2_hr/AttendanceAuditLog');
 const AttendanceRecalculationQueue = require('../models/zone2_hr/AttendanceRecalculationQueue');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const Employee = require('../models/zone2_hr/Employee');
 const StaffShift = require('../models/zone2_hr/StaffShift');
+const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
 const StudentGateEvent = require('../models/zone3_school/StudentGateEvent');
@@ -31,6 +33,12 @@ const PickupRecord = require('../models/zone3_school/PickupRecord');
 const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
 const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
 const OutboxEvent = require('../models/zone1_system/OutboxEvent');
+const {
+  MAIN_CAMPUS_CODE,
+  findCampusInTenant,
+  resolveUserCampusContext,
+  recordMatchesCampus
+} = require('./campusScopeService');
 const { queueRecalculation, withTransaction, TimekeepingError } = require('./attendanceAdjustmentService');
 const { calculateAttendanceForUserDate } = require('./attendanceCalculationService');
 const { normalizePersonCode } = require('./personCodeService');
@@ -781,27 +789,64 @@ async function ingestStudentDeviceAttendance({
   const tenantScope = effectiveTenantId ? { tenantId: effectiveTenantId } : {};
 
   // Chặn ghi đè dữ liệu điểm danh/suất ăn nếu thiết bị đẩy bù sự kiện offline thuộc kỳ kế toán đã khóa sổ
+  // và kiểm tra chốt sổ bếp (`KitchenDayClosing`) độc lập theo `campusCode` của lớp học sinh
   const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
-  const [closedPeriod, closedKitchenDay] = await Promise.all([
+  const [closedPeriod, studentClassroom, tenantCfg] = await Promise.all([
     AccountingPeriod.exists({
       month: String(attendanceDateKey).slice(0, 7),
       status: 'closed',
       ...tenantScope
     }).session(session || null),
-    KitchenDayClosing.exists({
-      dateKey: attendanceDateKey,
-      isClosed: { $ne: false },
-      ...(effectiveTenantId ? { tenantId: effectiveTenantId } : { tenantId: null })
-    }).session(session || null)
+    student?.classroomId
+      ? Classroom.findOne({ _id: student.classroomId, ...tenantScope })
+          .select('name campus campusCode')
+          .session(session || null)
+          .lean()
+      : Promise.resolve(null),
+    effectiveTenantId
+      ? Tenant.findById(effectiveTenantId).select('config campuses').lean()
+      : Promise.resolve(null)
   ]);
   if (closedPeriod) {
     return { attendanceAction: 'PERIOD_LOCKED_IGNORED', record: null };
   }
 
+  const rawClsCode = String(studentClassroom?.campusCode || '').trim().toUpperCase();
+  const rawClsName = String(studentClassroom?.campus || '').trim();
+  const matchedClsCampus = findCampusInTenant(tenantCfg, rawClsCode || rawClsName);
+  const clsCampusCode =
+    rawClsCode ||
+    (matchedClsCampus
+      ? matchedClsCampus.code
+      : (!rawClsName || rawClsName.toLowerCase() === 'cơ sở chính' ? MAIN_CAMPUS_CODE : rawClsName.toUpperCase()));
+
+  const kitchenTenantFilter = effectiveTenantId ? { tenantId: effectiveTenantId } : { tenantId: null };
+  const kitchenClosingQuery = clsCampusCode === MAIN_CAMPUS_CODE
+    ? {
+        ...kitchenTenantFilter,
+        dateKey: attendanceDateKey,
+        isClosed: { $ne: false },
+        $or: [
+          { campusCode: MAIN_CAMPUS_CODE },
+          { campusCode: { $in: ['', null] } }
+        ]
+      }
+    : {
+        ...kitchenTenantFilter,
+        dateKey: attendanceDateKey,
+        isClosed: { $ne: false },
+        campusCode: clsCampusCode
+      };
+
+  const closedKitchenDay = Boolean(
+    await KitchenDayClosing.findOne(kitchenClosingQuery)
+      .select('_id')
+      .session(session || null)
+      .lean()
+  );
+
   let lateCutoff = createDateTime(attendanceDateKey, STUDENT_MORNING_LATE_CUTOFF, timezone);
-  if (enableMorningLateCheck && effectiveTenantId) {
-    const Tenant = require('../models/zone1_system/Tenant');
-    const tenantCfg = await Tenant.findById(effectiveTenantId).select('config').lean();
+  if (enableMorningLateCheck && tenantCfg) {
     const schoolSettings = tenantCfg?.config?.schoolSettings;
     if (schoolSettings?.standardCheckInTime && /^\d{2}:\d{2}$/.test(String(schoolSettings.standardCheckInTime))) {
       const baseStart = createDateTime(attendanceDateKey, String(schoolSettings.standardCheckInTime), timezone);
@@ -1029,6 +1074,30 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
   }
 
   const operatorRoles = ['admin', 'principal', 'guard', 'hr'];
+
+  // Nếu người vận hành Kiosk chấm công thay cho nhân sự khác, kiểm tra cách ly phân hiệu khi tài khoản bị khóa phân hiệu
+  const isSelfKiosk = Boolean(employee && actor?._id && String(employee._id) === String(actor._id));
+  if (!isSelfKiosk && actor?._id) {
+    const [actorEmp, tenantDoc, targetEmpProfile] = await Promise.all([
+      Employee.findOne({ userId: actor._id, ...tenantFilter }).select('campus campusCode position').lean(),
+      resolvedTenantId ? Tenant.findById(resolvedTenantId).select('campuses').lean() : Promise.resolve(null),
+      linkedEmpDoc
+        ? Promise.resolve(linkedEmpDoc)
+        : (employee ? Employee.findOne({ userId: employee._id, ...tenantFilter }).select('campus campusCode').lean() : Promise.resolve(null))
+    ]);
+    const actorCampusCtx = resolveUserCampusContext(actor, tenantDoc, actorEmp);
+    if (actorCampusCtx.isBranchLocked) {
+      const targetCampusName = targetEmpProfile?.campus || employee?.employeeInfo?.campus || '';
+      const targetCampusCode = targetEmpProfile?.campusCode || employee?.employeeInfo?.campusCode || '';
+      if (!recordMatchesCampus(actorCampusCtx.targetCampus, targetCampusName, targetCampusCode)) {
+        throw new TimekeepingError(
+          `Tài khoản thuộc "${actorCampusCtx.campusName}" không có quyền chấm công Kiosk cho nhân sự thuộc phân hiệu khác`,
+          403,
+          'CAMPUS_ACCESS_FORBIDDEN'
+        );
+      }
+    }
+  }
 
   // Luồng dành cho Hồ sơ Nhân sự chưa gắn tài khoản đăng nhập Web (`userId: null`, ví dụ SM005, SM010)
   if (!employee && linkedEmpDoc) {

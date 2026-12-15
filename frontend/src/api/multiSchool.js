@@ -69,6 +69,12 @@ export const getSuperAdminSchoolLogs = (params = {}) => api.get('/multi-school/s
 // NOTE: SuperAdmin không test Webhook thay trường — trường tự test bằng khóa bí mật riêng tại Cài đặt máy chấm công.
 export const getSuperAdminSchoolCampuses = (id) =>
   api.get(`/multi-school/schools/${id}/campuses`, { headers: superAdminHeaders() });
+export const createSuperAdminSchoolCampus = (id, data) =>
+  api.post(`/multi-school/schools/${id}/campuses`, data, { headers: superAdminHeaders() });
+export const updateSuperAdminSchoolCampus = (id, campusId, data) =>
+  api.put(`/multi-school/schools/${id}/campuses/${campusId}`, data, { headers: superAdminHeaders() });
+export const deleteSuperAdminSchoolCampus = (id, campusId) =>
+  api.delete(`/multi-school/schools/${id}/campuses/${campusId}`, { headers: superAdminHeaders() });
 export const setSuperAdminSchoolCampusLock = (id, campusId, data) =>
   api.patch(`/multi-school/schools/${id}/campuses/${campusId}/lock`, data, { headers: superAdminHeaders() });
 export const dispatchSuperAdminNotification = (data) => api.post('/multi-school/notifications/dispatch', data, { headers: superAdminHeaders() });

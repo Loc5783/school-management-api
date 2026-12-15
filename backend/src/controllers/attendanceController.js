@@ -22,6 +22,16 @@ const {
     hasSchoolWideReadAccess,
     hasSchoolWideReadAccessAsync
 } = require('../services/schoolDataAccessService');
+const {
+    MAIN_CAMPUS_CODE,
+    findCampusInTenant,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
 const { isValidObjectId } = require('../utils/idValidation');
 const {
     DEFAULT_SCHOOL_TIMEZONE,
@@ -52,13 +62,51 @@ const parseWorkDate = (value) => {
 const isDuplicateKeyError = (error) => error?.code === 11000;
 const SCHOOL_WIDE_ATTENDANCE_ROLES = new Set(['admin', 'principal']);
 
-const buildCampusClassroomQuery = (rawCampus) => {
-    const cleanCampus = typeof rawCampus === 'string' ? rawCampus.trim() : '';
-    if (!cleanCampus || cleanCampus === 'all') return null;
-    if (cleanCampus === 'Cơ sở chính') {
-        return { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] };
+/**
+ * Xác định mã phân hiệu chuẩn (`campusCode`) của lớp học để kiểm tra chốt sổ bếp độc lập từng phân hiệu.
+ */
+const resolveClassroomCampusCode = (classroom, tenant = null) => {
+    const rawCode = String(classroom?.campusCode || '').trim().toUpperCase();
+    if (rawCode) return rawCode;
+    const rawName = String(classroom?.campus || '').trim();
+    if (!rawName || rawName.toLowerCase() === 'cơ sở chính') return MAIN_CAMPUS_CODE;
+    const matched = findCampusInTenant(tenant, rawName);
+    return matched ? matched.code : rawName.toUpperCase();
+};
+
+/**
+ * Sinh điều kiện lọc `KitchenDayClosing` theo đúng phân hiệu của lớp học sinh
+ * để chốt sổ bếp Phân hiệu A không khóa điểm danh của Phân hiệu B.
+ */
+const buildKitchenDayClosingFilter = (tenantFilter, dateCondition, clsCampusCode = MAIN_CAMPUS_CODE) => {
+    const normCode = String(clsCampusCode || MAIN_CAMPUS_CODE).trim().toUpperCase() || MAIN_CAMPUS_CODE;
+    if (normCode === MAIN_CAMPUS_CODE) {
+        return {
+            ...tenantFilter,
+            dateKey: dateCondition,
+            isClosed: { $ne: false },
+            $or: [
+                { campusCode: MAIN_CAMPUS_CODE },
+                { campusCode: { $in: ['', null] } }
+            ]
+        };
     }
-    return { campus: cleanCampus };
+    return {
+        ...tenantFilter,
+        dateKey: dateCondition,
+        isClosed: { $ne: false },
+        campusCode: normCode
+    };
+};
+
+/**
+ * Kiểm tra quyền thao tác/đọc trên một lớp học theo phạm vi phân hiệu của người dùng (bỏ qua với `parent`).
+ */
+const assertNonParentClassroomCampus = (req, classroom) => {
+    if (!req?.user || isParent(req.user) || !classroom) return;
+    if (getReqCampusContext(req).isBranchLocked) {
+        assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
+    }
 };
 
 const formatWorkDateVi = (dateValue) => {
@@ -88,14 +136,14 @@ const buildClosedAccountingPeriodMessage = (dateKeyOrMonth) => {
 const buildKitchenDayClosedMessage = (dateKey) =>
     `Sổ suất ăn Bếp ngày ${formatWorkDateVi(dateKey)} đã chốt (đã chốt suất ăn Bếp cuối ngày) nên không thể thay đổi điểm danh. Vui lòng liên hệ Ban Giám hiệu nếu cần điều chỉnh.`;
 
-const isKitchenDayClosedForDate = async (dateKey, tenantFilter) => {
+const isKitchenDayClosedForDate = async (dateKey, tenantFilter, clsCampusCode = MAIN_CAMPUS_CODE) => {
     const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
     return Boolean(
-        await KitchenDayClosing.exists({
-            ...tenantFilter,
-            dateKey,
-            isClosed: { $ne: false }
-        })
+        await KitchenDayClosing.findOne(
+            buildKitchenDayClosingFilter(tenantFilter, dateKey, clsCampusCode)
+        )
+            .select('_id')
+            .lean()
     );
 };
 
@@ -269,6 +317,12 @@ const automaticCheckIn = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy học sinh đã đăng ký mã thẻ / mã học sinh này' });
         }
 
+        const classroom = await Classroom.findOne({ _id: student.classroomId, ...tenantFilter });
+        if (!classroom) {
+            return res.status(404).json({ message: 'Không tìm thấy lớp học của học sinh' });
+        }
+        assertNonParentClassroomCampus(req, classroom);
+
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền điểm danh học sinh ngoài lớp được phân công' });
         }
@@ -284,7 +338,8 @@ const automaticCheckIn = async (req, res) => {
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
-        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
+        const clsCampusCode = resolveClassroomCampusCode(classroom, req.tenant);
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter, clsCampusCode)) {
             return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
 
@@ -300,11 +355,6 @@ const automaticCheckIn = async (req, res) => {
                 alreadyCheckedIn: true,
                 data: existing
             });
-        }
-
-        const classroom = await Classroom.findOne({ _id: student.classroomId, ...tenantFilter });
-        if (!classroom) {
-            return res.status(404).json({ message: 'Không tìm thấy lớp học của học sinh' });
         }
 
         let lateCutoff = createDateTime(workDate, '08:00', DEFAULT_SCHOOL_TIMEZONE);
@@ -397,6 +447,7 @@ const createAttendance = async (req, res) => {
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
         }
+        assertNonParentClassroomCampus(req, classroom);
 
         const workDate = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
         const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
@@ -408,7 +459,8 @@ const createAttendance = async (req, res) => {
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
-        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
+        const clsCampusCode = resolveClassroomCampusCode(classroom, req.tenant);
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter, clsCampusCode)) {
             return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
@@ -501,11 +553,12 @@ const createBulkAttendance = async (req, res) => {
             return res.status(400).json({ message: 'ID lớp học không hợp lệ' });
         }
 
-        // Kiểm tra lớp thuộc tenant
+        // Kiểm tra lớp thuộc tenant & phân hiệu
         const classroom = await Classroom.findOne({ _id: classroomId, ...tenantFilter });
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
         }
+        assertNonParentClassroomCampus(req, classroom);
 
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền điểm danh lớp này' });
@@ -543,7 +596,8 @@ const createBulkAttendance = async (req, res) => {
                 message: buildClosedAccountingPeriodMessage(workDate)
             });
         }
-        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
+        const clsCampusCode = resolveClassroomCampusCode(classroom, req.tenant);
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter, clsCampusCode)) {
             return res.status(409).json({
                 message: buildKitchenDayClosedMessage(workDate)
             });
@@ -754,12 +808,22 @@ const getAttendanceByStudent = async (req, res) => {
             if (!canAccessStudent(req.user, student, req)) {
                 return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh của học sinh này' });
             }
-        } else if (req.user.role === 'teacher') {
-            if (!await canAccessClassroom(req.user, student.classroomId, req)) {
-                return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh của học sinh này' });
+        } else {
+            if (student.classroomId) {
+                const studentCls = await Classroom.findOne({ _id: student.classroomId, ...tenantFilter })
+                    .select('campus campusCode')
+                    .lean();
+                assertNonParentClassroomCampus(req, studentCls);
+            } else if (getReqCampusContext(req).isBranchLocked && !getReqCampusContext(req).isMainCampus) {
+                return res.status(403).json({ message: 'Tài khoản phân hiệu không có quyền xem học sinh chưa xếp lớp thuộc Cơ sở chính' });
             }
-        } else if (!await hasSchoolWideReadAccessAsync(req.user, req)) {
-            return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh' });
+            if (req.user.role === 'teacher') {
+                if (!await canAccessClassroom(req.user, student.classroomId, req)) {
+                    return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh của học sinh này' });
+                }
+            } else if (!await hasSchoolWideReadAccessAsync(req.user, req)) {
+                return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu điểm danh' });
+            }
         }
 
         const startWorkDate = startDate ? parseWorkDate(startDate) : null;
@@ -814,6 +878,7 @@ const getAttendanceByClass = async (req, res) => {
         if (!classroom) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học' });
         }
+        assertNonParentClassroomCampus(req, classroom);
 
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền xem điểm danh lớp này' });
@@ -872,6 +937,12 @@ const updateAttendance = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy bản ghi điểm danh' });
         }
 
+        const recordClassroom = record.classroomId
+            ? await Classroom.findOne({ _id: record.classroomId, ...tenantFilter }).select('name campus campusCode').lean()
+            : null;
+        assertNonParentClassroomCampus(req, recordClassroom);
+        const clsCampusCode = resolveClassroomCampusCode(recordClassroom, req.tenant);
+
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, record.classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền cập nhật điểm danh lớp này' });
         }
@@ -892,7 +963,7 @@ const updateAttendance = async (req, res) => {
         if (req.body?.resetToUnmarked === true) {
             const [closedPeriodForReset, closedKitchen, confirmedPickup] = await Promise.all([
                 AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
-                isKitchenDayClosedForDate(dateKey, tenantFilter),
+                isKitchenDayClosedForDate(dateKey, tenantFilter, clsCampusCode),
                 PickupRecord.exists({ studentId: record.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
             ]);
             if (closedPeriodForReset) {
@@ -956,7 +1027,7 @@ const updateAttendance = async (req, res) => {
                 message: buildClosedAccountingPeriodMessage(dateKey)
             });
         }
-        if (await isKitchenDayClosedForDate(dateKey, tenantFilter)) {
+        if (await isKitchenDayClosedForDate(dateKey, tenantFilter, clsCampusCode)) {
             return res.status(409).json({
                 message: buildKitchenDayClosedMessage(dateKey)
             });
@@ -1042,12 +1113,18 @@ const deleteAttendance = async (req, res) => {
         if (!current) {
             return res.status(404).json({ message: 'Không tìm thấy bản ghi điểm danh' });
         }
+        const currentClassroom = current.classroomId
+            ? await Classroom.findOne({ _id: current.classroomId, ...tenantFilter }).select('name campus campusCode').lean()
+            : null;
+        assertNonParentClassroomCampus(req, currentClassroom);
+        const clsCampusCode = resolveClassroomCampusCode(currentClassroom, req.tenant);
+
         const dateKey = current.attendanceDateKey || getWorkDate(current.attendDate);
         const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
         const PickupRecord = require('../models/zone3_school/PickupRecord');
         const [closedPeriod, closedKitchen, confirmedPickup] = await Promise.all([
             AccountingPeriod.exists({ month: String(dateKey).slice(0, 7), status: 'closed', ...tenantFilter }),
-            isKitchenDayClosedForDate(dateKey, tenantFilter),
+            isKitchenDayClosedForDate(dateKey, tenantFilter, clsCampusCode),
             PickupRecord.exists({ studentId: current.studentId, pickupDate: dateKey, status: 'confirmed', ...tenantFilter })
         ]);
         if (closedPeriod) {
@@ -1251,13 +1328,23 @@ const getLeaveRequests = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Bạn không có quyền xem đơn xin nghỉ' });
         }
 
-        const campusCond = !classroomId ? buildCampusClassroomQuery(campus) : null;
-        if (campusCond) {
-            const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
-            const campusClassIds = campusClasses.map((c) => String(c._id));
-            allowedClassroomIds = allowedClassroomIds
-                ? allowedClassroomIds.filter((id) => campusClassIds.includes(id))
-                : campusClassIds;
+        if (!isParent(req.user)) {
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter, { requestedCampus: campus });
+            if (scopedClassIds !== null) {
+                const scopedIdStrings = scopedClassIds.map(String);
+                if (classroomId && getReqCampusContext(req).isBranchLocked && !scopedIdStrings.includes(String(classroomId))) {
+                    const existingForeignClass = await Classroom.exists({ _id: classroomId, ...tenantFilter });
+                    if (existingForeignClass) {
+                        return res.status(403).json({
+                            success: false,
+                            message: 'Tài khoản không có quyền xem đơn xin nghỉ của lớp thuộc phân hiệu khác'
+                        });
+                    }
+                }
+                allowedClassroomIds = allowedClassroomIds
+                    ? allowedClassroomIds.filter((id) => scopedIdStrings.includes(id))
+                    : scopedIdStrings;
+            }
         }
 
         if (classroomId) {
@@ -1318,8 +1405,9 @@ const reviewLeaveRequest = async (req, res) => {
             });
         }
 
-        // Kiểm tra phạm vi lớp đối với Giáo viên thường (Tổng phụ trách có quyền toàn trường)
-        if (req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
+        // Kiểm tra phạm vi phân hiệu (với tài khoản bị khóa phân hiệu) và phạm vi lớp (với Giáo viên thường)
+        const isLimitedTeacher = req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req));
+        if (getReqCampusContext(req).isBranchLocked || isLimitedTeacher) {
             const preCheckReq = await StudentLeaveRequest.findOne({ _id: id, ...tenantFilter })
                 .select('classroomId studentId')
                 .lean();
@@ -1333,7 +1421,24 @@ const reviewLeaveRequest = async (req, res) => {
                     .lean();
                 targetClassId = stDoc?.classroomId || null;
             }
-            if (!targetClassId || !(await canAccessClassroom(req.user, targetClassId, req))) {
+            if (getReqCampusContext(req).isBranchLocked) {
+                if (!targetClassId) {
+                    if (!getReqCampusContext(req).isMainCampus) {
+                        return res.status(403).json({
+                            success: false,
+                            message: 'Tài khoản phân hiệu không có quyền duyệt đơn xin nghỉ của học sinh chưa xếp lớp'
+                        });
+                    }
+                } else {
+                    const clsDoc = await Classroom.findOne({ _id: targetClassId, ...tenantFilter })
+                        .select('campus campusCode')
+                        .lean();
+                    if (clsDoc) {
+                        assertCampusWriteAccess(req, clsDoc.campusCode || clsDoc.campus);
+                    }
+                }
+            }
+            if (isLimitedTeacher && (!targetClassId || !(await canAccessClassroom(req.user, targetClassId, req)))) {
                 return res.status(403).json({
                     success: false,
                     message: 'Bạn chỉ được duyệt đơn xin nghỉ của học sinh thuộc lớp mình phụ trách'
@@ -1371,12 +1476,18 @@ const reviewLeaveRequest = async (req, res) => {
                     }
                 }
                 if (dates.length > 0) {
+                    const targetClsId = student.classroomId || request.classroomId || null;
+                    const studentClass = targetClsId
+                        ? await Classroom.findOne({ _id: targetClsId, ...tenantFilter })
+                            .select('campus campusCode')
+                            .session(session)
+                            .lean()
+                        : null;
+                    const clsCampusCode = resolveClassroomCampusCode(studentClass, req.tenant);
                     const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
-                    const closedKitchenDay = await KitchenDayClosing.findOne({
-                        ...tenantFilter,
-                        dateKey: { $in: dates },
-                        isClosed: { $ne: false }
-                    })
+                    const closedKitchenDay = await KitchenDayClosing.findOne(
+                        buildKitchenDayClosingFilter(tenantFilter, { $in: dates }, clsCampusCode)
+                    )
                         .session(session)
                         .select('dateKey')
                         .lean();
@@ -1570,15 +1681,21 @@ const getAbsenceReport = async (req, res) => {
                 return res.status(400).json({ success: false, message: 'ID lớp học không hợp lệ' });
             }
             const classroom = await Classroom.findOne({ _id: req.query.classroomId, ...tenantFilter })
-                .select('_id name')
+                .select('_id name campus campusCode')
                 .lean();
             if (!classroom) {
                 return res.status(404).json({ success: false, message: 'Không tìm thấy lớp học' });
             }
+            assertNonParentClassroomCampus(req, classroom);
             if (req.user.role === 'teacher' && !hasSchoolWideRead && !await canAccessClassroom(req.user, classroom._id, req)) {
                 return res.status(403).json({ success: false, message: 'Bạn không có quyền xem lớp này' });
             }
-            baseRangeFilter.classroomId = classroom._id;
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+            if (scopedClassIds !== null && !scopedClassIds.some((cid) => String(cid) === String(classroom._id))) {
+                baseRangeFilter.classroomId = { $in: [] };
+            } else {
+                baseRangeFilter.classroomId = classroom._id;
+            }
         } else {
             let allowedObjIds = null;
             if (req.user.role === 'teacher' && !hasSchoolWideRead) {
@@ -1587,13 +1704,12 @@ const getAbsenceReport = async (req, res) => {
                     .filter((cid) => isValidObjectId(cid))
                     .map((cid) => new mongoose.Types.ObjectId(String(cid)));
             }
-            const campusCond = buildCampusClassroomQuery(req.query.campus);
-            if (campusCond) {
-                const campusClasses = await Classroom.find({ ...tenantFilter, ...campusCond }).select('_id').lean();
-                const campusIdSet = new Set(campusClasses.map((c) => String(c._id)));
+            const scopedClassIds = await getScopedClassroomIds(req, tenantFilter);
+            if (scopedClassIds !== null) {
+                const campusIdSet = new Set(scopedClassIds.map((id) => String(id)));
                 allowedObjIds = allowedObjIds
                     ? allowedObjIds.filter((oid) => campusIdSet.has(String(oid)))
-                    : campusClasses.map((c) => c._id);
+                    : scopedClassIds;
             }
             if (allowedObjIds !== null) {
                 baseRangeFilter.classroomId = { $in: allowedObjIds };
@@ -1803,9 +1919,9 @@ const getDailyClassAttendanceOverview = async (req, res) => {
         }
 
         let classroomFilter = { status: 'active', ...tenantFilter };
-        const campusCond = buildCampusClassroomQuery(req.query?.campus);
-        if (campusCond) {
-            Object.assign(classroomFilter, campusCond);
+        const targetCampus = resolveEffectiveReadCampus(req);
+        if (targetCampus) {
+            classroomFilter = mergeFilterWithCampus(classroomFilter, buildCampusMongoCondition(targetCampus));
         }
         if (req.user.role === 'teacher' && !await hasSchoolWideReadAccessAsync(req.user, req)) {
             const teacherClassIds = await getTeacherClassroomIds(req.user, req);
@@ -1813,7 +1929,7 @@ const getDailyClassAttendanceOverview = async (req, res) => {
         }
 
         const classrooms = await Classroom.find(classroomFilter)
-            .select('_id name fullName ageGroup schoolYear campus maxSize statistics')
+            .select('_id name fullName ageGroup schoolYear campus campusCode maxSize statistics')
             .sort({ name: 1 })
             .lean();
 

@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const SecurityIncidentSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', index: true },
+  campusCode: { type: String, trim: true, uppercase: true, default: 'CS-CHINH', index: true },
+  campus: { type: String, trim: true, default: 'Cơ sở chính' },
   incidentDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/, index: true },
   category: { type: String, enum: ['unauthorized_person', 'invalid_picker', 'child_safety', 'accident', 'lost_property', 'equipment', 'fire', 'traffic', 'other'], required: true },
   severity: { type: String, enum: ['normal', 'serious', 'emergency'], default: 'normal', index: true },

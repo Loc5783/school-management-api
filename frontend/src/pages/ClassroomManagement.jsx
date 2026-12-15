@@ -14,7 +14,7 @@ import {
 } from '../api/classrooms';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
-import { isGeneralSupervisorTeacher, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
+import { isBranchLockedUser, isGeneralSupervisorTeacher, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
 import { syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 import { matchesVietnameseKeyword } from '../utils/vietnameseSearch';
@@ -109,6 +109,8 @@ export default function ClassroomManagement() {
     () => buildCampusOptions(getStoredTenant(), campusesList),
     [campusesList]
   );
+  const currentUserObj = getStoredUser() || {};
+  const isBranchLocked = isBranchLockedUser(currentUserObj) && !currentUserObj.isVendorSupport;
 
   const countsByCampus = useMemo(() => {
     const map = new Map();
@@ -296,7 +298,7 @@ export default function ClassroomManagement() {
   ) : null;
 
   return (
-    <AppShell title="Lớp học" subtitle="Quản lý danh sách lớp học của trường, nhóm tuổi (từ 6 tháng tuổi), sĩ số và phân công giáo viên." actions={actions}>
+    <AppShell title={isBranchLocked ? 'Lớp học Phân hiệu' : 'Quản lý Lớp học'} actions={actions}>
       {notice && (
         <div
           className="timekeeping-notice success"
@@ -568,9 +570,13 @@ export default function ClassroomManagement() {
                 </span>
                 <select
                   value={form.campus || campusOptions[0] || DEFAULT_CAMPUS}
+                  disabled={isBranchLocked}
                   onChange={(event) => set('campus', event.target.value)}
                 >
-                  {[...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])].map((cpName) => (
+                  {(isBranchLocked
+                    ? campusOptions
+                    : [...new Set([...campusOptions, ...(form.campus ? [form.campus] : [])])]
+                  ).map((cpName) => (
                     <option key={cpName} value={cpName}>
                       {cpName}
                     </option>

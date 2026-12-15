@@ -58,6 +58,17 @@ const {
 } = require('../services/kitchenSupplyChainService');
 const { buildTenantFilter, resolveTenantContext, FAIL_CLOSED_FILTER } = require('../services/tenantFilterService');
 const {
+    MAIN_CAMPUS_CODE,
+    findCampusInTenant,
+    recordMatchesCampus,
+    getReqCampusContext,
+    resolveEffectiveReadCampus,
+    buildCampusMongoCondition,
+    mergeFilterWithCampus,
+    assertCampusWriteAccess,
+    getScopedClassroomIds
+} = require('../services/campusScopeService');
+const {
     NUTRIENT_FIELDS,
     SCHOOL_SELF_DECLARED_SOURCE,
     suggestAllergensFromName,
@@ -273,9 +284,18 @@ const getParentClassroomIds = async (user, req = null) => {
 };
 
 const getReadableClassroomIds = async (user, req = null) => {
-    if (await isSchoolWideNutritionReader(user, req)) return null;
-    if (user?.role === 'teacher') return getTeacherClassroomIds(user, req);
     if (user?.role === 'parent') return getParentClassroomIds(user, req);
+    const scopedIds = req ? await getScopedClassroomIds(req, buildTenantFilter(req)) : null;
+    const scopedStrings = scopedIds !== null ? scopedIds.map(String) : null;
+    if (await isSchoolWideNutritionReader(user, req)) {
+        return scopedStrings;
+    }
+    if (user?.role === 'teacher') {
+        const teacherIds = await getTeacherClassroomIds(user, req);
+        if (scopedStrings === null) return teacherIds;
+        const scopedSet = new Set(scopedStrings);
+        return teacherIds.filter((id) => scopedSet.has(String(id)));
+    }
     return [];
 };
 
@@ -288,9 +308,8 @@ const assertValidObjectId = (value, label) => {
 };
 
 const assertReadableMenu = async (user, menu, req = null) => {
-    if (await isSchoolWideNutritionReader(user, req)) return;
     const readableClassroomIds = await getReadableClassroomIds(user, req);
-    if (!readableClassroomIds.includes(String(menu.classroomId))) {
+    if (readableClassroomIds !== null && !readableClassroomIds.includes(String(menu.classroomId))) {
         const error = new Error('Bạn không có quyền xem thực đơn của lớp này');
         error.statusCode = 403;
         throw error;
@@ -300,6 +319,22 @@ const assertReadableMenu = async (user, menu, req = null) => {
         error.statusCode = 403;
         throw error;
     }
+};
+
+const assertMenuCampusWriteAccess = async (req, menu) => {
+    const directCampus = menu?.campusCode || menu?.campus || '';
+    if (directCampus) {
+        return assertCampusWriteAccess(req, directCampus);
+    }
+    if (menu?.classroomId) {
+        const cls = await Classroom.findOne({ _id: menu.classroomId, ...buildTenantFilter(req) })
+            .select('campus campusCode')
+            .lean();
+        if (cls) {
+            return assertCampusWriteAccess(req, cls.campusCode || cls.campus);
+        }
+    }
+    return assertCampusWriteAccess(req, '');
 };
 
 const serializeMenuForParent = (menu) => {
@@ -701,8 +736,16 @@ const getClassroomDietaryAlerts = async (req, res) => {
         ) {
             return res.status(403).json({ message: 'Bạn không có quyền xem cảnh báo dinh dưỡng của lớp này' });
         }
-        const classroom = await Classroom.findOne({ _id: req.params.id, ...buildTenantFilter(req) }).select('name').lean();
+        const classroom = await Classroom.findOne({ _id: req.params.id, ...buildTenantFilter(req) })
+            .select('name campus campusCode')
+            .lean();
         if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+        if (req.user.role !== 'parent') {
+            const targetCampus = resolveEffectiveReadCampus(req);
+            if (targetCampus && !recordMatchesCampus(targetCampus, classroom.campus, classroom.campusCode)) {
+                return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
+            }
+        }
 
         const students = await Student.find({
             classroomId: classroom._id,
@@ -777,6 +820,7 @@ const createMenu = async (req, res) => {
         assertValidObjectId(classroomId, 'ID lớp học');
         const classroom = await Classroom.findOne({ _id: classroomId, ...buildTenantFilter(req) });
         if (!classroom) return res.status(404).json({ message: 'Không tìm thấy lớp học' });
+        const classCampus = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
 
         const schoolYear = getSchoolYearForDate(startDate);
         const weekNumber = getIsoWeekNumber(startDate);
@@ -821,6 +865,8 @@ const createMenu = async (req, res) => {
 
         const menu = await Menu.create({
             tenantId: req.tenantId || req.user?.tenantId,
+            campusCode: classCampus.code,
+            campus: classCampus.name,
             classroomId,
             className: classroom.name,
             schoolYear,
@@ -872,6 +918,7 @@ const updateMenu = async (req, res) => {
         assertValidObjectId(req.params.id, 'ID thực đơn');
         const menu = await Menu.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!menu) return res.status(404).json({ message: 'Không tìm thấy thực đơn' });
+        await assertMenuCampusWriteAccess(req, menu);
         if (menu.status === 'published') {
             return res.status(409).json({ message: 'Thực đơn đã công bố là bản ghi bất biến. Hãy tạo thực đơn mới hoặc lưu trữ thực đơn này.' });
         }
@@ -935,11 +982,15 @@ const updateMenu = async (req, res) => {
                     menu.menuScope = 'single_class';
                     menu.scopeLabel = `Thực đơn riêng Lớp ${menu.className || ''}`.trim();
                 } else if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
+                    const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
+                        ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                        : null;
                     const siblingMenus = await Menu.find({
                         ...buildTenantFilter(req),
                         sharedGroupKey: menu.sharedGroupKey,
                         status: 'draft',
-                        _id: { $ne: menu._id }
+                        _id: { $ne: menu._id },
+                        ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
                     }).select('_id classroomId dietaryType').lean();
 
                     if (siblingMenus.length > 0) {
@@ -1040,6 +1091,9 @@ const getMenuForWorkflow = async (id, req = null) => {
         const error = new Error('Không tìm thấy thực đơn');
         error.statusCode = 404;
         throw error;
+    }
+    if (req) {
+        await assertMenuCampusWriteAccess(req, menu);
     }
     return menu;
 };
@@ -1248,11 +1302,15 @@ const submitMenuForApproval = async (req, res) => {
 
         let preparedSiblings = [];
         if (menu.sharedGroupKey && req.body?.syncSharedGroup !== false) {
+            const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
+                ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                : null;
             const siblingDrafts = await Menu.find({
                 ...buildTenantFilter(req),
                 sharedGroupKey: menu.sharedGroupKey,
                 status: 'draft',
-                _id: { $ne: menu._id }
+                _id: { $ne: menu._id },
+                ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
             }).lean();
 
             if (siblingDrafts.length > 0) {
@@ -1358,11 +1416,15 @@ const approveMenu = async (req, res) => {
 
         let preparedSiblings = [];
         if (menu.sharedGroupKey && req.body?.syncSharedGroup === true) {
+            const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
+                ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                : null;
             const siblingPendings = await Menu.find({
                 ...buildTenantFilter(req),
                 sharedGroupKey: menu.sharedGroupKey,
                 status: 'pending_approval',
-                _id: { $ne: menu._id }
+                _id: { $ne: menu._id },
+                ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
             }).lean();
 
             const eligibleSiblings = siblingPendings.filter(
@@ -1454,12 +1516,16 @@ const returnMenuForRevision = async (req, res) => {
         await menu.save();
 
         if (menu.sharedGroupKey && req.body?.syncSharedGroup === true) {
+            const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
+                ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                : null;
             await Menu.updateMany(
                 {
                     ...buildTenantFilter(req),
                     sharedGroupKey: menu.sharedGroupKey,
                     status: 'pending_approval',
-                    _id: { $ne: menu._id }
+                    _id: { $ne: menu._id },
+                    ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
                 },
                 {
                     $set: { status: 'draft', approvalNote: reason },
@@ -1496,12 +1562,16 @@ const archiveMenu = async (req, res) => {
         await menu.save();
 
         if (menu.sharedGroupKey && req.body?.syncSharedGroup === true) {
+            const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
+                ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                : null;
             await Menu.updateMany(
                 {
                     ...buildTenantFilter(req),
                     sharedGroupKey: menu.sharedGroupKey,
                     status: { $ne: 'archived' },
-                    _id: { $ne: menu._id }
+                    _id: { $ne: menu._id },
+                    ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
                 },
                 {
                     $set: { status: 'archived' },
@@ -1589,6 +1659,7 @@ const assertMenuFoodCompatibility = async (preparedDays = [], targetAgeGroup = '
 
 const SCOPE_LABELS_MAP = {
     school_wide: 'Thực đơn Chung Toàn trường',
+    campus_wide: 'Thực đơn Chung Phân hiệu',
     preschool_group: 'Thực đơn Chung Khối Mẫu giáo (3–5 tuổi)',
     nursery_group: 'Thực đơn Chung Khối Nhà trẻ (< 3 tuổi)',
     single_class: 'Thực đơn riêng theo lớp'
@@ -1623,27 +1694,46 @@ const createBulkWeeklyMenus = async (req, res) => {
         }
 
         const tenantFilter = buildTenantFilter(req);
-        const cleanCampus = typeof rawCampus === 'string' && rawCampus.trim() && rawCampus.trim() !== 'all'
-            ? rawCampus.trim()
-            : '';
-        const campusQueryFilter = cleanCampus
-            ? (cleanCampus === 'Cơ sở chính'
-                ? { $or: [{ campus: 'Cơ sở chính' }, { campus: { $exists: false } }, { campus: '' }] }
-                : { campus: cleanCampus })
-            : {};
+        const campusCtx = getReqCampusContext(req);
+        const rawCampusParam = String(req.body?.campusCode || rawCampus || req.query?.campusCode || req.query?.campus || '').trim();
+        const cleanCampus = rawCampusParam && rawCampusParam.toLowerCase() !== 'all' ? rawCampusParam : '';
 
-        const allActiveClassrooms = await Classroom.find({ ...tenantFilter, status: 'active', ...campusQueryFilter })
-            .select('_id name ageGroup campus')
+        // NOTE: Nếu tài khoản bị khóa phân hiệu (`isBranchLocked`), bắt buộc chỉ áp dụng lên các lớp thuộc phân hiệu đó,
+        // tuyệt đối không ghi đè thực đơn của các lớp thuộc phân hiệu khác kể cả khi client gửi `school_wide` hoặc `applyToAll`.
+        let effectiveTargetCampus = null;
+        if (campusCtx.isBranchLocked) {
+            if (cleanCampus) {
+                assertCampusWriteAccess(req, cleanCampus);
+            }
+            effectiveTargetCampus = campusCtx.targetCampus;
+        } else if (cleanCampus) {
+            effectiveTargetCampus = assertCampusWriteAccess(req, cleanCampus).campus;
+        } else if (rawScope === 'campus_wide') {
+            effectiveTargetCampus = campusCtx.targetCampus;
+        }
+
+        const classroomQuery = mergeFilterWithCampus(
+            { ...tenantFilter, status: 'active' },
+            buildCampusMongoCondition(effectiveTargetCampus)
+        );
+        const allActiveClassrooms = await Classroom.find(classroomQuery)
+            .select('_id name ageGroup campus campusCode')
             .sort({ name: 1 })
             .lean();
 
         if (!allActiveClassrooms.length) {
-            return res.status(404).json({ message: 'Không tìm thấy lớp học đang hoạt động trong trường' });
+            return res.status(404).json({ message: 'Không tìm thấy lớp học đang hoạt động trong phạm vi phân hiệu đã chọn' });
         }
 
-        const resolvedScope = ['school_wide', 'preschool_group', 'nursery_group'].includes(rawScope)
+        let resolvedScope = ['school_wide', 'campus_wide', 'preschool_group', 'nursery_group'].includes(rawScope)
             ? rawScope
             : (Array.isArray(classroomIds) && classroomIds.length > 0 && !applyToAll ? 'single_class' : 'school_wide');
+        if (campusCtx.isBranchLocked && resolvedScope === 'school_wide') {
+            resolvedScope = 'campus_wide';
+        }
+        if (!campusCtx.isBranchLocked && effectiveTargetCampus && resolvedScope === 'school_wide') {
+            resolvedScope = 'campus_wide';
+        }
 
         let targetClassrooms = allActiveClassrooms;
         if (resolvedScope === 'nursery_group') {
@@ -1672,15 +1762,15 @@ const createBulkWeeklyMenus = async (req, res) => {
                     ? resolveClassroomNutritionAgeKey(targetClassrooms[0])
                     : 'all';
         const compatibilityReport = await assertMenuFoodCompatibility(preparedDays, bulkTargetAge, req);
-        const campusKeySuffix = cleanCampus
-            ? `:${cleanCampus.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`
+        const campusKeySuffix = effectiveTargetCampus
+            ? `:${effectiveTargetCampus.code}`
             : '';
         const isSingleClassScope = resolvedScope === 'single_class';
         const sharedGroupKey = isSingleClassScope
             ? null
             : `SHARED:${schoolYear}:W${weekNumber}:${resolvedScope}${campusKeySuffix}`;
         const baseScopeLabel = SCOPE_LABELS_MAP[resolvedScope] || SCOPE_LABELS_MAP.school_wide;
-        const scopeLabel = cleanCampus ? `${baseScopeLabel} — ${cleanCampus}` : baseScopeLabel;
+        const scopeLabel = effectiveTargetCampus ? `${baseScopeLabel} — ${effectiveTargetCampus.name}` : baseScopeLabel;
 
         const resolvedMealScheduleMode = ['standard_moet', 'full_boarding_breakfast'].includes(req.body?.mealScheduleMode)
             ? req.body.mealScheduleMode
@@ -1760,6 +1850,9 @@ const createBulkWeeklyMenus = async (req, res) => {
             const effectiveDietaryType = classWarnings.length > 0 ? 'allergy_adjusted' : dietaryType;
             const targetStatus = autoSubmit ? 'pending_approval' : 'draft';
             const clsScopeLabel = isSingleClassScope ? `Thực đơn riêng Lớp ${cls.name}` : scopeLabel;
+            const clsCampusObj = findCampusInTenant(req.tenant, cls.campusCode || cls.campus) || effectiveTargetCampus || campusCtx.targetCampus;
+            const resolvedClsCampusCode = clsCampusObj?.code || cls.campusCode || MAIN_CAMPUS_CODE;
+            const resolvedClsCampusName = clsCampusObj?.name || cls.campus || 'Cơ sở chính';
 
             if (classWarnings.length > 0) {
                 allergyClassesSummary.push({
@@ -1784,6 +1877,8 @@ const createBulkWeeklyMenus = async (req, res) => {
                             $set: {
                                 days: preparedDays,
                                 menuScope: resolvedScope,
+                                campusCode: resolvedClsCampusCode,
+                                campus: resolvedClsCampusName,
                                 sharedGroupKey,
                                 scopeLabel: clsScopeLabel,
                                 sourceTemplateId: resolvedTemplateId || existing.sourceTemplateId || null,
@@ -1831,6 +1926,8 @@ const createBulkWeeklyMenus = async (req, res) => {
             touchedClassIds.push(cls._id);
             docsToInsert.push({
                 tenantId,
+                campusCode: resolvedClsCampusCode,
+                campus: resolvedClsCampusName,
                 classroomId: cls._id,
                 className: cls.name,
                 schoolYear,
@@ -1910,7 +2007,23 @@ const getSchoolAllergiesOverviewController = async (req, res) => {
     try {
         await assertNutritionOversightReader(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
-        const overview = await getSchoolAllergiesOverview(tenantId);
+        const scopedClassIds = await getScopedClassroomIds(req, buildTenantFilter(req), { activeOnly: true });
+        if (scopedClassIds !== null && scopedClassIds.length === 0) {
+            return res.json({
+                success: true,
+                data: {
+                    totalAllergicStudents: 0,
+                    totalDietaryStudents: 0,
+                    totalMedicalNoteStudents: 0,
+                    totalStudentsWithAlerts: 0,
+                    byAllergen: [],
+                    byDietaryRestriction: [],
+                    byClassroom: [],
+                    students: []
+                }
+            });
+        }
+        const overview = await getSchoolAllergiesOverview(tenantId, scopedClassIds);
         (overview.students || []).forEach((entry) => maskMedicalNoteForKitchen(req, entry));
         (overview.byClassroom || []).forEach((bucket) => (bucket.students || []).forEach((entry) => maskMedicalNoteForKitchen(req, entry)));
         return res.json({ success: true, data: overview });
@@ -1940,6 +2053,23 @@ const cloneMenu = async (req, res) => {
             return res.status(400).json({ message: 'Thiếu thông tin sao chép thực đơn' });
         }
 
+        const tenantFilter = buildTenantFilter(req);
+        if (isValidObjectId(sourceMenuId)) {
+            const srcMenu = await Menu.findOne({ _id: sourceMenuId, ...tenantFilter }).select('classroomId status').lean();
+            if (srcMenu) {
+                await assertReadableMenu(req.user, srcMenu, req);
+            }
+        }
+        let targetCampusInfo = null;
+        if (isValidObjectId(targetClassroomId)) {
+            const targetCls = await Classroom.findOne({ _id: targetClassroomId, ...tenantFilter })
+                .select('campus campusCode')
+                .lean();
+            if (targetCls) {
+                targetCampusInfo = assertCampusWriteAccess(req, targetCls.campusCode || targetCls.campus);
+            }
+        }
+
         const newMenu = await cloneWeeklyMenu(sourceMenuId, {
             targetClassroomId,
             targetSchoolYear: resolvedSchoolYear,
@@ -1950,6 +2080,14 @@ const cloneMenu = async (req, res) => {
             userName: req.user.profile?.fullName || req.user.username,
             tenantId: req.tenantId || req.user?.tenantId
         });
+        if (targetCampusInfo && newMenu?._id) {
+            newMenu.campusCode = targetCampusInfo.code;
+            newMenu.campus = targetCampusInfo.name;
+            await Menu.updateOne(
+                { _id: newMenu._id, ...tenantFilter },
+                { $set: { campusCode: targetCampusInfo.code, campus: targetCampusInfo.name } }
+            );
+        }
 
         res.status(201).json({
             success: true,
@@ -1967,9 +2105,15 @@ const checkAllergiesDryRun = async (req, res) => {
         const { classroomId, days } = req.body;
         assertValidObjectId(classroomId, 'ID lớp học');
         const tenantFilter = buildTenantFilter(req);
-        const classroomExists = await Classroom.exists({ _id: classroomId, ...tenantFilter });
-        if (!classroomExists) {
+        const targetCls = await Classroom.findOne({ _id: classroomId, ...tenantFilter })
+            .select('campus campusCode')
+            .lean();
+        if (!targetCls) {
             return res.status(404).json({ message: 'Không tìm thấy lớp học trong phạm vi trường hiện tại' });
+        }
+        const effectiveCampus = resolveEffectiveReadCampus(req);
+        if (effectiveCampus && !recordMatchesCampus(effectiveCampus, targetCls.campus, targetCls.campusCode)) {
+            return res.status(403).json({ message: 'Lớp học không thuộc phạm vi phân hiệu của bạn' });
         }
         if (req.user.role === 'teacher' && !await canAccessClassroom(req.user, classroomId, req)) {
             return res.status(403).json({ message: 'Bạn không có quyền kiểm tra dị ứng của lớp này' });
@@ -4578,7 +4722,9 @@ const getFoodSamples = async (req, res) => {
         if (req.query.status && ['stored', 'disposed_normal', 'sent_to_lab', 'investigating'].includes(req.query.status)) {
             query.status = req.query.status;
         }
-        const samples = await FoodSample.find(query).sort({ mealDate: -1, createdAt: -1 }).limit(200).lean();
+        const targetCampus = resolveEffectiveReadCampus(req);
+        const finalSampleQuery = mergeFilterWithCampus(query, buildCampusMongoCondition(targetCampus));
+        const samples = await FoodSample.find(finalSampleQuery).sort({ mealDate: -1, createdAt: -1 }).limit(200).lean();
         const nowMs = Date.now();
         let readyToDisposeCount = 0;
         let overdueCount = 0;
@@ -4647,16 +4793,27 @@ const createFoodSample = async (req, res) => {
             return res.status(400).json({ message: 'Dụng cụ chứa mẫu lưu bắt buộc phải có nắp đậy kín và đã tiệt trùng theo QĐ 1246/QĐ-BYT' });
         }
 
+        const writeCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
         const tenantFilter = buildTenantFilter(req);
-        const dishes = await expectedDishes(mealDate, req);
+        const sampleCampusCond = buildCampusMongoCondition(writeCampus.campus);
+        const isScopedWrite = getReqCampusContext(req).isBranchLocked || Boolean(req.body?.campusCode || req.body?.campus);
+        const dishes = await expectedDishes(mealDate, req, isScopedWrite ? writeCampus.campus : null);
         const normalizedDishName = dishName.trim().toLocaleLowerCase('vi');
         let isPublishedDishToday = dishes.expected[mealType].some((name) => name.toLocaleLowerCase('vi') === normalizedDishName);
 
         // Cho phép lấy mẫu trước giờ ăn sáng / trước khi giáo viên hoàn tất điểm danh nếu món nằm trong thực đơn đã công bố của ngày hôm nay (kể cả món thay thế khay dị ứng & cơm trắng ăn kèm)
         if (!isPublishedDishToday) {
             const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${mealDate}T00:00:00.000Z`).getUTCDay()];
+            let scopedMenuClassFilter = {};
+            if (isScopedWrite) {
+                const clsDocs = await Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, sampleCampusCond))
+                    .select('_id')
+                    .lean();
+                scopedMenuClassFilter = { classroomId: { $in: clsDocs.map((c) => c._id) } };
+            }
             const publishedTodayMenus = await Menu.find({
                 ...tenantFilter,
+                ...scopedMenuClassFilter,
                 status: 'published',
                 startDate: { $lt: startOfWorkDate(addWorkDays(mealDate, 1)) },
                 endDate: { $gte: startOfWorkDate(mealDate) }
@@ -4699,17 +4856,24 @@ const createFoodSample = async (req, res) => {
             return res.status(409).json({ message: 'Món này không nằm trong thực đơn đã phê duyệt & công bố của bữa ăn hôm nay. Hãy kiểm tra lại thực đơn tuần.' });
         }
 
-        const existing = await FoodSample.exists({
-            mealDate: { $gte: startOfWorkDate(mealDate), $lt: startOfWorkDate(addWorkDays(mealDate, 1)) },
-            mealType,
-            dishName: String(dishName).trim(),
-            ...tenantFilter
-        });
+        const existing = await FoodSample.exists(
+            mergeFilterWithCampus(
+                {
+                    mealDate: { $gte: startOfWorkDate(mealDate), $lt: startOfWorkDate(addWorkDays(mealDate, 1)) },
+                    mealType,
+                    dishName: String(dishName).trim(),
+                    ...tenantFilter
+                },
+                sampleCampusCond
+            )
+        );
         if (existing) return res.status(409).json({ message: 'Món này đã được niêm phong lưu mẫu trong bữa hôm nay' });
 
         const storedNow = new Date();
         const sample = await FoodSample.create({
             tenantId: req.tenantId || req.user?.tenantId,
+            campusCode: writeCampus.code,
+            campus: writeCampus.name,
             sampleCode: String(sampleCode).trim().toUpperCase(),
             mealDate: new Date(mealDate),
             mealType,
@@ -4773,14 +4937,26 @@ const bulkCreateFoodSamples = async (req, res) => {
             return res.status(400).json({ message: 'Dụng cụ chứa mẫu lưu bắt buộc phải có nắp kín tiệt trùng theo QĐ 1246/QĐ-BYT' });
         }
 
+        const writeCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+        const sampleCampusCond = buildCampusMongoCondition(writeCampus.campus);
+        const isScopedWrite = getReqCampusContext(req).isBranchLocked || Boolean(req.body?.campusCode || req.body?.campus);
         const today = getWorkDate();
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
+
+        let scopedMenuClassFilter = {};
+        if (isScopedWrite) {
+            const clsDocs = await Classroom.find(mergeFilterWithCampus({ ...tenantFilter }, sampleCampusCond))
+                .select('_id')
+                .lean();
+            scopedMenuClassFilter = { classroomId: { $in: clsDocs.map((c) => c._id) } };
+        }
 
         // Xác thực các món thuộc thực đơn đã công bố của hôm nay
         const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(`${today}T00:00:00.000Z`).getUTCDay()];
         const publishedTodayMenus = await Menu.find({
             ...tenantFilter,
+            ...scopedMenuClassFilter,
             status: 'published',
             startDate: { $lt: startOfWorkDate(addWorkDays(today, 1)) },
             endDate: { $gte: startOfWorkDate(today) }
@@ -4817,10 +4993,15 @@ const bulkCreateFoodSamples = async (req, res) => {
             });
         }
 
-        const existingSamples = await FoodSample.find({
-            ...tenantFilter,
-            mealDate: { $gte: startOfWorkDate(today), $lt: startOfWorkDate(addWorkDays(today, 1)) }
-        }).select('mealType dishName').lean();
+        const existingSamples = await FoodSample.find(
+            mergeFilterWithCampus(
+                {
+                    ...tenantFilter,
+                    mealDate: { $gte: startOfWorkDate(today), $lt: startOfWorkDate(addWorkDays(today, 1)) }
+                },
+                sampleCampusCond
+            )
+        ).select('mealType dishName').lean();
         const existingSet = new Set(
             existingSamples.map((s) => `${s.mealType}:${String(s.dishName || '').trim().toLocaleLowerCase('vi')}`)
         );
@@ -4849,10 +5030,16 @@ const bulkCreateFoodSamples = async (req, res) => {
             const seq = String(idx + 1).padStart(2, '0');
             const stamp = `${String(Date.now()).slice(-4)}${seq}`;
 
+            const campusCodeTag = writeCampus.code && writeCampus.code !== MAIN_CAMPUS_CODE
+                ? `-${writeCampus.code}`
+                : '';
+
             docsToInsert.push({
                 ...(tenantId ? { tenantId } : {}),
-                sampleCode: `MAU-${dateCompact}-${mealPrefix[mealType] || 'BT'}-${stamp}`,
-                sealCode: `NP-${dateCompact}-${stamp}`,
+                campusCode: writeCampus.code,
+                campus: writeCampus.name,
+                sampleCode: `MAU${campusCodeTag}-${dateCompact}-${mealPrefix[mealType] || 'BT'}-${stamp}`,
+                sealCode: `NP${campusCodeTag}-${dateCompact}-${stamp}`,
                 mealDate: new Date(today),
                 mealType,
                 dishName,
@@ -4902,6 +5089,7 @@ const disposeFoodSample = async (req, res) => {
         } = req.body || {};
         const sample = await FoodSample.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
         if (!sample) return res.status(404).json({ message: 'Không tìm thấy mẫu lưu' });
+        assertCampusWriteAccess(req, sample.campusCode || sample.campus);
 
         if (!['stored', 'investigating'].includes(sample.status)) {
             return res.status(409).json({ message: 'Mẫu này không còn ở trạng thái đang lưu hoặc đang niêm phong kiểm tra' });
@@ -4931,7 +5119,9 @@ const disposeFoodSample = async (req, res) => {
                 : 'Đã xử lý hủy mẫu lưu an toàn sau 24h';
         res.json({ success: true, message: statusMsg, data: sample });
     } catch (err) {
-        res.status(400).json({ message: 'Không thể cập nhật trạng thái mẫu thức ăn' });
+        res.status(err.statusCode || 400).json({
+            message: err.statusCode ? err.message : 'Không thể cập nhật trạng thái mẫu thức ăn'
+        });
     }
 };
 
@@ -4949,11 +5139,17 @@ const bulkDisposeReadyFoodSamples = async (req, res) => {
         } = req.body || {};
 
         const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        const readySamples = await FoodSample.find({
-            ...tenantFilter,
-            status: 'stored',
-            storedAt: { $lte: cutoff24h }
-        }).select('_id notes').lean();
+        const writeCampus = assertCampusWriteAccess(req, req.body?.campusCode || req.body?.campus);
+        const isScopedDispose = getReqCampusContext(req).isBranchLocked || Boolean(req.body?.campusCode || req.body?.campus);
+        const disposeQuery = mergeFilterWithCampus(
+            {
+                ...tenantFilter,
+                status: 'stored',
+                storedAt: { $lte: cutoff24h }
+            },
+            isScopedDispose ? buildCampusMongoCondition(writeCampus.campus) : {}
+        );
+        const readySamples = await FoodSample.find(disposeQuery).select('_id notes').lean();
 
         if (!readySamples.length) {
             return res.status(400).json({ message: 'Hiện chưa có mẫu lưu nào đạt đủ ≥ 24 giờ để hủy đồng loạt.' });
@@ -4989,7 +5185,9 @@ const bulkDisposeReadyFoodSamples = async (req, res) => {
             message: `Đã hủy an toàn ${ops.length} mẫu thức ăn đủ ≥ 24h và ghi Sổ Mẫu số 5 (QĐ 1246/QĐ-BYT).`
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Không thể hủy đồng loạt các mẫu lưu đã đủ 24 giờ' });
+        return res.status(err.statusCode || 500).json({
+            message: err.statusCode ? err.message : 'Không thể hủy đồng loạt các mẫu lưu đã đủ 24 giờ'
+        });
     }
 };
 
@@ -5014,11 +5212,36 @@ const createFoodInspection = async (req, res) => {
 const getDailyFinancialReport = async (req, res) => {
     try {
         const { date } = req.query;
-        const report = await calculateDailyMealReport(date, req.tenantId || req.user?.tenantId);
+        const tenantId = req.tenantId || req.user?.tenantId;
+        const scopedClassIds = await getScopedClassroomIds(req, buildTenantFilter(req), { activeOnly: true });
+        const report = await calculateDailyMealReport(date, tenantId);
+        if (scopedClassIds !== null) {
+            const scopedPlan = await calculateDailyServingPlan(date, scopedClassIds, tenantId);
+            const totalIngredientCost = report.totalIngredientCost || 0;
+            const totalRecommendedServings = scopedPlan.totalRecommendedServings || 0;
+            const totalMealRevenueBudget = (report.standardMealRatePerStudent || 0) * totalRecommendedServings;
+            const actualCostPerStudent = totalRecommendedServings > 0
+                ? Math.round(totalIngredientCost / totalRecommendedServings)
+                : 0;
+            return res.json({
+                success: true,
+                data: {
+                    ...report,
+                    ...scopedPlan,
+                    totalMealRevenueBudget,
+                    actualCostPerStudent,
+                    balance: totalMealRevenueBudget - totalIngredientCost,
+                    budgetUtilizationPercent: totalMealRevenueBudget > 0
+                        ? Math.round((totalIngredientCost / totalMealRevenueBudget) * 1000) / 10
+                        : 0,
+                    isOverMealBudget: totalMealRevenueBudget > 0 && totalIngredientCost > totalMealRevenueBudget
+                }
+            });
+        }
         res.json({ success: true, data: report });
     } catch (err) {
         console.error('Lỗi tính toán báo cáo tài chính nhà ăn:', err);
-        res.status(500).json({ message: 'Không thể tạo báo cáo tài chính suất ăn' });
+        res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể tạo báo cáo tài chính suất ăn' });
     }
 };
 
@@ -5026,9 +5249,17 @@ const getDailyServingPlan = async (req, res) => {
     try {
         const date = req.query.date || new Date().toISOString();
         const isSchoolWide = await isSchoolWideNutritionReader(req.user, req);
-        const classroomIds = req.user.role === 'teacher' && !isSchoolWide
-            ? await getTeacherClassroomIds(req.user, req)
-            : null;
+        const scopedClassIds = await getScopedClassroomIds(req, buildTenantFilter(req), { activeOnly: true });
+        let classroomIds = scopedClassIds;
+        if (req.user.role === 'teacher' && !isSchoolWide) {
+            const teacherClassIds = await getTeacherClassroomIds(req.user, req);
+            if (scopedClassIds !== null) {
+                const scopedSet = new Set(scopedClassIds.map(String));
+                classroomIds = teacherClassIds.filter((id) => scopedSet.has(String(id)));
+            } else {
+                classroomIds = teacherClassIds;
+            }
+        }
         const report = await calculateDailyServingPlan(date, classroomIds, req.tenantId || req.user?.tenantId);
         res.json({ success: true, data: report });
     } catch (err) {
@@ -5186,8 +5417,11 @@ const approveKitchenRequest = async (req, res) => {
                         };
                     });
 
+                    const writeCampus = assertCampusWriteAccess(req, '');
                     const createdProc = await ProcurementRequest.create({
                         ...(tenantId ? { tenantId } : {}),
+                        campusCode: writeCampus.code,
+                        campus: writeCampus.name,
                         requesterId: request.requestedBy,
                         requesterName: request.requestedByName,
                         requesterDepartment: 'Bếp ăn Bán trú',
@@ -5338,6 +5572,11 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
                 ? { tenantId: null, isSystemTemplate: true, status: 'active' }
                 : { ...buildSharedOrTenantDishFilter(req), status: 'active' };
 
+        const autoMenuTargetCampus = resolveEffectiveReadCampus(req, req.body?.campusCode || req.body?.campus);
+        const autoMenuClassQuery = mergeFilterWithCampus(
+            { ...tenantFilter, status: 'active' },
+            buildCampusMongoCondition(autoMenuTargetCampus)
+        );
         const [dishes, inventoryLots, ingredients, allClassrooms] = await Promise.all([
             Dish.find(dishFilter).lean(),
             Inventory.find({
@@ -5349,7 +5588,7 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
                 ...buildSharedOrTenantIngredientFilter(req),
                 status: 'active'
             }).lean(),
-            Classroom.find({ ...tenantFilter, status: 'active' })
+            Classroom.find(autoMenuClassQuery)
                 .select('_id name ageGroup maxSize capacity statistics.currentStudents')
                 .lean()
         ]);
