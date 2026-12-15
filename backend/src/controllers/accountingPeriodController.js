@@ -69,8 +69,19 @@ const closePeriod = async (req, res) => {
                 reject('Còn ngày đối soát sổ quỹ bị chênh lệch số liệu; vui lòng rà soát trước khi khóa kỳ');
             }
             const payroll = report.payrollPeriod?.byStatus || {};
-            if ((Number(payroll.confirmed?.count) || 0) > 0) {
-                reject('Còn bảng lương đã được phê duyệt nhưng chưa ghi nhận chi trả trong kỳ; chưa thể khóa kỳ');
+            const draftCount = Number(payroll.draft?.count) || 0;
+            const reviewedCount = Number(payroll.reviewed?.count) || 0;
+            const confirmedCount = Number(payroll.confirmed?.count) || 0;
+            if (draftCount > 0 || reviewedCount > 0) {
+                const details = [];
+                if (draftCount > 0) details.push(`${draftCount} phiếu lương bản nháp`);
+                if (reviewedCount > 0) details.push(`${reviewedCount} phiếu lương chờ phê duyệt`);
+                reject(
+                    `Chưa thể khóa sổ kỳ kế toán tháng ${month}: hiện vẫn còn ${draftCount + reviewedCount} phiếu lương chưa hoàn tất duyệt và chi trả (${details.join(', ')}). Vui lòng hoàn tất duyệt và chi lương trước khi khóa kỳ.`
+                );
+            }
+            if (confirmedCount > 0) {
+                reject(`Còn ${confirmedCount} bảng lương đã được phê duyệt nhưng chưa ghi nhận chi trả trong kỳ; chưa thể khóa kỳ`);
             }
             const actorName = actor.profile?.fullName || actor.username;
             const revision = open.revision + 1;

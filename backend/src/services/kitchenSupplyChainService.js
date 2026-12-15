@@ -26,7 +26,7 @@ const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
 const { calculateDailyServingPlan, formatNutritionUnitVi, resolveDailyMealBudget } = require('./nutritionService');
 const { DAY_MS, resolveIngredientStoragePolicy } = require('./foodStorageRegulationService');
-const { importInventory, exportInventoryFEFO } = require('./inventoryTransactionService');
+const { calculateLotStatus } = require('./inventoryTransactionService');
 const {
     DEFAULT_SCHOOL_TIMEZONE,
     addWorkDays,
@@ -35,6 +35,7 @@ const {
     startOfWorkDate
 } = require('../utils/dateHelpers');
 const { isValidObjectId } = require('../utils/idValidation');
+const { runSafeTransaction } = require('../utils/safeTransaction');
 
 const VSATTP_WARNING_DAYS = 30;
 
@@ -968,227 +969,442 @@ const receiveDailyProcurementBatch = async ({
         _id: actorUser?._id || plainActor._id,
         tenantId: tenantId || actorUser?.tenantId || plainActor.tenantId || null
     };
-    const importedResults = [];
-    const directExportTransactions = [];
-    const orderBucketBySupplier = new Map();
+    if (!userCtx._id) {
+        throw buildHttpError('Không xác định được người thực hiện giao dịch nghiệm thu kho', 401);
+    }
+    const actorName = actorUser?.profile?.fullName || plainActor?.profile?.fullName || actorUser?.username || plainActor?.username || 'Bếp trưởng';
+    const actorAudit = {
+        performedBy: userCtx._id,
+        performedByName: actorName
+    };
 
-    // Bước 2: Thực hiện nhập lô kho & tự động xuất thẳng phần Đồ tươi nấu ngay trong ngày vào ca Bếp
-    for (const line of sanitizedLines) {
-        const impResult = await importInventory(
-            {
-                ingredientId: line.ingredientId,
+    // Bước 2–4: Thực thi toàn bộ Nhập lô kho, Xuất thẳng FEFO đồ tươi, Tạo PurchaseOrder & Ghi Sổ Kiểm thực Bước 1
+    // trong CÙNG MỘT MongoDB Transaction nguyên tử ACID (rollback toàn bộ nếu bất kỳ bước nào gặp lỗi).
+    const txResult = await runSafeTransaction(async (session) => {
+        const sessionOpt = session ? { session } : undefined;
+
+        // Tái kiểm tra khóa ca bếp & khóa kỳ kế toán bên trong Transaction chống race condition
+        const txKitchenClosed = await KitchenDayClosing.exists({ ...tenantFilter, dateKey: serviceDate }).session(session);
+        if (txKitchenClosed) {
+            throw buildHttpError(
+                `Ca bếp ngày ${serviceDate.split('-').reverse().join('/')} đã chốt sổ đối chiếu cuối ngày, không thể nghiệm thu phát sinh thêm nguyên liệu vào ca bếp này.`,
+                409,
+                'KITCHEN_DAY_CLOSED'
+            );
+        }
+        if (payload.syncAccountingOrder !== false) {
+            const txAccountingClosed = await AccountingPeriod.exists({
+                ...tenantFilter,
+                month: currentAccountingMonth,
+                status: 'closed'
+            }).session(session);
+            if (txAccountingClosed) {
+                throw buildHttpError(
+                    `Kỳ kế toán tháng ${currentAccountingMonth} đã khóa sổ, không thể tự động phát sinh chứng từ mua thực phẩm mới. Vui lòng mở khóa kỳ kế toán hoặc bỏ chọn đồng bộ sổ chi.`,
+                    409,
+                    'ACCOUNTING_PERIOD_LOCKED'
+                );
+            }
+        }
+
+        const importedResults = [];
+        const directExportTransactions = [];
+        const orderBucketBySupplier = new Map();
+        const parsedServiceMealDate = new Date(serviceDate);
+
+        // Bước 2: Nhập lô kho & tự động xuất thẳng phần Đồ tươi nấu ngay trong ngày vào ca Bếp trên cùng session
+        for (const line of sanitizedLines) {
+            let resolvedIngredientId = line.ingredientId;
+            let ingredient = await IngredientMaster.findOne({ _id: line.ingredientId, ...tenantFilter })
+                .session(session)
+                .lean();
+
+            if (!ingredient && tenantId) {
+                const sysIng = await IngredientMaster.findOne({
+                    _id: line.ingredientId,
+                    tenantId: null,
+                    isSystemStandard: true,
+                    status: 'active'
+                })
+                    .session(session)
+                    .lean();
+                if (sysIng) {
+                    const schoolIng = await IngredientMaster.findOneAndUpdate(
+                        { tenantId, code: sysIng.code },
+                        {
+                            $setOnInsert: {
+                                tenantId,
+                                isSystemStandard: false,
+                                name: sysIng.name,
+                                code: sysIng.code,
+                                category: sysIng.category,
+                                unit: sysIng.unit,
+                                caloriesPer100g: sysIng.caloriesPer100g || 0,
+                                proteinPer100g: sysIng.proteinPer100g || 0,
+                                fatPer100g: sysIng.fatPer100g || 0,
+                                carbsPer100g: sysIng.carbsPer100g || 0,
+                                standardPrice: sysIng.standardPrice || 0,
+                                minStockAlert: sysIng.minStockAlert || 5,
+                                allergens: sysIng.allergens || [],
+                                description: sysIng.description || '',
+                                status: 'active'
+                            }
+                        },
+                        { upsert: true, returnDocument: 'after', ...(sessionOpt || {}) }
+                    ).lean();
+                    ingredient = schoolIng;
+                    resolvedIngredientId = schoolIng._id;
+                }
+            }
+
+            if (!ingredient) {
+                throw buildHttpError('Không tìm thấy nguyên liệu trong danh mục trường', 404);
+            }
+            if (ingredient.status === 'inactive') {
+                throw buildHttpError(`Nguyên liệu "${ingredient.name}" đã ngừng sử dụng, không thể nghiệm thu nhập mới`, 422);
+            }
+
+            const inferredMode = line.storageMode
+                || (/tủ đông|kho đông|cấp đông|-18/i.test(String(line.storageLocation || '')) ? 'frozen' : '');
+            const storagePolicy = resolveIngredientStoragePolicy(ingredient, inferredMode);
+            const resolvedStorageLocation = String(line.storageLocation || storagePolicy.defaultLocation || '').trim();
+            if (!resolvedStorageLocation) {
+                throw buildHttpError('Vui lòng chọn vị trí bảo quản cho lô hàng', 400);
+            }
+
+            const defaultExpiry = new Date(todayStart.getTime() + storagePolicy.maxStorageDays * DAY_MS);
+            const parsedExpiryDate = line.expiryDate ? new Date(line.expiryDate) : defaultExpiry;
+            const hardCapExpiryDate = new Date(
+                todayStart.getTime() + (storagePolicy.hardCapDays || storagePolicy.maxStorageDays) * DAY_MS
+            );
+            const mustDisposeDate = storagePolicy.storageType === 'fresh' && parsedExpiryDate > hardCapExpiryDate
+                ? hardCapExpiryDate
+                : parsedExpiryDate;
+            const lotStatus = calculateLotStatus(line.quantity, mustDisposeDate);
+            const resolvedBatchNumber = String(createBatchNumber(resolvedIngredientId)).trim();
+
+            const inventory = await Inventory.findOneAndUpdate(
+                { ingredientId: resolvedIngredientId, batchNumber: resolvedBatchNumber, ...tenantFilter },
+                {
+                    $inc: { quantity: line.quantity },
+                    $set: {
+                        costPerUnit: line.unitCost,
+                        supplierId: line.supplierId,
+                        supplierName: line.supplierName,
+                        storageLocation: resolvedStorageLocation,
+                        storageType: storagePolicy.storageType,
+                        storageGroup: storagePolicy.code,
+                        maxStorageDays: storagePolicy.maxStorageDays,
+                        mustDisposeDate,
+                        recommendedTemp: storagePolicy.recommendedTemp,
+                        status: lotStatus
+                    },
+                    $setOnInsert: {
+                        ...(tenantId ? { tenantId } : {}),
+                        ingredientName: ingredient.name,
+                        unit: ingredient.unit,
+                        importedAt: nowDate,
+                        expiryDate: parsedExpiryDate
+                    }
+                },
+                { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
+            );
+
+            const [importTransaction] = await InventoryTransaction.create([{
+                ...(tenantId ? { tenantId } : {}),
+                type: 'import',
+                ingredientId: resolvedIngredientId,
+                ingredientName: ingredient.name,
+                batchNumber: resolvedBatchNumber,
                 quantity: line.quantity,
+                unit: ingredient.unit,
                 costPerUnit: line.unitCost,
+                totalAmount: line.quantity * line.unitCost,
                 supplierId: line.supplierId,
                 supplierName: line.supplierName,
-                storageMode: line.storageMode,
-                expiryDate: line.expiryDate,
-                storageLocation: line.storageLocation,
-                tenantId
-            },
-            userCtx,
-            createBatchNumber
-        );
+                storageLocation: resolvedStorageLocation,
+                reason: `Nhập kho (${storagePolicy.storageTypeLabelVi} · Định mức lưu tối đa ${storagePolicy.maxStorageDays} ngày)`,
+                ...actorAudit,
+                lotAllocations: [{
+                    inventoryId: inventory._id,
+                    batchNumber: resolvedBatchNumber,
+                    quantity: line.quantity,
+                    unit: ingredient.unit,
+                    costPerUnit: line.unitCost,
+                    totalAmount: line.quantity * line.unitCost,
+                    expiryDate: inventory.expiryDate,
+                    storageLocation: resolvedStorageLocation
+                }]
+            }], sessionOpt);
 
-        importedResults.push({
-            inventory: impResult.inventory,
-            importTransaction: impResult.transaction,
-            destination: line.destination,
-            directUseQty: line.directUseQty,
-            mealType: line.mealType,
-            supplierName: line.supplierName,
-            hasValidQuarantineCert: Boolean(line.supplierId)
-        });
+            if (line.directUseQty > 0) {
+                const candidateLots = await Inventory.find({
+                    ingredientId: resolvedIngredientId,
+                    ...tenantFilter,
+                    quantity: { $gt: 0 },
+                    status: { $in: ['available', 'near_expiry'] },
+                    expiryDate: { $gte: todayStart },
+                    $or: [{ mustDisposeDate: null }, { mustDisposeDate: { $gte: todayStart } }]
+                })
+                    .sort({ expiryDate: 1, createdAt: 1, _id: 1 })
+                    .session(session);
 
-        if (line.directUseQty > 0) {
-            const expTx = await exportInventoryFEFO(
-                {
-                    ingredientId: impResult.inventory.ingredientId,
+                let remaining = line.directUseQty;
+                let exportTotalAmount = 0;
+                const lotAllocations = [];
+
+                for (const lot of candidateLots) {
+                    if (remaining <= 0) break;
+                    const deducted = Math.min(lot.quantity, remaining);
+                    lot.quantity = Math.round((lot.quantity - deducted) * 10000) / 10000;
+                    lot.status = calculateLotStatus(lot.quantity, lot.mustDisposeDate || lot.expiryDate);
+                    await lot.save(sessionOpt);
+
+                    // Cập nhật tham chiếu lô vừa nhập nếu FEFO trừ trúng chính lô đó để warehouseStoredCount phản ánh đúng tồn cuối
+                    if (String(lot._id) === String(inventory._id)) {
+                        inventory.quantity = lot.quantity;
+                        inventory.status = lot.status;
+                    }
+
+                    remaining = Math.round((remaining - deducted) * 10000) / 10000;
+                    const allocationAmount = deducted * (lot.costPerUnit || 0);
+                    exportTotalAmount += allocationAmount;
+                    lotAllocations.push({
+                        inventoryId: lot._id,
+                        batchNumber: lot.batchNumber,
+                        quantity: deducted,
+                        unit: lot.unit,
+                        costPerUnit: lot.costPerUnit || 0,
+                        totalAmount: allocationAmount,
+                        expiryDate: lot.expiryDate,
+                        storageLocation: lot.storageLocation || ''
+                    });
+                }
+
+                if (remaining > 0) {
+                    throw buildHttpError(
+                        `Tồn kho không đủ để xuất chế biến! Hiện còn ${line.directUseQty - remaining} ${ingredient.unit}, yêu cầu xuất ${line.directUseQty} ${ingredient.unit}`,
+                        409
+                    );
+                }
+
+                const [expTx] = await InventoryTransaction.create([{
+                    ...(tenantId ? { tenantId } : {}),
+                    type: 'export',
+                    ingredientId: resolvedIngredientId,
+                    ingredientName: ingredient.name,
                     quantity: line.directUseQty,
-                    mealDate: serviceDate,
+                    unit: ingredient.unit,
+                    costPerUnit: exportTotalAmount / line.directUseQty,
+                    totalAmount: exportTotalAmount,
+                    mealDate: parsedServiceMealDate,
                     mealType: line.mealType,
                     reason: `Nghiệm thu Đồ tươi theo ngày (${line.supplierName}) đưa thẳng vào Bếp chế biến`,
-                    tenantId
-                },
-                userCtx
-            );
-            directExportTransactions.push(expTx);
-        }
-
-        const lineTotal = Math.round(line.quantity * line.unitCost);
-        if (payload.syncAccountingOrder !== false && lineTotal > 0) {
-            const supKey = line.supplierId ? String(line.supplierId) : `NAME:${line.supplierName}`;
-            if (!orderBucketBySupplier.has(supKey)) {
-                orderBucketBySupplier.set(supKey, {
-                    supplierId: line.supplierId || null,
-                    supplierName: line.supplierName,
-                    lines: [],
-                    totalAmount: 0
-                });
+                    lotAllocations,
+                    ...actorAudit
+                }], sessionOpt);
+                directExportTransactions.push(expTx);
             }
-            const bucket = orderBucketBySupplier.get(supKey);
-            bucket.lines.push({
-                ingredientName: impResult.inventory.ingredientName,
-                quantity: line.quantity,
-                unit: impResult.inventory.unit,
-                unitVi: formatNutritionUnitVi(impResult.inventory.unit, impResult.inventory.ingredientName),
-                unitCost: line.unitCost,
-                lineTotal,
-                destination: line.destination
+
+            importedResults.push({
+                inventory,
+                importTransaction,
+                destination: line.destination,
+                directUseQty: line.directUseQty,
+                mealType: line.mealType,
+                supplierName: line.supplierName,
+                hasValidQuarantineCert: Boolean(line.supplierId)
             });
-            bucket.totalAmount += lineTotal;
-        }
-    }
 
-    // Bước 3: Tự động sinh Đơn mua thực phẩm đã giao (`PurchaseOrder` `status: 'delivered'`) để Kế toán hạch toán chi tại `/accounting/expenses`
-    const createdPurchaseOrders = [];
-    const actorName = actorUser?.profile?.fullName || actorUser?.username || 'Bếp trưởng';
-    const dateCompact = serviceDate.replaceAll('-', '');
-
-    for (const bucket of orderBucketBySupplier.values()) {
-        if (!(bucket.totalAmount > 0)) continue;
-
-        const reqItems = bucket.lines.map((l) => {
-            // NOTE: Schema PurchaseOrder yêu cầu quantity >= 1 (số nguyên/lẻ >= 1), nên nếu mua lẻ < 1 kg (VD: 0.5 kg)
-            // thì chuẩn hóa thành 1 lô định lượng "0.5 kg <Tên NL>" với đúng thành tiền thực tế để không lệch 1 đồng nào.
-            const normalizedOrderQty = l.quantity >= 1 ? l.quantity : 1;
-            const normalizedUnitPrice = l.quantity >= 1 ? l.unitCost : l.lineTotal;
-            const displayLabel = l.quantity >= 1
-                ? `${l.ingredientName} (${l.unitVi})`
-                : `${l.quantity} ${l.unitVi} ${l.ingredientName}`;
-            return {
-                reqLine: {
-                    itemName: displayLabel,
-                    quantity: normalizedOrderQty,
-                    unit: l.unitVi,
-                    estimatedPrice: normalizedUnitPrice,
-                    totalEstimated: l.lineTotal,
-                    note: l.destination === 'direct_kitchen_use' ? 'Đồ tươi đưa thẳng vào Bếp' : 'Nhập Kho Lạnh / Đồ khô'
-                },
-                poLine: {
-                    itemName: displayLabel,
-                    quantity: normalizedOrderQty,
-                    unitPrice: normalizedUnitPrice,
-                    totalPrice: l.lineTotal,
-                    note: l.destination === 'direct_kitchen_use' ? 'Đồ tươi nấu trong ngày' : 'Trữ Kho Lạnh / Khô'
+            const lineTotal = Math.round(line.quantity * line.unitCost);
+            if (payload.syncAccountingOrder !== false && lineTotal > 0) {
+                const supKey = line.supplierId ? String(line.supplierId) : `NAME:${line.supplierName}`;
+                if (!orderBucketBySupplier.has(supKey)) {
+                    orderBucketBySupplier.set(supKey, {
+                        supplierId: line.supplierId || null,
+                        supplierName: line.supplierName,
+                        lines: [],
+                        totalAmount: 0
+                    });
                 }
-            };
-        });
+                const bucket = orderBucketBySupplier.get(supKey);
+                bucket.lines.push({
+                    ingredientName: inventory.ingredientName,
+                    quantity: line.quantity,
+                    unit: inventory.unit,
+                    unitVi: formatNutritionUnitVi(inventory.unit, inventory.ingredientName),
+                    unitCost: line.unitCost,
+                    lineTotal,
+                    destination: line.destination
+                });
+                bucket.totalAmount += lineTotal;
+            }
+        }
 
-        const procReq = await ProcurementRequest.create({
-            ...(tenantId ? { tenantId } : {}),
-            requesterId: actorUser._id,
-            requesterName: actorName,
-            requesterDepartment: 'Bếp ăn Bán trú',
-            category: 'food',
-            items: reqItems.map((x) => x.reqLine),
-            totalEstimatedCost: bucket.totalAmount,
-            urgency: 'normal',
-            reason: `Nghiệm thu nguyên liệu thực phẩm Bếp ngày ${serviceDate} từ ${bucket.supplierName}`,
-            status: 'purchased',
-            approverLevel1: actorUser._id,
-            approverLevel1Name: actorName,
-            approverLevel1At: nowDate
-        });
+        // Bước 3: Tự động sinh Đơn mua thực phẩm đã giao (`PurchaseOrder` `status: 'delivered'`) trong cùng Transaction
+        const createdPurchaseOrders = [];
+        const dateCompact = serviceDate.replaceAll('-', '');
 
-        const orderCode = `TP-${dateCompact}-${String(Date.now()).slice(-5)}-${createdPurchaseOrders.length + 1}`;
-        const po = await PurchaseOrder.create({
-            ...(tenantId ? { tenantId } : {}),
-            orderCode,
-            requestId: procReq._id,
-            supplierId: bucket.supplierId,
-            supplierName: bucket.supplierName,
-            orderDate: nowDate,
-            expectedDelivery: nowDate,
-            items: reqItems.map((x) => x.poLine),
-            totalAmount: bucket.totalAmount,
-            paidAmount: 0,
-            status: 'delivered',
-            createdBy: actorUser._id,
-            note: `Đơn thực phẩm Bếp đã nghiệm thu Bước 1 ngày ${serviceDate}${deliveryNoteCode ? ` (Số HĐ/Phiếu giao: ${deliveryNoteCode})` : ''}`
-        });
-        createdPurchaseOrders.push(po);
-    }
+        for (const bucket of orderBucketBySupplier.values()) {
+            if (!(bucket.totalAmount > 0)) continue;
 
-    // Bước 4: Tự động ghi nhận vào Sổ Kiểm thực Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT Bộ Y tế) cho các nguyên liệu nghiệm thu dùng trong ngày hôm nay
-    let syncedStep1Meals = [];
-    if (serviceDate === todayKey && importedResults.length > 0) {
-        const rawEntriesByMeal = new Map();
-        importedResults.forEach((resItem) => {
-            const mKey = resItem.mealType || 'lunch';
-            if (!rawEntriesByMeal.has(mKey)) rawEntriesByMeal.set(mKey, []);
-            rawEntriesByMeal.get(mKey).push({
-                ingredientName: resItem.inventory.ingredientName,
-                supplierName: resItem.supplierName,
-                quantity: Number(resItem.directUseQty > 0 ? resItem.directUseQty : resItem.inventory.quantity) || 0,
-                unit: resItem.inventory.unit,
-                sensoryCondition: 'Tươi mới, màu sắc & mùi vị tự nhiên đạt chuẩn',
-                packagingAndLabel: deliveryNoteCode
-                    ? `Bao bì nguyên vẹn, chứng từ giao nhận: ${deliveryNoteCode}`
-                    : 'Bao bì nguyên vẹn, truy xuất lô nhập kho đầy đủ',
-                quarantineCertificate: resItem.hasValidQuarantineCert,
-                decision: 'accept',
-                checkTime: nowDate
-            });
-        });
-
-        const step1Note = `Nghiệm thu Bước 1 (${importedResults.length} lô nguyên liệu${deliveryNoteCode ? ` · Phiếu giao: ${deliveryNoteCode}` : ''})`;
-        for (const [mType, rawList] of rawEntriesByMeal.entries()) {
-            const existingInsp = await FoodInspection.findOne({
-                ...tenantFilter,
-                mealDateKey: todayKey,
-                mealType: mType
-            });
-            if (!existingInsp) {
-                await FoodInspection.create({
-                    ...(tenantId ? { tenantId } : {}),
-                    mealDateKey: todayKey,
-                    mealDate: todayStart,
-                    mealType: mType,
-                    stage: 'raw_checked',
-                    step1Check: {
-                        ...step1Checks,
-                        note: step1Note,
-                        checkTime: nowDate
+            const reqItems = bucket.lines.map((l) => {
+                // NOTE: Schema PurchaseOrder yêu cầu quantity >= 1, nên nếu mua lẻ < 1 kg (VD: 0.5 kg)
+                // thì chuẩn hóa thành 1 lô định lượng "0.5 kg <Tên NL>" với đúng thành tiền thực tế.
+                const normalizedOrderQty = l.quantity >= 1 ? l.quantity : 1;
+                const normalizedUnitPrice = l.quantity >= 1 ? l.unitCost : l.lineTotal;
+                const displayLabel = l.quantity >= 1
+                    ? `${l.ingredientName} (${l.unitVi})`
+                    : `${l.quantity} ${l.unitVi} ${l.ingredientName}`;
+                return {
+                    reqLine: {
+                        itemName: displayLabel,
+                        quantity: normalizedOrderQty,
+                        unit: l.unitVi,
+                        estimatedPrice: normalizedUnitPrice,
+                        totalEstimated: l.lineTotal,
+                        note: l.destination === 'direct_kitchen_use' ? 'Đồ tươi đưa thẳng vào Bếp' : 'Nhập Kho Lạnh / Đồ khô'
                     },
-                    step1_rawIngredients: rawList,
-                    stageHistory: [
-                        {
+                    poLine: {
+                        itemName: displayLabel,
+                        quantity: normalizedOrderQty,
+                        unitPrice: normalizedUnitPrice,
+                        totalPrice: l.lineTotal,
+                        note: l.destination === 'direct_kitchen_use' ? 'Đồ tươi nấu trong ngày' : 'Trữ Kho Lạnh / Khô'
+                    }
+                };
+            });
+
+            const [procReq] = await ProcurementRequest.create([{
+                ...(tenantId ? { tenantId } : {}),
+                requesterId: userCtx._id,
+                requesterName: actorName,
+                requesterDepartment: 'Bếp ăn Bán trú',
+                category: 'food',
+                items: reqItems.map((x) => x.reqLine),
+                totalEstimatedCost: bucket.totalAmount,
+                urgency: 'normal',
+                reason: `Nghiệm thu nguyên liệu thực phẩm Bếp ngày ${serviceDate} từ ${bucket.supplierName}`,
+                status: 'purchased',
+                approverLevel1: userCtx._id,
+                approverLevel1Name: actorName,
+                approverLevel1At: nowDate
+            }], sessionOpt);
+
+            const orderCode = `TP-${dateCompact}-${String(Date.now()).slice(-5)}-${createdPurchaseOrders.length + 1}`;
+            const [po] = await PurchaseOrder.create([{
+                ...(tenantId ? { tenantId } : {}),
+                orderCode,
+                requestId: procReq._id,
+                supplierId: bucket.supplierId,
+                supplierName: bucket.supplierName,
+                orderDate: nowDate,
+                expectedDelivery: nowDate,
+                items: reqItems.map((x) => x.poLine),
+                totalAmount: bucket.totalAmount,
+                paidAmount: 0,
+                status: 'delivered',
+                createdBy: userCtx._id,
+                note: `Đơn thực phẩm Bếp đã nghiệm thu Bước 1 ngày ${serviceDate}${deliveryNoteCode ? ` (Số HĐ/Phiếu giao: ${deliveryNoteCode})` : ''}`
+            }], sessionOpt);
+            createdPurchaseOrders.push(po);
+        }
+
+        // Bước 4: Tự động ghi nhận vào Sổ Kiểm thực Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT Bộ Y tế) trong cùng Transaction
+        const syncedStep1Meals = [];
+        if (serviceDate === todayKey && importedResults.length > 0) {
+            const rawEntriesByMeal = new Map();
+            importedResults.forEach((resItem) => {
+                const mKey = resItem.mealType || 'lunch';
+                if (!rawEntriesByMeal.has(mKey)) rawEntriesByMeal.set(mKey, []);
+                rawEntriesByMeal.get(mKey).push({
+                    ingredientName: resItem.inventory.ingredientName,
+                    supplierName: resItem.supplierName,
+                    quantity: Number(resItem.directUseQty > 0 ? resItem.directUseQty : resItem.inventory.quantity) || 0,
+                    unit: resItem.inventory.unit,
+                    sensoryCondition: 'Tươi mới, màu sắc & mùi vị tự nhiên đạt chuẩn',
+                    packagingAndLabel: deliveryNoteCode
+                        ? `Bao bì nguyên vẹn, chứng từ giao nhận: ${deliveryNoteCode}`
+                        : 'Bao bì nguyên vẹn, truy xuất lô nhập kho đầy đủ',
+                    quarantineCertificate: resItem.hasValidQuarantineCert,
+                    decision: 'accept',
+                    checkTime: nowDate
+                });
+            });
+
+            const step1Note = `Nghiệm thu Bước 1 (${importedResults.length} lô nguyên liệu${deliveryNoteCode ? ` · Phiếu giao: ${deliveryNoteCode}` : ''})`;
+            for (const [mType, rawList] of rawEntriesByMeal.entries()) {
+                const existingInsp = await FoodInspection.findOne({
+                    ...tenantFilter,
+                    mealDateKey: todayKey,
+                    mealType: mType
+                }).session(session);
+                if (!existingInsp) {
+                    await FoodInspection.create([{
+                        ...(tenantId ? { tenantId } : {}),
+                        mealDateKey: todayKey,
+                        mealDate: todayStart,
+                        mealType: mType,
+                        stage: 'raw_checked',
+                        step1Check: {
+                            ...step1Checks,
+                            note: step1Note,
+                            checkTime: nowDate
+                        },
+                        step1_rawIngredients: rawList,
+                        stageHistory: [
+                            {
+                                stage: 'step1',
+                                passed: true,
+                                note: step1Note,
+                                userId: userCtx._id,
+                                at: nowDate
+                            }
+                        ],
+                        inspectorId: userCtx._id,
+                        inspectorName: actorName,
+                        notes: step1Note
+                    }], sessionOpt);
+                    syncedStep1Meals.push(mType);
+                } else {
+                    existingInsp.step1_rawIngredients.push(...rawList);
+                    if (!existingInsp.step1Check?.checkTime && existingInsp.stage === 'held') {
+                        existingInsp.step1Check = {
+                            ...step1Checks,
+                            note: step1Note,
+                            checkTime: nowDate
+                        };
+                        existingInsp.stage = 'raw_checked';
+                        existingInsp.stageHistory.push({
                             stage: 'step1',
                             passed: true,
                             note: step1Note,
-                            userId: actorUser._id,
+                            userId: userCtx._id,
                             at: nowDate
-                        }
-                    ],
-                    inspectorId: actorUser._id,
-                    inspectorName: actorName,
-                    notes: step1Note
-                });
-                syncedStep1Meals.push(mType);
-            } else {
-                existingInsp.step1_rawIngredients.push(...rawList);
-                if (!existingInsp.step1Check?.checkTime && existingInsp.stage === 'held') {
-                    existingInsp.step1Check = {
-                        ...step1Checks,
-                        note: step1Note,
-                        checkTime: nowDate
-                    };
-                    existingInsp.stage = 'raw_checked';
-                    existingInsp.stageHistory.push({
-                        stage: 'step1',
-                        passed: true,
-                        note: step1Note,
-                        userId: actorUser._id,
-                        at: nowDate
-                    });
+                        });
+                    }
+                    await existingInsp.save(sessionOpt);
+                    syncedStep1Meals.push(mType);
                 }
-                await existingInsp.save();
-                syncedStep1Meals.push(mType);
             }
         }
-    }
 
+        return {
+            importedResults,
+            directExportTransactions,
+            createdPurchaseOrders,
+            syncedStep1Meals
+        };
+    }, 'MongoDB phải chạy Replica Set hoặc sharded cluster để nghiệm thu lô nguyên liệu bếp an toàn ACID');
+
+    const {
+        importedResults,
+        directExportTransactions,
+        createdPurchaseOrders,
+        syncedStep1Meals
+    } = txResult;
+
+    // Bước 5: Gửi thông báo liên thông cho Kế toán sau khi Transaction đã commit thành công
     if (createdPurchaseOrders.length > 0) {
         const accountants = await User.find({
             ...tenantFilter,
@@ -1201,11 +1417,11 @@ const receiveDailyProcurementBatch = async ({
         if (accountants.length > 0) {
             await Notification.insertMany(
                 accountants
-                    .filter((u) => String(u._id) !== String(actorUser?._id))
+                    .filter((u) => String(u._id) !== String(userCtx._id))
                     .map((u) => ({
                         ...(tenantId ? { tenantId } : {}),
                         recipientId: u._id,
-                        createdBy: actorUser._id,
+                        createdBy: userCtx._id,
                         title: `Chứng từ nghiệm thu thực phẩm Bếp (${orderCodesText})`,
                         message: `${actorName} vừa nghiệm thu ${importedResults.length} mặt hàng thực phẩm (Tổng: ${totalPoValue.toLocaleString('vi-VN')}đ). Đã đồng bộ sang Sổ chi mua sắm để Kế toán thanh toán NCC.`,
                         type: 'finance',

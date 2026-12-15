@@ -600,15 +600,49 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     }
   }, [dateFilter, onFeedback, currentUser?.role]);
 
-  // Danh sách nhân sự gộp thông minh (Người đang đăng nhập + Tổ Bếp + BGH/Y tế + Lịch sử người đã ký sổ)
+  // Danh sách nhân sự gộp thông minh (Người đang đăng nhập + Tổ Bếp + BGH/Y tế + Lịch sử người đã ký sổ còn đang làm việc)
   const staffDirectoryOptions = useMemo(() => {
     const seen = new Set();
+    const excludedNameKeys = new Set();
+    const excludedCodeKeys = new Set();
     const list = [];
+
+    const isStaffRecordInactive = (record) => {
+      if (!record) return true;
+      if (record.status === 'resigned' || record.status === 'inactive' || record.isActive === false) {
+        return true;
+      }
+      const accountStatus = record.userId?.status || record.accountStatus || '';
+      return ['inactive', 'suspended', 'locked'].includes(accountStatus);
+    };
+
+    for (const member of kitchenStaffList) {
+      if (isStaffRecordInactive(member)) {
+        const k = normalizeSearchVi(String(member?.fullName || '').split('(')[0].split('[')[0]);
+        if (k) excludedNameKeys.add(k);
+        const codeK = normalizeSearchVi(member?.staffCode || member?.employeeCode || '');
+        if (codeK) excludedCodeKeys.add(codeK);
+      }
+    }
+
+    for (const emp of schoolLeaderStaffList) {
+      if (isStaffRecordInactive(emp)) {
+        const k = normalizeSearchVi(String(emp?.fullName || '').split('(')[0].split('[')[0]);
+        if (k) excludedNameKeys.add(k);
+        const codeK = normalizeSearchVi(emp?.employeeCode || '');
+        if (codeK) excludedCodeKeys.add(codeK);
+      }
+    }
+
     const pushPerson = ({ fullName, roleLabel, staffCode = '', isCurrentUser = false, keyPrefix = 'staff' }) => {
       const clean = String(fullName || '').trim();
       if (!clean) return;
-      const baseNameKey = normalizeSearchVi(clean.split('(')[0]);
+      const baseNameKey = normalizeSearchVi(clean.split('(')[0].split('[')[0]);
       if (!baseNameKey || seen.has(baseNameKey)) return;
+      if (!isCurrentUser && excludedNameKeys.has(baseNameKey)) return;
+      const codeMatch = clean.match(/\[([^\]]+)\]/);
+      const normalizedCode = normalizeSearchVi(staffCode || (codeMatch ? codeMatch[1] : ''));
+      if (!isCurrentUser && normalizedCode && excludedCodeKeys.has(normalizedCode)) return;
       seen.add(baseNameKey);
       list.push({
         key: `${keyPrefix}-${baseNameKey}`,
@@ -632,7 +666,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
     }
 
     for (const member of kitchenStaffList) {
-      if (member?.status === 'resigned') continue;
+      if (isStaffRecordInactive(member)) continue;
       pushPerson({
         fullName: member.fullName,
         roleLabel: STAFF_POSITION_LABELS_VI[member.position] || 'Thành viên Tổ Bếp',
@@ -654,7 +688,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       'admin'
     ]);
     for (const emp of schoolLeaderStaffList) {
-      if (emp?.status === 'resigned') continue;
+      if (isStaffRecordInactive(emp)) continue;
       if (
         !relevantDepts.has(emp.departmentCode) &&
         !relevantPositions.has(emp.position) &&

@@ -99,8 +99,11 @@ export default function AccountManagement() {
   const currentUserId = storedUser._id;
   const isAdmin = currentRole === 'admin';
   const canAssignPrincipal = isAdmin;
-  const hasStudentsModule = isTenantModuleEnabled('students', storedTenant);
-  const hasFeedbackModule = isTenantModuleEnabled('feedback', storedTenant);
+  const isModuleEnabled = useCallback(
+    (moduleKey) => isTenantModuleEnabled(moduleKey, storedTenant),
+    [storedTenant]
+  );
+  const hasStudentsModule = isModuleEnabled('students');
 
   useEffect(() => {
     const syncTenant = () => setStoredTenant(getStoredTenant());
@@ -138,10 +141,10 @@ export default function AccountManagement() {
     if (tabParam === 'handover') return 'handover';
     if (isAdmin) {
       if (tabParam === 'parents' && hasStudentsModule) return 'parents';
-      if ((tabParam === 'profile-requests' || tabParam === 'profiles') && hasFeedbackModule) return 'profile-requests';
+      if ((tabParam === 'profile-requests' || tabParam === 'profiles') && isModuleEnabled('students')) return 'profile-requests';
     }
     return 'internal';
-  }, [isAdmin, tabParam, hasStudentsModule, hasFeedbackModule]);
+  }, [isAdmin, tabParam, hasStudentsModule, isModuleEnabled]);
 
   const setTab = (newTab) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -776,7 +779,7 @@ export default function AccountManagement() {
           <Icon name="fileText" size={16} />
           Phiếu bàn giao Tài khoản
         </button>
-        {isAdmin && hasFeedbackModule && (
+        {isAdmin && isModuleEnabled('students') && (
           <button
             type="button"
             className={activeTab === 'profile-requests' ? 'active' : ''}
@@ -819,7 +822,7 @@ export default function AccountManagement() {
         />
       )}
 
-      {activeTab === 'profile-requests' && isAdmin && hasFeedbackModule && (
+      {activeTab === 'profile-requests' && isAdmin && isModuleEnabled('students') && (
         <section className="account-parent-workspace">
           <StudentProfileChangeRequests embedded />
         </section>

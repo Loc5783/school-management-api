@@ -58,8 +58,8 @@ router.use(auth);
 
 router.get('/teacher-candidates', allowClassroomManagers(true), listTeacherCandidates);
 router.post('/', allowClassroomManagers(false), createClassroom);
-router.get('/', roleCheck(['admin', 'principal', 'teacher', 'hr']), getAllClassrooms);
-router.get('/:id', roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
+router.get('/', roleCheck(['admin', 'principal', 'teacher', 'hr', 'accountant']), getAllClassrooms);
+router.get('/:id', roleCheck(['admin', 'principal', 'teacher', 'hr', 'accountant']), getClassroomById);
 router.put('/:id', allowClassroomManagers(false), updateClassroom);
 router.put('/:id/homeroom-teacher', allowClassroomManagers(true), assignHomeroomTeacher);
 router.patch('/:id/homeroom-teacher', allowClassroomManagers(true), assignHomeroomTeacher);

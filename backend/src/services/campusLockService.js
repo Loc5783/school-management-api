@@ -71,7 +71,7 @@ const findPlatformLockedCampusForUser = async (user, tenant) => {
     .select('campus campusCode')
     .lean();
   const campusName = employee?.campus || user.employeeInfo?.campus || '';
-  const campusCode = employee?.campusCode || '';
+  const campusCode = employee?.campusCode || user.employeeInfo?.campusCode || '';
   return lockedCampuses.find((c) => matchesCampus(c, campusName, campusCode)) || null;
 };
 

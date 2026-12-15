@@ -58,7 +58,7 @@ const listFeedback = async (req, res) => {
   try {
     const tenantFilter = buildTenantFilter(req);
     const filter = req.user.role === 'parent' ? { parentId: req.user._id, ...tenantFilter } : { ...tenantFilter };
-    if (req.query.studentId) { if (!isValidObjectId(req.query.studentId)) throw fail('ID học sinh không hợp lệ'); if (req.user.role === 'parent' && !canAccessStudent(req.user, req.query.studentId)) throw fail('Bạn không có quyền xem phản hồi của học sinh này', 403); filter.studentId = req.query.studentId; }
+    if (req.query.studentId) { if (!isValidObjectId(req.query.studentId)) throw fail('ID học sinh không hợp lệ'); if (req.user.role === 'parent' && !canAccessStudent(req.user, req.query.studentId, req)) throw fail('Bạn không có quyền xem phản hồi của học sinh này', 403); filter.studentId = req.query.studentId; }
     if (req.query.status) { if (!statuses.includes(req.query.status)) throw fail('Trạng thái phản hồi không hợp lệ'); filter.status = req.query.status; }
     const data = await ParentFeedback.find(filter).sort({ createdAt: -1 }).limit(200).lean();
     return res.json({ success: true, data });
@@ -80,7 +80,7 @@ const respondFeedback = async (req, res) => {
     item.status = status;
     if (String(response || '').trim()) { item.response = response.trim(); item.respondedBy = req.user._id; item.responderName = actorName(req.user); item.respondedAt = new Date(); }
     await item.save();
-    if (item.response) await Notification.create({ ...(tenantId ? { tenantId } : {}), recipientId: item.parentId, title: `Phản hồi từ nhà trường: ${item.subject}`, message: item.response, type: 'info', link: '/parent-portal', createdBy: req.user._id, metadata: { feedbackId: item._id, studentId: item.studentId } });
+    if (item.response) await Notification.create({ ...(tenantId ? { tenantId } : {}), recipientId: item.parentId, title: `Phản hồi từ nhà trường: ${item.subject}`, message: item.response, type: 'info', link: '/parent-settings', createdBy: req.user._id, metadata: { feedbackId: item._id, studentId: item.studentId } });
     return res.json({ success: true, message: 'Đã cập nhật phản hồi cho phụ huynh', data: item });
   } catch (error) { return res.status(error.status || 500).json({ success: false, message: error.message || 'Không thể phản hồi' }); }
 };

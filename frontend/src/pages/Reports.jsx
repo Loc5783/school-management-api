@@ -48,6 +48,7 @@ export default function Reports() {
   const [accountingSummaryData, setAccountingSummaryData] = useState(null);
   const [savedReports, setSavedReports] = useState([]);
   const [showSaveModal, setShowSaveModal] = useState(false);
+  const [savingReport, setSavingReport] = useState(false);
   const [newReportTitle, setNewReportTitle] = useState('');
   const [newReportType, setNewReportType] = useState('attendance');
 
@@ -110,17 +111,26 @@ export default function Reports() {
 
   const handleSaveReport = async (event) => {
     event.preventDefault();
+    if (savingReport) return;
+    const cleanTitle = newReportTitle.trim();
+    if (!cleanTitle) {
+      showFeedback('error', 'Vui lòng nhập tên báo cáo trước khi lưu.');
+      return;
+    }
     const period = activeTab === 'attendance' ? 'daily' : 'monthly';
     const periodValue = activeTab === 'attendance' ? selectedDate : financePeriod;
     const data = activeTab === 'attendance' ? classReportData : activeTab === 'finance' ? financeData : dashboardData;
+    setSavingReport(true);
     try {
-      await saveReport({ reportType: newReportType, period, periodValue, note: newReportTitle, data });
+      await saveReport({ reportType: newReportType, period, periodValue, note: cleanTitle, data });
       setShowSaveModal(false);
       setNewReportTitle('');
       showFeedback('success', 'Đã lưu bản báo cáo vào kho báo cáo định kỳ.');
       if (activeTab === 'saved') loadTabData();
     } catch (err) {
       showFeedback('error', err.response?.data?.message || 'Không thể lưu báo cáo.');
+    } finally {
+      setSavingReport(false);
     }
   };
 
@@ -142,7 +152,7 @@ export default function Reports() {
     <AppShell
       title="Báo cáo & Phân tích"
       subtitle="Theo dõi dữ liệu vận hành để nhà trường ra quyết định kịp thời"
-      actions={<div className="report-header-actions"><button className="button button-secondary" onClick={() => window.print()}><Icon name="chart" size={16} /> In báo cáo</button><button className="button button-primary" onClick={() => setShowSaveModal(true)}><Icon name="plus" size={16} /> Lưu kỳ báo cáo</button></div>}
+      actions={<div className="report-header-actions"><button type="button" className="button button-secondary" onClick={() => window.print()}><Icon name="chart" size={16} /> In báo cáo</button><button type="button" className="button button-primary" disabled={savingReport || loading} onClick={() => setShowSaveModal(true)}><Icon name="plus" size={16} /> Lưu kỳ báo cáo</button></div>}
     >
       <section className="report-workspace">
         {message && <div className={`report-toast ${message.type}`}><Icon name={message.type === 'success' ? 'check' : 'alertCircle'} size={17} /><span>{message.text}</span><button onClick={() => setMessage(null)}>×</button></div>}
@@ -169,7 +179,7 @@ export default function Reports() {
             className="report-modal-backdrop"
             role="presentation"
             onClick={(event) => {
-              if (event.target === event.currentTarget) setShowSaveModal(false);
+              if (event.target === event.currentTarget && !savingReport) setShowSaveModal(false);
             }}
           >
             <section
@@ -205,10 +215,22 @@ export default function Reports() {
                   </select>
                 </label>
                 <div className="report-modal-actions">
-                  <button type="button" className="button button-secondary" onClick={() => setShowSaveModal(false)}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={savingReport}
+                    onClick={() => setShowSaveModal(false)}
+                  >
                     Hủy
                   </button>
-                  <button className="button button-primary">Lưu báo cáo</button>
+                  <button
+                    type="submit"
+                    className="button button-primary"
+                    disabled={savingReport || !newReportTitle.trim()}
+                    aria-busy={savingReport}
+                  >
+                    {savingReport ? 'Đang lưu...' : 'Lưu báo cáo'}
+                  </button>
                 </div>
               </form>
             </section>

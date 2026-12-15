@@ -247,6 +247,7 @@ export default function TimekeepingDevicePanel() {
   const [students, setStudents] = useState([]);
   const [mappings, setMappings] = useState([]);
   const [mappingLoading, setMappingLoading] = useState(false);
+  const [removingMappingId, setRemovingMappingId] = useState(null);
   const [newMapping, setNewMapping] = useState({
     externalPersonId: '',
     subjectType: 'EMPLOYEE',
@@ -1608,17 +1609,20 @@ export default function TimekeepingDevicePanel() {
   };
 
   const handleRemoveMapping = async (mappingId) => {
-    if (!selectedDevice) return;
+    if (!selectedDevice || removingMappingId) return;
     const confirmed = (await confirmAction(
       'Xác nhận gỡ liên kết mã nhận diện này khỏi máy chấm công?\nSau khi gỡ, các lượt quét từ mã này sẽ trở về trạng thái "Chưa ghép tên" cho đến khi đồng bộ lại.'
     ));
     if (!confirmed) return;
+    setRemovingMappingId(mappingId);
     try {
       await deletePersonMapping(selectedDevice._id, mappingId);
       setMappings((prev) => prev.filter((m) => m._id !== mappingId));
       showToast('Đã gỡ liên kết mã chấm công.', 'success');
     } catch (err) {
       showToast(err.response?.data?.message || 'Không thể xóa ánh xạ', 'error');
+    } finally {
+      setRemovingMappingId(null);
     }
   };
 
@@ -2297,7 +2301,7 @@ export default function TimekeepingDevicePanel() {
       </section>
 
       {/* ─── BIỂU MẪU THÊM / SỬA MÁY CHẤM CÔNG THỦ CÔNG ─── */}
-      {showDeviceForm && isAdmin && (
+      {showDeviceForm && (isAdmin || (canManageSync && Boolean(editingDeviceId))) && (
         <form className="hik-device-form-card hik-fade-in" autoComplete="off" onSubmit={handleSaveDevice}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <div>
@@ -3988,8 +3992,13 @@ export default function TimekeepingDevicePanel() {
                           <td>{m.userId?.profile?.fullName || m.studentId?.fullName || m.metadata?.displayName || '—'}</td>
                           {(isAdmin || currentUser?.role === 'hr') && (
                             <td>
-                              <button type="button" className="hik-btn hik-btn-neutral hik-btn-sm" onClick={() => handleRemoveMapping(m._id)}>
-                                Xóa
+                              <button
+                                type="button"
+                                className="hik-btn hik-btn-neutral hik-btn-sm"
+                                disabled={Boolean(removingMappingId)}
+                                onClick={() => handleRemoveMapping(m._id)}
+                              >
+                                {removingMappingId === m._id ? 'Đang xóa...' : 'Xóa'}
                               </button>
                             </td>
                           )}

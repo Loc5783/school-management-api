@@ -26,6 +26,7 @@ const {
 } = require('../controllers/financeController');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../middlewares/subRoleAccessMiddleware');
 const { getExpenseOrders, getPurchaseExpenses, recordPurchaseExpense } = require('../controllers/purchaseExpenseController');
 const { getCashbook, saveDailyReconciliation } = require('../controllers/cashbookController');
 const periodOpen = require('../middlewares/accountingPeriodOpenMiddleware');
@@ -36,6 +37,7 @@ const operating = require('../controllers/operatingExpenseController');
 const router = express.Router();
 
 router.use(auth);
+router.use(rejectVicePrincipalFinance);
 router.get('/classrooms', roleCheck(['admin', 'principal', 'accountant']), getFinanceClassrooms);
 router.get('/students', roleCheck(['admin', 'principal', 'accountant']), getFinanceStudents);
 router.get('/procurement-overview', roleCheck(['admin', 'principal', 'accountant']), getAccountingProcurementOverview);

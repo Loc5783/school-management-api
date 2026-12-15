@@ -57,7 +57,7 @@ const KitchenStaffSchema = new mongoose.Schema({
     }],
     status: {
         type: String,
-        enum: ['active', 'on_leave', 'resigned'],
+        enum: ['active', 'on_leave', 'resigned', 'inactive'],
         default: 'active'
     },
     notes: {

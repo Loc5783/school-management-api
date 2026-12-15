@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const InvoiceAdjustment = require('../models/zone4_finance/InvoiceAdjustment');
 const TuitionRefundRequest = require('../models/zone4_finance/TuitionRefundRequest');
+const Notification = require('../models/zone1_system/Notification');
 const User = require('../models/zone1_system/User');
 const { getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
 const { runStudentTransaction } = require('../services/studentCoreService');
@@ -54,7 +55,7 @@ const createRefundRequest = async (req, res) => {
         if (!Number.isSafeInteger(value) || value <= 0) return res.status(422).json({ message: 'Số tiền hoàn phải là số nguyên VND dương' });
         if (normalizedReason.length < 5 || normalizedReason.length > 1000) return res.status(422).json({ message: 'Lý do phải có từ 5 đến 1000 ký tự' });
 
-        const request = await runStudentTransaction(async (session) => {
+        const { request, invoiceMeta } = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
             if (!actor || !['accountant', 'admin'].includes(actor.role)) {
                 fail('Bạn không có quyền lập đề nghị hoàn học phí hoặc tài khoản đã bị khóa', 403);
@@ -84,8 +85,47 @@ const createRefundRequest = async (req, res) => {
                 refundPayload.tenantId = resolved.tenantId;
             }
             const [created] = await TuitionRefundRequest.create([refundPayload], { session });
-            return created;
+            return {
+                request: created,
+                invoiceMeta: {
+                    _id: invoice._id,
+                    studentId: invoice.studentId,
+                    studentName: invoice.studentName,
+                    className: invoice.className,
+                    period: invoice.period
+                }
+            };
         });
+
+        // Gửi thông báo cho Hiệu trưởng trong cùng trường khi có yêu cầu hoàn phí mới chờ duyệt
+        try {
+            const principals = await User.find({
+                ...tenantFilter,
+                role: 'principal',
+                status: 'active',
+                _id: { $ne: req.user._id }
+            }).select('_id').lean();
+            if (principals.length > 0) {
+                const notifTenantId = resolved.isSaaS ? resolved.tenantId : null;
+                const amountText = `${Number(request.amount).toLocaleString('vi-VN')}đ`;
+                await Notification.insertMany(
+                    principals.map((p) => ({
+                        ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                        recipientId: p._id,
+                        createdBy: req.user._id,
+                        type: 'finance',
+                        link: `/finance?period=${invoiceMeta.period}`,
+                        title: 'Yêu cầu phê duyệt hoàn học phí',
+                        message: `${request.requestedByName} vừa lập đề nghị hoàn ${amountText} cho học sinh ${invoiceMeta.studentName} (${invoiceMeta.className}, kỳ ${invoiceMeta.period}). Lý do: ${request.reason}`,
+                        metadata: { refundRequestId: request._id, invoiceId: invoiceMeta._id, period: invoiceMeta.period }
+                    })),
+                    { ordered: false }
+                );
+            }
+        } catch (notifyErr) {
+            console.error('Không thể gửi thông báo trình duyệt yêu cầu hoàn học phí:', notifyErr);
+        }
+
         return res.status(201).json({ success: true, data: request, message: 'Đã gửi yêu cầu hoàn tiền chờ phê duyệt' });
     } catch (error) { return handleError(res, error, 'Không thể gửi yêu cầu hoàn tiền'); }
 };
@@ -101,7 +141,8 @@ const reviewRefundRequest = async (req, res) => {
         if (!['approved', 'rejected'].includes(decision)) return res.status(422).json({ message: 'Quyết định không hợp lệ' });
         if (reviewNote.length > 500 || (decision === 'rejected' && reviewNote.length < 5)) return res.status(422).json({ message: 'Từ chối cần lý do từ 5 đến 500 ký tự' });
 
-        const updated = await runStudentTransaction(async (session) => {
+        const resolved = resolveTenantContext(req);
+        const { updated, invoiceMeta } = await runStudentTransaction(async (session) => {
             const reviewer = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
             if (!reviewer || !['admin', 'principal'].includes(reviewer.role)) {
                 fail('Bạn không có quyền duyệt yêu cầu hoàn phí hoặc tài khoản đã bị khóa', 403);
@@ -112,8 +153,10 @@ const reviewRefundRequest = async (req, res) => {
                 fail('Người lập yêu cầu không được tự duyệt', 403);
             }
             if (request.status !== 'pending') fail('Yêu cầu đã được xử lý. Hãy tải lại.', 409);
+            const invoice = await TuitionFee.findOne({ _id: request.invoiceId, ...tenantFilter })
+                .session(session)
+                .select('studentId studentName className period paidAmount status');
             if (decision === 'approved') {
-                const invoice = await TuitionFee.findOne({ _id: request.invoiceId, ...tenantFilter }).session(session).select('paidAmount status');
                 if (!invoice || invoice.status === 'cancelled' || invoice.paidAmount < request.amount) {
                     fail('Hóa đơn không còn đủ số đã thu để duyệt hoàn', 409);
                 }
@@ -122,8 +165,82 @@ const reviewRefundRequest = async (req, res) => {
                 $set: { status: decision, reviewedBy: reviewer._id, reviewedByName: reviewer.profile?.fullName || reviewer.username, reviewedAt: new Date(), reviewNote }
             }, { returnDocument: 'after', runValidators: true, session });
             if (!resDoc) fail('Yêu cầu vừa được xử lý. Hãy tải lại.', 409);
-            return resDoc;
+            return { updated: resDoc, invoiceMeta: invoice };
         });
+
+        // Gửi thông báo kết quả phê duyệt / từ chối cho Kế toán và Phụ huynh trong cùng trường
+        try {
+            const notifTenantId = resolved.isSaaS ? resolved.tenantId : null;
+            const [accountants, parents] = await Promise.all([
+                User.find({
+                    ...tenantFilter,
+                    status: 'active',
+                    $or: [
+                        { role: 'accountant' },
+                        ...(updated.requestedBy ? [{ _id: updated.requestedBy }] : [])
+                    ]
+                }).select('_id').lean(),
+                invoiceMeta?.studentId
+                    ? User.find({
+                        ...tenantFilter,
+                        role: 'parent',
+                        status: 'active',
+                        'parentInfo.studentIds': invoiceMeta.studentId
+                    }).select('_id').lean()
+                    : Promise.resolve([])
+            ]);
+
+            const amountText = `${Number(updated.amount).toLocaleString('vi-VN')}đ`;
+            const studentLabel = invoiceMeta
+                ? `${invoiceMeta.studentName} (${invoiceMeta.className}, kỳ ${invoiceMeta.period})`
+                : 'học sinh';
+            const periodLink = invoiceMeta?.period ? `/finance?period=${invoiceMeta.period}` : '/finance';
+            const notifDocs = [];
+            const seenRecipientIds = new Set();
+
+            for (const acc of accountants) {
+                const rid = String(acc._id);
+                if (rid === String(req.user._id) || seenRecipientIds.has(rid)) continue;
+                seenRecipientIds.add(rid);
+                notifDocs.push({
+                    ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                    recipientId: acc._id,
+                    createdBy: req.user._id,
+                    type: 'finance',
+                    link: periodLink,
+                    title: decision === 'approved' ? 'Yêu cầu hoàn học phí đã được duyệt' : 'Yêu cầu hoàn học phí bị từ chối',
+                    message: decision === 'approved'
+                        ? `Yêu cầu hoàn ${amountText} cho ${studentLabel} đã được ${updated.reviewedByName} phê duyệt. Vui lòng lập chứng từ chi hoàn thực tế.`
+                        : `Yêu cầu hoàn ${amountText} cho ${studentLabel} đã bị ${updated.reviewedByName} từ chối.${updated.reviewNote ? ` Lý do: ${updated.reviewNote}` : ''}`,
+                    metadata: { refundRequestId: updated._id, invoiceId: updated.invoiceId, decision }
+                });
+            }
+
+            for (const parent of parents) {
+                const rid = String(parent._id);
+                if (rid === String(req.user._id) || seenRecipientIds.has(rid)) continue;
+                seenRecipientIds.add(rid);
+                notifDocs.push({
+                    ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                    recipientId: parent._id,
+                    createdBy: req.user._id,
+                    type: 'finance',
+                    link: '/parent-portal?tab=finance',
+                    title: decision === 'approved' ? 'Nhà trường đã duyệt hoàn học phí' : 'Thông báo kết quả xét duyệt hoàn học phí',
+                    message: decision === 'approved'
+                        ? `Nhà trường đã phê duyệt khoản hoàn học phí ${amountText} của bé ${invoiceMeta?.studentName || ''}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''}. Bộ phận Kế toán sẽ thực hiện chi hoàn và cập nhật biên lai.`
+                        : `Đề nghị hoàn học phí ${amountText} của bé ${invoiceMeta?.studentName || ''}${invoiceMeta?.period ? ` (kỳ ${invoiceMeta.period})` : ''} chưa được phê duyệt.${updated.reviewNote ? ` Ghi chú: ${updated.reviewNote}` : ''}`,
+                    metadata: { refundRequestId: updated._id, invoiceId: updated.invoiceId, decision }
+                });
+            }
+
+            if (notifDocs.length > 0) {
+                await Notification.insertMany(notifDocs, { ordered: false });
+            }
+        } catch (notifyErr) {
+            console.error('Không thể gửi thông báo kết quả duyệt hoàn học phí:', notifyErr);
+        }
+
         return res.json({ success: true, data: updated, message: decision === 'approved' ? 'Đã duyệt; kế toán cần ghi chứng từ chi thực tế' : 'Đã từ chối yêu cầu hoàn tiền' });
     } catch (error) { return handleError(res, error, 'Không thể duyệt yêu cầu hoàn tiền'); }
 };

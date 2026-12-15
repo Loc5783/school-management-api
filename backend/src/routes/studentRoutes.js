@@ -63,12 +63,12 @@ const router = express.Router();
 router.use(auth);
 
 // Import Excel endpoints
-router.get('/excel/template', roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
-router.get('/import-template', roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
-router.post('/excel/preview', roleCheck(['admin', 'principal', 'teacher']), handleUpload, previewExcelImport);
-router.post('/excel/confirm', roleCheck(['admin', 'principal', 'teacher']), confirmExcelImport);
+router.get('/excel/template', roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
+router.get('/import-template', roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
+router.post('/excel/preview', roleCheck(['admin', 'principal', 'teacher', 'hr']), handleUpload, previewExcelImport);
+router.post('/excel/confirm', roleCheck(['admin', 'principal', 'teacher', 'hr']), confirmExcelImport);
 
-router.post('/', roleCheck(['admin', 'principal', 'teacher']), createStudent);
+router.post('/', roleCheck(['admin', 'principal', 'teacher', 'hr']), createStudent);
 router.get('/', getAllStudents);
 router.get('/:id/daily-reports', roleCheck(['admin', 'principal', 'teacher', 'parent']), getDailyReports);
 router.put('/:id/daily-reports', roleCheck(['admin', 'principal', 'teacher']), saveDailyReport);
@@ -77,7 +77,7 @@ router.delete('/:id/growth-records/:recordId', roleCheck(['admin', 'principal', 
 router.post('/:id/vaccinations', roleCheck(['admin', 'principal', 'teacher']), addVaccinationRecord);
 router.delete('/:id/vaccinations/:vaxId', roleCheck(['admin', 'principal', 'teacher']), deleteVaccinationRecord);
 router.get('/:id', getStudentById);
-router.put('/:id', roleCheck(['admin', 'principal', 'teacher', 'parent']), updateStudent);
+router.put('/:id', roleCheck(['admin', 'principal', 'teacher', 'hr', 'parent']), updateStudent);
 router.patch('/:id/status', roleCheck(['admin', 'principal']), changeStudentStatus);
 router.post('/:id/transfer', roleCheck(['admin', 'hr', 'principal']), transferStudentClassroom);
 router.get('/:id/transfer-history', roleCheck(['admin', 'hr', 'principal', 'teacher', 'parent']), getStudentTransferHistory);

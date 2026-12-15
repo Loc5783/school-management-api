@@ -1,6 +1,7 @@
 const express = require('express');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../middlewares/subRoleAccessMiddleware');
 const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const controller = require('../controllers/hrController');
 const staffing = require('../controllers/staffingController');
@@ -97,10 +98,30 @@ router.get('/credentials/records/:id/evidence', roleCheck(['admin', 'principal',
 router.patch('/credentials/records/:id/review', roleCheck(['admin', 'hr']), credentials.reviewCredential);
 router.get('/credentials/records/:id/history', roleCheck(['admin', 'principal', 'hr']), credentials.getHistory);
 
+const allowClassroomStaffAssigners = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+    if (['admin', 'hr', 'principal'].includes(req.user.role)) {
+      return next();
+    }
+    if (await hasSchoolWideReadAccessAsync(req.user, req)) {
+      return next();
+    }
+    return res.status(403).json({ message: 'Bạn không có quyền thực hiện hành động này' });
+  } catch (err) {
+    return next(err);
+  }
+};
+
 router.get('/staffing/timetable', roleCheck(['admin', 'principal', 'hr']), staffing.getTimetable);
 router.get('/staffing', roleCheck(['admin', 'principal', 'hr']), staffing.getStaffing);
 router.get('/my-staffing', roleCheck(['admin', 'principal', 'teacher', 'chef', 'guard', 'accountant', 'hr']), staffing.getMyStaffing);
-router.put('/staffing/classrooms/:id', roleCheck(['admin', 'hr']), staffing.assignClassroomStaff);
+router.put('/staffing/classrooms/:id', allowClassroomStaffAssigners, staffing.assignClassroomStaff);
+router.post('/staffing/classrooms/:id', allowClassroomStaffAssigners, staffing.assignClassroomStaff);
+router.post('/classrooms/:id/assign-staff', allowClassroomStaffAssigners, staffing.assignClassroomStaff);
+router.put('/classrooms/:id/assign-staff', allowClassroomStaffAssigners, staffing.assignClassroomStaff);
 router.post('/staffing/shifts', roleCheck(['admin', 'hr']), staffing.createShift);
 router.delete('/staffing/shifts/:id', roleCheck(['admin', 'hr']), staffing.cancelShift);
 router.post('/staffing/replacements', roleCheck(['admin', 'hr']), staffing.createReplacement);
@@ -126,11 +147,11 @@ router.get('/my-leave-requests', roleCheck(['admin', 'principal', 'teacher', 'ac
 router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveOverview);
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveRequests);
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), controller.processLeaveRequest);
-router.post('/payroll/generate', roleCheck(['admin', 'hr']), accountingPeriodOpen.byPayrollBody, controller.generateMonthlyPayroll);
+router.post('/payroll/generate', roleCheck(['admin', 'hr']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, controller.generateMonthlyPayroll);
 router.get('/my-payroll', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.getMyPayroll);
-router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), controller.getPayrollByMonth);
-router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), require('../controllers/financeExcelController').exportPayroll);
-router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, controller.updatePayrollStatus);
-router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), accountingPeriodOpen.byPayroll, controller.reopenConfirmedPayroll);
-router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), accountingPeriodOpen.byPayroll, controller.updatePayrollAdjustment);
+router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, controller.getPayrollByMonth);
+router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, require('../controllers/financeExcelController').exportPayroll);
+router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, controller.updatePayrollStatus);
+router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, controller.reopenConfirmedPayroll);
+router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, controller.updatePayrollAdjustment);
 module.exports = router;

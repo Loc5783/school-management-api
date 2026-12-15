@@ -970,7 +970,36 @@ export default function WeeklyMenuBuilderModal({
       <div className="wmb-cell-dishes">
         {ids.map((id) => {
           const dish = dishById.get(id);
-          if (!dish) return null;
+          if (!dish) {
+            return (
+              <div
+                key={id}
+                className="wmb-placed-chip"
+                style={{
+                  background: '#FEF2F2',
+                  border: '1.5px solid #EF4444',
+                  color: '#991B1B'
+                }}
+                title="Món ăn này đã chuyển sang Ngừng sử dụng trong danh mục — bấm × để gỡ khỏi thực đơn"
+              >
+                <div className="wmb-placed-chip-text" style={{ color: '#991B1B', fontWeight: 700 }}>
+                  <span>Món đã ngừng sử dụng (Bấm × để gỡ)</span>
+                </div>
+                <button
+                  type="button"
+                  className="wmb-remove-chip-btn"
+                  style={{ color: '#991B1B' }}
+                  aria-label="Gỡ món đã ngừng sử dụng"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeDishFromSlot(dayIdx, slotKey, id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          }
           return (
             <div
               key={id}

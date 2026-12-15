@@ -5,7 +5,7 @@ const controller = require('../controllers/studentProfileChangeRequestController
 const router = express.Router();
 router.use(auth);
 router.post('/', roleCheck(['parent']), controller.createRequest);
-router.get('/', roleCheck(['parent', 'admin', 'principal']), controller.listRequests);
-router.patch('/:id/review', roleCheck(['admin', 'principal']), controller.reviewRequest);
-router.put('/:id/review', roleCheck(['admin', 'principal']), controller.reviewRequest);
+router.get('/', roleCheck(['parent', 'admin', 'principal', 'hr']), controller.listRequests);
+router.patch('/:id/review', roleCheck(['admin', 'principal', 'hr']), controller.reviewRequest);
+router.put('/:id/review', roleCheck(['admin', 'principal', 'hr']), controller.reviewRequest);
 module.exports = router;

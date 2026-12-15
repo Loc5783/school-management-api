@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { requireSecurityGuardForGateAndPickup } = require('../../middlewares/subRoleAccessMiddleware');
 const {
   listPickupRecords,
   listPickupClassrooms,
@@ -31,6 +32,7 @@ router.use((req, res, next) => {
 });
 
 router.use(schoolAuthMiddleware);
+router.use(requireSecurityGuardForGateAndPickup);
 
 router.get('/classrooms', roleCheck(['teacher', 'admin', 'principal', 'guard']), listPickupClassrooms);
 router.get('/students-search', roleCheck(['teacher', 'admin', 'principal', 'guard']), searchStudents);

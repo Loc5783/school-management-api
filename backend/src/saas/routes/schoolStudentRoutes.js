@@ -84,10 +84,10 @@ const mutationGate = (req, res, next) => {
 };
 
 // Excel template & import endpoints (mounted before router.param to avoid shadowing)
-router.get('/excel/template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
-router.get('/import-template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), downloadExcelTemplate);
-router.post('/excel/preview', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), handleUpload, previewExcelImport);
-router.post('/excel/confirm', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), confirmExcelImport);
+router.get('/excel/template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
+router.get('/import-template', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), downloadExcelTemplate);
+router.post('/excel/preview', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), handleUpload, previewExcelImport);
+router.post('/excel/confirm', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), confirmExcelImport);
 
 // Guard against route parameter shadowing for other routes
 router.param('id', (req, res, next, id) => {
@@ -112,9 +112,9 @@ router.post('/:id/transfer', (req, res, next) => {
 }, schoolAuthMiddleware, roleCheck(['admin', 'hr', 'principal']), transferStudentClassroom);
 
 // Student mutation endpoints
-router.post('/', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), createStudent);
+router.post('/', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), createStudent);
 router.get('/:id', schoolAuthMiddleware, getStudentById);
-router.put('/:id', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'parent']), updateStudent);
+router.put('/:id', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr', 'parent']), updateStudent);
 router.patch('/:id/status', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal']), changeStudentStatus);
 router.delete('/:id', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal']), deleteStudent);
 router.put('/:id/daily-reports', mutationGate, schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), saveDailyReport);

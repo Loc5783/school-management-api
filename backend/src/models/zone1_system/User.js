@@ -113,6 +113,17 @@ const UserSchema = new mongoose.Schema({
     hireDate: Date,
     baseSalary: Number,
     position: String,
+    campus: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    campusCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: ''
+    },
     departmentCode: {
       type: String,
       trim: true,

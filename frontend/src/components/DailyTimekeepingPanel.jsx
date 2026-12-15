@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import { confirmAction } from '../utils/confirmDialog';
 import {
   getDailyTimekeeping,
   manualTimekeepingOverride,
@@ -229,6 +230,12 @@ export default function DailyTimekeepingPanel() {
   };
 
   const handleRecalculateDay = async () => {
+    if (recalculating || loading) return;
+    const formattedDate = date ? date.split('-').reverse().join('/') : '';
+    const confirmed = await confirmAction(
+      `Xác nhận tính lại bảng công toàn trường ngày ${formattedDate}? Hệ thống sẽ tổng hợp và đối soát lại toàn bộ lượt chấm công và đơn nghỉ phép trong ngày.`
+    );
+    if (!confirmed) return;
     setRecalculating(true);
     setNotice('');
     setError('');
@@ -236,7 +243,7 @@ export default function DailyTimekeepingPanel() {
       await recalculateAttendance(date);
       setLoading(true);
       setReloadTick((n) => n + 1);
-      setNotice(`Đã tổng hợp và đối soát lại bảng công ngày ${date.split('-').reverse().join('/')}.`);
+      setNotice(`Đã tổng hợp và đối soát lại bảng công ngày ${formattedDate}.`);
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể tính lại công cho ngày này.');
     } finally {

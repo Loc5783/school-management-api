@@ -458,14 +458,24 @@ export default function StudentList() {
                         </span>
                       </td>
                       <td>
-                        <Link
-                          className="button button-soft-blue"
-                          to={`/students/${student._id}`}
-                          state={{ returnTo: currentListUrl }}
-                        >
-                          <Icon name="eye" size={15} />
-                          Xem hồ sơ
-                        </Link>
+                        {role === 'accountant' ? (
+                          <Link
+                            className="button button-soft-blue"
+                            to={`/finance?studentId=${student._id}`}
+                          >
+                            <Icon name="wallet" size={15} />
+                            Xem học phí
+                          </Link>
+                        ) : (
+                          <Link
+                            className="button button-soft-blue"
+                            to={`/students/${student._id}`}
+                            state={{ returnTo: currentListUrl }}
+                          >
+                            <Icon name="eye" size={15} />
+                            Xem hồ sơ
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   ))}

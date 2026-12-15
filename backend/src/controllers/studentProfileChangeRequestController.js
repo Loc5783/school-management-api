@@ -1,7 +1,11 @@
 const Student = require('../models/zone3_school/Student');
+const Classroom = require('../models/zone3_school/Classroom');
+const User = require('../models/zone1_system/User');
+const Employee = require('../models/zone2_hr/Employee');
 const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfileChangeRequest');
 const Notification = require('../models/zone1_system/Notification');
 const AuditLog = require('../models/zone1_system/AuditLog');
+const { NON_SECURITY_GUARD_POSITION_SET } = require('../middlewares/subRoleAccessMiddleware');
 const { canAccessStudent, isParent } = require('../services/studentAccessService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const { runStudentTransaction } = require('../services/studentCoreService');
@@ -145,6 +149,33 @@ const createRequest = async (req, res) => {
       baseUpdatedAt: student.updatedAt
     });
     await writeAudit(req, 'STUDENT_PROFILE_CHANGE_REQUESTED', request, {}, { fields: Object.keys(request.changes) });
+
+    // Thông báo cho Ban Giám hiệu, Quản trị trường và Nhân sự/Tuyển sinh (HR) khi Phụ huynh gửi yêu cầu sửa hồ sơ học sinh
+    try {
+      const reviewers = await User.find({
+        ...tenantFilter,
+        role: { $in: ['admin', 'principal', 'hr'] },
+        status: 'active',
+        _id: { $ne: req.user._id }
+      }).select('_id').lean();
+      if (reviewers.length > 0) {
+        await Notification.insertMany(
+          reviewers.map((reviewer) => ({
+            ...(tenantId ? { tenantId } : {}),
+            recipientId: reviewer._id,
+            title: `Yêu cầu cập nhật hồ sơ bé ${student.fullName}`,
+            message: `Phụ huynh (${request.requesterName}) vừa gửi yêu cầu cập nhật thông tin hồ sơ của bé ${student.fullName}${student.className ? ` (${student.className})` : ''}.`,
+            type: 'info',
+            link: '/students',
+            createdBy: req.user._id,
+            metadata: { profileChangeRequestId: request._id, studentId: student._id }
+          }))
+        );
+      }
+    } catch (notifErr) {
+      console.error('Không thể gửi thông báo yêu cầu sửa hồ sơ học sinh tới BGH/HR:', notifErr.message);
+    }
+
     return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu cập nhật hồ sơ. Nhà trường sẽ phê duyệt trước khi áp dụng.', data: request });
   } catch (err) {
     const status = err.status || (err.name === 'ValidationError' ? 422 : 500);
@@ -249,7 +280,134 @@ const reviewRequest = async (req, res) => {
       return reqDoc;
     });
 
-    await Notification.create({ ...(tenantId ? { tenantId } : {}), recipientId: request.requesterId, title: `Yêu cầu cập nhật hồ sơ ${decision === 'approved' ? 'đã được duyệt' : 'bị từ chối'}`, message: decision === 'approved' ? `Thông tin của ${request.studentName} đã được cập nhật.` : `Lý do: ${request.reviewNote}`, type: 'info', link: '/parent-portal', createdBy: req.user._id, metadata: { profileChangeRequestId: request._id, studentId: request.studentId } });
+    // Thông báo cho toàn bộ tài khoản Phụ huynh liên kết với học sinh (bao gồm requesterId)
+    const linkedParents = await User.find({
+      ...tenantFilter,
+      role: 'parent',
+      status: 'active',
+      $or: [
+        { 'parentInfo.studentIds': request.studentId },
+        { _id: request.requesterId }
+      ]
+    }).select('_id').lean();
+    const parentIdSet = new Set(linkedParents.map((p) => String(p._id)));
+    if (request.requesterId) parentIdSet.add(String(request.requesterId));
+
+    if (parentIdSet.size > 0) {
+      await Notification.insertMany(
+        [...parentIdSet].map((pid) => ({
+          ...(tenantId ? { tenantId } : {}),
+          recipientId: pid,
+          title: `Yêu cầu cập nhật hồ sơ ${decision === 'approved' ? 'đã được duyệt' : 'bị từ chối'}`,
+          message: decision === 'approved' ? `Thông tin của ${request.studentName} đã được cập nhật.` : `Lý do: ${request.reviewNote}`,
+          type: 'info',
+          link: '/parent-portal',
+          createdBy: req.user._id,
+          metadata: { profileChangeRequestId: request._id, studentId: request.studentId }
+        }))
+      );
+    }
+
+    // Khi phê duyệt thay đổi liên quan Dị ứng/Chế độ ăn hoặc Người đón ủy quyền -> thông báo liên phòng ban cho Giáo viên lớp, Bếp và Bảo vệ cổng
+    if (decision === 'approved' && request.changes && typeof request.changes === 'object') {
+      try {
+        const changedKeys = Object.keys(request.changes);
+        const touchesDietOrAllergy = changedKeys.some((k) =>
+          ['allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'disease'].includes(k)
+        );
+        const touchesAuthorizedPickers = changedKeys.includes('authorizedPickers');
+
+        if (touchesDietOrAllergy || touchesAuthorizedPickers) {
+          let classTeacherIds = [];
+          if (request.classroomId) {
+            const cls = await Classroom.findOne({ _id: request.classroomId, ...tenantFilter })
+              .select('homeroomTeacherId teachers')
+              .lean();
+            const rawTeacherIds = [
+              cls?.homeroomTeacherId,
+              ...((cls?.teachers || []).map((t) => t?.teacherId))
+            ].filter(Boolean);
+            if (rawTeacherIds.length > 0) {
+              const activeTeachers = await User.find({
+                ...tenantFilter,
+                _id: { $in: rawTeacherIds, $ne: req.user._id },
+                status: 'active'
+              }).select('_id').lean();
+              classTeacherIds = activeTeachers.map((u) => String(u._id));
+            }
+          }
+
+          const extraNotifs = [];
+
+          if (touchesDietOrAllergy) {
+            const chefs = await User.find({
+              ...tenantFilter,
+              role: 'chef',
+              status: 'active',
+              _id: { $ne: req.user._id }
+            }).select('_id').lean();
+            const dietRecipientIds = [...new Set([...classTeacherIds, ...chefs.map((c) => String(c._id))])];
+            for (const uid of dietRecipientIds) {
+              const isChef = chefs.some((c) => String(c._id) === uid);
+              extraNotifs.push({
+                ...(tenantId ? { tenantId } : {}),
+                recipientId: uid,
+                title: `Cập nhật dị ứng / chế độ ăn: ${request.studentName}`,
+                message: `Hồ sơ dinh dưỡng/sức khỏe của bé ${request.studentName}${request.className ? ` (${request.className})` : ''} vừa được phê duyệt cập nhật. Vui lòng kiểm tra trước giờ ăn.`,
+                type: 'warning',
+                link: isChef ? '/nutrition' : '/students',
+                createdBy: req.user._id,
+                metadata: { profileChangeRequestId: request._id, studentId: request.studentId, category: 'diet_allergy' }
+              });
+            }
+          }
+
+          if (touchesAuthorizedPickers) {
+            const [guardUsers, nonSecEmployees] = await Promise.all([
+              User.find({
+                ...tenantFilter,
+                role: 'guard',
+                status: 'active',
+                _id: { $ne: req.user._id }
+              }).select('_id employeeInfo.position').lean(),
+              Employee.find({
+                ...tenantFilter,
+                position: { $in: [...NON_SECURITY_GUARD_POSITION_SET] },
+                userId: { $ne: null }
+              }).select('userId').lean()
+            ]);
+            const nonSecUserIds = new Set(nonSecEmployees.map((e) => String(e.userId)));
+            const securityGuardIds = guardUsers
+              .filter((g) => {
+                const pos = String(g.employeeInfo?.position || '').trim().toLowerCase();
+                return !(pos && NON_SECURITY_GUARD_POSITION_SET.has(pos)) && !nonSecUserIds.has(String(g._id));
+              })
+              .map((g) => String(g._id));
+
+            const pickerRecipientIds = [...new Set([...classTeacherIds, ...securityGuardIds])];
+            for (const uid of pickerRecipientIds) {
+              extraNotifs.push({
+                ...(tenantId ? { tenantId } : {}),
+                recipientId: uid,
+                title: `Cập nhật người đón ủy quyền: ${request.studentName}`,
+                message: `Danh sách người đón được ủy quyền của bé ${request.studentName}${request.className ? ` (${request.className})` : ''} vừa được nhà trường phê duyệt cập nhật.`,
+                type: 'info',
+                link: '/pickups',
+                createdBy: req.user._id,
+                metadata: { profileChangeRequestId: request._id, studentId: request.studentId, category: 'authorized_pickers' }
+              });
+            }
+          }
+
+          if (extraNotifs.length > 0) {
+            await Notification.insertMany(extraNotifs);
+          }
+        }
+      } catch (notifErr) {
+        console.error('Không thể gửi thông báo liên phòng ban sau khi duyệt hồ sơ học sinh:', notifErr.message);
+      }
+    }
+
     return res.json({ success: true, message: decision === 'approved' ? 'Đã duyệt và cập nhật hồ sơ học sinh' : 'Đã từ chối yêu cầu cập nhật', data: request });
   } catch (err) {
     const status = err.status || (err.name === 'ValidationError' ? 422 : 500);

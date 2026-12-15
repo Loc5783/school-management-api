@@ -452,25 +452,77 @@ const updateCampus = async (req, res) => {
       }
 
       const previousName = tenant.campuses[idx].name;
-      const isMainCampus = String(tenant.campuses[idx].code || '').toUpperCase() === 'CS-CHINH';
-      tenant.campuses[idx].name = nextName;
-      tenant.campuses[idx].address = address;
-      tenant.campuses[idx].phone = phone;
-      tenant.campuses[idx].managerName = managerName;
-      if (openTime !== undefined) tenant.campuses[idx].openTime = openTime;
-      if (closeTime !== undefined) tenant.campuses[idx].closeTime = closeTime;
-      if (maxClassrooms !== undefined) tenant.campuses[idx].maxClassrooms = maxClassrooms;
-      if (notes !== undefined) tenant.campuses[idx].notes = notes;
-      if (isActive !== undefined && isActive !== (tenant.campuses[idx].isActive !== false)) {
-        // NOTE: Phân hiệu do Quản trị Tổng khóa thì Admin trường không tự bật lại được.
-        if (isActive && tenant.campuses[idx].platformLocked) {
-          throw Object.assign(
-            new Error(`Phân hiệu "${tenant.campuses[idx].name}" đang bị Quản trị hệ thống khóa. Vui lòng liên hệ Quản trị hệ thống để mở khóa.`),
-            { statusCode: 403 }
-          );
-        }
-        // Bật lại phân hiệu đang ngưng không được vượt hạn mức phân hiệu đang hoạt động do SuperAdmin cấp.
-        if (isActive) {
+      const wasActive = tenant.campuses[idx].isActive !== false;
+      const isMainCampus =
+        Boolean(tenant.campuses[idx].isPrimary) ||
+        String(tenant.campuses[idx].code || '').toUpperCase() === 'CS-CHINH' ||
+        String(previousName || '').trim().toLowerCase() === 'cơ sở chính';
+
+      if (isActive !== undefined && isActive !== wasActive) {
+        if (!isActive) {
+          // Bước 1: Chặn tạm ngưng phân hiệu chính hoặc phân hiệu đang hoạt động cuối cùng của trường
+          if (isMainCampus) {
+            throw Object.assign(
+              new Error('Không thể tạm ngưng hoạt động Cơ sở chính mặc định của trường.'),
+              { statusCode: 409 }
+            );
+          }
+          if (countActiveCampuses(tenant) <= 1) {
+            throw Object.assign(
+              new Error('Không thể tạm ngưng phân hiệu đang hoạt động cuối cùng của trường.'),
+              { statusCode: 409 }
+            );
+          }
+
+          // Bước 2: Chặn tạm ngưng nếu phân hiệu còn lớp hoạt động, học sinh đang theo học, nhân sự chưa nghỉ việc hoặc máy chấm công đang bật
+          const exactOldRegex = { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' };
+          const campusOrMatch = [{ campusCode: targetCode }, { campus: exactOldRegex }];
+          const campusClasses = await Classroom.find({ tenantId, $or: campusOrMatch })
+            .select('_id status')
+            .session(session)
+            .lean();
+          const activeClassCount = campusClasses.filter((c) => c.status === 'active').length;
+          const campusClassIds = campusClasses.map((c) => c._id);
+          const activeStudentCount = campusClassIds.length > 0
+            ? await Student.countDocuments({
+                tenantId,
+                classroomId: { $in: campusClassIds },
+                status: { $in: ['enrolled', 'temporarily_absent', 'pending_admission'] }
+              }).session(session)
+            : 0;
+          const activeEmployeeCount = await Employee.countDocuments({
+            tenantId,
+            status: { $ne: 'resigned' },
+            $or: campusOrMatch
+          }).session(session);
+          const enabledDeviceCount = await TimekeepingDevice.countDocuments({
+            tenantId,
+            enabled: true,
+            $or: campusOrMatch
+          }).session(session);
+
+          if (
+            activeClassCount > 0 ||
+            activeStudentCount > 0 ||
+            activeEmployeeCount > 0 ||
+            enabledDeviceCount > 0
+          ) {
+            throw Object.assign(
+              new Error(
+                `Không thể tạm ngưng phân hiệu "${previousName}" khi đang còn dữ liệu vận hành (${activeClassCount} lớp học hoạt động, ${activeStudentCount} học sinh đang theo học, ${activeEmployeeCount} nhân sự đang làm việc, ${enabledDeviceCount} thiết bị chấm công đang bật). Vui lòng điều chuyển hoặc đóng trước khi tạm ngưng.`
+              ),
+              { statusCode: 409 }
+            );
+          }
+        } else {
+          // NOTE: Phân hiệu do Quản trị Tổng khóa thì Admin trường không tự bật lại được.
+          if (tenant.campuses[idx].platformLocked) {
+            throw Object.assign(
+              new Error(`Phân hiệu "${tenant.campuses[idx].name}" đang bị Quản trị hệ thống khóa. Vui lòng liên hệ Quản trị hệ thống để mở khóa.`),
+              { statusCode: 403 }
+            );
+          }
+          // Bật lại phân hiệu đang ngưng không được vượt hạn mức phân hiệu đang hoạt động do SuperAdmin cấp.
           const maxAllowed = tenant.quotas?.maxCampuses || 1;
           if (countActiveCampuses(tenant) + 1 > maxAllowed) {
             throw Object.assign(
@@ -482,14 +534,28 @@ const updateCampus = async (req, res) => {
         tenant.campuses[idx].isActive = isActive;
       }
 
-      await tenant.save(session ? { session } : undefined);
+      tenant.campuses[idx].name = nextName;
+      tenant.campuses[idx].code = targetCode;
+      tenant.campuses[idx].address = address;
+      tenant.campuses[idx].phone = phone;
+      tenant.campuses[idx].managerName = managerName;
+      if (openTime !== undefined) tenant.campuses[idx].openTime = openTime;
+      if (closeTime !== undefined) tenant.campuses[idx].closeTime = closeTime;
+      if (maxClassrooms !== undefined) tenant.campuses[idx].maxClassrooms = maxClassrooms;
+      if (notes !== undefined) tenant.campuses[idx].notes = notes;
 
-      if (previousName && previousName.toLowerCase() !== nextName.toLowerCase()) {
+      const sessionOpt = session ? { session } : undefined;
+      await tenant.save(sessionOpt);
+
+      // Bước 3: Đồng bộ tên phân hiệu mới và chuẩn hóa campusCode sang Classroom, Employee, TimekeepingDevice, User trong cùng Transaction
+      if (previousName && previousName !== nextName) {
+        const exactOldRegex = { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' };
         const campusMatchFilter = isMainCampus
           ? {
               tenantId,
               $or: [
-                { campus: { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' } },
+                { campusCode: targetCode },
+                { campus: exactOldRegex },
                 { campus: '' },
                 { campus: null },
                 { campus: { $exists: false } }
@@ -497,14 +563,29 @@ const updateCampus = async (req, res) => {
             }
           : {
               tenantId,
-              campus: { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' }
+              $or: [{ campusCode: targetCode }, { campus: exactOldRegex }]
+            };
+        const deviceCampusMatchFilter = isMainCampus
+          ? {
+              tenantId,
+              $or: [
+                { campus: exactOldRegex },
+                { campus: '' },
+                { campus: null },
+                { campus: { $exists: false } }
+              ]
+            }
+          : {
+              tenantId,
+              campus: exactOldRegex
             };
         const userCampusMatchFilter = isMainCampus
           ? {
               tenantId,
               role: { $ne: 'parent' },
               $or: [
-                { 'employeeInfo.campus': { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' } },
+                { 'employeeInfo.campusCode': targetCode },
+                { 'employeeInfo.campus': exactOldRegex },
                 { 'employeeInfo.campus': '' },
                 { 'employeeInfo.campus': null },
                 { 'employeeInfo.campus': { $exists: false } }
@@ -513,15 +594,32 @@ const updateCampus = async (req, res) => {
           : {
               tenantId,
               role: { $ne: 'parent' },
-              'employeeInfo.campus': { $regex: `^${escapeRegex(previousName)}$`, $options: 'i' }
+              $or: [
+                { 'employeeInfo.campusCode': targetCode },
+                { 'employeeInfo.campus': exactOldRegex }
+              ]
             };
-        const sessionOpt = session ? { session } : undefined;
-        await Promise.all([
-          Classroom.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
-          Employee.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
-          TimekeepingDevice.updateMany(campusMatchFilter, { $set: { campus: nextName } }, sessionOpt),
-          User.updateMany(userCampusMatchFilter, { $set: { 'employeeInfo.campus': nextName } }, sessionOpt)
-        ]);
+
+        await Classroom.updateMany(
+          campusMatchFilter,
+          { $set: { campus: nextName, campusCode: targetCode } },
+          sessionOpt
+        );
+        await Employee.updateMany(
+          campusMatchFilter,
+          { $set: { campus: nextName, campusCode: targetCode } },
+          sessionOpt
+        );
+        await TimekeepingDevice.updateMany(
+          deviceCampusMatchFilter,
+          { $set: { campus: nextName } },
+          sessionOpt
+        );
+        await User.updateMany(
+          userCampusMatchFilter,
+          { $set: { 'employeeInfo.campus': nextName, 'employeeInfo.campusCode': targetCode } },
+          sessionOpt
+        );
       }
 
       return tenant.campuses[idx];
@@ -707,7 +805,8 @@ const updateCurrentSchoolInfo = async (req, res) => {
 };
 
 /**
- * Xóa phân hiệu khi chưa có lớp học đang hoạt động trực thuộc.
+ * Xóa vĩnh viễn phân hiệu chỉ khi hoàn toàn chưa từng phát sinh lớp học, nhân sự hoặc thiết bị chấm công
+ * (kể cả dữ liệu lịch sử đã lưu trữ / đã nghỉ việc).
  */
 const deleteCampus = async (req, res) => {
   try {
@@ -719,38 +818,80 @@ const deleteCampus = async (req, res) => {
       return res.status(422).json({ success: false, message: 'Không thể xóa Cơ sở chính mặc định của trường' });
     }
 
-    const tenant = await Tenant.findById(tenantId);
-    if (!tenant) return res.status(404).json({ success: false, message: 'Không tìm thấy trường học' });
+    const { tenantDocId, targetName } = await runSafeTransaction(async (session) => {
+      const sessionOpt = session ? { session } : undefined;
+      const tenant = await Tenant.findById(tenantId).session(session);
+      if (!tenant) throw Object.assign(new Error('Không tìm thấy trường học'), { statusCode: 404 });
 
-    const target = (tenant.campuses || []).find((c) => String(c.code || '').toUpperCase() === targetCode);
-    let targetName = target?.name || '';
+      const target = (tenant.campuses || []).find((c) => String(c.code || '').toUpperCase() === targetCode);
+      if (target?.isPrimary || String(target?.name || '').trim().toLowerCase() === 'cơ sở chính') {
+        throw Object.assign(new Error('Không thể xóa Cơ sở chính mặc định của trường'), { statusCode: 409 });
+      }
 
-    if (!targetName) {
-      const distinctClassCampuses = await Classroom.distinct('campus', { tenantId });
-      targetName = distinctClassCampuses.find((cName) => cName && normalizeCampusCode('', cName) === targetCode) || '';
-    }
-    if (!targetName) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy phân hiệu cần xóa' });
-    }
+      let resolvedName = target?.name || '';
+      if (!resolvedName) {
+        const distinctClassCampuses = await Classroom.distinct('campus', { tenantId }).session(session);
+        resolvedName = distinctClassCampuses.find((cName) => cName && normalizeCampusCode('', cName) === targetCode) || '';
+      }
+      if (!resolvedName) {
+        throw Object.assign(new Error('Không tìm thấy phân hiệu cần xóa'), { statusCode: 404 });
+      }
 
-    const campusRegex = { $regex: `^${escapeRegex(targetName)}$`, $options: 'i' };
-    const TimekeepingDevice = require('../models/zone2_hr/TimekeepingDevice');
-    const [activeClasses, activeStaffCount, deviceCount] = await Promise.all([
-      Classroom.countDocuments({ tenantId, status: 'active', campus: campusRegex }),
-      Employee.countDocuments({ tenantId, status: { $ne: 'resigned' }, campus: campusRegex }),
-      TimekeepingDevice.countDocuments({ tenantId, campus: campusRegex })
-    ]);
-    if (activeClasses > 0 || activeStaffCount > 0 || deviceCount > 0) {
-      return res.status(409).json({
-        success: false,
-        message: `Phân hiệu "${targetName}" đang có liên kết dữ liệu (${activeClasses} lớp học, ${activeStaffCount} nhân sự, ${deviceCount} thiết bị chấm công). Vui lòng điều chuyển sang cơ sở khác trước khi xóa.`
-      });
-    }
+      const campusRegex = { $regex: `^${escapeRegex(resolvedName)}$`, $options: 'i' };
+      const campusOrMatch = [{ campusCode: targetCode }, { campus: campusRegex }];
 
-    if (target) {
-      tenant.campuses = (tenant.campuses || []).filter((c) => String(c.code || '').toUpperCase() !== targetCode);
-      await tenant.save();
-    }
+      // Bước 1: Đếm cả dữ liệu đang hoạt động lẫn dữ liệu lịch sử (lớp đã lưu trữ, nhân sự đã nghỉ việc)
+      const activeClasses = await Classroom.countDocuments({
+        tenantId,
+        status: 'active',
+        $or: campusOrMatch
+      }).session(session);
+      const archivedClasses = await Classroom.countDocuments({
+        tenantId,
+        status: { $ne: 'active' },
+        $or: campusOrMatch
+      }).session(session);
+      const activeStaffCount = await Employee.countDocuments({
+        tenantId,
+        status: { $ne: 'resigned' },
+        $or: campusOrMatch
+      }).session(session);
+      const resignedStaffCount = await Employee.countDocuments({
+        tenantId,
+        status: 'resigned',
+        $or: campusOrMatch
+      }).session(session);
+      const deviceCount = await TimekeepingDevice.countDocuments({
+        tenantId,
+        $or: campusOrMatch
+      }).session(session);
+
+      if (activeClasses > 0 || activeStaffCount > 0 || deviceCount > 0) {
+        throw Object.assign(
+          new Error(
+            `Phân hiệu "${resolvedName}" đang có liên kết dữ liệu (${activeClasses} lớp học, ${activeStaffCount} nhân sự, ${deviceCount} thiết bị chấm công). Vui lòng điều chuyển sang cơ sở khác trước khi xóa.`
+          ),
+          { statusCode: 409 }
+        );
+      }
+
+      // Bước 2: Nếu đã từng có dữ liệu lịch sử gắn với phân hiệu thì chặn xóa cứng và hướng dẫn tạm ngưng hoạt động
+      if (archivedClasses > 0 || resignedStaffCount > 0) {
+        throw Object.assign(
+          new Error(
+            `Phân hiệu "${resolvedName}" đã từng có dữ liệu lịch sử gắn kèm (${archivedClasses} lớp học đã lưu trữ, ${resignedStaffCount} nhân sự đã nghỉ việc). Để bảo toàn tham chiếu lịch sử, vui lòng chuyển sang Tạm ngưng hoạt động (isActive: false) thay vì xóa vĩnh viễn.`
+          ),
+          { statusCode: 409 }
+        );
+      }
+
+      if (target) {
+        tenant.campuses = (tenant.campuses || []).filter((c) => String(c.code || '').toUpperCase() !== targetCode);
+        await tenant.save(sessionOpt);
+      }
+
+      return { tenantDocId: tenant._id, targetName: resolvedName };
+    });
 
     await AuditLog.create({
       tenantId,
@@ -758,7 +899,7 @@ const deleteCampus = async (req, res) => {
       actorUsername: req.user.username,
       action: 'CAMPUS_CONFIG_UPDATED',
       targetType: 'Campus',
-      targetId: tenant._id,
+      targetId: tenantDocId,
       before: { code: targetCode, name: targetName },
       after: {},
       reason: req.supportReason ? `Xóa phân hiệu ${targetName} [Hỗ trợ kỹ thuật: ${req.supportReason}]` : `Xóa phân hiệu ${targetName}`
@@ -769,8 +910,8 @@ const deleteCampus = async (req, res) => {
       message: `Đã xóa phân hiệu "${targetName}"`
     });
   } catch (err) {
-    console.error('Lỗi xóa phân hiệu:', err);
-    return res.status(500).json({ success: false, message: 'Không thể xóa phân hiệu' });
+    if (!err.statusCode) console.error('Lỗi xóa phân hiệu:', err);
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xóa phân hiệu' });
   }
 };
 

@@ -86,7 +86,7 @@ const buildClosedAccountingPeriodMessage = (dateKeyOrMonth) => {
 };
 
 const buildKitchenDayClosedMessage = (dateKey) =>
-    `Sổ suất ăn Bếp ngày ${formatWorkDateVi(dateKey)} đã chốt nên không thể thay đổi điểm danh. Vui lòng liên hệ Ban Giám hiệu nếu cần điều chỉnh.`;
+    `Sổ suất ăn Bếp ngày ${formatWorkDateVi(dateKey)} đã chốt (đã chốt suất ăn Bếp cuối ngày) nên không thể thay đổi điểm danh. Vui lòng liên hệ Ban Giám hiệu nếu cần điều chỉnh.`;
 
 const isKitchenDayClosedForDate = async (dateKey, tenantFilter) => {
     const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
@@ -96,6 +96,111 @@ const isKitchenDayClosedForDate = async (dateKey, tenantFilter) => {
             dateKey,
             isClosed: { $ne: false }
         })
+    );
+};
+
+const isMealPresentStatus = (statusVal) => statusVal === 'present' || statusVal === 'late';
+
+/**
+ * Nếu lớp đã chốt Báo Bếp buổi sáng (`MealServing.teacherReportedAt != null`) mà Giáo viên / Quản lý cập nhật
+ * biến động sĩ số đi học / nghỉ học trước khi Bếp khóa sổ cuối ngày, bắn thông báo cảnh báo tức thời sang Bếp (`chef`).
+ */
+const notifyChefIfMorningMealReported = async ({
+    classroomId,
+    className = '',
+    dateKey,
+    changeSummary = '',
+    actorUser,
+    tenantFilter = {},
+    tenantId = null
+}) => {
+    try {
+        if (!classroomId || !dateKey) return;
+        const MealServing = require('../models/zone5_nutrition/MealServing');
+        const mealReport = await MealServing.findOne({
+            ...tenantFilter,
+            classroomId,
+            dateKey,
+            teacherReportedAt: { $ne: null }
+        })
+            .select('_id className reportedPresentCount teacherReportedAt')
+            .lean();
+        if (!mealReport) return;
+
+        const { start, end } = getWorkDateRange(dateKey, DEFAULT_SCHOOL_TIMEZONE);
+        const [livePresentCount, chefs] = await Promise.all([
+            StudentAttendance.countDocuments({
+                ...tenantFilter,
+                classroomId,
+                status: { $in: ['present', 'late'] },
+                $or: [
+                    { attendanceDateKey: dateKey },
+                    { attendDate: { $gte: start, $lt: end } }
+                ]
+            }),
+            User.find({
+                ...tenantFilter,
+                role: 'chef',
+                status: 'active',
+                ...(actorUser?._id ? { _id: { $ne: actorUser._id } } : {})
+            })
+                .select('_id')
+                .lean()
+        ]);
+
+        if (!chefs.length) return;
+
+        const resolvedClassName = className || mealReport.className || 'Lớp học';
+        const actorLabel = actorUser?.profile?.fullName || actorUser?.username || 'Giáo viên lớp';
+        const effectiveTenantId = tenantId || actorUser?.tenantId || null;
+        const detailText = changeSummary ? ` (${changeSummary})` : '';
+
+        await Notification.insertMany(
+            chefs.map((chef) => ({
+                ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+                recipientId: chef._id,
+                title: `Biến động suất ăn sau giờ Báo Bếp: ${resolvedClassName}`,
+                message: `${actorLabel} vừa cập nhật điểm danh lớp ${resolvedClassName} ngày ${formatWorkDateVi(dateKey)}${detailText}. Sĩ số có mặt hiện tại: ${livePresentCount} bé (đã Báo Bếp sáng: ${mealReport.reportedPresentCount ?? 0} bé).`,
+                type: 'warning',
+                link: '/nutrition',
+                createdBy: actorUser?._id || null,
+                metadata: {
+                    classroomId,
+                    dateKey,
+                    livePresentCount,
+                    reportedPresentCount: mealReport.reportedPresentCount ?? 0,
+                    mealServingId: mealReport._id
+                }
+            }))
+        );
+    } catch (err) {
+        console.error('Không thể gửi thông báo biến động suất ăn sang bộ phận Bếp:', err.message);
+    }
+};
+
+/**
+ * Tìm danh sách User._id của Giáo viên chủ nhiệm & đồng phụ trách lớp đang hoạt động.
+ */
+const resolveActiveClassTeacherIds = async (classroomId, tenantFilter = {}, excludeUserId = null) => {
+    if (!classroomId || !isValidObjectId(classroomId)) return [];
+    const cls = await Classroom.findOne({ _id: classroomId, ...tenantFilter })
+        .select('homeroomTeacherId teachers')
+        .lean();
+    if (!cls) return [];
+    const rawIds = [
+        cls.homeroomTeacherId,
+        ...((cls.teachers || []).map((t) => t?.teacherId))
+    ].filter(Boolean);
+    if (!rawIds.length) return [];
+    const activeTeachers = await User.find({
+        ...tenantFilter,
+        _id: { $in: rawIds },
+        status: 'active'
+    })
+        .select('_id')
+        .lean();
+    return [...new Set(activeTeachers.map((u) => String(u._id)))].filter(
+        (uid) => !excludeUserId || uid !== String(excludeUserId)
     );
 };
 
@@ -179,10 +284,7 @@ const automaticCheckIn = async (req, res) => {
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
-        if (
-            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
-            (await isKitchenDayClosedForDate(workDate, tenantFilter))
-        ) {
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
             return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
 
@@ -306,16 +408,7 @@ const createAttendance = async (req, res) => {
         if (closedPeriod) {
             return res.status(409).json({ message: buildClosedAccountingPeriodMessage(workDate) });
         }
-        if (
-            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
-            (await isKitchenDayClosedForDate(workDate, tenantFilter))
-        ) {
-            return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
-        }
-        if (
-            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
-            await isKitchenDayClosedForDate(workDate, tenantFilter)
-        ) {
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
             return res.status(409).json({ message: buildKitchenDayClosedMessage(workDate) });
         }
         const { start, end } = getWorkDateRange(workDate, DEFAULT_SCHOOL_TIMEZONE);
@@ -352,6 +445,17 @@ const createAttendance = async (req, res) => {
 
         await attendance.save();
         await notifyParentsOfAttendance(attendance, req.user._id, req);
+        if (isMealPresentStatus(resolvedStatus)) {
+            await notifyChefIfMorningMealReported({
+                classroomId: student.classroomId,
+                className: classroom.name,
+                dateKey: workDate,
+                changeSummary: `bổ sung điểm danh có mặt cho bé ${student.fullName}`,
+                actorUser: req.user,
+                tenantFilter,
+                tenantId: tenantContext.tenantId || null
+            });
+        }
 
         res.status(201).json({
             message: 'Điểm danh thành công',
@@ -439,10 +543,7 @@ const createBulkAttendance = async (req, res) => {
                 message: buildClosedAccountingPeriodMessage(workDate)
             });
         }
-        if (
-            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
-            await isKitchenDayClosedForDate(workDate, tenantFilter)
-        ) {
+        if (await isKitchenDayClosedForDate(workDate, tenantFilter)) {
             return res.status(409).json({
                 message: buildKitchenDayClosedMessage(workDate)
             });
@@ -480,6 +581,7 @@ const createBulkAttendance = async (req, res) => {
 
         const bulkOps = [];
         const notifyTargets = [];
+        let mealCountChangedCount = 0;
 
         for (const record of records) {
             const sid = record.studentId.toString();
@@ -490,6 +592,9 @@ const createBulkAttendance = async (req, res) => {
             const cleanNote = record.note !== undefined ? String(record.note || '') : undefined;
 
             if (!existing) {
+                if (isMealPresentStatus(rowStatus)) {
+                    mealCountChangedCount += 1;
+                }
                 const rowCheckInTime = record.checkInTime || (['present', 'late'].includes(rowStatus) ? savedAt : null);
                 bulkOps.push({
                     updateOne: {
@@ -555,6 +660,9 @@ const createBulkAttendance = async (req, res) => {
                     });
                     if (statusChanged) {
                         notifyTargets.push({ studentId: student._id, statusChanged: true });
+                        if (isMealPresentStatus(existing.status) !== isMealPresentStatus(rowStatus)) {
+                            mealCountChangedCount += 1;
+                        }
                     }
                 }
             } else if (cleanNote && !existing.note) {
@@ -590,6 +698,17 @@ const createBulkAttendance = async (req, res) => {
         const docsToNotify = savedDocs.filter((doc) => notifySet.has(String(doc.studentId)));
         if (docsToNotify.length > 0) {
             await Promise.all(docsToNotify.map((attendance) => notifyParentsOfAttendance(attendance, req.user._id, req)));
+        }
+        if (mealCountChangedCount > 0) {
+            await notifyChefIfMorningMealReported({
+                classroomId: classroom._id,
+                className: classroom.name,
+                dateKey: workDate,
+                changeSummary: `thay đổi sĩ số ăn của ${mealCountChangedCount} học sinh`,
+                actorUser: req.user,
+                tenantFilter,
+                tenantId: tenantContext.tenantId || null
+            });
         }
 
         const newlyCreatedOrUpdated = upsertExisting
@@ -781,14 +900,14 @@ const updateAttendance = async (req, res) => {
                     message: buildClosedAccountingPeriodMessage(dateKey)
                 });
             }
-            if (closedKitchen && !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role)) {
+            if (closedKitchen) {
                 return res.status(409).json({
                     message: buildKitchenDayClosedMessage(dateKey)
                 });
             }
-            if (closedKitchen || confirmedPickup) {
+            if (confirmedPickup) {
                 return res.status(409).json({
-                    message: 'Không thể hoàn tác về Chưa điểm danh khi ngày học đã chốt suất bếp hoặc trẻ đã được bàn giao đón về.'
+                    message: 'Không thể hoàn tác về Chưa điểm danh khi trẻ đã được bàn giao đón về.'
                 });
             }
             if (req.user.role !== 'admin' && ['face', 'card'].includes(record.attendanceMethod)) {
@@ -797,6 +916,17 @@ const updateAttendance = async (req, res) => {
                 });
             }
             await StudentAttendance.deleteOne({ _id: id, ...tenantFilter });
+            if (isMealPresentStatus(record.status)) {
+                await notifyChefIfMorningMealReported({
+                    classroomId: record.classroomId,
+                    className: record.className || '',
+                    dateKey,
+                    changeSummary: `hoàn tác điểm danh có mặt của bé ${record.studentName}`,
+                    actorUser: req.user,
+                    tenantFilter,
+                    tenantId: tenantContext.tenantId || null
+                });
+            }
             return res.json({
                 message: 'Đã hoàn tác đưa bé về cột Chưa điểm danh',
                 resetToUnmarked: true,
@@ -826,10 +956,7 @@ const updateAttendance = async (req, res) => {
                 message: buildClosedAccountingPeriodMessage(dateKey)
             });
         }
-        if (
-            !SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user?.role) &&
-            await isKitchenDayClosedForDate(dateKey, tenantFilter)
-        ) {
+        if (await isKitchenDayClosedForDate(dateKey, tenantFilter)) {
             return res.status(409).json({
                 message: buildKitchenDayClosedMessage(dateKey)
             });
@@ -874,6 +1001,18 @@ const updateAttendance = async (req, res) => {
 
         if (updates.status && updates.status !== record.status) {
             await notifyParentsOfAttendance(updatedRecord, req.user._id, req);
+            if (isMealPresentStatus(record.status) !== isMealPresentStatus(updatedRecord.status)) {
+                const statusVi = attendanceStatusText[updatedRecord.status] || updatedRecord.status;
+                await notifyChefIfMorningMealReported({
+                    classroomId: updatedRecord.classroomId,
+                    className: updatedRecord.className || '',
+                    dateKey,
+                    changeSummary: `chuyển bé ${updatedRecord.studentName} sang ${statusVi}`,
+                    actorUser: req.user,
+                    tenantFilter,
+                    tenantId: tenantContext.tenantId || null
+                });
+            }
         }
 
         res.json({
@@ -916,12 +1055,28 @@ const deleteAttendance = async (req, res) => {
                 message: buildClosedAccountingPeriodMessage(dateKey)
             });
         }
-        if (closedKitchen || confirmedPickup) {
+        if (closedKitchen) {
             return res.status(409).json({
-                message: 'Không thể xóa điểm danh khi ngày học đã chốt suất ăn bếp hoặc trẻ đã được bàn giao đón về.'
+                message: buildKitchenDayClosedMessage(dateKey)
+            });
+        }
+        if (confirmedPickup) {
+            return res.status(409).json({
+                message: 'Không thể xóa điểm danh khi trẻ đã được bàn giao đón về.'
             });
         }
         await current.deleteOne();
+        if (isMealPresentStatus(current.status)) {
+            await notifyChefIfMorningMealReported({
+                classroomId: current.classroomId,
+                className: current.className || '',
+                dateKey,
+                changeSummary: `xóa bản ghi có mặt của bé ${current.studentName}`,
+                actorUser: req.user,
+                tenantFilter,
+                tenantId: tenantContext.tenantId || null
+            });
+        }
         res.json({ message: 'Xóa điểm danh thành công' });
     } catch (err) {
         if (err.statusCode) {
@@ -1145,8 +1300,10 @@ const reviewLeaveRequest = async (req, res) => {
         const { id } = req.params;
         const reviewBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
         const { decision, reviewNote = '' } = reviewBody;
-        if (!SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role)) {
-            return res.status(403).json({ success: false, message: 'Chỉ Principal hoặc quản trị viên được duyệt đơn nghỉ' });
+        const canReviewRole =
+            SCHOOL_WIDE_ATTENDANCE_ROLES.has(req.user.role) || req.user.role === 'teacher';
+        if (!canReviewRole) {
+            return res.status(403).json({ success: false, message: 'Chỉ Ban Giám hiệu, Quản trị trường, Tổng phụ trách hoặc Giáo viên phụ trách lớp được duyệt đơn xin nghỉ' });
         }
         if (!isValidObjectId(id) || !['approved', 'rejected'].includes(decision)) {
             return res.status(400).json({ success: false, message: 'Dữ liệu duyệt đơn không hợp lệ' });
@@ -1159,6 +1316,29 @@ const reviewLeaveRequest = async (req, res) => {
                 success: false,
                 message: 'Vui lòng nhập lý do từ chối đơn xin nghỉ (tối thiểu 5 ký tự) để phụ huynh nắm rõ thông tin.'
             });
+        }
+
+        // Kiểm tra phạm vi lớp đối với Giáo viên thường (Tổng phụ trách có quyền toàn trường)
+        if (req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
+            const preCheckReq = await StudentLeaveRequest.findOne({ _id: id, ...tenantFilter })
+                .select('classroomId studentId')
+                .lean();
+            if (!preCheckReq) {
+                return res.status(404).json({ success: false, message: 'Không tìm thấy đơn xin nghỉ' });
+            }
+            let targetClassId = preCheckReq.classroomId || null;
+            if (!targetClassId && preCheckReq.studentId) {
+                const stDoc = await Student.findOne({ _id: preCheckReq.studentId, ...tenantFilter })
+                    .select('classroomId')
+                    .lean();
+                targetClassId = stDoc?.classroomId || null;
+            }
+            if (!targetClassId || !(await canAccessClassroom(req.user, targetClassId, req))) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Bạn chỉ được duyệt đơn xin nghỉ của học sinh thuộc lớp mình phụ trách'
+                });
+            }
         }
         const reviewed = await runStudentTransaction(async (session) => {
             const request = await StudentLeaveRequest.findOne({ _id: id, ...tenantFilter }).session(session);
@@ -1282,13 +1462,72 @@ const reviewLeaveRequest = async (req, res) => {
             return request;
         });
         const notifTenantId = req.tenantId || req.user?.tenantId || reviewed.tenantId;
-        await Notification.create({
-            ...(notifTenantId ? { tenantId: notifTenantId } : {}),
-            recipientId: reviewed.requesterId,
-            title: decision === 'approved' ? 'Đơn xin nghỉ đã được duyệt' : 'Đơn xin nghỉ bị từ chối',
-            message: decision === 'approved' ? `Đơn nghỉ của ${reviewed.studentName} đã được ghi nhận là nghỉ có phép.` : (reviewed.reviewNote || 'Nhà trường chưa thể phê duyệt đơn nghỉ này.'),
-            type: 'attendance', link: '/parent-portal', createdBy: req.user._id
-        });
+        const parentTitle = decision === 'approved' ? 'Đơn xin nghỉ đã được duyệt' : 'Đơn xin nghỉ bị từ chối';
+        const parentMessage = decision === 'approved'
+            ? `Đơn nghỉ của ${reviewed.studentName} đã được ghi nhận là nghỉ có phép.`
+            : (reviewed.reviewNote || 'Nhà trường chưa thể phê duyệt đơn nghỉ này.');
+
+        // Gửi thông báo đồng bộ cho toàn bộ tài khoản Phụ huynh liên kết với bé VÀ Giáo viên phụ trách lớp
+        const [linkedParents, classTeacherIds] = await Promise.all([
+            User.find({
+                ...tenantFilter,
+                role: 'parent',
+                status: 'active',
+                $or: [
+                    { 'parentInfo.studentIds': reviewed.studentId },
+                    ...(reviewed.requesterId ? [{ _id: reviewed.requesterId }] : [])
+                ]
+            }).select('_id').lean(),
+            resolveActiveClassTeacherIds(reviewed.classroomId, tenantFilter, req.user._id)
+        ]);
+
+        const parentIds = [...new Set([
+            ...linkedParents.map((p) => String(p._id)),
+            ...(reviewed.requesterId ? [String(reviewed.requesterId)] : [])
+        ])];
+
+        const notifPayloads = [
+            ...parentIds.map((pid) => ({
+                ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                recipientId: pid,
+                title: parentTitle,
+                message: parentMessage,
+                type: 'attendance',
+                link: '/parent-portal',
+                createdBy: req.user._id,
+                metadata: { leaveRequestId: reviewed._id, studentId: reviewed.studentId, status: decision }
+            })),
+            ...classTeacherIds.map((tid) => ({
+                ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                recipientId: tid,
+                title: `${parentTitle}: ${reviewed.studentName}`,
+                message: `${reviewed.reviewerName || 'Nhà trường'} đã ${decision === 'approved' ? 'phê duyệt' : 'từ chối'} đơn xin nghỉ của bé ${reviewed.studentName} (${formatWorkDateVi(reviewed.startDate)} – ${formatWorkDateVi(reviewed.endDate)}).`,
+                type: 'leave_request',
+                link: '/attendance/leave-requests',
+                createdBy: req.user._id,
+                metadata: { leaveRequestId: reviewed._id, studentId: reviewed.studentId, status: decision }
+            }))
+        ];
+
+        if (notifPayloads.length > 0) {
+            await Notification.insertMany(notifPayloads);
+        }
+
+        if (decision === 'approved' && reviewed.classroomId) {
+            const todayKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+            if (reviewed.startDate <= todayKey && reviewed.endDate >= todayKey) {
+                await notifyChefIfMorningMealReported({
+                    classroomId: reviewed.classroomId,
+                    className: reviewed.className || '',
+                    dateKey: todayKey,
+                    changeSummary: `duyệt đơn nghỉ phép cho bé ${reviewed.studentName}`,
+                    actorUser: req.user,
+                    tenantFilter,
+                    tenantId: notifTenantId || null
+                });
+            }
+        }
+
         return res.json({ success: true, message: decision === 'approved' ? 'Đã duyệt đơn và ghi nhận nghỉ có phép' : 'Đã từ chối đơn xin nghỉ', data: reviewed });
     } catch (err) {
         const status = err.statusCode || (isDuplicateKeyError(err) ? 409 : 500);
@@ -1480,6 +1719,59 @@ const cancelLeaveRequest = async (req, res) => {
         request.reviewedAt = new Date();
         request.reviewNote = 'Phụ huynh chủ động hủy đơn xin nghỉ';
         await request.save();
+
+        // Thông báo đồng bộ cho các tài khoản Phụ huynh liên kết với học sinh & Giáo viên phụ trách lớp khi đơn xin nghỉ được hủy
+        try {
+            const notifTenantId = req.tenantId || req.user?.tenantId || request.tenantId || null;
+            const [linkedParents, classTeacherIds] = await Promise.all([
+                User.find({
+                    ...tenantFilter,
+                    role: 'parent',
+                    status: 'active',
+                    $or: [
+                        { 'parentInfo.studentIds': request.studentId },
+                        { _id: req.user._id }
+                    ]
+                }).select('_id').lean(),
+                resolveActiveClassTeacherIds(request.classroomId, tenantFilter, req.user._id)
+            ]);
+            const parentIds = [...new Set([
+                ...linkedParents.map((p) => String(p._id)),
+                String(req.user._id)
+            ])];
+            const rangeVi = request.startDate === request.endDate
+                ? formatWorkDateVi(request.startDate)
+                : `${formatWorkDateVi(request.startDate)} – ${formatWorkDateVi(request.endDate)}`;
+            const actorLabel = req.user.profile?.fullName || req.user.username || 'Phụ huynh';
+
+            const cancelNotifs = [
+                ...parentIds.map((pid) => ({
+                    ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                    recipientId: pid,
+                    title: `Đã hủy đơn xin nghỉ: ${request.studentName}`,
+                    message: `Đơn xin nghỉ của bé ${request.studentName} (${rangeVi}) đã được hủy thành công.`,
+                    type: 'attendance',
+                    link: '/parent-portal',
+                    createdBy: req.user._id,
+                    metadata: { leaveRequestId: request._id, studentId: request.studentId, status: 'cancelled' }
+                })),
+                ...classTeacherIds.map((tid) => ({
+                    ...(notifTenantId ? { tenantId: notifTenantId } : {}),
+                    recipientId: tid,
+                    title: `Phụ huynh hủy đơn xin nghỉ: ${request.studentName}`,
+                    message: `${actorLabel} đã hủy đơn xin nghỉ phép của bé ${request.studentName} (${rangeVi}).`,
+                    type: 'leave_request',
+                    link: '/attendance/leave-requests',
+                    createdBy: req.user._id,
+                    metadata: { leaveRequestId: request._id, studentId: request.studentId, status: 'cancelled' }
+                }))
+            ];
+            if (cancelNotifs.length > 0) {
+                await Notification.insertMany(cancelNotifs);
+            }
+        } catch (notifErr) {
+            console.error('Không thể gửi thông báo hủy đơn xin nghỉ:', notifErr.message);
+        }
 
         return res.json({
             success: true,

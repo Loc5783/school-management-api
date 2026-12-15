@@ -3,6 +3,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const MenuTemplate = require('../models/zone5_nutrition/MenuTemplate');
 const MenuIngredient = require('../models/zone5_nutrition/MenuIngredient');
 const Dish = require('../models/zone5_nutrition/Dish');
+const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
 const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const IngredientMaster = require('../models/zone5_nutrition/IngredientMaster');
@@ -1098,15 +1099,9 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
                 );
             });
         } else if (eventType === 'approved') {
-            const [chefs, classroom, classroomTeacherUsers, enrolledStudents] = await Promise.all([
+            const [chefs, classroom, enrolledStudents] = await Promise.all([
                 User.find({ ...tenantFilter, status: 'active', role: 'chef' }).select('_id').lean(),
                 Classroom.findOne({ _id: menu.classroomId, ...tenantFilter }).select('homeroomTeacherId teachers').lean(),
-                User.find({
-                    ...tenantFilter,
-                    status: 'active',
-                    role: 'teacher',
-                    'employeeInfo.classroomIds': menu.classroomId
-                }).select('_id').lean(),
                 Student.find({ ...tenantFilter, classroomId: menu.classroomId, status: 'enrolled' }).select('_id').lean()
             ]);
 
@@ -1134,7 +1129,6 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
             (classroom?.teachers || []).forEach((t) => {
                 if (t?.teacherId) rawTeacherCandidateIds.add(String(t.teacherId));
             });
-            classroomTeacherUsers.forEach((u) => rawTeacherCandidateIds.add(String(u._id)));
 
             // Chỉ gửi Notification cho các ID thực sự là tài khoản User đang hoạt động (tránh bản ghi mồ côi khi GV chưa cấp TK Web)
             const validTeacherUsers = rawTeacherCandidateIds.size > 0
@@ -2650,6 +2644,29 @@ const cloneSystemDishToSchool = async (req, res) => {
     }
 };
 
+const buildDishMenuRefOrConditions = (id) => [
+    { 'days.breakfast.dishId': id },
+    { 'days.morningSnack.dishId': id },
+    { 'days.afternoonSnack.dishId': id },
+    { 'days.dinner.dishId': id },
+    { 'days.breakfast.items.dishId': id },
+    { 'days.morningSnack.items.dishId': id },
+    { 'days.afternoonSnack.items.dishId': id },
+    { 'days.dinner.items.dishId': id },
+    { 'days.lunch.mainDish.dishId': id },
+    { 'days.lunch.stirFryDish.dishId': id },
+    { 'days.lunch.soupDish.dishId': id },
+    { 'days.lunch.dessert.dishId': id },
+    { 'days.lunch.mainDishes.dishId': id },
+    { 'days.lunch.stirFryDishes.dishId': id },
+    { 'days.lunch.soupDishes.dishId': id },
+    { 'days.lunch.desserts.dishId': id },
+    { 'allergySubstitutions.dishId': id },
+    { 'allergySubstitutions.replacementDishId': id },
+    { 'allergyWarnings.dishId': id },
+    { 'allergyWarnings.replacementDishId': id }
+];
+
 const deleteDish = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) {
@@ -2666,28 +2683,44 @@ const deleteDish = async (req, res) => {
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
 
         const id = dish._id;
-        const [hasMenuUsage, hasMenuIngredientUsage] = await Promise.all([
+        const todayStart = startOfWorkDate(getWorkDate());
+        const dishMenuRefOr = buildDishMenuRefOrConditions(id);
+
+        // Chặn xóa hoặc ngừng món nếu đang nằm trong thực đơn đang mở/chờ duyệt hoặc thực đơn đã công bố còn hiệu lực
+        const hasActiveMenuUsage = await Menu.exists({
+            ...tenantFilter,
+            $and: [
+                {
+                    $or: [
+                        { status: { $in: ['draft', 'pending_approval'] } },
+                        { status: 'published', endDate: { $gte: todayStart } }
+                    ]
+                },
+                { $or: dishMenuRefOr }
+            ]
+        });
+        if (hasActiveMenuUsage) {
+            return res.status(409).json({
+                message: 'Không thể xóa món ăn đang được sử dụng trong thực đơn đang mở, chờ duyệt hoặc đang công bố còn hiệu lực (kể cả khay thay thế dị ứng). Vui lòng thay thế món trong thực đơn trước.'
+            });
+        }
+
+        const [hasHistoricalMenuUsage, hasMenuIngredientUsage, hasFoodSampleUsage] = await Promise.all([
             Menu.exists({
                 ...tenantFilter,
-                $or: [
-                    { 'days.breakfast.dishId': id }, { 'days.morningSnack.dishId': id }, { 'days.afternoonSnack.dishId': id },
-                    { 'days.breakfast.items.dishId': id }, { 'days.morningSnack.items.dishId': id }, { 'days.afternoonSnack.items.dishId': id },
-                    { 'days.lunch.mainDish.dishId': id }, { 'days.lunch.stirFryDish.dishId': id }, { 'days.lunch.soupDish.dishId': id }, { 'days.lunch.dessert.dishId': id },
-                    { 'days.lunch.mainDishes.dishId': id }, { 'days.lunch.stirFryDishes.dishId': id }, { 'days.lunch.soupDishes.dishId': id }, { 'days.lunch.desserts.dishId': id },
-                    { 'allergySubstitutions.dishId': id }, { 'allergySubstitutions.replacementDishId': id },
-                    { 'allergyWarnings.dishId': id }, { 'allergyWarnings.replacementDishId': id }
-                ]
+                $or: dishMenuRefOr
             }),
-            MenuIngredient.exists({ dishId: id, ...tenantFilter })
+            MenuIngredient.exists({ dishId: id, ...tenantFilter }),
+            FoodSample.exists({ dishName: dish.name, ...tenantFilter })
         ]);
 
-        if (hasMenuUsage || hasMenuIngredientUsage) {
+        if (hasHistoricalMenuUsage || hasMenuIngredientUsage || hasFoodSampleUsage) {
             dish.status = 'inactive';
             await dish.save();
             return res.json({
                 success: true,
                 action: 'deactivated',
-                message: 'Món đã được dùng trong thực đơn hoặc khay thay thế dị ứng nên được ngừng sử dụng để giữ lịch sử và cảnh báo dị ứng.'
+                message: 'Món đã có lịch sử sử dụng trong thực đơn hoặc sổ lưu mẫu nên được ngừng sử dụng để bảo toàn dữ liệu và cảnh báo dị ứng.'
             });
         }
 
@@ -2994,17 +3027,41 @@ const deleteIngredient = async (req, res) => {
         });
         if (!ingredient) return res.status(404).json({ message: 'Không tìm thấy nguyên liệu' });
 
-        const hasInventoryOrRecipeHistory = await Inventory.exists({ ingredientId: ingredient._id, ...tenantFilter })
-            || await InventoryTransaction.exists({ ingredientId: ingredient._id, ...tenantFilter })
-            || await Dish.exists({ 'ingredients.ingredientId': ingredient._id, ...tenantFilter });
+        const [hasAvailableStock, usedInActiveDish] = await Promise.all([
+            Inventory.exists({
+                ...tenantFilter,
+                ingredientId: ingredient._id,
+                quantity: { $gt: 0 },
+                status: { $in: ['available', 'near_expiry'] }
+            }),
+            Dish.exists({
+                ...tenantFilter,
+                status: 'active',
+                'ingredients.ingredientId': ingredient._id
+            })
+        ]);
+        if (hasAvailableStock || usedInActiveDish) {
+            return res.status(409).json({
+                message: usedInActiveDish
+                    ? 'Không thể xóa nguyên liệu đang nằm trong công thức của món ăn đang hoạt động. Vui lòng cập nhật công thức món ăn trước.'
+                    : 'Không thể xóa nguyên liệu khi vẫn còn lô hàng tồn kho khả dụng. Vui lòng xuất dùng hoặc lập biên bản xử lý hết tồn kho trước.'
+            });
+        }
 
-        if (hasInventoryOrRecipeHistory) {
+        const [hasInvHistory, hasTxHistory, hasDishHistory, hasMenuIngHistory] = await Promise.all([
+            Inventory.exists({ ingredientId: ingredient._id, ...tenantFilter }),
+            InventoryTransaction.exists({ ingredientId: ingredient._id, ...tenantFilter }),
+            Dish.exists({ 'ingredients.ingredientId': ingredient._id, ...tenantFilter }),
+            MenuIngredient.exists({ ingredientId: ingredient._id, ...tenantFilter })
+        ]);
+
+        if (hasInvHistory || hasTxHistory || hasDishHistory || hasMenuIngHistory) {
             ingredient.status = 'inactive';
             await ingredient.save();
             return res.json({
                 success: true,
                 action: 'deactivated',
-                message: 'Nguyên liệu đang gắn với món ăn hoặc lịch sử kho nên được ngừng sử dụng để bảo toàn dữ liệu truy xuất.'
+                message: 'Nguyên liệu đã có lịch sử gắn với món ăn hoặc sổ kho nên được ngừng sử dụng để bảo toàn dữ liệu truy xuất.'
             });
         }
 
@@ -3909,14 +3966,34 @@ const deleteSupplier = async (req, res) => {
         const supplier = await Supplier.findOne({ _id: req.params.id, ...tenantFilter });
         if (!supplier) return res.status(404).json({ message: 'Không tìm thấy nhà cung cấp' });
 
-        const hasOpenOrder = await PurchaseOrder.exists({
-            supplierId: supplier._id,
-            status: 'ordered',
-            ...tenantFilter
-        });
-        if (hasOpenOrder) {
+        const [hasOpenOrder, hasUnpaidDebtOrder, hasActiveKitchenRequest] = await Promise.all([
+            PurchaseOrder.exists({
+                supplierId: supplier._id,
+                status: { $in: ['pending', 'ordered'] },
+                ...tenantFilter
+            }),
+            PurchaseOrder.exists({
+                supplierId: supplier._id,
+                status: 'delivered',
+                totalAmount: { $gt: 0 },
+                $expr: { $lt: [{ $ifNull: ['$paidAmount', 0] }, '$totalAmount'] },
+                ...tenantFilter
+            }),
+            KitchenRequest.exists({
+                'items.supplierId': supplier._id,
+                status: { $in: ['pending', 'approved'] },
+                ...tenantFilter
+            })
+        ]);
+
+        if (hasOpenOrder || hasUnpaidDebtOrder || hasActiveKitchenRequest) {
+            const blockerReason = hasOpenOrder
+                ? 'đang có đơn đặt hàng chờ giao'
+                : hasUnpaidDebtOrder
+                    ? 'đang còn đơn hàng đã giao nhưng chưa thanh toán hết công nợ'
+                    : 'đang có phiếu đề xuất mua sắm bếp chờ xử lý / chưa hoàn tất';
             return res.status(409).json({
-                message: 'Nhà cung cấp đang có đơn đặt hàng chờ giao. Vui lòng hoàn tất hoặc hủy đơn đặt hàng trước khi xóa/ngừng hợp tác.'
+                message: `Không thể xóa hoặc ngừng hợp tác nhà cung cấp "${supplier.name}" vì ${blockerReason}. Vui lòng tất toán hoặc hoàn tất chứng từ trước.`
             });
         }
 
@@ -4015,21 +4092,31 @@ const updateEquipment = async (req, res) => {
 };
 
 /**
- * Xóa thiết bị nhà bếp nhập nhầm hoặc ngừng sử dụng (`DELETE /api/nutrition/equipment/:id`).
+ * Xóa thiết bị nhà bếp nhập nhầm (`DELETE /api/nutrition/equipment/:id`).
+ * Nếu thiết bị đã phát sinh nhật ký bảo trì / vệ sinh thì chặn xóa cứng để bảo toàn hồ sơ VSATTP.
  */
 const deleteEquipment = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({ message: 'ID thiết bị bếp không hợp lệ' });
         }
-        const deleted = await KitchenEquipment.findOneAndDelete({
+        const tenantFilter = buildTenantFilter(req);
+        const eq = await KitchenEquipment.findOne({
             _id: req.params.id,
-            ...buildTenantFilter(req)
+            ...tenantFilter
         });
-        if (!deleted) return res.status(404).json({ message: 'Không tìm thấy thiết bị bếp' });
-        res.json({ success: true, message: `Đã xóa thiết bị "${deleted.name}" khỏi danh mục bếp.` });
+        if (!eq) return res.status(404).json({ message: 'Không tìm thấy thiết bị bếp' });
+
+        if (Array.isArray(eq.maintenanceLogs) && eq.maintenanceLogs.length > 0) {
+            return res.status(409).json({
+                message: `Thiết bị "${eq.name}" đã có ${eq.maintenanceLogs.length} lượt ghi nhận vệ sinh / bảo dưỡng nên không thể xóa vĩnh viễn. Vui lòng chuyển trạng thái thiết bị sang Ngừng sử dụng (inactive) để bảo toàn lịch sử bảo trì.`
+            });
+        }
+
+        await eq.deleteOne();
+        return res.json({ success: true, action: 'deleted', message: `Đã xóa thiết bị "${eq.name}" khỏi danh mục bếp.` });
     } catch {
-        res.status(500).json({ message: 'Không thể xóa thiết bị bếp lúc này' });
+        return res.status(500).json({ message: 'Không thể xóa thiết bị bếp lúc này' });
     }
 };
 
@@ -4153,59 +4240,174 @@ const updateKitchenStaff = async (req, res) => {
 };
 
 /**
- * Xóa bản ghi thành viên Tổ Bếp nhập nhầm (`DELETE /api/nutrition/staff/:id`).
+ * Xóa bản ghi thành viên Tổ Bếp nhập nhầm hoặc chuyển sang ngừng hoạt động nếu đã đứng tên sổ ATTP (`DELETE /api/nutrition/staff/:id`).
  */
 const deleteKitchenStaff = async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({ message: 'ID nhân viên bếp không hợp lệ' });
         }
-        const deleted = await KitchenStaff.findOneAndDelete({
+        const tenantFilter = buildTenantFilter(req);
+        const staff = await KitchenStaff.findOne({
             _id: req.params.id,
-            ...buildTenantFilter(req)
+            ...tenantFilter
+        }).lean();
+        if (!staff) return res.status(404).json({ message: 'Không tìm thấy thành viên bếp' });
+
+        const cleanFullName = String(staff.fullName || '').trim();
+        const exactNameRegex = cleanFullName ? { $regex: `^${escapeRegex(cleanFullName)}$`, $options: 'i' } : null;
+
+        const sampleOrConditions = [
+            ...(staff.userId ? [{ storedBy: staff.userId }, { disposedBy: staff.userId }] : []),
+            ...(exactNameRegex
+                ? [
+                    { storedByName: exactNameRegex },
+                    { disposedByName: exactNameRegex },
+                    { witnessName: exactNameRegex },
+                    { disposeWitnessName: exactNameRegex }
+                ]
+                : [])
+        ];
+        const inspectionOrConditions = [
+            ...(staff.userId ? [{ inspectorId: staff.userId }, { 'stageHistory.userId': staff.userId }] : []),
+            ...(exactNameRegex ? [{ inspectorName: exactNameRegex }] : [])
+        ];
+
+        const [inFoodSample, inFoodInspection] = await Promise.all([
+            sampleOrConditions.length > 0
+                ? FoodSample.exists({ ...tenantFilter, $or: sampleOrConditions })
+                : Promise.resolve(null),
+            inspectionOrConditions.length > 0
+                ? FoodInspection.exists({ ...tenantFilter, $or: inspectionOrConditions })
+                : Promise.resolve(null)
+        ]);
+
+        if (inFoodSample || inFoodInspection) {
+            const deactivated = await KitchenStaff.findOneAndUpdate(
+                { _id: staff._id, ...tenantFilter },
+                { $set: { status: 'inactive' } },
+                { returnDocument: 'after' }
+            ).lean();
+            return res.json({
+                success: true,
+                action: 'deactivated',
+                message: `Thành viên "${staff.fullName}" đã đứng tên trong Sổ lưu mẫu 24h hoặc Sổ kiểm thực 3 bước nên được chuyển sang Ngừng hoạt động (inactive) để bảo toàn hồ sơ pháp lý QĐ 1246/QĐ-BYT.`,
+                data: withKitchenStaffCompliance(deactivated)
+            });
+        }
+
+        await KitchenStaff.deleteOne({ _id: staff._id, ...tenantFilter });
+        return res.json({
+            success: true,
+            action: 'deleted',
+            message: `Đã xóa hồ sơ thành viên "${staff.fullName}" khỏi Tổ Bếp.`
         });
-        if (!deleted) return res.status(404).json({ message: 'Không tìm thấy thành viên bếp' });
-        res.json({ success: true, message: `Đã xóa hồ sơ thành viên "${deleted.fullName}" khỏi Tổ Bếp.` });
     } catch {
-        res.status(500).json({ message: 'Không thể xóa thành viên bếp lúc này' });
+        return res.status(500).json({ message: 'Không thể xóa thành viên bếp lúc này' });
     }
 };
 
 /**
  * Đồng bộ tự động nhân sự thuộc Bộ phận Bếp từ Hồ sơ Nhân sự (`Employee`) và Tài khoản (`role: 'chef'`)
  * vào danh sách Tổ Bếp (`POST /api/nutrition/staff/sync-from-hr`).
- * // NOTE: Gom truy vấn song song bằng `Promise.all` và ghi hàng loạt bằng `insertMany` để tránh N+1.
+ * - Cập nhật đồng bộ cả các bản ghi `KitchenStaff` đã tồn tại (họ tên, SĐT, chức vụ, và chuyển `status = 'inactive'`
+ *   khi hồ sơ `Employee` đã `resigned` hoặc tài khoản `User` không còn `active`).
+ * - Thêm mới các nhân sự bếp đang làm việc chưa có trong Tổ Bếp.
+ * // NOTE: Gom truy vấn bằng `Promise.all` và ghi hàng loạt bằng `bulkWrite` / `insertMany` để tránh N+1.
  */
 const syncKitchenStaffFromHr = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
 
-        // Bước 1: Đọc song song danh sách Tổ Bếp hiện tại, Nhân sự thuộc khối Bếp và Tài khoản role chef
-        const [existingStaff, hrKitchenEmployees, chefUsers] = await Promise.all([
-            KitchenStaff.find(tenantFilter).select('userId staffCode fullName position').lean(),
+        // Bước 1: Đọc danh sách Tổ Bếp hiện tại, toàn bộ Nhân sự khối Bếp (kể cả đã nghỉ việc) và toàn bộ Tài khoản role chef
+        const [existingStaff, baseKitchenEmployees, baseChefUsers] = await Promise.all([
+            KitchenStaff.find(tenantFilter)
+                .select('_id userId staffCode fullName phone position status')
+                .lean(),
             Employee.find({
                 ...tenantFilter,
-                status: { $ne: 'resigned' },
                 $or: [
                     { position: { $in: ['head_chef', 'chef', 'kitchen_helper'] } },
                     { departmentCode: 'KITCHEN' }
                 ]
-            }).select('userId employeeCode fullName phone position status').lean(),
+            })
+                .select('userId employeeCode fullName phone position departmentCode status')
+                .lean(),
             User.find({
                 ...tenantFilter,
-                role: 'chef',
-                status: 'active'
-            }).select('_id username profile employeeInfo').lean()
+                role: 'chef'
+            })
+                .select('_id username role status profile employeeInfo')
+                .lean()
         ]);
 
-        const usedUserIds = new Set(existingStaff.map((s) => (s.userId ? String(s.userId) : '')).filter(Boolean));
-        const usedCodes = new Set(existingStaff.map((s) => String(s.staffCode || '').toUpperCase()).filter(Boolean));
-        let hasHeadChef = existingStaff.some((s) => s.position === 'head_chef');
+        // Bổ sung 1 lượt truy vấn gộp ($in) nếu có thành viên Tổ Bếp cũ đã chuyển bộ phận/đổi role để vẫn đồng bộ được trạng thái
+        const seenEmpCodes = new Set(baseKitchenEmployees.map((e) => String(e.employeeCode || '').toUpperCase()).filter(Boolean));
+        const seenEmpUserIds = new Set(baseKitchenEmployees.map((e) => (e.userId ? String(e.userId) : '')).filter(Boolean));
+        const seenUserIds = new Set(baseChefUsers.map((u) => String(u._id)));
 
-        const mapHrPosToKitchenPos = (pos) => {
-            if (pos === 'head_chef') return 'head_chef';
+        const extraStaffUserIds = existingStaff
+            .map((s) => (s.userId ? String(s.userId) : ''))
+            .filter((uid) => uid && (!seenEmpUserIds.has(uid) || !seenUserIds.has(uid)));
+        const extraEmpLinkedUserIds = baseKitchenEmployees
+            .map((e) => (e.userId ? String(e.userId) : ''))
+            .filter((uid) => uid && !seenUserIds.has(uid));
+        const missingUserIdsToFetch = [...new Set([...extraStaffUserIds, ...extraEmpLinkedUserIds])].filter(
+            (uid) => !seenUserIds.has(uid)
+        );
+        const missingCodesToFetch = existingStaff
+            .map((s) => String(s.staffCode || '').toUpperCase())
+            .filter((code) => code && !seenEmpCodes.has(code));
+        const missingEmpUserIdsToFetch = existingStaff
+            .map((s) => (s.userId ? String(s.userId) : ''))
+            .filter((uid) => uid && !seenEmpUserIds.has(uid));
+
+        const [extraEmployees, extraUsers] = await Promise.all([
+            missingCodesToFetch.length > 0 || missingEmpUserIdsToFetch.length > 0
+                ? Employee.find({
+                    ...tenantFilter,
+                    $or: [
+                        ...(missingCodesToFetch.length > 0 ? [{ employeeCode: { $in: missingCodesToFetch } }] : []),
+                        ...(missingEmpUserIdsToFetch.length > 0 ? [{ userId: { $in: missingEmpUserIdsToFetch } }] : [])
+                    ]
+                })
+                    .select('userId employeeCode fullName phone position departmentCode status')
+                    .lean()
+                : Promise.resolve([]),
+            missingUserIdsToFetch.length > 0
+                ? User.find({
+                    ...tenantFilter,
+                    _id: { $in: missingUserIdsToFetch }
+                })
+                    .select('_id username role status profile employeeInfo')
+                    .lean()
+                : Promise.resolve([])
+        ]);
+
+        const allEmployees = [...baseKitchenEmployees, ...extraEmployees];
+        const allUsers = [...baseChefUsers, ...extraUsers];
+
+        const empByUserId = new Map();
+        const empByCode = new Map();
+        for (const emp of allEmployees) {
+            if (emp.userId) empByUserId.set(String(emp.userId), emp);
+            const code = String(emp.employeeCode || '').trim().toUpperCase();
+            if (code) empByCode.set(code, emp);
+        }
+        const userById = new Map(allUsers.map((u) => [String(u._id), u]));
+
+        let hasHeadChef = existingStaff.some((s) => s.position === 'head_chef' && s.status !== 'inactive' && s.status !== 'resigned');
+
+        const mapHrPosToKitchenPos = (pos, currentKitchenPos = '') => {
+            if (pos === 'head_chef') {
+                hasHeadChef = true;
+                return 'head_chef';
+            }
             if (pos === 'chef') {
+                if (currentKitchenPos === 'head_chef' || currentKitchenPos === 'sous_chef') {
+                    return currentKitchenPos;
+                }
                 if (!hasHeadChef) {
                     hasHeadChef = true;
                     return 'head_chef';
@@ -4213,9 +4415,70 @@ const syncKitchenStaffFromHr = async (req, res) => {
                 return 'sous_chef';
             }
             if (pos === 'cleaner') return 'cleaner';
-            return 'prep_cook';
+            if (pos === 'kitchen_helper') return 'prep_cook';
+            return currentKitchenPos || 'prep_cook';
         };
 
+        // Bước 2: Cập nhật đồng bộ các bản ghi KitchenStaff đã tồn tại (họ tên, SĐT, chức vụ, trạng thái inactive nếu resigned/inactive)
+        const bulkUpdateOps = [];
+        const usedUserIds = new Set();
+        const usedCodes = new Set();
+
+        for (const staff of existingStaff) {
+            const staffUid = staff.userId ? String(staff.userId) : '';
+            const staffCode = String(staff.staffCode || '').trim().toUpperCase();
+            if (staffUid) usedUserIds.add(staffUid);
+            if (staffCode) usedCodes.add(staffCode);
+
+            const matchedEmp = (staffUid && empByUserId.get(staffUid)) || (staffCode && empByCode.get(staffCode)) || null;
+            const resolvedUid = staffUid || (matchedEmp?.userId ? String(matchedEmp.userId) : '');
+            if (resolvedUid) usedUserIds.add(resolvedUid);
+            const matchedUser = resolvedUid ? userById.get(resolvedUid) : null;
+
+            if (!matchedEmp && !matchedUser) continue;
+
+            const nextFullName = String(matchedEmp?.fullName || matchedUser?.profile?.fullName || staff.fullName || '').trim() || staff.fullName;
+            const syncedPhone = String(matchedEmp?.phone || matchedUser?.profile?.phone || '').trim();
+            const nextPhone = syncedPhone || staff.phone || 'Chưa cập nhật';
+            const nextPosition = matchedEmp?.position
+                ? mapHrPosToKitchenPos(matchedEmp.position, staff.position)
+                : (matchedUser?.employeeInfo?.position
+                    ? mapHrPosToKitchenPos(matchedUser.employeeInfo.position, staff.position)
+                    : staff.position);
+
+            let nextStatus = staff.status || 'active';
+            const isEmpResigned = Boolean(matchedEmp && matchedEmp.status === 'resigned');
+            const isUserInactive = Boolean(matchedUser && matchedUser.status !== 'active');
+            if (isEmpResigned || isUserInactive) {
+                nextStatus = 'inactive';
+            } else if (matchedEmp?.status === 'on_leave') {
+                nextStatus = 'on_leave';
+            } else {
+                nextStatus = 'active';
+            }
+
+            const setFields = {};
+            if (nextFullName !== staff.fullName) setFields.fullName = nextFullName;
+            if (nextPhone !== staff.phone) setFields.phone = nextPhone;
+            if (nextPosition !== staff.position) setFields.position = nextPosition;
+            if (nextStatus !== staff.status) setFields.status = nextStatus;
+            if (!staff.userId && matchedEmp?.userId) setFields.userId = matchedEmp.userId;
+
+            if (Object.keys(setFields).length > 0) {
+                bulkUpdateOps.push({
+                    updateOne: {
+                        filter: { _id: staff._id, ...tenantFilter },
+                        update: { $set: setFields }
+                    }
+                });
+            }
+        }
+
+        if (bulkUpdateOps.length > 0) {
+            await KitchenStaff.bulkWrite(bulkUpdateOps, { ordered: false });
+        }
+
+        // Bước 3: Thêm mới các nhân sự bếp đang làm việc (chưa resigned & tài khoản nếu có phải đang active)
         const docsToInsert = [];
         let autoSeq = existingStaff.length + 1;
 
@@ -4234,9 +4497,13 @@ const syncKitchenStaffFromHr = async (req, res) => {
             return generated;
         };
 
-        // Bước 2: Ưu tiên đồng bộ từ bảng Nhân sự (Employee) vì có sẵn mã NV, SĐT và chức danh
-        for (const emp of hrKitchenEmployees) {
+        for (const emp of baseKitchenEmployees) {
+            if (emp.status === 'resigned') continue;
             const uid = emp.userId ? String(emp.userId) : '';
+            if (uid) {
+                const linkedUsr = userById.get(uid);
+                if (linkedUsr && linkedUsr.status !== 'active') continue;
+            }
             const empCode = String(emp.employeeCode || '').trim().toUpperCase();
             if ((uid && usedUserIds.has(uid)) || (empCode && usedCodes.has(empCode))) continue;
             if (uid) usedUserIds.add(uid);
@@ -4253,8 +4520,9 @@ const syncKitchenStaffFromHr = async (req, res) => {
             });
         }
 
-        // Bước 3: Bổ sung các tài khoản có role `chef` chưa có hồ sơ Employee tương ứng
-        for (const usr of chefUsers) {
+        // Bước 4: Bổ sung các tài khoản có role `chef` đang active chưa có hồ sơ Employee tương ứng
+        for (const usr of baseChefUsers) {
+            if (usr.status !== 'active') continue;
             const uid = String(usr._id);
             if (usedUserIds.has(uid)) continue;
             usedUserIds.add(uid);
@@ -4280,11 +4548,11 @@ const syncKitchenStaffFromHr = async (req, res) => {
         return res.json({
             success: true,
             syncedCount: docsToInsert.length,
+            updatedCount: bulkUpdateOps.length,
             count: updatedList.length,
-            message: docsToInsert.length > 0
-                ? `Đã đồng bộ thêm ${docsToInsert.length} nhân sự bếp từ Hồ sơ Nhà trường vào Tổ Bếp.`
-                : 'Tất cả nhân sự bếp và tài khoản Bếp của trường đều đã có trong danh sách Tổ Bếp.',
-            // Nhân sự đồng bộ mới mặc định "Chưa có giấy tờ" cho tới khi Bếp trưởng nhập giấy ATTP & giấy khám sức khỏe.
+            message: docsToInsert.length > 0 || bulkUpdateOps.length > 0
+                ? `Đã đồng bộ Tổ Bếp thành công (thêm mới ${docsToInsert.length}, cập nhật ${bulkUpdateOps.length} nhân sự).`
+                : 'Tất cả nhân sự bếp và tài khoản Bếp của trường đều đã đồng bộ mới nhất trong Tổ Bếp.',
             data: updatedList.map((s) => withKitchenStaffCompliance(s))
         });
     } catch (err) {
@@ -4788,6 +5056,7 @@ const createKitchenRequest = async (req, res) => {
             return res.status(400).json({ message: 'Thiếu thông tin đề xuất mua sắm' });
         }
         const tenantFilter = buildTenantFilter(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
         const supplierIds = [...new Set(items.map((it) => it?.supplierId).filter(Boolean).map(String))];
         if (supplierIds.length > 0) {
             if (supplierIds.some((sid) => !isValidObjectId(sid))) {
@@ -4804,20 +5073,49 @@ const createKitchenRequest = async (req, res) => {
             supplierId: it?.supplierId && isValidObjectId(it.supplierId) ? it.supplierId : undefined
         }));
         const totalEstimatedCost = sanitizedItems.reduce((sum, it) => sum + (Number(it.estimatedCost) || 0), 0);
+        const requesterName = req.user.profile?.fullName || req.user.username;
 
         const request = await KitchenRequest.create({
-            tenantId: req.tenantId || req.user?.tenantId,
+            ...(tenantId ? { tenantId } : {}),
             requestCode: String(requestCode).trim().toUpperCase(),
             requestType: requestType || 'ingredient_purchase',
             title,
             requestedBy: req.user._id,
-            requestedByName: req.user.profile?.fullName || req.user.username,
+            requestedByName: requesterName,
             items: sanitizedItems,
             totalEstimatedCost,
             priority: priority || 'medium',
             neededByDate: neededByDate ? new Date(neededByDate) : null,
             status: 'pending'
         });
+
+        // Gửi thông báo trình duyệt tới Hiệu trưởng & Quản trị trường trong cùng tenant
+        try {
+            const approvers = await User.find({
+                ...tenantFilter,
+                status: 'active',
+                role: { $in: ['principal', 'admin'] },
+                _id: { $ne: req.user._id }
+            }).select('_id').lean();
+            if (approvers.length > 0) {
+                const costText = totalEstimatedCost > 0 ? ` (Dự toán: ${totalEstimatedCost.toLocaleString('vi-VN')}đ)` : '';
+                await Notification.insertMany(
+                    approvers.map((u) => ({
+                        ...(tenantId ? { tenantId } : {}),
+                        recipientId: u._id,
+                        createdBy: req.user._id,
+                        title: `Đề xuất bếp chờ phê duyệt (${request.requestCode})`,
+                        message: `${requesterName} vừa gửi phiếu đề xuất "${request.title}"${costText} trình Ban Giám hiệu phê duyệt.`,
+                        type: 'nutrition',
+                        link: '/nutrition?tab=equipment',
+                        metadata: { kitchenRequestId: request._id, requestCode: request.requestCode }
+                    })),
+                    { ordered: false }
+                );
+            }
+        } catch (notifyErr) {
+            console.error('Không thể gửi thông báo trình duyệt đề xuất bếp:', notifyErr);
+        }
 
         res.status(201).json({ success: true, message: 'Đã gửi đề xuất mua sắm cho nhà bếp', data: request });
     } catch (err) {
@@ -4833,35 +5131,138 @@ const approveKitchenRequest = async (req, res) => {
             return res.status(400).json({ message: 'Trạng thái chỉ có thể là approved hoặc rejected' });
         }
 
-        const request = await KitchenRequest.findOne({ _id: req.params.id, ...buildTenantFilter(req) });
+        const tenantFilter = buildTenantFilter(req);
+        const request = await KitchenRequest.findOne({ _id: req.params.id, ...tenantFilter });
         if (!request) return res.status(404).json({ message: 'Không tìm thấy phiếu đề xuất' });
         if (request.status !== 'pending') {
             return res.status(409).json({ message: 'Phiếu đề xuất này đã được xử lý trước đó' });
         }
 
+        const now = new Date();
         request.status = status;
         request.approvedBy = req.user._id;
         request.approvedByName = req.user.profile?.fullName || req.user.username;
         request.approvalNotes = String(approvalNotes || '').trim().slice(0, 500);
         await request.save();
 
-        // Gửi thông báo kết quả phê duyệt về cho người lập phiếu (Bếp trưởng) trong cùng tenant
-        if (request.requestedBy) {
+        const tenantId = req.tenantId || req.user?.tenantId || request.tenantId || null;
+
+        // Khi phê duyệt đề xuất bếp: tự động liên thông sang ProcurementRequest (status: 'approved_l2') để Kế toán lập PurchaseOrder
+        let linkedProcurementRequestId = null;
+        if (status === 'approved' && Array.isArray(request.items) && request.items.length > 0) {
             try {
-                const tenantId = req.tenantId || req.user?.tenantId || request.tenantId;
-                const noteSuffix = request.approvalNotes ? ` Ghi chú: ${request.approvalNotes}` : '';
-                await Notification.create({
+                const codeMarker = `[${request.requestCode}]`;
+                const existingProcReq = await ProcurementRequest.findOne({
+                    ...tenantFilter,
+                    reason: { $regex: `^${escapeRegex(codeMarker)}` }
+                }).select('_id').lean();
+
+                if (existingProcReq) {
+                    linkedProcurementRequestId = existingProcReq._id;
+                } else {
+                    const mappedCategory = ['equipment_repair', 'equipment_new', 'cleaning_supplies'].includes(request.requestType)
+                        ? 'equipment'
+                        : 'food';
+                    const mappedUrgency = request.priority === 'urgent'
+                        ? 'critical'
+                        : request.priority === 'high'
+                            ? 'urgent'
+                            : 'normal';
+                    const mappedItems = request.items.map((it) => {
+                        const rawQty = Number(it.quantity) || 1;
+                        const normalizedQty = rawQty >= 1 ? rawQty : 1;
+                        const totalEst = Math.max(0, Number(it.estimatedCost) || 0);
+                        const unitEst = rawQty >= 1 ? Math.round(totalEst / rawQty) : totalEst;
+                        const itemName = rawQty >= 1
+                            ? String(it.name || 'Mặt hàng bếp').trim()
+                            : `${rawQty} ${it.unit || ''} ${String(it.name || 'Mặt hàng bếp').trim()}`.trim();
+                        return {
+                            itemName,
+                            quantity: normalizedQty,
+                            unit: String(it.unit || 'lô').trim(),
+                            estimatedPrice: unitEst,
+                            totalEstimated: totalEst,
+                            note: String(it.notes || '').trim()
+                        };
+                    });
+
+                    const createdProc = await ProcurementRequest.create({
+                        ...(tenantId ? { tenantId } : {}),
+                        requesterId: request.requestedBy,
+                        requesterName: request.requestedByName,
+                        requesterDepartment: 'Bếp ăn Bán trú',
+                        category: mappedCategory,
+                        items: mappedItems,
+                        totalEstimatedCost: Number(request.totalEstimatedCost) || 0,
+                        urgency: mappedUrgency,
+                        reason: `${codeMarker} ${request.title}`.slice(0, 1000),
+                        status: 'approved_l2',
+                        approverLevel1: req.user._id,
+                        approverLevel1Name: request.approvedByName,
+                        approverLevel1At: now,
+                        approverLevel2: req.user._id,
+                        approverLevel2Name: request.approvedByName,
+                        approverLevel2At: now,
+                        approvalNote: request.approvalNotes || ''
+                    });
+                    linkedProcurementRequestId = createdProc._id;
+                }
+            } catch (procErr) {
+                console.error('Không thể tự động tạo đề xuất mua sắm liên thông từ bếp:', procErr);
+            }
+        }
+
+        // Gửi thông báo kết quả phê duyệt về cho người lập phiếu (Bếp trưởng) và Kế toán (khi được duyệt) trong cùng tenant
+        try {
+            const noteSuffix = request.approvalNotes ? ` Ghi chú: ${request.approvalNotes}` : '';
+            const notifDocs = [];
+            const seenRecipientIds = new Set();
+
+            if (request.requestedBy && String(request.requestedBy) !== String(req.user._id)) {
+                seenRecipientIds.add(String(request.requestedBy));
+                notifDocs.push({
                     ...(tenantId ? { tenantId } : {}),
                     recipientId: request.requestedBy,
                     title: status === 'approved' ? 'Đề xuất mua sắm bếp đã được duyệt' : 'Đề xuất mua sắm bếp bị từ chối',
                     message: `Phiếu "${request.title || request.requestCode}" đã được ${request.approvedByName} ${status === 'approved' ? 'phê duyệt' : 'từ chối'}.${noteSuffix}`,
                     type: 'nutrition',
                     link: '/nutrition?tab=equipment',
-                    createdBy: req.user._id
+                    createdBy: req.user._id,
+                    metadata: { kitchenRequestId: request._id, procurementRequestId: linkedProcurementRequestId }
                 });
-            } catch (notifyErr) {
-                console.error('Không thể gửi thông báo duyệt phiếu đề xuất bếp:', notifyErr);
             }
+
+            if (status === 'approved') {
+                const accountants = await User.find({
+                    ...tenantFilter,
+                    status: 'active',
+                    role: 'accountant',
+                    _id: { $ne: req.user._id }
+                }).select('_id').lean();
+                const costText = request.totalEstimatedCost > 0
+                    ? ` (Dự toán: ${Number(request.totalEstimatedCost).toLocaleString('vi-VN')}đ)`
+                    : '';
+                for (const acc of accountants) {
+                    if (seenRecipientIds.has(String(acc._id))) continue;
+                    seenRecipientIds.add(String(acc._id));
+                    notifDocs.push({
+                        ...(tenantId ? { tenantId } : {}),
+                        recipientId: acc._id,
+                        title: `Đề xuất mua sắm Bếp đã duyệt (${request.requestCode})`,
+                        message: `${request.approvedByName} đã phê duyệt phiếu đề xuất "${request.title}"${costText} của bộ phận Bếp. Đã liên thông sang Mua sắm & Kế toán để lập đơn đặt hàng.`,
+                        type: 'finance',
+                        link: '/accounting/expenses',
+                        createdBy: req.user._id,
+                        metadata: { kitchenRequestId: request._id, procurementRequestId: linkedProcurementRequestId }
+                    });
+                }
+            }
+
+            if (notifDocs.length > 0) {
+                await Notification.insertMany(notifDocs, { ordered: false });
+            }
+        } catch (notifyErr) {
+            console.error('Không thể gửi thông báo duyệt phiếu đề xuất bếp:', notifyErr);
         }
 
         res.json({ success: true, message: `Đã ${status === 'approved' ? 'duyệt' : 'từ chối'} đề xuất`, data: request });

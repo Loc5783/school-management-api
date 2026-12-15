@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { registerConfirmDialogListener } from '../utils/confirmDialog';
+import {
+  captureCurrentActionTrigger,
+  refreshActionTriggerAfterConfirm
+} from '../utils/actionProgressGuard';
 
 const TONE_STYLES = {
   danger: {
@@ -39,7 +43,9 @@ export default function ConfirmDialogHost() {
 
   useEffect(() => {
     registerConfirmDialogListener((request) => {
-      setQueue((prev) => [...prev, request]);
+      // Lưu lại nút hành động gốc tại đúng thời điểm gọi `confirmAction` trước khi tiêu điểm chuyển vào hộp thoại
+      const triggerSnapshot = captureCurrentActionTrigger();
+      setQueue((prev) => [...prev, { ...request, triggerSnapshot }]);
     });
     return () => registerConfirmDialogListener(null);
   }, []);
@@ -64,6 +70,9 @@ export default function ConfirmDialogHost() {
 
   const tone = TONE_STYLES[current.tone] || TONE_STYLES.warning;
   const closeWith = (result) => {
+    if (result) {
+      refreshActionTriggerAfterConfirm(current.triggerSnapshot);
+    }
     current.resolve(result);
     setQueue((prev) => prev.slice(1));
   };
@@ -128,6 +137,7 @@ export default function ConfirmDialogHost() {
           {current.mode !== 'alert' && (
             <button
               type="button"
+              data-no-progress="true"
               className="button button-secondary"
               style={{ minHeight: 42, padding: '0 18px', fontSize: 14.5 }}
               onClick={() => closeWith(false)}
@@ -138,6 +148,7 @@ export default function ConfirmDialogHost() {
           <button
             ref={confirmBtnRef}
             type="button"
+            data-no-progress="true"
             className={tone.confirmClass}
             style={{ minHeight: 42, padding: '0 20px', fontSize: 14.5 }}
             onClick={() => closeWith(true)}

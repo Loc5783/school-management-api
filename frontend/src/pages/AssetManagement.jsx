@@ -4,6 +4,23 @@ import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { getStoredUser } from '../utils/storage';
+import { getEffectivePosition, isVicePrincipal } from '../utils/roleWorkspaceConfig';
+
+const isKitchenHelperStaff = (u) =>
+  Boolean(u && u.role === 'chef' && getEffectivePosition(u) === 'kitchen_helper');
+
+const historyTagStyle = {
+  display: 'inline-block',
+  marginLeft: 6,
+  padding: '1px 7px',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  background: '#fffbeb',
+  color: '#b45309',
+  border: '1px solid #fde68a',
+  verticalAlign: 'middle'
+};
 import {
   addAssetMaintenance,
   approveProcurementRequest,
@@ -49,10 +66,18 @@ const requestStatus = (status) => ({
 }[status] || [status || 'Chờ phê duyệt', 'neutral']);
 
 export default function AssetManagement() {
-  const role = getStoredUser()?.role || '';
+  const storedUser = getStoredUser();
+  const role = storedUser?.role || '';
+  // Phó hiệu trưởng không duyệt ngân sách cấp 2, không lập đơn đặt hàng và không thanh lý tài sản
+  const isVicePrincipalUser = isVicePrincipal(storedUser);
+  // Nhân viên phụ bếp / cấp dưỡng không tạo đề xuất mua sắm tài sản
+  const isKitchenHelperUser = isKitchenHelperStaff(storedUser);
   const canManageAssets = ['admin', 'principal'].includes(role);
+  const canLiquidateAssets = canManageAssets && !isVicePrincipalUser;
   const canViewAssetsAndOrders = ['admin', 'principal', 'accountant'].includes(role);
-  const canReviewRequests = ['admin', 'principal'].includes(role);
+  const canManageOrders = ['admin', 'principal', 'accountant'].includes(role) && !isVicePrincipalUser;
+  const canReviewRequests = ['admin', 'principal'].includes(role) && !isVicePrincipalUser;
+  const canCreateRequests = !isKitchenHelperUser;
   const [activeTab, setActiveTab] = useState(canViewAssetsAndOrders ? 'assets' : 'requests');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -68,6 +93,7 @@ export default function AssetManagement() {
   const [editingOrder, setEditingOrder] = useState(null);
   const [orderDraft, setOrderDraft] = useState(null);
   const [suppliers, setSuppliers] = useState([]);
+  const [suppliersLoaded, setSuppliersLoaded] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [liquidateModal, setLiquidateModal] = useState({ open: false, assetId: '', assetName: '', reason: '' });
   const [approveModal, setApproveModal] = useState({
@@ -93,14 +119,21 @@ export default function AssetManagement() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [assetRes, requestRes, orderRes] = await Promise.all([
+      const [assetRes, requestRes, orderRes, supplierRes] = await Promise.all([
         canViewAssetsAndOrders ? getAssets() : Promise.resolve({ data: { data: [] } }),
         getProcurementRequests(),
-        canViewAssetsAndOrders ? getPurchaseOrders() : Promise.resolve({ data: { data: [] } })
+        canViewAssetsAndOrders ? getPurchaseOrders() : Promise.resolve({ data: { data: [] } }),
+        canViewAssetsAndOrders
+          ? getProcurementSuppliers().catch(() => ({ data: { data: null } }))
+          : Promise.resolve({ data: { data: null } })
       ]);
       setAssets(assetRes.data.data || []);
       setRequests(requestRes.data.data || []);
       setOrders(orderRes.data.data || []);
+      if (Array.isArray(supplierRes.data?.data)) {
+        setSuppliers(supplierRes.data.data);
+        setSuppliersLoaded(true);
+      }
     } catch (err) {
       console.error('Lỗi tải dữ liệu cơ sở vật chất:', err);
       feedback('error', err.response?.data?.message || 'Không thể tải dữ liệu cơ sở vật chất.');
@@ -108,6 +141,30 @@ export default function AssetManagement() {
       setLoading(false);
     }
   }, [canViewAssetsAndOrders]);
+
+  const activeSupplierIds = useMemo(
+    () => new Set(suppliers.map((sup) => String(sup?._id || '')).filter(Boolean)),
+    [suppliers]
+  );
+
+  const resolveOrderSupplierInfo = useCallback(
+    (order) => {
+      const rawSupplierId = order?.supplierId?._id || order?.supplierId || '';
+      const name =
+        order?.supplierId?.name || order?.supplierName || 'Chưa xác định nhà cung cấp';
+      const explicitInactive =
+        (order?.supplierStatus && order.supplierStatus !== 'active') ||
+        (order?.supplierId?.status && order.supplierId.status !== 'active') ||
+        order?.supplierId?.isActive === false;
+      const missingFromActiveSuppliers =
+        Boolean(rawSupplierId) && suppliersLoaded && !activeSupplierIds.has(String(rawSupplierId));
+      return {
+        name,
+        isInactive: Boolean(explicitInactive || missingFromActiveSuppliers)
+      };
+    },
+    [activeSupplierIds, suppliersLoaded]
+  );
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { loadData(); }, [loadData]);
@@ -445,7 +502,7 @@ export default function AssetManagement() {
           <button type="button" className="button button-soft-blue" onClick={loadData} disabled={loading || submitting}>
             <Icon name="refresh" size={16} /> Làm mới
           </button>
-          {activeTab === 'requests' && (
+          {activeTab === 'requests' && canCreateRequests && (
             <button type="button" className="button button-emerald" onClick={() => setShowRequestModal(true)} disabled={submitting}>
               <Icon name="plus" size={17} /> Tạo đề xuất mua sắm mới
             </button>
@@ -511,17 +568,17 @@ export default function AssetManagement() {
         {loading ? <section className="asset-panel asset-loading"><span className="loading-orb" /> Đang cập nhật dữ liệu vận hành...</section> : <>
           {activeTab === 'assets' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">DANH MỤC TRUNG TÂM</p><h2>Tài sản & thiết bị</h2><p>Mỗi tài sản có vị trí sử dụng, trạng thái và nhật ký bảo trì riêng.</p></div><span className="history-count">{assets.length} tài sản</span></div>
-            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); const canHardDelete = role === 'admin' && !asset.purchaseOrderId && !(asset.maintenanceHistory?.length > 0); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}</small></td><td><span className="asset-location">{asset.location || 'Chưa xếp vị trí'}</span></td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button><button className="danger" disabled={submitting} onClick={() => openLiquidateModal(asset)}>Thanh lý</button>{canHardDelete && <button className="danger" disabled={submitting} onClick={() => handleDeleteAsset(asset)}>Xóa</button>}</> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
+            {assets.length ? <div className="asset-table-wrap"><table className="asset-table"><thead><tr><th>TÀI SẢN</th><th>VỊ TRÍ SỬ DỤNG</th><th>NGUYÊN GIÁ</th><th>TRẠNG THÁI</th><th>BẢO TRÌ</th><th>THAO TÁC</th></tr></thead><tbody>{assets.map((asset) => { const [label, tone] = assetStatus(asset.status); const canHardDelete = role === 'admin' && !asset.purchaseOrderId && !(asset.maintenanceHistory?.length > 0); const isArchivedLocation = asset.classroomStatus === 'archived' || asset.classroomId?.status === 'archived'; const isAssignedInactive = asset.assignedEmployeeStatus === 'resigned' || (asset.assignedTo?.status && asset.assignedTo.status !== 'active'); return <tr key={asset._id}><td><strong>{asset.name}</strong><small>{asset.serialNumber ? `S/N: ${asset.serialNumber}` : `Nhóm: ${asset.category || 'Chưa phân loại'}`}{asset.assignedToName ? ` · Phụ trách: ${asset.assignedToName}${isAssignedInactive ? ' (Đã nghỉ việc)' : ''}` : ''}</small></td><td><span className="asset-location">{asset.location || asset.classroomId?.name || 'Chưa xếp vị trí'}</span>{isArchivedLocation && <span style={historyTagStyle}>(Lớp đã lưu trữ)</span>}</td><td><b>{money(asset.originalCost)}</b></td><td><span className={`asset-badge ${tone}`}>{label}</span></td><td><span className="maintenance-count"><b>{asset.maintenanceHistory?.length || 0}</b> lần ghi nhận</span></td><td><div className="asset-row-actions">{canManageAssets && asset.status !== 'liquidated' ? <><button disabled={submitting} onClick={() => { setSelectedAsset(asset); setShowMaintenanceModal(true); }}>Bảo trì</button>{canLiquidateAssets && <button className="danger" disabled={submitting} onClick={() => openLiquidateModal(asset)}>Thanh lý</button>}{canHardDelete && <button className="danger" disabled={submitting} onClick={() => handleDeleteAsset(asset)}>Xóa</button>}</> : <span style={{ color: '#64748b', fontSize: 12 }}>Chỉ xem</span>}</div></td></tr>; })}</tbody></table></div> : <EmptyState icon="classes" title="Chưa có tài sản nào trong danh mục" text="Hãy bắt đầu bằng các tài sản đang có: điều hòa, bàn ghế, đồ chơi, thiết bị bếp hoặc máy tính." action={canManageAssets ? 'Thêm tài sản đầu tiên' : undefined} onAction={canManageAssets ? () => setShowAssetModal(true) : undefined} />}
           </section>}
 
           {activeTab === 'requests' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">QUY TRÌNH MUA SẮM</p><h2>Đề xuất cần xử lý</h2><p>Ghi nhận nhu cầu, ước tính ngân sách và theo dõi trạng thái phê duyệt.</p></div><span className="history-count">{requests.length} đề xuất</span></div>
-            {requests.length ? <div className="request-board">{requestColumns.map((column) => <section className={`request-column ${column.tone}`} key={column.key}><header><div><span className="request-column-dot" /><h3>{column.label}</h3></div><b>{column.total}</b><p>{column.description}</p></header><div className="request-column-list">{column.items.length ? column.items.map((request) => <RequestCard key={request._id} request={request} canReview={canReviewRequests} canManage={canManageAssets} submitting={submitting} onReview={reviewRequest} onCreateOrder={openOrderModal} />) : <div className="request-column-empty">Chưa có đề xuất</div>}</div>{column.totalPages > 1 && <nav className="request-column-pagination"><button type="button" disabled={column.page <= 1} onClick={() => changeRequestPage(column.key, column.page - 1)}>‹</button><span>{column.page}/{column.totalPages}</span><button type="button" disabled={column.page >= column.totalPages} onClick={() => changeRequestPage(column.key, column.page + 1)}>›</button></nav>}</section>)}</div> : <EmptyState icon="grid" title="Chưa có đề xuất mua sắm" text={isChefRole ? 'Tổ bếp có thể gửi đề xuất mua sắm thiết bị, khay inox, dụng cụ lưu mẫu; Ban Giám hiệu sẽ phê duyệt tại đây.' : 'Giáo viên hoặc bộ phận có thể tạo đề xuất; Ban Giám hiệu sẽ xem ngân sách và phê duyệt tại đây.'} action="Tạo đề xuất" onAction={() => setShowRequestModal(true)} />}
+            {requests.length ? <div className="request-board">{requestColumns.map((column) => <section className={`request-column ${column.tone}`} key={column.key}><header><div><span className="request-column-dot" /><h3>{column.label}</h3></div><b>{column.total}</b><p>{column.description}</p></header><div className="request-column-list">{column.items.length ? column.items.map((request) => <RequestCard key={request._id} request={request} canReview={canReviewRequests} canCreateOrder={canManageOrders} submitting={submitting} onReview={reviewRequest} onCreateOrder={openOrderModal} />) : <div className="request-column-empty">Chưa có đề xuất</div>}</div>{column.totalPages > 1 && <nav className="request-column-pagination"><button type="button" disabled={column.page <= 1} onClick={() => changeRequestPage(column.key, column.page - 1)}>‹</button><span>{column.page}/{column.totalPages}</span><button type="button" disabled={column.page >= column.totalPages} onClick={() => changeRequestPage(column.key, column.page + 1)}>›</button></nav>}</section>)}</div> : <EmptyState icon="grid" title="Chưa có đề xuất mua sắm" text={isChefRole ? 'Tổ bếp có thể gửi đề xuất mua sắm thiết bị, khay inox, dụng cụ lưu mẫu; Ban Giám hiệu sẽ phê duyệt tại đây.' : 'Giáo viên hoặc bộ phận có thể tạo đề xuất; Ban Giám hiệu sẽ xem ngân sách và phê duyệt tại đây.'} action={canCreateRequests ? 'Tạo đề xuất' : undefined} onAction={canCreateRequests ? () => setShowRequestModal(true) : undefined} />}
           </section>}
 
           {activeTab === 'orders' && <section className="asset-panel">
             <div className="asset-panel-head"><div><p className="card-kicker">THEO DÕI MUA HÀNG</p><h2>Đơn đặt hàng</h2><p>Các đơn đã được tạo từ đề xuất mua sắm được phê duyệt.</p></div><span className="history-count">{orders.length} đơn hàng</span></div>
-            {orders.length ? <div className="order-grid">{orders.map((order) => { const delivery = deliveryDateState(order.expectedDelivery); return <article key={order._id} className={`order-card ${delivery.invalid && order.status === 'ordered' ? 'has-invalid-date' : ''}`}><div><span className="order-icon"><Icon name="money" size={18} /></span><small>MÃ ĐƠN HÀNG</small><h3>{order.orderCode || `Đơn #${String(order._id).slice(-6).toUpperCase()}`}</h3><p>{order.supplierName || 'Chưa xác định nhà cung cấp'}</p></div><span className={`asset-badge ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'info'}`}>{order.status === 'ordered' ? 'Đã đặt' : order.status === 'delivered' ? 'Đã giao' : order.status === 'cancelled' ? 'Đã hủy' : 'Chờ đặt'}</span><dl><div><dt>Ngày lập</dt><dd>{new Date(order.createdAt).toLocaleDateString('vi-VN')}</dd></div><div><dt>Dự kiến giao</dt><dd className={delivery.invalid ? 'invalid-date' : ''}>{delivery.label}</dd></div><div><dt>Tổng giá trị</dt><dd>{money(order.totalAmount)}</dd></div></dl>{canManageAssets && order.status === 'ordered' && <div className="order-card-actions"><button className="button button-secondary" disabled={submitting} onClick={() => setEditingOrder({ ...order, expectedDelivery: delivery.invalid ? dateInputValue(new Date(Date.now() + 7 * 86400000)) : dateInputValue(new Date(order.expectedDelivery)) })}>Sửa ngày giao</button><button className="button order-cancel-button" disabled={submitting} onClick={() => updateOrderStatus(order, 'cancelled')}>Hủy đơn</button><button className="button button-primary" disabled={submitting} onClick={() => updateOrderStatus(order, 'delivered')}>Xác nhận đã giao</button></div>}</article>; })}</div> : <EmptyState icon="money" title="Chưa có đơn đặt hàng" text="Sau khi duyệt đề xuất, mở đề xuất đó và chọn “Tạo đơn đặt hàng” để chuyển sang bước mua hàng." />}
+            {orders.length ? <div className="order-grid">{orders.map((order) => { const delivery = deliveryDateState(order.expectedDelivery); const supInfo = resolveOrderSupplierInfo(order); return <article key={order._id} className={`order-card ${delivery.invalid && order.status === 'ordered' ? 'has-invalid-date' : ''}`}><div><span className="order-icon"><Icon name="money" size={18} /></span><small>MÃ ĐƠN HÀNG</small><h3>{order.orderCode || `Đơn #${String(order._id).slice(-6).toUpperCase()}`}</h3><p>{supInfo.name}{supInfo.isInactive && <span style={historyTagStyle}>(Ngừng hợp tác)</span>}</p></div><span className={`asset-badge ${order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'danger' : 'info'}`}>{order.status === 'ordered' ? 'Đã đặt' : order.status === 'delivered' ? 'Đã giao' : order.status === 'cancelled' ? 'Đã hủy' : 'Chờ đặt'}</span><dl><div><dt>Ngày lập</dt><dd>{new Date(order.createdAt).toLocaleDateString('vi-VN')}</dd></div><div><dt>Dự kiến giao</dt><dd className={delivery.invalid ? 'invalid-date' : ''}>{delivery.label}</dd></div><div><dt>Tổng giá trị</dt><dd>{money(order.totalAmount)}</dd></div></dl>{canManageOrders && order.status === 'ordered' && <div className="order-card-actions"><button className="button button-secondary" disabled={submitting} onClick={() => setEditingOrder({ ...order, expectedDelivery: delivery.invalid ? dateInputValue(new Date(Date.now() + 7 * 86400000)) : dateInputValue(new Date(order.expectedDelivery)) })}>Sửa ngày giao</button><button className="button order-cancel-button" disabled={submitting} onClick={() => updateOrderStatus(order, 'cancelled')}>Hủy đơn</button><button className="button button-primary" disabled={submitting} onClick={() => updateOrderStatus(order, 'delivered')}>Xác nhận đã giao</button></div>}</article>; })}</div> : <EmptyState icon="money" title="Chưa có đơn đặt hàng" text="Sau khi duyệt đề xuất, mở đề xuất đó và chọn “Tạo đơn đặt hàng” để chuyển sang bước mua hàng." />}
           </section>}
         </>}
       </section>
@@ -573,7 +630,7 @@ export default function AssetManagement() {
         </Modal>
       )}
 
-      {showRequestModal && (
+      {showRequestModal && canCreateRequests && (
         <Modal title="Tạo đề xuất mua sắm" subtitle="Nêu rõ nhu cầu để người duyệt có đủ thông tin quyết định." onClose={() => { if (!submitting) setShowRequestModal(false); }}>
           <form className="asset-form" onSubmit={handleCreateRequest}>
             <Field label="Mục đích / lý do mua sắm" hint={isChefRole ? 'Ví dụ: Bổ sung khay inox 5 ngăn & lọ thủy tinh lưu mẫu thức ăn 24h' : 'Ví dụ: Bổ sung ghế ngồi cho lớp MGL 5-6'}><input value={newRequestForm.reason} onChange={(e) => setNewRequestForm({ ...newRequestForm, reason: e.target.value })} required /></Field>
@@ -760,9 +817,16 @@ function EmptyState({ icon, title, text, action, onAction }) {
   return <div className="asset-empty"><span><Icon name={icon} size={26} /></span><h3>{title}</h3><p>{text}</p>{action && <button type="button" className="button button-emerald" onClick={onAction}><Icon name="plus" size={16} /> {action}</button>}</div>;
 }
 
-function RequestCard({ request, canReview, canManage, submitting, onReview, onCreateOrder }) {
+function RequestCard({ request, canReview, canCreateOrder, submitting, onReview, onCreateOrder }) {
   const [label, tone] = requestStatus(request.status);
   const estimate = request.items?.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.estimatedPrice || 0), 0);
+  const requesterLabel =
+    request.requesterId?.profile?.fullName ||
+    request.requesterName ||
+    'Nhân sự đã lưu trữ';
+  const isRequesterInactive =
+    request.requesterStatus === 'resigned' ||
+    (request.requesterId?.status && request.requesterId.status !== 'active');
 
   return (
     <article className="request-card">
@@ -784,7 +848,10 @@ function RequestCard({ request, canReview, canManage, submitting, onReview, onCr
         ) : (
           <p>Chưa có hạng mục</p>
         )}
-        <small>Người đề xuất: <b>{request.requesterName || 'Chưa cập nhật'}</b></small>
+        <small>
+          Người đề xuất: <b>{requesterLabel}</b>
+          {isRequesterInactive && <span style={historyTagStyle}>(Đã nghỉ việc)</span>}
+        </small>
         <small>Lập ngày {new Date(request.createdAt).toLocaleDateString('vi-VN')}</small>
         {(request.approverLevel2Name || request.approverLevel1Name) && (
           <small style={{ color: '#065f46', marginTop: 2 }}>
@@ -814,8 +881,8 @@ function RequestCard({ request, canReview, canManage, submitting, onReview, onCr
             <button className="button button-secondary" disabled={submitting} onClick={() => onReview(request._id, false, request.reason)}>Từ chối</button>
           </div>
         ) : <small className="request-waiting-note">Chờ phê duyệt</small>)}
-        {request.status === 'approved_l2' && canManage && <button className="button button-primary" disabled={submitting} onClick={() => onCreateOrder(request)}><Icon name="money" size={14} />Tạo đơn</button>}
-        {request.status === 'approved_l2' && !canManage && <small className="request-waiting-note">Chờ lập đơn hàng</small>}
+        {request.status === 'approved_l2' && canCreateOrder && <button className="button button-primary" disabled={submitting} onClick={() => onCreateOrder(request)}><Icon name="money" size={14} />Tạo đơn</button>}
+        {request.status === 'approved_l2' && !canCreateOrder && <small className="request-waiting-note">Chờ lập đơn hàng</small>}
       </div>
     </article>
   );

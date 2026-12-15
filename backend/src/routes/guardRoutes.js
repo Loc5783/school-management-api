@@ -1,6 +1,7 @@
 const express = require('express');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { requireSecurityGuardForGateAndPickup } = require('../middlewares/subRoleAccessMiddleware');
 const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const controller = require('../controllers/guardController');
 const devices = require('../controllers/guardDeviceController');
@@ -17,6 +18,7 @@ const guardOrSupervisor = (allowedRoles) => async (req, res, next) => {
 
 const router = express.Router();
 router.use(auth);
+router.use(requireSecurityGuardForGateAndPickup);
 
 // Vận hành cổng (bảo vệ, hiệu trưởng, quản trị viên và tổng phụ trách xem trực cổng)
 router.get('/dashboard', guardOrSupervisor(['guard', 'admin', 'principal']), controller.getDashboard);

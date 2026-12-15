@@ -611,8 +611,8 @@
 .finance-guide-banner {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  padding: 16px 24px;
+  gap: 14px;
+  padding: 18px 24px;
   background: #FAF3DF;
   border-bottom: 1px solid #DFD3B6;
 }
@@ -620,10 +620,10 @@
 .finance-guide-step {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid #DFD3B6;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid #DFD3B6;
   background: #FFFDF8;
 }
 
@@ -632,36 +632,50 @@
   background: linear-gradient(135deg, #EFFBD9 0%, #FFFDF5 100%);
 }
 
-.finance-guide-num {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
+/* NOTE: Khóa cứng màu chữ trắng và căn giữa tuyệt đối cho huy hiệu số bước 1-2-3,
+   tránh bị rule .finance-guide-step > div > span ghi đè sang display:block và chữ tối */
+.finance-guide-step > .finance-guide-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 1px 0 0;
   border-radius: 50%;
   background: #21365A;
-  color: #ffffff;
-  font-size: 13px;
+  color: #ffffff !important;
+  font-size: 14px;
   font-weight: 800;
+  line-height: 1;
   flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(33, 54, 90, 0.18);
 }
 
-.finance-guide-step.is-highlight .finance-guide-num {
+.finance-guide-step.is-highlight > .finance-guide-num {
   background: #237B3D;
+  color: #ffffff !important;
+  box-shadow: 0 3px 8px rgba(35, 123, 61, 0.24);
+}
+
+.finance-guide-step > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .finance-guide-step strong {
   display: block;
   color: #0f172a;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 800;
+  line-height: 1.35;
 }
 
-.finance-guide-step span {
+.finance-guide-step > div > span {
   display: block;
-  margin-top: 2px;
+  margin-top: 4px;
   color: #334155;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
 /* ---------- DANH SÁCH THẺ XÉT DUYỆT HOÀN PHÍ TRỰC QUAN ---------- */
@@ -796,6 +810,71 @@
   text-align: center;
 }
 
+/* Tạo khoảng cách rõ ràng để hộp trống và bảng dữ liệu không bao giờ dính sát viền .finance-panel */
+.finance-panel > .finance-empty-box {
+  margin: 20px 24px 24px;
+}
+
+.finance-panel > .table-wrap {
+  margin: 18px 24px 22px;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 14px;
+  background: #FFFDF9;
+  overflow-x: auto;
+}
+
+.finance-panel > .table-wrap .data-table th {
+  padding: 13px 20px;
+  border-top: 0;
+}
+
+.finance-panel > .table-wrap .data-table td {
+  padding: 14px 20px;
+  vertical-align: middle;
+}
+
+.finance-panel > .table-wrap .data-table td:first-child {
+  display: table-cell;
+  vertical-align: middle;
+}
+
+.finance-panel > .table-wrap + .finance-pagination {
+  margin: -4px 24px 22px;
+  padding: 12px 18px;
+  border: 1px solid #E2D6BA;
+  border-radius: 12px;
+  background: #FAF3DF;
+}
+
+/* Thanh chọn kỳ áp dụng trên tab Biểu phí mẫu đồng bộ khoảng đệm với toàn trang Tài chính */
+.finance-schedule-period-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 18px 24px;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+}
+
+.finance-schedule-period-copy h2 {
+  margin: 4px 0 4px;
+  color: #21365A;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.finance-schedule-period-copy p {
+  margin: 0;
+  color: #52616E;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
 .finance-empty-icon {
   display: grid;
   width: 48px;
@@ -907,6 +986,19 @@
 
   .finance-period-stepper {
     flex-wrap: wrap;
+  }
+
+  .finance-panel > .finance-empty-box,
+  .finance-panel > .table-wrap {
+    margin: 14px 16px 18px;
+  }
+
+  .finance-panel > .table-wrap + .finance-pagination {
+    margin: -2px 16px 18px;
+  }
+
+  .finance-schedule-period-card {
+    padding: 16px;
   }
 }
 

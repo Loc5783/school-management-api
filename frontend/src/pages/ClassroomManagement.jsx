@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
+import AccountStatusBadge from '../components/AccountStatusBadge';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import {
@@ -57,6 +58,7 @@ export default function ClassroomManagement() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [teacherAccounts, setTeacherAccounts] = useState([]);
+  const [teacherCandidatesLoaded, setTeacherCandidatesLoaded] = useState(false);
   const [teacherAssignment, setTeacherAssignment] = useState(null);
   const [homeroomDropdownOpen, setHomeroomDropdownOpen] = useState(false);
   const [homeroomSearch, setHomeroomSearch] = useState('');
@@ -88,6 +90,7 @@ export default function ClassroomManagement() {
           return !EXCLUDED_TEACHER_POSITIONS.has(pos);
         })
       );
+      setTeacherCandidatesLoaded(Boolean(canAssignTeacher));
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể tải danh sách lớp.');
     } finally {
@@ -96,6 +99,11 @@ export default function ClassroomManagement() {
   }, [showArchived, canAssignTeacher]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
+
+  const activeTeacherIdSet = useMemo(
+    () => new Set(teacherAccounts.map((acc) => String(acc._id))),
+    [teacherAccounts]
+  );
 
   const campusOptions = useMemo(
     () => buildCampusOptions(getStoredTenant(), campusesList),
@@ -372,11 +380,29 @@ export default function ClassroomManagement() {
                   const current = Number(item.statistics?.currentStudents || 0);
                   const percent = Math.min(100, Math.round((current / Math.max(1, Number(item.maxSize || 1))) * 100));
                   const homeroom = item.teachers?.find((assignment) => assignment.role === 'homeroom');
+                  const homeroomId = String(
+                    homeroom?.teacherId?._id ||
+                      homeroom?.teacherId ||
+                      item.homeroomTeacherId?._id ||
+                      item.homeroomTeacherId ||
+                      ''
+                  );
                   const fallbackTeacherName =
                     item.homeroomTeacherId?.profile?.fullName ||
                     item.homeroomTeacherId?.username ||
                     '';
                   const homeroomDisplayName = homeroom?.teacherName || fallbackTeacherName;
+                  const rawHomeroomStatus =
+                    item.homeroomTeacherId?.status ||
+                    homeroom?.teacherStatus ||
+                    homeroom?.status ||
+                    (item.status === 'active' &&
+                    teacherCandidatesLoaded &&
+                    homeroomId &&
+                    !activeTeacherIdSet.has(homeroomId)
+                      ? 'inactive'
+                      : 'active');
+                  const supportAssignments = (item.teachers || []).filter((t) => t.role === 'support');
                   return (
                     <tr key={item._id}>
                       <td>
@@ -420,16 +446,39 @@ export default function ClassroomManagement() {
                         </div>
                       </td>
                       <td>
-                        <span className={homeroomDisplayName ? 'classroom-subject' : 'classroom-muted'}>
-                          {homeroomDisplayName || 'Chưa phân công'}
-                        </span>
-                        {(item.teachers || []).filter((t) => t.role === 'support').length > 0 && (
-                          <small className="finance-subtext" style={{ marginTop: 2 }}>
-                            Phụ lớp:{' '}
-                            {(item.teachers || [])
-                              .filter((t) => t.role === 'support')
-                              .map((t) => t.teacherName || 'Giáo viên')
-                              .join(', ')}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                          <span className={homeroomDisplayName ? 'classroom-subject' : 'classroom-muted'}>
+                            {homeroomDisplayName || (homeroomId ? 'Giáo viên đã ngừng hoạt động' : 'Chưa phân công')}
+                          </span>
+                          {homeroomId && ['suspended', 'inactive', 'locked'].includes(rawHomeroomStatus) && (
+                            <AccountStatusBadge status={rawHomeroomStatus} compact />
+                          )}
+                        </div>
+                        {supportAssignments.length > 0 && (
+                          <small className="finance-subtext" style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                            <span>Phụ lớp:</span>
+                            {supportAssignments.map((t, idx) => {
+                              const supId = String(t.teacherId?._id || t.teacherId || '');
+                              const supStatus =
+                                t.teacherId?.status ||
+                                t.teacherStatus ||
+                                t.status ||
+                                (item.status === 'active' &&
+                                teacherCandidatesLoaded &&
+                                supId &&
+                                !activeTeacherIdSet.has(supId)
+                                  ? 'inactive'
+                                  : 'active');
+                              return (
+                                <span key={supId || idx} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <span>{t.teacherName || 'Giáo viên'}</span>
+                                  {['suspended', 'inactive', 'locked'].includes(supStatus) && (
+                                    <AccountStatusBadge status={supStatus} compact />
+                                  )}
+                                  {idx < supportAssignments.length - 1 ? <span>,</span> : null}
+                                </span>
+                              );
+                            })}
                           </small>
                         )}
                       </td>
@@ -574,6 +623,35 @@ export default function ClassroomManagement() {
 
       {teacherAssignment && (() => {
         const selectedHomeroom = teacherAccounts.find((t) => String(t._id) === String(teacherAssignment.teacherId || ''));
+        const originalHomeroomEntry = teacherAssignment.classroom.teachers?.find((a) => a.role === 'homeroom');
+        const staleHomeroomInfo =
+          teacherAssignment.teacherId && !selectedHomeroom
+            ? {
+                id: String(teacherAssignment.teacherId),
+                name:
+                  originalHomeroomEntry?.teacherName ||
+                  teacherAssignment.classroom.homeroomTeacherId?.profile?.fullName ||
+                  teacherAssignment.classroom.homeroomTeacherId?.username ||
+                  'Giáo viên không còn hoạt động',
+                status:
+                  teacherAssignment.classroom.homeroomTeacherId?.status ||
+                  originalHomeroomEntry?.teacherStatus ||
+                  originalHomeroomEntry?.status ||
+                  'inactive'
+              }
+            : null;
+        const staleSupportEntries = (teacherAssignment.supportTeacherIds || [])
+          .filter((sid) => !activeTeacherIdSet.has(String(sid)))
+          .map((sid) => {
+            const matched = (teacherAssignment.classroom.teachers || []).find(
+              (a) => a.role === 'support' && String(a.teacherId?._id || a.teacherId || '') === String(sid)
+            );
+            return {
+              id: String(sid),
+              name: matched?.teacherName || 'Giáo viên không còn hoạt động',
+              status: matched?.teacherId?.status || matched?.teacherStatus || matched?.status || 'inactive'
+            };
+          });
         const filteredHomeroomOptions = teacherAccounts.filter((t) =>
           matchesVietnameseKeyword(homeroomSearch, [
             t.profile?.fullName,
@@ -639,7 +717,7 @@ export default function ClassroomManagement() {
               <div style={{ marginBottom: 18 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <strong style={{ fontSize: 14, color: '#0F172A' }}>1. Giáo viên chủ nhiệm chính</strong>
-                  {selectedHomeroom && (
+                  {(selectedHomeroom || staleHomeroomInfo) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -710,6 +788,34 @@ export default function ClassroomManagement() {
                               ? `Mã NV: ${selectedHomeroom.employeeCode || selectedHomeroom.username}`
                               : `@${selectedHomeroom.username}`}
                           </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : staleHomeroomInfo ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: '#FEE2E2',
+                          color: '#991B1B',
+                          fontWeight: 800,
+                          fontSize: 14,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        !
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 14.5, fontWeight: 700, color: '#991B1B', lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{staleHomeroomInfo.name}</span>
+                          <AccountStatusBadge status={staleHomeroomInfo.status} compact />
+                        </div>
+                        <div style={{ fontSize: 12.5, color: '#B91C1C', fontWeight: 600 }}>
+                          Giáo viên không còn hoạt động — bấm chọn giáo viên khác hoặc bấm &ldquo;Gỡ GVCN&rdquo;
                         </div>
                       </div>
                     </div>
@@ -897,6 +1003,36 @@ export default function ClassroomManagement() {
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 160, overflowY: 'auto' }}>
+                  {staleSupportEntries.map((stale) => (
+                    <button
+                      key={stale.id}
+                      type="button"
+                      onClick={() =>
+                        setTeacherAssignment((curr) => ({
+                          ...curr,
+                          supportTeacherIds: (curr.supportTeacherIds || []).filter((x) => String(x) !== stale.id)
+                        }))
+                      }
+                      title="Tài khoản giáo viên này không còn hoạt động — bấm để gỡ khỏi lớp"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        padding: '8px 13px',
+                        borderRadius: 10,
+                        border: '1.5px solid #EF4444',
+                        background: '#FEF2F2',
+                        color: '#991B1B',
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <span>{stale.name}</span>
+                      <AccountStatusBadge status={stale.status} compact />
+                      <span style={{ fontSize: 12.5, fontWeight: 800 }}>× Gỡ</span>
+                    </button>
+                  ))}
                   {filteredSupportOptions.map((teacher) => {
                     const tid = String(teacher._id);
                     const checked = (teacherAssignment.supportTeacherIds || []).includes(tid);

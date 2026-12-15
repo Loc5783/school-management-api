@@ -82,6 +82,31 @@ const PAYROLL_ROLE_TEXT = {
 
 const DEFAULT_INSURANCE_BASIS_NOTE = 'Đối chiếu đúng cấu hình BHXH hợp đồng';
 
+const getPayrollEmployeeName = (payrollItem) =>
+  payrollItem?.employeeId?.fullName || payrollItem?.employeeName || 'Nhân sự đã lưu trữ';
+
+const getPayrollEmployeeCode = (payrollItem) =>
+  payrollItem?.employeeId?.employeeCode || payrollItem?.employeeCode || '—';
+
+const isPayrollEmployeeInactive = (payrollItem) => {
+  const empStatus = payrollItem?.employeeId?.status || payrollItem?.employeeStatus;
+  if (empStatus && empStatus !== 'active') return true;
+  return !payrollItem?.employeeId && Boolean(payrollItem?.employeeName);
+};
+
+const resignedTagStyle = {
+  display: 'inline-block',
+  marginLeft: 6,
+  padding: '1px 7px',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  background: '#fef2f2',
+  color: '#b91c1c',
+  border: '1px solid #fecaca',
+  verticalAlign: 'middle'
+};
+
 export default function PayrollManagement() {
   const currentUser = getStoredUser();
   const role = currentUser?.role || '';
@@ -201,8 +226,8 @@ export default function PayrollManagement() {
     return payrolls.filter((p) => {
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (kw) {
-        const name = String(p.employeeId?.fullName || '').toLowerCase();
-        const code = String(p.employeeId?.employeeCode || '').toLowerCase();
+        const name = String(getPayrollEmployeeName(p)).toLowerCase();
+        const code = String(getPayrollEmployeeCode(p)).toLowerCase();
         if (!name.includes(kw) && !code.includes(kw)) return false;
       }
       return true;
@@ -226,6 +251,10 @@ export default function PayrollManagement() {
 
   const calculatePayroll = async () => {
     if (calculatingPayroll) return;
+    const confirmed = await confirmAction(
+      `Xác nhận tính bảng lương tự động cho tháng ${period.month}/${period.year}? Hệ thống sẽ tổng hợp dữ liệu chấm công và cập nhật các phiếu lương nháp trong kỳ.`
+    );
+    if (!confirmed) return;
     setCalculatingPayroll(true);
     setSuccessNotice('');
     setErrorMessage('');
@@ -284,8 +313,16 @@ export default function PayrollManagement() {
     }
   };
 
-  const handleUpdateStatus = async (payrollId, status) => {
+  const handleUpdateStatus = async (payrollId, status, payrollItem = null) => {
     if (statusBusyId || batchApproving) return;
+    if (status === 'confirmed') {
+      const empLabel = getPayrollEmployeeName(payrollItem);
+      const netText = payrollItem ? ` (Thực lĩnh: ${money(payrollItem.netSalary)})` : '';
+      const confirmed = await confirmAction(
+        `Xác nhận PHÊ DUYỆT phiếu lương tháng ${period.month}/${period.year} của ${empLabel}${netText}?`
+      );
+      if (!confirmed) return;
+    }
     setStatusBusyId(payrollId);
     setSuccessNotice('');
     setErrorMessage('');
@@ -745,8 +782,16 @@ export default function PayrollManagement() {
                 Bộ phận Nhân sự (HR) chưa phát hành bảng lương cho kỳ này. Khi HR tổng hợp và Kế toán đối soát xong, danh sách sẽ hiển thị tại đây.
               </p>
               {canOperateHr && (
-                <button type="button" className="button button-primary" onClick={calculatePayroll}>
-                  Khởi tạo bảng lương tháng {period.month}/{period.year}
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={calculatingPayroll}
+                  aria-busy={calculatingPayroll}
+                  onClick={calculatePayroll}
+                >
+                  {calculatingPayroll
+                    ? 'Đang tính lương...'
+                    : `Khởi tạo bảng lương tháng ${period.month}/${period.year}`}
                 </button>
               )}
             </div>
@@ -787,13 +832,18 @@ export default function PayrollManagement() {
                       <tr key={p._id}>
                         <td>
                           <div className="finance-student-cell">
-                            <strong>{p.employeeId?.fullName || 'Nhân viên'}</strong>
-                            <span>Mã NV: {p.employeeId?.employeeCode || '—'}</span>
+                            <strong>
+                              {getPayrollEmployeeName(p)}
+                              {isPayrollEmployeeInactive(p) && (
+                                <span style={resignedTagStyle}>(Đã nghỉ việc)</span>
+                              )}
+                            </strong>
+                            <span>Mã NV: {getPayrollEmployeeCode(p)}</span>
                           </div>
                         </td>
                         <td>
                           <div className="finance-student-cell">
-                            <strong>{POSITION_TEXT[p.employeeId?.position] || p.employeeId?.position || 'Nhân sự'}</strong>
+                            <strong>{POSITION_TEXT[p.employeeId?.position || p.position] || p.employeeId?.position || p.position || 'Nhân sự'}</strong>
                             <span>{PAYROLL_ROLE_TEXT[p.payrollRole] || p.payrollRole}</span>
                           </div>
                         </td>
@@ -861,7 +911,7 @@ export default function PayrollManagement() {
                                     className="button button-approve-solid"
                                     disabled={Boolean(statusBusyId) || batchApproving}
                                     aria-busy={statusBusyId === p._id}
-                                    onClick={() => handleUpdateStatus(p._id, 'confirmed')}
+                                    onClick={() => handleUpdateStatus(p._id, 'confirmed', p)}
                                   >
                                     {statusBusyId === p._id ? 'Đang duyệt...' : 'Đồng ý duyệt'}
                                   </button>
@@ -941,7 +991,12 @@ export default function PayrollManagement() {
                         ? 'ĐIỀU CHỈNH PHIẾU LƯƠNG'
                         : 'CHI TIẾT PHIẾU LƯƠNG NHÂN VIÊN'}
                     </p>
-                    <h2>{adjustingPayroll.employeeId?.fullName}</h2>
+                    <h2>
+                      {getPayrollEmployeeName(adjustingPayroll)}
+                      {isPayrollEmployeeInactive(adjustingPayroll) && (
+                        <span style={resignedTagStyle}>(Đã nghỉ việc)</span>
+                      )}
+                    </h2>
                     <p>
                       Tháng {period.month}/{period.year} · Thực lĩnh:{' '}
                       <strong>{money(adjustingPayroll.netSalary)}</strong>
@@ -1118,7 +1173,12 @@ export default function PayrollManagement() {
                 <div className="card-heading">
                   <div>
                     <p className="card-kicker">ĐỐI SOÁT BHXH &amp; CHUYỂN DUYỆT LƯƠNG</p>
-                    <h2>{reviewingPayroll.employeeId?.fullName || reviewingPayroll.employeeName}</h2>
+                    <h2>
+                      {getPayrollEmployeeName(reviewingPayroll)}
+                      {isPayrollEmployeeInactive(reviewingPayroll) && (
+                        <span style={resignedTagStyle}>(Đã nghỉ việc)</span>
+                      )}
+                    </h2>
                     <p>
                       Tháng {period.month}/{period.year} · Khấu trừ BHXH:{' '}
                       <strong>{money(reviewingPayroll.deductions?.insurance || 0)}</strong> · Thực lĩnh:{' '}
@@ -1218,7 +1278,12 @@ export default function PayrollManagement() {
                 <div className="card-heading">
                   <div>
                     <p className="card-kicker">GHI NHẬN CHI TRẢ LƯƠNG</p>
-                    <h2>{payingPayroll.employeeId?.fullName}</h2>
+                    <h2>
+                      {getPayrollEmployeeName(payingPayroll)}
+                      {isPayrollEmployeeInactive(payingPayroll) && (
+                        <span style={resignedTagStyle}>(Đã nghỉ việc)</span>
+                      )}
+                    </h2>
                     <p>
                       Số tiền thực chi: <strong>{money(payingPayroll.netSalary)}</strong>
                     </p>
@@ -1294,7 +1359,10 @@ export default function PayrollManagement() {
                   <div>
                     <p className="card-kicker">MỞ LẠI PHIẾU LƯƠNG</p>
                     <h2>Mở lại phiếu lương đã duyệt</h2>
-                    <p>Nhân viên: {reopeningPayroll.employeeId?.fullName}</p>
+                    <p>
+                      Nhân viên: {getPayrollEmployeeName(reopeningPayroll)}
+                      {isPayrollEmployeeInactive(reopeningPayroll) ? ' (Đã nghỉ việc)' : ''}
+                    </p>
                   </div>
                   <button
                     type="button"

@@ -1839,7 +1839,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
               <ManualTimekeepingPanel
                 key="my-tk-panel"
                 embedded
-                allowCorrectionForm={currentUser?.role !== 'guard'}
+                allowCorrectionForm={true}
               />
             </div>
           )}

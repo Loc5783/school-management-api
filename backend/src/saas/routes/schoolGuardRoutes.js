@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { requireSecurityGuardForGateAndPickup } = require('../../middlewares/subRoleAccessMiddleware');
 const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
 const controller = require('../../controllers/guardController');
 const { getRequestSaasMode, isPickupAllowed } = require('../utils/saasMode');
@@ -28,6 +29,7 @@ router.use((req, res, next) => {
 });
 
 router.use(schoolAuthMiddleware);
+router.use(requireSecurityGuardForGateAndPickup);
 
 // Gate Operations
 router.get('/dashboard', guardOrSupervisor(['guard', 'admin', 'principal']), controller.getDashboard);

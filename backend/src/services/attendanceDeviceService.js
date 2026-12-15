@@ -26,6 +26,9 @@ const Employee = require('../models/zone2_hr/Employee');
 const StaffShift = require('../models/zone2_hr/StaffShift');
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+const StudentGateEvent = require('../models/zone3_school/StudentGateEvent');
+const PickupRecord = require('../models/zone3_school/PickupRecord');
+const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
 const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
 const OutboxEvent = require('../models/zone1_system/OutboxEvent');
 const { queueRecalculation, withTransaction, TimekeepingError } = require('./attendanceAdjustmentService');
@@ -701,10 +704,66 @@ const ingestDeviceEvent = async (input) => {
 };
 
 /**
+ * Đồng bộ bản ghi `StudentGateEvent` chiều đến trường (`arrival`) khi học sinh quẹt thẻ/khuôn mặt buổi sáng
+ * để Bảo vệ trực cổng nhìn thấy ngay sĩ số đã vào cổng trên màn hình `/guard` (idempotent theo `{ studentId, gateDate, direction }`).
+ */
+async function syncMorningGateArrivalFromDevice({
+  effectiveTenantId,
+  student,
+  attendanceDateKey,
+  occurredAtDate,
+  source,
+  deviceId,
+  recordedById,
+  session
+}) {
+  if (!student?.classroomId) return;
+  let actorUserId = recordedById || null;
+  if (!actorUserId) {
+    const fallbackUser = await User.findOne({
+      ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+      role: { $in: ['admin', 'guard', 'principal'] },
+      status: 'active'
+    }).select('_id').session(session || null);
+    actorUserId = fallbackUser?._id || null;
+  }
+  if (!actorUserId) return;
+
+  const gateMethod = source === 'CARD' ? 'card' : 'manual';
+  await StudentGateEvent.updateOne(
+    {
+      ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+      studentId: student._id,
+      gateDate: attendanceDateKey,
+      direction: 'arrival'
+    },
+    {
+      $setOnInsert: {
+        ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+        studentId: student._id,
+        studentName: student.fullName,
+        studentCode: String(student.studentCode || '').trim() || 'HS',
+        classroomId: student.classroomId,
+        className: student.className || 'Lớp học',
+        gateDate: attendanceDateKey,
+        direction: 'arrival',
+        occurredAt: occurredAtDate,
+        method: gateMethod,
+        note: `Đồng bộ tự động từ thiết bị chấm công (${deviceId || 'DEVICE'})`,
+        recordedBy: actorUserId,
+        recordedByName: 'Máy chấm công Hikvision'
+      }
+    },
+    { upsert: true, ...(session ? { session } : {}) }
+  );
+}
+
+/**
  * Cập nhật điểm danh ngày của Học sinh (`StudentAttendance`) từ máy chấm công:
- * - Quẹt lần đầu trong ngày = Check-in (quẹt sau 08:00 sáng tự động đánh dấu `late`, từ 08:00 trở về trước là `present`).
+ * - Nếu kỳ kế toán đã khóa hoặc sổ bếp ngày (`KitchenDayClosing`) đã chốt: chặn tự động lật học sinh từ vắng/chưa điểm danh sang có mặt làm lệch đối soát bếp.
+ * - Quẹt lần đầu trong ngày = Check-in + ghi đồng bộ `StudentGateEvent` (`arrival`) cho màn hình `/guard`.
  * - Quẹt lại trong vòng dưới 5 phút kể từ lúc Check-in = Bỏ qua chống quẹt đúp (`COOLDOWN_IGNORED`).
- * - Quẹt từ phút thứ 5 trở đi = Cập nhật Giờ Ra (`checkOutTime` - `CHECK_OUT`).
+ * - An toàn trẻ mầm non: Quẹt lần thứ 2 trở đi sau 5 phút CHỈ ghi nhận Giờ Ra (`checkOutTime` - `CHECK_OUT`) nếu trong ngày đã có `PickupRecord` xác thực đón trả hợp lệ (`status: 'confirmed'`); nếu chưa có bàn giao đón trả thì chỉ lưu log thiết bị (`DUPLICATE_WITHOUT_PICKUP_IGNORED`) để không báo nhầm cho phụ huynh là trẻ đã rời trường.
  */
 async function ingestStudentDeviceAttendance({
   tenantId,
@@ -718,22 +777,31 @@ async function ingestStudentDeviceAttendance({
   const timezone = DEFAULT_SCHOOL_TIMEZONE;
   const attendanceDateKey = getWorkDate(occurredAtDate, timezone);
   const { start: attendDate, end: attendDateEnd } = getWorkDateRange(attendanceDateKey, timezone);
+  const effectiveTenantId = tenantId || student.tenantId || null;
+  const tenantScope = effectiveTenantId ? { tenantId: effectiveTenantId } : {};
 
   // Chặn ghi đè dữ liệu điểm danh/suất ăn nếu thiết bị đẩy bù sự kiện offline thuộc kỳ kế toán đã khóa sổ
   const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
-  const closedPeriod = await AccountingPeriod.exists({
-    month: String(attendanceDateKey).slice(0, 7),
-    status: 'closed',
-    ...(tenantId ? { tenantId } : {})
-  }).session(session || null);
+  const [closedPeriod, closedKitchenDay] = await Promise.all([
+    AccountingPeriod.exists({
+      month: String(attendanceDateKey).slice(0, 7),
+      status: 'closed',
+      ...tenantScope
+    }).session(session || null),
+    KitchenDayClosing.exists({
+      dateKey: attendanceDateKey,
+      isClosed: { $ne: false },
+      ...(effectiveTenantId ? { tenantId: effectiveTenantId } : { tenantId: null })
+    }).session(session || null)
+  ]);
   if (closedPeriod) {
     return { attendanceAction: 'PERIOD_LOCKED_IGNORED', record: null };
   }
 
   let lateCutoff = createDateTime(attendanceDateKey, STUDENT_MORNING_LATE_CUTOFF, timezone);
-  if (enableMorningLateCheck && tenantId) {
+  if (enableMorningLateCheck && effectiveTenantId) {
     const Tenant = require('../models/zone1_system/Tenant');
-    const tenantCfg = await Tenant.findById(tenantId).select('config').lean();
+    const tenantCfg = await Tenant.findById(effectiveTenantId).select('config').lean();
     const schoolSettings = tenantCfg?.config?.schoolSettings;
     if (schoolSettings?.standardCheckInTime && /^\d{2}:\d{2}$/.test(String(schoolSettings.standardCheckInTime))) {
       const baseStart = createDateTime(attendanceDateKey, String(schoolSettings.standardCheckInTime), timezone);
@@ -752,34 +820,39 @@ async function ingestStudentDeviceAttendance({
       { attendDate: { $gte: attendDate, $lt: attendDateEnd } }
     ]
   };
-  if (tenantId) query.tenantId = tenantId;
+  if (effectiveTenantId) query.tenantId = effectiveTenantId;
 
   const existing = await StudentAttendance.findOne(query).session(session);
+
+  // Nếu Bếp đã chốt sổ ngày (`KitchenDayClosing`), tuyệt đối không tạo mới bản ghi có mặt hoặc tự lật từ `absent`/`absent_permission` sang `present`/`late`
+  if (closedKitchenDay && (!existing || !existing.checkInTime || !['present', 'late'].includes(existing.status))) {
+    return { attendanceAction: 'KITCHEN_CLOSED_IGNORED', record: existing || null };
+  }
+
   const attendanceMethod = source === 'FACE' ? 'face' : (source === 'CARD' ? 'card' : 'manual');
   const formattedTime = occurredAtDate.toLocaleTimeString('vi-VN', { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
 
   // Trường hợp 1: Học sinh chưa có bản ghi điểm danh trong ngày -> Upsert nguyên tử tránh lỗi hủy Transaction E11000 trên Replica Set
   if (!existing) {
     let recordAdmin = await User.findOne({
-      ...(tenantId ? { tenantId } : {}),
+      ...tenantScope,
       role: 'admin',
       status: 'active'
     }).select('_id').session(session);
 
     if (!recordAdmin) {
       recordAdmin = await User.findOne({
-        ...(tenantId ? { tenantId } : {}),
+        ...tenantScope,
         status: 'active'
       }).select('_id').session(session);
     }
 
     const recordedById = recordAdmin ? recordAdmin._id : null;
     const statusLabel = computedMorningStatus === 'late' ? 'Đi muộn (sau 08:00)' : 'Đúng giờ';
-    const effectiveTenantId = tenantId || student.tenantId || null;
 
     const created = await StudentAttendance.findOneAndUpdate(
       {
-        ...(effectiveTenantId ? { tenantId: effectiveTenantId } : {}),
+        ...tenantScope,
         studentId: student._id,
         attendanceDateKey
       },
@@ -803,10 +876,21 @@ async function ingestStudentDeviceAttendance({
       { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session }
     );
 
+    await syncMorningGateArrivalFromDevice({
+      effectiveTenantId,
+      student,
+      attendanceDateKey,
+      occurredAtDate,
+      source,
+      deviceId,
+      recordedById,
+      session
+    });
+
     return { attendanceAction: 'CHECK_IN', record: created };
   }
 
-  // Trường hợp 2: Đã có bản ghi nhưng chưa có checkInTime (ví dụ giáo viên đánh dấu vắng / có phép trước đó rồi trẻ đi học lại)
+  // Trường hợp 2: Đã có bản ghi nhưng chưa có checkInTime (ví dụ giáo viên đánh dấu vắng / có phép trước đó rồi trẻ đi học lại khi bếp chưa khóa sổ)
   if (!existing.checkInTime) {
     const statusLabel = computedMorningStatus === 'late' ? 'Đi muộn (sau 08:00)' : 'Đúng giờ';
     existing.checkInTime = occurredAtDate;
@@ -816,20 +900,59 @@ async function ingestStudentDeviceAttendance({
       ? `${existing.note} | Đến trường lúc ${formattedTime} (${statusLabel})`
       : `Check-in lúc ${formattedTime} (${statusLabel}) qua ${deviceId}`;
     await existing.save({ session });
+
+    await syncMorningGateArrivalFromDevice({
+      effectiveTenantId,
+      student,
+      attendanceDateKey,
+      occurredAtDate,
+      source,
+      deviceId,
+      recordedById: existing.recordedBy,
+      session
+    });
+
     return { attendanceAction: 'CHECK_IN', record: existing };
   }
+
+  // Kiểm tra xem trong ngày trẻ đã có biên bản xác thực bàn giao đón trả hợp lệ (`PickupRecord` confirmed) hay chưa
+  const hasConfirmedPickupToday = Boolean(
+    await PickupRecord.exists({
+      ...tenantScope,
+      studentId: student._id,
+      pickupDate: attendanceDateKey,
+      status: 'confirmed'
+    }).session(session || null)
+  );
 
   // Trường hợp 3: Máy đẩy bù sự kiện offline có thời gian sớm hơn checkInTime hiện tại
   if (occurredAtDate.getTime() < existing.checkInTime.getTime()) {
     const previousCheckIn = existing.checkInTime;
     existing.checkInTime = occurredAtDate;
-    existing.status = computedMorningStatus;
-    if (previousCheckIn.getTime() - occurredAtDate.getTime() >= DUPLICATE_PUNCH_COOLDOWN_MS) {
+    if (!closedKitchenDay) {
+      existing.status = computedMorningStatus;
+    }
+    if (
+      hasConfirmedPickupToday &&
+      previousCheckIn.getTime() - occurredAtDate.getTime() >= DUPLICATE_PUNCH_COOLDOWN_MS
+    ) {
       if (!existing.checkOutTime || previousCheckIn > existing.checkOutTime) {
         existing.checkOutTime = previousCheckIn;
       }
     }
     await existing.save({ session });
+
+    await syncMorningGateArrivalFromDevice({
+      effectiveTenantId,
+      student,
+      attendanceDateKey,
+      occurredAtDate,
+      source,
+      deviceId,
+      recordedById: existing.recordedBy,
+      session
+    });
+
     return { attendanceAction: 'CHECK_IN', record: existing };
   }
 
@@ -839,7 +962,13 @@ async function ingestStudentDeviceAttendance({
     return { attendanceAction: 'COOLDOWN_IGNORED', record: existing };
   }
 
-  // Đã qua tối thiểu 5 phút kể từ lúc Check-in -> Cập nhật Check-out mới nhất
+  // An toàn trẻ mầm non: Nếu chưa có PickupRecord xác thực bàn giao đón trả trong ngày,
+  // KHÔNG tự động ghi checkOutTime hay báo cho phụ huynh là con đã ra về (tránh trẻ đi ngang máy quét trong sân trường)
+  if (!hasConfirmedPickupToday) {
+    return { attendanceAction: 'DUPLICATE_WITHOUT_PICKUP_IGNORED', record: existing };
+  }
+
+  // Đã qua tối thiểu 5 phút VÀ đã có xác nhận bàn giao đón trả hợp lệ -> Cập nhật Check-out mới nhất
   if (!existing.checkOutTime || occurredAtDate.getTime() > existing.checkOutTime.getTime()) {
     existing.checkOutTime = occurredAtDate;
     existing.note = existing.note

@@ -40,6 +40,10 @@ const { generateNextPersonCode } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { buildVietnameseSearchRegex, stripVietnameseDiacritics, validateVietnamesePhone } = require('../utils/vietnameseSearch');
 const { encryptSmtpAppPassword } = require('./systemEmailService');
+const {
+  cleanupStaffOperationalAssignments,
+  syncEmployeeToKitchenStaffIfApplicable
+} = require('./staffLifecycleSyncService');
 
 const ALL_MODULE_DEFINITIONS = [
   {
@@ -2882,6 +2886,8 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
       throw Object.assign(new Error('Không tìm thấy tài khoản trong phạm vi trường này'), { statusCode: 404 });
     }
 
+    const previousRole = targetUser.role;
+    const previousStatus = targetUser.status;
     let bumpedAuth = false;
 
     if (payload.username != null) {
@@ -3047,6 +3053,32 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
         }
       }
       await linkedEmp.save(sessionOpt);
+    }
+
+    // Tự động giải phóng phân công lớp / ca trực / tổ bếp khi SuperAdmin khóa tài khoản hoặc đổi role rời khỏi teacher/chef/guard
+    const wasDeactivated = previousStatus !== 'inactive' && targetUser.status === 'inactive';
+    const leftTeacherRole = previousRole === 'teacher' && targetUser.role !== 'teacher';
+    const leftChefRole = previousRole === 'chef' && targetUser.role !== 'chef';
+    const leftGuardRole = previousRole === 'guard' && targetUser.role !== 'guard';
+
+    if (wasDeactivated || leftTeacherRole || leftChefRole || leftGuardRole) {
+      await cleanupStaffOperationalAssignments({
+        userId: targetUser._id,
+        employeeId: linkedEmp?._id || null,
+        employeeCode: linkedEmp?.employeeCode || targetUser.employeeInfo?.employeeId || '',
+        tenantFilter: { tenantId: tenant._id },
+        session,
+        releaseClassrooms: wasDeactivated || leftTeacherRole,
+        cancelFutureShifts: wasDeactivated || leftChefRole || leftGuardRole,
+        deactivateDeviceMappings: wasDeactivated,
+        deactivateKitchenStaff: wasDeactivated || leftChefRole,
+        closePendingRequests: wasDeactivated
+      });
+    } else if (linkedEmp && targetUser.status === 'active') {
+      await syncEmployeeToKitchenStaffIfApplicable(linkedEmp, targetUser, {
+        tenantFilter: { tenantId: tenant._id },
+        session
+      });
     }
 
     if (actor?._id) {

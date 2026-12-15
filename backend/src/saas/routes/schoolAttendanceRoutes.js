@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { requireSecurityGuardForGateAndPickup } = require('../../middlewares/subRoleAccessMiddleware');
 const webhookTestAuth = require('../../middlewares/webhookTestAuthMiddleware');
 const { deviceIngestLimiter } = require('../middlewares/rateLimiterMiddleware');
 const {
@@ -81,8 +82,8 @@ router.post('/', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal
 // 2. POST /bulk (bulk classroom attendance) -> teacher, admin, principal
 router.post('/bulk', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal']), createBulkAttendance);
 
-// 3. POST /check-in (automatic check-in via card/face within tenant) -> teacher, admin, principal
-router.post('/check-in', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal', 'guard', 'hr']), automaticCheckIn);
+// 3. POST /check-in (automatic check-in via card/face within tenant) -> teacher, admin, principal, security guard, hr
+router.post('/check-in', schoolAuthMiddleware, roleCheck(['teacher', 'admin', 'principal', 'guard', 'hr']), requireSecurityGuardForGateAndPickup, automaticCheckIn);
 
 // 4. POST /leave-requests (parent leave request) -> parent
 router.post('/leave-requests', schoolAuthMiddleware, roleCheck(['parent']), createLeaveRequest);
@@ -90,8 +91,8 @@ router.post('/leave-requests', schoolAuthMiddleware, roleCheck(['parent']), crea
 // 5. GET /leave-requests (list leave requests) -> parent, teacher, admin, principal
 router.get('/leave-requests', schoolAuthMiddleware, roleCheck(['parent', 'teacher', 'admin', 'principal']), getLeaveRequests);
 
-// 6. PATCH /leave-requests/:id/review (review leave request) -> admin, principal
-router.patch('/leave-requests/:id/review', schoolAuthMiddleware, roleCheck(['admin', 'principal']), reviewLeaveRequest);
+// 6. PATCH /leave-requests/:id/review (review leave request) -> admin, principal, assigned class teacher / general supervisor
+router.patch('/leave-requests/:id/review', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher']), reviewLeaveRequest);
 router.patch('/leave-requests/:id/cancel', schoolAuthMiddleware, roleCheck(['parent']), cancelLeaveRequest);
 
 // 7. GET /reports/absence (absence report) -> teacher, admin, principal

@@ -18,8 +18,10 @@ const StudentAttendance = require('../models/zone3_school/StudentAttendance');
 const Notification = require('../models/zone1_system/Notification');
 const StudentGateEvent = require('../models/zone3_school/StudentGateEvent');
 const User = require('../models/zone1_system/User');
+const Employee = require('../models/zone2_hr/Employee');
 const PickupOtpChallenge = require('../models/zone3_school/PickupOtpChallenge');
 const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfileChangeRequest');
+const { NON_SECURITY_GUARD_POSITION_SET } = require('../middlewares/subRoleAccessMiddleware');
 const { normalizePickerRelation, normalizeVehicleType } = require('../constants/preschoolEnums');
 const { canAccessStudent, getLinkedStudentIds, isParent } = require('../services/studentAccessService');
 const { canAccessClassroom, getTeacherClassroomIds } = require('../services/schoolDataAccessService');
@@ -55,6 +57,70 @@ const actorName = (user) => user?.profile?.fullName || user?.username || 'Nhân 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const createPickupCode = () => crypto.randomBytes(8).toString('hex').toUpperCase();
 const PENDING_PICKER_NOTE_TAG = '[CHỜ DUYỆT - ĐỐI CHIẾU CCCD GỐC]';
+
+/**
+ * Tìm danh sách người nhận thông báo vận hành Đón/Trả trẻ gồm:
+ * 1. Nhân viên Bảo vệ an ninh cổng đang hoạt động (loại trừ Y tế, Tạp vụ, Bảo trì, Lái xe mang `role: 'guard'`).
+ * 2. Giáo viên chủ nhiệm / phụ trách trực tiếp của lớp học sinh đó.
+ *
+ * @param {object} tenantFilter
+ * @param {import('mongoose').Types.ObjectId|string|null} classroomId
+ * @param {import('mongoose').Types.ObjectId|string|null} excludeUserId
+ * @returns {Promise<string[]>} Mảng User._id duy nhất
+ */
+const resolveSecurityGuardsAndClassTeachers = async (tenantFilter, classroomId, excludeUserId = null) => {
+  const [guardUsers, nonSecurityEmployees, classroomDoc] = await Promise.all([
+    User.find({ ...tenantFilter, role: 'guard', status: 'active' })
+      .select('_id employeeInfo.position')
+      .lean(),
+    Employee.find({
+      ...tenantFilter,
+      position: { $in: [...NON_SECURITY_GUARD_POSITION_SET] },
+      userId: { $ne: null }
+    })
+      .select('userId')
+      .lean(),
+    classroomId && isValidObjectId(classroomId)
+      ? Classroom.findOne({ _id: classroomId, ...tenantFilter })
+          .select('homeroomTeacherId teachers')
+          .lean()
+      : Promise.resolve(null)
+  ]);
+
+  const nonSecurityUserIds = new Set(nonSecurityEmployees.map((emp) => String(emp.userId)));
+  const recipientIds = new Set();
+
+  for (const g of guardUsers) {
+    const pos = String(g.employeeInfo?.position || '').trim().toLowerCase();
+    if (pos && NON_SECURITY_GUARD_POSITION_SET.has(pos)) continue;
+    if (nonSecurityUserIds.has(String(g._id))) continue;
+    recipientIds.add(String(g._id));
+  }
+
+  if (classroomDoc) {
+    const rawTeacherIds = [
+      classroomDoc.homeroomTeacherId,
+      ...((classroomDoc.teachers || []).map((t) => t?.teacherId))
+    ].filter(Boolean);
+    if (rawTeacherIds.length > 0) {
+      const activeTeachers = await User.find({
+        ...tenantFilter,
+        _id: { $in: rawTeacherIds },
+        status: 'active'
+      })
+        .select('_id')
+        .lean();
+      for (const t of activeTeachers) {
+        recipientIds.add(String(t._id));
+      }
+    }
+  }
+
+  if (excludeUserId) {
+    recipientIds.delete(String(excludeUserId));
+  }
+  return [...recipientIds];
+};
 
 /**
  * Chuẩn hóa phản hồi lỗi cho phân hệ đón trả trẻ:
@@ -1066,12 +1132,16 @@ const createPickupRecord = async (req, res) => {
         vehiclePlate: resolvedPicker.vehiclePlate || ''
       }
     });
-    const guards = await User.find({ ...tenantFilter, role: 'guard', status: 'active' }).select('_id').lean();
-    if (guards.length) {
+    const pickupStaffRecipientIds = await resolveSecurityGuardsAndClassTeachers(
+      tenantFilter,
+      student.classroomId,
+      req.user._id
+    );
+    if (pickupStaffRecipientIds.length) {
       await Notification.insertMany(
-        guards.map((guard) => ({
+        pickupStaffRecipientIds.map((recipientId) => ({
           ...(tenantId ? { tenantId } : {}),
-          recipientId: guard._id,
+          recipientId,
           title: `Lịch đón mới: ${student.fullName}`,
           message: `${resolvedPicker.fullName}${isPendingPickerApproval ? ' (Người đón mới chờ duyệt — đối chiếu CCCD gốc)' : ''} dự kiến đón trẻ lúc ${cleanExpectedPickupTime || 'chưa xác định giờ'}.`,
           type: 'info',
@@ -1339,7 +1409,35 @@ const confirmPickupRecord = async (req, res) => {
           { upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
         );
       }
-      await Notification.create([{ ...(tenantId ? { tenantId } : {}), recipientId: record.requesterId, title: `Đã xác nhận đón trẻ: ${record.studentName}`, message: `${record.picker.fullName} đã đón ${record.studentName} lúc ${record.confirmedAt.toLocaleTimeString('vi-VN', { timeZone: DEFAULT_SCHOOL_TIMEZONE, hour: '2-digit', minute: '2-digit' })}.`, type: 'info', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: record.studentId } }], sessionOpt);
+      const linkedParents = await User.find({
+        ...tenantFilter,
+        role: 'parent',
+        status: 'active',
+        $or: [
+          { 'parentInfo.studentIds': record.studentId },
+          ...(record.requesterId ? [{ _id: record.requesterId }] : [])
+        ]
+      }).select('_id').session(session).lean();
+      const parentRecipientIds = [...new Set([
+        ...linkedParents.map((p) => String(p._id)),
+        ...(record.requesterId ? [String(record.requesterId)] : [])
+      ])];
+      if (parentRecipientIds.length > 0) {
+        const timeLabel = record.confirmedAt.toLocaleTimeString('vi-VN', { timeZone: DEFAULT_SCHOOL_TIMEZONE, hour: '2-digit', minute: '2-digit' });
+        await Notification.insertMany(
+          parentRecipientIds.map((recipientId) => ({
+            ...(tenantId ? { tenantId } : {}),
+            recipientId,
+            title: `Đã xác nhận đón trẻ: ${record.studentName}`,
+            message: `${record.picker.fullName} đã đón ${record.studentName} lúc ${timeLabel}.`,
+            type: 'info',
+            link: '/pickups',
+            createdBy: req.user._id,
+            metadata: { pickupRecordId: record._id, studentId: record.studentId }
+          })),
+          sessionOpt
+        );
+      }
       return { record, repeated: false };
     });
     const safeOut = typeof result.record?.toObject === 'function' ? result.record.toObject() : { ...result.record };
@@ -1374,8 +1472,25 @@ const cancelPickupRecord = async (req, res) => {
     if (record.status !== 'scheduled') throw fail('Chỉ có thể hủy lịch đang chờ bàn giao', 409);
     record.status = 'cancelled'; record.cancelledAt = new Date(); record.cancellationReason = reason;
     await record.save();
-    const guards = await User.find({ ...tenantFilter, role: 'guard', status: 'active' }).select('_id').lean();
-    if (guards.length) await Notification.insertMany(guards.map((guard) => ({ ...(tenantId ? { tenantId } : {}), recipientId: guard._id, title: `Đã hủy lịch đón: ${record.studentName}`, message: `${record.requesterName} đã hủy lịch đón của ${record.studentName}.${reason ? ` Lý do: ${reason}` : ''}`, type: 'warning', link: '/pickups', createdBy: req.user._id, metadata: { pickupRecordId: record._id, studentId: record.studentId } })));
+    const cancelRecipientIds = await resolveSecurityGuardsAndClassTeachers(
+      tenantFilter,
+      record.classroomId,
+      req.user._id
+    );
+    if (cancelRecipientIds.length) {
+      await Notification.insertMany(
+        cancelRecipientIds.map((recipientId) => ({
+          ...(tenantId ? { tenantId } : {}),
+          recipientId,
+          title: `Đã hủy lịch đón: ${record.studentName}`,
+          message: `${record.requesterName} đã hủy lịch đón của ${record.studentName}.${reason ? ` Lý do: ${reason}` : ''}`,
+          type: 'warning',
+          link: '/pickups',
+          createdBy: req.user._id,
+          metadata: { pickupRecordId: record._id, studentId: record.studentId }
+        }))
+      );
+    }
     return res.json({ success: true, message: 'Đã hủy lịch đón trẻ', data: record });
   } catch (error) {
     return sendPickupError(res, error, 'Không thể hủy lịch đón trẻ');

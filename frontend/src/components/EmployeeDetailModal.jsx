@@ -27,7 +27,10 @@ import {
   formatMaskedPhone
 } from '../utils/privacyMask';
 
+import AccountStatusBadge from './AccountStatusBadge';
 import Icon from './Icon';
+import { getStoredUser } from '../utils/storage';
+import { isVicePrincipal } from '../utils/roleWorkspaceConfig';
 // Bộ nhớ đệm Blob URL có giới hạn kích thước (LRU = 40) để tránh rò rỉ bộ nhớ trình duyệt khi mở nhiều hồ sơ
 const MAX_MEDIA_BLOB_CACHE = 40;
 const mediaBlobUrlCache = new Map();
@@ -317,6 +320,7 @@ function EmployeeDetailModalBody({
 }) {
   const employeeId = employee._id;
   const employeeFullName = employee.fullName;
+  const isVicePrincipalViewer = isVicePrincipal(getStoredUser());
 
   // Mặc định luôn BẬT chế độ ẩn thông tin nhạy cảm (***) mỗi khi mở Modal
   const [revealSensitive, setRevealSensitive] = useState(false);
@@ -555,28 +559,36 @@ function EmployeeDetailModalBody({
                     <span className="hr-pill">
                       {employee.userId?.username ? `@${employee.userId.username}` : 'Chưa gắn tài khoản'}
                     </span>
+                    {employee.userId && typeof employee.userId === 'object' && employee.userId.status && (
+                      <AccountStatusBadge
+                        status={employee.userId.status}
+                        info={employee.userId.accessStatusInfo}
+                      />
+                    )}
                   </div>
                 </div>
               </div>
 
               <div className="hr-modern-hero-actions">
-                <button
-                  type="button"
-                  data-no-progress="true"
-                  className={`hr-privacy-toggle-btn ${revealSensitive ? 'is-revealed' : ''}`}
-                  onClick={() => handleToggleRevealSensitive('detail_modal')}
-                  title="Bật/tắt hiển thị Lương, Số điện thoại, CCCD và Số tài khoản"
-                >
-                  <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={15} />
-                  {revealSensitive ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
-                </button>
+                {!isVicePrincipalViewer && (
+                  <button
+                    type="button"
+                    data-no-progress="true"
+                    className={`hr-privacy-toggle-btn ${revealSensitive ? 'is-revealed' : ''}`}
+                    onClick={() => handleToggleRevealSensitive('detail_modal')}
+                    title="Bật/tắt hiển thị Lương, Số điện thoại, CCCD và Số tài khoản"
+                  >
+                    <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={15} />
+                    {revealSensitive ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
+                  </button>
+                )}
                 {canOperateHr &&
                   employee.status !== 'resigned' &&
                   !(
                     actorRole === 'hr' &&
-                    (employee.userId?.role === 'admin' ||
-                      (employee.position === 'principal' &&
-                        (employee.payrollRole === 'principal' || employee.userId?.role === 'principal')))
+                    (['admin', 'principal'].includes(employee.userId?.role) ||
+                      employee.payrollRole === 'principal' ||
+                      ['principal', 'vice_principal'].includes(employee.position))
                   ) && (
                     <>
                       <button
@@ -900,52 +912,54 @@ function EmployeeDetailModalBody({
                   </div>
                 </section>
 
-                <section className="hr-detail-card highlight-salary">
-                  <div className="hr-detail-card-head">
-                    <h3><Icon name="money" size={16} /> Chế độ Lương, Phụ cấp &amp; Tài khoản Ngân hàng</h3>
-                    <button
-                      type="button"
-                      data-no-progress="true"
-                      className="hr-privacy-toggle-btn"
-                      style={{ padding: '4px 10px', fontSize: 12 }}
-                      onClick={() => handleToggleRevealSensitive('detail_salary')}
-                    >
-                      <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={14} />
-                      {revealSensitive ? 'Ẩn số lương' : 'Hiện số lương'}
-                    </button>
-                  </div>
-                  <div className="hr-detail-grid">
-                    <div className="hr-detail-field">
-                      <small>Lương cơ bản / tháng ({sal.standardWorkDays || 26} công)</small>
-                      <strong>{formatMaskedMoney(sal.baseSalary, revealSensitive)}</strong>
+                {!isVicePrincipalViewer && (
+                  <section className="hr-detail-card highlight-salary">
+                    <div className="hr-detail-card-head">
+                      <h3><Icon name="money" size={16} /> Chế độ Lương, Phụ cấp &amp; Tài khoản Ngân hàng</h3>
+                      <button
+                        type="button"
+                        data-no-progress="true"
+                        className="hr-privacy-toggle-btn"
+                        style={{ padding: '4px 10px', fontSize: 12 }}
+                        onClick={() => handleToggleRevealSensitive('detail_salary')}
+                      >
+                        <Icon name={revealSensitive ? 'eyeOff' : 'eye'} size={14} />
+                        {revealSensitive ? 'Ẩn số lương' : 'Hiện số lương'}
+                      </button>
                     </div>
-                    <div className="hr-detail-field">
-                      <small>Phụ cấp chức vụ + Ăn trưa</small>
-                      <strong>
-                        {Number(sal.positionAllowance || 0) + Number(sal.lunchAllowance || 0) > 0
-                          ? formatMaskedMoney(
-                              Number(sal.positionAllowance || 0) + Number(sal.lunchAllowance || 0),
-                              revealSensitive
-                            )
-                          : '0 đ'}
-                      </strong>
+                    <div className="hr-detail-grid">
+                      <div className="hr-detail-field">
+                        <small>Lương cơ bản / tháng ({sal.standardWorkDays || 26} công)</small>
+                        <strong>{formatMaskedMoney(sal.baseSalary, revealSensitive)}</strong>
+                      </div>
+                      <div className="hr-detail-field">
+                        <small>Phụ cấp chức vụ + Ăn trưa</small>
+                        <strong>
+                          {Number(sal.positionAllowance || 0) + Number(sal.lunchAllowance || 0) > 0
+                            ? formatMaskedMoney(
+                                Number(sal.positionAllowance || 0) + Number(sal.lunchAllowance || 0),
+                                revealSensitive
+                              )
+                            : '0 đ'}
+                        </strong>
+                      </div>
+                      <div className="hr-detail-field">
+                        <small>Tổng thu nhập định mức / tháng</small>
+                        <strong style={{ color: '#15803d' }}>
+                          {formatMaskedMoney(totalMonthlyComp, revealSensitive)}
+                        </strong>
+                      </div>
+                      <div className="hr-detail-field">
+                        <small>Tài khoản ngân hàng nhận lương</small>
+                        <strong className={!bank.accountNumber && !bank.bankName ? 'muted' : ''}>
+                          {bank.accountNumber || bank.bankName
+                            ? `${formatBankLabel(bank.bankName) || 'Ngân hàng'} · STK: ${formatMaskedCode(bank.accountNumber, revealSensitive, '—')}${bank.accountHolder ? ` (${bank.accountHolder})` : ''}`
+                            : 'Chưa cập nhật tài khoản ngân hàng'}
+                        </strong>
+                      </div>
                     </div>
-                    <div className="hr-detail-field">
-                      <small>Tổng thu nhập định mức / tháng</small>
-                      <strong style={{ color: '#15803d' }}>
-                        {formatMaskedMoney(totalMonthlyComp, revealSensitive)}
-                      </strong>
-                    </div>
-                    <div className="hr-detail-field">
-                      <small>Tài khoản ngân hàng nhận lương</small>
-                      <strong className={!bank.accountNumber && !bank.bankName ? 'muted' : ''}>
-                        {bank.accountNumber || bank.bankName
-                          ? `${formatBankLabel(bank.bankName) || 'Ngân hàng'} · STK: ${formatMaskedCode(bank.accountNumber, revealSensitive, '—')}${bank.accountHolder ? ` (${bank.accountHolder})` : ''}`
-                          : 'Chưa cập nhật tài khoản ngân hàng'}
-                      </strong>
-                    </div>
-                  </div>
-                </section>
+                  </section>
+                )}
               </div>
             )}
 

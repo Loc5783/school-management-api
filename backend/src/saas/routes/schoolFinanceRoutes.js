@@ -4,6 +4,7 @@ const multer = require('multer');
 
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../../middlewares/subRoleAccessMiddleware');
 const periodOpen = require('../../middlewares/accountingPeriodOpenMiddleware');
 
 const {
@@ -73,6 +74,7 @@ router.use((req, res, next) => {
 
 // 3. Common School Authentication Middleware for all approved endpoints
 router.use(schoolAuthMiddleware);
+router.use(rejectVicePrincipalFinance);
 
 // Multer memory storage for Excel import (max 5MB)
 const uploadExcel = multer({

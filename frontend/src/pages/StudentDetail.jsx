@@ -102,8 +102,10 @@ export default function StudentDetail() {
   const currentYearMonth = getVietnamToday().slice(0, 7);
   const [growthForm, setGrowthForm] = useState({ month: currentYearMonth, weightKg: '', heightCm: '', note: '' });
   const [savingGrowth, setSavingGrowth] = useState(false);
+  const [deletingGrowthId, setDeletingGrowthId] = useState('');
   const [vaxForm, setVaxForm] = useState({ vaccineName: '', doseNumber: 1, vaccinatedDate: getVietnamToday(), status: 'completed', facility: '', note: '' });
   const [savingVax, setSavingVax] = useState(false);
+  const [deletingVaxId, setDeletingVaxId] = useState('');
 
   // Synchronize route generation and active route id
   useEffect(() => {
@@ -501,13 +503,18 @@ export default function StudentDetail() {
   };
 
   const handleDeleteGrowth = async (recordId) => {
+    if (!recordId || deletingGrowthId || savingGrowth) return;
     if (!(await confirmAction('Xóa bản ghi cân nặng – chiều cao tháng này?'))) return;
+    setDeletingGrowthId(String(recordId));
+    setError('');
     try {
       const res = await deleteGrowthRecord(id, recordId);
       setStudent(res.data?.data || student);
       setNotice('Đã xóa bản ghi cân đo tháng.');
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể xóa bản ghi cân đo.');
+    } finally {
+      setDeletingGrowthId('');
     }
   };
 
@@ -536,13 +543,18 @@ export default function StudentDetail() {
   };
 
   const handleDeleteVaccination = async (vaxId) => {
+    if (!vaxId || deletingVaxId || savingVax) return;
     if (!(await confirmAction('Xóa mũi tiêm chủng này khỏi hồ sơ?'))) return;
+    setDeletingVaxId(String(vaxId));
+    setError('');
     try {
       const res = await deleteVaccinationRecord(id, vaxId);
       setStudent(res.data?.data || student);
       setNotice('Đã xóa thông tin mũi tiêm.');
     } catch (err) {
       setError(err.response?.data?.message || 'Không thể xóa mũi tiêm.');
+    } finally {
+      setDeletingVaxId('');
     }
   };
 
@@ -906,9 +918,11 @@ export default function StudentDetail() {
                                       type="button"
                                       className="button button-soft-amber"
                                       style={{ minHeight: '32px', padding: '0 10px', fontSize: '12.5px' }}
+                                      disabled={Boolean(deletingGrowthId) || savingGrowth}
+                                      aria-busy={deletingGrowthId === String(rec._id)}
                                       onClick={() => handleDeleteGrowth(rec._id)}
                                     >
-                                      Xóa
+                                      {deletingGrowthId === String(rec._id) ? 'Đang xóa...' : 'Xóa'}
                                     </button>
                                   )}
                                 </td>
@@ -1045,9 +1059,11 @@ export default function StudentDetail() {
                                     type="button"
                                     className="button button-secondary"
                                     style={{ minHeight: '28px', padding: '0 8px', fontSize: '11px' }}
+                                    disabled={Boolean(deletingVaxId) || savingVax}
+                                    aria-busy={deletingVaxId === String(v._id)}
                                     onClick={() => handleDeleteVaccination(v._id)}
                                   >
-                                    Xóa
+                                    {deletingVaxId === String(v._id) ? 'Đang xóa...' : 'Xóa'}
                                   </button>
                                 )}
                               </td>

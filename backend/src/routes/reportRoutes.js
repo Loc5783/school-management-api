@@ -11,6 +11,7 @@ const {
 } = require('../controllers/reportController');
 const auth = require('../middlewares/authMiddleware');
 const roleCheck = require('../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../middlewares/subRoleAccessMiddleware');
 const { getAccountingReport } = require('../controllers/accountingReportController');
 const { getPrincipalWork } = require('../controllers/principalWorkController');
 const { getPrincipalDecisions } = require('../controllers/principalDecisionController');
@@ -34,8 +35,8 @@ router.post('/principal-tasks', roleCheck(['principal', 'admin']), createTask);
 router.patch('/principal-tasks/:id/status', roleCheck(['principal', 'admin', 'hr', 'accountant', 'chef', 'guard', 'teacher']), updateTaskStatus);
 router.get('/class-quality', roleCheck(['admin', 'principal']), getClassQualityReport);
 router.get('/class/:classroomId', roleCheck(['admin', 'principal', 'teacher', 'accountant']), getClassReport);
-router.get('/finance', roleCheck(['admin', 'principal', 'accountant']), getFinanceReport);
-router.get('/accounting-summary', roleCheck(['admin', 'principal', 'accountant']), getAccountingReport);
+router.get('/finance', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, getFinanceReport);
+router.get('/accounting-summary', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, getAccountingReport);
 
 // Quản lý báo cáo lưu
 router.post('/', roleCheck(['admin', 'principal', 'accountant']), saveReport);

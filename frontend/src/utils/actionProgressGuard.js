@@ -102,6 +102,73 @@ let lastSettledContext = null;
 let isGuardInstalled = false;
 
 /**
+ * Kiểm tra xem React có đang gán `disabled={true}` trên nút thông qua fiber props hay không,
+ * để đảm bảo khi tự động mở khóa `disabled` sau request mạng không bao giờ ghi đè `disabled` hợp lệ của React.
+ *
+ * @param {HTMLButtonElement | null} btn
+ * @returns {boolean}
+ */
+function isReactPropDisabled(btn) {
+  if (!btn) return false;
+  const propKey = Object.keys(btn).find((k) => k.startsWith('__reactProps$'));
+  return Boolean(propKey && btn[propKey]?.disabled);
+}
+
+/**
+ * Lưu lại tham chiếu nút gốc và biểu mẫu đang thực thi ngay tại thời điểm mở hộp thoại xác nhận (`confirmAction`).
+ * Dùng `activeActionContext` làm nguồn chính và fallback sang `document.activeElement` nếu phù hợp.
+ *
+ * @returns {{ button: HTMLButtonElement | null, form: HTMLFormElement | null } | null}
+ */
+export function captureCurrentActionTrigger() {
+  if (typeof document === 'undefined') return null;
+
+  if (activeActionContext?.button?.isConnected && isEligibleActionButton(activeActionContext.button)) {
+    return {
+      button: activeActionContext.button,
+      form: activeActionContext.form || null
+    };
+  }
+
+  const activeEl = document.activeElement instanceof Element ? document.activeElement.closest('button') : null;
+  if (activeEl && activeEl.isConnected && isEligibleActionButton(activeEl)) {
+    const isSubmitType = !activeEl.getAttribute('type') || activeEl.getAttribute('type') === 'submit';
+    const owningForm = isSubmitType ? (activeEl.form || activeEl.closest('form')) : null;
+    return {
+      button: activeEl,
+      form: owningForm
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Làm mới mốc thời gian `clickedAt` cho nút gốc ngay khi người dùng bấm Xác nhận (`closeWith(true)`)
+ * trên `ConfirmDialogHost`, giúp request `axios` khởi chạy ngay sau đó luôn khóa `disabled` và hiển thị tiến trình trên nút gốc.
+ *
+ * @param {{ button?: HTMLButtonElement | null, form?: HTMLFormElement | null } | null} [capturedTrigger]
+ */
+export function refreshActionTriggerAfterConfirm(capturedTrigger = null) {
+  const candidateBtn =
+    (capturedTrigger?.button?.isConnected ? capturedTrigger.button : null) ||
+    (activeActionContext?.button?.isConnected ? activeActionContext.button : null);
+
+  if (!candidateBtn || !isEligibleActionButton(candidateBtn)) return;
+
+  const now = Date.now();
+  const candidateForm =
+    capturedTrigger?.form !== undefined ? capturedTrigger.form : (activeActionContext?.form || null);
+
+  recentButtonClickMap.set(candidateBtn, now);
+  activeActionContext = {
+    button: candidateBtn,
+    form: candidateForm?.isConnected ? candidateForm : null,
+    clickedAt: now
+  };
+}
+
+/**
  * Kiểm tra xem phần tử nút bấm có phải là nút thực thi tác vụ (cần hiệu ứng tiến trình & chống bấm đúp) hay không.
  *
  * @param {Element | null} el
@@ -239,7 +306,7 @@ export function beginTrackedActionNetworkCall(requestMeta = {}) {
   }
   let state = trackedButtonStateMap.get(button);
   if (!state) {
-    state = { inFlight: 0, startedAt: now, releaseTimer: null };
+    state = { inFlight: 0, startedAt: now, releaseTimer: null, autoDisabled: false };
     trackedButtonStateMap.set(button, state);
   }
 
@@ -254,6 +321,12 @@ export function beginTrackedActionNetworkCall(requestMeta = {}) {
   state.inFlight += 1;
 
   button.dataset.hnNetBusy = 'true';
+  // NOTE: Tự động khóa `disabled` ngay lập tức cho nút gốc (kể cả khi sau `confirmAction` hoặc component chưa có state `submitting`),
+  // đồng thời đánh dấu `autoDisabled` để chỉ mở lại khi React không chủ động giữ `disabled={true}`.
+  if (!button.disabled) {
+    button.disabled = true;
+    state.autoDisabled = true;
+  }
   if (form && form.isConnected) {
     form.dataset.hnSubmitting = 'true';
   }
@@ -281,6 +354,14 @@ export function beginTrackedActionNetworkCall(requestMeta = {}) {
 
       if (button.isConnected) {
         delete button.dataset.hnNetBusy;
+        if (latest?.autoDisabled) {
+          latest.autoDisabled = false;
+          if (!isReactPropDisabled(button)) {
+            button.disabled = false;
+          }
+        }
+      } else if (latest) {
+        latest.autoDisabled = false;
       }
       if (form && form.isConnected) {
         delete form.dataset.hnSubmitting;

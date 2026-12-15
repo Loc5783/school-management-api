@@ -195,15 +195,26 @@ const assignClassroomStaff = async (req, res) => {
     const teacherIds = [...new Set([homeroomTeacherId, ...supportTeacherIds].filter(Boolean).map(String))];
 
     const saved = await inTransaction(async (session) => {
-      // 1. Re-verify actor in transaction session
+      // 1. Re-verify actor in transaction session (cho phép Admin, HR, Ban Giám hiệu và Tổng phụ trách)
       const currentActor = await User.findOne({
         _id: req.user._id,
-        role: { $in: ['admin', 'hr'] },
+        role: { $in: ['admin', 'hr', 'principal', 'teacher'] },
         status: 'active',
         ...tenantFilter
       }).session(session);
       if (!currentActor) {
         throw fail('Tài khoản thực hiện thao tác không còn quyền quản lý hoặc đã bị khóa/hạ quyền', 403);
+      }
+      if (currentActor.role === 'teacher') {
+        const directPos = String(currentActor.employeeInfo?.position || req.user?.employeeInfo?.position || '').trim().toLowerCase();
+        let isSupervisor = ['head_teacher', 'youth_leader', 'general_supervisor'].includes(directPos);
+        if (!isSupervisor) {
+          const actorEmp = await Employee.findOne({ userId: currentActor._id, ...tenantFilter }).select('position').session(session);
+          isSupervisor = ['head_teacher', 'youth_leader', 'general_supervisor'].includes(String(actorEmp?.position || '').trim().toLowerCase());
+        }
+        if (!isSupervisor) {
+          throw fail('Chỉ Quản trị trường, Nhân sự, Ban Giám hiệu hoặc Tổng phụ trách mới có quyền phân công nhân sự lớp', 403);
+        }
       }
 
       const classroom = await Classroom.findOne({ _id: req.params.id, ...tenantFilter }).session(session);

@@ -14,6 +14,7 @@ const {
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const Employee = require('../models/zone2_hr/Employee');
 const StaffHandover = require('../models/zone2_hr/StaffHandover');
+const Asset = require('../models/zone6_procurement/Asset');
 const credentialService = require('../services/credentialService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { cascadeClassroomRename, cleanupOnClassroomArchive } = require('../services/schoolEntityCascadeService');
@@ -145,10 +146,17 @@ const getAllClassrooms = async (req, res) => {
         filter.campus = requestedCampus;
       }
     }
-    if (!hasSchoolWideReadAccess(req.user) && req.user?.role !== 'teacher' && req.user?.role !== 'hr') {
+    if (
+      !hasSchoolWideReadAccess(req.user) &&
+      req.user?.role !== 'teacher' &&
+      req.user?.role !== 'hr' &&
+      req.user?.role !== 'accountant'
+    ) {
       throw error('Bạn không có quyền xem danh sách lớp học', 403);
     }
-    const scopedFilter = await applyClassroomListScope(req.user, filter, req);
+    const scopedFilter = req.user?.role === 'accountant'
+      ? { ...filter, ...buildTenantFilter(req, { failClosed: true }) }
+      : await applyClassroomListScope(req.user, filter, req);
     const classrooms = await Classroom.find(scopedFilter).sort({ status: 1, schoolYear: -1, campus: 1, name: 1 }).lean();
     res.json({ success: true, message: 'Lấy danh sách lớp học thành công', data: classrooms });
   } catch (err) { console.error(err); respond(res, err); }
@@ -163,7 +171,12 @@ const getClassroomById = async (req, res) => {
     if (req.user?.role === 'teacher' && !await canAccessClassroom(req.user, classroom._id, req)) {
       throw error('Bạn không có quyền xem lớp học này', 403);
     }
-    if (req.user?.role !== 'teacher' && req.user?.role !== 'hr' && !hasSchoolWideReadAccess(req.user)) {
+    if (
+      req.user?.role !== 'teacher' &&
+      req.user?.role !== 'hr' &&
+      req.user?.role !== 'accountant' &&
+      !hasSchoolWideReadAccess(req.user)
+    ) {
       throw error('Bạn không có quyền xem lớp học', 403);
     }
     res.json({ success: true, message: 'Lấy chi tiết lớp học thành công', data: classroom });
@@ -558,11 +571,29 @@ const deleteClassroom = async (req, res) => {
       if (await Student.exists({ classroomId: target._id, status: { $in: activeStudentStatuses }, ...tenantFilter }).session(session || null)) {
         throw error('Không thể lưu trữ lớp còn học sinh đang theo học, tạm nghỉ hoặc chờ tiếp nhận', 409);
       }
+      if (
+        await Asset.exists({
+          ...tenantFilter,
+          classroomId: target._id,
+          status: { $in: ['active', 'maintenance'] }
+        }).session(session || null)
+      ) {
+        throw error('Không thể lưu trữ lớp học đang còn tài sản/thiết bị đang sử dụng hoặc bảo trì. Vui lòng thu hồi hoặc điều chuyển tài sản trước khi đóng lớp.', 409);
+      }
+      const removedTeacherIds = [
+        ...(target.homeroomTeacherId ? [target.homeroomTeacherId] : []),
+        ...((target.teachers || []).map((t) => t?.teacherId).filter(Boolean))
+      ];
       target.status = 'archived';
       target.homeroomTeacherId = null;
       target.teachers = [];
       await target.save(sessionOpt);
-      await cleanupOnClassroomArchive({ classroomId: target._id, tenantFilter, session });
+      await cleanupOnClassroomArchive({
+        classroomId: target._id,
+        removedTeacherIds,
+        tenantFilter,
+        session
+      });
       return target;
     });
     res.json({ success: true, message: 'Đã lưu trữ lớp học', data: classroom });

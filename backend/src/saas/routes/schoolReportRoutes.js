@@ -4,6 +4,7 @@ const router = express.Router();
 
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../../middlewares/subRoleAccessMiddleware');
 const { getAccountingReport } = require('../../controllers/accountingReportController');
 const {
   getClassReport,
@@ -54,11 +55,11 @@ router.use((req, res, next) => {
 router.use(schoolAuthMiddleware);
 
 // 1. Báo cáo kế toán tổng hợp
-router.get('/accounting-summary', roleCheck(['admin', 'principal', 'accountant']), getAccountingReport);
+router.get('/accounting-summary', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, getAccountingReport);
 
 // 2. Báo cáo chuyên cần theo lớp & Báo cáo học phí theo kỳ
 router.get('/class/:classroomId', roleCheck(['admin', 'principal', 'teacher', 'accountant']), getClassReport);
-router.get('/finance', roleCheck(['admin', 'principal', 'accountant']), getFinanceReport);
+router.get('/finance', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, getFinanceReport);
 
 // 3. Kho báo cáo định kỳ đã lưu (cô lập theo tenantId)
 router.get('/', roleCheck(['admin', 'principal', 'accountant']), getReports);

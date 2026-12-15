@@ -76,7 +76,13 @@ router.use(hrAccessAudit('timekeeping'));
 
 const employeeRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
 const approvalRoles = ['admin', 'principal'];
-const adjustmentRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'hr'];
+// Cho phép guard gửi phiếu bổ sung công trên môi trường vận hành (phase1e+), giữ tương thích gate phase1d cho /adjustments
+const allowAdjustmentWrite = (req, res, next) => {
+  if (req.user?.role === 'guard' && !isFinanceAllowed(getRequestSaasMode(req))) {
+    return res.status(403).json({ message: 'Bạn không có quyền thực hiện hành động này' });
+  }
+  return roleCheck(employeeRoles)(req, res, next);
+};
 
 // 1. Web Check-in, Kiosk Code Check-in & Inquiries
 router.post('/check-in', roleCheck(employeeRoles), manualCheckIn);
@@ -87,15 +93,17 @@ router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeepin
 router.post('/manual-override', roleCheck(['admin', 'principal', 'hr']), manualTimekeepingOverride);
 
 // 2. Adjustments State Machine
-router.post('/adjustments', roleCheck(adjustmentRoles), createAdjustmentDraft);
+router.post('/adjustments', allowAdjustmentWrite, createAdjustmentDraft);
 router.get('/adjustments', roleCheck(employeeRoles), listMyAdjustments);
-router.post('/adjustments/:id/submit', roleCheck(adjustmentRoles), submitAdjustmentDraft);
+router.post('/adjustments/:id/submit', allowAdjustmentWrite, submitAdjustmentDraft);
 router.post('/adjustments/:id/cancel', roleCheck(employeeRoles), cancelAdjustment);
 router.get('/adjustments/:id', roleCheck(employeeRoles), getMyAdjustment);
-router.patch('/adjustments/:id', roleCheck(adjustmentRoles), updateAdjustmentDraft);
+router.patch('/adjustments/:id', allowAdjustmentWrite, updateAdjustmentDraft);
 
 // 3. Corrections Compatibility Endpoints
-router.post('/corrections', roleCheck(adjustmentRoles), createCorrectionRequest);
+router.post('/corrections', roleCheck(employeeRoles), createCorrectionRequest);
+router.get('/my-corrections', roleCheck(employeeRoles), listMyAdjustments);
+router.get('/corrections/mine', roleCheck(employeeRoles), listMyAdjustments);
 router.get('/corrections/pending', roleCheck([...approvalRoles, 'hr']), getPendingCorrectionRequests);
 router.patch('/corrections/:id/approve', roleCheck([...approvalRoles, 'hr']), approveCorrectionRequest);
 router.patch('/corrections/:id/reject', roleCheck([...approvalRoles, 'hr']), rejectCorrectionRequest);

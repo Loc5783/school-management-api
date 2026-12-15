@@ -7,12 +7,35 @@ const PurchaseExpense = require('../models/zone4_finance/PurchaseExpense');
 const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const Supplier = require('../models/zone5_nutrition/Supplier'); // dùng chung từ Zone 5
 const User = require('../models/zone1_system/User');
+const StaffHandover = require('../models/zone2_hr/StaffHandover');
 const Notification = require('../models/zone1_system/Notification');
 const Classroom = require('../models/zone3_school/Classroom');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const { lockOpenPeriod } = require('../services/accountingPeriodService');
+const { hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
+const {
+    isVicePrincipal,
+    VICE_PRINCIPAL_FINANCE_FORBIDDEN_MESSAGE
+} = require('../middlewares/subRoleAccessMiddleware');
 const { isValidObjectId } = require('../utils/idValidation');
 const { sendControllerError } = require('../utils/controllerError');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const { getWorkDate, DEFAULT_SCHOOL_TIMEZONE } = require('../utils/dateHelpers');
+
+/**
+ * Trích xuất mã kỳ kế toán `YYYY-MM` từ mốc ngày phát sinh tài chính của tài sản (mua sắm, bảo trì, thanh lý).
+ *
+ * @param {Date|string|null|undefined} dateValue
+ * @returns {string} Chuỗi `YYYY-MM` hoặc `''` nếu không có ngày hợp lệ.
+ */
+const resolveAccountingMonthFromDate = (dateValue) => {
+    if (!dateValue) return '';
+    const parsed = dateValue instanceof Date ? dateValue : new Date(dateValue);
+    if (Number.isNaN(parsed.getTime())) return '';
+    const workDate = getWorkDate(parsed, DEFAULT_SCHOOL_TIMEZONE);
+    const ym = String(workDate || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(ym) ? ym : '';
+};
 
 const startOfToday = () => {
     const value = new Date();
@@ -196,6 +219,34 @@ const createProcurementRequest = async (req, res) => {
             requesterName
         });
         await request.save();
+
+        // Thông báo liên phòng ban: Có đề xuất mua sắm mới -> báo Ban Giám hiệu & Quản trị trường xem xét phê duyệt
+        try {
+            const managers = await User.find({
+                ...tenantFilter,
+                role: { $in: ['admin', 'principal'] },
+                status: 'active',
+                _id: { $ne: req.user._id }
+            }).select('_id').lean();
+            if (managers.length > 0) {
+                const summaryItems = processedItems.map((it) => `${it.itemName} (x${it.quantity})`).slice(0, 3).join(', ');
+                await Notification.insertMany(
+                    managers.map((mgr) => ({
+                        ...(tenantId ? { tenantId } : {}),
+                        recipientId: mgr._id,
+                        title: `Đề xuất mua sắm mới từ ${requesterName}`,
+                        message: `${requesterName} gửi đề xuất mua sắm (${summaryItems}) dự kiến ${Number(totalEstimatedCost || 0).toLocaleString('vi-VN')}đ.`,
+                        type: 'system',
+                        link: '/assets',
+                        createdBy: req.user._id,
+                        metadata: { procurementRequestId: request._id, totalEstimatedCost }
+                    }))
+                );
+            }
+        } catch (notifErr) {
+            console.error('Không thể gửi thông báo đề xuất mua sắm mới tới BGH:', notifErr.message);
+        }
+
         res.status(201).json({ message: 'Tạo đề xuất mua sắm thành công', data: request });
     } catch (err) {
         console.error(err);
@@ -207,7 +258,12 @@ const getProcurementRequests = async (req, res) => {
     try {
         const { status, urgency } = req.query;
         const filter = {};
-        if (['teacher', 'chef'].includes(req.user.role)) filter.requesterId = req.user._id;
+        // Tổng phụ trách có quyền đọc toàn trường nên không bó hẹp vào requesterId cá nhân
+        if (req.user.role === 'chef') {
+            filter.requesterId = req.user._id;
+        } else if (req.user.role === 'teacher' && !(await hasSchoolWideReadAccessAsync(req.user, req))) {
+            filter.requesterId = req.user._id;
+        }
         if (typeof status === 'string' && status.trim()) filter.status = status.trim();
         if (typeof urgency === 'string' && urgency.trim()) filter.urgency = urgency.trim();
         const tenantFilter = buildTenantFilter(req);
@@ -219,7 +275,7 @@ const getProcurementRequests = async (req, res) => {
     }
 };
 
-// Duyệt đề xuất (Level 1 hoặc Level 2; Admin có thẩm quyền duyệt trọn quy trình)
+// Duyệt đề xuất (Level 1 hoặc Level 2; Admin & Hiệu trưởng có thẩm quyền duyệt trọn quy trình; Phó Hiệu trưởng chỉ duyệt Cấp 1 chuyên môn)
 const approveProcurementRequest = async (req, res) => {
     try {
         const { id } = req.params;
@@ -228,52 +284,79 @@ const approveProcurementRequest = async (req, res) => {
 
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId;
-        const request = await ProcurementRequest.findOne({ _id: id, ...tenantFilter });
-        if (!request) return res.status(404).json({ message: 'Không tìm thấy đề xuất' });
+        const currentRequest = await ProcurementRequest.findOne({ _id: id, ...tenantFilter });
+        if (!currentRequest) return res.status(404).json({ message: 'Không tìm thấy đề xuất' });
 
-        if (!['pending', 'approved_l1'].includes(request.status)) {
+        const currentStatus = currentRequest.status;
+        if (!['pending', 'approved_l1'].includes(currentStatus)) {
             return res.status(409).json({ message: 'Đề xuất này đã được xử lý, không thể duyệt hoặc từ chối lại' });
         }
 
+        const vicePrincipalActor = await isVicePrincipal(req);
         const approverName = req.user.profile?.fullName || req.user.username || 'Quản trị viên';
         const cleanApprovalNote = String(approvalNote ?? reviewNote ?? '').trim().slice(0, 500);
+        const updateFields = {};
 
         if (status === 'rejected') {
+            // Nếu đơn đã qua Cấp 1 và đang chờ duyệt ngân sách Cấp 2, Phó Hiệu trưởng không được can thiệp bước tài chính Cấp 2
+            if (vicePrincipalActor && currentStatus === 'approved_l1') {
+                return res.status(403).json({ success: false, message: VICE_PRINCIPAL_FINANCE_FORBIDDEN_MESSAGE });
+            }
             if (!String(rejectionReason || '').trim()) return res.status(422).json({ message: 'Vui lòng nhập lý do từ chối' });
-            request.status = 'rejected';
-            request.rejectionReason = String(rejectionReason).trim().slice(0, 500);
+            updateFields.status = 'rejected';
+            updateFields.rejectionReason = String(rejectionReason).trim().slice(0, 500);
         } else {
-            // Ép kiểu số nếu client gửi chuỗi "1"/"2"; nếu bỏ trống, Admin/Hiệu trưởng hoặc đơn đã qua bước 1 sẽ tự động duyệt bước 2
+            // Ép kiểu số nếu client gửi chuỗi "1"/"2"; Phó Hiệu trưởng mặc định chỉ duyệt Cấp 1 (nếu gửi ép level=2 hoặc đơn đã ở approved_l1 -> chặn 403)
             const parsedLevel = (level !== undefined && level !== null && level !== '')
                 ? Number(level)
-                : (request.status === 'approved_l1' || ['admin', 'principal'].includes(req.user.role) ? 2 : 1);
+                : (currentStatus === 'approved_l1'
+                    ? 2
+                    : (vicePrincipalActor ? 1 : (['admin', 'principal'].includes(req.user.role) ? 2 : 1)));
+
+            if (vicePrincipalActor && (parsedLevel === 2 || currentStatus === 'approved_l1')) {
+                return res.status(403).json({ success: false, message: VICE_PRINCIPAL_FINANCE_FORBIDDEN_MESSAGE });
+            }
 
             if (parsedLevel === 1) {
-                request.approverLevel1 = req.user._id;
-                request.approverLevel1Name = approverName;
-                request.approverLevel1At = new Date();
-                request.status = 'approved_l1';
-                if (cleanApprovalNote) request.approvalNote = cleanApprovalNote;
-            } else if (parsedLevel === 2) {
-                // Nếu Admin/Hiệu trưởng duyệt thẳng lên cấp 2 từ trạng thái chờ duyệt, đồng bộ cả thông tin cấp 1 để đủ hồ sơ lập đơn hàng
-                if (!request.approverLevel1) {
-                    request.approverLevel1 = req.user._id;
-                    request.approverLevel1Name = approverName;
-                    request.approverLevel1At = new Date();
+                if (currentStatus !== 'pending') {
+                    return res.status(409).json({ message: 'Đề xuất đã qua phê duyệt cấp 1 trước đó' });
                 }
-                request.approverLevel2 = req.user._id;
-                request.approverLevel2Name = approverName;
-                request.approverLevel2At = new Date();
-                request.status = 'approved_l2';
-                if (cleanApprovalNote) request.approvalNote = cleanApprovalNote;
+                updateFields.approverLevel1 = req.user._id;
+                updateFields.approverLevel1Name = approverName;
+                updateFields.approverLevel1At = new Date();
+                updateFields.status = 'approved_l1';
+                if (cleanApprovalNote) updateFields.approvalNote = cleanApprovalNote;
+            } else if (parsedLevel === 2) {
+                const now = new Date();
+                // Nếu Admin/Hiệu trưởng duyệt thẳng lên cấp 2 từ trạng thái chờ duyệt, đồng bộ cả thông tin cấp 1 để đủ hồ sơ lập đơn hàng
+                if (!currentRequest.approverLevel1) {
+                    updateFields.approverLevel1 = req.user._id;
+                    updateFields.approverLevel1Name = approverName;
+                    updateFields.approverLevel1At = now;
+                }
+                updateFields.approverLevel2 = req.user._id;
+                updateFields.approverLevel2Name = approverName;
+                updateFields.approverLevel2At = now;
+                updateFields.status = 'approved_l2';
+                if (cleanApprovalNote) updateFields.approvalNote = cleanApprovalNote;
             } else {
                 return res.status(400).json({ message: 'Cấp phê duyệt không hợp lệ (chỉ nhận cấp 1 hoặc 2)' });
             }
         }
-        await request.save();
+
+        // Cập nhật nguyên tử theo `{ _id, ...tenantFilter, status: currentStatus }` chống duyệt trùng 2 tab đồng thời
+        const request = await ProcurementRequest.findOneAndUpdate(
+            { _id: id, ...tenantFilter, status: currentStatus },
+            { $set: updateFields },
+            { new: true, runValidators: true }
+        );
+        if (!request) {
+            return res.status(409).json({ message: 'Trạng thái đề xuất vừa thay đổi bởi người khác, vui lòng tải lại danh sách' });
+        }
+
         const approvedMessage = cleanApprovalNote
             ? `Đề xuất "${request.reason}" đã được ${approverName} phê duyệt. Ghi chú: ${cleanApprovalNote}`
-            : `Đề xuất "${request.reason}" của bạn đã được ${approverName} phê duyệt và chuyển sang bước mua sắm.`;
+            : `Đề xuất "${request.reason}" của bạn đã được ${approverName} phê duyệt${request.status === 'approved_l2' ? ' và chuyển sang bước mua sắm' : ' cấp 1'}.`;
         await Notification.create({
             ...(tenantId ? { tenantId } : {}),
             recipientId: request.requesterId,
@@ -281,6 +364,35 @@ const approveProcurementRequest = async (req, res) => {
             message: status === 'rejected' ? (request.rejectionReason || 'Đề xuất chưa được phê duyệt.') : approvedMessage,
             type: 'system', link: '/assets', createdBy: req.user._id
         });
+
+        // Khi đề xuất được phê duyệt ngân sách Cấp 2 -> thông báo cho Kế toán lập đơn đặt hàng (PO)
+        if (request.status === 'approved_l2') {
+            try {
+                const accountants = await User.find({
+                    ...tenantFilter,
+                    role: 'accountant',
+                    status: 'active',
+                    _id: { $ne: req.user._id }
+                }).select('_id').lean();
+                if (accountants.length > 0) {
+                    await Notification.insertMany(
+                        accountants.map((acc) => ({
+                            ...(tenantId ? { tenantId } : {}),
+                            recipientId: acc._id,
+                            title: 'Đề xuất mua sắm đã duyệt ngân sách Cấp 2',
+                            message: `Đề xuất mua sắm của ${request.requesterName || 'nhân sự'} (dự kiến ${Number(request.totalEstimatedCost || 0).toLocaleString('vi-VN')}đ) đã được ${approverName} duyệt Cấp 2. Kế toán có thể lập Đơn đặt hàng.`,
+                            type: 'system',
+                            link: '/assets',
+                            createdBy: req.user._id,
+                            metadata: { procurementRequestId: request._id, status: 'approved_l2' }
+                        }))
+                    );
+                }
+            } catch (notifErr) {
+                console.error('Không thể gửi thông báo duyệt Cấp 2 sang Kế toán:', notifErr.message);
+            }
+        }
+
         res.json({ message: 'Duyệt đề xuất thành công', data: request });
     } catch (err) {
         console.error(err);
@@ -538,8 +650,17 @@ const createAsset = async (req, res) => {
         } else {
             delete allowed.classroomId;
         }
-        const asset = new Asset({ ...allowed, ...(tenantId ? { tenantId } : {}) });
-        await asset.save();
+        const asset = await runSafeTransaction(async (session) => {
+            const sessionOpt = session ? { session } : undefined;
+            const purchaseMonth = (resolvedOriginalCost > 0 || allowed.purchaseDate)
+                ? resolveAccountingMonthFromDate(allowed.purchaseDate || new Date())
+                : '';
+            if (purchaseMonth) {
+                await lockOpenPeriod(purchaseMonth, session, req);
+            }
+            const [createdAsset] = await Asset.create([{ ...allowed, ...(tenantId ? { tenantId } : {}) }], sessionOpt);
+            return createdAsset;
+        });
         res.status(201).json({ message: 'Tạo tài sản thành công', data: asset });
     } catch (err) {
         console.error(err);
@@ -640,7 +761,29 @@ const updateAsset = async (req, res) => {
                 allowed.classroomId = null;
             }
         }
-        const asset = await Asset.findOneAndUpdate({ _id: id, ...tenantFilter }, { $set: allowed }, { new: true, runValidators: true });
+        const asset = await runSafeTransaction(async (session) => {
+            const existingAsset = await Asset.findOne({ _id: id, ...tenantFilter }).session(session);
+            if (!existingAsset) return null;
+            const financialTouched =
+                Object.hasOwn(allowed, 'originalCost') ||
+                Object.hasOwn(allowed, 'residualValue') ||
+                Object.hasOwn(allowed, 'purchaseDate');
+            if (financialTouched) {
+                const monthsToLock = new Set();
+                const prevMonth = resolveAccountingMonthFromDate(existingAsset.purchaseDate);
+                const nextMonth = resolveAccountingMonthFromDate(allowed.purchaseDate || existingAsset.purchaseDate);
+                if (prevMonth) monthsToLock.add(prevMonth);
+                if (nextMonth) monthsToLock.add(nextMonth);
+                for (const ym of [...monthsToLock].sort()) {
+                    await lockOpenPeriod(ym, session, req);
+                }
+            }
+            return Asset.findOneAndUpdate(
+                { _id: id, ...tenantFilter },
+                { $set: allowed },
+                { new: true, runValidators: true, ...(session ? { session } : {}) }
+            );
+        });
         if (!asset) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
         res.json({ message: 'Cập nhật tài sản thành công', data: asset });
     } catch (err) {
@@ -653,17 +796,48 @@ const deleteAsset = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID tài sản không hợp lệ' });
         const tenantFilter = buildTenantFilter(req);
-        const currentAsset = await Asset.findOne({ _id: req.params.id, ...tenantFilter });
-        if (!currentAsset) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
 
-        const hasMaintenance = Array.isArray(currentAsset.maintenanceHistory) && currentAsset.maintenanceHistory.length > 0;
-        if (currentAsset.status === 'liquidated' || hasMaintenance || currentAsset.purchaseOrderId) {
-            return res.status(409).json({
-                message: 'Tài sản đã gắn đơn đặt hàng, phát sinh bảo trì hoặc đã thanh lý nên không được xóa vĩnh viễn; vui lòng thực hiện nghiệp vụ Thanh lý tài sản.'
-            });
-        }
+        await runSafeTransaction(async (session) => {
+            const currentAsset = await Asset.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
+            if (!currentAsset) {
+                throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
+            }
 
-        await currentAsset.deleteOne();
+            const hasMaintenance = Array.isArray(currentAsset.maintenanceHistory) && currentAsset.maintenanceHistory.length > 0;
+            if (currentAsset.status === 'liquidated' || hasMaintenance || currentAsset.purchaseOrderId) {
+                throw Object.assign(
+                    new Error('Tài sản đã gắn đơn đặt hàng, phát sinh bảo trì hoặc đã thanh lý nên không được xóa vĩnh viễn; vui lòng thực hiện nghiệp vụ Thanh lý tài sản.'),
+                    { statusCode: 409 }
+                );
+            }
+            if (currentAsset.assignedTo || currentAsset.classroomId) {
+                throw Object.assign(
+                    new Error('Tài sản đang được bàn giao cho nhân sự hoặc lớp học sử dụng; vui lòng thu hồi bàn giao hoặc thực hiện Thanh lý tài sản.'),
+                    { statusCode: 409 }
+                );
+            }
+            const pendingHandover = await StaffHandover.exists({
+                ...tenantFilter,
+                status: { $in: ['draft', 'scheduled'] },
+                items: { $elemMatch: { kind: 'asset', referenceId: currentAsset._id } }
+            }).session(session);
+            if (pendingHandover) {
+                throw Object.assign(
+                    new Error('Tài sản đang nằm trong biên bản bàn giao công việc chưa hoàn tất nên không thể xóa.'),
+                    { statusCode: 409 }
+                );
+            }
+
+            if (Number(currentAsset.originalCost || 0) > 0 && currentAsset.purchaseDate) {
+                const purchaseMonth = resolveAccountingMonthFromDate(currentAsset.purchaseDate);
+                if (purchaseMonth) {
+                    await lockOpenPeriod(purchaseMonth, session, req);
+                }
+            }
+
+            await Asset.deleteOne({ _id: currentAsset._id, ...tenantFilter }, session ? { session } : undefined);
+        });
+
         res.json({ message: 'Xóa tài sản thành công' });
     } catch (err) {
         console.error(err);
@@ -681,14 +855,10 @@ const addMaintenance = async (req, res) => {
             return res.status(422).json({ message: 'Chi phí bảo trì phải là số không âm' });
         }
         const tenantFilter = buildTenantFilter(req);
-        const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status');
-        if (!current) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
-        if (current.status === 'liquidated') {
-            return res.status(409).json({ message: 'Tài sản đã thanh lý, không thể ghi nhận bảo trì mới' });
-        }
         const safeMaint = pickAllowed(req.body, MAINTENANCE_FIELDS);
+        const effectiveMaintDate = safeMaint.maintenanceDate || new Date();
         const maintenanceRecord = {
-            maintenanceDate: safeMaint.maintenanceDate || new Date(),
+            maintenanceDate: effectiveMaintDate,
             description: String(safeMaint.description || '').trim().slice(0, 500),
             contractor: String(safeMaint.contractor || '').trim().slice(0, 160),
             ...(safeMaint.nextMaintenanceDate ? { nextMaintenanceDate: safeMaint.nextMaintenanceDate } : {}),
@@ -696,14 +866,29 @@ const addMaintenance = async (req, res) => {
             cost,
             recordedBy: req.user._id
         };
-        const asset = await Asset.findOneAndUpdate(
-            { _id: id, ...tenantFilter },
-            {
-                $push: { maintenanceHistory: maintenanceRecord },
-                status: 'maintenance'
-            },
-            { new: true, runValidators: true }
-        );
+
+        const asset = await runSafeTransaction(async (session) => {
+            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status').session(session);
+            if (!current) {
+                throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
+            }
+            if (current.status === 'liquidated') {
+                throw Object.assign(new Error('Tài sản đã thanh lý, không thể ghi nhận bảo trì mới'), { statusCode: 409 });
+            }
+            const maintMonth = resolveAccountingMonthFromDate(effectiveMaintDate);
+            if (maintMonth) {
+                await lockOpenPeriod(maintMonth, session, req);
+            }
+            return Asset.findOneAndUpdate(
+                { _id: id, status: { $ne: 'liquidated' }, ...tenantFilter },
+                {
+                    $push: { maintenanceHistory: maintenanceRecord },
+                    $set: { status: 'maintenance' }
+                },
+                { new: true, runValidators: true, ...(session ? { session } : {}) }
+            );
+        });
+
         res.json({ message: 'Thêm bảo trì thành công', data: asset });
     } catch (err) {
         console.error(err);
@@ -722,26 +907,57 @@ const liquidateAsset = async (req, res) => {
             return res.status(422).json({ message: 'Giá trị thanh lý phải là số không âm' });
         }
         const tenantFilter = buildTenantFilter(req);
-        const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status');
-        if (!current) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
-        if (current.status === 'liquidated') {
-            return res.status(409).json({ message: 'Tài sản này đã được thanh lý trước đó' });
-        }
-        const asset = await Asset.findOneAndUpdate(
-            { _id: id, ...tenantFilter },
-            {
-                liquidation: {
-                    liquidationDate: liquidationDate || new Date(),
-                    liquidationValue: numericValue,
-                    reason: String(reason || '').trim(),
-                    approvedBy: req.user._id,
-                    approvedByName: req.user.profile?.fullName || req.user.username || 'Quản trị viên',
-                    note: String(note || '').trim()
+        const effectiveLiqDate = liquidationDate || new Date();
+
+        const asset = await runSafeTransaction(async (session) => {
+            const current = await Asset.findOne({ _id: id, ...tenantFilter }).select('status').session(session);
+            if (!current) {
+                throw Object.assign(new Error('Không tìm thấy tài sản'), { statusCode: 404 });
+            }
+            if (current.status === 'liquidated') {
+                throw Object.assign(new Error('Tài sản này đã được thanh lý trước đó'), { statusCode: 409 });
+            }
+            const pendingHandover = await StaffHandover.exists({
+                ...tenantFilter,
+                status: { $in: ['draft', 'scheduled'] },
+                items: { $elemMatch: { kind: 'asset', referenceId: current._id } }
+            }).session(session);
+            if (pendingHandover) {
+                throw Object.assign(
+                    new Error('Tài sản đang nằm trong biên bản bàn giao công việc chưa hoàn tất; vui lòng xử lý bàn giao trước khi thanh lý.'),
+                    { statusCode: 409 }
+                );
+            }
+            const liqMonth = resolveAccountingMonthFromDate(effectiveLiqDate);
+            if (liqMonth) {
+                await lockOpenPeriod(liqMonth, session, req);
+            }
+            const updated = await Asset.findOneAndUpdate(
+                { _id: id, status: { $ne: 'liquidated' }, ...tenantFilter },
+                {
+                    $set: {
+                        liquidation: {
+                            liquidationDate: effectiveLiqDate,
+                            liquidationValue: numericValue,
+                            reason: String(reason || '').trim(),
+                            approvedBy: req.user._id,
+                            approvedByName: req.user.profile?.fullName || req.user.username || 'Quản trị viên',
+                            note: String(note || '').trim()
+                        },
+                        status: 'liquidated',
+                        assignedTo: null,
+                        assignedToName: '',
+                        classroomId: null
+                    }
                 },
-                status: 'liquidated'
-            },
-            { new: true, runValidators: true }
-        );
+                { new: true, runValidators: true, ...(session ? { session } : {}) }
+            );
+            if (!updated) {
+                throw Object.assign(new Error('Tài sản này đã được thanh lý trước đó'), { statusCode: 409 });
+            }
+            return updated;
+        });
+
         res.json({ message: 'Thanh lý tài sản thành công', data: asset });
     } catch (err) {
         console.error(err);

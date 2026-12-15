@@ -17,6 +17,7 @@ const FeeScheduleSchema = new mongoose.Schema({
     totalAmount: { type: Number, default: 0, min: 0 },
     dueDate: { type: Date, required: true },
     note: { type: String, default: '', maxlength: 1000 },
+    isActive: { type: Boolean, default: true, index: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
 

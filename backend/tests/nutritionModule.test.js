@@ -637,6 +637,19 @@ describe('Module Quản lý Nhà ăn & Dinh dưỡng (Nutrition & Kitchen)', () 
             expect(disposeRes.body.data.status).toBe('disposed');
             expect(disposeRes.body.data.quantity).toBe(0);
 
+            // Đang còn tồn kho khả dụng (16kg) -> chặn 409 không cho ngừng nguyên liệu
+            const blockedWhileInStockRes = await request(app)
+                .delete(`/api/nutrition/ingredients/${ing._id}`)
+                .set(authHeader(chefUser));
+            expect(blockedWhileInStockRes.status).toBe(409);
+
+            // Sau khi xuất hết phần tồn khả dụng còn lại -> cho phép ngừng sử dụng (deactivated) bảo toàn lịch sử lô
+            const exportRemainingRes = await request(app)
+                .post('/api/nutrition/inventory/export')
+                .set(authHeader(chefUser))
+                .send({ ingredientId: ing._id, quantity: 16, reason: 'Xuất hết tồn kho trước khi ngừng mã nguyên liệu' });
+            expect(exportRemainingRes.status).toBe(200);
+
             const deactivateIngredientRes = await request(app)
                 .delete(`/api/nutrition/ingredients/${ing._id}`)
                 .set(authHeader(chefUser));

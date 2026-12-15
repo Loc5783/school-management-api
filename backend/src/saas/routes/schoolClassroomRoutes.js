@@ -84,8 +84,15 @@ const allowClassroomManagers = (includeHr = false) => async (req, res, next) => 
   }
 };
 
-// Approved 1B read routes for Classrooms
-router.get('/', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), getAllClassrooms);
+const allowClassroomReadRoles = (req, res, next) => {
+  if (req.user?.role === 'accountant' && !isFinanceAllowed(getRequestSaasMode(req))) {
+    return res.status(403).json({ success: false, message: 'Bạn không có quyền truy cập tài nguyên này' });
+  }
+  return roleCheck(['admin', 'principal', 'teacher', 'hr', 'accountant'])(req, res, next);
+};
+
+// Approved 1B read routes for Classrooms (Accountant enabled once Finance phase 1C+ is active)
+router.get('/', schoolAuthMiddleware, allowClassroomReadRoles, getAllClassrooms);
 router.get('/teacher-candidates', (req, res, next) => {
   const saasMode = getRequestSaasMode(req);
   if (!isFinanceAllowed(saasMode)) {
@@ -93,7 +100,7 @@ router.get('/teacher-candidates', (req, res, next) => {
   }
   next();
 }, schoolAuthMiddleware, allowClassroomManagers(true), listTeacherCandidates);
-router.get('/:id', schoolAuthMiddleware, roleCheck(['admin', 'principal', 'teacher', 'hr']), getClassroomById);
+router.get('/:id', schoolAuthMiddleware, allowClassroomReadRoles, getClassroomById);
 
 // Approved 1D route for homeroom teacher assignment (hỗ trợ cả PUT và PATCH)
 const homeroomModeGuard = (req, res, next) => {

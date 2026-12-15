@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const roleCheck = require('../../middlewares/roleCheckMiddleware');
+const { rejectVicePrincipalFinance } = require('../../middlewares/subRoleAccessMiddleware');
 const { hasSchoolWideReadAccessAsync } = require('../../services/schoolDataAccessService');
 const hrAccessAudit = require('../../middlewares/hrAccessAuditMiddleware');
 const hrController = require('../../controllers/hrController');
@@ -86,11 +87,31 @@ router.post('/employees', roleCheck(['admin', 'hr']), hrController.createEmploye
 router.put('/employees/:id', roleCheck(['admin', 'hr']), hrController.updateEmployee);
 router.delete('/employees/:id', roleCheck(['admin', 'hr']), hrController.deleteEmployee);
 
-// 4. Staffing & Shifts (8 endpoints)
+// 4. Staffing & Shifts (8 endpoints + classroom assign-staff alias)
+const allowClassroomStaffAssigners = async (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+    if (['admin', 'hr', 'principal'].includes(req.user.role)) {
+      return next();
+    }
+    if (await hasSchoolWideReadAccessAsync(req.user, req)) {
+      return next();
+    }
+    return res.status(403).json({ message: 'Bạn không có quyền thực hiện hành động này' });
+  } catch (err) {
+    return next(err);
+  }
+};
+
 router.get('/staffing/timetable', roleCheck(['admin', 'principal', 'hr']), staffingController.getTimetable);
 router.get('/staffing', roleCheck(['admin', 'principal', 'hr']), staffingController.getStaffing);
 router.get('/my-staffing', roleCheck(['admin', 'principal', 'teacher', 'chef', 'guard', 'accountant', 'hr']), staffingController.getMyStaffing);
-router.put('/staffing/classrooms/:id', roleCheck(['admin', 'hr']), staffingController.assignClassroomStaff);
+router.put('/staffing/classrooms/:id', allowClassroomStaffAssigners, staffingController.assignClassroomStaff);
+router.post('/staffing/classrooms/:id', allowClassroomStaffAssigners, staffingController.assignClassroomStaff);
+router.post('/classrooms/:id/assign-staff', allowClassroomStaffAssigners, staffingController.assignClassroomStaff);
+router.put('/classrooms/:id/assign-staff', allowClassroomStaffAssigners, staffingController.assignClassroomStaff);
 router.post('/staffing/shifts', roleCheck(['admin', 'hr']), staffingController.createShift);
 router.delete('/staffing/shifts/:id', roleCheck(['admin', 'hr']), staffingController.cancelShift);
 router.post('/staffing/replacements', roleCheck(['admin', 'hr']), staffingController.createReplacement);
@@ -104,13 +125,13 @@ router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), hrControl
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), hrController.processLeaveRequest);
 
 // 6. Payroll (7 endpoints)
-router.post('/payroll/generate', roleCheck(['admin', 'hr']), accountingPeriodOpen.byPayrollBody, hrController.generateMonthlyPayroll);
+router.post('/payroll/generate', roleCheck(['admin', 'hr']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, hrController.generateMonthlyPayroll);
 router.get('/my-payroll', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), hrController.getMyPayroll);
-router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), financeExcelController.exportPayroll);
-router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), hrController.getPayrollByMonth);
-router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, hrController.updatePayrollStatus);
-router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), accountingPeriodOpen.byPayroll, hrController.reopenConfirmedPayroll);
-router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), accountingPeriodOpen.byPayroll, hrController.updatePayrollAdjustment);
+router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, financeExcelController.exportPayroll);
+router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, hrController.getPayrollByMonth);
+router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, hrController.updatePayrollStatus);
+router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, hrController.reopenConfirmedPayroll);
+router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, hrController.updatePayrollAdjustment);
 
 // 7. Internal Communication / Staff Notices & Timesheets (7 endpoints)
 const internalNoticeAccess = async (req, res, next) => {

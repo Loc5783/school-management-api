@@ -13,6 +13,11 @@ const SupplierDelivery = require('../models/zone3_school/SupplierDelivery');
 const GuardEmergencyMode = require('../models/zone3_school/GuardEmergencyMode');
 const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfileChangeRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
+const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
+const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
+const Tenant = require('../models/zone1_system/Tenant');
+const Employee = require('../models/zone2_hr/Employee');
+const { NON_SECURITY_GUARD_POSITION_SET } = require('../middlewares/subRoleAccessMiddleware');
 const crypto = require('crypto');
 const { isValidObjectId } = require('../utils/idValidation');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
@@ -418,6 +423,19 @@ const recordGateEvent = async (req, res) => {
       throw fail('Dữ liệu ngoại tuyến chỉ được đồng bộ trong đúng ngày phát sinh', 422);
     }
 
+    if (direction === 'arrival') {
+      const [closedPeriod, closedKitchenDay] = await Promise.all([
+        AccountingPeriod.exists({ month: String(gateDate).slice(0, 7), status: 'closed', ...tenantFilter }),
+        KitchenDayClosing.exists({ dateKey: gateDate, isClosed: { $ne: false }, ...tenantFilter })
+      ]);
+      if (closedPeriod) {
+        throw fail(`Kỳ kế toán tháng ${String(gateDate).slice(0, 7)} đã khóa sổ nên không thể ghi nhận điểm danh qua cổng.`, 409);
+      }
+      if (closedKitchenDay) {
+        throw fail(`Sổ suất ăn Bếp ngày ${gateDate.split('-').reverse().join('/')} đã chốt nên không thể ghi nhận thêm điểm danh đến trường.`, 409);
+      }
+    }
+
     const StudentAttendance = require('../models/zone3_school/StudentAttendance');
     const { start: dayStart, end: dayEnd } = getWorkDateRange(gateDate, DEFAULT_SCHOOL_TIMEZONE);
     const student = await Student.findOne({ _id: studentId, status: 'enrolled', ...tenantFilter }).select('fullName studentCode classroomId className');
@@ -440,7 +458,16 @@ const recordGateEvent = async (req, res) => {
     // Liên thông hai chiều giữa Quét cổng (GateEvent) và Điểm danh lớp / Bếp ăn (StudentAttendance)
     if (direction === 'arrival' && student.classroomId && (!todayAtt || !todayAtt.checkInTime)) {
       const attMethod = method === 'qr' ? 'qr' : (method === 'card' ? 'card' : 'manual');
-      const lateCutoff = createDateTime(gateDate, '08:00', DEFAULT_SCHOOL_TIMEZONE);
+      let lateCutoff = createDateTime(gateDate, '08:00', DEFAULT_SCHOOL_TIMEZONE);
+      if (tenantId) {
+        const tDoc = await Tenant.findById(tenantId).select('config').lean();
+        const schoolSettings = tDoc?.config?.schoolSettings;
+        if (schoolSettings?.standardCheckInTime && /^\d{2}:\d{2}$/.test(String(schoolSettings.standardCheckInTime))) {
+          const baseStart = createDateTime(gateDate, String(schoolSettings.standardCheckInTime), DEFAULT_SCHOOL_TIMEZONE);
+          const graceMin = Math.max(0, Math.min(180, Number(schoolSettings.lateGraceMinutes ?? 0) || 0));
+          lateCutoff = new Date(baseStart.getTime() + graceMin * 60000);
+        }
+      }
       const arrivalStatus = dateObj.getTime() > lateCutoff.getTime() ? 'late' : 'present';
       await StudentAttendance.findOneAndUpdate(
         {
@@ -822,25 +849,32 @@ const addManagementInstruction = async (req, res) => {
 
 const listReceivers = async (req, res) => {
   try {
-    const Employee = require('../models/zone2_hr/Employee');
     const tenantFilter = buildTenantFilter(req);
-    const [users, resignedEmployees] = await Promise.all([
+    const [users, employees] = await Promise.all([
       User.find({ role: { $in: ['guard', 'admin', 'principal'] }, status: 'active', _id: { $ne: req.user._id }, ...tenantFilter })
-        .select('_id username role profile.fullName employeeInfo.employeeId')
+        .select('_id username role profile.fullName employeeInfo.employeeId employeeInfo.position')
         .sort({ 'profile.fullName': 1, username: 1 })
         .lean(),
-      Employee.find({ status: 'resigned', ...tenantFilter }).select('userId employeeCode').lean()
+      Employee.find({ ...tenantFilter }).select('userId employeeCode status position').lean()
     ]);
-    const resignedUserIds = new Set(resignedEmployees.filter((emp) => emp.userId).map((emp) => String(emp.userId)));
+    const resignedUserIds = new Set(employees.filter((emp) => emp.status === 'resigned' && emp.userId).map((emp) => String(emp.userId)));
     const resignedEmployeeCodes = new Set(
-      resignedEmployees
+      employees
+        .filter((emp) => emp.status === 'resigned')
         .map((emp) => String(emp.employeeCode || '').trim().toUpperCase())
         .filter(Boolean)
+    );
+    const empPositionByUserId = new Map(
+      employees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), String(emp.position || '').trim().toLowerCase()])
     );
     const activeReceivers = users.filter((item) => {
       if (resignedUserIds.has(String(item._id))) return false;
       const empCode = String(item.employeeInfo?.employeeId || '').trim().toUpperCase();
       if (empCode && resignedEmployeeCodes.has(empCode)) return false;
+      if (item.role === 'guard') {
+        const pos = String(item.employeeInfo?.position || empPositionByUserId.get(String(item._id)) || '').trim().toLowerCase();
+        if (pos && NON_SECURITY_GUARD_POSITION_SET.has(pos)) return false;
+      }
       return true;
     });
 
@@ -974,8 +1008,46 @@ const acceptHandover = async (req, res) => {
     }
     const existing = await GuardShiftHandover.findOne({ _id: req.params.id, ...tenantFilter });
     if (!existing) throw fail('Không tìm thấy biên bản', 404);
-    if (String(existing.receiverId) !== String(req.user._id)) throw fail('Bạn không phải người nhận ca được chỉ định', 403);
     if (existing.status === 'accepted') return res.json({ success: true, message: 'Ca trực đã được tiếp nhận', data: safeData(existing) });
+
+    // Nếu tài khoản người nhận ca chỉ định (receiverId) đã bị khóa / nghỉ việc, cho phép Admin hoặc Hiệu trưởng tiếp nhận thay để không treo biên bản ca trực
+    if (String(existing.receiverId) !== String(req.user._id)) {
+      if (['admin', 'principal'].includes(req.user?.role) && existing.status === 'pending') {
+        const [receiverUser, receiverEmp] = await Promise.all([
+          User.findOne({ _id: existing.receiverId, ...tenantFilter }).select('status').lean(),
+          Employee.findOne({ userId: existing.receiverId, ...tenantFilter }).select('status').lean()
+        ]);
+        const isReceiverRevoked = !receiverUser || receiverUser.status !== 'active' || receiverEmp?.status === 'resigned';
+        if (isReceiverRevoked) {
+          const fallbackNote = note || `Ban Giám hiệu / Quản trị tiếp nhận thay do tài khoản nhận ca (${existing.receiverName || 'nhân sự cũ'}) đã ngưng hoạt động`;
+          const proxyAccepted = await runSafeTransaction(async (session) => {
+            const sessionOpt = session ? { session } : undefined;
+            const updated = await GuardShiftHandover.findOneAndUpdate(
+              { _id: existing._id, status: 'pending', ...tenantFilter },
+              { $set: { status: 'accepted', acceptedAt: new Date(), acceptedBy: req.user._id, acceptanceNote: fallbackNote } },
+              { returnDocument: 'after', ...(session ? { session } : {}) }
+            );
+            if (updated && String(updated.handedOverBy) !== String(req.user._id)) {
+              await Notification.create([{
+                ...(tenantId ? { tenantId } : {}),
+                recipientId: updated.handedOverBy,
+                title: 'Ca trực đã được Ban quản lý tiếp nhận thay',
+                message: `${actorName(req.user)} đã tiếp nhận thay biên bản bàn giao ca ${updated.shiftName} (tài khoản nhận ca cũ đã ngưng hoạt động).`,
+                type: 'info',
+                link: '/guard',
+                createdBy: req.user._id,
+                metadata: { handoverId: updated._id, proxyAccepted: true }
+              }], sessionOpt);
+            }
+            return updated;
+          });
+          if (proxyAccepted) {
+            return res.json({ success: true, message: 'Đã tiếp nhận thay biên bản bàn giao ca trực', data: safeData(proxyAccepted) });
+          }
+        }
+      }
+      throw fail('Bạn không phải người nhận ca được chỉ định', 403);
+    }
     throw fail('Không thể nhận biên bản này', 409);
   } catch (error) { return sendError(res, error, 'Không thể xác nhận nhận ca'); }
 };
@@ -1212,6 +1284,49 @@ const createSupplierDelivery = async (req, res) => {
     let order = null;
     if (purchaseOrderId) { if (!isValidObjectId(purchaseOrderId)) throw fail('Mã đơn hàng không hợp lệ'); order = await PurchaseOrder.findOne({ _id: purchaseOrderId, status: 'ordered', ...tenantFilter }).select('orderCode supplierName'); if (!order) throw fail('Đơn hàng không còn ở trạng thái chờ giao', 409); }
     const item = await SupplierDelivery.create({ ...(tenantId ? { tenantId } : {}), deliveryDate, purchaseOrderId: order?._id || null, orderCode: order?.orderCode || '', supplierName: clean(supplierName || order?.supplierName, 160), driverName: clean(driverName, 120), phone: clean(phone, 20), vehiclePlate: clean(vehiclePlate, 20).toUpperCase(), itemsDescription: clean(itemsDescription, 1000), recipientName: clean(recipientName, 120), allowedArea: clean(allowedArea, 160), note: clean(note), checkInAt: dateObj, ...(clientEventId ? { clientEventId: clean(clientEventId, 100), payloadFingerprint } : {}), recordedBy: req.user._id, recordedByName: actorName(req.user) });
+
+    // Thông báo liên phòng ban: Bảo vệ ghi nhận xe NCC vào giao hàng -> báo Bếp trưởng (chef, loại trừ phụ bếp) và Kế toán (accountant)
+    try {
+      const [recipients, kitchenHelpers] = await Promise.all([
+        User.find({
+          ...tenantFilter,
+          role: { $in: ['chef', 'accountant'] },
+          status: 'active',
+          _id: { $ne: req.user._id }
+        }).select('_id role employeeInfo.position').lean(),
+        Employee.find({
+          ...tenantFilter,
+          position: 'kitchen_helper',
+          userId: { $ne: null }
+        }).select('userId').lean()
+      ]);
+      const helperIds = new Set(kitchenHelpers.map((e) => String(e.userId)));
+      const filteredRecipients = recipients.filter((u) => {
+        if (u.role === 'chef') {
+          const pos = String(u.employeeInfo?.position || '').trim().toLowerCase();
+          if (pos === 'kitchen_helper' || helperIds.has(String(u._id))) return false;
+        }
+        return true;
+      });
+      if (filteredRecipients.length > 0) {
+        const poLabel = item.orderCode ? ` (Đơn ${item.orderCode})` : '';
+        await Notification.insertMany(
+          filteredRecipients.map((user) => ({
+            ...(tenantId ? { tenantId } : {}),
+            recipientId: user._id,
+            title: `Nhà cung cấp giao hàng tại cổng: ${item.supplierName}`,
+            message: `Bảo vệ vừa ghi nhận ${item.supplierName}${poLabel} vào giao: ${item.itemsDescription.slice(0, 140)}. Người nhận: ${item.recipientName}.`,
+            type: 'info',
+            link: user.role === 'chef' ? '/nutrition' : '/assets',
+            createdBy: req.user._id,
+            metadata: { supplierDeliveryId: item._id, purchaseOrderId: item.purchaseOrderId || null }
+          }))
+        );
+      }
+    } catch (notifErr) {
+      console.error('Không thể gửi thông báo xe NCC giao hàng tới Bếp/Kế toán:', notifErr.message);
+    }
+
     return res.status(201).json({ success: true, message: 'Đã ghi nhận nhà cung cấp vào giao hàng', data: item });
   } catch (error) {
     if (error?.code === 11000) {

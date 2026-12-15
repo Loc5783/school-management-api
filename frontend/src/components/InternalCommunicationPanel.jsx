@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getInternalOverview, publishMonthlyTimesheet, sendInternalAnnouncement } from '../api/hr';
-import { generateClientId } from '../utils/storage';
+import { generateClientId, getStoredUser } from '../utils/storage';
 
 const roles = { admin: 'Quản trị', principal: 'Hiệu trưởng', teacher: 'Giáo viên', accountant: 'Kế toán', chef: 'Nhà bếp', guard: 'Bảo vệ', hr: 'Nhân sự' };
 const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour12: false }) : '';
@@ -8,6 +8,8 @@ const freshForm = () => ({ category: 'meeting', title: '', message: '', eventAt:
 const previousMonth = () => { const date = new Date(); return `${date.getFullYear() - (date.getMonth() === 0 ? 1 : 0)}-${String(date.getMonth() || 12).padStart(2, '0')}`; };
 
 export default function InternalCommunicationPanel() {
+  const currentRole = getStoredUser()?.role || '';
+  const canPublishTimesheets = ['admin', 'hr'].includes(currentRole);
   const [data, setData] = useState(null);
   const [announcementPage, setAnnouncementPage] = useState(1);
   const [timesheetPage, setTimesheetPage] = useState(1);
@@ -43,16 +45,67 @@ export default function InternalCommunicationPanel() {
         {form.category !== 'general' && <label>Thời gian (24 giờ)<input type="datetime-local" required value={form.eventAt} onChange={(e) => setForm({ ...form, eventAt: e.target.value })} /></label>}
         <label>Địa điểm<input maxLength="160" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></label>
         <fieldset className="internal-full internal-recipients"><legend>Gửi theo vai trò</legend>{Object.entries(roles).map(([value, label]) => <label key={value}><input type="checkbox" checked={form.roles.includes(value)} onChange={() => toggle('roles', value)} />{label}</label>)}</fieldset>
-        <fieldset className="internal-full internal-recipients"><legend>Hoặc chọn nhân viên cụ thể</legend><div className="internal-people">{(data?.employees || []).map((employee) => <label key={employee._id}><input type="checkbox" checked={form.employeeIds.includes(employee._id)} onChange={() => toggle('employeeIds', employee._id)} />{employee.fullName} <small>({roles[employee.userId?.role]})</small></label>)}</div></fieldset>
+        <fieldset className="internal-full internal-recipients"><legend>Hoặc chọn nhân viên cụ thể</legend><div className="internal-people">{(data?.employees || []).map((employee) => <label key={employee._id}><input type="checkbox" checked={form.employeeIds.includes(employee._id)} onChange={() => toggle('employeeIds', employee._id)} />{employee.fullName}{employee.status === 'resigned' ? ' (Đã nghỉ việc)' : ''} <small>({roles[employee.userId?.role] || 'Chưa cấp TK'})</small></label>)}</div></fieldset>
         <div className="internal-full form-actions"><button className="button button-primary" disabled={busy || (!form.roles.length && !form.employeeIds.length)}>Gửi thông báo</button></div>
       </form>
     </section>
     <section className="content-card internal-panel"><div className="card-heading"><div><p className="card-kicker">BẢNG CÔNG CẦN XÁC NHẬN</p><h2>Gửi cho từng nhân viên đối chiếu</h2></div></div>
       <p>Chỉ gửi tháng đã kết thúc, sau khi xử lý đơn điều chỉnh và chốt đủ lượt chấm. Nhân viên có thể xác nhận hoặc phản hồi để HR đối soát.</p>
-      <form className="internal-form" onSubmit={publish}><label>Nhân viên<select required value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}><option value="">Chọn nhân viên</option>{(data?.employees || []).map((employee) => <option key={employee._id} value={employee._id}>{employee.fullName} · {employee.employeeCode}</option>)}</select></label><label>Tháng công<input type="month" required max={maxPeriod} value={period} onChange={(e) => setPeriod(e.target.value)} /></label><div className="internal-full form-actions"><button className="button button-primary" disabled={busy}>Gửi bảng công</button></div></form>
-      <div className="internal-list">{(data?.timesheets || []).map((sheet) => <article key={sheet._id}><div><strong>{sheet.employeeId?.fullName} · {sheet.period}</strong><small>{sheet.totalWorkdays} công · Lần gửi {sheet.revision}</small>{sheet.employeeNote && <p>Phản hồi: {sheet.employeeNote}</p>}</div><span className={`internal-status ${sheet.status}`}>{sheet.status === 'confirmed' ? 'Đã xác nhận' : sheet.status === 'disputed' ? 'Cần đối soát' : 'Chờ xác nhận'}</span>{sheet.status === 'disputed' && <button className="button button-secondary" disabled={busy} onClick={() => run(() => publishMonthlyTimesheet({ employeeId: sheet.employeeId?._id, period: sheet.period }), 'Đã gửi lại bảng công sau đối soát.')}>Gửi lại sau khi sửa công</button>}</article>)}{!data?.timesheets?.length && <p>Chưa có bảng công đã gửi.</p>}</div>
-      <div className="handover-pagination"><span>Trang {data?.timesheetPagination.page || 1}/{data?.timesheetPagination.totalPages || 1}</span><div><button className="button button-secondary" disabled={timesheetPage <= 1} onClick={() => setTimesheetPage(timesheetPage - 1)}>Trước</button><button className="button button-secondary" disabled={timesheetPage >= (data?.timesheetPagination.totalPages || 1)} onClick={() => setTimesheetPage(timesheetPage + 1)}>Sau</button></div></div>
+      {canPublishTimesheets && (
+        <form className="internal-form" onSubmit={publish}>
+          <label>
+            Nhân viên
+            <select required value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+              <option value="">Chọn nhân viên</option>
+              {(data?.employees || [])
+                .filter((employee) => employee.status !== 'resigned')
+                .map((employee) => (
+                  <option key={employee._id} value={employee._id}>
+                    {employee.fullName} · {employee.employeeCode}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>Tháng công<input type="month" required max={maxPeriod} value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
+          <div className="internal-full form-actions"><button className="button button-primary" disabled={busy}>Gửi bảng công</button></div>
+        </form>
+      )}
+      <div className="internal-list">
+        {(data?.timesheets || []).map((sheet) => {
+          const empObj = sheet.employeeId && typeof sheet.employeeId === 'object' ? sheet.employeeId : null;
+          const targetEmpId = empObj?._id || '';
+          const displayName = empObj?.fullName || sheet.employeeName || 'Nhân sự đã lưu trữ';
+          const isResigned = empObj?.status === 'resigned' || sheet.employeeStatus === 'resigned';
+          return (
+            <article key={sheet._id}>
+              <div>
+                <strong>
+                  {displayName}
+                  {isResigned ? ' (Đã nghỉ việc)' : ''} · {sheet.period}
+                </strong>
+                <small>{sheet.totalWorkdays} công · Lần gửi {sheet.revision}</small>
+                {sheet.employeeNote && <p>Phản hồi: {sheet.employeeNote}</p>}
+              </div>
+              <span className={`internal-status ${sheet.status}`}>
+                {sheet.status === 'confirmed' ? 'Đã xác nhận' : sheet.status === 'disputed' ? 'Cần đối soát' : 'Chờ xác nhận'}
+              </span>
+              {canPublishTimesheets && sheet.status === 'disputed' && targetEmpId && !isResigned && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={() => run(() => publishMonthlyTimesheet({ employeeId: targetEmpId, period: sheet.period }), 'Đã gửi lại bảng công sau đối soát.')}
+                >
+                  Gửi lại sau khi sửa công
+                </button>
+              )}
+            </article>
+          );
+        })}
+        {!data?.timesheets?.length && <p>Chưa có bảng công đã gửi.</p>}
+      </div>
+      <div className="handover-pagination"><span>Trang {data?.timesheetPagination?.page || 1}/{data?.timesheetPagination?.totalPages || 1}</span><div><button type="button" className="button button-secondary" disabled={timesheetPage <= 1} onClick={() => setTimesheetPage(timesheetPage - 1)}>Trước</button><button type="button" className="button button-secondary" disabled={timesheetPage >= (data?.timesheetPagination?.totalPages || 1)} onClick={() => setTimesheetPage(timesheetPage + 1)}>Sau</button></div></div>
     </section>
-    <section className="content-card internal-panel internal-full"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ GỬI</p><h2>Thông báo đã phát</h2></div></div><div className="internal-list">{(data?.announcements || []).map((item) => <article key={item._id}><div><small>{when(item.createdAt)} · {item.category === 'meeting' ? 'Lịch họp' : item.category === 'shift' ? 'Ca trực' : 'Thông tin chung'} · {item.recipientIds.length} người</small><strong>{item.title}</strong><p>{item.message}</p>{item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}</div></article>)}{!data?.announcements?.length && <p>Chưa gửi thông báo nào.</p>}</div><div className="handover-pagination"><span>Trang {data?.announcementPagination.page || 1}/{data?.announcementPagination.totalPages || 1}</span><div><button className="button button-secondary" disabled={announcementPage <= 1} onClick={() => setAnnouncementPage(announcementPage - 1)}>Trước</button><button className="button button-secondary" disabled={announcementPage >= (data?.announcementPagination.totalPages || 1)} onClick={() => setAnnouncementPage(announcementPage + 1)}>Sau</button></div></div></section>
+    <section className="content-card internal-panel internal-full"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ GỬI</p><h2>Thông báo đã phát</h2></div></div><div className="internal-list">{(data?.announcements || []).map((item) => <article key={item._id}><div><small>{when(item.createdAt)} · {item.category === 'meeting' ? 'Lịch họp' : item.category === 'shift' ? 'Ca trực' : 'Thông tin chung'} · {item.recipientIds?.length ?? 0} người</small><strong>{item.title}</strong><p>{item.message}</p>{item.eventAt && <small>Thời gian: {when(item.eventAt)} {item.location && `· ${item.location}`}</small>}</div></article>)}{!data?.announcements?.length && <p>Chưa gửi thông báo nào.</p>}</div><div className="handover-pagination"><span>Trang {data?.announcementPagination?.page || 1}/{data?.announcementPagination?.totalPages || 1}</span><div><button type="button" className="button button-secondary" disabled={announcementPage <= 1} onClick={() => setAnnouncementPage(announcementPage - 1)}>Trước</button><button type="button" className="button button-secondary" disabled={announcementPage >= (data?.announcementPagination?.totalPages || 1)} onClick={() => setAnnouncementPage(announcementPage + 1)}>Sau</button></div></div></section>
   </div>;
 }

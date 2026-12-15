@@ -66,7 +66,8 @@ import {
 } from '../utils/privacyMask';
 import {
   ACCOUNT_ROLE_BY_POSITION,
-  PROVISIONING_ROLE_GROUPS
+  PROVISIONING_ROLE_GROUPS,
+  isVicePrincipal
 } from '../utils/roleWorkspaceConfig';
 import AccountStatusBadge from '../components/AccountStatusBadge';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
@@ -414,6 +415,10 @@ export default function EmployeeManagement() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState('');
   const [rejectSaving, setRejectSaving] = useState(false);
+  const [processingCorrectionId, setProcessingCorrectionId] = useState('');
+  const [recalculatingDate, setRecalculatingDate] = useState(false);
+  const [syncingStaff, setSyncingStaff] = useState(false);
+  const [deletingFormMediaId, setDeletingFormMediaId] = useState('');
 
   // Modal tóm tắt Phiếu bàn giao tài khoản mới ngay sau khi tạo nhân sự cấp TK thành công
   const [handoverSummary, setHandoverSummary] = useState(null);
@@ -481,13 +486,51 @@ export default function EmployeeManagement() {
     );
   }, []);
 
-  const role = getStoredUser()?.role || '';
+  const storedUser = getStoredUser() || {};
+  const role = storedUser.role || '';
+  const isVicePrincipalUser = isVicePrincipal(storedUser);
   const canOperateHr = ['admin', 'hr'].includes(role);
   const canManageHr = canOperateHr;
   const canReviewHr = canOperateHr || role === 'principal';
   const canViewHrDetail = canOperateHr || role === 'principal';
   // NOTE: HR và Hiệu trưởng/Admin cùng duyệt phiếu bổ sung công (backend chặn HR duyệt phiếu của BGH/Admin).
-  const canApproveTimekeeping = ['admin', 'principal', 'hr'].includes(role);
+  const canApproveTimekeeping = ['admin', 'principal', 'hr'].includes(role) && !isVicePrincipalUser;
+
+  const isExecutiveOrProtectedForHr = useCallback(
+    (emp) => {
+      if (role !== 'hr' || !emp) return false;
+      return (
+        ['admin', 'principal'].includes(emp.userId?.role) ||
+        emp.payrollRole === 'principal' ||
+        ['principal', 'vice_principal'].includes(emp.position)
+      );
+    },
+    [role]
+  );
+
+  const isCorrectionProtectedForHr = useCallback(
+    (req) => {
+      if (role !== 'hr' || !req) return false;
+      const reqUserId = String(req.userId?._id || req.userId || '');
+      if (reqUserId && storedUser._id && reqUserId === String(storedUser._id)) return true;
+      const directRole = req.userId?.role || req.userRole || req.role || '';
+      if (['admin', 'principal'].includes(directRole)) return true;
+      const matchedEmp = employees.find(
+        (e) =>
+          (reqUserId && String(e.userId?._id || e.userId || '') === reqUserId) ||
+          (req.employeeId && String(e._id) === String(req.employeeId?._id || req.employeeId))
+      );
+      if (matchedEmp) {
+        return (
+          ['admin', 'principal'].includes(matchedEmp.userId?.role) ||
+          matchedEmp.payrollRole === 'principal' ||
+          ['principal', 'vice_principal'].includes(matchedEmp.position)
+        );
+      }
+      return false;
+    },
+    [role, storedUser._id, employees]
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -907,8 +950,9 @@ export default function EmployeeManagement() {
   const unlinkedAccounts = staffAccounts.filter((account) => !account.employeeProfile);
 
   const synchronizeStaffAccounts = async () => {
-    if (!unlinkedAccounts.length) return;
+    if (!unlinkedAccounts.length || syncingStaff) return;
     if (!(await confirmAction(`Tạo và liên kết hồ sơ nhân sự cho ${unlinkedAccounts.length} tài khoản nội bộ đang hoạt động? Phụ huynh không bao giờ được đưa vào bảng lương.`))) return;
+    setSyncingStaff(true);
     try {
       const response = await syncStaffAccounts();
       await load();
@@ -919,15 +963,20 @@ export default function EmployeeManagement() {
       });
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Không thể đồng bộ tài khoản nội bộ.' });
+    } finally {
+      setSyncingStaff(false);
     }
   };
 
   const handleApproveCorrection = async (id) => {
+    if (processingCorrectionId || rejectSaving) return;
     if (!(await confirmAction('Bạn có chắc chắn muốn duyệt đơn chấm công bù này?'))) return;
+    setProcessingCorrectionId(String(id));
     try {
       const request = pendingCorrections.find((item) => item._id === id);
       await approveCorrection(id, request?.version);
-      if (request?.workDate) {
+      // NOTE: Chỉ gọi `recalculateAttendance` khi tài khoản là `admin` hoặc `principal` để tránh phát sinh lỗi 403 trong Nhật ký Kiểm toán với `hr` (backend đã tự tính lại cho nhân sự đó).
+      if (request?.workDate && ['admin', 'principal'].includes(role)) {
         const ymd = new Intl.DateTimeFormat('en-CA', {
           timeZone: 'Asia/Ho_Chi_Minh',
           year: 'numeric',
@@ -940,6 +989,8 @@ export default function EmployeeManagement() {
       setNotice({ type: 'success', text: 'Đã duyệt đơn chấm công bù và cập nhật ngay vào bảng công.' });
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Lỗi khi duyệt đơn chấm công.' });
+    } finally {
+      setProcessingCorrectionId('');
     }
   };
 
@@ -1002,17 +1053,21 @@ export default function EmployeeManagement() {
   };
 
   const handleRecalculateAttendance = async () => {
+    if (recalculatingDate) return;
     if (!selectedRecalcDate) {
       (await alertDialog('Vui lòng chọn ngày cần tính lại chấm công.'));
       return;
     }
     if (!(await confirmAction(`Bạn có chắc chắn muốn tính lại dữ liệu chấm công ngày ${selectedRecalcDate}?`))) return;
+    setRecalculatingDate(true);
     try {
       await recalculateAttendance(selectedRecalcDate);
       await load();
       setNotice({ type: 'success', text: `Đã tính lại công ngày ${selectedRecalcDate} thành công.` });
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Lỗi khi tính lại chấm công.' });
+    } finally {
+      setRecalculatingDate(false);
     }
   };
 
@@ -1239,22 +1294,24 @@ export default function EmployeeManagement() {
                 </p>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  data-no-progress="true"
-                  className={`hr-privacy-toggle-btn ${showSensitiveTable ? 'is-revealed' : ''}`}
-                  onClick={() => {
-                    const willReveal = !showSensitiveTable;
-                    setShowSensitiveTable(willReveal);
-                    setRevealedRowIds(new Set());
-                    if (willReveal) {
-                      logSensitiveHrAccess({ scope: 'table' }).catch(() => { });
-                    }
-                  }}
-                >
-                  <Icon name={showSensitiveTable ? 'eyeOff' : 'eye'} size={15} />
-                  {showSensitiveTable ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
-                </button>
+                {!isVicePrincipalUser && (
+                  <button
+                    type="button"
+                    data-no-progress="true"
+                    className={`hr-privacy-toggle-btn ${showSensitiveTable ? 'is-revealed' : ''}`}
+                    onClick={() => {
+                      const willReveal = !showSensitiveTable;
+                      setShowSensitiveTable(willReveal);
+                      setRevealedRowIds(new Set());
+                      if (willReveal) {
+                        logSensitiveHrAccess({ scope: 'table' }).catch(() => { });
+                      }
+                    }}
+                  >
+                    <Icon name={showSensitiveTable ? 'eyeOff' : 'eye'} size={15} />
+                    {showSensitiveTable ? 'Ẩn thông tin nhạy cảm (***)' : 'Hiện thông tin nhạy cảm'}
+                  </button>
+                )}
                 <span className="history-count">{filteredEmployees.length} / {employees.length} hồ sơ</span>
               </div>
             </div>
@@ -1425,7 +1482,7 @@ export default function EmployeeManagement() {
                         <th>TÀI KHOẢN</th>
                         <th>CHỨC DANH / TỔ BỘ PHẬN</th>
                         <th>HỢP ĐỒNG &amp; HỒ SƠ</th>
-                        <th>LƯƠNG CƠ BẢN</th>
+                        {!isVicePrincipalUser && <th>LƯƠNG CƠ BẢN</th>}
                         <th>TRẠNG THÁI</th>
                         {canViewHrDetail && <th>THAO TÁC</th>}
                       </tr>
@@ -1434,7 +1491,7 @@ export default function EmployeeManagement() {
                       {pagedEmployees.length ? pagedEmployees.map((item) => {
                         const effectiveRole = item.userId?.role ? payrollRoleFromAccountRole(item.userId.role) : item.payrollRole;
                         const baseSalary = Number(item.salaryConfig?.baseSalary || 0);
-                        const isRowRevealed = showSensitiveTable || revealedRowIds.has(String(item._id));
+                        const isRowRevealed = !isVicePrincipalUser && (showSensitiveTable || revealedRowIds.has(String(item._id)));
                         const mediaCount = item.mediaAttachments?.length || 0;
                         const deptLabel = item.departmentName || getDepartmentLabel(item.departmentCode, item.position);
                         return (
@@ -1488,19 +1545,21 @@ export default function EmployeeManagement() {
                                 {mediaCount > 0 ? ` · ${mediaCount} tệp` : ''}
                               </small>
                             </td>
-                            <td>
-                              {baseSalary > 0 ? (
-                                isRowRevealed ? (
-                                  <strong>{money(baseSalary)}</strong>
+                            {!isVicePrincipalUser && (
+                              <td>
+                                {baseSalary > 0 ? (
+                                  isRowRevealed ? (
+                                    <strong>{money(baseSalary)}</strong>
+                                  ) : (
+                                    <span className="hr-masked-pill" title="Đang ẩn bảo mật — bấm biểu tượng con mắt để xem">
+                                      {formatMaskedMoney(baseSalary, false)}
+                                    </span>
+                                  )
                                 ) : (
-                                  <span className="hr-masked-pill" title="Đang ẩn bảo mật — bấm biểu tượng con mắt để xem">
-                                    {formatMaskedMoney(baseSalary, false)}
-                                  </span>
-                                )
-                              ) : (
-                                <span style={{ color: '#b45309', fontSize: '12px', fontWeight: 600 }}>Chưa thiết lập</span>
-                              )}
-                            </td>
+                                  <span style={{ color: '#b45309', fontSize: '12px', fontWeight: 600 }}>Chưa thiết lập</span>
+                                )}
+                              </td>
+                            )}
                             <td>
                               <span className={`student-status ${item.status === 'active' ? 'enrolled' : item.status === 'resigned' ? 'withdrawn' : 'temporarily_absent'}`}>
                                 {statusText[item.status] || 'Đang làm việc'}
@@ -1509,7 +1568,7 @@ export default function EmployeeManagement() {
                             {canViewHrDetail && (
                               <td>
                                 <div className="classroom-actions" style={{ alignItems: 'center' }}>
-                                  {!showSensitiveTable && (
+                                  {!isVicePrincipalUser && !showSensitiveTable && (
                                     <button
                                       type="button"
                                       data-no-progress="true"
@@ -1523,7 +1582,7 @@ export default function EmployeeManagement() {
                                   <button type="button" className="button button-secondary" onClick={() => openProfileHistory(item)}>
                                     Chi tiết
                                   </button>
-                                  {canOperateHr && item.status !== 'resigned' && (
+                                  {canOperateHr && item.status !== 'resigned' && !isExecutiveOrProtectedForHr(item) && (
                                     <button type="button" className="button button-secondary department-edit" onClick={() => openEmployeeForm(item)}>
                                       Sửa
                                     </button>
@@ -1535,7 +1594,7 @@ export default function EmployeeManagement() {
                         );
                       }) : (
                         <tr>
-                          <td colSpan={canViewHrDetail ? '8' : '7'} className="history-empty">
+                          <td colSpan={(canViewHrDetail ? 8 : 7) - (isVicePrincipalUser ? 1 : 0)} className="history-empty">
                             Không tìm thấy hồ sơ nhân sự phù hợp.
                           </td>
                         </tr>
@@ -1566,8 +1625,8 @@ export default function EmployeeManagement() {
                     Lương được tổng hợp theo nhóm vai trò: Ban giám hiệu, Giáo viên, Kế toán, Bếp, Bảo vệ và Nhân sự. Phụ huynh luôn được tách biệt.
                   </p>
                   {unlinkedAccounts.length > 0 && (
-                    <button type="button" className="button button-primary staff-sync-button" onClick={synchronizeStaffAccounts}>
-                      <Icon name="users" size={15} /> Đồng bộ {unlinkedAccounts.length} tài khoản
+                    <button type="button" className="button button-primary staff-sync-button" disabled={syncingStaff} onClick={synchronizeStaffAccounts}>
+                      <Icon name="users" size={15} /> {syncingStaff ? 'Đang đồng bộ...' : `Đồng bộ ${unlinkedAccounts.length} tài khoản`}
                     </button>
                   )}
                 </div>
@@ -1644,14 +1703,31 @@ export default function EmployeeManagement() {
                           <td>{req.reason}</td>
                           {canApproveTimekeeping && (
                             <td>
-                              <div className="leave-actions">
-                                <button type="button" className="button button-primary" onClick={() => handleApproveCorrection(req._id)}>
-                                  <Icon name="check" size={16} /> Duyệt
-                                </button>
-                                <button type="button" className="button button-secondary" onClick={() => openRejectCorrectionModal(req._id)}>
-                                  <Icon name="x" size={16} /> Từ chối
-                                </button>
-                              </div>
+                              {isCorrectionProtectedForHr(req) ? (
+                                <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 600 }}>
+                                  Chờ BGH / Quản trị duyệt
+                                </span>
+                              ) : (
+                                <div className="leave-actions">
+                                  <button
+                                    type="button"
+                                    className="button button-primary"
+                                    disabled={Boolean(processingCorrectionId) || rejectSaving}
+                                    onClick={() => handleApproveCorrection(req._id)}
+                                  >
+                                    <Icon name="check" size={16} />{' '}
+                                    {processingCorrectionId === String(req._id) ? 'Đang duyệt...' : 'Duyệt'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="button button-secondary"
+                                    disabled={Boolean(processingCorrectionId) || rejectSaving}
+                                    onClick={() => openRejectCorrectionModal(req._id)}
+                                  >
+                                    <Icon name="x" size={16} /> Từ chối
+                                  </button>
+                                </div>
+                              )}
                             </td>
                           )}
                         </tr>
@@ -1678,8 +1754,8 @@ export default function EmployeeManagement() {
                     onChange={(e) => setSelectedRecalcDate(e.target.value)}
                     style={{ padding: '8px 12px', border: '1px solid #ddd', borderRadius: 6 }}
                   />
-                  <button type="button" className="button button-primary" onClick={handleRecalculateAttendance}>
-                    <Icon name="refresh" size={16} /> Tính lại công
+                  <button type="button" className="button button-primary" disabled={recalculatingDate} onClick={handleRecalculateAttendance}>
+                    <Icon name="refresh" size={16} /> {recalculatingDate ? 'Đang tính lại...' : 'Tính lại công'}
                   </button>
                 </div>
               </section>
@@ -2807,17 +2883,23 @@ export default function EmployeeManagement() {
                               type="button"
                               className="button button-secondary"
                               style={{ padding: '4px 9px', fontSize: 12, color: '#be123c' }}
+                              disabled={Boolean(deletingFormMediaId) || saving}
                               onClick={async () => {
+                                if (deletingFormMediaId || saving) return;
                                 if (!(await confirmAction(`Xóa tệp "${att.title}" khỏi hồ sơ?`))) return;
+                                setDeletingFormMediaId(String(att._id));
                                 try {
                                   const res = await deleteEmployeeMedia(editingEmployee._id, att._id);
                                   handleEmployeeMediaUpdated(editingEmployee._id, res.data?.data || {});
                                 } catch (err) {
                                   setFormError(err.response?.data?.message || 'Không thể xóa tệp đính kèm.');
+                                } finally {
+                                  setDeletingFormMediaId('');
                                 }
                               }}
                             >
-                              <Icon name="trash" size={14} /> Xóa
+                              <Icon name="trash" size={14} />{' '}
+                              {deletingFormMediaId === String(att._id) ? 'Đang xóa...' : 'Xóa'}
                             </button>
                           </div>
                         ))}

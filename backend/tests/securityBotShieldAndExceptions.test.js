@@ -347,7 +347,15 @@ describe('Bot Scanner Shield, Express 5 Exception Resilience, Safe Delete & Exce
       .set('Authorization', `Bearer ${tokenChef}`);
     expect(blockedSupDel.status).toBe(409);
 
-    await PurchaseOrder.updateOne({ _id: openPo._id }, { $set: { status: 'delivered' } });
+    // Đã giao hàng nhưng chưa tất toán công nợ (paidAmount = 0 < totalAmount) -> vẫn chặn 409 bảo vệ công nợ NCC
+    await PurchaseOrder.updateOne({ _id: openPo._id }, { $set: { status: 'delivered', paidAmount: 0 } });
+    const blockedUnpaidPoDel = await request(app)
+      .delete(`/api/v1/nutrition/suppliers/${supUsed._id}`)
+      .set('Authorization', `Bearer ${tokenChef}`);
+    expect(blockedUnpaidPoDel.status).toBe(409);
+
+    // Sau khi tất toán đủ công nợ -> chuyển sang ngừng hợp tác (deactivated) để bảo toàn lịch sử chứng từ
+    await PurchaseOrder.updateOne({ _id: openPo._id }, { $set: { paidAmount: 500000 } });
     const deactSupRes = await request(app)
       .delete(`/api/v1/nutrition/suppliers/${supUsed._id}`)
       .set('Authorization', `Bearer ${tokenChef}`);

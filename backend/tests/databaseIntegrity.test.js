@@ -309,12 +309,14 @@ describe('Database Referential Integrity, Multi-Tenant Indexes & Safe CRUD Acros
     expect(updatedCls.homeroomTeacherId).toBeNull();
     expect(updatedCls.teachers).toHaveLength(0);
 
-    const activeShifts = await StaffShift.countDocuments({
+    const todayWorkKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const activeFutureShifts = await StaffShift.countDocuments({
       tenantId: tenantA._id,
       employeeId: teacherEmp._id,
-      status: 'active'
+      status: 'active',
+      validUntil: { $gte: todayWorkKey }
     });
-    expect(activeShifts).toBe(0);
+    expect(activeFutureShifts).toBe(0);
 
     // Nếu hồ sơ nhân sự đã chuyển sang resigned -> chặn kích hoạt lại tài khoản User
     await Employee.updateOne({ _id: teacherEmp._id }, { $set: { status: 'resigned' } });
@@ -705,6 +707,15 @@ describe('Database Referential Integrity, Multi-Tenant Indexes & Safe CRUD Acros
       ],
       createdBy: chefA._id
     });
+
+    // Khi món ăn đang gắn trong thực đơn nháp (draft) đang mở -> chặn 409 để không làm hỏng dự trù nguyên liệu
+    const blockedActiveDraftRes = await request(app)
+      .delete(`/api/v1/nutrition/dishes/${subDishId}`)
+      .set('Authorization', `Bearer ${tokenChefA}`);
+    expect(blockedActiveDraftRes.status).toBe(409);
+
+    // Sau khi thực đơn đã kết thúc / lưu trữ lịch sử -> xóa món chuyển sang ngừng sử dụng (deactivated) để giữ toàn vẹn khóa ngoại
+    await Menu.updateMany({ tenantId: tenantA._id, 'allergySubstitutions.replacementDishId': subDishId }, { $set: { status: 'archived' } });
 
     const delDishRes = await request(app)
       .delete(`/api/v1/nutrition/dishes/${subDishId}`)

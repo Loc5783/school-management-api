@@ -181,6 +181,8 @@ export default function Messages() {
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [recallingMessageId, setRecallingMessageId] = useState('');
+  const [archivingChat, setArchivingChat] = useState(false);
   const [editingMessage, setEditingMessage] = useState(null);
   const [templateCategory, setTemplateCategory] = useState('care');
   const [showTemplates, setShowTemplates] = useState(true);
@@ -549,7 +551,9 @@ export default function Messages() {
   };
 
   const removeMessage = async (message) => {
+    if (!selectedId || !message?._id || recallingMessageId) return;
     if (!(await confirmAction('Thu hồi tin nhắn này? Nội dung sẽ không còn hiển thị với cả hai bên.'))) return;
+    setRecallingMessageId(String(message._id));
     try {
       const response = await deleteChatMessage(selectedId, message._id);
       setMessages((old) => old.map((item) => (item._id === message._id ? response.data.data : item)));
@@ -557,12 +561,20 @@ export default function Messages() {
       await loadThreads(threadPage);
     } catch (error) {
       setNotice(errorText(error, 'Không thể thu hồi tin nhắn.'));
+    } finally {
+      setRecallingMessageId('');
     }
   };
 
   const toggleArchive = async () => {
-    if (!selectedId) return;
+    if (!selectedId || archivingChat) return;
     const archived = activeTab !== 'archived';
+    const peerLabel = selected?.otherUser?.profile?.fullName || 'người dùng này';
+    const confirmMsg = archived
+      ? `Xác nhận lưu trữ cuộc trò chuyện với ${peerLabel}? Bạn vẫn có thể mở lại bất kỳ lúc nào tại tab Lưu trữ.`
+      : `Xác nhận khôi phục cuộc trò chuyện với ${peerLabel} về Hộp thư chính?`;
+    if (!(await confirmAction(confirmMsg))) return;
+    setArchivingChat(true);
     try {
       await setChatArchived(selectedId, archived);
       setSelectedId('');
@@ -575,6 +587,8 @@ export default function Messages() {
       window.dispatchEvent(new Event('chat:updated'));
     } catch (error) {
       setNotice(errorText(error, 'Không thể thay đổi trạng thái lưu trữ.'));
+    } finally {
+      setArchivingChat(false);
     }
   };
 
@@ -979,10 +993,18 @@ export default function Messages() {
                     type="button"
                     className="button button-secondary"
                     style={{ padding: '7px 12px', fontSize: '12.5px' }}
+                    disabled={archivingChat}
+                    aria-busy={archivingChat}
                     onClick={toggleArchive}
                   >
                     <Icon name="archive" size={14} />
-                    <span>{activeTab === 'archived' ? 'Khôi phục hộp thư' : 'Lưu trữ'}</span>
+                    <span>
+                      {archivingChat
+                        ? 'Đang xử lý...'
+                        : activeTab === 'archived'
+                          ? 'Khôi phục hộp thư'
+                          : 'Lưu trữ'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1089,11 +1111,21 @@ export default function Messages() {
                           </time>
                           {mine && !item.deleted && (
                             <span className="chat-message-actions">
-                              <button type="button" onClick={() => beginEdit(item)}>
+                              <button
+                                type="button"
+                                disabled={Boolean(recallingMessageId)}
+                                onClick={() => beginEdit(item)}
+                              >
                                 Sửa
                               </button>
-                              <button type="button" className="danger" onClick={() => removeMessage(item)}>
-                                Thu hồi
+                              <button
+                                type="button"
+                                className="danger"
+                                disabled={Boolean(recallingMessageId)}
+                                aria-busy={recallingMessageId === String(item._id)}
+                                onClick={() => removeMessage(item)}
+                              >
+                                {recallingMessageId === String(item._id) ? 'Đang thu hồi...' : 'Thu hồi'}
                               </button>
                             </span>
                           )}

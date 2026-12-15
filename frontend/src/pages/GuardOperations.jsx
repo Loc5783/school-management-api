@@ -7,6 +7,7 @@ import Icon from '../components/Icon';
 import QrScanner from '../components/QrScanner';
 import StudentPagination from '../components/StudentPagination';
 import { GuardDeliveryPanel, GuardEmergencyPanel, GuardReportPanel } from '../components/GuardAdvancedPanels';
+import { confirmAction } from '../utils/confirmDialog';
 import { queueGuardOperation, syncGuardQueue, safeReadGuardQueue } from '../utils/guardOfflineQueue';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
@@ -296,8 +297,30 @@ export default function GuardOperations() {
       setIncidentForm(initialIncident);
     }
   };
-  const changeIncident = (id, status) =>
-    runAction(() => api.patch(`/guard/incidents/${id}`, { status, resolutionNote: incidentNotes[id] || '' }), 'Đã cập nhật sự cố.');
+  const changeIncident = async (id, status, incidentItem = null) => {
+    if (state.saving) return false;
+    const resolutionText = String(incidentNotes[id] ?? incidentItem?.resolutionNote ?? '').trim();
+    if (status === 'closed') {
+      if (!resolutionText) {
+        setState((old) => ({
+          ...old,
+          error: 'Vui lòng nhập ghi chú kết quả xử lý trước khi đóng sự cố.',
+          success: ''
+        }));
+        return false;
+      }
+      const catLabel = incidentCategory[incidentItem?.category] || 'An ninh';
+      const locLabel = incidentItem?.location || 'trường';
+      const confirmed = await confirmAction(
+        `Xác nhận ĐÓNG sự cố "${catLabel}" tại ${locLabel}? Sự cố sau khi đóng sẽ khóa chỉnh sửa.`
+      );
+      if (!confirmed) return false;
+    }
+    return runAction(
+      () => api.patch(`/guard/incidents/${id}`, { status, resolutionNote: resolutionText }),
+      status === 'closed' ? 'Đã đóng sự cố an ninh.' : 'Đã cập nhật sự cố.'
+    );
+  };
 
   const openInstructionModal = (incident) => {
     if (state.saving || !incident) return;
@@ -355,15 +378,41 @@ export default function GuardOperations() {
   };
   const submitHandover = async (event) => {
     event.preventDefault();
+    if (state.saving) return;
     if (!handoverForm.receiverId) {
       setState((old) => ({ ...old, error: 'Vui lòng chọn bảo vệ hoặc quản lý nhận bàn giao ca.', success: '' }));
       return;
     }
+    const targetReceiver = uniqueReceivers.find((r) => String(r._id) === String(handoverForm.receiverId));
+    const shiftLabel = shiftText[handoverForm.shiftName] || handoverForm.shiftName;
+    const confirmed = await confirmAction(
+      `Xác nhận gửi biên bản bàn giao ${shiftLabel} cho ${targetReceiver?.name || 'người nhận đã chọn'}?`
+    );
+    if (!confirmed) return;
     if (await runAction(() => api.post('/guard/handovers', handoverForm), 'Đã lưu bàn giao ca trực.')) {
       setHandoverForm(initialHandover);
     }
   };
-  const acceptHandover = (id) => runAction(() => api.patch(`/guard/handovers/${id}/accept`, { acceptanceNote: acceptanceNotes[id] || '' }), 'Đã xác nhận nhận ca trực.');
+  const acceptHandover = async (handoverItem) => {
+    const id = handoverItem?._id || handoverItem;
+    if (!id || state.saving) return false;
+    const shiftLabel = shiftText[handoverItem?.shiftName] || 'ca trực';
+    const senderName =
+      handoverItem?.handedOverBy?.profile?.fullName ||
+      handoverItem?.handedOverByName ||
+      'Nhân sự bàn giao ca';
+    const rawReceiverId = handoverItem?.receiverId?._id || handoverItem?.receiverId || '';
+    const isManagerTakeOver =
+      isManager && String(rawReceiverId) !== String(storedUser._id || storedUser.id || '');
+    const confirmMsg = isManagerTakeOver
+      ? `Tài khoản người nhận chỉ định đã ngừng hoạt động. Xác nhận Quản lý tiếp nhận và xử lý biên bản bàn giao ${shiftLabel} từ ${senderName}?`
+      : `Xác nhận ĐÃ NHẬN BÀN GIAO ${shiftLabel} từ ${senderName}?`;
+    if (!(await confirmAction(confirmMsg))) return false;
+    return runAction(
+      () => api.patch(`/guard/handovers/${id}/accept`, { acceptanceNote: acceptanceNotes[id] || '' }),
+      'Đã xác nhận nhận ca trực.'
+    );
+  };
   const syncOffline = useCallback(async () => {
     if (!navigator.onLine) return;
     const inspect = safeReadGuardQueue();
@@ -423,6 +472,13 @@ export default function GuardOperations() {
     }
     return list;
   }, [receivers]);
+  const activeGuardOrManagerIds = useMemo(() => {
+    const ids = new Set(uniqueReceivers.map((r) => String(r._id)));
+    if (['guard', 'admin', 'principal'].includes(role) && (storedUser._id || storedUser.id)) {
+      ids.add(String(storedUser._id || storedUser.id));
+    }
+    return ids;
+  }, [uniqueReceivers, role, storedUser._id, storedUser.id]);
   const gateSecurityMeta = useMemo(() => {
     if (emergencyMode) {
       return { tone: 'red', title: 'CẢNH BÁO KHẨN CẤP', sub: String(emergencyMode?.level || '').toUpperCase() };
@@ -922,7 +978,7 @@ export default function GuardOperations() {
                                     type="button"
                                     className="button button-secondary"
                                     disabled={state.saving}
-                                    onClick={() => changeIncident(item._id, 'in_progress')}
+                                    onClick={() => changeIncident(item._id, 'in_progress', item)}
                                   >
                                     Nhận xử lý
                                   </button>
@@ -932,7 +988,7 @@ export default function GuardOperations() {
                                     type="button"
                                     className="button button-secondary"
                                     disabled={state.saving}
-                                    onClick={() => changeIncident(item._id, 'handed_over')}
+                                    onClick={() => changeIncident(item._id, 'handed_over', item)}
                                   >
                                     Bàn giao quản lý
                                   </button>
@@ -943,7 +999,7 @@ export default function GuardOperations() {
                                     className="button button-primary"
                                     disabled={state.saving || needsManagerAck}
                                     title={needsManagerAck ? 'Cần bấm Tiếp nhận & Chỉ đạo trước khi đóng sự cố nghiêm trọng/khẩn cấp' : ''}
-                                    onClick={() => changeIncident(item._id, 'closed')}
+                                    onClick={() => changeIncident(item._id, 'closed', item)}
                                   >
                                     Đóng sự cố
                                   </button>
@@ -964,7 +1020,71 @@ export default function GuardOperations() {
 
       {activeTab === 'handover' && <section className="guard-workspace">
         {canOperateGate && <form className="content-card student-form guard-form" onSubmit={submitHandover}><div className="card-heading"><div><p className="card-kicker">KẾT THÚC CA TRỰC</p><h2>Lập biên bản bàn giao</h2></div></div>{state.error && <div className="form-error guard-inline-message">{state.error}</div>}{state.success && <div className="timekeeping-notice success guard-inline-message">{state.success}</div>}<div className="guard-handover-snapshot"><span><small>Khách còn trong trường</small><strong>{summary.visitorsInside || 0}</strong></span><span><small>Tổng sự cố chưa đóng (mọi mức độ)</small><strong>{summary.openIncidents || 0}</strong></span></div><div className="student-form-grid"><label>Ca trực<select value={handoverForm.shiftName} onChange={(event) => setHandoverForm({ ...handoverForm, shiftName: event.target.value })}><option value="morning">Ca sáng</option><option value="afternoon">Ca chiều</option><option value="evening">Ca tối</option></select></label><label>Người nhận bàn giao *<select value={handoverForm.receiverId} onChange={(event) => setHandoverForm({ ...handoverForm, receiverId: event.target.value })} required><option value="">Chọn bảo vệ hoặc quản lý</option>{uniqueReceivers.map((receiver) => <option key={receiver._id} value={receiver._id}>{receiver.name} · {receiver.role === 'guard' ? 'Bảo vệ' : receiver.role === 'principal' ? 'Hiệu trưởng' : 'Admin'}</option>)}</select><small>Quản lý có thể nhận bàn giao khi chưa có bảo vệ ca sau.</small></label><label className="form-wide">Chìa khóa và thiết bị<textarea value={handoverForm.keysAndEquipment} onChange={(event) => setHandoverForm({ ...handoverForm, keysAndEquipment: event.target.value })} /></label><label className="form-wide">Ghi chú cần tiếp tục xử lý<textarea value={handoverForm.notes} onChange={(event) => setHandoverForm({ ...handoverForm, notes: event.target.value })} /></label></div><div className="form-actions"><button className="button button-primary" disabled={state.saving || !uniqueReceivers.length}>Gửi bàn giao ca</button></div></form>}
-        <article className="content-card"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ BÀN GIAO</p><h2>{handovers.length} biên bản trong ngày</h2></div></div><div className="guard-handover-list">{handovers.length ? handovers.map((item) => <article key={item._id}><header><strong>{shiftText[item.shiftName]}</strong><span>{item.status === 'accepted' ? `Đã nhận ${dateTimeText(item.acceptedAt)}` : item.receiverId ? 'Chờ nhận ca' : 'Biên bản cũ'} · {dateTimeText(item.handedOverAt)}</span></header><p><b>{item.handedOverByName}</b> bàn giao cho <b>{item.receiverName}</b></p><div><span>{item.visitorsRemaining} khách</span><span>{item.openIncidents} sự cố</span></div><details><summary>Chi tiết tại thời điểm bàn giao</summary><p>Chìa khóa / thiết bị: {item.keysAndEquipment || 'Chưa ghi chú'}</p>{item.visitorsSnapshot?.map((visitor) => <p key={visitor.visitorId}>Khách: {visitor.fullName} · gặp {visitor.hostName}</p>)}{item.incidentsSnapshot?.map((incident) => <p key={incident.incidentId}>Sự cố: {incident.location} · {incident.description}</p>)}</details>{item.acceptanceNote && <small>Người nhận ghi chú: {item.acceptanceNote}</small>}{item.status === 'pending' && String(item.receiverId) === String(storedUser._id || storedUser.id) && <div className="guard-acceptance"><label>Ghi chú khi nhận ca<textarea maxLength={500} value={acceptanceNotes[item._id] || ''} onChange={(event) => setAcceptanceNotes((old) => ({ ...old, [item._id]: event.target.value }))} /></label><button className="button button-primary" disabled={state.saving} onClick={() => acceptHandover(item._id)}>Xác nhận đã nhận ca</button></div>}{item.notes && <small>{item.notes}</small>}</article>) : <div className="empty-state compact">Chưa có biên bản bàn giao trong ngày.</div>}</div></article>
+        <article className="content-card"><div className="card-heading"><div><p className="card-kicker">LỊCH SỬ BÀN GIAO</p><h2>{handovers.length} biên bản trong ngày</h2></div></div><div className="guard-handover-list">{handovers.length ? handovers.map((item) => {
+          const currentUid = String(storedUser._id || storedUser.id || '');
+          const rawSenderId = String(item.handedOverBy?._id || item.handedOverBy || '');
+          const rawReceiverId = String(item.receiverId?._id || item.receiverId || '');
+          const senderName = item.handedOverBy?.profile?.fullName || item.handedOverByName || 'Nhân sự đã lưu trữ';
+          const receiverName = item.receiverId?.profile?.fullName || item.receiverName || 'Người nhận đã lưu trữ';
+          const isSenderRevoked = Boolean(
+            (item.handedOverByStatus && item.handedOverByStatus !== 'active') ||
+              (item.handedOverBy?.status && item.handedOverBy.status !== 'active') ||
+              (!state.loading && rawSenderId && activeGuardOrManagerIds.size > 0 && !activeGuardOrManagerIds.has(rawSenderId))
+          );
+          const isReceiverRevoked = Boolean(
+            (item.receiverStatus && item.receiverStatus !== 'active') ||
+              (item.receiverId?.status && item.receiverId.status !== 'active') ||
+              item.receiverRevoked ||
+              (!state.loading && rawReceiverId && activeGuardOrManagerIds.size > 0 && !activeGuardOrManagerIds.has(rawReceiverId))
+          );
+          const isDesignatedReceiver = Boolean(rawReceiverId) && rawReceiverId === currentUid;
+          const canManagerOverride = isManager && rawSenderId !== currentUid && (!rawReceiverId || isReceiverRevoked);
+          const canAcceptHandover = item.status === 'pending' && (isDesignatedReceiver || canManagerOverride);
+
+          return (
+            <article key={item._id}>
+              <header>
+                <strong>{shiftText[item.shiftName] || item.shiftName}</strong>
+                <span>{item.status === 'accepted' ? `Đã nhận ${dateTimeText(item.acceptedAt)}` : rawReceiverId ? 'Chờ nhận ca' : 'Biên bản cũ'} · {dateTimeText(item.handedOverAt)}</span>
+              </header>
+              <p>
+                <b>{senderName}</b>
+                {isSenderRevoked && <small style={{ marginLeft: 4, color: '#b91c1c', fontWeight: 700 }}>(TK đã thu hồi)</small>} bàn giao cho{' '}
+                <b>{receiverName}</b>
+                {isReceiverRevoked && <small style={{ marginLeft: 4, color: '#b91c1c', fontWeight: 700 }}>(TK đã thu hồi)</small>}
+              </p>
+              <div><span>{item.visitorsRemaining} khách</span><span>{item.openIncidents} sự cố</span></div>
+              <details>
+                <summary>Chi tiết tại thời điểm bàn giao</summary>
+                <p>Chìa khóa / thiết bị: {item.keysAndEquipment || 'Chưa ghi chú'}</p>
+                {item.visitorsSnapshot?.map((visitor) => <p key={visitor.visitorId}>Khách: {visitor.fullName} · gặp {visitor.hostName}</p>)}
+                {item.incidentsSnapshot?.map((incident) => <p key={incident.incidentId}>Sự cố: {incident.location} · {incident.description}</p>)}
+              </details>
+              {item.acceptanceNote && <small>Người nhận ghi chú: {item.acceptanceNote}</small>}
+              {canAcceptHandover && (
+                <div className="guard-acceptance">
+                  {canManagerOverride && !isDesignatedReceiver && (
+                    <small style={{ display: 'block', marginBottom: 6, color: '#b45309', fontWeight: 700 }}>
+                      Tài khoản người nhận chỉ định không còn hoạt động — Ban Giám hiệu / Quản trị viên có thể tiếp nhận thay biên bản này.
+                    </small>
+                  )}
+                  <label>
+                    Ghi chú khi nhận ca
+                    <textarea
+                      maxLength={500}
+                      value={acceptanceNotes[item._id] || ''}
+                      onChange={(event) => setAcceptanceNotes((old) => ({ ...old, [item._id]: event.target.value }))}
+                    />
+                  </label>
+                  <button type="button" className="button button-primary" disabled={state.saving} onClick={() => acceptHandover(item)}>
+                    {state.saving ? 'Đang xác nhận...' : 'Xác nhận đã nhận ca'}
+                  </button>
+                </div>
+              )}
+              {item.notes && <small>{item.notes}</small>}
+            </article>
+          );
+        }) : <div className="empty-state compact">Chưa có biên bản bàn giao trong ngày.</div>}</div></article>
       </section>}
     </>}
 

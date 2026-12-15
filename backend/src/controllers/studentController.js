@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
+const StudentTransferHistory = require('../models/zone3_school/StudentTransferHistory');
 const AuditLog = require('../models/zone1_system/AuditLog');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
@@ -251,7 +252,12 @@ const normalizeParentalConsentInput = (rawConsent, actorUser, existingConsent = 
 const VALID_AGE_GROUPS = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6']);
 const scopedFilter = async (user, filter, classroomId, req) => {
     const hasSchoolWideRead = await hasSchoolWideReadAccessAsync(user, req);
-    if (!isParent(user) && user?.role !== 'teacher' && user?.role !== 'hr' && !hasSchoolWideRead) {
+    if (
+        !isParent(user) &&
+        user?.role !== 'teacher' &&
+        user?.role !== 'hr' &&
+        !hasSchoolWideRead
+    ) {
         throw httpError('Bạn không có quyền xem dữ liệu học sinh', 403);
     }
 
@@ -419,7 +425,8 @@ const getAllStudents = async (req, res) => {
                 .lean(),
             Student.countDocuments(filter)
         ]);
-        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, listMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+        const effectiveListMode = req.user.role === 'accountant' ? true : listMode;
+        res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, effectiveListMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
 
@@ -431,7 +438,14 @@ const getStudentById = async (req, res) => {
         if (!student) return res.status(404).json({ message: 'Không tìm thấy học sinh' });
         if (isParent(req.user) && !canAccessStudent(req.user, student, req)) return res.status(403).json({ message: 'Bạn không có quyền xem thông tin học sinh này' });
         if (req.user?.role === 'teacher' && !await canAccessClassroom(req.user, student.classroomId, req)) return res.status(403).json({ message: 'Bạn không có quyền xem thông tin học sinh này' });
-        if (!isParent(req.user) && req.user?.role !== 'teacher' && req.user?.role !== 'hr' && !hasSchoolWideReadAccess(req.user)) return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu học sinh' });
+        if (
+            !isParent(req.user) &&
+            req.user?.role !== 'teacher' &&
+            req.user?.role !== 'hr' &&
+            !await hasSchoolWideReadAccessAsync(req.user, req)
+        ) {
+            return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu học sinh' });
+        }
         res.json({ success: true, message: 'Lấy chi tiết học sinh thành công', data: serializeStudent(student, req.user?.role) });
     } catch (err) { console.error(err); return respondError(res, err); }
 };
@@ -513,11 +527,41 @@ const updateStudent = async (req, res) => {
                 }
                 await cascadeStudentClassroomChange({
                     studentId: updated._id,
+                    fromClassroomId: currentInTx.classroomId,
                     toClassroomId: target._id,
                     toClassName: target.name,
                     tenantFilter,
                     session
                 });
+                // Ghi vết lịch sử chuyển lớp khi cập nhật trực tiếp classroomId của học sinh đang theo học / tạm vắng
+                if (['enrolled', 'temporarily_absent'].includes(currentInTx.status) && currentInTx.classroomId) {
+                    let resolvedFromClassName = String(currentInTx.className || '').trim();
+                    if (!resolvedFromClassName) {
+                        const fromClassDoc = await Classroom.findOne({ _id: currentInTx.classroomId, ...tenantFilter })
+                            .select('name')
+                            .session(session)
+                            .lean();
+                        resolvedFromClassName = fromClassDoc?.name || 'Lớp cũ';
+                    }
+                    const transferReasonText = String(
+                        req.body?.transferReason || req.body?.reason || 'Điều chuyển lớp khi cập nhật hồ sơ học sinh'
+                    ).trim().slice(0, 1000);
+                    await StudentTransferHistory.create([{
+                        ...(tenantId ? { tenantId } : {}),
+                        studentId: updated._id,
+                        studentCode: updated.studentCode || currentInTx.studentCode,
+                        studentName: updated.fullName || currentInTx.fullName,
+                        fromClassroomId: currentInTx.classroomId,
+                        fromClassName: resolvedFromClassName,
+                        toClassroomId: target._id,
+                        toClassName: target.name,
+                        schoolYear: target.schoolYear || updated.schoolYear || currentInTx.schoolYear || deriveSchoolYear(),
+                        reason: transferReasonText,
+                        effectiveDate: new Date(),
+                        transferredBy: req.user._id,
+                        transferredByName: actorName(req.user)
+                    }], { session });
+                }
             } else if (
                 isClassroomCountedStatus(currentInTx.status)
                 && currentInTx.classroomId
@@ -576,7 +620,14 @@ const changeStudentStatus = async (req, res) => {
             const fromStatus = student.status;
             student.status = status;
             student.updatedBy = req.user._id;
-            if (['withdrawn', 'transferred', 'graduated'].includes(status)) student.exitDate = new Date(effectiveDate);
+            if (['withdrawn', 'transferred', 'graduated'].includes(status)) {
+                student.exitDate = new Date(effectiveDate);
+                if (Array.isArray(student.authorizedPickers) && student.authorizedPickers.length > 0) {
+                    student.authorizedPickers.forEach((picker) => {
+                        if (picker) picker.isActive = false;
+                    });
+                }
+            }
             if (status === 'enrolled' && !student.admissionDate) student.admissionDate = new Date(effectiveDate);
             student.statusHistory.push({
                 fromStatus,
@@ -601,7 +652,7 @@ const changeStudentStatus = async (req, res) => {
             }
 
             if (['withdrawn', 'transferred', 'graduated'].includes(status)) {
-                await cleanupOnStudentExit({ studentId: student._id, tenantFilter, session });
+                await cleanupOnStudentExit({ studentId: student._id, fromStatus, tenantFilter, session });
             }
 
             await audit(req, 'STUDENT_STATUS_CHANGED', student, { status: fromStatus }, { status, reason: String(reason).trim() }, session);
@@ -1680,6 +1731,7 @@ const transferStudentClassroom = async (req, res) => {
 
             await cascadeStudentClassroomChange({
                 studentId: studentDoc._id,
+                fromClassroomId: fromClassroom._id,
                 toClassroomId: toClassroom._id,
                 toClassName: toClassroom.name,
                 tenantFilter,

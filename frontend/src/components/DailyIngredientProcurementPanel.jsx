@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
+import { confirmAction } from '../utils/confirmDialog';
 import {
   getDailyProcurementPlan,
   receiveDailyProcurementBatch
@@ -104,6 +105,18 @@ export default function DailyIngredientProcurementPanel({
       const data = res.data?.data || null;
       setPlan(data);
 
+      const validSupplierIds = new Set(
+        (data?.suppliers || [])
+          .filter(
+            (sup) =>
+              sup &&
+              sup._id &&
+              sup.status !== 'inactive' &&
+              sup.isActive !== false &&
+              sup.vsattpCompliance?.isEligibleForImport !== false
+          )
+          .map((sup) => String(sup._id))
+      );
       const allItems = [
         ...(data?.freshDailyItems || []),
         ...(data?.coldAndDryStorageItems || [])
@@ -117,14 +130,14 @@ export default function DailyIngredientProcurementPanel({
           item.defaultDestination === 'direct_kitchen_use' && activeDate === todayKey
             ? 'direct_kitchen_use'
             : 'warehouse_storage';
-        const mustUseCertifiedSupplier = requiresCertifiedVsattpSupplier(item);
+        const suggestedSupId = item.suggestedSupplierId ? String(item.suggestedSupplierId) : '';
+        const validSuggestedSupplierId =
+          suggestedSupId && validSupplierIds.has(suggestedSupId) ? suggestedSupId : '';
         nextDraft[key] = {
           selected: hasShortage,
           quantity: hasShortage ? item.suggestedOrderQuantity : item.requiredQuantity,
           costPerUnit: item.unitPrice || 0,
-          supplierId:
-            item.suggestedSupplierId ||
-            (mustUseCertifiedSupplier ? '' : data?.suppliers?.length ? '' : '__manual__'),
+          supplierId: validSuggestedSupplierId,
           manualSupplierName: '',
           dispatchMode:
             defaultDest === 'direct_kitchen_use'
@@ -370,6 +383,14 @@ export default function DailyIngredientProcurementPanel({
       emitFeedback('warning', 'Vui lòng tích chọn ít nhất 1 mặt hàng có số lượng > 0 để nghiệm thu.');
       return;
     }
+
+    const confirmed = await confirmAction({
+      title: 'Xác nhận nghiệm thu thực phẩm',
+      message: `Xác nhận nghiệm thu ${itemsPayload.length} mặt hàng thực phẩm ngày ${formatDateVi(activeDate)} (dự kiến ${formatVnd(selectedSummary.totalCost)})?\n\nHệ thống sẽ lưu Biên bản Kiểm thực Bước 1 (Mẫu số 1 - QĐ 1246/QĐ-BYT), cập nhật tồn kho / ca Bếp${syncAccountingOrder ? ' và đồng bộ sang Sổ chi Kế toán.' : '.'}`,
+      confirmText: 'Xác nhận nghiệm thu',
+      tone: 'info'
+    });
+    if (!confirmed) return;
 
     setSubmitting(true);
     try {

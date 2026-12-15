@@ -1,8 +1,178 @@
-.fee-schedule-layout { display: grid; gap: 20px; }
-.fee-schedule-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; border-radius: 14px; background: #EFFBD9; border: 1px solid #B5E67A; color: #18622D; }
-.fee-schedule-total strong { font-size: 22px; }
-.fee-schedule-list { display: grid; gap: 12px; padding: 20px; }
-.fee-schedule-list article { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: space-between; padding: 16px; border: 1px solid #DFD3B6; background: #FFFDF8; border-radius: 14px; }
-.fee-schedule-list article > div:first-child { display: grid; gap: 5px; }
-.fee-schedule-list small { color: #6d7f9d; }
-.fee-schedule-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* ==========================================================================
+ * GIAO DIỆN THIẾT LẬP & DANH SÁCH BIỂU PHÍ MẪU (FeeSchedulePanel)
+ * Đảm bảo khoảng đệm (padding/margin) tách biệt rõ khỏi viền thẻ và lề bảng.
+ * ========================================================================== */
+
+.finance-form-card {
+  border: 1.5px solid #DFD3B6 !important;
+  border-radius: 20px !important;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%) !important;
+  overflow: hidden;
+}
+
+.fee-schedule-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  padding: 20px 24px 18px !important;
+  border-bottom: 1px solid #E2D6BA;
+}
+
+.fee-schedule-subtitle {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  color: #52616E;
+  line-height: 1.5;
+}
+
+.fee-schedule-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* NOTE: .content-card mặc định padding: 0 nên bắt buộc khai báo padding riêng cho lưới biểu mẫu
+   để các ô nhập liệu và thanh tổng mức thu không bao giờ dính sát vào viền trái/phải của thẻ */
+.fee-schedule-form-grid {
+  padding: 22px 24px 24px !important;
+  gap: 18px 22px !important;
+}
+
+.fee-schedule-summary-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 4px;
+  padding: 14px 20px;
+  border-radius: 14px;
+  background: #F2FBF5;
+  border: 1.5px solid #B7E2A8;
+}
+
+.fee-schedule-summary-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #1E293B;
+}
+
+.fee-schedule-summary-text strong {
+  margin-left: 4px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #15803D;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Khu vực bảng danh sách biểu phí mẫu có lề ngoài (margin/padding) rõ ràng, không dính viền thẻ */
+.fee-schedule-list-section {
+  padding: 18px 24px 24px;
+  border-top: 1px solid #E2D6BA;
+  background: rgba(250, 243, 223, 0.45);
+}
+
+.fee-schedule-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.fee-schedule-list-head strong {
+  color: #21365A;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.fee-schedule-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #EFFBD9;
+  border: 1px solid #B5E67A;
+  color: #18622D;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.fee-schedule-list {
+  display: block;
+  padding: 0 !important;
+  border: 1.5px solid #DFD3B6;
+  border-radius: 14px;
+  background: #FFFDF9;
+  overflow-x: auto;
+}
+
+.fee-schedule-list .data-table th {
+  padding: 13px 20px !important;
+  border-top: 0 !important;
+  white-space: nowrap;
+}
+
+.fee-schedule-list .data-table td {
+  padding: 15px 20px !important;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Khử xung đột .data-table td:first-child { display: flex } toàn cục gây lệch dòng ghi chú */
+.fee-schedule-list .data-table td:first-child {
+  display: table-cell !important;
+  vertical-align: middle;
+}
+
+.fee-schedule-scope-cell strong {
+  display: block;
+  color: #0F172A;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.fee-schedule-scope-cell small {
+  display: block;
+  margin-top: 4px;
+  color: #52616E;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.fee-schedule-list .classroom-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fee-schedule-list .classroom-actions .button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.fee-schedule-empty-cell {
+  padding: 28px 24px !important;
+  text-align: center !important;
+  color: #52616E !important;
+  font-size: 14px !important;
+  line-height: 1.55;
+  background: #FFFDF8;
+}
+
+@media (max-width: 640px) {
+  .fee-schedule-card-heading,
+  .fee-schedule-form-grid,
+  .fee-schedule-list-section {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+}

@@ -172,12 +172,20 @@ const computePriorMonthMealCredits = async (studentIds, period, baseMealFee, ten
             .lean()
     ]);
 
+    // Loại trừ trẻ tự mang đồ ăn gia đình (`bring_own_meal`) khỏi cả ngày nghỉ có phép lẫn ngày cắt suất lớp
+    const bringOwnMealStudentIds = new Set(
+        studentDocs
+            .filter((s) => s.mealProvisionMode === 'bring_own_meal')
+            .map((s) => String(s._id))
+    );
+
     // Bản đồ trọng số khấu trừ theo từng học sinh & từng ngày (chặn trần tối đa 1.0 ngày ăn/ngày để chống trừ trùng với ngày nghỉ có phép)
     const dateWeightsByStudent = new Map();
     const pureAbsentCountByStudent = new Map();
 
     for (const row of rows) {
         const sid = String(row._id);
+        if (bringOwnMealStudentIds.has(sid)) continue;
         const dates = Array.isArray(row.dates) ? row.dates : [];
         if (!dates.length) continue;
         const dateMap = new Map();
@@ -190,9 +198,8 @@ const computePriorMonthMealCredits = async (studentIds, period, baseMealFee, ten
         const studentsByClass = new Map();
         const eligibleStudentSet = new Set();
         studentDocs.forEach((s) => {
-            // Trẻ tự mang đồ ăn gia đình (`bring_own_meal`) không dùng suất bếp nên không hoàn tiền ăn cắt suất bếp
-            if (s.mealProvisionMode === 'bring_own_meal') return;
             const sid = String(s._id);
+            if (bringOwnMealStudentIds.has(sid)) return;
             eligibleStudentSet.add(sid);
             const cid = String(s.classroomId);
             if (!studentsByClass.has(cid)) studentsByClass.set(cid, []);
@@ -510,7 +517,12 @@ const getFeeSchedules = async (req, res) => {
     try {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
-        const raw = await FeeSchedule.find({ period, ...tenantFilter }).sort({ classroomName: 1 }).lean();
+        const includeInactive = req.query?.includeInactive === 'true';
+        const raw = await FeeSchedule.find({
+            period,
+            ...(includeInactive ? {} : { isActive: { $ne: false } }),
+            ...tenantFilter
+        }).sort({ classroomName: 1 }).lean();
         const data = raw.map((item) => ({
             ...item,
             totalAmount:
@@ -559,10 +571,10 @@ const saveFeeSchedule = async (req, res) => {
             await lockOpenPeriod(fromPeriod(period), session, req);
             return FeeSchedule.findOneAndUpdate(scope, { $set: {
                 ...input, period, classroomId: scope.classroomId, classroomName: classroom?.name || '',
-                note: normalizedNote, updatedBy: actor._id
+                note: normalizedNote, isActive: true, updatedBy: actor._id
             }, $setOnInsert: {
                 ...(tenantId ? { tenantId } : { tenantId: null })
-            } }, { upsert: true, returnDocument: 'after', runValidators: true, session });
+            } }, { upsert: true, returnDocument: 'after', runValidators: true, strict: false, session });
         });
         return res.json({ success: true, data, message: 'Đã lưu mức thu. Hóa đơn đã lập không thay đổi.' });
     } catch (error) {
@@ -576,7 +588,7 @@ const deleteFeeSchedule = async (req, res) => {
         assertTenantContext(req);
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         if (!isValidObjectId(req.params.id)) return res.status(400).json({ message: 'ID mức thu không hợp lệ' });
-        const deleted = await runStudentTransaction(async (session) => {
+        const outcome = await runStudentTransaction(async (session) => {
             const actor = await User.findOne({ _id: req.user._id, status: 'active', ...tenantFilter }).session(session);
             if (!actor || !['admin', 'accountant'].includes(actor.role)) {
                 const err = new Error('Người dùng không có quyền xóa mức thu hoặc tài khoản đã bị khóa');
@@ -586,10 +598,35 @@ const deleteFeeSchedule = async (req, res) => {
             const schedule = await FeeSchedule.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!schedule) return null;
             await lockOpenPeriod(fromPeriod(schedule.period), session, req);
-            return FeeSchedule.findOneAndDelete({ _id: schedule._id, ...tenantFilter }, { session });
+
+            const hasIssuedInvoices = await TuitionFee.exists({
+                ...tenantFilter,
+                period: schedule.period,
+                ...(schedule.classroomId ? { classroomId: schedule.classroomId } : {})
+            }).session(session);
+
+            if (hasIssuedInvoices) {
+                const deactivated = await FeeSchedule.findOneAndUpdate(
+                    { _id: schedule._id, ...tenantFilter },
+                    { $set: { isActive: false, updatedBy: actor._id } },
+                    { returnDocument: 'after', strict: false, session }
+                );
+                return { action: 'deactivated', doc: deactivated };
+            }
+
+            const removed = await FeeSchedule.findOneAndDelete({ _id: schedule._id, ...tenantFilter }, { session });
+            return { action: 'deleted', doc: removed };
         });
-        if (!deleted) return res.status(404).json({ message: 'Không tìm thấy mức thu' });
-        return res.json({ success: true, message: 'Đã xóa mức thu mẫu. Hóa đơn đã lập không thay đổi.' });
+        if (!outcome || !outcome.doc) return res.status(404).json({ message: 'Không tìm thấy mức thu' });
+        if (outcome.action === 'deactivated') {
+            return res.json({
+                success: true,
+                action: 'deactivated',
+                data: outcome.doc,
+                message: 'Kỳ thu này đã phát sinh hóa đơn nên mức thu mẫu được chuyển sang ngừng áp dụng (isActive: false) để bảo toàn lịch sử đối chiếu.'
+            });
+        }
+        return res.json({ success: true, action: 'deleted', message: 'Đã xóa mức thu mẫu. Hóa đơn đã lập không thay đổi.' });
     } catch (error) { return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể xóa mức thu' }); }
 };
 
@@ -793,7 +830,7 @@ const createBulkTuitionFees = async (req, res) => {
         // Hỗ trợ tự động áp dụng biểu phí mẫu riêng của từng lớp khi phát hành toàn trường
         const classInputMap = new Map();
         if (applyToAll && useSavedClassSchedules) {
-            const schedules = await FeeSchedule.find({ period, ...tenantFilter }).lean();
+            const schedules = await FeeSchedule.find({ period, isActive: { $ne: false }, ...tenantFilter }).lean();
             for (const sch of schedules) {
                 if (sch.classroomId) {
                     try {
@@ -984,7 +1021,7 @@ const previewBulkTuitionFees = async (req, res) => {
 
         const classInputMap = new Map();
         if (applyToAll && useSavedClassSchedules) {
-            const schedules = await FeeSchedule.find({ period, ...tenantFilter }).lean();
+            const schedules = await FeeSchedule.find({ period, isActive: { $ne: false }, ...tenantFilter }).lean();
             for (const sch of schedules) {
                 if (sch.classroomId) {
                     try {

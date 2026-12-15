@@ -29,7 +29,7 @@ const overtime = require('../controllers/overtimeController');
 const router = express.Router();
 const employeeRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
 const approvalRoles = ['admin', 'principal'];
-const adjustmentRoles = employeeRoles.filter((role) => role !== 'guard');
+const adjustmentRoles = employeeRoles;
 
 // Raw machine logs bypass staff JWT and use a dedicated device secret.
 router.post('/device-events', deviceAuth, receiveDeviceEvent);
@@ -50,7 +50,9 @@ router.post('/adjustments/:id/submit', roleCheck(adjustmentRoles), submitAdjustm
 router.post('/adjustments/:id/cancel', roleCheck(employeeRoles), cancelAdjustment);
 
 // Compatibility for the existing client: creates and submits in one request.
-router.post('/corrections', roleCheck(adjustmentRoles), createCorrectionRequest);
+router.post('/corrections', roleCheck(employeeRoles), createCorrectionRequest);
+router.get('/my-corrections', roleCheck(employeeRoles), listMyAdjustments);
+router.get('/corrections/mine', roleCheck(employeeRoles), listMyAdjustments);
 router.get('/me', roleCheck(employeeRoles), getMyTimekeeping);
 router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeeping);
 router.post('/manual-override', roleCheck(['admin', 'principal', 'hr']), manualTimekeepingOverride);

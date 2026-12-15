@@ -9,6 +9,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from './AppShell';
+import AccountStatusBadge from './AccountStatusBadge';
 import Icon from './Icon';
 import StudentPagination from './StudentPagination';
 import api from '../api/axiosConfig';
@@ -24,7 +25,7 @@ import {
 
 const STATUS_LABEL = {
   active: 'Đang hoạt động',
-  inactive: 'Đang hoạt động',
+  inactive: 'Đã thu hồi / Ngừng kích hoạt',
   suspended: 'Tạm khóa'
 };
 
@@ -395,6 +396,38 @@ export default function ParentAccountManagement({
       setNotice({
         type: 'error',
         text: error.response?.data?.message || 'Không thể lưu liên kết học sinh.'
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reactivateParentAccount = async () => {
+    if (saving || !selectedParent) return;
+    if (
+      !(await confirmAction(
+        `Kích hoạt lại tài khoản phụ huynh "@${selectedParent.username}" (${selectedParent.profile?.fullName || selectedParent.username}) để phụ huynh có thể đăng nhập lại Cổng Phụ huynh?`
+      ))
+    ) {
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = await updateParentStatus(
+        selectedParent._id,
+        'active',
+        'Kích hoạt lại tài khoản phụ huynh'
+      );
+      await load(selectedParent._id);
+      setNotice({
+        type: 'success',
+        text: response.data?.message || `Đã kích hoạt lại tài khoản phụ huynh @${selectedParent.username}.`
+      });
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        text: error.response?.data?.message || 'Không thể kích hoạt lại tài khoản phụ huynh.'
       });
     } finally {
       setSaving(false);
@@ -845,7 +878,18 @@ export default function ParentAccountManagement({
                             : 'Chưa gắn học sinh'}
                         </small>
                       </span>
-                      <i className={`parent-status ${parent.status === 'suspended' ? 'suspended' : 'active'}`}>
+                      <i
+                        className={`parent-status ${
+                          parent.status === 'suspended' || parent.status === 'inactive'
+                            ? 'suspended'
+                            : 'active'
+                        }`}
+                        style={
+                          parent.status === 'inactive'
+                            ? { background: '#fee2e2', color: '#991b1b', borderColor: '#fca5a5' }
+                            : undefined
+                        }
+                      >
                         {STATUS_LABEL[parent.status] || 'Đang hoạt động'}
                       </i>
                     </button>
@@ -871,7 +915,14 @@ export default function ParentAccountManagement({
                 >
                   <div>
                     <p className="card-kicker">THÔNG TIN ĐĂNG NHẬP &amp; LIÊN KẾT CON</p>
-                    <h2>{selectedParent.profile?.fullName || selectedParent.username}</h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <h2 style={{ margin: 0 }}>{selectedParent.profile?.fullName || selectedParent.username}</h2>
+                      <AccountStatusBadge
+                        status={selectedParent.status || 'active'}
+                        info={selectedParent.accessStatusInfo}
+                        compact
+                      />
+                    </div>
                     <p className="parent-contact">
                       Tên đăng nhập: <strong>{selectedParent.username}</strong>
                       {selectedParent.profile?.phone ? ` · SĐT: ${selectedParent.profile.phone}` : ''}
@@ -899,16 +950,52 @@ export default function ParentAccountManagement({
                         Phiếu bàn giao
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={toggleSuspendStatus}
-                      disabled={saving}
-                    >
-                      {selectedParent.status === 'suspended' ? 'Mở khóa TK' : 'Tạm khóa TK'}
-                    </button>
+                    {selectedParent.status === 'inactive' ? (
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        onClick={reactivateParentAccount}
+                        disabled={saving}
+                      >
+                        <Icon name="check" size={15} />
+                        Kích hoạt lại
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={toggleSuspendStatus}
+                        disabled={saving}
+                      >
+                        {selectedParent.status === 'suspended' ? 'Mở khóa TK' : 'Tạm khóa TK'}
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {selectedParent.status === 'inactive' && (
+                  <div
+                    role="alert"
+                    style={{
+                      margin: '0 22px 12px',
+                      padding: '10px 14px',
+                      borderRadius: 10,
+                      background: '#fef2f2',
+                      border: '1px solid #fca5a5',
+                      color: '#991b1b',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <Icon name="alertCircle" size={16} />
+                    <span>
+                      Tài khoản phụ huynh này đang ở trạng thái <strong>Đã thu hồi / Ngừng kích hoạt</strong> (ví dụ sau khi tất cả học sinh liên kết thôi học). Bấm <strong>&ldquo;Kích hoạt lại&rdquo;</strong> nếu bé quay lại theo học tại trường.
+                    </span>
+                  </div>
+                )}
 
                 <div className="parent-review-body">
                   {/* Danh sách các con đang gắn với tài khoản phụ huynh này (hiển thị xuyên suốt mọi lớp) */}

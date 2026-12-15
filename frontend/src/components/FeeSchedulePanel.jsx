@@ -1,7 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { deleteFeeSchedule, getFeeSchedules, saveFeeSchedule } from '../api/finance';
 import './FeeSchedulePanel.css';
+
+const archivedClassTagStyle = {
+  display: 'inline-block',
+  marginLeft: 6,
+  padding: '1px 7px',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  background: '#fffbeb',
+  color: '#b45309',
+  border: '1px solid #fde68a',
+  verticalAlign: 'middle'
+};
 
 const money = (value) => `${new Intl.NumberFormat('vi-VN').format(Number(value) || 0)} đ`;
 
@@ -47,6 +60,34 @@ export default function FeeSchedulePanel({
   const [form, setForm] = useState(() => makeEmpty(period));
   const [saving, setSaving] = useState(false);
   const [copyingPrev, setCopyingPrev] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
+
+  const activeClassroomMap = useMemo(() => {
+    const map = new Map();
+    for (const cls of classrooms || []) {
+      if (cls?._id) map.set(String(cls._id), cls);
+    }
+    return map;
+  }, [classrooms]);
+
+  const resolveScheduleClassInfo = (item) => {
+    const rawId = item?.classroomId?._id || item?.classroomId || '';
+    if (!rawId) {
+      return {
+        label: item?.classroomName || 'Tất cả lớp (Mặc định)',
+        isArchived: false
+      };
+    }
+    const activeCls = activeClassroomMap.get(String(rawId));
+    const explicitInactive =
+      (item?.classroomStatus && item.classroomStatus !== 'active') ||
+      (item?.classroomId?.status && item.classroomId.status !== 'active');
+    const missingFromActiveList = Array.isArray(classrooms) && !activeCls;
+    return {
+      label: activeCls?.name || item?.classroomId?.name || item?.classroomName || 'Lớp học lưu trữ',
+      isArchived: Boolean(explicitInactive || missingFromActiveList)
+    };
+  };
 
   const load = () => getFeeSchedules(period).then((res) => setItems(res.data.data || [])).catch(() => setItems([]));
 
@@ -72,7 +113,11 @@ export default function FeeSchedulePanel({
 
   const handleCopyPreviousMonth = async () => {
     const prevPeriod = priorPeriodOf(period);
-    if (!prevPeriod || copyingPrev) return;
+    if (!prevPeriod || copyingPrev || saving || Boolean(deletingId)) return;
+    const confirmed = await confirmAction(
+      `Xác nhận sao chép biểu phí mẫu từ kỳ trước (${prevPeriod}) sang kỳ ${period}?`
+    );
+    if (!confirmed) return;
     setCopyingPrev(true);
     onError('');
     try {
@@ -86,7 +131,7 @@ export default function FeeSchedulePanel({
       for (const sch of prevList) {
         await saveFeeSchedule({
           period,
-          classroomId: sch.classroomId || '',
+          classroomId: sch.classroomId?._id || sch.classroomId || '',
           tuitionBase: sch.tuitionBase || 0,
           mealFee: sch.mealFee || 0,
           busFee: sch.busFee || 0,
@@ -107,13 +152,19 @@ export default function FeeSchedulePanel({
   };
 
   const remove = async (item) => {
-    if (!(await confirmAction(`Xóa mức thu mẫu của ${item.classroomName || 'Tất cả lớp'} kỳ ${item.period}?`))) return;
+    if (deletingId || saving || copyingPrev) return;
+    const { label } = resolveScheduleClassInfo(item);
+    if (!(await confirmAction(`Xóa mức thu mẫu của "${label}" kỳ ${item.period}?`))) return;
+    setDeletingId(String(item._id));
+    onError('');
     try {
       const res = await deleteFeeSchedule(item._id);
       onNotice(res.data.message);
       await load();
     } catch (err) {
       onError(err.response?.data?.message || 'Không thể xóa mức thu.');
+    } finally {
+      setDeletingId('');
     }
   };
 
@@ -128,20 +179,20 @@ export default function FeeSchedulePanel({
 
   return (
     <section className="content-card finance-form-card">
-      <div className="card-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="card-heading fee-schedule-card-heading">
         <div>
           <p className="card-kicker">BƯỚC CHUẨN BỊ BIỂU PHÍ CHUẨN</p>
           <h2>Biểu phí mẫu kỳ {period}</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
+          <p className="fee-schedule-subtitle">
             Thiết lập mức thu chuẩn cho toàn trường hoặc riêng từng khối/lớp (Nhà trẻ, Mẫu giáo) trước khi phát hành kỳ thu tiền.
           </p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div className="fee-schedule-header-actions">
           <button
             type="button"
             className="button button-soft-emerald"
             onClick={handleCopyPreviousMonth}
-            disabled={copyingPrev}
+            disabled={copyingPrev || saving || Boolean(deletingId)}
           >
             {copyingPrev ? 'Đang sao chép...' : `Sao chép từ kỳ ${priorPeriodOf(period)}`}
           </button>
@@ -158,7 +209,7 @@ export default function FeeSchedulePanel({
         </div>
       </div>
 
-      <form className="student-form-grid" onSubmit={submit}>
+      <form className="student-form-grid fee-schedule-form-grid" onSubmit={submit}>
         <label>
           Phạm vi áp dụng
           <select value={form.classroomId} onChange={(e) => setForm({ ...form, classroomId: e.target.value })}>
@@ -208,22 +259,9 @@ export default function FeeSchedulePanel({
           Ghi chú biểu phí
           <input value={form.note} maxLength={300} placeholder="VD: Khối Nhà trẻ 18–36 tháng..." onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </label>
-        <div
-          className="full-width"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: '12px 16px',
-            borderRadius: 12,
-            background: '#F4FBF6',
-            border: '1px solid #C5E4B3'
-          }}
-        >
-          <span style={{ fontSize: 14, color: '#1E293B' }}>
-            Tổng mức thu chuẩn / 1 học sinh: <strong style={{ fontSize: 17, color: '#15803D' }}>{money(previewSum)}</strong>
+        <div className="form-wide fee-schedule-summary-bar">
+          <span className="fee-schedule-summary-text">
+            Tổng mức thu chuẩn / 1 học sinh: <strong>{money(previewSum)}</strong>
           </span>
           <button className="button button-primary" disabled={saving}>
             {saving ? 'Đang lưu...' : 'Lưu biểu phí mẫu'}
@@ -231,57 +269,87 @@ export default function FeeSchedulePanel({
         </div>
       </form>
 
-      <div className="student-table-wrap fee-schedule-list">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Phạm vi áp dụng</th>
-              <th>Học phí</th>
-              <th>Tiền ăn</th>
-              <th>Khác &amp; Giảm trừ</th>
-              <th>Tổng chuẩn/bé</th>
-              <th>Hạn đóng</th>
-              <th>Thao tác nhanh</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length ? (
-              items.map((item) => (
-                <tr key={item._id}>
-                  <td>
-                    <strong>{item.classroomName || 'Tất cả lớp (Mặc định)'}</strong>
-                    {item.note && <small style={{ display: 'block', color: '#64748b' }}>{item.note}</small>}
-                  </td>
-                  <td>{money(item.tuitionBase)}</td>
-                  <td>{money(item.mealFee)}</td>
-                  <td>
-                    +{money((item.busFee || 0) + (item.extraFee || 0))} / -{money(item.discount || 0)}
-                  </td>
-                  <td>
-                    <strong style={{ color: '#15803D' }}>{money(item.totalAmount)}</strong>
-                  </td>
-                  <td>{new Date(item.dueDate).toLocaleDateString('vi-VN')}</td>
-                  <td>
-                    <div className="classroom-actions">
-                      <button type="button" className="button button-primary" onClick={() => handleApplySchedule(item)}>
-                        Dùng tạo kỳ thu →
-                      </button>
-                      <button type="button" className="button button-danger" onClick={() => remove(item)}>
-                        Xóa
-                      </button>
-                    </div>
+      <div className="fee-schedule-list-section">
+        <div className="fee-schedule-list-head">
+          <strong>Danh sách biểu phí mẫu đã lưu kỳ {period}</strong>
+          <span className="fee-schedule-count-pill">{items.length} biểu phí</span>
+        </div>
+
+        <div className="student-table-wrap fee-schedule-list">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Phạm vi áp dụng</th>
+                <th>Học phí</th>
+                <th>Tiền ăn</th>
+                <th>Khác &amp; Giảm trừ</th>
+                <th>Tổng chuẩn/bé</th>
+                <th>Hạn đóng</th>
+                <th>Thao tác nhanh</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length ? (
+                items.map((item) => {
+                  const classInfo = resolveScheduleClassInfo(item);
+                  const isDeletingRow = deletingId === String(item._id);
+                  return (
+                    <tr key={item._id}>
+                      <td>
+                        <div className="fee-schedule-scope-cell">
+                          <strong>
+                            {classInfo.label}
+                            {classInfo.isArchived && (
+                              <span style={archivedClassTagStyle}>(Lớp đã lưu trữ)</span>
+                            )}
+                          </strong>
+                          {item.note && <small>{item.note}</small>}
+                        </div>
+                      </td>
+                      <td>{money(item.tuitionBase)}</td>
+                      <td>{money(item.mealFee)}</td>
+                      <td>
+                        +{money((item.busFee || 0) + (item.extraFee || 0))} / -{money(item.discount || 0)}
+                      </td>
+                      <td>
+                        <strong style={{ color: '#15803D' }}>{money(item.totalAmount)}</strong>
+                      </td>
+                      <td>{item.dueDate ? new Date(item.dueDate).toLocaleDateString('vi-VN') : '—'}</td>
+                      <td>
+                        <div className="classroom-actions">
+                          <button
+                            type="button"
+                            className="button button-primary"
+                            disabled={Boolean(deletingId) || classInfo.isArchived}
+                            title={classInfo.isArchived ? 'Lớp đã lưu trữ nên không thể áp dụng tạo kỳ thu mới' : undefined}
+                            onClick={() => handleApplySchedule(item)}
+                          >
+                            Dùng tạo kỳ thu →
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={Boolean(deletingId) || saving || copyingPrev}
+                            aria-busy={isDeletingRow}
+                            onClick={() => remove(item)}
+                          >
+                            {isDeletingRow ? 'Đang xóa...' : 'Xóa'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan="7" className="fee-schedule-empty-cell">
+                    Chưa có biểu phí mẫu cho kỳ {period}. Bạn có thể bấm &ldquo;Sao chép từ kỳ {priorPeriodOf(period)}&rdquo; hoặc lưu mẫu mới ở trên.
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan="7" className="history-empty">
-                  Chưa có biểu phí mẫu cho kỳ {period}. Bạn có thể bấm &ldquo;Sao chép từ kỳ {priorPeriodOf(period)}&rdquo; hoặc lưu mẫu mới ở trên.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
   );

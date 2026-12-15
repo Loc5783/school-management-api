@@ -117,6 +117,50 @@ const REFUND_STATUS_TEXT = {
   paid: 'Đã chi trả xong'
 };
 
+const getSafeStudentName = (record) =>
+  record?.studentName ||
+  record?.studentId?.fullName ||
+  record?.student?.fullName ||
+  record?.invoice?.studentName ||
+  record?.invoice?.studentId?.fullName ||
+  'Học sinh lưu trữ';
+
+const isStudentWithdrawn = (record) => {
+  const stStatus =
+    record?.studentStatus ||
+    record?.studentId?.status ||
+    record?.student?.status ||
+    record?.invoice?.studentStatus ||
+    record?.invoice?.studentId?.status;
+  return Boolean(stStatus && !['enrolled', 'active'].includes(stStatus));
+};
+
+const withdrawnTagStyle = {
+  display: 'inline-block',
+  marginLeft: 6,
+  padding: '1px 7px',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  background: '#fef2f2',
+  color: '#b91c1c',
+  border: '1px solid #fecaca',
+  verticalAlign: 'middle'
+};
+
+const archivedClassTagStyle = {
+  display: 'inline-block',
+  marginLeft: 6,
+  padding: '1px 7px',
+  borderRadius: 999,
+  fontSize: 11.5,
+  fontWeight: 700,
+  background: '#fffbeb',
+  color: '#b45309',
+  border: '1px solid #fde68a',
+  verticalAlign: 'middle'
+};
+
 const dateText = (value) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
 const schoolToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 const emptyAdjustment = () => ({
@@ -251,8 +295,9 @@ export default function FinanceManagement() {
   }, [classrooms]);
 
   const formatClassLabel = useCallback((rawClassName, classroomId) => {
+    const rawId = classroomId?._id || classroomId;
     const matched =
-      (classroomId && classroomLookup.byId.get(String(classroomId))) ||
+      (rawId && classroomLookup.byId.get(String(rawId))) ||
       (rawClassName && classroomLookup.byCode.get(String(rawClassName).trim().toUpperCase()));
     if (matched) {
       if (matched.code && matched.name && matched.name !== matched.code) {
@@ -260,9 +305,25 @@ export default function FinanceManagement() {
       }
       return matched.name || rawClassName || 'Chưa xếp lớp';
     }
-    if (!rawClassName) return 'Chưa xếp lớp';
-    return /^Lớp\s/i.test(rawClassName) ? rawClassName : `Lớp ${rawClassName}`;
+    const fallbackName = classroomId?.name || rawClassName;
+    if (!fallbackName) return 'Chưa xếp lớp';
+    return /^Lớp\s/i.test(fallbackName) ? fallbackName : `Lớp ${fallbackName}`;
   }, [classroomLookup]);
+
+  const isClassroomArchived = useCallback(
+    (rawClassName, classroomId, explicitStatus) => {
+      if (explicitStatus && explicitStatus !== 'active') return true;
+      if (classroomId?.status && classroomId.status !== 'active') return true;
+      if (loading || classrooms.length === 0) return false;
+      const rawId = classroomId?._id || classroomId;
+      if (rawId) return !classroomLookup.byId.has(String(rawId));
+      if (rawClassName) {
+        return !classroomLookup.byCode.has(String(rawClassName).trim().toUpperCase());
+      }
+      return false;
+    },
+    [classroomLookup, classrooms.length, loading]
+  );
 
   const loadRefundQueue = useCallback(async () => {
     try {
@@ -648,6 +709,13 @@ export default function FinanceManagement() {
 
   const handleNotifyBillingPeriod = async () => {
     if (notifyingPeriod) return;
+    const scopeLabel = selectedClassroomObj
+      ? `lớp ${selectedClassroomObj.name}`
+      : 'toàn bộ học sinh có phiếu thu chưa tất toán';
+    const confirmed = await confirmAction(
+      `Xác nhận gửi thông báo kỳ thu học phí ${formatPeriodLabel(filters.period)} tới Phụ huynh của ${scopeLabel}? (Hệ thống tự động bỏ qua các phụ huynh đã nhận thông báo kỳ này).`
+    );
+    if (!confirmed) return;
     setNotifyingPeriod(true);
     setError('');
     setNotice('');
@@ -898,6 +966,14 @@ export default function FinanceManagement() {
       setError('Khi từ chối hoàn phí, vui lòng nhập lý do tối thiểu 5 ký tự để Kế toán nắm rõ.');
       return;
     }
+    const studentLabel = getSafeStudentName(adjustment);
+    const confirmMsg =
+      decision === 'approved'
+        ? `Xác nhận PHÊ DUYỆT hoàn phí ${money(request.amount)} cho học sinh ${studentLabel}?`
+        : `Xác nhận TỪ CHỐI đề nghị hoàn phí ${money(request.amount)} của học sinh ${studentLabel}?`;
+    if (!(await confirmAction(confirmMsg))) {
+      return;
+    }
     setAdjustmentSubmitting(true);
     setError('');
     try {
@@ -921,12 +997,12 @@ export default function FinanceManagement() {
       setError('Vui lòng nhập lý do từ chối tối thiểu 5 ký tự vào ô ghi chú trước khi bấm Từ chối.');
       return;
     }
-    if (
-      decision === 'approved' &&
-      !(await confirmAction(
-        `Xác nhận PHÊ DUYỆT hoàn phí ${money(request.amount)} cho học sinh ${request.invoice?.studentName || ''}?`
-      ))
-    ) {
+    const studentLabel = getSafeStudentName(request);
+    const confirmMsg =
+      decision === 'approved'
+        ? `Xác nhận PHÊ DUYỆT hoàn phí ${money(request.amount)} cho học sinh ${studentLabel}?`
+        : `Xác nhận TỪ CHỐI đề nghị hoàn phí ${money(request.amount)} của học sinh ${studentLabel}?`;
+    if (!(await confirmAction(confirmMsg))) {
       return;
     }
     setInlineReviewingId(request._id);
@@ -1408,14 +1484,21 @@ export default function FinanceManagement() {
                       {invoices.length ? (
                         invoices.map((item) => {
                           const remaining = Math.max(0, (Number(item.totalAmount) || 0) - (Number(item.paidAmount) || 0));
+                          const studentInactive = isStudentWithdrawn(item);
+                          const classArchived = isClassroomArchived(item.className, item.classroomId, item.classroomStatus);
+                          const cannotDirectCancel = Number(item.paidAmount) > 0 || item.status !== 'unpaid';
                           return (
                             <tr key={item._id}>
                               <td>
                                 <div className="finance-student-cell">
-                                  <strong>{item.studentName}</strong>
+                                  <strong>
+                                    {getSafeStudentName(item)}
+                                    {studentInactive && <span style={withdrawnTagStyle}>(Đã thôi học)</span>}
+                                  </strong>
                                   <span>
                                     {item.studentCode ? `${item.studentCode} · ` : ''}
                                     {formatClassLabel(item.className, item.classroomId)}
+                                    {classArchived && <span style={archivedClassTagStyle}>(Lớp đã lưu trữ)</span>}
                                     {item.additionalItems?.length ? ` · +${item.additionalItems.length} khoản` : ''}
                                   </span>
                                 </div>
@@ -1479,7 +1562,12 @@ export default function FinanceManagement() {
                                       type="button"
                                       className="button button-danger"
                                       style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
-                                      disabled={Boolean(cancellingId)}
+                                      disabled={Boolean(cancellingId) || cannotDirectCancel}
+                                      title={
+                                        cannotDirectCancel
+                                          ? 'Phiếu đã phát sinh thu tiền hoặc không ở trạng thái Chưa nộp nên không thể hủy trực tiếp'
+                                          : 'Hủy phiếu thu chưa phát sinh giao dịch'
+                                      }
                                       aria-busy={cancellingId === item._id}
                                       onClick={() => handleRequestCancel(item)}
                                     >
@@ -1673,8 +1761,16 @@ export default function FinanceManagement() {
                           <tr key={item._id}>
                             <td>
                               <div className="finance-student-cell">
-                                <strong>{item.studentName}</strong>
-                                <span>{formatClassLabel(item.className, item.classroomId)}</span>
+                                <strong>
+                                  {getSafeStudentName(item)}
+                                  {isStudentWithdrawn(item) && <span style={withdrawnTagStyle}>(Đã thôi học)</span>}
+                                </strong>
+                                <span>
+                                  {formatClassLabel(item.className, item.classroomId)}
+                                  {isClassroomArchived(item.className, item.classroomId, item.classroomStatus) && (
+                                    <span style={archivedClassTagStyle}>(Lớp đã lưu trữ)</span>
+                                  )}
+                                </span>
                               </div>
                             </td>
                             <td>
@@ -1846,10 +1942,16 @@ export default function FinanceManagement() {
                       <div>
                         <div className="finance-refund-head">
                           <strong className="finance-refund-student">
-                            {request.invoice?.studentName || 'Học sinh'}
+                            {getSafeStudentName(request)}
+                            {isStudentWithdrawn(request) && <span style={withdrawnTagStyle}>(Đã thôi học)</span>}
                           </strong>
                           <span className="finance-kpi-tag">
                             {formatClassLabel(request.invoice?.className, request.invoice?.classroomId)}
+                            {isClassroomArchived(
+                              request.invoice?.className,
+                              request.invoice?.classroomId,
+                              request.invoice?.classroomStatus
+                            ) && ' (Lớp đã lưu trữ)'}
                           </span>
                           <span
                             className={`finance-badge ${
@@ -2062,7 +2164,12 @@ export default function FinanceManagement() {
                         <tr key={item._id || item.className}>
                           <td>
                             <div className="finance-student-cell">
-                              <strong>{formatClassLabel(item.className, item._id)}</strong>
+                              <strong>
+                                {formatClassLabel(item.className, item._id)}
+                                {isClassroomArchived(item.className, item._id, item.classroomStatus) && (
+                                  <span style={archivedClassTagStyle}>(Lớp đã lưu trữ)</span>
+                                )}
+                              </strong>
                             </div>
                           </td>
                           <td>
@@ -2147,40 +2254,43 @@ export default function FinanceManagement() {
         {/* ================= TAB 5 (KẾ TOÁN/ADMIN): BIỂU PHÍ MẪU ================= */}
         {tab === 'schedules' && canManageInvoices && (
           <>
-            <section className="content-card student-list-card">
-              <div className="list-toolbar">
-                <div>
-                  <p className="card-kicker">BIỂU PHÍ CHUẨN</p>
-                  <h2>Thiết lập mức thu mẫu theo tháng</h2>
-                </div>
-                <div className="classroom-actions">
-                  <button type="button" className="button button-secondary" onClick={() => setImportModal('schedules')}>
-                    <Icon name="upload" size={16} />
-                    Nhập Excel
-                  </button>
+            <section className="finance-schedule-period-card">
+              <div className="finance-schedule-period-copy">
+                <p className="card-kicker">BIỂU PHÍ CHUẨN THEO KỲ</p>
+                <h2>Thiết lập mức thu mẫu theo tháng</h2>
+                <p>
+                  Chọn tháng áp dụng để cấu hình biểu phí chuẩn toàn trường hoặc mức thu riêng cho từng lớp học.
+                </p>
+              </div>
+              <div className="finance-control-group">
+                <span>Chọn tháng áp dụng biểu phí</span>
+                <div className="finance-period-stepper">
                   <button
                     type="button"
-                    className="button button-secondary"
-                    onClick={handleExportSchedules}
-                    disabled={exporting}
+                    className="finance-step-btn"
+                    onClick={() => updateSharedPeriod(shiftPeriod(filters.period, -1))}
+                    title="Chuyển về tháng trước"
                   >
-                    <Icon name="download" size={16} />
-                    {exporting ? 'Đang xuất...' : 'Xuất Excel'}
+                    ‹ Tháng trước
                   </button>
-                </div>
-              </div>
-              <div className="student-filter-grid">
-                <label>
-                  Chọn tháng áp dụng biểu phí
                   <input
                     type="month"
+                    aria-label="Chọn tháng áp dụng biểu phí"
                     value={periodToMonthInput(filters.period)}
                     onChange={(event) => {
                       const nextPeriod = monthInputToPeriod(event.target.value);
                       if (nextPeriod) updateSharedPeriod(nextPeriod);
                     }}
                   />
-                </label>
+                  <button
+                    type="button"
+                    className="finance-step-btn"
+                    onClick={() => updateSharedPeriod(shiftPeriod(filters.period, 1))}
+                    title="Chuyển sang tháng tiếp theo"
+                  >
+                    Tháng sau ›
+                  </button>
+                </div>
               </div>
             </section>
             {PERIOD_REGEX.test(filters.period) ? (
@@ -2191,7 +2301,7 @@ export default function FinanceManagement() {
                 onNotice={setNotice}
                 onError={setError}
                 onOpenImport={() => setImportModal('schedules')}
-                onExport={() => exportFeeSchedules(filters.period)}
+                onExport={handleExportSchedules}
                 exporting={exporting}
                 onApply={(item) => {
                   setForm((prev) => ({
@@ -3088,11 +3198,18 @@ export default function FinanceManagement() {
                 <div>
                   <p className="card-kicker">CHI TIẾT PHIẾU THU HỌC PHÍ</p>
                   <h2>
-                    {invoiceDetail.studentName} · Kỳ {invoiceDetail.period}
+                    {getSafeStudentName(invoiceDetail)}
+                    {isStudentWithdrawn(invoiceDetail) && <span style={withdrawnTagStyle}>(Đã thôi học)</span>} · Kỳ{' '}
+                    {invoiceDetail.period}
                   </h2>
                   <p>
-                    {formatClassLabel(invoiceDetail.className, invoiceDetail.classroomId)} · Trạng thái:{' '}
-                    <strong>{STATUS_LABELS[invoiceDetail.status] || invoiceDetail.status}</strong>
+                    {formatClassLabel(invoiceDetail.className, invoiceDetail.classroomId)}
+                    {isClassroomArchived(
+                      invoiceDetail.className,
+                      invoiceDetail.classroomId,
+                      invoiceDetail.classroomStatus
+                    ) && <span style={archivedClassTagStyle}>(Lớp đã lưu trữ)</span>}{' '}
+                    · Trạng thái: <strong>{STATUS_LABELS[invoiceDetail.status] || invoiceDetail.status}</strong>
                   </p>
                 </div>
                 <button type="button" className="button button-secondary" onClick={() => setInvoiceDetail(null)}>
@@ -3162,7 +3279,11 @@ export default function FinanceManagement() {
                   <button
                     type="button"
                     className="button button-danger"
-                    disabled={Boolean(cancellingId)}
+                    disabled={
+                      Boolean(cancellingId) ||
+                      Number(invoiceDetail.paidAmount) > 0 ||
+                      invoiceDetail.status !== 'unpaid'
+                    }
                     onClick={() => handleRequestCancel(invoiceDetail)}
                   >
                     {cancellingId === invoiceDetail._id ? 'Đang hủy phiếu...' : 'Hủy phiếu thu này'}
@@ -3262,7 +3383,7 @@ export default function FinanceManagement() {
                 <div>
                   <p className="card-kicker">GHI NHẬN THU HỌC PHÍ</p>
                   <h2>
-                    {payment.invoice.studentName} · Kỳ {payment.invoice.period}
+                    {getSafeStudentName(payment.invoice)} · Kỳ {payment.invoice.period}
                   </h2>
                   <p>
                     Số tiền còn phải thu:{' '}
@@ -3395,7 +3516,7 @@ export default function FinanceManagement() {
                 <div>
                   <p className="card-kicker">LỊCH SỬ ĐIỀU CHỈNH & HOÀN PHÍ</p>
                   <h2>
-                    {adjustment.studentName} · Kỳ {adjustment.period}
+                    {getSafeStudentName(adjustment)} · Kỳ {adjustment.period}
                   </h2>
                   <p>
                     Quy trình hoàn phí: Kế toán lập đề nghị ➔ Hiệu trưởng phê duyệt ➔ Kế toán chi trả & ghi số chứng từ.
@@ -3660,7 +3781,7 @@ export default function FinanceManagement() {
               <div className="finance-receipt-body">
                 <p>
                   <span>Học sinh</span>
-                  <strong>{receipt.studentName}</strong>
+                  <strong>{getSafeStudentName(receipt)}</strong>
                 </p>
                 <p>
                   <span>Lớp / kỳ thu</span>

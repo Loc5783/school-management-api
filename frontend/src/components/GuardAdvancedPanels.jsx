@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../api/axiosConfig';
 import Icon from './Icon';
+import { confirmAction } from '../utils/confirmDialog';
 import { queueGuardOperation } from '../utils/guardOfflineQueue';
 import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
@@ -308,8 +309,11 @@ export function GuardDeliveryPanel({ date, onOfflineQueued }) {
 
 export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onConsumeAutoOpen }) {
   const storedUser = getStoredUser() || {};
+  const role = storedUser.role || '';
+  // Tổng phụ trách không được kích hoạt cảnh báo khẩn cấp mới, chỉ xem & phối hợp giải tỏa khi được phân quyền
+  const canActivateEmergency = ['guard', 'admin', 'principal'].includes(role);
   const canResolveEmergency =
-    ['guard', 'admin', 'principal', 'general_supervisor'].includes(storedUser.role) ||
+    ['guard', 'admin', 'principal', 'general_supervisor'].includes(role) ||
     isGeneralSupervisorTeacher(storedUser);
   const [active, setActive] = useState(null);
   const [form, setForm] = useState(emergencyInitial);
@@ -376,7 +380,12 @@ export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onCons
 
   const activate = async (event) => {
     event.preventDefault();
-    if (state.saving) return;
+    if (state.saving || !canActivateEmergency) return;
+    const cleanTitle = form.title.trim();
+    const confirmed = await confirmAction(
+      `Xác nhận PHÁT CẢNH BÁO KHẨN CẤP toàn trường${cleanTitle ? `: "${cleanTitle}"` : ''}? Cảnh báo ưu tiên cao sẽ được gửi ngay tới bảo vệ, giáo viên, tổng phụ trách và Ban Giám hiệu.`
+    );
+    if (!confirmed) return;
     try {
       setState((old) => ({ ...old, saving: true, error: '', success: '' }));
       const res = await api.post('/guard/emergency-mode', form);
@@ -491,7 +500,7 @@ export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onCons
             <p className="card-kicker">CHẾ ĐỘ KHẨN CẤP ĐANG BẬT</p>
             <h2>{active.title}</h2>
             <strong>
-              {String(active?.level || '').toUpperCase()} · kích hoạt bởi {active.activatedByName} lúc {viDateTime(active.activatedAt)}
+              {String(active?.level || '').toUpperCase()} · kích hoạt bởi {active.activatedByName || 'Nhân sự trực cổng'} lúc {viDateTime(active.activatedAt)}
             </strong>
             <p>{active.instructions}</p>
           </div>
@@ -512,7 +521,7 @@ export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onCons
             </div>
           )}
         </article>
-      ) : (
+      ) : canActivateEmergency ? (
         <form className="content-card student-form guard-form guard-emergency-form" onSubmit={activate}>
           <div className="card-heading">
             <div>
@@ -554,11 +563,23 @@ export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onCons
             </label>
           </div>
           <div className="form-actions">
-            <button className="button button-danger" disabled={state.saving}>
+            <button type="submit" className="button button-danger" disabled={state.saving}>
               {state.saving ? 'Đang kích hoạt...' : 'Phát cảnh báo khẩn cấp'}
             </button>
           </div>
         </form>
+      ) : (
+        <article className="content-card">
+          <div className="card-heading">
+            <div>
+              <p className="card-kicker">TRẠNG THÁI AN NINH TOÀN TRƯỜNG</p>
+              <h2>Hiện không có báo động khẩn cấp nào đang bật</h2>
+            </div>
+          </div>
+          <p className="guard-form-help" style={{ margin: 0 }}>
+            Khuôn viên trường đang vận hành bình thường. Thao tác phát cảnh báo khẩn cấp toàn trường chỉ dành cho Bảo vệ trực cổng, Hiệu trưởng và Quản trị viên.
+          </p>
+        </article>
       )}
 
       {/* Hộp thoại xác nhận bắt buộc nhập lý do an toàn >= 5 ký tự trước khi giải tỏa khẩn cấp (BV-07) */}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
+import { confirmAction } from '../utils/confirmDialog';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
 
 const labels = {
@@ -124,10 +125,28 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  const review = async (id, decision) => {
+  const review = async (request, decision) => {
+    const id = request?._id;
+    if (!id || state.saving) return;
+    const cleanNote = String(notes[id] || '').trim();
+    if (decision === 'rejected' && cleanNote.length < 5) {
+      setState((old) => ({
+        ...old,
+        error: 'Vui lòng nhập lý do từ chối tối thiểu 5 ký tự để phụ huynh nắm rõ.',
+        success: ''
+      }));
+      return;
+    }
+    const studentLabel = request?.studentName || 'học sinh';
+    const confirmMsg =
+      decision === 'approved'
+        ? `Xác nhận DUYỆT và áp dụng các thông tin cập nhật vào hồ sơ chính thức của ${studentLabel}?`
+        : `Xác nhận TỪ CHỐI yêu cầu cập nhật hồ sơ của ${studentLabel}?`;
+    if (!(await confirmAction(confirmMsg))) return;
+
     try {
       setState((old) => ({ ...old, saving: id, error: '', success: '' }));
-      await api.patch(`/student-profile-change-requests/${id}/review`, { decision, reviewNote: notes[id] || '' });
+      await api.patch(`/student-profile-change-requests/${id}/review`, { decision, reviewNote: cleanNote });
       await load();
       setState((old) => ({
         ...old,
@@ -234,7 +253,7 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                     <textarea
                       value={notes[request._id] || ''}
                       onChange={(event) => setNotes({ ...notes, [request._id]: event.target.value })}
-                      placeholder="Ghi lý do nếu từ chối (bắt buộc khi từ chối)"
+                      placeholder="Ghi chú duyệt hoặc lý do từ chối (bắt buộc tối thiểu 5 ký tự khi từ chối)"
                       maxLength={500}
                     />
                     <div>
@@ -242,15 +261,15 @@ export default function StudentProfileChangeRequests({ embedded = false }) {
                         type="button"
                         className="button button-danger"
                         disabled={Boolean(state.saving)}
-                        onClick={() => review(request._id, 'rejected')}
+                        onClick={() => review(request, 'rejected')}
                       >
-                        Từ chối
+                        {state.saving === request._id ? 'Đang xử lý...' : 'Từ chối'}
                       </button>
                       <button
                         type="button"
                         className="button button-primary"
                         disabled={Boolean(state.saving)}
-                        onClick={() => review(request._id, 'approved')}
+                        onClick={() => review(request, 'approved')}
                       >
                         {state.saving === request._id ? 'Đang xử lý...' : 'Duyệt thay đổi'}
                       </button>

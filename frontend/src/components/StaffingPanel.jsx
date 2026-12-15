@@ -49,12 +49,30 @@ function StaffingManagementInner({ employees, initialDate }) {
         (employee.payrollRole === 'teacher' ||
           ['teacher', 'assistant_teacher', 'head_teacher', 'youth_leader'].includes(employee.position)))
   );
+  const teachersWithAccount = teachers.filter((employee) => Boolean(idOf(employee.userId)));
+  const teachersWithoutAccount = teachers.filter((employee) => !idOf(employee.userId));
   const shiftWorkers = active.filter(
     (employee) =>
       ['chef', 'guard'].includes(employee.userId?.role) ||
       (!employee.userId && ['chef', 'guard'].includes(employee.payrollRole))
   );
-  const employeeName = (value) => employees.find((employee) => idOf(employee._id) === idOf(value))?.fullName || 'Nhân viên';
+  const employeeName = (value) => {
+    const key = idOf(value);
+    if (!key) return 'Nhân viên';
+    const emp = employees.find(
+      (employee) => idOf(employee._id) === key || (idOf(employee.userId) && idOf(employee.userId) === key)
+    );
+    if (!emp) {
+      if (value && typeof value === 'object' && value.fullName) return value.fullName;
+      return 'Nhân viên';
+    }
+    const baseName = emp.fullName || 'Nhân viên';
+    if (emp.status === 'resigned') return `${baseName} (Đã nghỉ việc)`;
+    if (emp.userId && typeof emp.userId === 'object' && emp.userId.status && emp.userId.status !== 'active') {
+      return `${baseName} (TK đã thu hồi)`;
+    }
+    return baseName;
+  };
 
   const chosenTarget = replacementForm.kind === 'classroom'
     ? (snapshot?.classrooms || []).find((item) => idOf(item._id) === replacementForm.targetId)
@@ -592,11 +610,25 @@ function StaffingManagementInner({ employees, initialDate }) {
                       <div className="staffing-fields">
                         <label>
                           Giáo viên chủ nhiệm (tối đa 1 lớp/năm)
-                          <select value={draft.homeroomTeacherId || ''} onChange={(e) => updateDraft(key, { homeroomTeacherId: e.target.value })}>
+                          <select
+                            value={draft.homeroomTeacherId || ''}
+                            onChange={(e) => updateDraft(key, { homeroomTeacherId: e.target.value })}
+                          >
                             <option value="">Chưa phân công</option>
-                            {teachers.map((employee) => (
+                            {draft.homeroomTeacherId &&
+                              !teachersWithAccount.some((emp) => idOf(emp.userId) === draft.homeroomTeacherId) && (
+                                <option value={draft.homeroomTeacherId}>
+                                  ⚠ {employeeName(draft.homeroomTeacherId)} — Cần đổi hoặc bỏ phân công
+                                </option>
+                              )}
+                            {teachersWithAccount.map((employee) => (
                               <option key={employee._id} value={idOf(employee.userId)}>
                                 {employee.fullName}
+                              </option>
+                            ))}
+                            {teachersWithoutAccount.map((employee) => (
+                              <option key={employee._id} value={`__unlinked_${employee._id}`} disabled>
+                                {employee.fullName} (Chưa cấp TK)
                               </option>
                             ))}
                           </select>
@@ -614,18 +646,35 @@ function StaffingManagementInner({ employees, initialDate }) {
                       </div>
                       <div className="staffing-checks">
                         <strong>Giáo viên hỗ trợ</strong>
-                        {teachers.filter((employee) => idOf(employee.userId) !== draft.homeroomTeacherId).map((employee) => (
-                          <label key={employee._id}>
-                            <input
-                              type="checkbox"
-                              checked={(draft.supportTeacherIds || []).includes(idOf(employee.userId))}
-                              onChange={() => updateDraft(key, {
-                                supportTeacherIds: (draft.supportTeacherIds || []).includes(idOf(employee.userId))
-                                  ? draft.supportTeacherIds.filter((v) => v !== idOf(employee.userId))
-                                  : [...(draft.supportTeacherIds || []), idOf(employee.userId)]
-                              })}
-                            />
-                            {employee.fullName}
+                        {teachersWithAccount
+                          .filter((employee) => idOf(employee.userId) !== draft.homeroomTeacherId)
+                          .map((employee) => {
+                            const uid = idOf(employee.userId);
+                            return (
+                              <label key={employee._id}>
+                                <input
+                                  type="checkbox"
+                                  checked={(draft.supportTeacherIds || []).includes(uid)}
+                                  onChange={() =>
+                                    updateDraft(key, {
+                                      supportTeacherIds: (draft.supportTeacherIds || []).includes(uid)
+                                        ? (draft.supportTeacherIds || []).filter((v) => v !== uid)
+                                        : [...(draft.supportTeacherIds || []), uid]
+                                    })
+                                  }
+                                />
+                                {employee.fullName}
+                              </label>
+                            );
+                          })}
+                        {teachersWithoutAccount.map((employee) => (
+                          <label
+                            key={employee._id}
+                            style={{ opacity: 0.65, cursor: 'not-allowed' }}
+                            title="Nhân sự này chưa được cấp tài khoản đăng nhập nên chưa thể gán phụ trách lớp"
+                          >
+                            <input type="checkbox" disabled checked={false} readOnly />
+                            {employee.fullName} <small>(Chưa cấp TK)</small>
                           </label>
                         ))}
                       </div>

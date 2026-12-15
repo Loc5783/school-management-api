@@ -13,10 +13,13 @@
  */
 
 const Dish = require('../../models/zone5_nutrition/Dish');
+const FoodSample = require('../../models/zone5_nutrition/FoodSample');
 const IngredientMaster = require('../../models/zone5_nutrition/IngredientMaster');
 const Inventory = require('../../models/zone5_nutrition/Inventory');
 const Menu = require('../../models/zone5_nutrition/Menu');
+const MenuIngredient = require('../../models/zone5_nutrition/MenuIngredient');
 const MenuTemplate = require('../../models/zone5_nutrition/MenuTemplate');
+const { getWorkDate, startOfWorkDate } = require('../../utils/dateHelpers');
 const { isValidObjectId } = require('../../utils/idValidation');
 const { ALLERGEN_CODES, normalizeAllergen } = require('../../services/nutritionService');
 const {
@@ -520,17 +523,37 @@ const deletePlatformIngredientHandler = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy nguyên liệu chuẩn' });
         }
 
-        const [usedInDish, usedInInventory] = await Promise.all([
-            Dish.exists({ 'ingredients.ingredientId': ingredient._id }),
-            Inventory.exists({ ingredientId: ingredient._id })
+        const [hasAvailableStock, usedInActiveDish] = await Promise.all([
+            Inventory.exists({
+                ingredientId: ingredient._id,
+                quantity: { $gt: 0 },
+                status: { $in: ['available', 'near_expiry'] }
+            }),
+            Dish.exists({
+                status: 'active',
+                'ingredients.ingredientId': ingredient._id
+            })
         ]);
-        if (usedInDish || usedInInventory) {
+        if (hasAvailableStock || usedInActiveDish) {
+            return res.status(409).json({
+                message: usedInActiveDish
+                    ? 'Không thể xóa nguyên liệu chuẩn đang nằm trong công thức của món ăn đang hoạt động. Vui lòng gỡ khỏi công thức hoặc ngừng món ăn trước.'
+                    : 'Không thể xóa nguyên liệu chuẩn khi vẫn còn lô hàng tồn kho khả dụng tại các cơ sở trường.'
+            });
+        }
+
+        const [usedInDishHistory, usedInInventoryHistory, usedInMenuIngredient] = await Promise.all([
+            Dish.exists({ 'ingredients.ingredientId': ingredient._id }),
+            Inventory.exists({ ingredientId: ingredient._id }),
+            MenuIngredient.exists({ ingredientId: ingredient._id })
+        ]);
+        if (usedInDishHistory || usedInInventoryHistory || usedInMenuIngredient) {
             ingredient.status = 'inactive';
             await ingredient.save();
             return res.json({
                 success: true,
                 action: 'deactivated',
-                message: 'Nguyên liệu đang gắn với công thức món ăn hoặc lịch sử kho nên đã chuyển sang ngừng sử dụng để bảo toàn dữ liệu.'
+                message: 'Nguyên liệu đã có lịch sử gắn với công thức món ăn, thực đơn hoặc kho nên đã chuyển sang ngừng sử dụng để bảo toàn dữ liệu.'
             });
         }
 
@@ -783,6 +806,40 @@ const updatePlatformDishHandler = async (req, res) => {
     }
 };
 
+const buildPlatformDishMenuRefConditions = (id) => [
+    { 'days.breakfast.dishId': id },
+    { 'days.morningSnack.dishId': id },
+    { 'days.afternoonSnack.dishId': id },
+    { 'days.dinner.dishId': id },
+    { 'days.breakfast.items.dishId': id },
+    { 'days.morningSnack.items.dishId': id },
+    { 'days.afternoonSnack.items.dishId': id },
+    { 'days.dinner.items.dishId': id },
+    { 'days.lunch.mainDish.dishId': id },
+    { 'days.lunch.stirFryDish.dishId': id },
+    { 'days.lunch.soupDish.dishId': id },
+    { 'days.lunch.dessert.dishId': id },
+    { 'days.lunch.mainDishes.dishId': id },
+    { 'days.lunch.stirFryDishes.dishId': id },
+    { 'days.lunch.soupDishes.dishId': id },
+    { 'days.lunch.desserts.dishId': id },
+    { 'allergySubstitutions.dishId': id },
+    { 'allergySubstitutions.replacementDishId': id },
+    { 'allergyWarnings.dishId': id },
+    { 'allergyWarnings.replacementDishId': id }
+];
+
+const buildTemplateDishRefConditions = (id) => [
+    { 'days.breakfast.items.dishId': id },
+    { 'days.morningSnack.items.dishId': id },
+    { 'days.afternoonSnack.items.dishId': id },
+    { 'days.dinner.items.dishId': id },
+    { 'days.lunch.mainDishes.dishId': id },
+    { 'days.lunch.stirFryDishes.dishId': id },
+    { 'days.lunch.soupDishes.dishId': id },
+    { 'days.lunch.desserts.dishId': id }
+];
+
 const deletePlatformDishHandler = async (req, res) => {
     try {
         if (!isValidObjectId(req.params.id)) {
@@ -798,38 +855,50 @@ const deletePlatformDishHandler = async (req, res) => {
         }
 
         const id = dish._id;
-        const [usedInTemplate, usedInSchoolMenus] = await Promise.all([
+        const todayStart = startOfWorkDate(getWorkDate());
+        const menuDishRefs = buildPlatformDishMenuRefConditions(id);
+        const templateDishRefs = buildTemplateDishRefConditions(id);
+
+        const [usedInActiveTemplate, usedInActiveSchoolMenus] = await Promise.all([
             MenuTemplate.exists({
                 status: 'active',
-                $or: [
-                    { 'days.breakfast.items.dishId': id },
-                    { 'days.morningSnack.items.dishId': id },
-                    { 'days.afternoonSnack.items.dishId': id },
-                    { 'days.lunch.mainDishes.dishId': id },
-                    { 'days.lunch.stirFryDishes.dishId': id },
-                    { 'days.lunch.soupDishes.dishId': id },
-                    { 'days.lunch.desserts.dishId': id }
-                ]
+                $or: templateDishRefs
             }),
             Menu.exists({
-                $or: [
-                    { 'days.breakfast.dishId': id }, { 'days.morningSnack.dishId': id }, { 'days.afternoonSnack.dishId': id },
-                    { 'days.breakfast.items.dishId': id }, { 'days.morningSnack.items.dishId': id }, { 'days.afternoonSnack.items.dishId': id },
-                    { 'days.lunch.mainDish.dishId': id }, { 'days.lunch.stirFryDish.dishId': id }, { 'days.lunch.soupDish.dishId': id }, { 'days.lunch.dessert.dishId': id },
-                    { 'days.lunch.mainDishes.dishId': id }, { 'days.lunch.stirFryDishes.dishId': id }, { 'days.lunch.soupDishes.dishId': id }, { 'days.lunch.desserts.dishId': id },
-                    { 'allergySubstitutions.dishId': id }, { 'allergySubstitutions.replacementDishId': id },
-                    { 'allergyWarnings.dishId': id }, { 'allergyWarnings.replacementDishId': id }
+                $and: [
+                    {
+                        $or: [
+                            { status: { $in: ['draft', 'pending_approval'] } },
+                            { status: 'published', endDate: { $gte: todayStart } }
+                        ]
+                    },
+                    { $or: menuDishRefs }
                 ]
             })
         ]);
 
-        if (usedInTemplate || usedInSchoolMenus) {
+        if (usedInActiveTemplate || usedInActiveSchoolMenus) {
+            return res.status(409).json({
+                message: usedInActiveTemplate
+                    ? 'Không thể xóa món ăn chuẩn đang được sử dụng trong Bộ Thực đơn Tuần Mẫu đang hoạt động.'
+                    : 'Không thể xóa món ăn chuẩn đang được sử dụng trong thực đơn đang mở, chờ duyệt hoặc đang công bố còn hiệu lực tại các trường.'
+            });
+        }
+
+        const [usedInAnyTemplate, usedInHistoricalMenus, usedInMenuIngredients, usedInFoodSamples] = await Promise.all([
+            MenuTemplate.exists({ $or: templateDishRefs }),
+            Menu.exists({ $or: menuDishRefs }),
+            MenuIngredient.exists({ dishId: id }),
+            FoodSample.exists({ dishName: dish.name })
+        ]);
+
+        if (usedInAnyTemplate || usedInHistoricalMenus || usedInMenuIngredients || usedInFoodSamples) {
             dish.status = 'inactive';
             await dish.save();
             return res.json({
                 success: true,
                 action: 'deactivated',
-                message: 'Món ăn đang nằm trong Bộ Thực đơn Mẫu hoặc thực đơn của trường nên đã được ngừng sử dụng để bảo toàn lịch sử.'
+                message: 'Món ăn đã có lịch sử sử dụng trong thực đơn hoặc sổ lưu mẫu nên được ngừng sử dụng để bảo toàn lịch sử.'
             });
         }
 

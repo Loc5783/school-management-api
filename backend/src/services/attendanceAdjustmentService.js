@@ -30,7 +30,7 @@ class TimekeepingError extends Error {
   }
 }
 
-const ADJUSTMENT_ROLES = Object.freeze(['admin', 'principal', 'teacher', 'accountant', 'chef', 'hr']);
+const ADJUSTMENT_ROLES = Object.freeze(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
 const EMPLOYEE_ROLES = Object.freeze(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
 
 const resolveTenantScope = (user, context) => {

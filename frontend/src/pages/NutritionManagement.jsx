@@ -32,7 +32,7 @@ import {
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
-import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
+import { getEffectivePosition, isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
 import {
   DISPOSAL_METHOD_OPTIONS_VI,
@@ -749,6 +749,9 @@ export default function NutritionManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = getStoredUser() || {};
   const sessionRole = currentUser.role || '';
+  const effectivePosition = getEffectivePosition(currentUser);
+  const isAccountant = sessionRole === 'accountant';
+  const isKitchenHelper = sessionRole === 'chef' && effectivePosition === 'kitchen_helper';
   const isSupervisor =
     isGeneralSupervisorTeacher(currentUser) ||
     (sessionRole === 'teacher' && currentUser.employeeInfo?.position === 'general_supervisor');
@@ -756,15 +759,19 @@ export default function NutritionManagement() {
   const isParent = sessionRole === 'parent';
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
 
-  const canManageKitchen = ['admin', 'chef', 'principal'].includes(sessionRole) || isSupervisor;
+  const canManageKitchen = (['admin', 'chef', 'principal'].includes(sessionRole) || isSupervisor) && !isKitchenHelper;
   const canManageMenuContent = canManageKitchen;
   const canManageDishes = canManageKitchen;
-  const canManageInventory = canManageKitchen || sessionRole === 'accountant';
+  const canManageIngredientCatalog =
+    (['admin', 'principal', 'chef'].includes(sessionRole) || isSupervisor) &&
+    !isAccountant &&
+    !isKitchenHelper;
+  const canManageInventory = canManageKitchen || isAccountant;
   const canExportOrDisposeInventory = canManageKitchen;
-  const canManageSamples = canManageKitchen;
+  const canManageSamples = ['admin', 'chef', 'principal'].includes(sessionRole) || isSupervisor;
   const canApproveMenus = ['admin', 'principal'].includes(sessionRole) || isSupervisor;
   const canReconcileInventory = canManageKitchen;
-  const canViewReconciliations = canManageKitchen || sessionRole === 'accountant';
+  const canViewReconciliations = canManageKitchen || isAccountant;
   const canApproveKitchenRequest = ['admin', 'principal', 'accountant'].includes(sessionRole) || isSupervisor;
   const canViewFinance = ['admin', 'principal'].includes(sessionRole);
 
@@ -776,6 +783,11 @@ export default function NutritionManagement() {
     (rawTab) => {
       if (isParent) return 'menus';
       if (isRegularTeacher) return ['menus', 'servings'].includes(rawTab) ? rawTab : 'menus';
+      if (isAccountant) {
+        if (rawTab === 'inventoryAudit') return 'inventory';
+        if (['equipment', 'requests', 'menuArchive'].includes(rawTab)) return 'menuArchive';
+        return ['inventory', 'suppliers', 'menuArchive'].includes(rawTab) ? rawTab : 'inventory';
+      }
       if (['dailyKitchenReport', 'finance', 'equipment'].includes(rawTab)) return 'menuArchive';
       if (rawTab === 'inventoryAudit') return 'inventory';
       const allowed = isExecutiveOrSupervisor
@@ -783,7 +795,7 @@ export default function NutritionManagement() {
         : ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive'];
       return allowed.includes(rawTab) ? rawTab : 'menus';
     },
-    [isParent, isRegularTeacher, isExecutiveOrSupervisor]
+    [isParent, isRegularTeacher, isAccountant, isExecutiveOrSupervisor]
   );
 
   const [activeTab, setActiveTab] = useState(() => resolveValidTab(searchParams.get('tab') || 'menus'));
@@ -803,6 +815,7 @@ export default function NutritionManagement() {
   const [dishAllergySafeOnly, setDishAllergySafeOnly] = useState(false);
   const [menuCampusFilter, setMenuCampusFilter] = useState('all');
   const [archiveSubview, setArchiveSubview] = useState(() => {
+    if (isAccountant) return 'equipment';
     const raw = searchParams.get('tab');
     if (raw === 'dailyKitchenReport') return 'servings';
     if (raw === 'finance') return 'finance';
@@ -812,6 +825,9 @@ export default function NutritionManagement() {
 
   const switchTab = (nextKey) => {
     setActiveTab(nextKey);
+    if (isAccountant && nextKey === 'menuArchive') {
+      setArchiveSubview('equipment');
+    }
     setMessage({ type: '', text: '' });
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('tab', nextKey);
@@ -964,8 +980,11 @@ export default function NutritionManagement() {
     items: [{ name: '', quantity: 1, unit: 'cái', estimatedCost: 0 }]
   }));
 
-  // 1. Tải danh sách lớp học
+  // 1. Tải danh sách lớp học (Chỉ gọi với các vai trò có quyền truy cập `/api/nutrition/classrooms` để tránh lỗi 403 cho `accountant` / `parent`)
   useEffect(() => {
+    if (!['admin', 'principal', 'chef', 'teacher'].includes(sessionRole)) {
+      return undefined;
+    }
     let alive = true;
     const fetchClassrooms = async () => {
       try {
@@ -986,7 +1005,7 @@ export default function NutritionManagement() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [sessionRole]);
 
   // 2. Tải dữ liệu theo từng Tab
   const loadTabData = useCallback(async () => {
@@ -1058,14 +1077,14 @@ export default function NutritionManagement() {
       } else if (activeTab === 'menuArchive') {
         const todayStr = dateToInput(new Date());
         const [menusRes, servingRes, finRes, eqRes, reqRes] = await Promise.all([
-          getWeeklyMenus({}),
-          isExecutiveOrSupervisor || sessionRole === 'admin' || sessionRole === 'chef'
+          !isAccountant ? getWeeklyMenus({}) : Promise.resolve({ data: { data: [] } }),
+          !isAccountant && (isExecutiveOrSupervisor || sessionRole === 'admin' || sessionRole === 'chef')
             ? getDailyServingPlan(todayStr).catch(() => ({ data: { data: null } }))
             : Promise.resolve({ data: { data: null } }),
           canViewFinance
             ? getDailyMealFinancials(new Date().toISOString()).catch(() => ({ data: { data: null } }))
             : Promise.resolve({ data: { data: null } }),
-          canManageMenuContent || isExecutiveOrSupervisor
+          canManageMenuContent || isExecutiveOrSupervisor || isAccountant
             ? getEquipments().catch(() => ({ data: { data: [] } }))
             : Promise.resolve({ data: { data: [] } }),
           canManageMenuContent || canApproveKitchenRequest
@@ -1093,6 +1112,7 @@ export default function NutritionManagement() {
     activeTab,
     selectedWeekStart,
     canViewReconciliations,
+    isAccountant,
     isExecutiveOrSupervisor,
     isParent,
     isRegularTeacher,
@@ -1418,6 +1438,18 @@ export default function NutritionManagement() {
         { key: 'servings', label: 'Xác nhận Suất ăn', icon: 'attendance' }
       ];
     }
+    if (isAccountant) {
+      return [
+        {
+          key: 'inventory',
+          label: 'Kho & Hạn dùng',
+          icon: 'grid',
+          badge: criticalInventoryCount > 0 ? criticalInventoryCount : null
+        },
+        { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
+        { key: 'menuArchive', label: 'Đề xuất Bếp', icon: 'clipboard' }
+      ];
+    }
     if (isExecutiveOrSupervisor) {
       return [
         {
@@ -1456,7 +1488,7 @@ export default function NutritionManagement() {
       { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
       { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
     ];
-  }, [isParent, isRegularTeacher, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
+  }, [isParent, isRegularTeacher, isAccountant, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
 
   // Mở Modal Lập Thực đơn Tuần Chung (mặc định gợi ý Tuần tới nếu đang chuẩn bị trước, hoặc tuần đang chọn)
   const openNewMenuModal = async (presetStartDate) => {
@@ -1611,6 +1643,16 @@ export default function NutritionManagement() {
 
   const handleReviewLateCancellation = async (cancelId, decision) => {
     if (reviewingCancelId) return;
+    const isApprove = decision === 'approved';
+    const confirmed = await confirmAction({
+      title: isApprove ? 'Xác nhận duyệt cắt suất muộn' : 'Xác nhận từ chối cắt suất muộn',
+      message: isApprove
+        ? 'Phê duyệt ngoại lệ phiếu báo cắt suất muộn này và giảm số suất nấu tương ứng trong ngày?'
+        : 'Từ chối phiếu báo cắt suất muộn này (giữ nguyên số suất nấu đã chốt của Bếp)?',
+      confirmText: isApprove ? 'Duyệt cắt suất' : 'Từ chối phiếu',
+      tone: isApprove ? 'info' : 'warning'
+    });
+    if (!confirmed) return;
     setReviewingCancelId(cancelId);
     try {
       const res = await reviewMealCancellation(cancelId, {
@@ -1811,6 +1853,20 @@ export default function NutritionManagement() {
   // Bắn cảnh báo nguyên liệu sắp hết / hết kho & Tạo phiếu đề xuất nhập bổ sung khẩn gửi Hiệu trưởng, Kế toán, Admin
   const handleReportUrgentShortage = async (singleIngredientId = null) => {
     if (reportingShortage) return;
+    const matchedIng = singleIngredientId
+      ? stockLevels.find((x) => String(x.ingredientId) === String(singleIngredientId)) ||
+        ingredients.find((x) => String(x._id) === String(singleIngredientId))
+      : null;
+    const scopeText = matchedIng
+      ? `mặt hàng "${cleanFoodLabel(matchedIng.name)}"`
+      : 'toàn bộ mặt hàng sắp hết / cạn kho';
+    const confirmed = await confirmAction({
+      title: 'Xác nhận báo nhập thực phẩm khẩn',
+      message: `Gửi cảnh báo tồn kho và tự động lập phiếu đề xuất nhập bổ sung khẩn cho ${scopeText} tới Hiệu trưởng, Kế toán và Quản trị trường?`,
+      confirmText: 'Gửi báo nhập khẩn',
+      tone: 'warning'
+    });
+    if (!confirmed) return;
     setReportingShortage(true);
     try {
       const payload = singleIngredientId
@@ -3745,16 +3801,18 @@ export default function NutritionManagement() {
                     >
                       + Nhập kho thực phẩm
                     </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => {
-                        setEditingIngredient(null);
-                        setShowIngredientManager(true);
-                      }}
-                    >
-                      Danh mục nguyên liệu
-                    </button>
+                    {canManageIngredientCatalog && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => {
+                          setEditingIngredient(null);
+                          setShowIngredientManager(true);
+                        }}
+                      >
+                        Danh mục nguyên liệu
+                      </button>
+                    )}
                     {canExportOrDisposeInventory && (
                       <>
                         <button
@@ -4534,6 +4592,7 @@ export default function NutritionManagement() {
                                   <button
                                     type="button"
                                     className="button button-secondary"
+                                    disabled={submitting}
                                     onClick={() => openEditDishModal(dish)}
                                   >
                                     Sửa
@@ -4541,6 +4600,7 @@ export default function NutritionManagement() {
                                   <button
                                     type="button"
                                     className="button button-danger"
+                                    disabled={submitting}
                                     onClick={() => handleDeleteDish(dish)}
                                   >
                                     Xóa
@@ -4567,20 +4627,24 @@ export default function NutritionManagement() {
           <div className="nt-stack">
             <div className="nt-subview-bar">
               <div className="nt-subview-pills">
-                <button
-                  type="button"
-                  className={`finance-filter-pill ${archiveSubview === 'menus' ? 'is-active' : ''}`}
-                  onClick={() => setArchiveSubview('menus')}
-                >
-                  Kho Lưu trữ Thực đơn ({allMenusHistory.length})
-                </button>
-                <button
-                  type="button"
-                  className={`finance-filter-pill ${archiveSubview === 'servings' ? 'is-active' : ''}`}
-                  onClick={() => setArchiveSubview('servings')}
-                >
-                  Suất ăn theo Điểm danh hôm nay
-                </button>
+                {!isAccountant && (
+                  <>
+                    <button
+                      type="button"
+                      className={`finance-filter-pill ${archiveSubview === 'menus' ? 'is-active' : ''}`}
+                      onClick={() => setArchiveSubview('menus')}
+                    >
+                      Kho Lưu trữ Thực đơn ({allMenusHistory.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`finance-filter-pill ${archiveSubview === 'servings' ? 'is-active' : ''}`}
+                      onClick={() => setArchiveSubview('servings')}
+                    >
+                      Suất ăn theo Điểm danh hôm nay
+                    </button>
+                  </>
+                )}
                 {canViewFinance && (
                   <button
                     type="button"
@@ -5885,14 +5949,16 @@ export default function NutritionManagement() {
                   <label className="full-width">
                     <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <span>Nguyên liệu nhập kho *</span>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        style={{ minHeight: '30px', padding: '0 10px', fontSize: '12px' }}
-                        onClick={() => setShowNewIngredientModal(true)}
-                      >
-                        + Tạo nguyên liệu mới
-                      </button>
+                      {canManageIngredientCatalog && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          style={{ minHeight: '30px', padding: '0 10px', fontSize: '12px' }}
+                          onClick={() => setShowNewIngredientModal(true)}
+                        >
+                          + Tạo nguyên liệu mới
+                        </button>
+                      )}
                     </span>
                     <select
                       required
@@ -6611,6 +6677,7 @@ export default function NutritionManagement() {
 
       {/* 10. Modal Thêm nguyên liệu chuẩn */}
       {showNewIngredientModal &&
+        canManageIngredientCatalog &&
         createPortal(
           <div
             className="modal-backdrop"
@@ -6769,6 +6836,7 @@ export default function NutritionManagement() {
 
       {/* 11. Modal Quản lý danh mục nguyên liệu của trường (Có tìm kiếm & phân trang) */}
       {showIngredientManager &&
+        canManageIngredientCatalog &&
         createPortal(
           <div
             className="modal-backdrop"
