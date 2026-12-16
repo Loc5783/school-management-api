@@ -13,7 +13,7 @@ import Icon from '../../../components/Icon';
 import SkeletonState from '../../../components/ui/SkeletonState';
 import EmptyStateCard from '../../../components/ui/EmptyStateCard';
 import { getStoredUser } from '../../../utils/storage';
-import { getMonthlyTimesheetReport } from '../api/timesheetApi';
+import { getMonthlyTimesheetReport, resolveTimesheetApiError } from '../api/timesheetApi';
 import TimesheetDayDetailTable from '../components/TimesheetDayDetailTable';
 import '../styles/timesheet.css';
 
@@ -45,7 +45,7 @@ export default function MonthlyTimesheetPage() {
       const res = await getMonthlyTimesheetReport({ month, year });
       setReport(res.data?.data || { period: { month, year, standardWorkDays: 26 }, summary: {}, rows: [] });
     } catch (err) {
-      setError(err.response?.data?.message || 'Không thể tải bảng chấm công tháng.');
+      setError(resolveTimesheetApiError(err, 'Không thể tải bảng chấm công tháng.'));
     } finally {
       if (!silent) setLoading(false);
     }

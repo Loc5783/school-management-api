@@ -2,6 +2,10 @@
 
 /**
  * @fileoverview Định tuyến HTTP của Module Bảng Chấm Công Tháng & Định mức Lương Kế toán (`timesheet.routes.js`).
+ *
+ * NOTE: Gắn `schoolAuthMiddleware` trực tiếp trên từng route (thay vì `router.use`) để khi router được gắn trước
+ * `schoolTimekeepingRoutes` trên cùng prefix `/api/timekeeping`, các endpoint phần cứng không dùng Bearer JWT
+ * (`/device-events`, `/webhook`) đi xuyên qua an toàn 100% và không phát sinh truy vấn xác thực lặp 2 lần.
  */
 
 const express = require('express');
@@ -24,25 +28,35 @@ const {
 
 const router = express.Router();
 
-router.use((req, res, next) => {
-  if (!isHrAllowed(getRequestSaasMode(req))) {
-    return next('router');
-  }
-  return next();
-});
+const requireHrSaasMode = (req, res, next) =>
+  isHrAllowed(getRequestSaasMode(req)) ? next() : next('router');
 
-router.use(schoolAuthMiddleware);
+const requireFinanceSaasMode = (req, res, next) =>
+  isFinanceAllowed(getRequestSaasMode(req)) ? next() : next('router');
 
 // 1. Bảng chấm công tổng hợp tháng (HR, Kế toán, Hiệu trưởng, Admin — Không chứa dữ liệu lương)
-router.get('/timesheet/monthly', roleCheck(TIMESHEET_VIEWER_ROLES), getMonthlyTimesheet);
+router.get(
+  '/timesheet/monthly',
+  requireHrSaasMode,
+  schoolAuthMiddleware,
+  roleCheck(TIMESHEET_VIEWER_ROLES),
+  getMonthlyTimesheet
+);
 
 // 2. Bảng chấm công tháng cá nhân của mọi nhân sự hưởng lương
-router.get('/timesheet/me', roleCheck(PERSONAL_TIMESHEET_ROLES), getPersonalMonthlyTimesheet);
+router.get(
+  '/timesheet/me',
+  requireHrSaasMode,
+  schoolAuthMiddleware,
+  roleCheck(PERSONAL_TIMESHEET_ROLES),
+  getPersonalMonthlyTimesheet
+);
 
 // 3. Định mức lương hợp đồng dành riêng cho Kế toán (HR bị chặn 403 hoàn toàn)
 router.get(
   '/payroll-salary-configs',
-  (req, res, next) => (isFinanceAllowed(getRequestSaasMode(req)) ? next() : next('router')),
+  requireFinanceSaasMode,
+  schoolAuthMiddleware,
   rejectVicePrincipalFinance,
   roleCheck(ACCOUNTANT_SALARY_READ_ROLES),
   getAccountantSalaryConfigs
@@ -50,7 +64,8 @@ router.get(
 
 router.patch(
   '/payroll-salary-configs/:employeeId',
-  (req, res, next) => (isFinanceAllowed(getRequestSaasMode(req)) ? next() : next('router')),
+  requireFinanceSaasMode,
+  schoolAuthMiddleware,
   rejectVicePrincipalFinance,
   roleCheck(ACCOUNTANT_SALARY_WRITE_ROLES),
   patchAccountantSalaryConfig

@@ -140,6 +140,9 @@ const assembleSaasApp = (options = {}) => {
     app.use('/api/attendance', schoolAttendanceRoutes);
   }
 
+  // Gắn tự động toàn bộ Feature Modules chuẩn đã đăng ký qua moduleRegistry trước router cũ để tránh xác thực kép
+  mountRegisteredBackendModules(app, saasMode);
+
   // SaaS Approved HR, System Internal Accounts, and Timekeeping Endpoints
   if (isHrAllowed(saasMode)) {
     app.use('/api/v1/system', schoolSystemUserRoutes);
@@ -149,9 +152,6 @@ const assembleSaasApp = (options = {}) => {
     app.use('/api/v1/timekeeping', schoolTimekeepingRoutes);
     app.use('/api/timekeeping', schoolTimekeepingRoutes);
   }
-
-  // Gắn tự động toàn bộ Feature Modules chuẩn đã đăng ký qua moduleRegistry
-  mountRegisteredBackendModules(app, saasMode);
 
   // SaaS Approved Finance and Accounting Report Endpoints
   if (isFinanceAllowed(saasMode)) {

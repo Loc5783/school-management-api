@@ -127,7 +127,9 @@ function ModuleGateRoute({ moduleKey, children }) {
     return children;
   }
 
-  const primaryKey = Array.isArray(moduleKey) ? moduleKey[0] : moduleKey;
+  const primaryKey = Array.isArray(moduleKey)
+    ? (moduleKey[0]?.anyOf?.[0] || moduleKey[0])
+    : (moduleKey?.anyOf?.[0] || moduleKey);
   const meta = MODULE_METADATA[primaryKey] || {};
   const moduleTitle = MODULE_LABELS[primaryKey] || 'Phân hệ mở rộng';
   const safeHomePath = getHomePathForUser(user, tenant);
@@ -420,9 +422,9 @@ function App() {
             {/* 6. Nhân sự, Chấm công & Tiền lương (Tách bạch: HR quản lý Hồ sơ & Bảng chấm công; Kế toán tính & chi trả Bảng lương) */}
             <Route path="/hr" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/employees" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/timesheet" element={<RoleRoute roles={['admin', 'principal', 'hr', 'accountant']}><ModuleGateRoute moduleKey="timekeeping"><MonthlyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/my-timesheet" element={<RoleRoute roles={['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><MyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="hr"><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
+            <Route path="/timesheet" element={<RoleRoute roles={['admin', 'principal', 'hr', 'accountant']}><ModuleGateRoute moduleKey={{ anyOf: ['hr', 'timekeeping'] }}><MonthlyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/my-timesheet" element={<RoleRoute roles={['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']}><ModuleGateRoute moduleKey={{ anyOf: ['hr', 'timekeeping'] }}><MyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey={{ anyOf: ['hr', 'finance'] }}><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/timekeeping-management" element={<Navigate to="/hr?tab=timekeeping" replace />} />
             <Route path="/smart-attendance" element={<Navigate to="/timekeeping?tab=kiosk" replace />} />
             <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><CheckInStation /></ModuleGateRoute></SalariedStaffRoute>} />

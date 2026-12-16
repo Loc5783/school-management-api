@@ -8,7 +8,8 @@ import { createPortal } from 'react-dom';
 import Icon from '../../../components/Icon';
 import {
   getPayrollSalaryConfigs,
-  updatePayrollSalaryConfig
+  updatePayrollSalaryConfig,
+  resolveTimesheetApiError
 } from '../api/timesheetApi';
 
 const money = (v) => `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(v) || 0))} đ`;
@@ -33,7 +34,7 @@ export default function AccountantSalaryConfigModal({ open, canEdit = false, onC
       const res = await getPayrollSalaryConfigs();
       setItems(res.data?.data || []);
     } catch (err) {
-      setError(err.response?.data?.message || 'Không thể tải danh sách định mức lương.');
+      setError(resolveTimesheetApiError(err, 'Không thể tải danh sách định mức lương.'));
     } finally {
       setLoading(false);
     }

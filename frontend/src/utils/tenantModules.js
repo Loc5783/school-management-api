@@ -117,12 +117,12 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/parent-care': ['daily_care'],
   '/accounts': ['accounts'],
   '/timekeeping': ['timekeeping'],
-  '/timesheet': ['timekeeping'],
-  '/my-timesheet': ['timekeeping'],
+  '/timesheet': [{ anyOf: ['hr', 'timekeeping'] }],
+  '/my-timesheet': [{ anyOf: ['hr', 'timekeeping'] }],
   '/devices': ['timekeeping'],
   '/hr': ['hr'],
   '/employees': ['hr'],
-  '/payroll': ['hr'],
+  '/payroll': [{ anyOf: ['hr', 'finance'] }],
   '/my-payroll': ['hr'],
   '/my-staffing': ['hr'],
   '/my-leave-requests': ['hr'],
@@ -182,6 +182,14 @@ const QUERY_TAB_MODULE_MAP = Object.freeze({
  */
 export function isTenantModuleEnabled(moduleKeyOrList, tenantObj = undefined) {
   if (!moduleKeyOrList) return true;
+  if (
+    typeof moduleKeyOrList === 'object' &&
+    !Array.isArray(moduleKeyOrList) &&
+    Array.isArray(moduleKeyOrList.anyOf)
+  ) {
+    const anyKeys = moduleKeyOrList.anyOf.filter(Boolean);
+    return anyKeys.length === 0 || anyKeys.some((mk) => isTenantModuleEnabled(mk, tenantObj));
+  }
   const requiredList = Array.isArray(moduleKeyOrList) ? moduleKeyOrList.filter(Boolean) : [moduleKeyOrList];
   if (requiredList.length === 0) return true;
 
@@ -196,7 +204,13 @@ export function isTenantModuleEnabled(moduleKeyOrList, tenantObj = undefined) {
   if (!hasExplicitModules) return true;
 
   const activeSet = new Set(resolvedTenant.enabledModules);
-  return requiredList.every((mk) => activeSet.has(mk));
+  return requiredList.every((rule) => {
+    if (rule && typeof rule === 'object' && Array.isArray(rule.anyOf)) {
+      const anyKeys = rule.anyOf.filter(Boolean);
+      return anyKeys.length === 0 || anyKeys.some((mk) => activeSet.has(mk));
+    }
+    return activeSet.has(rule);
+  });
 }
 
 /**

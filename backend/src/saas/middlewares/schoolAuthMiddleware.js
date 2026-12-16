@@ -47,6 +47,10 @@ const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
     if (subPath.startsWith('/internal/')) {
       return { anyOf: ['notifications', 'hr'] };
     }
+    // Bảng tính lương do Kế toán phụ trách mở khi trường bật 'hr' hoặc 'finance'
+    if (subPath.startsWith('/payroll')) {
+      return { anyOf: ['hr', 'finance'] };
+    }
     return 'hr';
   }
 
@@ -57,8 +61,17 @@ const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
     return 'reports';
   }
 
-  if (prefix === 'timekeeping' && subPath.startsWith('/live-stream')) {
-    return { anyOf: ['timekeeping', 'attendance', 'nutrition'] };
+  if (prefix === 'timekeeping') {
+    if (subPath.startsWith('/live-stream')) {
+      return { anyOf: ['timekeeping', 'attendance', 'nutrition'] };
+    }
+    // Bảng chấm công tháng & cá nhân hoạt động ngay cả khi trường bật 'hr' (chấm công QR/ca) hoặc 'timekeeping' (máy khuôn mặt)
+    if (subPath.startsWith('/timesheet')) {
+      return { anyOf: ['hr', 'timekeeping'] };
+    }
+    if (subPath.startsWith('/payroll-salary-configs')) {
+      return { anyOf: ['finance', 'hr', 'timekeeping'] };
+    }
   }
 
   if (prefix === 'student-profile-change-requests') {

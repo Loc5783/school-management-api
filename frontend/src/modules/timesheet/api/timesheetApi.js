@@ -20,3 +20,14 @@ export const overrideEmployeeDayTimekeeping = (payload) =>
 
 export const submitPersonalDayCorrection = (payload) =>
   api.post('/timekeeping/corrections', payload);
+
+/**
+ * Chuẩn hóa thông báo lỗi API Bảng chấm công, đặc biệt phân biệt rõ trường hợp máy chủ Backend
+ * chưa được khởi động lại sau khi cập nhật mã nguồn (HTTP 501) để tránh hiểu nhầm là trường chưa bật gói tính năng.
+ */
+export const resolveTimesheetApiError = (err, fallbackMsg) => {
+  if (err?.response?.status === 501) {
+    return 'Máy chủ Backend chưa được khởi động lại để nạp API Bảng chấm công mới (HTTP 501). Vui lòng restart tiến trình Backend trên server (pm2 restart all / docker compose up -d --build).';
+  }
+  return err?.response?.data?.message || fallbackMsg;
+};

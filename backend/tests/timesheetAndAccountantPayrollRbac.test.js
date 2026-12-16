@@ -36,7 +36,7 @@ describe('Phân quyền HR vs Kế toán, Bảng Chấm Công Tháng (0.5/1.0 c�
       replSet: { count: 1, storageEngine: 'wiredTiger' }
     });
     await mongoose.connect(replSet.getUri());
-    app = assembleSaasApp({ mode: 'phase1e' });
+    app = assembleSaasApp({ saasMode: 'phase1e' });
   });
 
   afterAll(async () => {
@@ -215,5 +215,29 @@ describe('Phân quyền HR vs Kế toán, Bảng Chấm Công Tháng (0.5/1.0 c�
       .get('/api/v1/timekeeping/timesheet/me?month=12&year=2026')
       .set(authHeader(adminUser))
       .expect(403);
+  });
+
+  test('4. Đường dẫn /api/timekeeping/timesheet/* hoạt động mượt với cả gói HR độc lập (không cần bật Máy khuôn mặt) và không chặn Webhook phần cứng', async () => {
+    await Tenant.updateOne(
+      { _id: tenant._id },
+      {
+        $set: {
+          'config.moduleGateConfigured': true,
+          enabledModules: ['classrooms', 'students', 'attendance', 'accounts', 'reports', 'notifications', 'hr']
+        }
+      }
+    );
+
+    const hrOnlyRes = await request(app)
+      .get('/api/timekeeping/timesheet/monthly?month=12&year=2026')
+      .set(authHeader(hrUser))
+      .expect(200);
+    expect(hrOnlyRes.body.data.rows.length).toBe(2);
+
+    const meRes = await request(app)
+      .get('/api/timekeeping/timesheet/me?month=12&year=2026')
+      .set(authHeader(teacherUser))
+      .expect(200);
+    expect(meRes.body.data.timesheet.totalCong).toBe(1.5);
   });
 });
