@@ -1,0 +1,192 @@
+/**
+ * @fileoverview Giao diện Lưới Lịch Công Tháng 7 cột (Thứ Hai -> Chủ Nhật) (`timesheetCalendar.css`).
+ */
+
+.kx-ts-cal-wrap {
+  display: grid;
+  gap: 10px;
+}
+
+.kx-ts-cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: #2E4338;
+}
+
+.kx-ts-cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kx-ts-cal-legend .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.kx-ts-cal-legend .dot.good { background: #16A34A; }
+.kx-ts-cal-legend .dot.warn { background: #D97706; }
+.kx-ts-cal-legend .dot.alert { background: #E11D48; }
+.kx-ts-cal-legend .dot.sun { background: #C8B996; }
+
+.kx-ts-cal-scroll {
+  overflow-x: auto;
+}
+
+.kx-ts-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(120px, 1fr));
+  gap: 8px;
+  min-width: 860px;
+}
+
+.kx-ts-cal-weekday {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #F4ECD6;
+  border: 1px solid #DFD3B6;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1F3529;
+}
+
+.kx-ts-cal-weekday.is-sun-head {
+  background: #FDECEB;
+  border-color: #F5C2C0;
+  color: #991B1B;
+}
+
+.kx-ts-cal-cell {
+  min-height: 92px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid #E2D6BA;
+  background: #FFFDF9;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.kx-ts-cal-cell.is-blank {
+  background: transparent;
+  border-style: dashed;
+  border-color: #EAE0C8;
+  min-height: 60px;
+}
+
+.kx-ts-cal-cell.is-good {
+  background: #F2FCE8;
+  border-color: #9BD94E;
+}
+
+.kx-ts-cal-cell.is-warn {
+  background: #FFFBEB;
+  border-color: #F59E0B;
+}
+
+.kx-ts-cal-cell.is-alert {
+  background: #FFF1F2;
+  border-color: #FB7185;
+}
+
+.kx-ts-cal-cell.is-sunday,
+.kx-ts-cal-cell.is-future {
+  background: #FAF5E8;
+  border-color: #E5DAC0;
+  opacity: 0.88;
+}
+
+.kx-ts-cal-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.kx-ts-cal-daynum {
+  font-size: 14px;
+  font-weight: 800;
+  color: #13261C;
+}
+
+.kx-ts-cal-cong {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #15803D;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.kx-ts-cal-subtag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #EFE6CE;
+  color: #6B5B3E;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.kx-ts-cal-times {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #14532D;
+  font-variant-numeric: tabular-nums;
+}
+
+.kx-ts-cal-times small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #46574D;
+}
+
+.kx-ts-cal-empty-time {
+  font-size: 11.5px;
+  color: #78716C;
+  font-weight: 600;
+}
+
+.kx-ts-cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.kx-ts-cal-status {
+  font-size: 11px;
+  font-weight: 800;
+  color: #334155;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kx-ts-cal-action {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #C8B589;
+  background: #FFFFFF;
+  color: #14532D;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kx-ts-cal-action.is-amber {
+  border-color: #D97706;
+  background: #FEF3C7;
+  color: #78350F;
+}

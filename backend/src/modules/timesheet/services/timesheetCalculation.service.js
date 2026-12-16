@@ -236,13 +236,19 @@ function evaluateDailyTimesheetEntry({
   }
 
   const [, mm, dd] = dateKey.split('-');
+  const cleanShiftName = shift?.name
+    ? String(shift.name).replace(/\s*\([^)]*\d{1,2}:\d{2}[^)]*\)\s*/g, '').trim()
+    : '';
+  const shiftHoursText = `${startTimeStr}–${endTimeStr}`;
   return {
     dateKey,
     dayLabel: `${dd}/${mm} (${DAY_NAMES_VN[dayOfWeek] || ''})`,
     dayOfWeek,
     isSunday,
     isFuture,
-    shiftLabel: shift?.name ? `${shift.name} (${startTimeStr}–${endTimeStr})` : `${startTimeStr}–${endTimeStr}`,
+    shiftName: cleanShiftName || (isSunday ? 'Nghỉ cuối tuần' : 'Ca Hành chính'),
+    shiftHours: shiftHoursText,
+    shiftLabel: cleanShiftName ? `${cleanShiftName} · ${shiftHoursText}` : shiftHoursText,
     checkInTime: checkIn ? checkIn.toISOString() : null,
     checkOutTime: checkOut ? checkOut.toISOString() : null,
     normalHours,

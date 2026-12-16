@@ -245,8 +245,8 @@ export default function MonthlyTimesheetPage() {
                           </td>
                         </tr>
                         {isExpanded && (
-                          <tr>
-                            <td colSpan="7" className="kx-ts-expand-cell">
+                          <tr className="kx-ts-expand-row">
+                            <td colSpan={7} className="kx-ts-expand-cell">
                               <div className="kx-ts-expand-inner">
                                 <TimesheetDayDetailTable
                                   employeeRow={row}
