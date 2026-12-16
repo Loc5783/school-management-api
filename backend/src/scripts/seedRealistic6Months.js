@@ -283,6 +283,9 @@ const createSchoolUser = async ({
   employeeId = '',
   position = '',
   departmentCode = '',
+  campus = 'Cơ sở chính',
+  campusCode = 'CS-CHINH',
+  campusScope = undefined,
   baseSalary = 0,
   hireDate = new Date('2025-06-01'),
   createdAt = new Date('2026-06-15')
@@ -296,6 +299,9 @@ const createSchoolUser = async ({
     passwordHash,
     role,
     permissions: permIds,
+    campus,
+    campusCode,
+    ...(campusScope ? { campusScope } : {}),
     profile: {
       fullName,
       gender,
@@ -311,6 +317,8 @@ const createSchoolUser = async ({
             baseSalary: baseSalary || 9000000,
             position: position || (role === 'admin' ? 'principal' : role === 'guard' ? 'security' : role),
             departmentCode: departmentCode || undefined,
+            campus,
+            campusCode,
             hireDate
           }
         }
@@ -420,9 +428,20 @@ const seedPrimarySchoolSixMonths = async ({
         closeTime: '17:30',
         maxClassrooms: 20,
         isActive: true
+      },
+      {
+        code: 'PH-MYDINH',
+        name: 'Cơ sở 2 - Mỹ Đình',
+        address: 'KĐT Mỹ Đình 1, Quận Nam Từ Liêm, Hà Nội',
+        phone: '02438886688',
+        managerName: 'ThS. Nguyễn Thu Hà',
+        openTime: '07:00',
+        closeTime: '17:30',
+        maxClassrooms: 12,
+        isActive: true
       }
     ],
-    quotas: { maxCampuses: 1, maxStudents: 600, maxStaff: 120 },
+    quotas: { maxCampuses: 3, maxStudents: 600, maxStaff: 120 },
     saasBilling: {
       discountPercent: 10,
       billingNote: 'Hợp đồng Trường Mầm non Hoa Nắng (Gói Toàn diện 16 phân hệ)'
@@ -445,10 +464,13 @@ const seedPrimarySchoolSixMonths = async ({
     { key: 'teacher2', code: '10', username: 'teacher2', role: 'teacher', pos: 'teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', fullName: 'Cô Vũ Thanh Lan', gender: 'female', phone: '0901000010', email: 'lan.gv@hoanang.edu.vn', salary: 10200000, degree: 'bachelor', major: 'Giáo dục Mầm non' },
     { key: 'gvAnhDuong1', code: '11', username: 'gv_anhduong1', role: 'teacher', pos: 'teacher', deptCode: 'NURSERY_BLOCK', payrollRole: 'teacher', fullName: 'Cô Phạm Thu Thủy', gender: 'female', phone: '0901000011', email: 'thuy.gv@hoanang.edu.vn', salary: 10000000, degree: 'college', major: 'Chăm sóc Giáo dục Nhà trẻ' },
     { key: 'gvAnhDuong2', code: '12', username: 'gv_anhduong2', role: 'teacher', pos: 'teacher', deptCode: 'NURSERY_BLOCK', payrollRole: 'teacher', fullName: 'Cô Hoàng Minh Ngọc', gender: 'female', phone: '0901000012', email: 'ngoc.gv@hoanang.edu.vn', salary: 10000000, degree: 'bachelor', major: 'Giáo dục Mầm non' },
-    { key: 'gvHoaLa1', code: '13', username: 'gv_hoala1', role: 'teacher', pos: 'teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', fullName: 'Cô Lê Phương Thảo', gender: 'female', phone: '0901000013', email: 'thao.gv@hoanang.edu.vn', salary: 10800000, degree: 'bachelor', major: 'Sư phạm Mầm non' },
-    { key: 'gvMamXanhB', code: '14', username: 'gv_mamxanhb', role: 'teacher', pos: 'teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', fullName: 'Cô Bùi Khánh Chi', gender: 'female', phone: '0901000014', email: 'chi.gv@hoanang.edu.vn', salary: 10000000, degree: 'bachelor', major: 'Sư phạm Mầm non' },
+    { key: 'gvHoaLa1', code: '13', username: 'gv_hoala1', role: 'teacher', pos: 'teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', campus: 'Cơ sở 2 - Mỹ Đình', campusCode: 'PH-MYDINH', campusScope: 'campus', fullName: 'Cô Lê Phương Thảo', gender: 'female', phone: '0901000013', email: 'thao.gv@hoanang.edu.vn', salary: 10800000, degree: 'bachelor', major: 'Sư phạm Mầm non' },
+    { key: 'gvMamXanhB', code: '14', username: 'gv_mamxanhb', role: 'teacher', pos: 'teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', campus: 'Cơ sở 2 - Mỹ Đình', campusCode: 'PH-MYDINH', campusScope: 'campus', fullName: 'Cô Bùi Khánh Chi', gender: 'female', phone: '0901000014', email: 'chi.gv@hoanang.edu.vn', salary: 10000000, degree: 'bachelor', major: 'Sư phạm Mầm non' },
     { key: 'supportTeacher1', code: '15', username: 'giaovienphu', role: 'teacher', pos: 'assistant_teacher', deptCode: 'NURSERY_BLOCK', payrollRole: 'teacher', fullName: 'Cô Đỗ Thị Lan (Bảo mẫu)', gender: 'female', phone: '0901000015', email: 'giaovienphu@hoanang.edu.vn', salary: 8600000, degree: 'college', major: 'Bảo mẫu – Chăm sóc trẻ' },
-    { key: 'supportTeacher2', code: '16', username: 'baomau2', role: 'teacher', pos: 'assistant_teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', fullName: 'Cô Nguyễn Thị Hạnh (Bảo mẫu)', gender: 'female', phone: '0901000016', email: 'baomau2@hoanang.edu.vn', salary: 8500000, degree: 'intermediate', major: 'Chăm sóc Giáo dục trẻ' }
+    { key: 'supportTeacher2', code: '16', username: 'baomau2', role: 'teacher', pos: 'assistant_teacher', deptCode: 'KINDERGARTEN_BLOCK', payrollRole: 'teacher', fullName: 'Cô Nguyễn Thị Hạnh (Bảo mẫu)', gender: 'female', phone: '0901000016', email: 'baomau2@hoanang.edu.vn', salary: 8500000, degree: 'intermediate', major: 'Chăm sóc Giáo dục trẻ' },
+    { key: 'adminCs2', code: '17', username: 'admin_cs2', role: 'admin', pos: 'office_admin', deptCode: 'HR_ADMINISTRATION', payrollRole: 'hr', campus: 'Cơ sở 2 - Mỹ Đình', campusCode: 'PH-MYDINH', campusScope: 'campus', fullName: 'Trần Quang Minh (Admin CS2)', gender: 'male', phone: '0901000017', email: 'admin.cs2@hoanang.edu.vn', salary: 13500000, degree: 'bachelor', major: 'Quản trị Hệ thống Giáo dục' },
+    { key: 'vicePrincipal', code: '18', username: 'phohieutruong', role: 'principal', pos: 'vice_principal', deptCode: 'BOARD_OF_DIRECTORS', payrollRole: 'principal', campus: 'Cơ sở 2 - Mỹ Đình', campusCode: 'PH-MYDINH', campusScope: 'campus', fullName: 'ThS. Nguyễn Thu Hà (Phó HT CS2)', gender: 'female', phone: '0901000018', email: 'phoht.cs2@hoanang.edu.vn', salary: 17500000, degree: 'postgraduate', major: 'Quản lý Giáo dục Mầm non' },
+    { key: 'chefCs2', code: '19', username: 'bep_cs2', role: 'chef', pos: 'head_chef', deptCode: 'BOARDING_KITCHEN', payrollRole: 'chef', campus: 'Cơ sở 2 - Mỹ Đình', campusCode: 'PH-MYDINH', campusScope: 'campus', fullName: 'Lê Văn Tùng (Bếp trưởng CS2)', gender: 'male', phone: '0901000019', email: 'bep.cs2@hoanang.edu.vn', salary: 11200000, degree: 'college', major: 'Kỹ thuật Chế biến Dinh dưỡng' }
   ];
 
   const [deptBoard, deptNursery, deptKinder, deptKitchen, deptOps] = await Promise.all([
@@ -490,6 +512,9 @@ const seedPrimarySchoolSixMonths = async ({
       employeeId: s.code,
       position: s.pos,
       departmentCode: s.deptCode,
+      campus: s.campus || 'Cơ sở chính',
+      campusCode: s.campusCode || 'CS-CHINH',
+      campusScope: s.campusScope,
       baseSalary: s.salary,
       hireDate: new Date('2025-05-15'),
       createdAt: schoolCreatedAt
@@ -515,6 +540,8 @@ const seedPrimarySchoolSixMonths = async ({
       departmentId: deptMap[s.deptCode] || deptKinder._id,
       position: s.pos,
       payrollRole: s.payrollRole,
+      campus: s.campus || 'Cơ sở chính',
+      campusCode: s.campusCode || 'CS-CHINH',
       contractType: 'indefinite',
       contractNumber: `HD-HN-2025-${pad2(i + 1)}`,
       contractSignedDate: new Date('2025-05-15'),
@@ -554,6 +581,17 @@ const seedPrimarySchoolSixMonths = async ({
     });
     employees[s.key] = empDoc;
   }
+
+  // Liên kết Admin Phân hiệu 2 & Phó Hiệu trưởng Phân hiệu 2 lên hồ sơ Tenant
+  await Tenant.updateOne(
+    { _id: tenant._id, 'campuses.code': 'PH-MYDINH' },
+    {
+      $set: {
+        'campuses.$.campusAdminUserId': users.adminCs2._id,
+        'campuses.$.vicePrincipalUserId': users.vicePrincipal._id
+      }
+    }
+  );
 
   // 2. Tạo 6 Lớp học chuẩn thực tế (gán đầy đủ cả Giáo viên Chủ nhiệm & Giáo viên Phụ lớp / Bảo mẫu!)
   const classDefs = [
@@ -610,7 +648,8 @@ const seedPrimarySchoolSixMonths = async ({
       name: 'MGL5A',
       fullName: 'Mẫu giáo lớn 5–6 tuổi Hoa Lá A',
       ageGroup: '5-6',
-      campus: 'Cơ sở chính',
+      campus: 'Cơ sở 2 - Mỹ Đình',
+      campusCode: 'PH-MYDINH',
       maxSize: 28,
       tuitionBase: 3300000,
       mealFee: 1100000,
@@ -622,7 +661,8 @@ const seedPrimarySchoolSixMonths = async ({
       name: 'MGB3B',
       fullName: 'Mẫu giáo bé 3–4 tuổi Mầm Xanh B',
       ageGroup: '3-4',
-      campus: 'Cơ sở chính',
+      campus: 'Cơ sở 2 - Mỹ Đình',
+      campusCode: 'PH-MYDINH',
       maxSize: 25,
       tuitionBase: 3200000,
       mealFee: 1100000,
@@ -654,6 +694,7 @@ const seedPrimarySchoolSixMonths = async ({
       fullName: c.fullName,
       ageGroup: c.ageGroup,
       campus: c.campus,
+      campusCode: c.campusCode || 'CS-CHINH',
       maxSize: c.maxSize,
       requiredTeachers: c.supportUsers.length > 0 ? 2 : 1,
       schoolYear: currentSchoolYear,
@@ -719,7 +760,7 @@ const seedPrimarySchoolSixMonths = async ({
 
   const students = [];
   const familyParents = [];
-  let nextCodeNum = 17;
+  let nextCodeNum = staffDefs.length + 1;
 
   const birthYearByAgeGroup = {
     '1-2': 2025,
@@ -828,6 +869,8 @@ const seedPrimarySchoolSixMonths = async ({
         ethnicity: 'Kinh',
         classroomId: cls._id,
         className: cls.name,
+        campus: cDef.campus || 'Cơ sở chính',
+        campusCode: cDef.campusCode || 'CS-CHINH',
         attendanceCardId: `CARD-HN-${codeStr}`,
         schoolYear: currentSchoolYear,
         admissionDate: schoolCreatedAt,
@@ -2513,15 +2556,17 @@ const runRealisticSeed = async () => {
   console.log('👑 0. SUPERADMIN NỀN TẢNG SAAS (Mã trường: ĐỂ TRỐNG):');
   console.log('   • Tài khoản: admin (quản lý không giới hạn hàng nghìn trường học độc lập)');
   console.log('--------------------------------------------------------------------------------');
-  console.log('🏫 1. TRƯỜNG MẦM NON HOA NẮNG (Mã trường: HOANANG-A | 1 trường độc lập · 6 lớp · 48 HS · 6 tháng):');
-  console.log('   • Quản trị viên Nhà trường (Admin) : admin        (chỉ quản lý riêng trường HOANANG-A)');
-  console.log('   • Hiệu trưởng (Principal)          : principal');
+  console.log('🏫 1. TRƯỜNG MẦM NON HOA NẮNG (Mã trường: HOANANG-A | 2 phân hiệu: Cơ sở chính & Cơ sở 2 - Mỹ Đình · 6 lớp · 48 HS):');
+  console.log('   • Admin Toàn trường (Tổng PH)      : admin         (quản lý toàn trường HOANANG-A)');
+  console.log('   • Admin Phân hiệu 2 (Khóa CS2)     : admin_cs2     (chỉ thấy Cơ sở 2 - Mỹ Đình)');
+  console.log('   • Hiệu trưởng Toàn trường          : principal');
+  console.log('   • Phó Hiệu trưởng Phân hiệu 2      : phohieutruong (chuyên môn & bán trú CS2, ẩn Tài chính/Lương)');
   console.log('   • Tổng phụ trách chuyên môn        : tongphutrach');
-  console.log('   • Giáo viên Chủ nhiệm (MGB3A)      : teacher      (hoặc teacher2, gv_anhduong1, gv_hoala1)');
-  console.log('   • Giáo viên Phụ lớp / Bảo mẫu      : giaovienphu  (đã gán 2 lớp NT18A & MGB3A) | baomau2');
+  console.log('   • Giáo viên Chủ nhiệm (MGB3A - CS1): teacher       (hoặc gv_hoala1, gv_mamxanhb tại CS2)');
+  console.log('   • Giáo viên Phụ lớp / Bảo mẫu      : giaovienphu   (đã gán 2 lớp NT18A & MGB3A) | baomau2');
   console.log('   • Nhân sự - Hành chính (HR)        : hr');
   console.log('   • Kế toán Học phí & Sổ quỹ         : accountant');
-  console.log('   • Bếp trưởng Bán trú (Chef)        : chef         (hoặc phubep)');
+  console.log('   • Bếp trưởng Toàn trường / CS1     : chef          (hoặc bep_cs2 khóa riêng Bếp CS2 | phubep)');
   console.log('   • Bảo vệ Cổng trường (Guard)       : guard');
   console.log('   • Phụ huynh 2 con (Gia Hân & Khôi) : parent       (hoặc phuhuynh2, phuhuynh_nt)');
   console.log('--------------------------------------------------------------------------------');
