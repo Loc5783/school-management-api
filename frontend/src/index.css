@@ -3015,13 +3015,13 @@ article.content-card.student-form {
   margin-top: 0 !important;
   min-height: 44px;
   padding: 0 14px;
-  border: 1.5px solid #cbd5e1 !important;
+  border: 1.5px solid #CEBB8E !important;
   border-radius: 11px !important;
-  background: #ffffff !important;
-  color: #0f172a !important;
+  background: #FAF3E0 !important;
+  color: #1A2B3C !important;
   font-size: 13.5px !important;
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+  box-shadow: inset 0 1px 2px rgba(92, 70, 28, 0.04) !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
@@ -3038,8 +3038,8 @@ article.content-card.student-form {
 .student-form-grid input::placeholder,
 .student-form-grid textarea::placeholder,
 .classroom-form input::placeholder {
-  color: #94a3b8;
-  font-weight: 400;
+  color: #87775E;
+  font-weight: 500;
 }
 
 .student-form label input:not([type='checkbox']):not([type='radio']):not([type='file']):not(.search-box input):hover:not(:disabled),
@@ -3050,7 +3050,8 @@ article.content-card.student-form {
 .student-form-grid > label textarea:hover:not(:disabled),
 .classroom-form input:hover:not(:disabled),
 .classroom-form select:hover:not(:disabled) {
-  border-color: #94a3b8 !important;
+  border-color: #84C441 !important;
+  background: #FDF7E7 !important;
 }
 
 .student-form label input:not([type='checkbox']):not([type='radio']):not([type='file']):not(.search-box input):focus,
@@ -3062,9 +3063,9 @@ article.content-card.student-form {
 .classroom-form input:focus,
 .classroom-form select:focus {
   outline: none;
-  border-color: #2563eb !important;
-  background: #ffffff !important;
-  box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.14) !important;
+  border-color: #237B3D !important;
+  background: #FFFBF0 !important;
+  box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22) !important;
 }
 
 .student-form label input:disabled,
@@ -3073,8 +3074,9 @@ article.content-card.student-form {
 .student-form-grid > label input:disabled,
 .student-form-grid > label select:disabled,
 .student-form-grid > label textarea:disabled {
-  background: #f1f5f9 !important;
-  color: #64748b !important;
+  background: #EBE0C2 !important;
+  border-color: #D8C9A7 !important;
+  color: #6D6352 !important;
   cursor: not-allowed;
 }
 
@@ -3127,10 +3129,10 @@ article.content-card.student-form {
   width: auto;
   min-height: 41px;
   padding: 0 12px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #CEBB8E;
   border-radius: 10px;
-  background: #ffffff;
-  color: #0f172a;
+  background: #FAF3E0;
+  color: #1A2B3C;
   font-size: 13px;
   font-weight: 600;
 }
@@ -3160,10 +3162,10 @@ article.content-card.student-form {
   width: 100%;
   min-height: 41px;
   padding: 0 12px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid #CEBB8E;
   border-radius: 10px;
-  background: #ffffff;
-  color: #0f172a;
+  background: #FAF3E0;
+  color: #1A2B3C;
   font-size: 13px;
   font-weight: 600;
 }
@@ -6601,15 +6603,15 @@ body:has(
   z-index: 3;
 }
 
-/* Khử nền tối autofill mặc định của trình duyệt trên toàn bộ ô nhập liệu & mật khẩu */
+/* Khử nền tối/trắng lệch màu autofill mặc định của trình duyệt trên toàn bộ ô nhập liệu & mật khẩu */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
 textarea:-webkit-autofill,
 select:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
-  -webkit-text-fill-color: #0f172a !important;
-  caret-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0 1000px #FAF3E0 inset !important;
+  -webkit-text-fill-color: #1A2B3C !important;
+  caret-color: #1A2B3C !important;
   transition: background-color 5000s ease-in-out 0s;
 }
 

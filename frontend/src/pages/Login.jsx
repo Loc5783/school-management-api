@@ -480,12 +480,12 @@ export default function Login() {
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: '9px',
-                    border: '1px solid #94A3B8',
+                    border: '1.5px solid #CEBB8E',
                     fontSize: '16px',
                     fontWeight: 800,
                     letterSpacing: '0.2em',
                     textAlign: 'center',
-                    background: '#FFFFFF'
+                    background: '#FAF3E0'
                   }}
                 />
                 <div

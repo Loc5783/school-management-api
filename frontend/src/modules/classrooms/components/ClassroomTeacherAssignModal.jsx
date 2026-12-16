@@ -127,8 +127,8 @@ export default function ClassroomTeacherAssignModal({
             onClick={() => setHomeroomDropdownOpen((open) => !open)}
             style={{
               width: '100%', minHeight: 50, padding: '10px 14px', borderRadius: 12,
-              border: homeroomDropdownOpen ? '2px solid #1E6F36' : '1.5px solid #D6CCB2',
-              background: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              border: homeroomDropdownOpen ? '2px solid #1E6F36' : '1.5px solid #CEBB8E',
+              background: '#FAF3E0', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               gap: 10, cursor: 'pointer', textAlign: 'left'
             }}
           >
@@ -155,7 +155,7 @@ export default function ClassroomTeacherAssignModal({
           </button>
 
           {homeroomDropdownOpen && (
-            <div style={{ marginTop: 6, borderRadius: 12, border: '1.5px solid #D6CCB2', background: '#FFFFFF', boxShadow: '0 12px 28px rgba(20, 51, 33, 0.12)', overflow: 'hidden' }}>
+            <div style={{ marginTop: 6, borderRadius: 12, border: '1.5px solid #CEBB8E', background: '#FFFBF0', boxShadow: '0 12px 28px rgba(20, 51, 33, 0.12)', overflow: 'hidden' }}>
               <div style={{ padding: '8px 12px', borderBottom: '1px solid #EAE2CE', background: '#FAF4E4', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Icon name="search" size={16} />
                 <input
@@ -246,7 +246,7 @@ export default function ClassroomTeacherAssignModal({
                 Có thể chọn nhiều giáo viên phụ; 1 giáo viên phụ/bộ môn được hỗ trợ nhiều lớp.
               </small>
             </div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FFFFFF', border: '1px solid #D6CCB2', borderRadius: 9, padding: '4px 10px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FAF3E0', border: '1.5px solid #CEBB8E', borderRadius: 9, padding: '4px 10px' }}>
               <Icon name="search" size={14} />
               <input
                 type="text"
@@ -285,8 +285,8 @@ export default function ClassroomTeacherAssignModal({
                   style={{
                     display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', minHeight: 46,
                     borderRadius: 10, textAlign: 'left', cursor: 'pointer',
-                    border: checked ? '1.5px solid #1E6F36' : '1.5px solid #D6CCB2',
-                    background: checked ? '#EAF7DC' : '#FFFFFF',
+                    border: checked ? '1.5px solid #1E6F36' : '1.5px solid #CEBB8E',
+                    background: checked ? '#EAF7DC' : '#FAF3E0',
                     color: checked ? '#143321' : '#1E293B'
                   }}
                 >

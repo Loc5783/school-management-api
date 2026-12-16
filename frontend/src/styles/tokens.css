@@ -12,11 +12,22 @@
   /* 2. Surfaces & Borders (Warm Kindexa Preschool Palette) */
   --kx-bg-canvas: #FAF4E4;
   --kx-bg-warm: #FFFDF8;
-  --kx-bg-surface: #FFFFFF;
-  --kx-bg-muted: #F4ECD8;
-  --kx-border-default: #E6DEC8;
-  --kx-border-subtle: #EFE7D3;
-  --kx-border-strong: #D5C8A8;
+  --kx-bg-surface: #FAF3E0;
+  --kx-bg-muted: #F3EAD0;
+  --kx-border-default: #CEBB8E;
+  --kx-border-subtle: #E8DEC5;
+  --kx-border-strong: #C4AE7D;
+
+  /* 2b. Form Controls (Warm Honey Cream — tuyệt đối không dùng nền trắng lạnh #FFFFFF) */
+  --kx-input-bg: #FAF3E0;
+  --kx-input-bg-hover: #FDF7E7;
+  --kx-input-bg-focus: #FFFBF0;
+  --kx-input-bg-disabled: #EBE0C2;
+  --kx-input-border: #CEBB8E;
+  --kx-input-border-hover: #84C441;
+  --kx-input-border-focus: #237B3D;
+  --kx-input-placeholder: #87775E;
+  --kx-input-focus-ring: 0 0 0 3px rgba(128, 214, 41, 0.22);
 
   /* 3. Brand Primary & Warm Accent */
   --kx-primary: #1E6F36;

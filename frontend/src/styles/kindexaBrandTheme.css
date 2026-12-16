@@ -597,9 +597,9 @@ h3,
   select,
   textarea
 ) {
-  border-radius: 14px;
-  border-color: var(--hn-border);
-  background-color: #FFFDF7;
+  border-radius: 12px;
+  border-color: #CEBB8E;
+  background-color: #FAF3E0;
   color: var(--hn-navy);
 }
 
@@ -607,14 +607,15 @@ h3,
 .page-content select:focus,
 .page-content textarea:focus,
 .search-box:focus-within {
-  border-color: #45B03E !important;
+  border-color: #237B3D !important;
+  background-color: #FFFBF0 !important;
   box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22) !important;
 }
 
 .search-box {
-  border-radius: 14px !important;
-  border-color: var(--hn-border) !important;
-  background: #FFFDF7 !important;
+  border-radius: 12px !important;
+  border-color: #CEBB8E !important;
+  background: #FAF3E0 !important;
 }
 
 /* Chuẩn hóa Thanh Tab (Bếp ăn, Tài chính, Báo cáo, Chat, Kiosk) không bao giờ rớt CSS */
@@ -1037,14 +1038,14 @@ h3,
 
 .login-page-refresh.hn-login-meadow .login-input-wrap {
   border-radius: 16px !important;
-  border: 1.5px solid var(--hn-border) !important;
-  background: #FFFEF9 !important;
+  border: 1.5px solid #CEBB8E !important;
+  background: #FAF3E0 !important;
   color: #5C7163 !important;
 }
 
 .login-page-refresh.hn-login-meadow .login-input-wrap:focus-within {
-  border-color: #3EA63B !important;
-  background: #FFFDF9 !important;
+  border-color: #237B3D !important;
+  background: #FFFBF0 !important;
   box-shadow: 0 0 0 4px rgba(128, 214, 41, 0.2) !important;
 }
 
@@ -1701,8 +1702,8 @@ html body .report-modal-backdrop select,
 html body .asset-modal-backdrop input:not([type='checkbox']):not([type='radio']),
 html body .asset-modal-backdrop select,
 html body .asset-modal-backdrop textarea {
-  background-color: #FFFDF9 !important;
-  border-color: #D5C8AB !important;
+  background-color: #FAF3E0 !important;
+  border-color: #CEBB8E !important;
   color: var(--hn-navy) !important;
   border-radius: 11px !important;
 }
@@ -1716,7 +1717,8 @@ html body .account-modal-backdrop textarea:focus,
 html body .nutrition-modal-backdrop input:not([type='checkbox']):not([type='radio']):focus,
 html body .nutrition-modal-backdrop select:focus,
 html body .nutrition-modal-backdrop textarea:focus {
-  border-color: #3EA63B !important;
+  background-color: #FFFBF0 !important;
+  border-color: #237B3D !important;
   box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.24) !important;
   outline: none !important;
 }
@@ -1731,8 +1733,8 @@ html body .nt-modal-dish-picks,
 html body .student-allergy-fieldset,
 html body .department-form-note,
 html body .audit-modal-meta-box {
-  background: #FAF3DF !important;
-  border-color: #DFD3B6 !important;
+  background: #F3EAD0 !important;
+  border-color: #D8C9A6 !important;
   color: var(--hn-navy) !important;
 }
 
@@ -2853,8 +2855,8 @@ html body .audit-field input,
 html body .audit-field select,
 html body .hik-field input,
 html body .hik-field select {
-  background-color: #FFFDF8 !important;
-  border-color: #D9CEB4 !important;
+  background-color: #FAF3E0 !important;
+  border-color: #CEBB8E !important;
   color: var(--hn-navy) !important;
 }
 
@@ -2873,7 +2875,8 @@ html body .audit-field input:focus,
 html body .audit-field select:focus,
 html body .hik-field input:focus,
 html body .hik-field select:focus {
-  border-color: #3EA63B !important;
+  background-color: #FFFBF0 !important;
+  border-color: #237B3D !important;
   box-shadow: 0 0 0 3px rgba(128, 214, 41, 0.22) !important;
 }
 

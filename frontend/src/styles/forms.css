@@ -1,0 +1,116 @@
+/**
+ * @fileoverview Đồng bộ Màu sắc Concept Kem Ấm Kindexa cho 100% Ô Nhập liệu, Bộ lọc & Hộp thoại (`forms.css`).
+ *
+ * Nguyên tắc:
+ * - Không bao giờ để nền trắng lạnh (#FFFFFF) hay viền xám xanh (#CBD5E1 / #2563EB) trên thẻ kem ấm Kindexa.
+ * - Mọi ô `input`, `select`, `textarea` và hộp tìm kiếm dùng nền Kem Mật Ấm (`#FAF3E0`), viền Cát Vàng (`#CEBB8E`),
+ *   khi rê chuột sáng nhẹ (`#FDF7E7` + viền `#84C441`), khi gõ chuyển Kem Nắng Sáng (`#FFFBF0` + viền Xanh Rừng `#237B3D`).
+ * - Giữ nguyên nền `transparent` cho các `<input>` nằm lồng bên trong hộp bọc có icon (`.search-box`, `.login-input-wrap`...).
+ */
+
+/* 1. Toàn bộ ô nhập liệu độc lập trên mọi trang & trong mọi Portal Modal (kể cả lazy-loaded routes) */
+html body :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  select:not([style*='transparent']),
+  textarea:not([style*='transparent'])
+) {
+  background-color: var(--kx-input-bg, #FAF3E0) !important;
+  border-color: var(--kx-input-border, #CEBB8E) !important;
+  color: var(--kx-text-primary, #1A2B3C) !important;
+}
+
+html body :is(input, textarea)::placeholder {
+  color: var(--kx-input-placeholder, #87775E) !important;
+  opacity: 1;
+}
+
+/* 2. Trạng thái Hover mềm mại */
+html body :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  select:not([style*='transparent']),
+  textarea:not([style*='transparent'])
+):hover:not(:disabled) {
+  background-color: var(--kx-input-bg-hover, #FDF7E7) !important;
+  border-color: var(--kx-input-border-hover, #84C441) !important;
+}
+
+/* 3. Trạng thái Focus (Đang gõ / chọn) chuẩn Xanh Rừng Kindexa */
+html body :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  select:not([style*='transparent']),
+  textarea:not([style*='transparent'])
+):focus {
+  background-color: var(--kx-input-bg-focus, #FFFBF0) !important;
+  border-color: var(--kx-input-border-focus, #237B3D) !important;
+  box-shadow: var(--kx-input-focus-ring, 0 0 0 3px rgba(128, 214, 41, 0.22)) !important;
+  outline: none !important;
+}
+
+/* 4. Trạng thái Khóa / Disabled đồng bộ màu cát ấm */
+html body :is(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']),
+  select,
+  textarea
+):disabled {
+  background-color: var(--kx-input-bg-disabled, #EBE0C2) !important;
+  border-color: #D8C9A7 !important;
+  color: #6D6352 !important;
+}
+
+/* 5. Các hộp bọc Tìm kiếm / Đăng nhập có Icon lồng bên trong */
+html body :is(
+  .search-box,
+  .akb-search-box,
+  .login-input-wrap,
+  .audit-search-input-wrap,
+  .wmb-search-box,
+  .hn-chat-live-search,
+  .chat-search
+) {
+  background-color: var(--kx-input-bg, #FAF3E0) !important;
+  border-color: var(--kx-input-border, #CEBB8E) !important;
+}
+
+html body :is(
+  .search-box,
+  .akb-search-box,
+  .login-input-wrap,
+  .audit-search-input-wrap,
+  .wmb-search-box,
+  .hn-chat-live-search,
+  .chat-search
+):focus-within {
+  background-color: var(--kx-input-bg-focus, #FFFBF0) !important;
+  border-color: var(--kx-input-border-focus, #237B3D) !important;
+  box-shadow: var(--kx-input-focus-ring, 0 0 0 3px rgba(128, 214, 41, 0.22)) !important;
+}
+
+html body :is(
+  .search-box input,
+  .akb-search-box input,
+  .login-input-wrap input,
+  .audit-search-input-wrap input,
+  .wmb-search-box input,
+  .hn-chat-live-search input,
+  .chat-search input
+) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 6. Giữ sắc đỏ cảnh báo khi ô nhập liệu đang báo lỗi trùng lặp (VD: Username/Email đã tồn tại) */
+html body input.acc-input-conflict {
+  background-color: #FEF2F2 !important;
+  border-color: #DC2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+}
+
+/* 7. Khử nền trắng/xanh autofill mặc định của Chrome/Edge trên toàn hệ thống */
+html body :is(input, textarea, select):-webkit-autofill,
+html body :is(input, textarea, select):-webkit-autofill:hover,
+html body :is(input, textarea, select):-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #FAF3E0 inset !important;
+  -webkit-text-fill-color: #1A2B3C !important;
+  caret-color: #1A2B3C !important;
+}

@@ -159,9 +159,9 @@ function StaffPersonCombobox({
           style={{
             width: '100%',
             paddingRight: value ? 62 : 38,
-            background: '#FFFFFF',
-            color: '#0F172A',
-            borderColor: open ? '#2D8E47' : '#CBD5E1'
+            background: '#FAF3E0',
+            color: '#1A2B3C',
+            borderColor: open ? '#237B3D' : '#CEBB8E'
           }}
         />
 
