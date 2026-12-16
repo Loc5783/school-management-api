@@ -496,6 +496,7 @@ export default function EmployeeManagement() {
   const isBranchLocked = isBranchLockedUser(storedUser) && !isVendorSupport;
   const isHqAdmin = role === 'admin' && !isBranchLocked;
   const isVicePrincipalUser = isVicePrincipal(storedUser);
+  const hideSalaryForViewer = isVicePrincipalUser || role === 'hr';
   const canOperateHr = ['admin', 'hr'].includes(role);
   const canManageHr = canOperateHr;
   const canReviewHr = canOperateHr || role === 'principal';
@@ -1370,7 +1371,9 @@ export default function EmployeeManagement() {
                     }}
                   >
                     <Icon name={showSensitiveTable ? 'eyeOff' : 'eye'} size={15} />
-                    {showSensitiveTable ? 'Ẩn lương & SĐT (***)' : 'Hiện lương & SĐT'}
+                    {hideSalaryForViewer
+                      ? (showSensitiveTable ? 'Ẩn SĐT & CCCD (***)' : 'Hiện SĐT & CCCD')
+                      : (showSensitiveTable ? 'Ẩn lương & SĐT (***)' : 'Hiện lương & SĐT')}
                   </button>
                 )}
               </div>
@@ -1544,7 +1547,7 @@ export default function EmployeeManagement() {
                         <th>TÀI KHOẢN</th>
                         <th>CHỨC DANH / TỔ BỘ PHẬN</th>
                         <th>HỢP ĐỒNG &amp; HỒ SƠ</th>
-                        {!isVicePrincipalUser && <th>LƯƠNG CƠ BẢN</th>}
+                        {!hideSalaryForViewer && <th>LƯƠNG CƠ BẢN</th>}
                         <th>TRẠNG THÁI</th>
                         {canViewHrDetail && <th>THAO TÁC</th>}
                       </tr>
@@ -1607,7 +1610,7 @@ export default function EmployeeManagement() {
                                 {mediaCount > 0 ? ` · ${mediaCount} tệp` : ''}
                               </small>
                             </td>
-                            {!isVicePrincipalUser && (
+                            {!hideSalaryForViewer && (
                               <td>
                                 {baseSalary > 0 ? (
                                   isRowRevealed ? (
@@ -1656,7 +1659,7 @@ export default function EmployeeManagement() {
                         );
                       }) : (
                         <tr>
-                          <td colSpan={(canViewHrDetail ? 8 : 7) - (isVicePrincipalUser ? 1 : 0)} className="history-empty">
+                          <td colSpan={(canViewHrDetail ? 8 : 7) - (hideSalaryForViewer ? 1 : 0)} className="history-empty">
                             Không tìm thấy hồ sơ nhân sự phù hợp.
                           </td>
                         </tr>

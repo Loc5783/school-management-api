@@ -10,6 +10,11 @@ const TimekeepingCorrectionRequest = require('../models/zone2_hr/TimekeepingCorr
 const User = require('../models/zone1_system/User');
 const { queueRecalculation, withTransaction, TimekeepingError } = require('./attendanceAdjustmentService');
 const {
+  getVnDayOfWeek,
+  calculateWorkHoursWithLunchBreak,
+  calculateDailyWorkCong
+} = require('../modules/timesheet');
+const {
   buildTenantFilter,
   createTrustedTenantContext,
   resolveUserAndTenantContext,
@@ -225,10 +230,27 @@ const calculateAttendanceForUserDate = async ({ userId, workDate, actorId = null
       }
     }
 
+    const isSunday = getVnDayOfWeek(normalizedWorkDate) === 0;
+    const { normalHours } = calculateWorkHoursWithLunchBreak(
+      timeline.checkInTime,
+      timeline.checkOutTime,
+      normalizedWorkDate
+    );
+    const computedWorkCong =
+      timeline.checkInTime && timeline.checkOutTime
+        ? calculateDailyWorkCong({
+            checkIn: timeline.checkInTime,
+            checkOut: timeline.checkOutTime,
+            dateKey: normalizedWorkDate,
+            normalHours,
+            isSunday
+          })
+        : 0;
     const shiftStartAt = createDateTime(normalizedWorkDate, scheduledStartTime, timezone);
-    const lateMinutes = timeline.checkInTime && timeline.checkInTime > shiftStartAt
-      ? Math.floor((timeline.checkInTime.getTime() - shiftStartAt.getTime()) / 60000)
-      : 0;
+    const lateMinutes =
+      !isSunday && timeline.checkInTime && timeline.checkInTime > shiftStartAt
+        ? Math.floor((timeline.checkInTime.getTime() - shiftStartAt.getTime()) / 60000)
+        : 0;
     const isLate = lateMinutes > 0;
 
     const oldRecord = inputs.existingRecord;
@@ -249,7 +271,7 @@ const calculateAttendanceForUserDate = async ({ userId, workDate, actorId = null
       note: oldRecord?.note ? oldRecord.note : autoLateNote,
       checkInSource: timeline.checkInSource,
       checkOutSource: timeline.checkOutSource,
-      workday: timeline.checkInTime && timeline.checkOutTime ? 1 : 0,
+      workday: computedWorkCong,
       status: timeline.checkInTime && timeline.checkOutTime ? 'present' : 'incomplete',
       source: 'merged',
       correctionRequestId: inputs.adjustments.at(-1)?._id || null,

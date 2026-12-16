@@ -124,11 +124,11 @@ router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), 
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), hrController.getLeaveRequests);
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), hrController.processLeaveRequest);
 
-// 6. Payroll (7 endpoints)
-router.post('/payroll/generate', roleCheck(['admin', 'hr']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, hrController.generateMonthlyPayroll);
+// 6. Payroll (7 endpoints — Tách bạch rõ: Kế toán tính & chi trả, Hiệu trưởng phê duyệt; HR tuyệt đối không xem/lập bảng tính lương)
+router.post('/payroll/generate', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, hrController.generateMonthlyPayroll);
 router.get('/my-payroll', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), hrController.getMyPayroll);
-router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, financeExcelController.exportPayroll);
-router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, hrController.getPayrollByMonth);
+router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, financeExcelController.exportPayroll);
+router.get('/payroll', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, hrController.getPayrollByMonth);
 router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, hrController.updatePayrollStatus);
 router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, hrController.reopenConfirmedPayroll);
 router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, hrController.updatePayrollAdjustment);

@@ -147,10 +147,10 @@ router.get('/my-leave-requests', roleCheck(['admin', 'principal', 'teacher', 'ac
 router.get('/leave-requests/overview', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveOverview);
 router.get('/leave-requests', roleCheck(['admin', 'principal', 'hr']), controller.getLeaveRequests);
 router.patch('/leave-requests/:id/review', roleCheck(['admin', 'principal', 'hr']), controller.processLeaveRequest);
-router.post('/payroll/generate', roleCheck(['admin', 'hr']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, controller.generateMonthlyPayroll);
+router.post('/payroll/generate', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayrollBody, controller.generateMonthlyPayroll);
 router.get('/my-payroll', roleCheck(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), controller.getMyPayroll);
-router.get('/payroll', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, controller.getPayrollByMonth);
-router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant', 'hr']), rejectVicePrincipalFinance, require('../controllers/financeExcelController').exportPayroll);
+router.get('/payroll', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, controller.getPayrollByMonth);
+router.get('/payroll/export', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, require('../controllers/financeExcelController').exportPayroll);
 router.patch('/payroll/:id/status', roleCheck(['admin', 'principal', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, accountingPeriodOpen.byPayrollPaidDate, controller.updatePayrollStatus);
 router.patch('/payroll/:id/reopen', roleCheck(['admin', 'principal']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, controller.reopenConfirmedPayroll);
 router.patch('/payroll/:id/adjustments', roleCheck(['admin', 'accountant']), rejectVicePrincipalFinance, accountingPeriodOpen.byPayroll, controller.updatePayrollAdjustment);

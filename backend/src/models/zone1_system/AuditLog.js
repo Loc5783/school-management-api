@@ -89,7 +89,8 @@ const AuditLogSchema = new mongoose.Schema({
       'PARENT_ACCOUNTS_AUTO_SYNCED',
       'SUPERADMIN_SUPPORT_SESSION_STARTED',
       'MANUAL_TIMEKEEPING_OVERRIDE',
-      'REVEAL_SENSITIVE_HR_DATA'
+      'REVEAL_SENSITIVE_HR_DATA',
+      'EMPLOYEE_SALARY_CONFIG_UPDATED'
     ],
     required: true
   },

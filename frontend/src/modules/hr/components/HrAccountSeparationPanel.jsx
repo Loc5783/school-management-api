@@ -24,19 +24,19 @@ export default function HrAccountSeparationPanel({
 }) {
   return (
     <div className="kx-hr-sep-grid">
-      {/* Khối 1: Tài khoản Nhân sự hưởng lương & chấm công */}
-      <section className="kx-hr-sep-card" aria-label="Đồng bộ tài khoản nhân sự và bảng lương">
+      {/* Khối 1: Tài khoản Nhân sự & Chấm công */}
+      <section className="kx-hr-sep-card" aria-label="Đồng bộ tài khoản nhân sự và chấm công">
         <div className="kx-hr-sep-head">
           <div>
-            <p className="kx-hr-sep-kicker">TÀI KHOẢN NHÂN SỰ &amp; BẢNG LƯƠNG</p>
+            <p className="kx-hr-sep-kicker">TÀI KHOẢN NHÂN SỰ &amp; CHẤM CÔNG</p>
             <h3 className="kx-hr-sep-title">
               {unlinkedAccounts.length > 0
-                ? `${unlinkedAccounts.length} tài khoản nhân sự chưa gắn hồ sơ lương`
-                : 'Tất cả tài khoản nhân sự hưởng lương đã có hồ sơ'}
+                ? `${unlinkedAccounts.length} tài khoản nhân sự chưa gắn hồ sơ chấm công`
+                : 'Tất cả tài khoản nhân sự đã liên kết hồ sơ chấm công'}
             </h3>
             <p className="kx-hr-sep-desc">
-              Áp dụng chấm công &amp; tính lương cho Ban giám hiệu, Giáo viên, Kế toán, Bếp, Nhân sự và Bảo vệ.
-              Tài khoản Admin vận hành trường và Phụ huynh luôn được tách riêng.
+              HR quản lý hồ sơ nhân sự, phân ca và theo dõi giờ vào/ra trên Bảng chấm công tháng.
+              Định mức lương và Bảng tính lương do bộ phận Kế toán phụ trách riêng.
             </p>
           </div>
           {unlinkedAccounts.length > 0 ? (

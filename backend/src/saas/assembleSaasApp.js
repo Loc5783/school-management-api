@@ -37,6 +37,7 @@ const schoolStudentProfileChangeRequestRoutes = require('./routes/schoolStudentP
 const { mountRegisteredBackendModules } = require('../modules/moduleRegistry');
 // Khởi nạp danh mục các Module chuẩn Pluggable
 require('../modules/cashbook');
+require('../modules/timesheet');
 const timekeepingWebhookRoutes = require('../routes/timekeepingWebhookRoutes');
 
 const {

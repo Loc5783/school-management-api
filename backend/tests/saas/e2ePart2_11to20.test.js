@@ -1091,10 +1091,16 @@ describe('Golive Production TRG-HOAMI — Kịch bản Tích hợp Tuần tự E
       }
     }
 
-    // 2. hr_thuhuong tính bảng lương tháng tại /payroll
-    const genPayrollRes = await request(app)
+    // 2. HR bị chặn 403 trên Bảng tính lương; Kế toán (kt_haiyen) là người tính bảng lương tháng tại /payroll
+    const hrForbiddenPayroll = await request(app)
       .post('/api/hr/payroll/generate')
       .set('Authorization', `Bearer ${tokens.hr_thuhuong}`)
+      .send({ month: monthNum, year: yearNum });
+    expect(hrForbiddenPayroll.status).toBe(403);
+
+    const genPayrollRes = await request(app)
+      .post('/api/hr/payroll/generate')
+      .set('Authorization', `Bearer ${tokens.kt_haiyen}`)
       .send({ month: monthNum, year: yearNum });
     expect(genPayrollRes.status).toBe(200);
     expect(genPayrollRes.body.data.results).toHaveLength(8);

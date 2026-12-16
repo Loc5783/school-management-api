@@ -785,17 +785,16 @@ const getStaffAccounts = async (req, res) => {
             operationalAdmins: visibleAdmins,
             data: visibleUsers.map((user) => {
                 const safeUser = { ...user };
-                if (isVpCaller) {
-                    if (safeUser.employeeInfo) {
-                        const { baseSalary: _hiddenSalary, ...restEmpInfo } = safeUser.employeeInfo;
-                        safeUser.employeeInfo = restEmpInfo;
-                    }
-                    if (safeUser.profile?.idCard) {
-                        safeUser.profile = {
-                            ...safeUser.profile,
-                            idCard: maskSensitiveHrCode(safeUser.profile.idCard)
-                        };
-                    }
+                const hideSalary = isVpCaller || req.user?.role === 'hr';
+                if (hideSalary && safeUser.employeeInfo) {
+                    const { baseSalary: _hiddenSalary, ...restEmpInfo } = safeUser.employeeInfo;
+                    safeUser.employeeInfo = restEmpInfo;
+                }
+                if (isVpCaller && safeUser.profile?.idCard) {
+                    safeUser.profile = {
+                        ...safeUser.profile,
+                        idCard: maskSensitiveHrCode(safeUser.profile.idCard)
+                    };
                 }
                 return {
                     ...safeUser,
@@ -1289,24 +1288,26 @@ const employeeView = (employee, role, { isVicePrincipalCaller = false } = {}) =>
     const linkedRole = DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE[item.userId?.role];
     if (linkedRole) item.payrollRole = linkedRole;
 
-    // Phó Hiệu trưởng không có quyền xem salaryConfig, tài khoản ngân hàng hoặc mở khóa CCCD gốc
-    if (isVicePrincipalCaller) {
+    // Phó Hiệu trưởng và HR không xem định mức tiền lương / tài khoản ngân hàng của nhân sự (Bảng tính lương thuộc Kế toán)
+    if (isVicePrincipalCaller || role === 'hr') {
         delete item.salaryConfig;
+        if (item.userId && typeof item.userId === 'object' && item.userId.employeeInfo) {
+            const safeLinkedUser = { ...item.userId };
+            const { baseSalary: _hiddenSalary, ...restEmpInfo } = safeLinkedUser.employeeInfo;
+            safeLinkedUser.employeeInfo = restEmpInfo;
+            item.userId = safeLinkedUser;
+        }
+    }
+    if (isVicePrincipalCaller) {
         if (item.idCard) item.idCard = maskSensitiveHrCode(item.idCard);
         if (item.socialInsuranceNumber) item.socialInsuranceNumber = maskSensitiveHrCode(item.socialInsuranceNumber);
         if (item.taxCode) item.taxCode = maskSensitiveHrCode(item.taxCode);
-        if (item.userId && typeof item.userId === 'object') {
+        if (item.userId && typeof item.userId === 'object' && item.userId.profile?.idCard) {
             const safeLinkedUser = { ...item.userId };
-            if (safeLinkedUser.employeeInfo) {
-                const { baseSalary: _hiddenSalary, ...restEmpInfo } = safeLinkedUser.employeeInfo;
-                safeLinkedUser.employeeInfo = restEmpInfo;
-            }
-            if (safeLinkedUser.profile?.idCard) {
-                safeLinkedUser.profile = {
-                    ...safeLinkedUser.profile,
-                    idCard: maskSensitiveHrCode(safeLinkedUser.profile.idCard)
-                };
-            }
+            safeLinkedUser.profile = {
+                ...safeLinkedUser.profile,
+                idCard: maskSensitiveHrCode(safeLinkedUser.profile.idCard)
+            };
             item.userId = safeLinkedUser;
         }
     }
@@ -1801,6 +1802,10 @@ const updateEmployee = async (req, res) => {
             return res.status(422).json({ message: 'Cấu hình lương (salaryConfig) phải là đối tượng hợp lệ' });
         }
         const fields = pickEmployeeFields(body);
+        if (req.user?.role === 'hr') {
+            // Bảo toàn định mức lương đã do Kế toán thiết lập khi HR cập nhật hồ sơ nhân sự
+            delete fields.salaryConfig;
+        }
         normalizeProfileDates(fields);
         const userIdWasProvided = Object.hasOwn(body, 'userId');
         // Mặc định tự động gỡ phân công lớp khi nhân sự rời vị trí đứng lớp, trừ khi caller tường minh truyền releaseClassroomAssignments = false
@@ -2857,15 +2862,15 @@ const generateMonthlyPayroll = async (req, res) => {
                     _id: { $ne: req.user._id }
                 }).select('_id').lean();
                 if (accountants.length > 0) {
-                    const actorLabel = req.user.profile?.fullName || req.user.username || 'Nhân sự (HR)';
+                    const actorLabel = req.user.profile?.fullName || req.user.username || 'Kế toán';
                     await Notification.insertMany(
                         accountants.map((acc) => ({
                             ...(tenantId ? { tenantId } : {}),
                             recipientId: acc._id,
                             title: `Bảng lương nháp tháng ${numericMonth}/${numericYear} chờ đối soát`,
-                            message: `${actorLabel} đã lập/cập nhật bảng lương nháp tháng ${numericMonth}/${numericYear} cho ${results.length} nhân sự. Vui lòng đối soát bảo hiểm và xác nhận.`,
+                            message: `${actorLabel} đã tổng hợp bảng lương nháp tháng ${numericMonth}/${numericYear} cho ${results.length} nhân sự. Vui lòng đối soát bảo hiểm và trình Hiệu trưởng phê duyệt.`,
                             type: 'system',
-                            link: '/hr?tab=payroll',
+                            link: '/payroll',
                             createdBy: req.user._id,
                             metadata: { month: numericMonth, year: numericYear, count: results.length }
                         }))

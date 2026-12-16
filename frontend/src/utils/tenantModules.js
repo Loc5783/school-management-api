@@ -117,6 +117,8 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/parent-care': ['daily_care'],
   '/accounts': ['accounts'],
   '/timekeeping': ['timekeeping'],
+  '/timesheet': ['timekeeping'],
+  '/my-timesheet': ['timekeeping'],
   '/devices': ['timekeeping'],
   '/hr': ['hr'],
   '/employees': ['hr'],

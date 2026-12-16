@@ -2,10 +2,11 @@
 import { confirmAction } from '../utils/confirmDialog';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
+import { AccountantSalaryConfigModal } from '../modules/timesheet';
 import {
   generatePayroll,
   getPayroll,
@@ -33,7 +34,7 @@ const schoolToday = () => {
 };
 
 const STATUS_TEXT = {
-  draft: 'HR lập nháp (Chờ KT đối soát)',
+  draft: 'Kế toán lập nháp (Chờ đối soát)',
   reviewed: 'Chờ Hiệu trưởng duyệt',
   confirmed: 'Hiệu trưởng đã duyệt',
   paid: 'Đã chi trả lương'
@@ -113,7 +114,8 @@ export default function PayrollManagement() {
   const isPrincipalRole = role === 'principal';
   const canConfirm = ['admin', 'principal'].includes(role);
   const canReview = ['admin', 'accountant'].includes(role);
-  const canOperateHr = ['admin', 'hr'].includes(role);
+  const canCalculatePayroll = ['admin', 'accountant'].includes(role);
+  const [showSalaryConfigModal, setShowSalaryConfigModal] = useState(false);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const defaultTabForRole = isPrincipalRole ? 'approvals' : 'sheets';
@@ -540,7 +542,21 @@ export default function PayrollManagement() {
           </div>
 
           <div className="finance-shared-actions">
-            {canOperateHr && (
+            <Link to="/timesheet" className="button button-soft">
+              <Icon name="clock" size={16} />
+              Đối chiếu Bảng chấm công
+            </Link>
+            {(canCalculatePayroll || canConfirm) && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setShowSalaryConfigModal(true)}
+              >
+                <Icon name="settings" size={16} />
+                Định mức lương HĐ
+              </button>
+            )}
+            {canCalculatePayroll && (
               <button
                 type="button"
                 className="button button-primary"
@@ -549,7 +565,7 @@ export default function PayrollManagement() {
                 onClick={calculatePayroll}
               >
                 <Icon name="clock" size={16} />
-                {calculatingPayroll ? 'Đang tính lương...' : 'Tổng hợp lương tháng này'}
+                {calculatingPayroll ? 'Đang tính lương...' : 'Tính & Tổng hợp lương tháng này'}
               </button>
             )}
             <button
@@ -718,7 +734,7 @@ export default function PayrollManagement() {
                       : `Chi tiết bảng lương Tháng ${period.month}/${period.year}`}
               </h2>
               <p>
-                Quy trình chuẩn 4 bước: 1. HR tổng hợp công ➔ 2. Kế toán đối soát ➔ 3. Hiệu trưởng phê duyệt ➔ 4. Kế toán chi trả.
+                Quy trình chuẩn 4 bước: 1. HR quản lý Bảng chấm công ➔ 2. Kế toán tính lương &amp; đối soát BHXH ➔ 3. Hiệu trưởng phê duyệt ➔ 4. Kế toán chi trả.
               </p>
             </div>
 
@@ -779,9 +795,9 @@ export default function PayrollManagement() {
             <div className="finance-empty-box">
               <strong>Chưa có bảng lương cho tháng {period.month}/{period.year}</strong>
               <p>
-                Bộ phận Nhân sự (HR) chưa phát hành bảng lương cho kỳ này. Khi HR tổng hợp và Kế toán đối soát xong, danh sách sẽ hiển thị tại đây.
+                Bộ phận Kế toán chưa phát hành bảng lương cho kỳ này. Bạn có thể kiểm tra &ldquo;Định mức lương HĐ&rdquo;, đối chiếu &ldquo;Bảng chấm công&rdquo; rồi bấm khởi tạo bảng lương ngay bên dưới.
               </p>
-              {canOperateHr && (
+              {canCalculatePayroll && (
                 <button
                   type="button"
                   className="button button-primary"
@@ -791,7 +807,7 @@ export default function PayrollManagement() {
                 >
                   {calculatingPayroll
                     ? 'Đang tính lương...'
-                    : `Khởi tạo bảng lương tháng ${period.month}/${period.year}`}
+                    : `Tính & Khởi tạo bảng lương tháng ${period.month}/${period.year}`}
                 </button>
               )}
             </div>
@@ -1407,6 +1423,16 @@ export default function PayrollManagement() {
             </div>,
             document.body
           )}
+
+        <AccountantSalaryConfigModal
+          open={showSalaryConfigModal}
+          canEdit={canCalculatePayroll}
+          onClose={() => setShowSalaryConfigModal(false)}
+          onSaved={() => {
+            setSuccessNotice('Đã cập nhật định mức lương hợp đồng. Bạn có thể bấm "Tính & Tổng hợp lương tháng này" để áp dụng.');
+            loadPayroll();
+          }}
+        />
       </section>
     </AppShell>
   );

@@ -57,6 +57,12 @@ const MultiSchoolManagement = lazy(() => import('./pages/MultiSchoolManagement')
 const FinanceManagement = lazy(() => import('./pages/FinanceManagement'));
 const EmployeeManagement = lazy(() => import('./pages/EmployeeManagement'));
 const PayrollManagement = lazy(() => import('./pages/PayrollManagement'));
+const MonthlyTimesheetPage = lazy(() =>
+  import('./modules/timesheet').then((m) => ({ default: m.MonthlyTimesheetPage }))
+);
+const MyTimesheetPage = lazy(() =>
+  import('./modules/timesheet').then((m) => ({ default: m.MyTimesheetPage }))
+);
 const PersonalProfile = lazy(() => import('./pages/PersonalProfile'));
 const AssetManagement = lazy(() => import('./pages/AssetManagement'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -411,10 +417,12 @@ function App() {
             <Route path="/finance" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="finance"><FinanceManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/reports" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="reports"><Reports /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
 
-            {/* 6. Nhân sự, Chấm công & Tiền lương (Kế toán không truy cập hồ sơ nhân sự nhạy cảm /hr) */}
+            {/* 6. Nhân sự, Chấm công & Tiền lương (Tách bạch: HR quản lý Hồ sơ & Bảng chấm công; Kế toán tính & chi trả Bảng lương) */}
             <Route path="/hr" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
             <Route path="/employees" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="hr"><EmployeeManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant', 'hr']}><ModuleGateRoute moduleKey="hr"><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
+            <Route path="/timesheet" element={<RoleRoute roles={['admin', 'principal', 'hr', 'accountant']}><ModuleGateRoute moduleKey="timekeeping"><MonthlyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/my-timesheet" element={<RoleRoute roles={['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><MyTimesheetPage /></ModuleGateRoute></RoleRoute>} />
+            <Route path="/payroll" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal', 'accountant']}><ModuleGateRoute moduleKey="hr"><PayrollManagement /></ModuleGateRoute></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/timekeeping-management" element={<Navigate to="/hr?tab=timekeeping" replace />} />
             <Route path="/smart-attendance" element={<Navigate to="/timekeeping?tab=kiosk" replace />} />
             <Route path="/timekeeping" element={<SalariedStaffRoute><ModuleGateRoute moduleKey="timekeeping"><CheckInStation /></ModuleGateRoute></SalariedStaffRoute>} />

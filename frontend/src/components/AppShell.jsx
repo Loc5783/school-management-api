@@ -46,8 +46,10 @@ const allNavItems = [
   { to: '/attendance', label: 'Điểm danh', icon: 'attendance', roles: ['admin', 'teacher'], theme: 'student' },
   { to: '/attendance/reports', label: 'Báo cáo điểm danh', icon: 'attendance', roles: ['principal'], theme: 'student' },
   { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'card', roles: ['admin', 'principal', 'guard', 'hr'], theme: 'hr' },
+  { to: '/timesheet', label: 'Bảng chấm công tháng', icon: 'clock', roles: ['admin', 'principal', 'hr', 'accountant'], theme: 'hr' },
+  { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock', roles: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'], theme: 'hr' },
   { to: '/hr', label: 'Nhân sự', icon: 'users', roles: ['admin', 'principal', 'hr'], theme: 'hr' },
-  { to: '/payroll', label: 'Lương & Chi trả', icon: 'money', roles: ['admin', 'principal', 'accountant', 'hr'], theme: 'hr' },
+  { to: '/payroll', label: 'Lương & Chi trả', icon: 'money', roles: ['admin', 'principal', 'accountant'], theme: 'hr' },
   { to: '/finance', label: 'Tài chính', icon: 'money', roles: ['admin', 'principal', 'accountant'], theme: 'finance' },
   { to: '/accounting', label: 'Tổng quan kế toán', icon: 'grid', roles: ['accountant'], theme: 'system' },
   { to: '/accounting/expenses', label: 'Sổ chi mua sắm', icon: 'money', roles: ['accountant', 'admin'], theme: 'finance' },
@@ -174,6 +176,8 @@ const principalNavSections = [
       { to: '/student-profile-change-requests', label: 'Duyệt sửa hồ sơ HS', icon: 'card' },
       { to: '/attendance', label: 'Điểm danh & Đơn xin nghỉ HS', icon: 'attendance' },
       { to: '/hr', label: 'Nhân sự, Chấm công & Nghỉ phép', icon: 'users' },
+      { to: '/timesheet', label: 'Bảng chấm công toàn trường', icon: 'clock' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
       { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
       { to: '/parent-feedback', label: 'Góp ý từ Phụ huynh', icon: 'chat' },
@@ -255,6 +259,7 @@ const teacherNavSections = [
     icon: 'calendar',
     theme: 'hr',
     items: [
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
       { to: '/assets', label: 'Đề xuất mua sắm lớp', icon: 'settings' },
     ],
@@ -272,6 +277,7 @@ const chefNavSections = [
     items: [
       { to: '/kitchen', label: 'Bếp hôm nay (Suất nấu)', icon: 'grid' },
       { to: '/nutrition', label: 'Thực đơn, Kho & Lưu mẫu 24h', icon: 'utensils' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/assets', label: 'Đề xuất Mua sắm Bếp', icon: 'settings' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
@@ -283,15 +289,16 @@ const HR_SIDEBAR_STORAGE_KEY = 'hr_sidebar_open_groups';
 const hrNavSections = [
   {
     id: 'hr-core',
-    label: 'NHÂN SỰ, CHẤM CÔNG & LƯƠNG',
+    label: 'NHÂN SỰ & CHẤM CÔNG',
     icon: 'users',
     theme: 'hr',
     items: [
       { to: '/hr', label: 'Hồ sơ, Phân ca & Duyệt công', icon: 'users' },
+      { to: '/timesheet', label: 'Bảng chấm công tháng', icon: 'clock' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'card' },
       { to: '/devices', label: 'Máy chấm công & Cầu nối', icon: 'clock' },
       { to: '/accounts', label: 'Cấp Tài khoản & Bàn giao', icon: 'shield' },
-      { to: '/payroll', label: 'Lập Bảng lương tháng', icon: 'money' },
     ],
   },
   {
@@ -333,7 +340,9 @@ const accountantNavSections = [
     icon: 'money',
     theme: 'hr',
     items: [
-      { to: '/payroll', label: 'Thanh toán lương NS', icon: 'users' },
+      { to: '/timesheet', label: 'Bảng chấm công nhân sự', icon: 'clock' },
+      { to: '/payroll', label: 'Tính & Chi trả Bảng lương', icon: 'users' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/assets', label: 'Đề xuất & Đặt mua sắm', icon: 'settings' },
       { to: '/accounting/expenses', label: 'Sổ chi mua sắm', icon: 'money' },
       { to: '/accounting/operating-expenses', label: 'Chi vận hành', icon: 'money' },
@@ -375,6 +384,7 @@ const generalSupervisorNavSections = [
       { to: '/nutrition', label: 'Duyệt Thực đơn & Lưu mẫu Bếp', icon: 'utensils' },
       { to: '/guard', label: 'An ninh & Khẩn cấp cổng', icon: 'shield' },
       { to: '/students', label: 'Tra cứu Hồ sơ học sinh', icon: 'students' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/internal-notices', label: 'Thông báo & Sự kiện trường', icon: 'bell' },
       { to: '/assets', label: 'Đề xuất vật tư hoạt động', icon: 'settings' },
     ],
@@ -390,6 +400,7 @@ const kitchenHelperNavSections = [
     items: [
       { to: '/kitchen', label: 'Suất ăn & Chia khay hôm nay', icon: 'grid' },
       { to: '/nutrition', label: 'Thực đơn tuần & Lưu mẫu 24h', icon: 'utensils' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
   },
@@ -403,6 +414,7 @@ const supportStaffNavSections = [
     theme: 'ops',
     items: [
       { to: '/staff-workspace', label: 'Không gian làm việc hôm nay', icon: 'grid' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/internal-notices', label: 'Bảng tin nhà trường', icon: 'bell' },
     ],
   },
@@ -420,6 +432,7 @@ const guardNavSections = [
       { to: '/guard', label: 'Trực cổng, Khách & An ninh', icon: 'shield' },
       { to: '/pickups', label: 'Đối chiếu Đón trả trẻ & OTP', icon: 'card' },
       { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'clock' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
     ],
   },
@@ -469,6 +482,8 @@ const isNavItemActive = (itemTo, pathname, search) => {
   if (
     targetPath === '/payroll' ||
     targetPath === '/timekeeping' ||
+    targetPath === '/timesheet' ||
+    targetPath === '/my-timesheet' ||
     targetPath === '/campuses' ||
     targetPath === '/accounts' ||
     targetPath === '/guard' ||

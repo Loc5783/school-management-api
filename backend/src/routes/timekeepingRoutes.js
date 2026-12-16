@@ -56,6 +56,13 @@ router.get('/corrections/mine', roleCheck(employeeRoles), listMyAdjustments);
 router.get('/me', roleCheck(employeeRoles), getMyTimekeeping);
 router.get('/daily', roleCheck(['admin', 'principal', 'hr']), getDailyTimekeeping);
 router.post('/manual-override', roleCheck(['admin', 'principal', 'hr']), manualTimekeepingOverride);
+
+// Module Bảng chấm công tháng & Định mức lương Kế toán
+const timesheetCtrl = require('../modules/timesheet');
+router.get('/timesheet/monthly', roleCheck(['admin', 'principal', 'hr', 'accountant']), timesheetCtrl.getMonthlyTimesheet);
+router.get('/timesheet/me', roleCheck(['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']), timesheetCtrl.getPersonalMonthlyTimesheet);
+router.get('/payroll-salary-configs', roleCheck(['admin', 'principal', 'accountant']), timesheetCtrl.getAccountantSalaryConfigs);
+router.patch('/payroll-salary-configs/:employeeId', roleCheck(['admin', 'accountant']), timesheetCtrl.patchAccountantSalaryConfig);
 router.post('/overtime', roleCheck(['chef', 'guard']), overtime.createOvertime);
 router.get('/overtime/me', roleCheck(employeeRoles), overtime.myOvertime);
 router.get('/overtime', roleCheck(['admin', 'principal', 'hr']), overtime.listOvertime);
