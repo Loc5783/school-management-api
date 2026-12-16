@@ -165,15 +165,15 @@ const buildSchoolWebhookTemplate = (code) =>
 /** Dòng trạng thái kết nối Webhook của 1 trường (không lộ khóa bí mật). */
 function SchoolWebhookStatusLine({ school, compact = false }) {
   const hasSecret = Boolean(school?.hasWebhookSecret);
+  const webhookMaskPath = `/api/attendance/webhook/token/<khóa bí mật>/${school?.code || ''}`;
   return (
-    <div className="sa-quick-webhook-line" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-      <code style={{ fontSize: compact ? 12 : 12.5, wordBreak: 'break-all' }}>
-        /api/attendance/webhook/token/&lt;khóa bí mật&gt;/{school?.code}
+    <div className="sa-quick-webhook-line">
+      <code style={{ fontSize: compact ? 11.5 : 12 }} title={webhookMaskPath}>
+        {webhookMaskPath}
       </code>
-      <span style={{ fontSize: 12.5, fontWeight: 700, color: hasSecret ? '#15803d' : '#b45309' }}>
+      <span style={{ fontSize: 12, fontWeight: 700, color: hasSecret ? '#15803d' : '#b45309', lineHeight: 1.35 }}>
         {hasSecret ? '✓ Trường đã tạo khóa kết nối' : '• Trường chưa tạo khóa kết nối'}
-        {' · '}
-        {school?.webhook?.totalEvents || 0} lượt đẩy
+        {!compact && ` · ${school?.webhook?.totalEvents || 0} lượt đẩy`}
       </span>
     </div>
   );
