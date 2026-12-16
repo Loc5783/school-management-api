@@ -68,7 +68,9 @@ async function seedSchoolTimekeepingAndPayroll({ spec, core, todayKey, activeMon
   // 2. Ca trực chuẩn cho toàn bộ nhân sự hưởng lương
   const firstFrom = activeMonths[0].firstDayYmd;
   const validUntil = `${activeMonths.at(-1).year + 1}-12-31`;
-  const shiftDocs = employeeDocs.map((emp) => ({
+  const shiftDocs = employeeDocs
+    .filter((emp) => ['chef', 'guard'].includes(emp.payrollRole))
+    .map((emp) => ({
     tenantId: tenant._id,
     employeeId: emp._id,
     role: emp.payrollRole || 'teacher',
@@ -138,7 +140,7 @@ async function seedSchoolTimekeepingAndPayroll({ spec, core, todayKey, activeMon
           checkOutTime: omitCheckout ? undefined : new Date(checkOutIso),
           workday: omitCheckout ? 0 : workday,
           status: omitCheckout ? 'incomplete' : 'present',
-          source: 'device',
+          source: 'merged',
           finalized: !omitCheckout,
           workingMinutes: omitCheckout ? 0 : workingMinutes,
           isLate: !isHalfDayAfternoon && isLate,
