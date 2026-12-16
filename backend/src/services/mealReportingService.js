@@ -13,6 +13,8 @@ const MealServing = require('../models/zone5_nutrition/MealServing');
 const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
 const AccountingPeriod = require('../models/zone4_finance/AccountingPeriod');
 const Classroom = require('../models/zone3_school/Classroom');
+const { findCampusInTenant, buildCampusMongoCondition, mergeFilterWithCampus } = require('./campusScopeService');
+const { publishCampusRealtimeEvent } = require('./realtimeCampusEventHubService');
 const Student = require('../models/zone3_school/Student');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
@@ -109,8 +111,24 @@ const computeMealCreditWeight = (cancelledMeals = [], billingPolicy = 'convert_t
  * và lớp học chưa được Bếp bàn giao suất ăn (`deliveredAt` / `receivedAt`).
  */
 const assertKitchenServiceMutable = async ({ tenantFilter, classroomId, dateKey, actionLabel }) => {
+    let closingQuery = { ...tenantFilter, dateKey };
+    if (classroomId) {
+        const cls = await Classroom.findOne({ ...tenantFilter, _id: classroomId })
+            .select('campus campusCode')
+            .lean();
+        if (cls) {
+            const rawCode = String(cls.campusCode || '').trim().toUpperCase();
+            const rawName = String(cls.campus || '').trim();
+            const targetCampus =
+                (rawCode && rawCode !== 'CS-CHINH')
+                    ? { code: rawCode, name: rawName || rawCode }
+                    : (findCampusInTenant(null, rawCode || rawName) || { code: 'CS-CHINH', name: 'Cơ sở chính' });
+            closingQuery = mergeFilterWithCampus(closingQuery, buildCampusMongoCondition(targetCampus));
+        }
+    }
+
     const [dayClosed, servingRecord] = await Promise.all([
-        KitchenDayClosing.exists({ ...tenantFilter, dateKey }),
+        KitchenDayClosing.exists(closingQuery),
         classroomId
             ? MealServing.findOne({ ...tenantFilter, classroomId, dateKey })
                 .select('deliveredAt receivedAt')

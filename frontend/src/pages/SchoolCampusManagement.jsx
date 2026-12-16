@@ -75,7 +75,7 @@ export default function SchoolCampusManagement() {
 
   const activeTab = isBranchLocked
     ? 'campuses'
-    : searchParams.get('tab') === 'overview'
+    : searchParams.get('tab') === 'overview' && isHqAdmin
       ? 'overview'
       : searchParams.get('tab') === 'hours'
         ? 'hours'
@@ -695,7 +695,7 @@ export default function SchoolCampusManagement() {
                             <div>
                               <strong>Phó phụ trách:</strong>{' '}
                               {cp.vicePrincipal ? (
-                                <span style={{ color: '#1E40AF', fontWeight: 700 }}>
+                                <span style={{ color: '#166534', fontWeight: 700 }}>
                                   {cp.vicePrincipal.fullName} (@{cp.vicePrincipal.username})
                                 </span>
                               ) : (
@@ -1264,9 +1264,9 @@ export default function SchoolCampusManagement() {
                     </div>
 
                     {/* 2. Phó phụ trách Phân hiệu */}
-                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#F8FAFC', border: '1px solid #CBD5E1' }}>
+                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#FFFDF6', border: '1px solid #DFD3B6' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                        <strong style={{ fontSize: 13.5, color: '#1E3A8A' }}>2. Phó phụ trách Phân hiệu (Điều hành chuyên môn &amp; bán trú)</strong>
+                        <strong style={{ fontSize: 13.5, color: '#14532D' }}>2. Phó phụ trách Phân hiệu (Điều hành chuyên môn &amp; bán trú)</strong>
                         <div style={{ display: 'inline-flex', gap: 6 }}>
                           <button
                             type="button"

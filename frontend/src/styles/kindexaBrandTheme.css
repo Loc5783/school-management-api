@@ -26,8 +26,8 @@
   --hn-border: #DFD4BA;
   --hn-border-soft: #E6DCC4;
 
-  --hn-font-heading: 'Quicksand', 'Nunito', 'Be Vietnam Pro', system-ui, sans-serif;
-  --hn-font-body: 'Nunito', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --hn-font-heading: 'Be Vietnam Pro', 'Quicksand', 'Nunito', system-ui, sans-serif;
+  --hn-font-body: 'Be Vietnam Pro', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
   font-family: var(--hn-font-body);
   color: var(--hn-navy);

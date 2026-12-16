@@ -1,42 +1,58 @@
 /**
  * @fileoverview Hệ thống Biến Thiết kế Toàn cục (Design Tokens) của Kindexa.
- * Mọi Module giao diện trong `frontend/src/modules/<module>/styles/` ưu tiên sử dụng các biến này
- * thay vì gõ cứng mã màu rời rạc.
+ * Chuẩn hóa 100% theo bảng màu Mầm non Kindexa Ấm áp (Kem nắng ấm + Xanh rừng + Vàng hổ phách)
+ * và 1 bộ font Tiếng Việt thống nhất toàn hệ thống.
  */
 
 :root {
-  /* Typography */
-  --kx-font-sans: 'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --kx-font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+  /* 1. Typography (1 cặp font Tiếng Việt thống nhất) */
+  --kx-font-sans: 'Be Vietnam Pro', 'Nunito', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --kx-font-display: 'Be Vietnam Pro', 'Quicksand', 'Nunito', system-ui, sans-serif;
 
-  /* Surfaces & Borders */
-  --kx-bg-canvas: #f8fafc;
-  --kx-bg-surface: #ffffff;
-  --kx-bg-muted: #f1f5f9;
-  --kx-border-default: #cbd5e1;
-  --kx-border-subtle: #e2e8f0;
+  /* 2. Surfaces & Borders (Warm Kindexa Preschool Palette) */
+  --kx-bg-canvas: #FAF4E4;
+  --kx-bg-warm: #FFFDF8;
+  --kx-bg-surface: #FFFFFF;
+  --kx-bg-muted: #F4ECD8;
+  --kx-border-default: #E6DEC8;
+  --kx-border-subtle: #EFE7D3;
+  --kx-border-strong: #D5C8A8;
 
-  /* Text Palette */
-  --kx-text-primary: #0f172a;
-  --kx-text-body: #1e293b;
-  --kx-text-heading: #1e3b70;
-  --kx-text-secondary: #536b91;
-  --kx-text-muted: #64748b;
+  /* 3. Brand Primary & Warm Accent */
+  --kx-primary: #1E6F36;
+  --kx-primary-hover: #16582A;
+  --kx-primary-soft: #EAF7DC;
+  --kx-primary-border: #9ED96B;
 
-  /* Semantic Status Colors */
-  --kx-status-success-bg: #e4f7ec;
-  --kx-status-success-fg: #25805a;
-  --kx-status-warn-bg: #fff1dd;
-  --kx-status-warn-fg: #a65c20;
-  --kx-status-danger-bg: #ffe8e8;
-  --kx-status-danger-fg: #aa4040;
-  --kx-status-neutral-bg: #faf3df;
-  --kx-status-neutral-fg: #52616e;
-  --kx-status-neutral-border: #dfd3b6;
+  --kx-accent-amber: #D97706;
+  --kx-accent-amber-hover: #B45309;
+  --kx-accent-amber-soft: #FEF3C7;
+  --kx-accent-amber-border: #F59E0B;
 
-  /* Radii */
+  /* 4. Text Palette */
+  --kx-text-primary: #1A2B3C;
+  --kx-text-body: #24364B;
+  --kx-text-heading: #16302B;
+  --kx-text-secondary: #52616E;
+  --kx-text-muted: #6E7C87;
+
+  /* 5. Semantic Status Colors */
+  --kx-status-success-bg: #E7F7EC;
+  --kx-status-success-fg: #186A3B;
+  --kx-status-warn-bg: #FEF3C7;
+  --kx-status-warn-fg: #9A5208;
+  --kx-status-danger-bg: #FFE8EA;
+  --kx-status-danger-fg: #B42334;
+  --kx-status-neutral-bg: #FAF3DF;
+  --kx-status-neutral-fg: #52616E;
+  --kx-status-neutral-border: #DFD3B6;
+
+  /* 6. Spacing & Radii */
+  --kx-space-card: 20px;
+  --kx-space-card-mobile: 16px;
   --kx-radius-sm: 8px;
-  --kx-radius-md: 10px;
-  --kx-radius-lg: 13px;
+  --kx-radius-md: 11px;
+  --kx-radius-lg: 16px;
+  --kx-radius-xl: 20px;
   --kx-radius-pill: 999px;
 }

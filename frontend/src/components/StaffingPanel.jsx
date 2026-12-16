@@ -634,11 +634,11 @@ function StaffingManagementInner({ employees, initialDate }) {
                           </select>
                         </label>
                         <label>
-                          Định mức giáo viên cần (1-5)
+                          Định mức giáo viên cần (1-25)
                           <input
                             type="number"
                             min="1"
-                            max="5"
+                            max="25"
                             value={draft.requiredTeachers || 1}
                             onChange={(e) => updateDraft(key, { requiredTeachers: Number(e.target.value) })}
                           />

@@ -17,6 +17,11 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -73,4 +78,17 @@ a {
   background-color: var(--kx-bg-muted);
   color: var(--kx-text-muted);
   cursor: not-allowed;
+}
+
+/* Chống iOS Safari / iPadOS tự phóng to màn hình khi chạm vào ô nhập liệu (bắt buộc >= 16px)
+   đồng thời đảm bảo vùng chạm cảm ứng chuẩn >= 44px */
+@media (max-width: 1024px) {
+  :where(
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input),
+    select,
+    textarea
+  ) {
+    font-size: 16px;
+    min-height: 44px;
+  }
 }

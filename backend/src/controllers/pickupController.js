@@ -12,6 +12,7 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const PickupRecord = require('../models/zone3_school/PickupRecord');
+const { publishCampusRealtimeEvent } = require('../services/realtimeCampusEventHubService');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
@@ -907,11 +908,13 @@ const directHandover = async (req, res) => {
         sessionOpt
       );
 
+      const skipAfternoonSnack = Boolean(req.body?.skipAfternoonSnack);
       const resolvedPickerLabel = `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''}`;
       if (todayAttendance) {
         const attSet = {
           checkOutTime: now,
-          pickerName: resolvedPickerLabel
+          pickerName: resolvedPickerLabel,
+          ...(skipAfternoonSnack ? { skipAfternoonSnack: true } : {})
         };
         if (['absent', 'absent_permission', 'absent_no_permission'].includes(todayAttendance.status) && forceAbsentHandover) {
           attSet.status = 'present';
@@ -931,7 +934,8 @@ const directHandover = async (req, res) => {
               checkOutTime: now,
               pickerName: resolvedPickerLabel,
               recordedBy: req.user._id,
-              recordedByName: staffDisplayName
+              recordedByName: staffDisplayName,
+              ...(skipAfternoonSnack ? { skipAfternoonSnack: true } : {})
             },
             $setOnInsert: {
               ...(tenantId ? { tenantId } : {}),
@@ -973,6 +977,34 @@ const directHandover = async (req, res) => {
 
       return savedRecord;
     });
+
+    if (Boolean(req.body?.skipAfternoonSnack)) {
+      const outerTenantFilter = buildTenantFilter(req);
+      const outerTenantId = resolveRequestTenantId(req);
+      if (outerTenantId) {
+        publishCampusRealtimeEvent(outerTenantId, {
+          type: 'KITCHEN_SERVING_SYNC',
+          category: 'KITCHEN_SERVING_SYNC',
+          tone: 'info',
+          title: 'Giảm suất ăn xế chiều',
+          message: `Bé ${handoverRecord.studentName} được đón về sớm và cắt suất ăn xế chiều.`
+        });
+      }
+      const chefs = await User.find({ ...outerTenantFilter, role: 'chef', status: 'active' }).select('_id').lean();
+      if (chefs.length > 0) {
+        await Notification.insertMany(
+          chefs.map((c) => ({
+            ...(outerTenantId ? { tenantId: outerTenantId } : {}),
+            recipientId: c._id,
+            title: `Cắt suất xế chiều (Đón trẻ về sớm): ${handoverRecord.className || 'Lớp học'}`,
+            message: `Bé ${handoverRecord.studentName} (${handoverRecord.className || 'Lớp'}) đã về sớm và giáo viên tích cắt suất ăn xế chiều hôm nay.`,
+            type: 'info',
+            link: '/kitchen',
+            createdBy: req.user._id
+          }))
+        ).catch(() => {});
+      }
+    }
 
     return res.status(201).json({
       success: true,

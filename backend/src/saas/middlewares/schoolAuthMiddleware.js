@@ -57,6 +57,10 @@ const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
     return 'reports';
   }
 
+  if (prefix === 'timekeeping' && subPath.startsWith('/live-stream')) {
+    return { anyOf: ['timekeeping', 'attendance', 'nutrition'] };
+  }
+
   if (prefix === 'student-profile-change-requests') {
     // Duyệt sửa hồ sơ học sinh thuộc gói nền Học sinh, đồng thời mở cho Góp ý phụ huynh & Đón trả trẻ
     return { anyOf: ['students', 'feedback', 'pickups'] };

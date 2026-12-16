@@ -131,6 +131,7 @@ export default function AttendanceDetail() {
   const [page, setPage] = useState(1);
 
   const [historyStudent, setHistoryStudent] = useState(null);
+  const [kitchenNetServings, setKitchenNetServings] = useState(null);
   const [historyRows, setHistoryRows] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
@@ -476,11 +477,12 @@ export default function AttendanceDetail() {
     setStudentBusy(sid, true);
     setNotice(null);
     try {
-      const { chosenOption, customFullName, customRelationship } = pickerPayload;
+      const { chosenOption, customFullName, customRelationship, skipAfternoonSnack } = pickerPayload;
       if (hasPickups && isToday) {
         await directHandoverPickup({
           studentId: student._id,
           pickupDate: attendDate,
+          skipAfternoonSnack: Boolean(skipAfternoonSnack),
           ...(chosenOption
             ? {
               pickerKey: chosenOption.key,
@@ -501,7 +503,8 @@ export default function AttendanceDetail() {
           : `${customFullName} (${customRelationship || 'Người thân'})`;
         await updateAttendance(record._id, {
           checkOutTime: fallbackIso,
-          pickerName: pickerLabel
+          pickerName: pickerLabel,
+          ...(skipAfternoonSnack ? { skipAfternoonSnack: true } : {})
         });
       }
       await Promise.all([refreshClassAttendanceOnly(), refreshPickupRosterSafe(), refreshClassOverview()]);
@@ -540,7 +543,7 @@ export default function AttendanceDetail() {
     setSaving(true);
     setNotice(null);
     try {
-      if (['admin', 'principal'].includes(role)) {
+      if (leaveReq?._id && ['admin', 'principal', 'teacher'].includes(role)) {
         await reviewLeaveRequest(leaveReq._id, {
           decision: 'approved',
           reviewNote: 'Duyệt nhanh trực tiếp từ Bảng điểm danh lớp'
@@ -940,16 +943,10 @@ export default function AttendanceDetail() {
             </Link>
           )}
           {hasNutrition && ['admin', 'principal', 'teacher', 'chef'].includes(role) && (
-            <>
-              <Link className="akb-hub-pill" to="/nutrition">
-                <Icon name="nutrition" size={16} />
-                Bán trú &amp; Thực đơn
-              </Link>
-              <Link className="akb-hub-pill" to="/nutrition?tab=servings">
-                <Icon name="utensils" size={16} />
-                Xác nhận Suất ăn Lớp
-              </Link>
-            </>
+            <Link className="akb-hub-pill" to="/nutrition">
+              <Icon name="nutrition" size={16} />
+              Thực đơn &amp; Bán trú
+            </Link>
           )}
           {canMessageParent && (
             <Link className="akb-hub-pill" to="/messages">
@@ -1032,9 +1029,9 @@ export default function AttendanceDetail() {
 
           <span
             className="akb-metric-chip"
-            title="Số suất ăn thực tế đồng bộ sang phân hệ Bếp dinh dưỡng (Có mặt + Đi muộn)"
+            title="Số suất ăn thực tế Bếp nấu hôm nay (đã trừ trẻ tự mang cơm riêng và trẻ báo cắt suất)"
           >
-            <Icon name="utensils" size={14} /> Báo bếp: <b>{arrivedCount}/{totalCount}</b> suất
+            <Icon name="utensils" size={14} /> Báo bếp: <b>{kitchenNetServings ?? arrivedCount}/{totalCount}</b> suất
           </span>
 
           {presentAllergyCount > 0 && (
@@ -1064,7 +1061,7 @@ export default function AttendanceDetail() {
             {unmarkedCount > 0 && (
               <button
                 type="button"
-                className="button button-soft-emerald"
+                className="button button-emerald"
                 disabled={saving}
                 onClick={markAllPresent}
               >
@@ -1118,6 +1115,7 @@ export default function AttendanceDetail() {
               students={students}
               userRole={role}
               refreshSignal={arrivedCount * 1000 + unmarkedCount}
+              onPlanSynced={(matchedPlan) => setKitchenNetServings(matchedPlan ? matchedPlan.recommendedServings : null)}
               onFeedback={(type, text) => setNotice({ type: type === 'error' ? 'error' : 'success', text })}
             />
           )}

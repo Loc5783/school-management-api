@@ -7,7 +7,7 @@
  * - Nhãn trạng thái "Giáo viên đã chốt chính thức" + thông báo Toast xác nhận (GV-02)
  * - Danh sách trực tiếp các Phiếu báo cắt suất đã đăng ký của lớp & Nút "Hủy phiếu cắt suất" (GV-12)
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import ClassMealCancellationModal from './ClassMealCancellationModal';
@@ -15,8 +15,10 @@ import { confirmAction } from '../utils/confirmDialog';
 import {
   cancelMealCancellation,
   confirmMorningClassMealReport,
+  confirmReceivedServings,
   getDailyServingPlan,
-  getMealCancellations
+  getMealCancellations,
+  getMealServingOperations
 } from '../api/nutrition';
 
 const MEAL_LABELS = {
@@ -60,12 +62,15 @@ export default function ClassKitchenReportBar({
   userRole = 'teacher',
   refreshSignal = 0,
   onFeedback,
-  onCancellationChanged
+  onCancellationChanged,
+  onPlanSynced
 }) {
   const todayVn = getTodayVn();
   const effectiveDate = dateKey || todayVn;
   const isToday = effectiveDate === todayVn;
   const [classPlan, setClassPlan] = useState(null);
+  const [servingRecord, setServingRecord] = useState(null);
+  const [receivingMeals, setReceivingMeals] = useState(false);
   const [registeredCancellations, setRegisteredCancellations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -85,22 +90,32 @@ export default function ClassKitchenReportBar({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const onPlanSyncedRef = useRef(onPlanSynced);
+  useEffect(() => {
+    onPlanSyncedRef.current = onPlanSynced;
+  }, [onPlanSynced]);
+
   const loadPlanAndCancellations = useCallback(async () => {
     if (!classroomId) return;
     setLoading(true);
     try {
       const minStartDate = effectiveDate < todayVn ? effectiveDate : todayVn;
-      const [planRes, cancelRes] = await Promise.all([
+      const [planRes, cancelRes, opsRes] = await Promise.all([
         getDailyServingPlan(effectiveDate),
         getMealCancellations({
           classroomId,
           startDate: minStartDate
-        }).catch(() => ({ data: { data: [] } }))
+        }).catch(() => ({ data: { data: [] } })),
+        getMealServingOperations(effectiveDate).catch(() => ({ data: { data: [] } }))
       ]);
 
       const breakdown = planRes.data?.data?.classBreakdown || [];
       const matched = breakdown.find((c) => String(c.classroomId) === String(classroomId)) || null;
       setClassPlan(matched);
+      onPlanSyncedRef.current?.(matched);
+
+      const opsList = Array.isArray(opsRes.data?.data) ? opsRes.data.data : [];
+      setServingRecord(opsList.find((r) => String(r.classroomId) === String(classroomId)) || null);
 
       const rawList = Array.isArray(cancelRes.data?.data) ? cancelRes.data.data : [];
       const activeOrUpcoming = rawList
@@ -120,6 +135,42 @@ export default function ClassKitchenReportBar({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadPlanAndCancellations, refreshSignal]);
+
+  useEffect(() => {
+    if (!isToday) return undefined;
+    const onLive = (evt) => {
+      if (evt?.detail?.type === 'KITCHEN_SERVING_SYNC') {
+        void loadPlanAndCancellations();
+      }
+    };
+    window.addEventListener('kindexa:campus-live-event', onLive);
+    return () => window.removeEventListener('kindexa:campus-live-event', onLive);
+  }, [isToday, loadPlanAndCancellations]);
+
+  const handleConfirmClassReceivedMeals = async () => {
+    if (!classroomId || !servingRecord?.deliveredCount || receivingMeals) return;
+    setReceivingMeals(true);
+    setLocalNotice(null);
+    try {
+      await confirmReceivedServings(classroomId, {
+        date: effectiveDate,
+        count: Number(servingRecord.deliveredCount),
+        note: ''
+      });
+      await loadPlanAndCancellations();
+      const msg = `Lớp đã ký nhận đủ ${servingRecord.deliveredCount} suất ăn từ Bếp thành công!`;
+      setLocalNotice({ type: 'success', text: msg });
+      triggerToast('success', msg);
+      onFeedback?.('success', msg);
+    } catch (err) {
+      const errMsg = err.response?.data?.message || 'Không thể xác nhận nhận suất ăn.';
+      setLocalNotice({ type: 'error', text: errMsg });
+      triggerToast('error', errMsg);
+      onFeedback?.('error', errMsg);
+    } finally {
+      setReceivingMeals(false);
+    }
+  };
 
   const handleConfirmMorningReport = async () => {
     if (!classroomId || reporting) return;
@@ -353,11 +404,43 @@ export default function ClassKitchenReportBar({
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            {isToday && ['admin', 'principal', 'teacher'].includes(userRole) && (
+            {isToday && servingRecord?.deliveredAt && !servingRecord?.receivedAt && userRole === 'teacher' && (
+              <button
+                type="button"
+                className="button button-primary"
+                style={{ minHeight: 40, padding: '0 14px', fontSize: 13.5 }}
+                disabled={receivingMeals}
+                onClick={handleConfirmClassReceivedMeals}
+              >
+                <Icon name="check" size={15} />
+                {receivingMeals
+                  ? 'Đang xác nhận...'
+                  : `Lớp ký nhận đủ ${servingRecord.deliveredCount} suất Bếp giao`}
+              </button>
+            )}
+            {servingRecord?.receivedAt && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 11px',
+                  borderRadius: 999,
+                  background: '#EAF7DC',
+                  border: '1.5px solid #1E6F36',
+                  color: '#143321',
+                  fontWeight: 800,
+                  fontSize: 12.5
+                }}
+              >
+                <Icon name="checkCircle" size={14} /> Đã nhận {servingRecord.receivedCount} suất từ Bếp
+              </span>
+            )}
+            {isToday && !servingRecord?.deliveredAt && ['admin', 'principal', 'teacher'].includes(userRole) && (
               <button
                 type="button"
                 className={`button ${isConfirmed && lateAdditions === 0 ? 'button-secondary' : 'button-primary'}`}
-                style={{ minHeight: 36, padding: '0 13px', fontSize: 13 }}
+                style={{ minHeight: 38, padding: '0 13px', fontSize: 13 }}
                 disabled={reporting}
                 onClick={handleConfirmMorningReport}
               >
@@ -367,7 +450,7 @@ export default function ClassKitchenReportBar({
                     ? `Báo bổ sung +${lateAdditions} bé đi muộn`
                     : isConfirmed
                       ? `Đã chốt Bếp (${formatTimeVN(report.reportedAt)}) — Cập nhật lại`
-                      : 'Chốt sĩ số báo Bếp sáng nay'}
+                      : 'Chốt sớm báo Bếp sáng nay'}
               </button>
             )}
 
@@ -459,44 +542,23 @@ export default function ClassKitchenReportBar({
           </div>
         )}
 
-        {/* Danh sách trực tiếp các Phiếu báo cắt suất đã đăng ký của lớp & Nút "Hủy phiếu cắt suất" (GV-12) */}
+        {/* Danh sách các Phiếu báo cắt suất đã đăng ký thu gọn gọn gàng để không che danh sách học sinh */}
         {registeredCancellations.length > 0 && (
-          <div
+          <details
             style={{
-              padding: '10px 12px',
+              padding: '8px 12px',
               borderRadius: 11,
               background: '#FFFFFF',
-              border: '1px solid #E2E8F0',
-              display: 'grid',
-              gap: 8
+              border: '1px solid #E2D5B5'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <strong style={{ fontSize: 13, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#143321', listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Icon name="calendar" size={14} />
-                <span>Phiếu báo cắt suất đã đăng ký của lớp ({registeredCancellations.length})</span>
-              </strong>
-              {canManageCancellation && (
-                <button
-                  type="button"
-                  onClick={() => setCancelModalOpen(true)}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    color: '#1E6A34',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    padding: 0
-                  }}
-                >
-                  + Tạo phiếu mới / Xem chi tiết
-                </button>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gap: 6 }}>
+                <span>Phiếu báo cắt suất đã đăng ký của lớp ({registeredCancellations.length}) — Bấm để xem / hủy</span>
+              </span>
+            </summary>
+            <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
               {registeredCancellations.map((item) => {
                 const mealText = (item.cancelledMeals || [])
                   .map((m) => MEAL_LABELS[m] || m)
@@ -580,7 +642,7 @@ export default function ClassKitchenReportBar({
                 );
               })}
             </div>
-          </div>
+          </details>
         )}
       </section>
 

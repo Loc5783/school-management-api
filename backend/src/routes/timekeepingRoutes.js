@@ -71,7 +71,7 @@ router.post('/recalculate/:date', roleCheck(approvalRoles), recalculateAttendanc
 router.get('/device-events', roleCheck(approvalRoles), getDeviceEvents);
 
 // Timekeeping Device, Local LAN Connector (127.0.0.1:18686), Dynamic Webhook & Live SSE Stream
-router.get('/live-stream', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr']), deviceCtrl.streamCampusLiveEvents);
+router.get('/live-stream', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr', 'chef']), deviceCtrl.streamCampusLiveEvents);
 router.get('/live-events', roleCheck(['admin', 'principal', 'teacher', 'guard', 'hr']), deviceCtrl.getCampusRecentLiveEvents);
 router.get('/connector-package', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.downloadConnectorPackage);
 router.post('/connector-grant', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.issueLocalConnectorGrant);

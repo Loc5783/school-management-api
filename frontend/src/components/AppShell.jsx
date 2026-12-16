@@ -89,44 +89,33 @@ const ADMIN_SIDEBAR_STORAGE_KEY = 'admin_sidebar_open_groups';
 const adminNavSections = [
   {
     id: 'admin-campus-system',
-    label: 'CÀI ĐẶT NHÀ TRƯỜNG',
+    label: 'KHUNG TRƯỜNG & PHÂN HIỆU',
     icon: 'settings',
     theme: 'system',
     items: [
-      { to: '/campuses', label: 'Cài đặt Vận hành Nhà trường', icon: 'settings' },
+      { to: '/campuses', label: 'Cơ sở & Phân hiệu Nhà trường', icon: 'settings' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'grid' },
+      { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
+      { to: '/assets', label: 'Cơ sở Vật chất & Tài sản', icon: 'clipboardCheck' },
     ],
   },
   {
     id: 'admin-accounts-rbac',
-    label: 'TÀI KHOẢN CHỨC NĂNG',
+    label: 'TÀI KHOẢN & PHÂN QUYỀN',
     icon: 'shield',
     theme: 'hr',
     items: [
-      { to: '/accounts', label: 'Cấp Tài khoản & Phân quyền', icon: 'shield' },
-    ],
-  },
-  {
-    id: 'admin-finance-students',
-    label: 'HỌC SINH & TÀI CHÍNH',
-    icon: 'money',
-    theme: 'finance',
-    items: [
-      { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
-      { to: '/finance', label: 'Kỳ thu Học phí & Công nợ', icon: 'money' },
-      { to: '/accounting/report', label: 'Báo cáo & Khóa kỳ Kế toán', icon: 'chart' },
+      { to: '/accounts', label: 'Cấp Tài khoản & Phiếu bàn giao', icon: 'shield' },
     ],
   },
   {
     id: 'admin-devices-logs',
-    label: 'MÁY CHẤM CÔNG & NHẬT KÝ',
+    label: 'THIẾT BỊ & NHẬT KÝ HỆ THỐNG',
     icon: 'clock',
     theme: 'ops',
     items: [
       { to: '/devices', label: 'Máy chấm công & Cầu nối nội bộ', icon: 'clock' },
       { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'card' },
-      { to: '/attendance', label: 'Điểm danh & Đơn nghỉ Học sinh', icon: 'attendance' },
-      { to: '/hr?tab=timekeeping', label: 'Bảng công & Duyệt công Nhân sự', icon: 'users' },
       { to: '/audit-logs', label: 'Nhật ký Hoạt động Nhà trường', icon: 'fileText' },
     ],
   },
@@ -617,19 +606,20 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   });
 
   const [teacherOpenSections, setTeacherOpenSections] = useState(() => {
-    let initialOpen = teacherNavSections.map((s) => s.id);
+    const allTeacherGroupSections = [...teacherNavSections, ...generalSupervisorNavSections];
+    let initialOpen = allTeacherGroupSections.map((s) => s.id);
     try {
       const saved = localStorage.getItem(TEACHER_SIDEBAR_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((id) => teacherNavSections.some((s) => s.id === id))) {
+        if (Array.isArray(parsed) && parsed.some((id) => allTeacherGroupSections.some((s) => s.id === id))) {
           initialOpen = parsed;
         }
       }
     } catch (e) {
       console.error('Lỗi đọc trạng thái menu giáo viên:', e);
     }
-    const activeSectionId = getActiveSectionId(teacherNavSections, location.pathname, location.search);
+    const activeSectionId = getActiveSectionId(allTeacherGroupSections, location.pathname, location.search);
     if (activeSectionId && !initialOpen.includes(activeSectionId)) {
       initialOpen = [...initialOpen, activeSectionId];
     }
@@ -657,19 +647,20 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   });
 
   const [guardOpenSections, setGuardOpenSections] = useState(() => {
-    let initialOpen = guardNavSections.map((s) => s.id);
+    const allGuardGroupSections = [...guardNavSections, ...supportStaffNavSections];
+    let initialOpen = allGuardGroupSections.map((s) => s.id);
     try {
       const saved = localStorage.getItem(GUARD_SIDEBAR_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((id) => guardNavSections.some((s) => s.id === id))) {
+        if (Array.isArray(parsed) && parsed.some((id) => allGuardGroupSections.some((s) => s.id === id))) {
           initialOpen = parsed;
         }
       }
     } catch (e) {
       console.error('Lỗi đọc trạng thái menu bảo vệ:', e);
     }
-    const activeSectionId = getActiveSectionId(guardNavSections, location.pathname, location.search);
+    const activeSectionId = getActiveSectionId(allGuardGroupSections, location.pathname, location.search);
     if (activeSectionId && !initialOpen.includes(activeSectionId)) {
       initialOpen = [...initialOpen, activeSectionId];
     }
@@ -697,19 +688,20 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
   });
 
   const [chefOpenSections, setChefOpenSections] = useState(() => {
-    let initialOpen = chefNavSections.map((s) => s.id);
+    const allChefGroupSections = [...chefNavSections, ...kitchenHelperNavSections];
+    let initialOpen = allChefGroupSections.map((s) => s.id);
     try {
       const saved = localStorage.getItem(CHEF_SIDEBAR_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((id) => chefNavSections.some((s) => s.id === id))) {
+        if (Array.isArray(parsed) && parsed.some((id) => allChefGroupSections.some((s) => s.id === id))) {
           initialOpen = parsed;
         }
       }
     } catch {
       // Bỏ qua lỗi localStorage
     }
-    const activeSectionId = getActiveSectionId(chefNavSections, location.pathname, location.search);
+    const activeSectionId = getActiveSectionId(allChefGroupSections, location.pathname, location.search);
     if (activeSectionId && !initialOpen.includes(activeSectionId)) {
       initialOpen = [...initialOpen, activeSectionId];
     }
@@ -963,12 +955,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [location.pathname, location.search]);
 
-  // Luồng SSE thời gian thực cô lập đúng nhà trường: chỉ mở khi trường kích hoạt gói Máy chấm công ('timekeeping')
+  // Luồng SSE thời gian thực cô lập đúng nhà trường: phục vụ cả Máy chấm công lẫn Đồng bộ Suất ăn Nhà Bếp LIVE
   useEffect(() => {
     const token = localStorage.getItem('token');
-    const canReceiveLiveGate = ['admin', 'principal', 'teacher', 'guard', 'hr'].includes(user?.role);
-    const hasTimekeepingModule = isTenantModuleEnabled('timekeeping', tenant);
-    if (!token || !tenant?._id || !canReceiveLiveGate || !hasTimekeepingModule || typeof window.EventSource === 'undefined') {
+    const canReceiveLiveGate = ['admin', 'principal', 'teacher', 'guard', 'hr', 'chef'].includes(user?.role);
+    const hasLiveCapableModule =
+      isTenantModuleEnabled('timekeeping', tenant) ||
+      isTenantModuleEnabled('attendance', tenant) ||
+      isTenantModuleEnabled('nutrition', tenant);
+    if (!token || !tenant?._id || !canReceiveLiveGate || !hasLiveCapableModule || typeof window.EventSource === 'undefined') {
       return undefined;
     }
 
@@ -983,6 +978,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         const parsed = JSON.parse(evt.data || '{}');
         if (!parsed?.message) return;
         window.dispatchEvent(new CustomEvent('hoanang:campus-live-event', { detail: parsed }));
+        window.dispatchEvent(new CustomEvent('kindexa:campus-live-event', { detail: parsed }));
+
+        // Sự kiện đồng bộ ngầm số suất Bếp không bật popup/chuông làm phiền người dùng
+        if (parsed.type === 'KITCHEN_SERVING_SYNC') {
+          return;
+        }
 
         // Với Giáo viên đứng lớp: chỉ bật chuông & thông báo nổi cho sự kiện quét mặt của Học sinh (bỏ qua quét lỗi / nhân sự)
         if (user?.role === 'teacher' && parsed.type && parsed.type !== 'STUDENT_GATE_SCAN') {
@@ -1267,7 +1268,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     ? `Phân hiệu: ${userCampusName || userCampusCode || 'Cơ sở trực thuộc'}`
     : user?.role === 'parent'
       ? tenant?.code || ''
-      : `Cơ sở chính · ${tenant?.code || 'Toàn trường'}`;
+      : `Toàn trường · ${tenant?.code || 'Kindexa'}`;
   const roleLabel = getUserRoleBadgeLabel(user, isVendorSupportSession);
   const totalUnread = unreadCount + chatUnread.total;
   const homePath = getHomePathForUser(user, tenant);
@@ -1425,10 +1426,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
     if (isTeacher) {
       const targetSections = isSupervisorView ? generalSupervisorNavSections : teacherNavSections;
-      const openIds = isSupervisorView ? generalSupervisorNavSections.map((s) => s.id) : teacherOpenSections;
+      const validTeacherOpenIds = teacherOpenSections.some((id) => targetSections.some((s) => s.id === id))
+        ? teacherOpenSections
+        : targetSections.map((s) => s.id);
       return renderAccordionSections(
         targetSections,
-        openIds,
+        validTeacherOpenIds,
         toggleTeacherSection,
         mobile ? 'Menu chức năng giáo viên di động' : 'Menu chức năng giáo viên',
         'teacher-nav-accordion',
@@ -1449,9 +1452,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
     if (isGuard) {
       if (isSupportNonSecurityView) {
+        const validSupportOpenIds = guardOpenSections.some((id) => supportStaffNavSections.some((s) => s.id === id))
+          ? guardOpenSections
+          : supportStaffNavSections.map((s) => s.id);
         return renderAccordionSections(
           supportStaffNavSections,
-          supportStaffNavSections.map((s) => s.id),
+          validSupportOpenIds,
           toggleGuardSection,
           mobile ? 'Menu nhân viên vận hành di động' : 'Menu nhân viên vận hành',
           'guard-nav-accordion',
@@ -1470,10 +1476,12 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
 
     if (isChef) {
       const targetChefSections = isKitchenHelperView ? kitchenHelperNavSections : chefNavSections;
-      const chefOpenIds = isKitchenHelperView ? kitchenHelperNavSections.map((s) => s.id) : chefOpenSections;
+      const validChefOpenIds = chefOpenSections.some((id) => targetChefSections.some((s) => s.id === id))
+        ? chefOpenSections
+        : targetChefSections.map((s) => s.id);
       return renderAccordionSections(
         targetChefSections,
-        chefOpenIds,
+        validChefOpenIds,
         toggleChefSection,
         mobile ? 'Menu chức năng bếp ăn di động' : 'Menu chức năng bếp ăn',
         'chef-nav-accordion',
@@ -1740,7 +1748,11 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   <span className="topbar-tenant-tag" title={`Trường học: ${tenant.name || tenant.code} · ${sidebarCampusSubline}`}>
                     <Icon name="shield" size={12} />
                     {tenant.code}
-                    {isBranchLocked && (userCampusName || userCampusCode) ? ` · ${userCampusName || userCampusCode}` : ''}
+                    {isBranchLocked && (userCampusName || userCampusCode)
+                      ? ` · ${userCampusName || userCampusCode}`
+                      : user?.role !== 'parent' && Array.isArray(tenant.campuses) && tenant.campuses.length > 1
+                        ? ' · Toàn trường'
+                        : ''}
                   </span>
                 )}
               </div>

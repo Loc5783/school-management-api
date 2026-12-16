@@ -59,6 +59,11 @@ const StudentAttendanceSchema = new mongoose.Schema({
         required: true,
         default: 'Hệ thống'
     },
+    // Đánh dấu trẻ đón về sớm trước giờ chia ăn xế chiều (13:30) để giảm suất xế cho Bếp mà không sai lệch khấu trừ ngày phép
+    skipAfternoonSnack: {
+        type: Boolean,
+        default: false
+    },
     note: String
 }, {
     timestamps: true

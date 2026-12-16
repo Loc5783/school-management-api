@@ -27,16 +27,15 @@ const mealLabels = {
   afternoonSnack: 'Phụ chiều'
 };
 
-export default function KitchenReconciliationPanel({ date, role }) {
+export default function KitchenReconciliationPanel({ date, role, campus = '' }) {
   const [report, setReport] = useState(null);
   const [note, setNote] = useState('');
   const [leftover, setLeftover] = useState(0);
   const [disposed, setDisposed] = useState(0);
   const [state, setState] = useState({ loading: true, saving: false, error: '', notice: '' });
-
   const load = useCallback(async () => {
     try {
-      const response = await getKitchenReconciliation(date);
+      const response = await getKitchenReconciliation(date, campus && campus !== 'all' ? { campus } : {});
       setReport(response.data.data);
       setState((old) => ({ ...old, loading: false, error: '' }));
       return response.data.data;
@@ -50,11 +49,11 @@ export default function KitchenReconciliationPanel({ date, role }) {
       }));
       throw error;
     }
-  }, [date]);
+  }, [date, campus]);
 
   useEffect(() => {
     let active = true;
-    getKitchenReconciliation(date)
+    getKitchenReconciliation(date, campus && campus !== 'all' ? { campus } : {})
       .then((response) => {
         if (active) {
           setReport(response.data.data);
@@ -74,7 +73,7 @@ export default function KitchenReconciliationPanel({ date, role }) {
     return () => {
       active = false;
     };
-  }, [date]);
+  }, [date, campus]);
 
   const close = async () => {
     if (state.saving) return;
@@ -88,6 +87,7 @@ export default function KitchenReconciliationPanel({ date, role }) {
     try {
       const response = await closeKitchenReconciliation({
         date,
+        ...(campus && campus !== 'all' ? { campus } : {}),
         note: note.trim(),
         leftoverCookedCount: Number(leftover),
         disposedCookedCount: Number(disposed)

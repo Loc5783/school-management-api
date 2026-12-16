@@ -1,5 +1,6 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
+const { publishCampusRealtimeEvent } = require('../services/realtimeCampusEventHubService');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
 const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
 const Notification = require('../models/zone1_system/Notification');
@@ -100,11 +101,20 @@ const buildKitchenDayClosingFilter = (tenantFilter, dateCondition, clsCampusCode
     };
 };
 
+const isTeacherDirectlyAssignedToClassroom = (user, classroom) => {
+    if (user?.role !== 'teacher' || !user?._id || !classroom) return false;
+    const uid = String(user._id);
+    if (classroom.homeroomTeacherId && String(classroom.homeroomTeacherId) === uid) return true;
+    return Array.isArray(classroom.teachers) && classroom.teachers.some((t) => String(t?.teacherId || '') === uid);
+};
+
 /**
- * Kiểm tra quyền thao tác/đọc trên một lớp học theo phạm vi phân hiệu của người dùng (bỏ qua với `parent`).
+ * Kiểm tra quyền thao tác/đọc trên một lớp học theo phạm vi phân hiệu của người dùng (bỏ qua với `parent`
+ * và cho phép giáo viên đã được cấp Toàn trường điều động đứng lớp liên cơ sở).
  */
 const assertNonParentClassroomCampus = (req, classroom) => {
     if (!req?.user || isParent(req.user) || !classroom) return;
+    if (isTeacherDirectlyAssignedToClassroom(req.user, classroom)) return;
     if (getReqCampusContext(req).isBranchLocked) {
         assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
     }
@@ -165,6 +175,17 @@ const notifyChefIfMorningMealReported = async ({
 }) => {
     try {
         if (!classroomId || !dateKey) return;
+        const effectiveTenantId = tenantId || actorUser?.tenantId || null;
+        if (effectiveTenantId) {
+            publishCampusRealtimeEvent(effectiveTenantId, {
+                type: 'KITCHEN_SERVING_SYNC',
+                category: 'KITCHEN_SERVING_SYNC',
+                tone: 'info',
+                title: 'Đồng bộ sĩ số báo Bếp',
+                message: `Lớp ${className || 'học'} vừa cập nhật điểm danh ngày ${formatWorkDateVi(dateKey)}.`,
+                className: className || ''
+            });
+        }
         const MealServing = require('../models/zone5_nutrition/MealServing');
         const mealReport = await MealServing.findOne({
             ...tenantFilter,
@@ -201,7 +222,6 @@ const notifyChefIfMorningMealReported = async ({
 
         const resolvedClassName = className || mealReport.className || 'Lớp học';
         const actorLabel = actorUser?.profile?.fullName || actorUser?.username || 'Giáo viên lớp';
-        const effectiveTenantId = tenantId || actorUser?.tenantId || null;
         const detailText = changeSummary ? ` (${changeSummary})` : '';
 
         await Notification.insertMany(
@@ -211,7 +231,7 @@ const notifyChefIfMorningMealReported = async ({
                 title: `Biến động suất ăn sau giờ Báo Bếp: ${resolvedClassName}`,
                 message: `${actorLabel} vừa cập nhật điểm danh lớp ${resolvedClassName} ngày ${formatWorkDateVi(dateKey)}${detailText}. Sĩ số có mặt hiện tại: ${livePresentCount} bé (đã Báo Bếp sáng: ${mealReport.reportedPresentCount ?? 0} bé).`,
                 type: 'warning',
-                link: '/nutrition',
+                link: '/kitchen',
                 createdBy: actorUser?._id || null,
                 metadata: {
                     classroomId,
@@ -400,6 +420,15 @@ const automaticCheckIn = async (req, res) => {
                 recordedByName: req.user.profile?.fullName || req.user.username
             });
         await notifyParentsOfAttendance(attendance, req.user._id, req);
+        await notifyChefIfMorningMealReported({
+            classroomId: student.classroomId,
+            className: classroom.name,
+            dateKey: workDate,
+            changeSummary: `${student.fullName} điểm danh tự động (${computedStatus === 'late' ? 'Đi muộn' : 'Có mặt'})`,
+            actorUser: req.user,
+            tenantFilter,
+            tenantId: tenantContext.tenantId || null
+        });
 
         return res.status(201).json({
             message: `Đã điểm danh ${student.fullName}`,
@@ -1115,7 +1144,7 @@ const deleteAttendance = async (req, res) => {
             return res.status(404).json({ message: 'Không tìm thấy bản ghi điểm danh' });
         }
         const currentClassroom = current.classroomId
-            ? await Classroom.findOne({ _id: current.classroomId, ...tenantFilter }).select('name campus campusCode').lean()
+            ? await Classroom.findOne({ _id: current.classroomId, ...tenantFilter }).select('name campus campusCode homeroomTeacherId teachers').lean()
             : null;
         assertNonParentClassroomCampus(req, currentClassroom);
         const clsCampusCode = resolveClassroomCampusCode(currentClassroom, req.tenant);

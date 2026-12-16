@@ -37,6 +37,15 @@ const kitchenDayClosingSchema = new mongoose.Schema({
         reason: String,
         createdAt: Date
     }],
+    // Snapshot học sinh thực tế sử dụng suất ăn tại thời điểm chốt sổ bếp (phục vụ đối soát Kế toán cuối tháng)
+    studentMealSnapshot: [{
+        studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
+        studentName: String,
+        classroomId: { type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' },
+        className: String,
+        ateLunch: { type: Boolean, default: true },
+        ateAfternoonSnack: { type: Boolean, default: true }
+    }],
     note: { type: String, trim: true, maxlength: 2000, default: '' },
     leftoverCookedCount: { type: Number, required: true, min: 0, default: 0 },
     disposedCookedCount: { type: Number, required: true, min: 0, default: 0 },

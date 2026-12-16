@@ -395,14 +395,14 @@ const assignHomeroomTeacher = async (req, res) => {
             }
           }
           employee = await Employee.findOne({ userId: teacher._id, ...tenantFilter }).session(session);
-          if (!employee || employee.status !== 'active') {
+          if (employee && employee.status !== 'active') {
             throw error('Chỉ phân công giáo viên đang làm việc (active) và có tài khoản hợp lệ', 422);
           }
           if (isExcludedFromClassroomAssignment(teacher, employee)) {
             throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp chủ nhiệm lớp', 422);
           }
           canonicalTeacherId = teacher._id;
-          canonicalTeacherName = teacher.profile?.fullName || employee.fullName || teacher.username;
+          canonicalTeacherName = teacher.profile?.fullName || employee?.fullName || teacher.username;
         } else {
           const directEmp = await Employee.findOne({ _id: teacherId, ...tenantFilter }).session(session);
           if (!directEmp || directEmp.status !== 'active') {
@@ -444,30 +444,34 @@ const assignHomeroomTeacher = async (req, res) => {
           campusCtx.isBranchLocked &&
           !recordMatchesCampus(
             validClassCampus.campus,
-            employee.campus || teacher?.employeeInfo?.campus,
-            employee.campusCode || teacher?.employeeInfo?.campusCode
+            employee?.campus || teacher?.employeeInfo?.campus,
+            employee?.campusCode || teacher?.employeeInfo?.campusCode
           )
         ) {
           throw error(`Không thể phân công giáo viên thuộc phân hiệu khác vào lớp thuộc "${validClassCampus.name}"`, 403);
         }
-        const hasResignationHandover = await StaffHandover.exists({
-          employeeId: employee._id,
-          kind: 'resignation',
-          status: 'scheduled',
-          ...tenantFilter
-        }).session(session);
+        const hasResignationHandover = employee?._id
+          ? await StaffHandover.exists({
+              employeeId: employee._id,
+              kind: 'resignation',
+              status: 'scheduled',
+              ...tenantFilter
+            }).session(session)
+          : false;
         if (hasResignationHandover) {
           throw error('Giáo viên đã hẹn nghỉ việc. Không thể phân công chủ nhiệm.', 409);
         }
 
-        const candidateMatchIds = [canonicalTeacherId, employee._id].filter(Boolean);
+        // NOTE: Mỗi giáo viên chỉ được làm GV Chủ nhiệm chính (homeroom) tối đa 1 lớp đang hoạt động/năm học;
+        // giáo viên đang làm phụ lớp (support) ở lớp khác vẫn được phép bổ nhiệm làm chủ nhiệm lớp mới.
+        const candidateMatchIds = [canonicalTeacherId, employee?._id].filter(Boolean);
         const alreadyAssignedOtherClass = await Classroom.findOne({
           _id: { $ne: classroom._id },
           schoolYear: classroom.schoolYear,
           status: 'active',
           $or: [
             { homeroomTeacherId: { $in: candidateMatchIds } },
-            { teachers: { $elemMatch: { teacherId: { $in: candidateMatchIds }, role: { $in: ['homeroom', 'support'] } } } }
+            { teachers: { $elemMatch: { teacherId: { $in: candidateMatchIds }, role: 'homeroom' } } }
           ],
           ...tenantFilter
         }).session(session).select('name');
@@ -478,7 +482,7 @@ const assignHomeroomTeacher = async (req, res) => {
         classroom.teachers = (classroom.teachers || []).filter((assignment) =>
           assignment.role !== 'homeroom'
           && String(assignment.teacherId) !== String(canonicalTeacherId)
-          && String(assignment.teacherId) !== String(employee._id)
+          && (!employee?._id || String(assignment.teacherId) !== String(employee._id))
         );
         classroom.teachers.push({
           teacherId: canonicalTeacherId,
@@ -487,6 +491,29 @@ const assignHomeroomTeacher = async (req, res) => {
           assignedAt: new Date()
         });
         classroom.homeroomTeacherId = canonicalTeacherId;
+
+        // Khi cấp Toàn trường bổ nhiệm GVCN vào lớp thuộc một phân hiệu cụ thể, đồng bộ luôn phân hiệu của GVCN theo lớp chủ nhiệm
+        if (!campusCtx.isBranchLocked && validClassCampus?.code) {
+          await User.updateOne(
+            { _id: canonicalTeacherId, ...tenantFilter },
+            {
+              $set: {
+                campus: validClassCampus.name,
+                campusCode: validClassCampus.code,
+                'employeeInfo.campus': validClassCampus.name,
+                'employeeInfo.campusCode': validClassCampus.code
+              }
+            },
+            sessionOpt
+          );
+          if (employee?._id) {
+            await Employee.updateOne(
+              { _id: employee._id, ...tenantFilter },
+              { $set: { campus: validClassCampus.name, campusCode: validClassCampus.code } },
+              sessionOpt
+            );
+          }
+        }
       } else {
         classroom.teachers = (classroom.teachers || []).filter((assignment) => assignment.role !== 'homeroom');
         classroom.homeroomTeacherId = null;
@@ -518,10 +545,9 @@ const assignHomeroomTeacher = async (req, res) => {
               .lean(),
             Employee.find({
               userId: { $in: cleanSupportIds },
-              status: 'active',
               ...tenantFilter
             })
-              .select('_id userId fullName position payrollRole campus campusCode')
+              .select('_id userId fullName position payrollRole campus campusCode status')
               .session(session)
               .lean(),
             Employee.find({
@@ -542,21 +568,23 @@ const assignHomeroomTeacher = async (req, res) => {
           for (const sid of cleanSupportIds) {
             if (userById.has(sid)) {
               const u = userById.get(sid);
-              const e = empByUserId.get(sid);
-              if (!e) throw error('Giáo viên phụ lớp phải có hồ sơ nhân sự đang làm việc (active)', 422);
+              const e = empByUserId.get(sid) || null;
+              if (e && e.status !== 'active') {
+                throw error('Giáo viên phụ lớp phải có hồ sơ nhân sự đang làm việc (active)', 422);
+              }
               if (isExcludedFromClassroomAssignment(u, e)) {
                 throw error('Ban Giám hiệu, Tổng phụ trách và Quản trị trường không trực tiếp phụ trách đứng lớp', 422);
               }
               if (
                 campusCtx.isBranchLocked &&
-                !recordMatchesCampus(validClassCampus.campus, e.campus || u.employeeInfo?.campus, e.campusCode || u.employeeInfo?.campusCode)
+                !recordMatchesCampus(validClassCampus.campus, e?.campus || u.employeeInfo?.campus, e?.campusCode || u.employeeInfo?.campusCode)
               ) {
                 throw error(`Không thể phân công giáo viên phụ lớp thuộc phân hiệu khác vào lớp thuộc "${validClassCampus.name}"`, 403);
               }
-              involvedEmpIds.push(e._id);
+              if (e?._id) involvedEmpIds.push(e._id);
               resolvedSupportMap.set(String(u._id), {
                 teacherId: u._id,
-                teacherName: u.profile?.fullName || e.fullName || u.username
+                teacherName: u.profile?.fullName || e?.fullName || u.username
               });
             } else if (empById.has(sid)) {
               const e = empById.get(sid);
@@ -641,9 +669,19 @@ const assignHomeroomTeacher = async (req, res) => {
       return classroom;
     });
 
+    const supportCount = (savedClassroom.teachers || []).filter((t) => t.role === 'support').length;
+    const hasHomeroom = Boolean(savedClassroom.homeroomTeacherId);
+    const summaryMsg = hasHomeroom
+      ? (supportCount > 0
+          ? `Đã lưu phân công lớp ${savedClassroom.name}: 1 GV chủ nhiệm & ${supportCount} GV phụ lớp.`
+          : `Đã phân công giáo viên chủ nhiệm cho lớp ${savedClassroom.name}.`)
+      : (supportCount > 0
+          ? `Đã lưu phân công ${supportCount} giáo viên phụ lớp cho lớp ${savedClassroom.name} (chưa gán GVCN).`
+          : `Đã gỡ phân công giáo viên của lớp ${savedClassroom.name}.`);
+
     res.json({
       success: true,
-      message: req.body?.teacherId ? 'Đã phân công giáo viên chủ nhiệm.' : 'Đã bỏ phân công giáo viên chủ nhiệm.',
+      message: summaryMsg,
       data: savedClassroom
     });
   } catch (err) {
@@ -728,36 +766,70 @@ const listTeacherCandidates = async (req, res) => {
       ? mergeFilterWithCampus({ ...tenantFilter, status: 'active' }, buildCampusMongoCondition(targetCampus))
       : { ...tenantFilter, status: 'active' };
 
-    const [teachers, activeEmployees, activeClassrooms] = await Promise.all([
+    const [teachers, allTenantEmployees, activeEmployees, activeClassrooms] = await Promise.all([
       User.find({ ...tenantFilter, role: 'teacher', status: 'active' })
         .select('_id username role status profile.fullName employeeInfo.position employeeInfo.campus employeeInfo.campusCode')
         .sort({ 'profile.fullName': 1, username: 1 })
         .lean(),
+      Employee.find({ ...tenantFilter })
+        .select('_id userId fullName employeeCode position payrollRole campus campusCode status')
+        .lean(),
       Employee.find(employeeFilter)
-        .select('_id userId fullName employeeCode position payrollRole campus campusCode')
+        .select('_id userId fullName employeeCode position payrollRole campus campusCode status')
         .sort({ fullName: 1 })
         .lean(),
-      Classroom.find({ ...tenantFilter, status: 'active', homeroomTeacherId: { $ne: null } })
-        .select('_id name fullName homeroomTeacherId schoolYear')
+      Classroom.find({ ...tenantFilter, status: 'active' })
+        .select('_id name fullName homeroomTeacherId teachers schoolYear campus campusCode')
         .lean()
     ]);
 
-    const homeroomClassByTeacherId = new Map(
-      activeClassrooms.map((c) => [String(c.homeroomTeacherId), { _id: c._id, name: c.name, fullName: c.fullName, schoolYear: c.schoolYear }])
-    );
+    const homeroomClassByTeacherId = new Map();
+    const supportClassesByTeacherId = new Map();
+    for (const c of activeClassrooms) {
+      if (c.homeroomTeacherId) {
+        homeroomClassByTeacherId.set(String(c.homeroomTeacherId), {
+          _id: c._id,
+          name: c.name,
+          fullName: c.fullName,
+          schoolYear: c.schoolYear,
+          campus: c.campus || 'Cơ sở chính'
+        });
+      }
+      for (const entry of c.teachers || []) {
+        const tid = String(entry.teacherId || '');
+        if (!tid) continue;
+        if (entry.role === 'homeroom' && !homeroomClassByTeacherId.has(tid)) {
+          homeroomClassByTeacherId.set(tid, {
+            _id: c._id,
+            name: c.name,
+            fullName: c.fullName,
+            schoolYear: c.schoolYear,
+            campus: c.campus || 'Cơ sở chính'
+          });
+        } else if (entry.role === 'support') {
+          if (!supportClassesByTeacherId.has(tid)) supportClassesByTeacherId.set(tid, []);
+          supportClassesByTeacherId.get(tid).push({ _id: c._id, name: c.name, campus: c.campus || 'Cơ sở chính' });
+        }
+      }
+    }
 
-    const empByUserId = new Map(
-      activeEmployees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), emp])
+    const anyEmpByUserId = new Map(
+      allTenantEmployees.filter((emp) => emp.userId).map((emp) => [String(emp.userId), emp])
     );
     const linkedCandidates = teachers
       .filter((t) => {
-        const emp = empByUserId.get(String(t._id));
-        if (!emp) return false;
+        const emp = anyEmpByUserId.get(String(t._id)) || null;
+        if (emp && emp.status !== 'active') return false;
         if (isExcludedFromClassroomAssignment(t, emp)) return false;
+        if (targetCampus) {
+          const cName = emp?.campus || t.employeeInfo?.campus || 'Cơ sở chính';
+          const cCode = emp?.campusCode || t.employeeInfo?.campusCode || '';
+          if (!recordMatchesCampus(targetCampus, cName, cCode)) return false;
+        }
         return true;
       })
       .map((t) => {
-        const emp = empByUserId.get(String(t._id));
+        const emp = anyEmpByUserId.get(String(t._id)) || null;
         return {
           _id: t._id,
           employeeId: emp?._id || null,
@@ -769,7 +841,9 @@ const listTeacherCandidates = async (req, res) => {
           employeeCode: emp?.employeeCode || '',
           position: emp?.position || t.employeeInfo?.position || 'teacher',
           campus: emp?.campus || t.employeeInfo?.campus || 'Cơ sở chính',
-          currentHomeroomClass: homeroomClassByTeacherId.get(String(t._id)) || null
+          campusCode: emp?.campusCode || t.employeeInfo?.campusCode || '',
+          currentHomeroomClass: homeroomClassByTeacherId.get(String(t._id)) || null,
+          currentSupportClasses: supportClassesByTeacherId.get(String(t._id)) || []
         };
       });
 
@@ -792,7 +866,9 @@ const listTeacherCandidates = async (req, res) => {
         employeeCode: emp.employeeCode || '',
         position: emp.position || 'teacher',
         campus: emp.campus || 'Cơ sở chính',
-        currentHomeroomClass: homeroomClassByTeacherId.get(String(emp._id)) || null
+        campusCode: emp.campusCode || '',
+        currentHomeroomClass: homeroomClassByTeacherId.get(String(emp._id)) || null,
+        currentSupportClasses: supportClassesByTeacherId.get(String(emp._id)) || []
       }));
 
     const data = [...linkedCandidates, ...unlinkedCandidates];

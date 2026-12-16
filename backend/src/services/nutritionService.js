@@ -1255,7 +1255,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 { attendDate: { $gte: dayStart, $lt: dayEnd } }
             ]
         })
-            .select('studentId classroomId status checkInTime updatedAt createdAt')
+            .select('studentId classroomId status checkInTime checkOutTime skipAfternoonSnack updatedAt createdAt')
             .lean(),
         StudentLeaveRequest.find({
             ...tenantFilter,
@@ -1400,6 +1400,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                     ...compactStudent,
                     status: attendance.status,
                     checkInAt,
+                    skipAfternoonSnack: Boolean(attendance.skipAfternoonSnack),
                     mealProvisionMode: student.mealProvisionMode || 'school_kitchen'
                 });
                 if (attendance.status === 'late') lateStudents += 1;
@@ -1431,6 +1432,9 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
 
         const presentIdSet = new Set(presentStudents.map((s) => String(s.studentId)));
         const bringOwnMealPresentSet = new Set(bringOwnMealPresentStudents.map((s) => String(s.studentId)));
+        const earlyCheckoutAfternoonSkipSet = new Set(
+            presentStudents.filter((s) => s.skipAfternoonSnack).map((s) => String(s.studentId))
+        );
         const baseProjectedExcludedSet = new Set();
         classStudents.forEach((st) => {
             const sid = String(st._id);
@@ -1461,7 +1465,8 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 }
             });
 
-            const excludedSet = new Set([...bringOwnMealPresentSet, ...cancelledEventStudentIds]);
+            const mealSpecificEarlySkip = mealKey === 'afternoonSnack' ? earlyCheckoutAfternoonSkipSet : new Set();
+            const excludedSet = new Set([...bringOwnMealPresentSet, ...cancelledEventStudentIds, ...mealSpecificEarlySkip]);
             const kitchenServings = Math.max(0, presentStudents.length - excludedSet.size);
             const projectedMealServings = Math.max(0, classStudents.length - projectedMealExcludedSet.size);
 
@@ -1513,6 +1518,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 excludedTotalCount: excludedSet.size,
                 projectedExcludedCount: projectedMealExcludedSet.size,
                 cancelledByEventCount: cancelledEventStudentIds.size,
+                earlyCheckoutSkipCount: mealSpecificEarlySkip.size,
                 bringOwnMealCount: [...bringOwnMealPresentSet].filter((id) => !cancelledEventStudentIds.has(id)).length,
                 isEntireClassCancelled: approvedCancellations.some(
                     (c) => c.scope === 'entire_class' && (c.cancelledMeals || []).includes(mealKey)
@@ -1706,12 +1712,25 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 const info = item.mealBreakdown?.[mealKey] || {};
                 sum.kitchenServings += info.kitchenServings || 0;
                 sum.projectedServings += info.projectedServings || 0;
+                sum.standardServingsCount += info.standardServingsCount || 0;
                 sum.allergyTrays += info.allergyTraysCount || 0;
+                sum.allergyTraysCount += info.allergyTraysCount || 0;
                 sum.projectedAllergyTrays += info.projectedAllergyTraysCount || 0;
                 sum.excludedServings += info.excludedTotalCount || 0;
                 sum.projectedExcludedServings += info.projectedExcludedCount || 0;
+                sum.earlyCheckoutSkipCount += info.earlyCheckoutSkipCount || 0;
                 return sum;
-            }, { kitchenServings: 0, projectedServings: 0, allergyTrays: 0, projectedAllergyTrays: 0, excludedServings: 0, projectedExcludedServings: 0 });
+            }, {
+                kitchenServings: 0,
+                projectedServings: 0,
+                standardServingsCount: 0,
+                allergyTrays: 0,
+                allergyTraysCount: 0,
+                projectedAllergyTrays: 0,
+                excludedServings: 0,
+                projectedExcludedServings: 0,
+                earlyCheckoutSkipCount: 0
+            });
             return acc;
         }, {}),
         totalBringOwnMealStudents: classBreakdown.reduce((sum, item) => sum + item.bringOwnMealCount, 0),

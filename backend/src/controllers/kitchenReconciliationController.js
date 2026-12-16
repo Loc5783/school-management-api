@@ -1,4 +1,6 @@
 const MealServing = require('../models/zone5_nutrition/MealServing');
+const StudentAttendance = require('../models/zone3_school/StudentAttendance');
+const Student = require('../models/zone3_school/Student');
 const KitchenDayClosing = require('../models/zone5_nutrition/KitchenDayClosing');
 const InventoryTransaction = require('../models/zone5_nutrition/InventoryTransaction');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -334,6 +336,42 @@ const closeReconciliation = async (req, res) => {
             });
         }
 
+        const tenantFilter = buildTenantFilter(req);
+        const scopedClassroomIds = report.rows.filter((r) => r.isScopedForMenu).map((r) => r.classroomId);
+        let studentMealSnapshot = [];
+        if (scopedClassroomIds.length > 0) {
+            const dayStart = startOfWorkDate(dateKey);
+            const dayEnd = startOfWorkDate(addWorkDays(dateKey, 1));
+            const [attRows, stuRows] = await Promise.all([
+                StudentAttendance.find({
+                    ...tenantFilter,
+                    classroomId: { $in: scopedClassroomIds },
+                    status: { $in: ['present', 'late'] },
+                    $or: [{ attendanceDateKey: dateKey }, { attendDate: { $gte: dayStart, $lt: dayEnd } }]
+                })
+                    .select('studentId studentName classroomId className skipAfternoonSnack')
+                    .lean(),
+                Student.find({
+                    ...tenantFilter,
+                    classroomId: { $in: scopedClassroomIds },
+                    mealProvisionMode: 'bring_own_meal'
+                })
+                    .select('_id')
+                    .lean()
+            ]);
+            const bringOwnSet = new Set(stuRows.map((s) => String(s._id)));
+            studentMealSnapshot = attRows
+                .filter((a) => !bringOwnSet.has(String(a.studentId)))
+                .map((a) => ({
+                    studentId: a.studentId,
+                    studentName: a.studentName,
+                    classroomId: a.classroomId,
+                    className: a.className,
+                    ateLunch: true,
+                    ateAfternoonSnack: !a.skipAfternoonSnack
+                }));
+        }
+
         const persistedNote = composeClosingNote(note, report.warnings);
         const closing = await KitchenDayClosing.create({
             tenantId: req.tenantId || req.user?.tenantId,
@@ -344,6 +382,7 @@ const closeReconciliation = async (req, res) => {
             closedBy: req.user._id,
             leftoverCookedCount,
             disposedCookedCount,
+            studentMealSnapshot,
             rows: report.rows.map((row) => ({
                 classroomId: row.classroomId,
                 className: row.className,

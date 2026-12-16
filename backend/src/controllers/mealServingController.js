@@ -6,6 +6,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const { calculateDailyServingPlan, checkAllergyAndDiseaseConflicts } = require('../services/nutritionService');
 const { getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('../services/schoolDataAccessService');
 const { getWorkDate, isValidWorkDate, startOfWorkDate, addWorkDays } = require('../utils/dateHelpers');
+const { publishCampusRealtimeEvent } = require('../services/realtimeCampusEventHubService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
     findCampusInTenant,
@@ -56,14 +57,20 @@ const ensureOpenDay = async (date, req = null, targetCampus = null) => {
 const ensureClassroom = async (classroomId, req = null) => {
     if (!mongoose.isValidObjectId(classroomId)) throw fail('Lớp không hợp lệ');
     const filter = { _id: classroomId, status: 'active', ...(req ? buildTenantFilter(req) : {}) };
-    const classroom = await Classroom.findOne(filter).select('name campus campusCode').lean();
+    const classroom = await Classroom.findOne(filter).select('name campus campusCode homeroomTeacherId teachers').lean();
     if (!classroom) throw fail('Không tìm thấy lớp đang hoạt động', 404);
     let targetCampus = null;
-    if (req) {
+    const uid = String(req?.user?._id || '');
+    const isAssignedTeacher =
+        req?.user?.role === 'teacher' &&
+        uid &&
+        (String(classroom.homeroomTeacherId || '') === uid ||
+            (Array.isArray(classroom.teachers) && classroom.teachers.some((t) => String(t?.teacherId || '') === uid)));
+    if (req && !isAssignedTeacher) {
         const verified = assertCampusWriteAccess(req, classroom.campusCode || classroom.campus);
         targetCampus = verified.campus;
     } else {
-        targetCampus = findCampusInTenant(null, classroom.campusCode || classroom.campus);
+        targetCampus = findCampusInTenant(req?.tenant || null, classroom.campusCode || classroom.campus);
     }
     return { ...classroom, targetCampus };
 };
@@ -131,6 +138,16 @@ const recordCooked = async (req, res) => {
         record.cookedBy = req.user._id;
         record.history.push({ action: 'cooked', count, note, userId: req.user._id });
         await record.save();
+        const tid = req.tenantId || req.user?.tenantId;
+        if (tid) {
+            publishCampusRealtimeEvent(tid, {
+                type: 'KITCHEN_SERVING_SYNC',
+                category: 'KITCHEN_SERVING_SYNC',
+                tone: 'info',
+                title: 'Bếp đã nấu suất ăn',
+                message: `Bếp đã ghi nhận nấu ${count} suất cho lớp ${classroom.name}.`
+            });
+        }
         res.json({ success: true, data: record });
     } catch (error) { sendError(res, error); }
 };
@@ -155,6 +172,16 @@ const recordDelivered = async (req, res) => {
         record.deliveredAt = new Date();
         record.history.push({ action: 'delivered', count, note, userId: req.user._id });
         await record.save();
+        const tid = req.tenantId || req.user?.tenantId;
+        if (tid) {
+            publishCampusRealtimeEvent(tid, {
+                type: 'KITCHEN_SERVING_SYNC',
+                category: 'KITCHEN_SERVING_SYNC',
+                tone: 'info',
+                title: 'Bếp đã giao suất ăn xuống lớp',
+                message: `Bếp vừa bàn giao ${count} suất ăn xuống lớp ${classroom.name}.`
+            });
+        }
         res.json({ success: true, data: record });
     } catch (error) { sendError(res, error); }
 };
@@ -179,6 +206,16 @@ const confirmReceived = async (req, res) => {
         record.receivedAt = new Date();
         record.history.push({ action: 'received', count, note, userId: req.user._id });
         await record.save();
+        const tid = req.tenantId || req.user?.tenantId;
+        if (tid) {
+            publishCampusRealtimeEvent(tid, {
+                type: 'KITCHEN_SERVING_SYNC',
+                category: 'KITCHEN_SERVING_SYNC',
+                tone: 'info',
+                title: 'Lớp đã xác nhận nhận suất',
+                message: `Lớp ${classroom.name} đã xác nhận nhận ${count} suất ăn.`
+            });
+        }
         res.json({ success: true, data: record });
     } catch (error) { sendError(res, error); }
 };

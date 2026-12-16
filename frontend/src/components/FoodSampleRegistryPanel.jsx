@@ -681,6 +681,7 @@ export default function FoodSampleRegistryPanel({ canManageSamples = false, onFe
       'vice_principal',
       'general_supervisor',
       'head_teacher',
+      'youth_leader',
       'nurse',
       'head_chef',
       'chef',

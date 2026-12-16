@@ -57,8 +57,29 @@
 .chef-class-count span { color: #7184a1; font-size: 11px; }
 .chef-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .chef-loading { padding: 30px; color: #667b9d; }
-@media (max-width: 1050px) { .chef-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .chef-toolbar, .chef-toolbar-actions, .chef-section-heading { align-items: stretch; flex-direction: column; }.chef-metrics { grid-template-columns: 1fr 1fr; }.chef-warning-list article { grid-template-columns: 1fr; }.chef-class-list, .chef-menu-list, .chef-meal-list { grid-template-columns: 1fr; } }
+@media (max-width: 1050px) {
+  .chef-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chef-tab-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    padding: 9px 11px;
+  }
+  .chef-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  .chef-toolbar, .chef-toolbar-actions, .chef-section-heading { align-items: stretch; flex-direction: column; }
+  .chef-metrics { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chef-metric { padding: 14px; }
+  .chef-metric strong { font-size: 26px; }
+  .chef-warning-list article { grid-template-columns: 1fr; }
+  .chef-class-list, .chef-menu-list, .chef-meal-list { grid-template-columns: 1fr; }
+}
 
 /* ============================================================================
    BÀN LÀM VIỆC BẾP TRƯỞNG — 5 TAB RÕ RÀNG & QUẢN LÝ TỔ BẾP
@@ -77,8 +98,8 @@
 }
 
 .chef-metric-team {
-  background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%) !important;
-  border-color: #BFDBFE !important;
+  background: linear-gradient(135deg, #F5FBE9 0%, #FFFDF8 100%) !important;
+  border-color: #C7E59F !important;
 }
 
 .chef-tab-bar {

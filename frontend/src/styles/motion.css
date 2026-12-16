@@ -83,16 +83,15 @@
   will-change: transform;
 }
 .brand:hover .brand-mark {
-  transform: scale(1.12) rotate(16deg);
-  box-shadow: 0 0 18px rgba(245, 158, 11, 0.45);
+  transform: scale(1.05);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
 }
 
-/* Sidebar Nav Links */
+/* Sidebar Nav Links (mượt, không xê dịch ngang làm cắt chữ) */
 .sidebar .nav-link,
 .sidebar .nav-sub-link {
   position: relative;
   transition:
-    transform var(--hn-dur-fast) var(--hn-ease-smooth),
     background-color var(--hn-dur-fast) ease,
     color var(--hn-dur-fast) ease,
     border-color var(--hn-dur-fast) ease,
@@ -101,38 +100,37 @@
 
 .sidebar .nav-link:hover,
 .sidebar .nav-sub-link:hover {
-  transform: translateX(6px);
-  background: rgba(255, 255, 255, 0.18) !important;
+  transform: none;
+  background: rgba(255, 255, 255, 0.16) !important;
   border-color: rgba(255, 255, 255, 0.22) !important;
 }
 
 .sidebar .nav-link:active,
 .sidebar .nav-sub-link:active {
-  transform: translateX(5px) scale(0.98);
+  transform: scale(0.99);
 }
 
 /* Trạng thái Active với Rim Light & Shadow */
 .sidebar .nav-link.active,
 .sidebar .nav-sub-link.active {
-  transform: translateX(5px);
+  transform: none;
   box-shadow:
-    0 4px 14px rgba(20, 35, 70, 0.12),
+    0 4px 12px rgba(20, 35, 70, 0.10),
     var(--hn-rim-light) !important;
   font-weight: 700;
 }
 
-/* Thanh chỉ báo bên trái cho Nav link active */
+/* Thanh chỉ báo bên trái gọn bên trong viền Nav link active */
 .sidebar .nav-link.active::before,
 .sidebar .nav-sub-link.active::before {
   content: '';
   position: absolute;
-  left: -8px;
-  top: 25%;
-  height: 50%;
-  width: 4px;
+  left: 3px;
+  top: 24%;
+  height: 52%;
+  width: 3.5px;
   border-radius: 4px;
   background: #237B3D;
-  box-shadow: 0 0 8px rgba(35, 123, 61, 0.45);
 }
 
 /* Accordion Headers */
@@ -291,22 +289,21 @@
 }
 
 .stat-card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-2px);
   border-color: rgba(78, 179, 58, 0.45) !important;
   box-shadow: var(--hn-shadow-card-hover), var(--hn-rim-light) !important;
 }
 
-/* Icon phóng to và xoay nảy khi hover thẻ */
+/* Icon nâng nhẹ tinh tế khi hover thẻ (bỏ xoay nghiêng gây rối mắt) */
 .stat-icon {
   transition:
-    transform 0.45s var(--hn-ease-spring),
+    transform 0.25s var(--hn-ease-smooth),
     box-shadow var(--hn-dur-normal) ease !important;
-  will-change: transform;
 }
 
 .stat-card:hover .stat-icon {
-  transform: scale(1.16) rotate(12deg);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
+  transform: scale(1.05);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.06);
 }
 
 /* ============================================================================
@@ -336,11 +333,11 @@
     border-color var(--hn-dur-fast) ease !important;
 }
 .quick-action:hover {
-  transform: translateX(5px);
+  transform: translateY(-1px);
   background: #FFFDF7 !important;
 }
 .quick-action:hover .quick-icon {
-  transform: scale(1.12) rotate(8deg);
+  transform: scale(1.05);
 }
 .quick-action .quick-icon {
   transition: transform 0.35s var(--hn-ease-spring);
@@ -377,7 +374,7 @@
 
 .button-primary:hover:not(:disabled),
 .btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px) !important;
+  transform: translateY(-1px) !important;
   box-shadow: var(--hn-shadow-primary-hover), var(--hn-rim-light) !important;
 }
 
@@ -399,10 +396,20 @@
 
 .button-secondary:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled) {
-  transform: translateY(-2px) !important;
+  transform: translateY(-1px) !important;
   background: #EFF9DA !important;
   border-color: #8FD44E !important;
   box-shadow: var(--hn-shadow-sm), var(--hn-rim-light) !important;
+}
+
+/* Giữ nút thao tác trong hàng bảng đứng yên khi rê chuột để không nhảy dòng */
+.data-table td .button:hover,
+.data-table td .btn:hover,
+.finance-table td .button:hover,
+.finance-table td .btn:hover,
+.table-modern td .button:hover,
+.table-modern td .btn:hover {
+  transform: none !important;
 }
 
 .button-secondary:active:not(:disabled),

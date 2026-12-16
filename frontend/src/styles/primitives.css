@@ -1,0 +1,277 @@
+/**
+ * @fileoverview Hệ thống Thành phần Giao diện Chuẩn hóa Kindexa (`primitives.css`).
+ * - Thống nhất hệ nút bấm 4 tầng (Primary, Secondary/Outline, Soft Accent/Amber, Danger).
+ * - Khắc phục dải trắng/xám lạnh ở cột sticky cuối bảng (`.col-actions-sticky`).
+ * - Đồng nhất khoảng đệm (`.content-card`, `.modal-backdrop`) và kiểu dáng `SkeletonState` / `EmptyStateCard`.
+ */
+
+/* ==========================================================================
+ * 1. HỆ NÚT BẤM 4 TẦNG THỐNG NHẤT (.button, .btn, .na-btn)
+ * ========================================================================== */
+.button,
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 15px;
+  border-radius: 12px;
+  font-family: var(--kx-font-sans);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.button:disabled,
+.btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.button-sm,
+.btn-sm {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+/* Tầng 1: Primary (Xanh rừng Kindexa) */
+.button-primary,
+.btn-primary {
+  background: linear-gradient(135deg, #237B3D 0%, #1B6830 100%);
+  border: 1.5px solid #19612D;
+  color: #FFFFFF !important;
+}
+
+.button-primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1E6D35 0%, #155627 100%);
+  border-color: #14532D;
+}
+
+/* Tầng 2: Secondary & Outline (Kem sáng viền ấm) */
+.button-secondary,
+.btn-secondary,
+.button-outline,
+.btn-outline {
+  background: #FFFDF8;
+  border: 1.5px solid #D8CEB4;
+  color: #1E352B !important;
+}
+
+.button-secondary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.button-outline:hover:not(:disabled),
+.btn-outline:hover:not(:disabled) {
+  background: #EFF8DF !important;
+  border-color: #88CC4B !important;
+  color: #14532D !important;
+}
+
+/* Tầng 3A: Soft Emerald / Positive Operational Action */
+.button-emerald,
+.btn-emerald,
+.button-soft {
+  background: #EAF7DC;
+  border: 1.5px solid #84CC16;
+  color: #14532D !important;
+}
+
+.button-emerald:hover:not(:disabled),
+.btn-emerald:hover:not(:disabled),
+.button-soft:hover:not(:disabled) {
+  background: #DCF2C4 !important;
+  border-color: #65A30D !important;
+  color: #0F3F20 !important;
+}
+
+/* Tầng 3B: Warm Amber Accent (Thực đơn, Cảnh báo nhẹ, Lưu mẫu) */
+.button-amber,
+.btn-amber {
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #92400E !important;
+}
+
+.button-amber:hover:not(:disabled),
+.btn-amber:hover:not(:disabled) {
+  background: #FDE68A !important;
+  border-color: #D97706 !important;
+  color: #78350F !important;
+}
+
+/* Tầng 4: Danger / Destructive */
+.button-danger,
+.btn-danger {
+  background: #FFF1F2;
+  border: 1.5px solid #FDA4AF;
+  color: #BE123C !important;
+}
+
+.button-danger:hover:not(:disabled),
+.btn-danger:hover:not(:disabled) {
+  background: #FFE4E6 !important;
+  border-color: #F43F5E !important;
+  color: #9F1239 !important;
+}
+
+/* ==========================================================================
+ * 2. BẢNG DỮ LIỆU & CỘT THAO TÁC CỐ ĐỊNH (.col-actions-sticky) ĐỒNG MÀU KEM
+ * ========================================================================== */
+.data-table th.col-actions-sticky,
+.finance-table th.col-actions-sticky,
+.table-sticky-last th:last-child {
+  background: #FAF2DD !important;
+}
+
+.data-table td.col-actions-sticky,
+.finance-table td.col-actions-sticky,
+.table-sticky-last td:last-child {
+  background: #FFFDF7 !important;
+  box-shadow: -6px 0 12px -6px rgba(92, 70, 28, 0.12) !important;
+}
+
+.data-table tbody tr:hover td.col-actions-sticky,
+.finance-table tbody tr:hover td.col-actions-sticky,
+.table-sticky-last tbody tr:hover td:last-child {
+  background: #FAF3DF !important;
+}
+
+/* ==========================================================================
+ * 3. CHUẨN HÓA KHOẢNG ĐỆM CARD & HỘP THOẠI MODAL
+ * ========================================================================== */
+.modal-backdrop,
+.account-modal-backdrop,
+.report-modal-backdrop,
+.asset-modal-backdrop,
+.nutrition-modal-backdrop,
+.hik-modal-backdrop,
+.hr-journal-overlay,
+.student-excel-import-modal-overlay {
+  padding: 20px;
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop,
+  .account-modal-backdrop,
+  .report-modal-backdrop,
+  .asset-modal-backdrop,
+  .nutrition-modal-backdrop,
+  .hik-modal-backdrop,
+  .hr-journal-overlay,
+  .student-excel-import-modal-overlay {
+    padding: 12px;
+  }
+}
+
+/* ==========================================================================
+ * 4. TRẠNG THÁI TẢI SKELETON & TRẠNG THÁI TRỐNG DÙNG CHUNG
+ * ========================================================================== */
+@keyframes kxSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.kx-skeleton-wrap {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+}
+
+.kx-skeleton-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kx-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.kx-skeleton-block,
+.kx-skeleton-line {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #F3EAD3 20%, #FFFBF0 50%, #F3EAD3 80%);
+  background-size: 200% 100%;
+  animation: kxSkeletonShimmer 1.45s ease-in-out infinite;
+}
+
+.kx-skeleton-block {
+  height: 78px;
+  border: 1px solid #EAE0C7;
+  border-radius: 14px;
+}
+
+.kx-skeleton-line {
+  height: 14px;
+}
+
+.kx-skeleton-caption {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kx-text-secondary);
+}
+
+.kx-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 20px;
+  border-radius: 16px;
+  border: 1.5px dashed #DFD3B6;
+  background: #FFFDF8;
+}
+
+.kx-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #EFF9DB;
+  border: 1px solid #C9E89D;
+  color: #1E6F36;
+}
+
+.kx-empty-title {
+  margin: 2px 0 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--kx-text-primary);
+}
+
+.kx-empty-desc {
+  margin: 0;
+  max-width: 460px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--kx-text-secondary);
+}
+
+.kx-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}

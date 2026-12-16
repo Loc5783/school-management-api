@@ -357,7 +357,7 @@ function App() {
             {/* 1. Chức năng Hệ thống Trường, Phân hiệu, Tài khoản, Thiết bị & Nhật ký */}
             <Route path="/parent-accounts" element={<RoleRoute roles={['admin']}><Navigate to="/accounts?tab=parents" replace /></RoleRoute>} />
             <Route path="/accounts" element={<RoleRoute roles={['admin', 'hr']}><ModuleGateRoute moduleKey="accounts"><AccountManagement /></ModuleGateRoute></RoleRoute>} />
-            <Route path="/campuses" element={<RoleRoute roles={['admin', 'principal']}><SchoolCampusManagement /></RoleRoute>} />
+            <Route path="/campuses" element={<ExecutiveFinanceOrRoleRoute roles={['admin', 'principal']}><SchoolCampusManagement /></ExecutiveFinanceOrRoleRoute>} />
             <Route path="/classrooms" element={<ClassroomRoute><ModuleGateRoute moduleKey="classrooms"><ClassroomManagement /></ModuleGateRoute></ClassroomRoute>} />
             <Route path="/devices" element={<RoleRoute roles={['admin', 'principal', 'hr']}><ModuleGateRoute moduleKey="timekeeping"><SchoolDeviceSettings /></ModuleGateRoute></RoleRoute>} />
             <Route path="/audit-logs" element={<RoleRoute roles={['admin', 'principal']}><SchoolAuditJournal /></RoleRoute>} />

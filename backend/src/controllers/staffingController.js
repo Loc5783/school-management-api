@@ -288,7 +288,7 @@ const assignClassroomStaff = async (req, res) => {
     if (!id(req.params.id)) throw fail('Lớp học không hợp lệ', 400);
     if (homeroomTeacherId && !id(homeroomTeacherId)) throw fail('Giáo viên chủ nhiệm không hợp lệ');
     if (!Array.isArray(supportTeacherIds) || supportTeacherIds.some((item) => !id(item))) throw fail('Danh sách giáo viên hỗ trợ không hợp lệ');
-    if (!Number.isInteger(Number(requiredTeachers)) || Number(requiredTeachers) < 1 || Number(requiredTeachers) > 5) throw fail('Số giáo viên định biên phải từ 1 đến 5');
+    if (!Number.isInteger(Number(requiredTeachers)) || Number(requiredTeachers) < 1 || Number(requiredTeachers) > 25) throw fail('Số giáo viên định biên phải từ 1 đến 25');
     if (!Array.isArray(teachingWeekdays) || !teachingWeekdays.length || teachingWeekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) throw fail('Ngày học trong tuần không hợp lệ');
 
     const teacherIds = [...new Set([homeroomTeacherId, ...supportTeacherIds].filter(Boolean).map(String))];
@@ -414,7 +414,10 @@ const assignClassroomStaff = async (req, res) => {
         if (existingHomeroom) throw fail(`Giáo viên này đã làm giáo viên chủ nhiệm lớp ${existingHomeroom.name} trong năm học ${classroom.schoolYear}. Mỗi giáo viên chỉ được chủ nhiệm 1 lớp/năm học.`, 409);
       }
 
-      // Double booking constraint: cannot assign teacher to overlapping classes on the same teaching weekdays
+      // Ràng buộc trùng lịch:
+      // - Giáo viên đang giữ vai trò CHỦ NHIỆM (homeroom) ở một lớp khác có ngày học trùng lịch thì không được gán sang lớp này.
+      // - Giáo viên được chọn làm CHỦ NHIỆM lớp này cũng không được đang đứng lớp khác có ngày học trùng lịch.
+      // - Riêng Giáo viên phụ lớp / Bảo mẫu / GV bộ môn (chỉ giữ vai trò 'support' ở các lớp) ĐƯỢC PHÉP hỗ trợ nhiều lớp cùng tuần.
       const conflicts = canonicalTeacherIds.length
         ? await Classroom.find({
             _id: { $ne: classroom._id },
@@ -423,7 +426,7 @@ const assignClassroomStaff = async (req, res) => {
             ...tenantFilter,
             $or: [
               { homeroomTeacherId: { $in: canonicalTeacherIds } },
-              { teachers: { $elemMatch: { teacherId: { $in: canonicalTeacherIds }, role: { $in: ['homeroom', 'support'] } } } }
+              { teachers: { $elemMatch: { teacherId: { $in: canonicalTeacherIds }, role: 'homeroom' } } }
             ]
           }).session(session).select('name teachingWeekdays').lean()
         : [];

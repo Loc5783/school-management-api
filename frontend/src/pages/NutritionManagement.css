@@ -158,6 +158,13 @@
 .nutrition-module .p-4 { padding: 16px !important; }
 .nutrition-module .p-6 { padding: 24px !important; }
 .nutrition-module .p-12 { padding: 48px !important; }
+@media (max-width: 640px) {
+  .nutrition-module .p-6 { padding: 14px !important; }
+  .nutrition-module .p-12 { padding: 20px !important; }
+  .nutrition-finance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nutrition-finance-grid { grid-template-columns: 1fr; }
+  .nutrition-finance-hero { flex-direction: column; align-items: stretch; padding: 16px; }
+}
 .nutrition-module .px-2 { padding-left: 8px !important; padding-right: 8px !important; }
 .nutrition-module .px-3 { padding-left: 12px !important; padding-right: 12px !important; }
 .nutrition-module .px-4 { padding-left: 16px !important; padding-right: 16px !important; }
@@ -202,9 +209,9 @@
 .nutrition-module .bg-gray-100 { background: #f3f4f6 !important; }
 .nutrition-module .bg-gray-200 { background: #e5e7eb !important; }
 .nutrition-module .bg-indigo-50 { background: #EFFBD9 !important; }
-.nutrition-module .bg-indigo-50\/40 { background: rgba(238, 242, 255, .6) !important; }
-.nutrition-module .bg-indigo-50\/70 { background: rgba(238, 242, 255, .85) !important; }
-.nutrition-module .bg-indigo-200\/60 { background: rgba(199, 210, 254, .6) !important; }
+.nutrition-module .bg-indigo-50\/40 { background: rgba(239, 251, 217, .65) !important; }
+.nutrition-module .bg-indigo-50\/70 { background: rgba(239, 251, 217, .88) !important; }
+.nutrition-module .bg-indigo-200\/60 { background: rgba(190, 232, 148, .6) !important; }
 .nutrition-module .bg-amber-50 { background: #fffbeb !important; }
 .nutrition-module .bg-emerald-50 { background: #ecfdf5 !important; }
 .nutrition-module .bg-emerald-100 { background: #d1fae5 !important; }
@@ -238,7 +245,7 @@
 .nutrition-module .text-indigo-600 { color: #237B3D !important; }
 .nutrition-module .text-indigo-700 { color: #1B6B32 !important; }
 .nutrition-module .text-indigo-800 { color: #18622D !important; }
-.nutrition-module .text-indigo-900 { color: #312e81 !important; }
+.nutrition-module .text-indigo-900 { color: #14532D !important; }
 .nutrition-module .text-amber-600 { color: #d97706 !important; }
 .nutrition-module .text-amber-700 { color: #b45309 !important; }
 .nutrition-module .text-amber-800 { color: #92400e !important; }
@@ -252,7 +259,7 @@
 .nutrition-module .text-rose-900 { color: #881337 !important; }
 .nutrition-module input,
 .nutrition-module select,
-.nutrition-module textarea { outline: 0; font: 500 13px 'DM Sans', Arial, sans-serif; color: #21365A; background: #FFFDF9; }
+.nutrition-module textarea { outline: 0; font: 500 13.5px var(--kx-font-sans); color: #21365A; background: #FFFDF9; }
 .nutrition-module input:focus,
 .nutrition-module select:focus,
 .nutrition-module textarea:focus { border-color: #237B3D !important; box-shadow: 0 0 0 3px rgba(116, 204, 43, 0.22); }
@@ -265,15 +272,15 @@
 .nutrition-modal-note { margin: 6px 0 18px; color: #71809a; font-size: 12px; line-height: 1.55; }
 .nutrition-menu-builder { display: grid; gap: 12px; }
 .nutrition-menu-day { border: 1px solid #e4eaf3; border-radius: 10px; overflow: hidden; }
-.nutrition-menu-day header { display: flex; align-items: center; justify-content: space-between; padding: 9px 13px; color: #344982; background: #f3f5ff; font-size: 12px; }
+.nutrition-menu-day header { display: flex; align-items: center; justify-content: space-between; padding: 9px 13px; color: #16582A; background: #F4FBE8; font-size: 12px; }
 .nutrition-menu-day header span { color: #7a879e; font-size: 11px; }
 .nutrition-menu-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 12px; }
 .nutrition-menu-fields label { color: #64718a; font-size: 10px; font-weight: 700; }
 .nutrition-menu-fields select { display: block; width: 100%; min-height: 74px; margin-top: 5px; padding: 4px 8px; border: 1px solid #dce4ef; border-radius: 7px; font-size: 11px; }
 .nutrition-menu-fields option { padding: 4px 2px; }
 .nutrition-multiselect-hint { display: block; margin-top: 4px; color: #8a97ab; font-size: 10px; font-weight: 500; }
-.nutrition-day-edit { width: 100%; padding: 8px 10px; border: 1px solid #cfd8ff; border-radius: 7px; color: #4155c5; background: #f6f7ff; font-size: 11px; font-weight: 700; cursor: pointer; }
-.nutrition-day-edit:hover { background: #eaedff; }
+.nutrition-day-edit { width: 100%; padding: 8px 10px; border: 1px solid #B7E28A; border-radius: 7px; color: #166534; background: #F4FBE8; font-size: 11px; font-weight: 700; cursor: pointer; }
+.nutrition-day-edit:hover { background: #E4F5CB; }
 .nutrition-class-alerts { padding: 12px 14px; border: 1px solid #fed7aa; border-radius: 8px; color: #7c3e12; background: #fff7ed; font-size: 11px; line-height: 1.45; }
 .nutrition-class-alerts--clear { border-color: #b7e4d0; color: #267253; background: #effcf6; }
 .nutrition-class-alerts h4 { margin: 0 0 3px; color: #8a3f0d; font-size: 12px; }
@@ -287,7 +294,7 @@
 .nutrition-allergen-fieldset > p { margin: 0 0 9px; color: #8894a7; font-size: 10px; line-height: 1.45; }
 .nutrition-allergen-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
 .nutrition-allergen-options label { display: flex; align-items: center; gap: 6px; color: #52607a; font-size: 11px; }
-.nutrition-allergen-options input { width: 14px; height: 14px; accent-color: #4f61d9; }
+.nutrition-allergen-options input { width: 14px; height: 14px; accent-color: #1E6F36; }
 .nutrition-module .hover\:bg-emerald-700:hover { background: #047857 !important; }
 .nutrition-module .hover\:bg-gray-300:hover { background: #d1d5db !important; }
 .nutrition-module .hover\:bg-gray-50\/50:hover { background: rgba(249, 250, 251, .5) !important; }

@@ -23,17 +23,17 @@ const currentStep = (inspection) => {
 
 const isLiquidDish = (dishName = '') => /\b(canh|súp|sup|cháo|chao|sữa|sua|nước|nuoc|chè|che|bún|phở|miến|bánh canh)\b/i.test(String(dishName));
 
-export default function KitchenSafetyPanel({ date, role }) {
+export default function KitchenSafetyPanel({ date, role, campus = '' }) {
   const [data, setData] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [sampleDrafts, setSampleDrafts] = useState({});
   const [state, setState] = useState({ loading: true, saving: false, error: '', notice: '' });
   const canWrite = (role === 'chef' || role === 'admin') && date === today();
   const load = useCallback(async () => {
-    const response = await getKitchenSafetyDay(date);
+    const response = await getKitchenSafetyDay(date, campus && campus !== 'all' ? { campus } : {});
     setData(response.data.data);
     setState((old) => ({ ...old, loading: false, error: '' }));
-  }, [date]);
+  }, [date, campus]);
   useEffect(() => {
     const timer = window.setTimeout(() => { load().catch((error) => { setData(null); setState((old) => ({ ...old, loading: false, error: kitchenErrorMessage(error, 'Không tải được sổ an toàn thực phẩm.') })); }); }, 0);
     return () => window.clearTimeout(timer);

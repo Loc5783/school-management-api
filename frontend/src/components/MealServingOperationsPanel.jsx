@@ -21,6 +21,7 @@ const today = () =>
 export default function MealServingOperationsPanel({
   role,
   date: providedDate,
+  campus = '',
   classes: providedClasses,
   publishedClassIds = null
 }) {
@@ -34,14 +35,15 @@ export default function MealServingOperationsPanel({
   const canEdit = date === today();
 
   const load = useCallback(async () => {
+    const campusParams = campus && campus !== 'all' ? { campus } : {};
     const [operations, plan] = await Promise.all([
-      getMealServingOperations(date),
-      providedClasses ? Promise.resolve(null) : getDailyServingPlan(date)
+      getMealServingOperations(date, campusParams),
+      providedClasses ? Promise.resolve(null) : getDailyServingPlan(date, campusParams)
     ]);
     setRecords(operations.data.data || []);
     setClasses(providedClasses || plan.data.data?.classBreakdown || []);
     setState((old) => ({ ...old, loading: false, error: '' }));
-  }, [date, providedClasses]);
+  }, [date, campus, providedClasses]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -114,6 +116,54 @@ export default function MealServingOperationsPanel({
     }
   };
 
+  const handleBulkKitchenAction = async (bulkAction) => {
+    if (state.saving || !canEdit) return;
+    const eligible = classes.filter((cls) => {
+      const id = String(cls.classroomId);
+      const isPub = !publishedClassIds || publishedClassIds.has(id);
+      if (!isPub) return false;
+      const rec = records.find((r) => String(r.classroomId) === id);
+      if (bulkAction === 'cooked') {
+        return (!rec || rec.cookedCount === null || rec.cookedCount === undefined) && (cls.recommendedServings || 0) > 0;
+      }
+      return rec && rec.cookedCount > 0 && !rec.deliveredAt;
+    });
+    if (!eligible.length) {
+      setState((old) => ({
+        ...old,
+        notice: bulkAction === 'cooked' ? 'Không còn lớp nào chờ ghi nhận suất đã nấu.' : 'Không còn lớp nào chờ bàn giao suất xuống lớp.',
+        error: ''
+      }));
+      return;
+    }
+    setState((old) => ({ ...old, saving: true, error: '', notice: '' }));
+    let okCount = 0;
+    let firstErr = '';
+    for (const cls of eligible) {
+      const id = String(cls.classroomId);
+      const rec = records.find((r) => String(r.classroomId) === id);
+      const count = bulkAction === 'cooked' ? Number(cls.recommendedServings || 0) : Number(rec?.cookedCount || 0);
+      try {
+        if (bulkAction === 'cooked') await recordCookedServings(id, { date, count, note: '' });
+        else await recordDeliveredServings(id, { date, count, note: '' });
+        okCount += 1;
+      } catch (err) {
+        if (!firstErr) firstErr = kitchenErrorMessage(err, `Lỗi lớp ${cls.className}`);
+      }
+    }
+    await load().catch(() => {});
+    setState((old) => ({
+      ...old,
+      saving: false,
+      error: firstErr,
+      notice: okCount > 0
+        ? (bulkAction === 'cooked'
+            ? `Đã ghi nhận nấu hàng loạt cho ${okCount} lớp theo đúng định mức báo Bếp.`
+            : `Đã xác nhận giao suất hàng loạt xuống ${okCount} lớp.`)
+        : ''
+    }));
+  };
+
   const actionButtonLabel = {
     cooked: 'Ghi nhận đã nấu',
     delivered: 'Xác nhận giao xuống lớp',
@@ -130,19 +180,41 @@ export default function MealServingOperationsPanel({
             Đối chiếu rõ ràng: Điểm danh sáng → Số suất Bếp nấu → Số suất Bếp giao → Giáo viên lớp xác nhận nhận.
           </p>
         </div>
-        {!providedDate && (
-          <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
-            Ngày phục vụ
-            <input
-              type="date"
-              value={ownDate}
-              onChange={(event) => {
-                setOwnDate(event.target.value);
-                setState((old) => ({ ...old, loading: true, error: '', notice: '' }));
-              }}
-            />
-          </label>
-        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          {canEdit && ['chef', 'admin', 'principal'].includes(role) && (
+            <>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={state.saving}
+                onClick={() => handleBulkKitchenAction('cooked')}
+              >
+                <Icon name="check" size={15} /> Chốt đã nấu hàng loạt
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={state.saving}
+                onClick={() => handleBulkKitchenAction('delivered')}
+              >
+                <Icon name="truck" size={15} /> Giao xuống lớp hàng loạt
+              </button>
+            </>
+          )}
+          {!providedDate && (
+            <label style={{ fontWeight: 700, color: '#0f172a', fontSize: '14px' }}>
+              Ngày phục vụ
+              <input
+                type="date"
+                value={ownDate}
+                onChange={(event) => {
+                  setOwnDate(event.target.value);
+                  setState((old) => ({ ...old, loading: true, error: '', notice: '' }));
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
       {state.error && (

@@ -61,7 +61,7 @@ export default function GuardOperations() {
   const isManager = ['admin', 'principal'].includes(role);
   const isSupervisor = isGeneralSupervisorTeacher(storedUser);
   const canOperateGate = ['guard', 'admin', 'principal'].includes(role);
-  const canResolveEmergency = ['guard', 'admin', 'principal', 'general_supervisor'].includes(role) || isSupervisor;
+  const canResolveEmergency = ['guard', 'admin', 'principal'].includes(role) || isSupervisor;
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTabParam = searchParams.get('tab');
 

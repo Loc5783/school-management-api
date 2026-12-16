@@ -187,6 +187,7 @@ export function PresentStudentCard({
   const [selectedPickerKey, setSelectedPickerKey] = useState(pickerCandidates[0]?.key || '__custom__');
   const [customPickerName, setCustomPickerName] = useState('');
   const [customPickerRel, setCustomPickerRel] = useState('Người thân');
+  const [skipAfternoonSnack, setSkipAfternoonSnack] = useState(false);
 
   const menuBtnRef = useRef(null);
   const portalMenuRef = useRef(null);
@@ -257,7 +258,8 @@ export function PresentStudentCard({
     await onCheckoutStudent(student, record, {
       chosenOption: chosen,
       customFullName: customPickerName.trim(),
-      customRelationship: customPickerRel.trim() || 'Người thân'
+      customRelationship: customPickerRel.trim() || 'Người thân',
+      skipAfternoonSnack
     });
     setHandoverOpen(false);
   };
@@ -521,6 +523,17 @@ export function PresentStudentCard({
               />
             </div>
           )}
+          {isToday && new Date().getHours() < 14 && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 8, padding: '6px 9px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={skipAfternoonSnack}
+                onChange={(e) => setSkipAfternoonSnack(e.target.checked)}
+                style={{ width: 16, height: 16 }}
+              />
+              <span>Cắt suất ăn xế chiều hôm nay (bé về sớm trước 13:30)</span>
+            </label>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button
               type="button"
@@ -645,6 +658,17 @@ export function PresentStudentCard({
               );
             })}
           </div>
+          {isToday && new Date().getHours() < 14 && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 8, padding: '6px 9px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={skipAfternoonSnack}
+                onChange={(e) => setSkipAfternoonSnack(e.target.checked)}
+                style={{ width: 16, height: 16 }}
+              />
+              <span>Cắt suất ăn xế chiều hôm nay (bé về sớm trước 13:30)</span>
+            </label>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button type="button" className="akb-picker-chip" onClick={() => setEditingNote(false)}>
               Đóng

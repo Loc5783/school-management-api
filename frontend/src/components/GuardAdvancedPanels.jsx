@@ -313,7 +313,7 @@ export function GuardEmergencyPanel({ onChanged, autoOpenResolve = false, onCons
   // Tổng phụ trách không được kích hoạt cảnh báo khẩn cấp mới, chỉ xem & phối hợp giải tỏa khi được phân quyền
   const canActivateEmergency = ['guard', 'admin', 'principal'].includes(role);
   const canResolveEmergency =
-    ['guard', 'admin', 'principal', 'general_supervisor'].includes(role) ||
+    ['guard', 'admin', 'principal'].includes(role) ||
     isGeneralSupervisorTeacher(storedUser);
   const [active, setActive] = useState(null);
   const [form, setForm] = useState(emergencyInitial);

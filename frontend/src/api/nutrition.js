@@ -48,8 +48,8 @@ export const createSupplier = (data) => api.post('/nutrition/suppliers', data);
 export const updateSupplier = (id, data) => api.put(`/nutrition/suppliers/${id}`, data);
 export const deleteSupplier = (id) => api.delete(`/nutrition/suppliers/${id}`);
 
-export const getDailyProcurementPlan = (date) =>
-  api.get('/nutrition/procurement/daily-plan', { params: { date } });
+export const getDailyProcurementPlan = (date, params = {}) =>
+  api.get('/nutrition/procurement/daily-plan', { params: { date, ...params } });
 export const receiveDailyProcurementBatch = (data) =>
   api.post('/nutrition/procurement/receive-batch', data);
 
@@ -73,13 +73,18 @@ export const bulkDisposeFoodSamples = (data = {}) => api.post('/nutrition/food-s
 
 export const getFoodInspections = () => api.get('/nutrition/food-inspections');
 export const createFoodInspection = (data) => api.post('/nutrition/food-inspections', data);
-export const getKitchenSafetyDay = (date) => api.get('/nutrition/safety/day', { params: { date } });
+export const getKitchenSafetyDay = (date, params = {}) =>
+  api.get('/nutrition/safety/day', { params: { date, ...params } });
 export const recordKitchenSafetyStep = (mealType, step, data) => api.put(`/nutrition/safety/${mealType}/steps/${step}`, data);
 
-export const getDailyMealFinancials = (date) => api.get('/nutrition/financials/daily', { params: { date } });
-export const getDailyServingPlan = (date) => api.get('/nutrition/servings/daily', { params: { date } });
-export const getMealServingOperations = (date) => api.get('/nutrition/servings/operations', { params: { date } });
-export const getKitchenReconciliation = (date) => api.get('/nutrition/servings/reconciliation', { params: { date } });
+export const getDailyMealFinancials = (date, params = {}) =>
+  api.get('/nutrition/financials/daily', { params: { date, ...params } });
+export const getDailyServingPlan = (date, params = {}) =>
+  api.get('/nutrition/servings/daily', { params: { date, ...params } });
+export const getMealServingOperations = (date, params = {}) =>
+  api.get('/nutrition/servings/operations', { params: { date, ...params } });
+export const getKitchenReconciliation = (date, params = {}) =>
+  api.get('/nutrition/servings/reconciliation', { params: { date, ...params } });
 export const closeKitchenReconciliation = (data) => api.post('/nutrition/servings/reconciliation/close', data);
 export const recordCookedServings = (classroomId, data) => api.put(`/nutrition/servings/operations/${classroomId}/cooked`, data);
 export const recordDeliveredServings = (classroomId, data) => api.put(`/nutrition/servings/operations/${classroomId}/delivered`, data);

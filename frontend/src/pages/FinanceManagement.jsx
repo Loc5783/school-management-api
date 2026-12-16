@@ -31,11 +31,13 @@ import {
   exportPayments
 } from '../api/finance';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
 import FeeSchedulePanel from '../components/FeeSchedulePanel';
 import FinanceExcelImportModal from '../components/FinanceExcelImportModal';
 import { generateClientId, getStoredUser } from '../utils/storage';
+import { isBranchLockedUser } from '../utils/roleWorkspaceConfig';
 import './FinanceManagement.css';
 
 const PERIOD_REGEX = /^(0[1-9]|1[0-2])-\d{4}$/;
@@ -1142,6 +1144,12 @@ export default function FinanceManagement() {
       />
 
       <div className="finance-workspace">
+        <CampusFilterBar
+          campuses={campusOptions}
+          selectedCampus={filters.campus || 'all'}
+          onSelectCampus={(next) => updateSharedCampus(next === 'all' ? '' : next)}
+          canManageCampuses={role === 'admin' && !isBranchLockedUser(getStoredUser())}
+        />
         {error && <div className="form-error" role="alert">{error}</div>}
         {notice && <div className="form-success" role="status">{notice}</div>}
 

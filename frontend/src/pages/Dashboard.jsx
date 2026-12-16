@@ -2,10 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import SkeletonState from '../components/ui/SkeletonState';
+import EmptyStateCard from '../components/ui/EmptyStateCard';
+import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
-import { isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
+import { isBranchLockedUser, isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from '../utils/tenantModules';
+import { buildCampusOptions } from '../utils/preschoolOptions';
 
 const formatMoney = (value) => new Intl.NumberFormat('vi-VN').format(value || 0) + 'đ';
 const statusLabel = { present: 'Có mặt', absent: 'Vắng mặt', late: 'Đi muộn', absent_permission: 'Có phép' };
@@ -18,12 +23,33 @@ export default function Dashboard() {
   const [principalWorkError, setPrincipalWorkError] = useState('');
   const [supervisorOverview, setSupervisorOverview] = useState(null);
   const [attendancePage, setAttendancePage] = useState(1);
+  const [campusesList, setCampusesList] = useState([]);
   const navigate = useNavigate();
   const storedUser = getStoredUser() || {};
   const role = storedUser.role;
   const isSupervisor = isGeneralSupervisorTeacher(storedUser);
   const isTeacher = role === 'teacher' && !isSupervisor;
   const isPrincipal = role === 'principal';
+  const branchLocked = isBranchLockedUser(storedUser);
+  const lockedCampusName = String(
+    storedUser?.campusContext?.campusName || storedUser?.campus || storedUser?.employeeInfo?.campus || ''
+  ).trim();
+  const [selectedCampus, setSelectedCampus] = useState(() =>
+    branchLocked && lockedCampusName ? lockedCampusName : 'all'
+  );
+
+  useEffect(() => {
+    if (isTeacher || role === 'parent') return undefined;
+    let alive = true;
+    getSchoolCampuses()
+      .then((res) => {
+        if (alive) setCampusesList(res.data?.data?.campuses || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isTeacher, role]);
 
   useEffect(() => {
     if (!isPrincipal) return;
@@ -35,10 +61,11 @@ export default function Dashboard() {
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
+        const campusQuery = selectedCampus !== 'all' ? { campus: selectedCampus } : {};
         const [res, supRes] = await Promise.all([
-          api.get('/reports/dashboard', { params: { page: attendancePage, limit: 10 } }),
+          api.get('/reports/dashboard', { params: { page: attendancePage, limit: 10, ...campusQuery } }),
           isSupervisor
-            ? api.get('/attendance/reports/daily-overview').catch(() => null)
+            ? api.get('/attendance/reports/daily-overview', { params: campusQuery }).catch(() => null)
             : Promise.resolve(null)
         ]);
         setData(res.data.data);
@@ -58,7 +85,7 @@ export default function Dashboard() {
       }
     };
     fetchDashboard();
-  }, [navigate, attendancePage, isSupervisor]);
+  }, [navigate, attendancePage, isSupervisor, selectedCampus]);
 
   const todayText = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const headerProps = {
@@ -88,10 +115,7 @@ export default function Dashboard() {
   if (loading) {
     return (
       <AppShell {...headerProps}>
-        <div className="content-card inline-loader">
-          <span className="loading-orb" />
-          Đang tải dữ liệu tổng quan...
-        </div>
+        <SkeletonState label="Đang tải dữ liệu tổng quan vận hành nhà trường..." cards={4} rows={4} />
       </AppShell>
     );
   }
@@ -163,8 +187,8 @@ export default function Dashboard() {
       desc: `${supTotalClasses} lớp · Sĩ số & phân công GV đứng lớp`,
       cta: 'Mở Lớp học →',
       btnCls: 'button-primary',
-      bg: '#EFF6FF',
-      border: '#93C5FD',
+      bg: '#F4FBE8',
+      border: '#A8DB6A',
       to: '/classrooms',
       icon: 'classes'
     },
@@ -202,7 +226,7 @@ export default function Dashboard() {
 
   const cards = (isSupervisor ? [
     {
-      label: 'Tổng số lớp toàn trường',
+      label: branchLocked || selectedCampus !== 'all' ? 'Tổng số lớp tại phân hiệu' : 'Tổng số lớp toàn trường',
       value: `${supTotalClasses} lớp`,
       note: `${supTotalStudents} học sinh đang xếp lớp`,
       icon: 'classes',
@@ -274,8 +298,27 @@ export default function Dashboard() {
   const attendedCount = (attendanceBreakdown[0].count || 0) + (attendanceBreakdown[1].count || 0);
   const presentRate = attendanceTotal ? Math.round((attendedCount / attendanceTotal) * 100 * 10) / 10 : 0;
 
+  const campusOptions = buildCampusOptions(tenant, campusesList);
+  const activeScopeLabel = branchLocked
+    ? lockedCampusName || 'Phân hiệu trực thuộc'
+    : selectedCampus !== 'all'
+      ? selectedCampus
+      : 'Toàn trường';
+
   return (
     <AppShell {...headerProps}>
+      {!isTeacher && role !== 'parent' && (
+        <CampusFilterBar
+          campuses={campusesList.length ? campusesList : campusOptions}
+          selectedCampus={branchLocked && lockedCampusName ? lockedCampusName : selectedCampus}
+          onSelectCampus={(next) => {
+            if (branchLocked) return;
+            setSelectedCampus(next);
+            setAttendancePage(1);
+          }}
+          canManageCampuses={role === 'admin' && !branchLocked}
+        />
+      )}
       {error && <div className="notice notice-warning"><span>!</span>{error}</div>}
 
       {operationalAlerts.length > 0 && (
@@ -338,7 +381,7 @@ export default function Dashboard() {
         >
           <div style={{ marginBottom: 14 }}>
             <p className="card-kicker" style={{ marginBottom: 2, color: '#1B6B32', fontWeight: 800 }}>
-              ĐIỀU PHỐI CHUYÊN MÔN &amp; NỀ NẾP TOÀN TRƯỜNG · {tenant?.name || 'KINDEXA'}
+              ĐIỀU PHỐI CHUYÊN MÔN &amp; NỀ NẾP {activeScopeLabel.toUpperCase()} · {tenant?.name || 'KINDEXA'}
             </p>
             <h2 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>
               Lối tắt nhanh dành cho Tổng phụ trách
@@ -634,12 +677,12 @@ export default function Dashboard() {
               )}
             </>
           ) : (
-            <div className="empty-state">
-              <span className="empty-icon"><Icon name="attendance" /></span>
-              <strong>Chưa có dữ liệu điểm danh</strong>
-              <p>Bắt đầu điểm danh để theo dõi tình hình đến lớp hôm nay.</p>
-              <Link to="/attendance" className="button button-secondary">Chọn lớp điểm danh</Link>
-            </div>
+            <EmptyStateCard
+              icon="attendance"
+              title="Chưa có dữ liệu điểm danh hôm nay"
+              description="Bắt đầu điểm danh sáng để hệ thống tự động đồng bộ sĩ số và suất ăn sang Nhà Bếp."
+              actions={<Link to="/attendance" className="button button-secondary">Chọn lớp điểm danh</Link>}
+            />
           )}
         </article>
 
@@ -672,7 +715,9 @@ export default function Dashboard() {
                 <Link to="/students" className="quick-action">
                   <span className="quick-icon blue"><Icon name="students" /></span>
                   <span>
-                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>Hồ sơ Học sinh toàn trường</strong>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>
+                      {branchLocked ? 'Hồ sơ Học sinh phân hiệu' : 'Hồ sơ Học sinh toàn trường'}
+                    </strong>
                     <small style={{ fontSize: '13.5px', color: '#334155' }}>Tra cứu danh sách học sinh và thông tin y tế</small>
                   </span>
                   <Icon name="chevronRight" size={18} />

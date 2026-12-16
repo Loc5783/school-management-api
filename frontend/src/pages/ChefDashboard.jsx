@@ -12,7 +12,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import SkeletonState from '../components/ui/SkeletonState';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
@@ -35,7 +37,10 @@ import { buildKitchenIngredientPlan, displayIngredientQuantity } from '../utils/
 import { ALLERGEN_LABELS_VI } from '../utils/nutritionAnalytics';
 import { kitchenErrorMessage } from '../utils/kitchenErrorMessage';
 import { confirmAction } from '../utils/confirmDialog';
-import { getStoredUser } from '../utils/storage';
+import { getSchoolCampuses } from '../api/multiSchool';
+import { getStoredTenant, getStoredUser } from '../utils/storage';
+import { isBranchLockedUser } from '../utils/roleWorkspaceConfig';
+import { buildCampusOptions } from '../utils/preschoolOptions';
 import './ChefDashboard.css';
 
 const SEVERITY_LABELS_VI = {
@@ -140,13 +145,35 @@ export default function ChefDashboard() {
   const [state, setState] = useState({ loading: true, error: '', updatedAt: '' });
   const requestId = useRef(0);
   const storedUser = getStoredUser() || {};
+  const tenant = getStoredTenant();
   const userRole = storedUser.role || 'chef';
   const canManageTeam = ['admin', 'chef', 'principal'].includes(userRole);
+  const branchLocked = isBranchLockedUser(storedUser);
+  const lockedCampusName = String(
+    storedUser?.campusContext?.campusName || storedUser?.campus || storedUser?.employeeInfo?.campus || ''
+  ).trim();
+  const [campusesList, setCampusesList] = useState([]);
+  const [selectedCampus, setSelectedCampus] = useState(() =>
+    branchLocked && lockedCampusName ? lockedCampusName : 'all'
+  );
+
+  useEffect(() => {
+    let alive = true;
+    getSchoolCampuses()
+      .then((res) => {
+        if (alive) setCampusesList(res.data?.data?.campuses || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     try {
       // NOTE: Gom toàn bộ dữ liệu vận hành bếp + Tổ bếp + Thiết bị trong 9 request song song (không N+1)
+      const campusQuery = selectedCampus !== 'all' ? { campus: selectedCampus } : {};
       const [
         response,
         menuResponse,
@@ -158,7 +185,7 @@ export default function ChefDashboard() {
         equipRes,
         reqRes
       ] = await Promise.all([
-        getDailyServingPlan(date),
+        getDailyServingPlan(date, campusQuery),
         getWeeklyMenus({ startDate: weekStart(date) }),
         getDishes(),
         getInventory(),
@@ -227,7 +254,7 @@ export default function ChefDashboard() {
         updatedAt: ''
       });
     }
-  }, [date]);
+  }, [date, selectedCampus]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 0);
@@ -236,6 +263,25 @@ export default function ChefDashboard() {
       requestId.current += 1;
     };
   }, [load, refreshKey]);
+
+  // Tự động đồng bộ LIVE từ Điểm danh & Đón trả trẻ qua SSE + cơ chế làm mới ngầm định kỳ 25 giây
+  useEffect(() => {
+    if (date !== today()) return undefined;
+    const onLiveEvent = (evt) => {
+      const type = evt?.detail?.type || '';
+      if (type === 'KITCHEN_SERVING_SYNC' || type === 'STUDENT_GATE_SCAN') {
+        void load();
+      }
+    };
+    window.addEventListener('kindexa:campus-live-event', onLiveEvent);
+    const pollId = window.setInterval(() => {
+      void load();
+    }, 25000);
+    return () => {
+      window.removeEventListener('kindexa:campus-live-event', onLiveEvent);
+      window.clearInterval(pollId);
+    };
+  }, [date, load]);
 
   const changeDate = (nextDate) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || Number.isNaN(new Date(`${nextDate}T00:00:00.000Z`).getTime())) {
@@ -427,6 +473,16 @@ export default function ChefDashboard() {
       }
     >
       <main className="chef-dashboard">
+        <CampusFilterBar
+          campuses={campusesList.length ? campusesList : buildCampusOptions(tenant, campusesList)}
+          selectedCampus={branchLocked && lockedCampusName ? lockedCampusName : selectedCampus}
+          onSelectCampus={(next) => {
+            if (branchLocked) return;
+            setState((old) => ({ ...old, loading: true, error: '' }));
+            setSelectedCampus(next);
+          }}
+          canManageCampuses={userRole === 'admin' && !branchLocked}
+        />
         {/* Thanh điều khiển ngày phục vụ gọn gàng */}
         <div className="chef-toolbar content-card">
           <div>
@@ -457,7 +513,7 @@ export default function ChefDashboard() {
           </div>
         )}
         {state.loading && (
-          <div className="content-card chef-loading">Đang đối chiếu điểm danh, thực đơn và nhân sự Tổ Bếp...</div>
+          <SkeletonState label="Đang đối chiếu điểm danh LIVE, thực đơn tuần và nhân sự Tổ Bếp..." cards={4} rows={4} />
         )}
 
         {!state.loading && plan && (
@@ -474,7 +530,7 @@ export default function ChefDashboard() {
                 <span>
                   {date > today()
                     ? `Theo sĩ số ${plan.totalEnrolledStudents} trừ đơn nghỉ`
-                    : `${plan.totalStandardServings ?? plan.totalRecommendedServings} suất thường · ${plan.totalAllergyTrays || 0} khay riêng`}
+                    : `${plan.totalsByMeal?.lunch?.standardServingsCount ?? plan.totalStandardServings ?? plan.totalRecommendedServings} suất thường · ${plan.totalsByMeal?.lunch?.allergyTraysCount ?? plan.totalAllergyTrays ?? 0} khay riêng`}
                 </span>
               </button>
 
@@ -588,8 +644,69 @@ export default function ChefDashboard() {
               <div className="chef-tab-panel">
                 {plan.totalUnmarkedStudents > 0 && (
                   <div className="chef-attendance-note" role="status">
-                    <strong>Còn {plan.totalUnmarkedStudents} trẻ chưa điểm danh sáng:</strong> Bấm <strong>Làm mới</strong> trước khi chốt lượng nấu.
+                    <strong>Còn {plan.totalUnmarkedStudents} trẻ chưa điểm danh sáng:</strong> Số liệu sẽ tự động cập nhật khi các lớp lưu điểm danh.
                   </div>
+                )}
+
+                {warnings.length > 0 && (
+                  <section className="content-card chef-warnings" style={{ borderColor: '#F59E0B' }}>
+                    <div className="chef-section-heading">
+                      <div>
+                        <p className="card-kicker">ƯU TIÊN AN TOÀN TRƯỚC KHI CHẾ BIẾN</p>
+                        <h2>Cảnh báo dị ứng &amp; chế độ ăn hôm nay ({warnings.length} trẻ có mặt)</h2>
+                      </div>
+                      <span>
+                        {warnings.length} trẻ có mặt{totalEnrolledAllergyStudents > 0 ? ` / ${totalEnrolledAllergyStudents} hồ sơ toàn trường` : ''}
+                      </span>
+                    </div>
+                    <div className="chef-warning-list">
+                      {warnings.map((student) => {
+                        const dietaryTags = [
+                          ...(student.dietaryRestrictions || []).map((d) => d.label || d.code),
+                          student.foodTexture && student.foodTexture !== 'regular' ? student.foodTextureLabel : '',
+                          student.dietaryNote || ''
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                        return (
+                          <article key={`top-${student.classroomId}-${student.studentId}`}>
+                            <div>
+                              <strong>{student.studentName}</strong>
+                              <small>{student.className}</small>
+                            </div>
+                            <div>
+                              {student.allergies?.length > 0 && (
+                                <p>
+                                  <b>Dị ứng:</b>{' '}
+                                  {student.allergies
+                                    .map((allergy) =>
+                                      [
+                                        allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen),
+                                        SEVERITY_LABELS_VI[allergy.severity] || allergy.severity,
+                                        allergy.note
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')
+                                    )
+                                    .join('; ')}
+                                </p>
+                              )}
+                              {(student.dietarySummary || dietaryTags) && (
+                                <p>
+                                  <b>Chế độ ăn / Độ thô:</b> {student.dietarySummary || dietaryTags}
+                                </p>
+                              )}
+                              {student.medicalReviewRequired && student.medicalNote && (
+                                <p>
+                                  <b>Cần xác nhận với y tế trường:</b> {student.medicalNote}
+                                </p>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
                 )}
 
                 <section className="content-card chef-classes">
@@ -875,9 +992,10 @@ export default function ChefDashboard() {
             {activeTab === 'servings' && (
               <div className="chef-tab-panel">
                 <MealServingOperationsPanel
-                  key={`servings-${date}`}
+                  key={`servings-${date}-${selectedCampus}`}
                   role={userRole}
                   date={date}
+                  campus={selectedCampus !== 'all' ? selectedCampus : ''}
                   classes={plan.classBreakdown || []}
                   publishedClassIds={
                     new Set(
@@ -906,8 +1024,18 @@ export default function ChefDashboard() {
                     Mở Sổ Lưu mẫu 24h
                   </Link>
                 </div>
-                <KitchenSafetyPanel key={`safety-${date}`} role={userRole} date={date} />
-                <KitchenReconciliationPanel key={`reconciliation-${date}`} role={userRole} date={date} />
+                <KitchenSafetyPanel
+                  key={`safety-${date}-${selectedCampus}`}
+                  role={userRole}
+                  date={date}
+                  campus={selectedCampus !== 'all' ? selectedCampus : ''}
+                />
+                <KitchenReconciliationPanel
+                  key={`reconciliation-${date}-${selectedCampus}`}
+                  role={userRole}
+                  date={date}
+                  campus={selectedCampus !== 'all' ? selectedCampus : ''}
+                />
               </div>
             )}
 

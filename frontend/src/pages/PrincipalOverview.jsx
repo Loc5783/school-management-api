@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import SkeletonState from '../components/ui/SkeletonState';
 import { getExecutiveSummary } from '../api/reports';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
-import { isVicePrincipal } from '../utils/roleWorkspaceConfig';
+import { isBranchLockedUser, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, isTenantModuleEnabled, syncStoredTenantModules } from '../utils/tenantModules';
 import { buildCampusOptions } from '../utils/preschoolOptions';
 import './PrincipalOverview.css';
@@ -63,9 +65,15 @@ export default function PrincipalOverview() {
   const storedUser = getStoredUser();
   const [tenant, setTenant] = useState(() => getStoredTenant());
   const initialIsVP = isVicePrincipal(storedUser);
+  const branchLocked = isBranchLockedUser(storedUser);
+  const lockedCampusName = String(
+    storedUser?.campusContext?.campusName || storedUser?.campus || storedUser?.employeeInfo?.campus || ''
+  ).trim();
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonthValue);
-  const [selectedCampus, setSelectedCampus] = useState('all');
+  const [selectedCampus, setSelectedCampus] = useState(() =>
+    branchLocked && lockedCampusName ? lockedCampusName : 'all'
+  );
   const [campusesList, setCampusesList] = useState([]);
   const [summaryData, setSummaryData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -151,6 +159,16 @@ export default function PrincipalOverview() {
     return [...map.values()];
   }, [summaryData, tenant, campusesList]);
 
+  const countsByCampusMap = useMemo(() => {
+    const map = new Map();
+    campusPills.forEach((cp) => {
+      if (typeof cp.classCount === 'number') {
+        map.set(cp.name.toLowerCase(), cp.classCount);
+      }
+    });
+    return map;
+  }, [campusPills]);
+
   const totalClassesAllCampuses =
     summaryData?.totalClassroomsAllCampuses ??
     campusPills.reduce((sum, cp) => sum + (cp.classCount || 0), 0);
@@ -218,122 +236,28 @@ export default function PrincipalOverview() {
         </div>
       )}
 
-      {campusPills.length > 0 && (
-        <div
-          role="region"
-          aria-label="Lọc dữ liệu theo phân hiệu"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '10px 16px',
-            marginBottom: 14,
-            borderRadius: 12,
-            background: 'linear-gradient(135deg, #F6FDE9 0%, #FFFDF6 100%)',
-            border: '1px solid #CFE8B4'
-          }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: 13.5,
-                fontWeight: 800,
-                color: '#14532D',
-                marginRight: 2
-              }}
-            >
-              <Icon name="building" size={15} />
-              <span>Phân hiệu:</span>
-            </span>
-            <button
-              type="button"
-              data-no-progress="true"
-              onClick={() => setSelectedCampus('all')}
-              style={{
-                padding: '6px 13px',
-                borderRadius: 999,
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: 'pointer',
-                border: selectedCampus === 'all' ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
-                background: selectedCampus === 'all' ? '#237B3D' : '#FFFFFF',
-                color: selectedCampus === 'all' ? '#FFFFFF' : '#1E293B'
-              }}
-            >
-              Toàn trường{totalClassesAllCampuses > 0 ? ` (${totalClassesAllCampuses} lớp)` : ''}
-            </button>
-            {campusPills.map((cp) => {
-              const isActive =
-                selectedCampus !== 'all' &&
-                selectedCampus.toLowerCase() === cp.name.toLowerCase();
-              return (
-                <button
-                  key={cp.name}
-                  type="button"
-                  data-no-progress="true"
-                  onClick={() => setSelectedCampus(isActive ? 'all' : cp.name)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: '6px 13px',
-                    borderRadius: 999,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    border: isActive ? '1.5px solid #1B6B32' : '1px solid #CBD5E1',
-                    background: isActive ? '#237B3D' : '#FFFFFF',
-                    color: isActive ? '#FFFFFF' : '#1E293B'
-                  }}
-                >
-                  <Icon name="mapPin" size={13} />
-                  <span>
-                    {cp.name}
-                    {cp.classCount !== null ? ` (${cp.classCount})` : ''}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {storedUser?.role === 'admin' && (
-            <Link
-              to="/campuses"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: 13,
-                fontWeight: 800,
-                color: '#14532D',
-                textDecoration: 'none',
-                padding: '6px 12px',
-                borderRadius: 9,
-                background: '#EBF8DA',
-                border: '1px solid #A8DB6A',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              <Icon name="settings" size={14} />
-              <span>Quản lý Phân hiệu</span>
-            </Link>
-          )}
-        </div>
-      )}
+      <CampusFilterBar
+        campuses={campusPills}
+        selectedCampus={branchLocked && lockedCampusName ? lockedCampusName : selectedCampus}
+        onSelectCampus={(next) => {
+          if (branchLocked) return;
+          setSelectedCampus(next);
+        }}
+        countsByCampus={countsByCampusMap}
+        totalCount={totalClassesAllCampuses > 0 ? `${totalClassesAllCampuses} lớp` : null}
+        canManageCampuses={storedUser?.role === 'admin' && !branchLocked}
+      />
 
       {loading && !summaryData ? (
-        <div className="bgh-loading-box content-card">
-          <span className="loading-orb" />
-          <span>
-            {isVPMode
+        <SkeletonState
+          label={
+            isVPMode
               ? 'Đang tổng hợp điểm danh lớp học, sổ chăm sóc bé và bếp ăn bán trú hôm nay...'
-              : 'Đang tổng hợp báo cáo toàn trường và danh sách phê duyệt...'}
-          </span>
-        </div>
+              : 'Đang tổng hợp báo cáo toàn trường và danh sách phê duyệt...'
+          }
+          cards={4}
+          rows={4}
+        />
       ) : summaryData ? (
         isVPMode ? (
           <VicePrincipalOperationsWorkspace
