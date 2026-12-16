@@ -20,6 +20,7 @@ const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 
 const exportService = require('../services/financeExcelExportService');
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const importService = require('../services/financeExcelImportService');
 
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Kế toán viên';
@@ -894,7 +895,7 @@ const previewInvoiceImport = async (req, res) => {
 
     return res.json({ success: true, fileName: req.file.originalname, previewToken, ...result });
   } catch (err) {
-    console.error('Lỗi xem trước hóa đơn từ Excel:', err);
+    logUnexpectedControllerError('Xem trước hóa đơn từ Excel', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xem trước dữ liệu hóa đơn.' });
   }
 };

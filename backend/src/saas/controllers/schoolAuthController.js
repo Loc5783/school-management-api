@@ -153,6 +153,7 @@ const buildSchoolUserPayload = async (user, tenant) => {
       },
       profile: user.profile,
       employeeInfo,
+      mustChangePassword: Boolean(user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser),
       tenantId: tenant._id,
       schoolCode: tenant.code
     }

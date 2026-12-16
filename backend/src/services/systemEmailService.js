@@ -15,19 +15,16 @@ const net = require('net');
 const tls = require('tls');
 const SystemSetting = require('../models/zone1_system/SystemSetting');
 const { encryptTotpSecret, decryptTotpSecret } = require('../saas/utils/totpHelper');
+const { resolveRequiredSecretKey } = require('../config/productionSecurityGuard');
 
 const SMTP_TIMEOUT_MS = 15000;
 
-const resolveEmailEncryptionKeySource = () => {
-  const candidates = [
-    process.env.PLATFORM_MFA_ENCRYPTION_KEY,
-    process.env.PLATFORM_JWT_SECRET,
-    process.env.JWT_SECRET,
-    'kindexa-platform-system-email-aes-key-2026-secure'
-  ];
-  const valid = candidates.find((k) => typeof k === 'string' && k.trim().length >= 32);
-  return valid || `${String(candidates[0] || 'kindexa')}-extended-32-byte-email-key-2026`;
-};
+const resolveEmailEncryptionKeySource = () =>
+  resolveRequiredSecretKey({
+    envKeys: ['PLATFORM_MFA_ENCRYPTION_KEY', 'PLATFORM_JWT_SECRET', 'JWT_SECRET'],
+    devFallbackKey: 'kindexa-platform-system-email-aes-key-2026-secure',
+    purposeLabel: 'Mã hóa mật khẩu ứng dụng Email SMTP'
+  });
 
 /**
  * Mã hóa mật khẩu ứng dụng Gmail trước khi lưu vào MongoDB.

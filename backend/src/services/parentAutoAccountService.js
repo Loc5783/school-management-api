@@ -20,12 +20,29 @@
  * 5. Đồng bộ cả Phụ huynh 1 & Phụ huynh 2 vào `authorizedPickers` để giáo viên/bảo vệ trả trẻ an toàn.
  */
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/zone1_system/User');
 const Student = require('../models/zone3_school/Student');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 
 const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '12345678';
+const getConfiguredDefaultParentPassword = () => process.env.DEFAULT_PARENT_PASSWORD || DEFAULT_PARENT_PASSWORD;
+const isRandomParentPasswordEnabled = () => process.env.PARENT_RANDOM_INITIAL_PASSWORD === 'true';
+const PARENT_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+/**
+ * Sinh mật khẩu khởi tạo ngẫu nhiên 8 ký tự (loại bỏ các ký tự dễ nhìn nhầm 0/O, 1/l/I) để in trên Phiếu bàn giao.
+ *
+ * @returns {string}
+ */
+const generateRandomParentPassword = () => {
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += PARENT_PASSWORD_ALPHABET[crypto.randomInt(0, PARENT_PASSWORD_ALPHABET.length)];
+  }
+  return out;
+};
 const BCRYPT_SALT_ROUNDS = 12;
 const PHONE_ACCOUNT_REGEX = /^0\d{9,10}$/;
 const EMAIL_ACCOUNT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -313,13 +330,15 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
     }
   }
 
-  const defaultPasswordHash = needsNewPasswordHash
-    ? await bcrypt.hash(DEFAULT_PARENT_PASSWORD, BCRYPT_SALT_ROUNDS)
+  const useRandomInitialPwd = isRandomParentPasswordEnabled();
+  const staticDefaultPwd = getConfiguredDefaultParentPassword();
+  const sharedDefaultPasswordHash = (needsNewPasswordHash && !useRandomInitialPwd)
+    ? await bcrypt.hash(staticDefaultPwd, BCRYPT_SALT_ROUNDS)
     : null;
 
   // Bước 3: Lập danh sách cập nhật cộng dồn con ($addToSet) hoặc tạo mới tài khoản Phụ huynh
   const updatesByExistingUserId = new Map();
-  const inserts = [];
+  const pendingNewParentSpecs = [];
   let createdCount = 0;
   let linkedCount = 0;
   let newlyLinkedStudentCount = 0;
@@ -383,45 +402,61 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
         occupiedUsernamesLower.add(safeProfileEmail);
       }
       const now = new Date();
-      inserts.push({
+      const plainInitialPassword = useRandomInitialPwd ? generateRandomParentPassword() : staticDefaultPwd;
+      pendingNewParentSpecs.push({
+        finalUsername,
+        plainInitialPassword,
+        fullName: group.fullName,
+        phone: group.phone || '',
+        safeProfileEmail,
+        studentObjectIds,
+        now
+      });
+      createdCount += 1;
+      newlyLinkedStudentCount += studentObjectIds.length;
+    }
+  }
+
+  const inserts = await Promise.all(
+    pendingNewParentSpecs.map(async (spec) => {
+      const passwordHash = sharedDefaultPasswordHash || await bcrypt.hash(spec.plainInitialPassword, BCRYPT_SALT_ROUNDS);
+      return {
         insertOne: {
           document: {
             tenantId: tenantId || null,
-            username: finalUsername,
-            passwordHash: defaultPasswordHash,
+            username: spec.finalUsername,
+            passwordHash,
             role: 'parent',
             permissions: [],
             profile: {
-              fullName: group.fullName,
-              phone: group.phone || '',
-              email: safeProfileEmail
+              fullName: spec.fullName,
+              phone: spec.phone,
+              email: spec.safeProfileEmail
             },
             parentInfo: {
-              studentIds: studentObjectIds,
+              studentIds: spec.studentObjectIds,
               requestedClassroomId: null,
               registrationNote: 'Tự động cấp từ hồ sơ học sinh (Phụ huynh 1 chính)'
             },
             handoverSlip: {
-              issuedAt: now,
+              issuedAt: spec.now,
               issuedBy: null,
               issuedByName: 'Tự động từ hồ sơ học sinh',
               issueType: 'auto_parent',
-              encryptedPassword: encryptHandoverPassword(tenantId || null, DEFAULT_PARENT_PASSWORD),
+              encryptedPassword: encryptHandoverPassword(tenantId || null, spec.plainInitialPassword),
               deliveredAt: null,
               deliveredByName: '',
               passwordChangedByUser: false
             },
             status: 'active',
             authVersion: 0,
-            createdAt: now,
-            updatedAt: now
+            createdAt: spec.now,
+            updatedAt: spec.now
           }
         }
-      });
-      createdCount += 1;
-      newlyLinkedStudentCount += studentObjectIds.length;
-    }
-  }
+      };
+    })
+  );
 
   // Nếu Phụ huynh 2 của bé trùng SĐT/Email với một tài khoản Phụ huynh đã tồn tại sẵn trong trường -> gắn bé vào luôn
   for (const sec of secondaryChecks) {
@@ -669,7 +704,7 @@ const previewOrExecuteSchoolParentSync = async ({
   ).length;
 
   return {
-    defaultPassword: DEFAULT_PARENT_PASSWORD,
+    defaultPassword: isRandomParentPasswordEnabled() ? '(Ngẫu nhiên trên Phiếu bàn giao)' : getConfiguredDefaultParentPassword(),
     totalStudentsScanned: students.length,
     alreadyLinkedStudentCount,
     unlinkedReadyStudentCount: toCreateNewStudentCount + toMergeIntoExistingStudentCount,
@@ -685,6 +720,7 @@ const previewOrExecuteSchoolParentSync = async ({
 
 module.exports = {
   DEFAULT_PARENT_PASSWORD,
+  generateRandomParentPassword,
   normalizeParentPhoneUsername,
   normalizeParentEmailUsername,
   buildAuthorizedPickersFromParents,

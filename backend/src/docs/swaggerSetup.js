@@ -17,6 +17,8 @@
 
 const swaggerUi = require('swagger-ui-express');
 const { introspectAllDatabaseModels } = require('./mongooseSchemaConverter');
+const { isStrictProductionMode } = require('../config/productionSecurityGuard');
+const { verifySaasToken } = require('../saas/utils/saasJwt');
 const { swaggerPathsPart1 } = require('./swaggerPathsPart1');
 const { swaggerPathsPart2 } = require('./swaggerPathsPart2');
 const { swaggerPathsPart3 } = require('./swaggerPathsPart3');
@@ -79,9 +81,9 @@ const buildDeveloperOverviewMarkdown = (databaseDictionary, totalOperations) => 
     '  <summary>🔐 Hướng dẫn Đăng nhập nhanh &amp; Gắn JWT Token gọi thử API (Bấm để mở)</summary>',
     '  <div class="hn-guide-body">',
     '    <ol>',
-    '      <li><strong>Admin Tổng Đa Trường (Mặc định tự tạo khi DB trống):</strong> Mở mục <code>01. Xác thực &amp; Phiên đăng nhập</code> → gọi <code>POST /api/auth/login</code> với <code>{ "schoolCode": "", "username": "admin", "password": "123456" }</code> (để trống <code>schoolCode</code>).</li>',
-    '      <li><strong>Tài khoản từng Trường (School Workspace):</strong> Gọi <code>POST /api/auth/login</code> kèm mã trường: <code>{ "schoolCode": "HOANANG-A", "username": "admin", "password": "..." }</code>.</li>',
-    '      <li><strong>Phụ huynh học sinh:</strong> Đăng nhập tại <code>POST /api/auth/login</code> bằng <code>schoolCode</code> + <code>username = Số điện thoại</code> + mật khẩu mặc định lần đầu <code>123456</code>.</li>',
+    '      <li><strong>Admin Tổng Đa Trường:</strong> Mở mục <code>01. Xác thực &amp; Phiên đăng nhập</code> → gọi <code>POST /api/auth/login</code> với <code>{ "schoolCode": "", "username": "admin", "password": "&lt;mat-khau-quan-tri&gt;" }</code> (để trống <code>schoolCode</code>).</li>',
+    '      <li><strong>Tài khoản từng Trường (School Workspace):</strong> Gọi <code>POST /api/auth/login</code> kèm mã trường: <code>{ "schoolCode": "KINDEXA-A", "username": "admin", "password": "&lt;mat-khau-truong&gt;" }</code>.</li>',
+    '      <li><strong>Phụ huynh học sinh:</strong> Đăng nhập tại <code>POST /api/auth/login</code> bằng <code>schoolCode</code> + <code>username = Số điện thoại / Email</code> + mật khẩu trên Phiếu bàn giao.</li>',
     '      <li>Sao chép giá trị <code>token</code> trong kết quả JSON → bấm nút <strong>Authorize</strong> màu xanh lá bên dưới → dán Token vào ô <code>BearerAuth</code> → bấm <strong>Authorize</strong>.</li>',
     '    </ol>',
     '    <div class="hn-response-hint">',
@@ -788,6 +790,41 @@ const SWAGGER_UI_OPTIONS = {
 };
 
 /**
+ * Cổng bảo vệ tài liệu kỹ thuật Swagger & Từ điển CSDL trên môi trường Production:
+ * - Ở Dev / Test hoặc khi bật tường minh `ENABLE_SWAGGER_DOCS=true`: cho phép truy cập trực tiếp.
+ * - Ở Production mặc định: chỉ cho phép truy cập khi đính kèm Bearer Token hợp lệ của `PlatformAdmin`,
+ *   ngược lại trả về 404 kín đáo để chống dò quét sơ đồ 103 bảng CSDL.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
+const swaggerProductionGateMiddleware = (req, res, next) => {
+  if (!isStrictProductionMode() || process.env.ENABLE_SWAGGER_DOCS === 'true') {
+    return next();
+  }
+
+  const authHeader = String(req.header('Authorization') || '').trim();
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+
+  if (bearerToken) {
+    try {
+      verifySaasToken(bearerToken, 'PLATFORM_ADMIN_ACCESS');
+      return next();
+    } catch {
+      // Bỏ qua và trả 404 đồng nhất bên dưới để không lộ sự tồn tại của endpoint tài liệu nội bộ
+    }
+  }
+
+  return res.status(404).json({
+    success: false,
+    message: 'Không tìm thấy đường dẫn API'
+  });
+};
+
+/**
  * Gắn các endpoint tài liệu OpenAPI / Swagger UI và Từ điển Database vào ứng dụng Express.
  * NOTE: Phải được gọi TRƯỚC `tenantFeatureGate` và `attachFrontendStatic` để không bị nuốt route.
  *
@@ -811,10 +848,10 @@ const attachSwaggerDocs = (app) => {
     });
   };
 
-  app.get('/api-docs.json', sendOpenApiJson);
-  app.get('/api/openapi.json', sendOpenApiJson);
-  app.get('/api/v1/openapi.json', sendOpenApiJson);
-  app.get('/api/docs/database', sendDatabaseDictionary);
+  app.get('/api-docs.json', swaggerProductionGateMiddleware, sendOpenApiJson);
+  app.get('/api/openapi.json', swaggerProductionGateMiddleware, sendOpenApiJson);
+  app.get('/api/v1/openapi.json', swaggerProductionGateMiddleware, sendOpenApiJson);
+  app.get('/api/docs/database', swaggerProductionGateMiddleware, sendDatabaseDictionary);
 
   const setupMiddleware = (req, res, next) => {
     if (!cachedSwaggerUiMiddleware) {
@@ -824,8 +861,8 @@ const attachSwaggerDocs = (app) => {
     return cachedSwaggerUiMiddleware(req, res, next);
   };
 
-  app.use('/api-docs', swaggerUi.serve, setupMiddleware);
-  app.use('/api/docs', swaggerUi.serve, setupMiddleware);
+  app.use('/api-docs', swaggerProductionGateMiddleware, swaggerUi.serve, setupMiddleware);
+  app.use('/api/docs', swaggerProductionGateMiddleware, swaggerUi.serve, setupMiddleware);
 };
 
 module.exports = {

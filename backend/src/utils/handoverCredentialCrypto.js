@@ -8,13 +8,14 @@
  */
 
 const crypto = require('crypto');
+const { resolveRequiredSecretKey } = require('../config/productionSecurityGuard');
 
 function deriveHandoverKey() {
-  const secret =
-    process.env.HANDOVER_CREDENTIAL_SECRET ||
-    process.env.DEVICE_CREDENTIAL_SECRET ||
-    process.env.JWT_SECRET ||
-    'hoanang-school-handover-slip-secret-key-v1';
+  const secret = resolveRequiredSecretKey({
+    envKeys: ['HANDOVER_CREDENTIAL_SECRET', 'DEVICE_CREDENTIAL_SECRET', 'JWT_SECRET'],
+    devFallbackKey: 'hoanang-school-handover-slip-secret-key-v1',
+    purposeLabel: 'Mã hóa Phiếu bàn giao tài khoản'
+  });
   return crypto.createHash('sha256').update(`handover:${secret}`).digest();
 }
 

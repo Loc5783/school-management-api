@@ -18,8 +18,8 @@ const exampleEnvPath = path.join(backendRoot, '.env.example');
 if (fs.existsSync(primaryEnvPath)) {
   dotenv.config({ path: primaryEnvPath });
 }
-if (fs.existsSync(exampleEnvPath)) {
-  // Nạp bổ sung các biến còn thiếu từ .env.example (dotenv mặc định không ghi đè biến đã có sẵn)
+// NOTE: Tuyệt đối không tự nạp các khóa mẫu từ .env.example trên môi trường Production thật
+if (process.env.NODE_ENV !== 'production' && fs.existsSync(exampleEnvPath)) {
   dotenv.config({ path: exampleEnvPath });
 }
 

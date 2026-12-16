@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const { isStrictProductionMode, evaluateSecretStrength } = require('../../config/productionSecurityGuard');
 
 const getIssuer = () => process.env.JWT_ISSUER || 'school-management-api';
 const getAudience = () => process.env.JWT_AUDIENCE || 'school-management-web';
@@ -8,6 +9,12 @@ const getSigningSecret = () => {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32) {
     throw new Error('JWT_SECRET phải có ít nhất 32 ký tự');
+  }
+  if (isStrictProductionMode()) {
+    const check = evaluateSecretStrength(secret);
+    if (!check.isValid) {
+      throw new Error(`JWT_SECRET không an toàn cho Production (${check.reason})`);
+    }
   }
   return secret;
 };

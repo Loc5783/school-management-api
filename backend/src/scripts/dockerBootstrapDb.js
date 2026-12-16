@@ -10,6 +10,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const mongoose = require('mongoose');
 const connectDB = require('../config/database');
+const { assertProductionSecurityConfig } = require('../config/productionSecurityGuard');
 
 const Tenant = require('../models/zone1_system/Tenant');
 const { ensureDefaultAdminAccount } = require('../services/defaultAdminBootstrapService');
@@ -18,6 +19,7 @@ const { ensureMultiTenantIndexes } = require('../services/multiTenantIndexServic
 mongoose.set('autoIndex', false);
 
 const runBootstrap = async () => {
+  assertProductionSecurityConfig();
   const conn = await connectDB();
   let shouldRunDemoSeed = false;
 

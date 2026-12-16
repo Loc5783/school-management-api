@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 mongoose.set('autoIndex', false);
 
 const connectDB = require('./src/config/database');
+const { assertProductionSecurityConfig } = require('./src/config/productionSecurityGuard');
 const createLegacyApp = require('./app');
 const assembleSaasApp = require('./src/saas/assembleSaasApp');
 const { ensureDefaultAdminAccount } = require('./src/services/defaultAdminBootstrapService');
@@ -106,6 +107,7 @@ const ensureFreshFrontendBuild = () => {
 };
 
 const startServer = async () => {
+  assertProductionSecurityConfig();
   ensureFreshFrontendBuild();
   await connectDB();
   if (!useLegacyApp && process.env.ENSURE_SAAS_INDEXES !== 'false') {

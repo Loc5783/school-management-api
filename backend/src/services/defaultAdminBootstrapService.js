@@ -22,6 +22,7 @@ const Permission = require('../models/zone1_system/Permission');
 const User = require('../models/zone1_system/User');
 const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
 const { generateTotpSecret, encryptTotpSecret } = require('../saas/utils/totpHelper');
+const { resolveRequiredSecretKey } = require('../config/productionSecurityGuard');
 
 const DEFAULT_ADMIN_USERNAME = 'admin';
 const DEFAULT_ADMIN_PASSWORD = '123456';
@@ -89,13 +90,12 @@ const ensureAllPermissions = async () => {
  *
  * @returns {string}
  */
-const resolveSafeMfaKey = () => {
-  const rawKey = String(process.env.PLATFORM_MFA_ENCRYPTION_KEY || process.env.JWT_SECRET || '').trim();
-  if (rawKey.length >= 32) {
-    return rawKey;
-  }
-  return rawKey.padEnd(32, '0') || 'default_superadmin_totp_encryption_key_32chars';
-};
+const resolveSafeMfaKey = () =>
+  resolveRequiredSecretKey({
+    envKeys: ['PLATFORM_MFA_ENCRYPTION_KEY', 'PLATFORM_JWT_SECRET', 'JWT_SECRET'],
+    devFallbackKey: 'default_superadmin_totp_encryption_key_32chars',
+    purposeLabel: 'Khởi tạo khóa TOTP Quản trị Tổng'
+  });
 
 /**
  * Đảm bảo DB luôn có tài khoản Quản trị Tổng Đa Trường (`PlatformAdmin`, mặc định `admin` / `123456`).

@@ -33,7 +33,7 @@ services:
       - school-net
 
   # ============================================================================
-  # 2. BACKEND HỢP NHẤT (Tự nạp `backend/.env` hoặc fallback `backend/.env.example`)
+  # 2. BACKEND HỢP NHẤT (Bắt buộc tạo `backend/.env` chứa JWT_SECRET thật trên Production)
   # ============================================================================
   backend:
     build:
@@ -51,8 +51,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     env_file:
-      - path: ./backend/.env.example
-        required: false
       - path: ./backend/.env
         required: false
     environment:
@@ -61,8 +59,14 @@ services:
       PORT: 5001
       HOST: 0.0.0.0
       FRONTEND_DIST_PATH: /app/public
+      MONGODB_URI: "${MONGODB_URI:-mongodb://mongodb:27017/school_management}"
+      ALLOW_STANDALONE_MONGODB: "${ALLOW_STANDALONE_MONGODB:-false}"
+      SAAS_MODE: "${SAAS_MODE:-phase1e}"
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
     ports:
-      - "5001:5001"
+      # Mặc định khóa cổng 5001 vào loopback 127.0.0.1 để bắt buộc đi qua Nginx HTTPS;
+      # Nếu test nội bộ không dùng Nginx, đặt BACKEND_BIND_HOST=0.0.0.0 khi chạy compose.
+      - "${BACKEND_BIND_HOST:-127.0.0.1}:5001:5001"
     volumes:
       - backend_uploads:/app/uploads
     networks:

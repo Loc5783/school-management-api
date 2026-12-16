@@ -21,9 +21,14 @@ Hệ thống đã được đóng gói theo mô hình **Unified Full-Stack Produ
 
 ## 2. Khởi chạy Nhanh (Chế độ Chuẩn / Production)
 
-1. **Cấu hình môi trường:** Tập trung gọn gàng theo đúng phân hệ (không để file `.env` ở ngoài thư mục gốc):
-   - Backend: `backend/.env` *(mẫu tại `backend/.env.example`)*
-   - Frontend: `frontend/.env` *(mẫu tại `frontend/.env.example`)*
+1. **Cấu hình môi trường Production (Bắt buộc trước khi chạy Docker):**
+   - Sao chép `backend/.env.example` thành `backend/.env` và sinh khóa bí mật `JWT_SECRET` thật (>= 48 ký tự):
+     ```bash
+     cp backend/.env.example backend/.env
+     node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(48).toString('hex'))"
+     ```
+   - Điền chuỗi `JWT_SECRET` vừa sinh vào `backend/.env` *(trên `NODE_ENV=production`, hệ thống sẽ tự động chặn khởi động nếu vẫn để chuỗi mẫu `replace-with-...`)*.
+   - **Lưu ý cổng mạng**: Mặc định `docker-compose.yml` gắn cổng `127.0.0.1:5001:5001` để đi qua Nginx HTTPS (`deploy/nginx-kindexa.conf`). Nếu chạy kiểm thử trực tiếp qua IP/LAN không qua Nginx, thêm `BACKEND_BIND_HOST=0.0.0.0` khi gọi `docker compose`.
 2. **Mở Docker Desktop** trên máy tính (hoặc chạy `docker desktop start`).
 3. Tại thư mục gốc của dự án, build và khởi chạy toàn bộ hệ thống chạy ngầm:
 

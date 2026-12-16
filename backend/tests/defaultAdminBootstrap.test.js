@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const request = require('supertest');
@@ -213,35 +216,62 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
   });
 
   test('Chạy một mình Backend phục vụ trọn vẹn cả Frontend Production SPA, Assets và API đăng nhập gộp trên cùng cổng', async () => {
-    await ensureDefaultAdminAccount({ useLegacyApp: false });
-    const saasApp = assembleSaasApp({ saasMode: 'phase1e' });
+    const { resolveFrontendDistPath } = require('../src/middlewares/staticFrontendMiddleware');
+    let tempDistDir = null;
+    const prevFrontendDistEnv = process.env.FRONTEND_DIST_PATH;
 
-    const rootRes = await request(saasApp).get('/');
-    expect(rootRes.status).toBe(200);
-    expect(rootRes.headers['content-type']).toMatch(/text\/html/);
-    expect(rootRes.text).toContain('<div id="root">');
+    // Đảm bảo test hoạt động độc lập trên CI / máy mới clone chưa chạy `vite build`
+    if (!resolveFrontendDistPath()) {
+      tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kindexa-spa-dist-'));
+      fs.mkdirSync(path.join(tempDistDir, 'assets'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tempDistDir, 'index.html'),
+        '<!doctype html><html><body><div id="root"></div></body></html>',
+        'utf8'
+      );
+      process.env.FRONTEND_DIST_PATH = tempDistDir;
+    }
 
-    const spaRouteRes = await request(saasApp).get('/multi-school');
-    expect(spaRouteRes.status).toBe(200);
-    expect(spaRouteRes.headers['content-type']).toMatch(/text\/html/);
-    expect(spaRouteRes.text).toContain('<div id="root">');
+    try {
+      await ensureDefaultAdminAccount({ useLegacyApp: false });
+      const saasApp = assembleSaasApp({ saasMode: 'phase1e' });
 
-    const missingApiRes = await request(saasApp).get('/api/duong-dan-khong-ton-tai');
-    expect(missingApiRes.headers['content-type']).toMatch(/application\/json/);
+      const rootRes = await request(saasApp).get('/');
+      expect(rootRes.status).toBe(200);
+      expect(rootRes.headers['content-type']).toMatch(/text\/html/);
+      expect(rootRes.text).toContain('<div id="root">');
 
-    // Gửi POST đăng nhập Admin Tổng cùng Origin với tên miền Production bất kỳ (Mã trường để trống)
-    const sameOriginLoginRes = await request(saasApp)
-      .post('/api/auth/login')
-      .set('Host', 'chaosin3d.io.vn')
-      .set('Origin', 'https://chaosin3d.io.vn')
-      .send({
-        schoolCode: '',
-        username: 'admin',
-        password: '123456'
-      });
-    expect(sameOriginLoginRes.status).toBe(200);
-    expect(sameOriginLoginRes.body.success).toBe(true);
-    expect(sameOriginLoginRes.body.isSuperAdmin).toBe(true);
+      const spaRouteRes = await request(saasApp).get('/multi-school');
+      expect(spaRouteRes.status).toBe(200);
+      expect(spaRouteRes.headers['content-type']).toMatch(/text\/html/);
+      expect(spaRouteRes.text).toContain('<div id="root">');
+
+      const missingApiRes = await request(saasApp).get('/api/duong-dan-khong-ton-tai');
+      expect(missingApiRes.headers['content-type']).toMatch(/application\/json/);
+
+      // Gửi POST đăng nhập Admin Tổng cùng Origin với tên miền Production bất kỳ (Mã trường để trống)
+      const sameOriginLoginRes = await request(saasApp)
+        .post('/api/auth/login')
+        .set('Host', 'chaosin3d.io.vn')
+        .set('Origin', 'https://chaosin3d.io.vn')
+        .send({
+          schoolCode: '',
+          username: 'admin',
+          password: '123456'
+        });
+      expect(sameOriginLoginRes.status).toBe(200);
+      expect(sameOriginLoginRes.body.success).toBe(true);
+      expect(sameOriginLoginRes.body.isSuperAdmin).toBe(true);
+    } finally {
+      if (prevFrontendDistEnv === undefined) {
+        delete process.env.FRONTEND_DIST_PATH;
+      } else {
+        process.env.FRONTEND_DIST_PATH = prevFrontendDistEnv;
+      }
+      if (tempDistDir) {
+        fs.rmSync(tempDistDir, { recursive: true, force: true });
+      }
+    }
   });
 
   test('SuperAdmin Dashboard Hiệu năng, Báo cáo 360°, Cấu hình Hệ thống, Gói Module/Hạn mức và Ranh giới Admin trường', async () => {

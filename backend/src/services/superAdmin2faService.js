@@ -27,21 +27,18 @@ const {
   maskEmailAddress,
   sendSuperAdminOtpEmail
 } = require('./systemEmailService');
+const { resolveRequiredSecretKey } = require('../config/productionSecurityGuard');
 
 const EMAIL_OTP_TTL_MS = 5 * 60 * 1000;
 const EMAIL_RESEND_COOLDOWN_MS = 30 * 1000;
 const TOTP_VERIFY_WINDOW_STEPS = 2; // Chấp nhận lệch ±60 giây để tránh lỗi lệch nhẹ đồng hồ điện thoại
 
-const resolve2faKeySource = () => {
-  const candidates = [
-    process.env.PLATFORM_MFA_ENCRYPTION_KEY,
-    process.env.PLATFORM_JWT_SECRET,
-    process.env.JWT_SECRET,
-    'hoanang-platform-superadmin-2fa-fallback-key-2026'
-  ];
-  const valid = candidates.find((k) => typeof k === 'string' && k.trim().length >= 32);
-  return valid || `${String(candidates[0] || 'hoanang')}-extended-32-byte-mfa-key-2026`;
-};
+const resolve2faKeySource = () =>
+  resolveRequiredSecretKey({
+    envKeys: ['PLATFORM_MFA_ENCRYPTION_KEY', 'PLATFORM_JWT_SECRET', 'JWT_SECRET'],
+    devFallbackKey: 'hoanang-platform-superadmin-2fa-fallback-key-2026',
+    purposeLabel: 'Mã hóa khóa 2FA Quản trị Tổng'
+  });
 
 const hashEmailOtp = (code) =>
   crypto.createHash('sha256').update(`kindexa-mfa-otp:${String(code).trim()}`).digest('hex');

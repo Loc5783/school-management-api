@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -1130,7 +1131,7 @@ const previewExcelImport = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Lỗi xem trước import Excel:', err);
+        logUnexpectedControllerError('Xem trước import học sinh Excel', err);
         return res.status(err.statusCode || 500).json({
             success: false,
             message: err.message || 'Không thể xử lý tập tin Excel.'

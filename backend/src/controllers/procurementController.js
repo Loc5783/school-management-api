@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const ItemMaster = require('../models/zone6_procurement/ItemMaster');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
 const PurchaseOrder = require('../models/zone6_procurement/PurchaseOrder');
@@ -916,7 +917,7 @@ const deleteAsset = async (req, res) => {
 
         res.json({ message: 'Xóa tài sản thành công' });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError('Xóa tài sản', err);
         return sendControllerError(res, err, 'Không thể xóa tài sản');
     }
 };

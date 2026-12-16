@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
@@ -693,7 +694,7 @@ const deleteClassroom = async (req, res) => {
       return target;
     });
     res.json({ success: true, message: 'Đã lưu trữ lớp học', data: classroom });
-  } catch (err) { console.error(err); respond(res, err); }
+  } catch (err) { logUnexpectedControllerError('Lưu trữ lớp học', err); respond(res, err); }
 };
 
 const EXCLUDED_CLASSROOM_TEACHER_POSITIONS = new Set([
