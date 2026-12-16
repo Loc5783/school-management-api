@@ -12,6 +12,7 @@
     "start:dev": "nodemon server.js",
     "seed:demo": "node src/scripts/seedDemoFull.js",
     "seed:reset-6m": "node src/scripts/seedRealistic6Months.js",
+    "seed:2y": "node src/scripts/seed2Years.js",
     "db:bootstrap-docker": "node src/scripts/dockerBootstrapDb.js",
     "seed:attendance": "node src/scripts/seedAttendance.js",
     "seed:nutrition-dishes": "node src/scripts/seedNutritionDishes.js",
