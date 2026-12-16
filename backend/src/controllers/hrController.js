@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const bcrypt = require('bcryptjs');
@@ -699,7 +700,7 @@ const updateDepartment = async (req, res) => {
             }
             const beforeDept = await Department.findOne({ _id: req.params.id, ...tenantFilter }).session(session);
             if (!beforeDept) throw httpError('Không tìm thấy tổ/bộ phận', 404);
-            const updated = await Department.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: updateData }, { new: true, runValidators: true, session });
+            const updated = await Department.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: updateData }, { returnDocument: 'after', runValidators: true, session });
             if (updateData.name && updateData.name !== beforeDept.name) {
                 await Promise.all([
                     Employee.updateMany(
@@ -1193,7 +1194,7 @@ const mergeDuplicateEmployees = async (req, res) => {
                             salaryConfig: mergedSalary
                         }
                     },
-                    { new: true, runValidators: true, session }
+                    { returnDocument: 'after', runValidators: true, session }
                 );
 
                 await syncLinkedUser(linkedUser, updatedPrimary, session, tenantFilter);
@@ -1995,7 +1996,7 @@ const updateEmployee = async (req, res) => {
                 if (body.userId) update.$set.userId = linkedUser._id;
                 else update.$unset = { ...(update.$unset || {}), userId: 1 };
             }
-            const updated = await Employee.findOneAndUpdate({ _id: current._id, ...tenantFilter }, update, { new: true, runValidators: true, session });
+            const updated = await Employee.findOneAndUpdate({ _id: current._id, ...tenantFilter }, update, { returnDocument: 'after', runValidators: true, session });
             if (userIdWasProvided && String(formerLinkedUser?._id || '') !== String(linkedUser?._id || '')) {
                 await clearFormerLinkedUser(formerLinkedUser, current.employeeCode, session);
                 if (formerLinkedUser?._id) {
@@ -2193,7 +2194,7 @@ const createLeaveRequest = async (req, res) => {
             const touchEmp = await Employee.findOneAndUpdate(
                 { _id: employeeId, status: { $ne: 'resigned' }, ...tenantFilter },
                 { $inc: { __v: 1 } },
-                { session, new: true }
+                { session, returnDocument: 'after' }
             );
             if (!touchEmp) throw httpError('Không tìm thấy nhân viên đang làm việc', 404);
 
@@ -2247,7 +2248,7 @@ const createLeaveRequest = async (req, res) => {
                     createdBy: actor._id
                 })));
             }
-        } catch (notificationError) { console.error('Không gửi được thông báo đơn nghỉ:', notificationError); }
+        } catch (notificationError) { logUnexpectedControllerError('Không gửi được thông báo đơn nghỉ:', notificationError); }
 
         res.status(201).json({ message: 'Tạo đơn xin nghỉ phép thành công', data: leaveRequest });
     } catch (error) {
@@ -2455,7 +2456,7 @@ const processLeaveRequest = async (req, res) => {
                         rejectionReason: approved ? '' : cleanRejectionReason.slice(0, 500)
                     }
                 },
-                { new: true, session }
+                { returnDocument: 'after', session }
             );
             if (!result) throw httpError('Đơn đã được người khác xử lý', 409);
 
@@ -2489,7 +2490,7 @@ const processLeaveRequest = async (req, res) => {
                     type: 'leave_request',
                     link: '/my-leave-requests',
                     createdBy: updated.actor._id
-                }).catch((notificationError) => console.error('Không gửi được thông báo đơn nghỉ:', notificationError));
+                }).catch((notificationError) => logUnexpectedControllerError('Không gửi được thông báo đơn nghỉ:', notificationError));
             }
         }
         if (approved) {
@@ -2507,7 +2508,7 @@ const processLeaveRequest = async (req, res) => {
                         createdBy: updated.actor._id
                     })));
                 }
-            } catch (notificationError) { console.error('Không gửi được thông báo sắp xếp người thay:', notificationError); }
+            } catch (notificationError) { logUnexpectedControllerError('Không gửi được thông báo sắp xếp người thay:', notificationError); }
         }
         res.json({ message: approved ? 'Đã duyệt đơn nghỉ phép; lịch phân công và cảnh báo thiếu người sẽ cập nhật theo ngày nghỉ' : 'Đã từ chối đơn nghỉ phép', data: updated.result });
     } catch (error) {
@@ -2793,7 +2794,7 @@ const generateMonthlyPayroll = async (req, res) => {
                     await runHrTransaction(async (session) => {
                         const sessionOpt = session ? { session } : undefined;
                         await lockOpenPeriod(`${numericYear}-${String(numericMonth).padStart(2, '0')}`, session, req);
-                        const saved = await Payroll.findOneAndUpdate({ _id: existing._id, status: 'draft', updatedAt: existing.updatedAt, ...tenantFilter }, { $set: payrollData }, { new: true, runValidators: true, ...(session ? { session } : {}) });
+                        const saved = await Payroll.findOneAndUpdate({ _id: existing._id, status: 'draft', updatedAt: existing.updatedAt, ...tenantFilter }, { $set: payrollData }, { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) });
                         if (!saved) throw httpError('Bảng lương vừa thay đổi. Hãy tải lại.', 409);
                         await PayrollEvent.create([{ ...(tenantId ? { tenantId } : {}), payrollId: saved._id, actorId: req.user._id, action: 'generated', before: existing, after: saved.toObject(), reason: 'Tính lại bảng lương nháp' }], sessionOpt);
                     });
@@ -2837,7 +2838,7 @@ const generateMonthlyPayroll = async (req, res) => {
                     );
                 }
             } catch (notifErr) {
-                console.error('Không thể gửi thông báo tính bảng lương sang Kế toán:', notifErr.message);
+                logUnexpectedControllerError('Không thể gửi thông báo tính bảng lương sang Kế toán:', notifErr.message);
             }
         }
 
@@ -2959,7 +2960,7 @@ const getMyLeaveRequests = async (req, res) => {
         const requests = await LeaveRequest.find({ employeeId: employee._id, ...tenantFilter }).sort({ createdAt: -1 }).limit(50);
         return res.json({ success: true, data: { employee, requests } });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
         return res.status(status).json({ message: 'Không thể tải đơn nghỉ phép cá nhân' });
     }
@@ -3003,7 +3004,7 @@ const getMyPayroll = async (req, res) => {
             data: { employee, payroll, history, month, year }
         });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(500).json({ message: 'Không thể lấy phiếu lương cá nhân' });
     }
 };
@@ -3100,7 +3101,7 @@ const updatePayrollStatus = async (req, res) => {
             const months = [`${payroll.year}-${String(payroll.month).padStart(2, '0')}`];
             if (status === 'paid') months.push(paidDate.slice(0, 7));
             for (const month of [...new Set(months)].sort()) await lockOpenPeriod(month, session, req);
-            const saved = await Payroll.findOneAndUpdate({ _id: payroll._id, status: payroll.status, updatedAt: payroll.updatedAt, ...tenantFilter }, { $set: fields }, { new: true, ...(session ? { session } : {}) });
+            const saved = await Payroll.findOneAndUpdate({ _id: payroll._id, status: payroll.status, updatedAt: payroll.updatedAt, ...tenantFilter }, { $set: fields }, { returnDocument: 'after', ...(session ? { session } : {}) });
             if (!saved) throw httpError('Trạng thái bảng lương vừa thay đổi. Hãy tải lại trang.', 409);
             await PayrollEvent.create([{ ...(payrollTenantId ? { tenantId: payrollTenantId } : {}), payrollId: payroll._id, actorId: req.user._id, action: status, before, after: fields }], sessionOpt);
             return saved;
@@ -3195,7 +3196,7 @@ const updatePayrollStatus = async (req, res) => {
                 }
             }
         } catch (notifErr) {
-            console.error('Không thể gửi thông báo cập nhật trạng thái bảng lương:', notifErr.message);
+            logUnexpectedControllerError('Không thể gửi thông báo cập nhật trạng thái bảng lương:', notifErr.message);
         }
 
         res.json({ message: 'Cập nhật trạng thái bảng lương thành công', data: updated });
@@ -3313,7 +3314,7 @@ const updatePayrollAdjustment = async (req, res) => {
             const sessionOpt = session ? { session } : undefined;
             await lockOpenPeriod(`${payroll.year}-${String(payroll.month).padStart(2, '0')}`, session, req);
             const fields = Object.fromEntries(['allowances', 'deductions', 'insuranceConfirmed', 'insuranceBasisNote', 'note', 'grossSalary', 'netSalary', 'deductionShortfall'].map((key) => [key, payroll.toObject()[key]]));
-            const saved = await Payroll.findOneAndUpdate({ _id: payroll._id, status: 'draft', updatedAt: payroll.updatedAt, ...tenantFilter }, { $set: fields }, { new: true, runValidators: true, ...(session ? { session } : {}) });
+            const saved = await Payroll.findOneAndUpdate({ _id: payroll._id, status: 'draft', updatedAt: payroll.updatedAt, ...tenantFilter }, { $set: fields }, { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) });
             if (!saved) throw httpError('Bảng lương vừa thay đổi. Hãy tải lại.', 409);
             await PayrollEvent.create([{ ...(adjTenantId ? { tenantId: adjTenantId } : {}), payrollId: payroll._id, actorId: req.user._id, action: 'adjusted', before, after: fields, reason: payroll.note }], sessionOpt);
             return saved;

@@ -10,22 +10,23 @@ const {
 const { apiGeneralLimiter } = require('./src/saas/middlewares/rateLimiterMiddleware');
 
 const authRoutes = require('./src/routes/authRoutes');
-const classroomRoutes = require('./src/routes/classroomRoutes');
-const studentRoutes = require('./src/routes/studentRoutes');
-const attendanceRoutes = require('./src/routes/attendanceRoutes');
+const classroomRoutes = require('./src/saas/routes/schoolClassroomRoutes');
+const studentRoutes = require('./src/saas/routes/schoolStudentRoutes');
+const attendanceRoutes = require('./src/saas/routes/schoolAttendanceRoutes');
 const financeRoutes = require('./src/routes/financeRoutes');
-const reportRoutes = require('./src/routes/reportRoutes');
-const procurementRoutes = require('./src/routes/procurementRoutes');
+const schoolReportRoutes = require('./src/saas/routes/schoolReportRoutes');
+const schoolPrincipalReportRoutes = require('./src/saas/routes/schoolPrincipalReportRoutes');
+const procurementRoutes = require('./src/saas/routes/schoolProcurementRoutes');
 const timekeepingRoutes = require('./src/routes/timekeepingRoutes');
-const systemUserRoutes = require('./src/routes/systemUserRoutes');
-const nutritionRoutes = require('./src/routes/nutritionRoutes');
+const systemUserRoutes = require('./src/saas/routes/schoolSystemUserRoutes');
+const nutritionRoutes = require('./src/saas/routes/schoolNutritionRoutes');
 const hrRoutes = require('./src/routes/hrRoutes');
-const notificationRoutes = require('./src/routes/notificationRoutes');
-const chatRoutes = require('./src/routes/chatRoutes');
-const classroomCommunicationRoutes = require('./src/routes/classroomCommunicationRoutes');
-const pickupRoutes = require('./src/routes/pickupRoutes');
-const studentProfileChangeRequestRoutes = require('./src/routes/studentProfileChangeRequestRoutes');
-const parentFeedbackRoutes = require('./src/routes/parentFeedbackRoutes');
+const notificationRoutes = require('./src/saas/routes/schoolNotificationRoutes');
+const chatRoutes = require('./src/saas/routes/schoolChatRoutes');
+const classroomCommunicationRoutes = require('./src/saas/routes/schoolClassroomCommunicationRoutes');
+const pickupRoutes = require('./src/saas/routes/schoolPickupRoutes');
+const studentProfileChangeRequestRoutes = require('./src/saas/routes/schoolStudentProfileChangeRequestRoutes');
+const parentFeedbackRoutes = require('./src/saas/routes/schoolParentFeedbackRoutes');
 const parentTeacherEvaluationRoutes = require('./src/routes/parentTeacherEvaluationRoutes');
 const guardRoutes = require('./src/routes/guardRoutes');
 const guardDeviceIngestRoutes = require('./src/routes/guardDeviceIngestRoutes');
@@ -36,6 +37,9 @@ const LAN_OR_LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\
 
 const createApp = () => {
     const app = express();
+    // @deprecated Chế độ đơn trường cũ — bật cờ để tái sử dụng trực tiếp bộ định tuyến SaaS chuẩn
+    app.set('saasMode', 'phase1e');
+    app.set('legacySingleTenantApp', true);
 
     applySecurityMiddleware(app);
 
@@ -86,7 +90,8 @@ const createApp = () => {
     app.use('/api/students', studentRoutes);
     app.use('/api/attendance', attendanceRoutes);
     app.use('/api/finance', financeRoutes);
-    app.use('/api/reports', reportRoutes);
+    app.use('/api/reports', schoolReportRoutes);
+    app.use('/api/reports', schoolPrincipalReportRoutes);
     app.use('/api/procurement', procurementRoutes);
     app.use('/api/timekeeping', timekeepingRoutes);
     app.use('/api/system', systemUserRoutes);

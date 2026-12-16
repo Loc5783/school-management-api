@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const mongoose = require('mongoose');
@@ -1597,7 +1598,7 @@ const createSupplierDelivery = async (req, res) => {
         );
       }
     } catch (notifErr) {
-      console.error('Không thể gửi thông báo xe NCC giao hàng tới Bếp/Kế toán:', notifErr.message);
+      logUnexpectedControllerError('Không thể gửi thông báo xe NCC giao hàng tới Bếp/Kế toán:', notifErr.message);
     }
 
     return res.status(201).json({ success: true, message: 'Đã ghi nhận nhà cung cấp vào giao hàng', data: item });

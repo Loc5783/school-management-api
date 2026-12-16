@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
 const User = require('../models/zone1_system/User');
@@ -180,7 +181,7 @@ const createRequest = async (req, res) => {
         );
       }
     } catch (notifErr) {
-      console.error('Không thể gửi thông báo yêu cầu sửa hồ sơ học sinh tới BGH/HR:', notifErr.message);
+      logUnexpectedControllerError('Không thể gửi thông báo yêu cầu sửa hồ sơ học sinh tới BGH/HR:', notifErr.message);
     }
 
     return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu cập nhật hồ sơ. Nhà trường sẽ phê duyệt trước khi áp dụng.', data: request });
@@ -455,7 +456,7 @@ const reviewRequest = async (req, res) => {
           }
         }
       } catch (notifErr) {
-        console.error('Không thể gửi thông báo liên phòng ban sau khi duyệt hồ sơ học sinh:', notifErr.message);
+        logUnexpectedControllerError('Không thể gửi thông báo liên phòng ban sau khi duyệt hồ sơ học sinh:', notifErr.message);
       }
     }
 

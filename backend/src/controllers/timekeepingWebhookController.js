@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Controller xử lý Webhook nhận sự kiện chấm công từ máy Hikvision (`/api/attendance/webhook`).
@@ -83,7 +84,7 @@ const handleWebhook = async (req, res) => {
       filesCount: result.record.filesMeta?.length || 0
     });
   } catch (error) {
-    console.error('[Controller Error - Webhook Chấm Công]:', error.message);
+    logUnexpectedControllerError('[Controller Error - Webhook Chấm Công]:', error.message);
     // Vẫn trả HTTP 200 giống JussStudio/BE để tránh máy Hikvision retry dồn ứ hàng đợi trên phần cứng
     return res.status(200).json({
       success: false,
@@ -123,7 +124,7 @@ const getWebhookLogs = async (req, res) => {
       pagination: result.pagination
     });
   } catch (error) {
-    console.error('[TimekeepingWebhookController] Lỗi truy vấn danh sách Webhook logs:', error.message);
+    logUnexpectedControllerError('[TimekeepingWebhookController] Lỗi truy vấn danh sách Webhook logs:', error.message);
     return res.status(500).json({
       success: false,
       code: 'WEBHOOK_LOGS_QUERY_FAILED',
@@ -173,7 +174,7 @@ const getWebhookLogById = async (req, res) => {
       data: detail
     });
   } catch (error) {
-    console.error('[TimekeepingWebhookController] Lỗi truy vấn chi tiết Webhook log:', error.message);
+    logUnexpectedControllerError('[TimekeepingWebhookController] Lỗi truy vấn chi tiết Webhook log:', error.message);
     return res.status(500).json({
       success: false,
       code: 'WEBHOOK_LOG_DETAIL_FAILED',

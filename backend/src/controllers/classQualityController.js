@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
@@ -285,7 +286,7 @@ const getClassQualityReport = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Lỗi tính toán báo cáo chất lượng lớp:', error);
+    logUnexpectedControllerError('Lỗi tính toán báo cáo chất lượng lớp:', error);
     return res.status(500).json({ message: 'Không thể tính toán báo cáo chất lượng lớp học.' });
   }
 };

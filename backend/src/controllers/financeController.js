@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const Payment = require('../models/zone4_finance/Payment');
@@ -951,7 +952,7 @@ const createTuitionFee = async (req, res) => {
                     notifyPrincipal: req.user?.role === 'accountant'
                 });
             } catch (notifErr) {
-                console.error('Lỗi gửi thông báo học phí lẻ:', notifErr);
+                logUnexpectedControllerError('Lỗi gửi thông báo học phí lẻ:', notifErr);
             }
         }
 
@@ -962,7 +963,7 @@ const createTuitionFee = async (req, res) => {
         });
     } catch (err) {
         if (err.code === 11000) return res.status(409).json({ message: 'Học sinh đã có hóa đơn cho kỳ này' });
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(err.statusCode || 500).json({ message: err.message || 'Lỗi server' });
     }
 };
@@ -1202,7 +1203,7 @@ const createBulkTuitionFees = async (req, res) => {
                     notifyPrincipal: req.user?.role === 'accountant'
                 });
             } catch (notifErr) {
-                console.error('Lỗi gửi thông báo kỳ thu hàng loạt:', notifErr);
+                logUnexpectedControllerError('Lỗi gửi thông báo kỳ thu hàng loạt:', notifErr);
             }
         }
 
@@ -1219,7 +1220,7 @@ const createBulkTuitionFees = async (req, res) => {
         });
     } catch (err) {
         if (err.code === 11000) return res.status(409).json({ message: 'Một hoặc nhiều học sinh đã có hóa đơn cho kỳ này' });
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(err.statusCode || 500).json({ message: err.message || 'Lỗi server' });
     }
 };
@@ -1455,7 +1456,7 @@ const makePayment = async (req, res) => {
                 ];
                 if (notifications.length) await Notification.insertMany(notifications);
             } catch (notificationError) {
-                console.error('Đã thu tiền nhưng không thể gửi thông báo:', notificationError);
+                logUnexpectedControllerError('Đã thu tiền nhưng không thể gửi thông báo:', notificationError);
             }
         }
 
@@ -1473,7 +1474,7 @@ const makePayment = async (req, res) => {
             replayed
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(err.statusCode || 500).json({ message: err.message || 'Lỗi server' });
     }
 };

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Notification = require('../models/zone1_system/Notification');
 const User = require('../models/zone1_system/User');
 const { isValidObjectId } = require('../utils/idValidation');
@@ -24,7 +25,7 @@ const getMyNotifications = async (req, res) => {
       Notification.countDocuments({ recipientId: req.user._id, isRead: false, ...tenantFilter })
     ]);
     res.json({ success: true, data, unread, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
-  } catch (error) { console.error(error); res.status(500).json({ message: 'Không thể lấy thông báo' }); }
+  } catch (error) { logUnexpectedControllerError(error); res.status(500).json({ message: 'Không thể lấy thông báo' }); }
 };
 
 const markRead = async (req, res) => {
@@ -34,7 +35,7 @@ const markRead = async (req, res) => {
     const item = await Notification.findOneAndUpdate({ _id: req.params.id, recipientId: req.user._id, ...tenantFilter }, { isRead: true, readAt: new Date() }, { returnDocument: 'after' });
     if (!item) return res.status(404).json({ message: 'Không tìm thấy thông báo' });
     res.json({ success: true, data: item });
-  } catch (error) { console.error(error); res.status(500).json({ message: 'Không thể cập nhật thông báo' }); }
+  } catch (error) { logUnexpectedControllerError(error); res.status(500).json({ message: 'Không thể cập nhật thông báo' }); }
 };
 
 const markAllRead = async (req, res) => {
@@ -42,7 +43,7 @@ const markAllRead = async (req, res) => {
     const tenantFilter = buildTenantFilter(req);
     await Notification.updateMany({ recipientId: req.user._id, isRead: false, ...tenantFilter }, { isRead: true, readAt: new Date() });
     res.json({ success: true });
-  } catch (error) { console.error(error); res.status(500).json({ message: 'Không thể cập nhật thông báo' }); }
+  } catch (error) { logUnexpectedControllerError(error); res.status(500).json({ message: 'Không thể cập nhật thông báo' }); }
 };
 
 const createNotification = async (req, res) => {
@@ -62,7 +63,7 @@ const createNotification = async (req, res) => {
       createdBy: req.user._id
     });
     res.status(201).json({ success: true, data: item });
-  } catch (error) { console.error(error); res.status(500).json({ message: 'Không thể gửi thông báo' }); }
+  } catch (error) { logUnexpectedControllerError(error); res.status(500).json({ message: 'Không thể gửi thông báo' }); }
 };
 
 module.exports = { getMyNotifications, markRead, markAllRead, createNotification };

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 /**
  * @fileoverview Bộ điều khiển Tin nhắn trực tiếp Phụ huynh – Giáo viên (`chatController.js`).
  *
@@ -52,7 +53,7 @@ const pageOf = (query) => ({
 });
 
 const fail = (res, error, fallback) => {
-    console.error('Chat request failed:', error);
+    logUnexpectedControllerError('Chat request failed:', error);
     return res.status(500).json({ message: fallback });
 };
 

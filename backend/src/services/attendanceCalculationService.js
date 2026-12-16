@@ -268,7 +268,7 @@ const calculateAttendanceForUserDate = async ({ userId, workDate, actorId = null
         $set: recordData,
         $setOnInsert: { userId, workDate: inputs.start }
       },
-      { new: true, upsert: true, session, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, session, setDefaultsOnInsert: true }
     );
 
     if (inputs.adjustments.length) {
@@ -336,7 +336,7 @@ const claimQueueItem = async (workerId, queueFilter = {}) => {
       $set: { status: 'PROCESSING', lockedBy: workerId, lockedUntil: leaseUntil },
       $inc: { attempts: 1 }
     },
-    { new: true, sort: { nextAttemptAt: 1 } }
+    { returnDocument: 'after', sort: { nextAttemptAt: 1 } }
   );
 };
 

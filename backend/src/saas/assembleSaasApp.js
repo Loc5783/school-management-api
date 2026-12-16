@@ -34,6 +34,9 @@ const schoolGuardRoutes = require('./routes/schoolGuardRoutes');
 const schoolProcurementRoutes = require('./routes/schoolProcurementRoutes');
 const schoolParentFeedbackRoutes = require('./routes/schoolParentFeedbackRoutes');
 const schoolStudentProfileChangeRequestRoutes = require('./routes/schoolStudentProfileChangeRequestRoutes');
+const { mountRegisteredBackendModules } = require('../modules/moduleRegistry');
+// Khởi nạp danh mục các Module chuẩn Pluggable
+require('../modules/cashbook');
 const timekeepingWebhookRoutes = require('../routes/timekeepingWebhookRoutes');
 
 const {
@@ -145,6 +148,9 @@ const assembleSaasApp = (options = {}) => {
     app.use('/api/v1/timekeeping', schoolTimekeepingRoutes);
     app.use('/api/timekeeping', schoolTimekeepingRoutes);
   }
+
+  // Gắn tự động toàn bộ Feature Modules chuẩn đã đăng ký qua moduleRegistry
+  mountRegisteredBackendModules(app, saasMode);
 
   // SaaS Approved Finance and Accounting Report Endpoints
   if (isFinanceAllowed(saasMode)) {

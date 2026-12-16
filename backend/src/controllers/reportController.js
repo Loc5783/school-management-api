@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Report = require('../models/zone7_reporting/Report');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -194,7 +195,7 @@ const getDashboardStats = async (req, res) => {
                 }
             } catch (error) {
                 staffingError = true;
-                console.error('Không thể tính phân công nhân sự:', error);
+                logUnexpectedControllerError('Không thể tính phân công nhân sự:', error);
             }
         }
 
@@ -237,7 +238,7 @@ const getDashboardStats = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -313,7 +314,7 @@ const getClassReport = async (req, res) => {
             data: report
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -381,7 +382,7 @@ const getFinanceReport = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -427,7 +428,7 @@ const saveReport = async (req, res) => {
             data: report
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -483,7 +484,7 @@ const getReports = async (req, res) => {
             data: reports
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -524,7 +525,7 @@ const getReportById = async (req, res) => {
             data: report
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -575,7 +576,7 @@ const publishReport = async (req, res) => {
             data: report
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -594,7 +595,7 @@ const getExecutiveSummary = async (req, res) => {
             data
         });
     } catch (err) {
-        console.error('Lỗi tổng hợp báo cáo Ban Giám hiệu:', err);
+        logUnexpectedControllerError('Lỗi tổng hợp báo cáo Ban Giám hiệu:', err);
         return res.status(err.statusCode || 500).json({
             success: false,
             message: err.statusCode ? err.message : 'Không thể tổng hợp dữ liệu báo cáo Ban Giám hiệu'

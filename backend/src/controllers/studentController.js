@@ -498,7 +498,7 @@ const createStudent = async (req, res) => {
             return created;
         });
         res.status(201).json({ success: true, message: 'Thêm học sinh thành công', data: serializeStudent(student, req.user.role) });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const getAllStudents = async (req, res) => {
@@ -546,7 +546,7 @@ const getAllStudents = async (req, res) => {
             Student.countDocuments(filter)
         ]);
         res.json({ success: true, message: 'Lấy danh sách học sinh thành công', data: students.map((student) => serializeStudent(student, req.user.role, listMode)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const getStudentById = async (req, res) => {
@@ -567,7 +567,7 @@ const getStudentById = async (req, res) => {
             return res.status(403).json({ message: 'Bạn không có quyền xem dữ liệu học sinh' });
         }
         res.json({ success: true, message: 'Lấy chi tiết học sinh thành công', data: serializeStudent(student, req.user?.role) });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const updateStudent = async (req, res) => {
@@ -779,7 +779,7 @@ const updateStudent = async (req, res) => {
             return updated;
         });
         res.json({ success: true, message: 'Cập nhật học sinh thành công', data: serializeStudent(student, req.user.role) });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const changeStudentStatus = async (req, res) => {
@@ -859,7 +859,7 @@ const changeStudentStatus = async (req, res) => {
             return res.json({ success: true, message: 'Trạng thái học sinh không thay đổi', data: serializeStudent(savedStudent.student, req.user.role) });
         }
         res.json({ success: true, message: 'Đã cập nhật trạng thái học sinh', data: serializeStudent(savedStudent.student, req.user.role) });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const deleteStudent = (req, res) => {
@@ -884,7 +884,7 @@ const getDailyReports = async (req, res) => {
         if (!await canReadStudentCare(req.user, student, req)) return res.status(403).json({ success: false, message: 'Bạn không có quyền xem sổ chăm sóc của học sinh này' });
         const reports = [...(student.dailyReports || [])].sort((a, b) => new Date(b.reportDate) - new Date(a.reportDate)).slice(0, 60);
         return res.json({ success: true, data: reports });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const saveDailyReport = async (req, res) => {
@@ -927,7 +927,7 @@ const saveDailyReport = async (req, res) => {
             );
         }
         return res.json({ success: true, message: 'Đã lưu và gửi sổ chăm sóc cho phụ huynh', data: saved });
-    } catch (err) { console.error(err); return respondError(res, err); }
+    } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
 const {
@@ -975,7 +975,7 @@ const downloadExcelTemplate = async (req, res) => {
         await workbook.xlsx.write(res);
         res.end();
     } catch (err) {
-        console.error('Lỗi tạo file Excel mẫu:', err);
+        logUnexpectedControllerError('Lỗi tạo file Excel mẫu:', err);
         if (res.headersSent) return;
         return res.status(500).json({ success: false, message: 'Không thể tạo file Excel mẫu' });
     }
@@ -1678,7 +1678,7 @@ const confirmExcelImport = async (req, res) => {
                 { $set: { status: 'failed' } }
             ).catch(() => { });
         }
-        console.error('Lỗi xác nhận import học sinh từ Excel:', err);
+        logUnexpectedControllerError('Lỗi xác nhận import học sinh từ Excel:', err);
         return respondError(res, err, 'Không thể nhập học sinh từ Excel.');
     }
 };
@@ -1966,7 +1966,7 @@ const transferStudentClassroom = async (req, res) => {
                         ...(isValidGender ? { [`statistics.${studentDoc.gender}`]: 1 } : {})
                     }
                 },
-                { session, new: true }
+                { session, returnDocument: 'after' }
             );
             if (!targetClassUpdated) {
                 throw httpError(`Lớp ${toClassroom.name} đã đạt sĩ số tối đa (${toClassroom.statistics?.currentStudents || maxSize}/${maxSize} học sinh). Không thể tiếp nhận thêm.`, 409);
@@ -1980,7 +1980,7 @@ const transferStudentClassroom = async (req, res) => {
                     'statistics.currentStudents': { $gt: 0 }
                 },
                 { $inc: { 'statistics.currentStudents': -1 } },
-                { session, new: true }
+                { session, returnDocument: 'after' }
             );
             if (!sourceClassUpdated) {
                 throw httpError(`Không thể cập nhật sĩ số lớp nguồn ${fromClassroom.name}.`, 409);
@@ -2007,7 +2007,7 @@ const transferStudentClassroom = async (req, res) => {
                         updatedBy: req.user._id
                     }
                 },
-                { session, new: true }
+                { session, returnDocument: 'after' }
             );
             if (!updatedStudent) {
                 throw httpError('Học sinh đã bị thay đổi thông tin lớp học bởi một thao tác khác.', 409);
@@ -2147,7 +2147,7 @@ const transferStudentClassroom = async (req, res) => {
                 { $set: { status: 'failed' } }
             ).catch(() => { });
         }
-        console.error('Lỗi chuyển lớp học sinh:', err);
+        logUnexpectedControllerError('Lỗi chuyển lớp học sinh:', err);
         return respondError(res, err, 'Không thể chuyển lớp cho học sinh.');
     }
 };
@@ -2218,7 +2218,7 @@ const getStudentTransferHistory = async (req, res) => {
 
         res.json({ success: true, data: sanitized });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return respondError(res, err);
     }
 };
@@ -2303,7 +2303,7 @@ const saveGrowthRecord = async (req, res) => {
             data: serializeStudent(student, req.user.role)
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return respondError(res, err, 'Không thể lưu chỉ số cân nặng – chiều cao');
     }
 };
@@ -2335,7 +2335,7 @@ const deleteGrowthRecord = async (req, res) => {
             data: serializeStudent(student, req.user.role)
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return respondError(res, err);
     }
 };
@@ -2404,7 +2404,7 @@ const addVaccinationRecord = async (req, res) => {
             data: serializeStudent(student, req.user.role)
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return respondError(res, err, 'Không thể lưu thông tin tiêm chủng');
     }
 };
@@ -2436,7 +2436,7 @@ const deleteVaccinationRecord = async (req, res) => {
             data: serializeStudent(student, req.user.role)
         });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return respondError(res, err);
     }
 };

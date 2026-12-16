@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const PayrollEvent = require('../models/zone2_hr/PayrollEvent');
 require('../models/zone2_hr/Payroll');
 const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
@@ -39,7 +40,7 @@ const getPrincipalDecisions = async (req, res) => {
         ].filter((item) => item.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, requestedLimit);
         return res.json({ data: rows });
     } catch (error) {
-        console.error('Không thể tải lịch sử quyết định:', error);
+        logUnexpectedControllerError('Không thể tải lịch sử quyết định:', error);
         return res.status(500).json({ message: 'Không thể tải lịch sử quyết định.' });
     }
 };

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const crypto = require('crypto');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
 const mongoose = require('mongoose');
@@ -387,7 +388,7 @@ const listParents = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ message: error.message });
     }
-    console.error('List parent accounts failed:', error.message);
+    logUnexpectedControllerError('List parent accounts failed:', error.message);
     return res.status(500).json({ message: 'Không thể tải danh sách tài khoản phụ huynh' });
   }
 };
@@ -629,7 +630,7 @@ const createParentAccount = async (req, res) => {
     if (error?.code === 11000) {
       return res.status(409).json({ message: 'Tên đăng nhập phụ huynh đã tồn tại' });
     }
-    console.error('Create parent account failed:', error.message);
+    logUnexpectedControllerError('Create parent account failed:', error.message);
     return res.status(500).json({ message: 'Không thể tạo tài khoản phụ huynh' });
   }
 };
@@ -692,7 +693,7 @@ const linkParentStudents = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ message: error.message });
     }
-    console.error('Link parent students failed:', error.message);
+    logUnexpectedControllerError('Link parent students failed:', error.message);
     return res.status(500).json({ message: 'Không thể liên kết học sinh cho phụ huynh' });
   }
 };
@@ -728,7 +729,7 @@ const previewAutoSyncParentAccounts = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('Preview auto-sync parent accounts failed:', error.message);
+    logUnexpectedControllerError('Preview auto-sync parent accounts failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể kiểm tra đồng bộ tài khoản phụ huynh' });
   }
 };
@@ -824,7 +825,7 @@ const autoSyncParentAccounts = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('Auto-sync parent accounts failed:', error.message);
+    logUnexpectedControllerError('Auto-sync parent accounts failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể tự động tạo tài khoản phụ huynh' });
   }
 };
@@ -854,7 +855,7 @@ const updateParentStatus = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ message: error.message });
     }
-    console.error('Update parent status failed:', error.message);
+    logUnexpectedControllerError('Update parent status failed:', error.message);
     return res.status(500).json({ message: 'Không thể cập nhật trạng thái tài khoản phụ huynh' });
   }
 };
@@ -1093,7 +1094,7 @@ const listInternalAccounts = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('List internal accounts failed:', error.message);
+    logUnexpectedControllerError('List internal accounts failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể tải danh sách tài khoản nội bộ' });
   }
 };
@@ -1426,7 +1427,7 @@ const createInternalAccount = async (req, res) => {
       }
       return res.status(409).json({ success: false, message: 'Dữ liệu tài khoản hoặc nhân sự bị trùng lặp' });
     }
-    console.error('Create internal account failed:', error.message);
+    logUnexpectedControllerError('Create internal account failed:', error.message);
     return res.status(error.statusCode || 500).json({
       success: false,
       ...(error.code ? { code: error.code } : {}),
@@ -2016,7 +2017,7 @@ const updateInternalAccount = async (req, res) => {
       }
       return res.status(409).json({ success: false, message: 'Dữ liệu tài khoản hoặc nhân sự bị trùng lặp' });
     }
-    console.error('Update internal account failed:', error.message);
+    logUnexpectedControllerError('Update internal account failed:', error.message);
     return res.status(error.statusCode || 500).json({
       success: false,
       message: error.statusCode ? error.message : 'Không thể cập nhật tài khoản'
@@ -2090,7 +2091,7 @@ const deactivateInternalAccount = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('Deactivate internal account failed:', error.message);
+    logUnexpectedControllerError('Deactivate internal account failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể thu hồi tài khoản' });
   }
 };
@@ -2210,7 +2211,7 @@ const changeInternalAccountAccess = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('Change internal account access failed:', error.message);
+    logUnexpectedControllerError('Change internal account access failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể cập nhật trạng thái tài khoản' });
   }
 };
@@ -2482,7 +2483,7 @@ const listAccountHandoverSlips = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('List handover slips failed:', error.message);
+    logUnexpectedControllerError('List handover slips failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể tải danh sách phiếu bàn giao tài khoản' });
   }
 };
@@ -2658,7 +2659,7 @@ const reissueHandoverPassword = async (req, res) => {
     if (error instanceof InvalidTenantContextError || error?.name === 'InvalidTenantContextError') {
       return res.status(error.statusCode || 403).json({ success: false, message: error.message });
     }
-    console.error('Reissue handover password failed:', error.message);
+    logUnexpectedControllerError('Reissue handover password failed:', error.message);
     return res.status(500).json({ success: false, message: 'Không thể cấp lại mật khẩu bàn giao' });
   }
 };

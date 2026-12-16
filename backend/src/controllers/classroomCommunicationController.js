@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Điều phối Sổ chăm sóc lớp hằng ngày & Bảng tin Thông báo chung cho Phụ huynh lớp.
@@ -311,7 +312,7 @@ const listClassroomTargets = async (req, res) => {
             data: targets
         });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(500).json({ success: false, message: 'Không thể tải danh sách lớp phụ trách' });
     }
 };
@@ -333,7 +334,7 @@ const listAnnouncements = async (req, res) => {
         const data = await ClassroomAnnouncement.find(filter).sort({ publishedAt: -1 }).limit(60).lean();
         return res.json({ success: true, data });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(500).json({ success: false, message: 'Không thể tải thông báo lớp' });
     }
 };
@@ -507,7 +508,7 @@ const createAnnouncement = async (req, res) => {
             }
         });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(500).json({ success: false, message: 'Không thể gửi thông báo lớp' });
     }
 };
@@ -542,7 +543,7 @@ const listClassCareReports = async (req, res) => {
         }
         return res.json({ success: true, data: reports });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(500).json({ success: false, message: 'Không thể tải sổ chăm sóc lớp' });
     }
 };
@@ -715,7 +716,7 @@ const saveClassCareReport = async (req, res) => {
             }
         });
     } catch (error) {
-        console.error(error);
+        logUnexpectedControllerError(error);
         return res.status(error.code === 11000 ? 409 : 500).json({
             success: false,
             message:

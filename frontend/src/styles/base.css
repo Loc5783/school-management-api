@@ -1,0 +1,76 @@
+/**
+ * @fileoverview Quy tắc CSS Reset & Kiểu dáng Mặc định Cơ sở (`base.css`).
+ * Tách khỏi `index.css` để chuẩn hóa phân lớp: tokens -> base -> layout/theme -> module styles.
+ */
+
+:root {
+  font-family: var(--kx-font-sans);
+  color: var(--kx-text-body);
+  background: var(--kx-bg-canvas);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Nền tảng chuẩn hóa mặc định (specificity = 0 qua :where) cho mọi ô nhập liệu/select/textarea
+   kể cả bên trong Portal Modal ngoài .page-content, không ghi đè các class tùy biến riêng. */
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input),
+  select,
+  textarea
+) {
+  box-sizing: border-box;
+  min-height: 41px;
+  padding: 0 12px;
+  border: 1.5px solid var(--kx-border-default);
+  border-radius: var(--kx-radius-md);
+  background-color: var(--kx-bg-surface);
+  color: var(--kx-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+:where(select) {
+  cursor: pointer;
+}
+
+:where(textarea) {
+  min-height: 84px;
+  padding: 10px 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+:where(input, select, textarea):disabled {
+  background-color: var(--kx-bg-muted);
+  color: var(--kx-text-muted);
+  cursor: not-allowed;
+}

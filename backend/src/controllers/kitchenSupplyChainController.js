@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Controller Chuỗi Cung ứng Đầu vào Bếp Bán trú (`UC-09` — Đi chợ theo ngày & Trữ đông):
@@ -79,7 +80,7 @@ const getDailyProcurementPlanController = async (req, res) => {
         });
     } catch (err) {
         if (!err.statusCode || err.statusCode >= 500) {
-            console.error('Lỗi getDailyProcurementPlanController:', err);
+            logUnexpectedControllerError('Lỗi getDailyProcurementPlanController:', err);
         }
         return res.status(err.statusCode || 500).json({
             message: err.message || 'Không thể tính toán bảng dự trù mua nguyên liệu theo ngày',
@@ -125,7 +126,7 @@ const receiveDailyProcurementBatchController = async (req, res) => {
         });
     } catch (err) {
         if (!err.statusCode || err.statusCode >= 500) {
-            console.error('Lỗi receiveDailyProcurementBatchController:', err);
+            logUnexpectedControllerError('Lỗi receiveDailyProcurementBatchController:', err);
         }
         return res.status(err.statusCode || 400).json({
             message: err.message || 'Không thể nghiệm thu lô nguyên liệu thực phẩm',

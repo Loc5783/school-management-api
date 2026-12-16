@@ -159,7 +159,7 @@ const createClassroom = async (req, res) => {
     if (tenantId) payload.tenantId = tenantId;
     const classroom = await Classroom.create(payload);
     res.status(201).json({ success: true, message: 'Tạo lớp học thành công', data: classroom });
-  } catch (err) { console.error(err); respond(res, err); }
+  } catch (err) { logUnexpectedControllerError(err); respond(res, err); }
 };
 
 const getAllClassrooms = async (req, res) => {
@@ -198,7 +198,7 @@ const getAllClassrooms = async (req, res) => {
 
     const classrooms = await Classroom.find(scopedFilter).sort({ status: 1, schoolYear: -1, campus: 1, name: 1 }).lean();
     res.json({ success: true, message: 'Lấy danh sách lớp học thành công', data: classrooms });
-  } catch (err) { console.error(err); respond(res, err); }
+  } catch (err) { logUnexpectedControllerError(err); respond(res, err); }
 };
 
 const getClassroomById = async (req, res) => {
@@ -223,7 +223,7 @@ const getClassroomById = async (req, res) => {
       throw error('Bạn không có quyền xem lớp học', 403);
     }
     res.json({ success: true, message: 'Lấy chi tiết lớp học thành công', data: classroom });
-  } catch (err) { console.error(err); respond(res, err); }
+  } catch (err) { logUnexpectedControllerError(err); respond(res, err); }
 };
 
 const updateClassroom = async (req, res) => {
@@ -319,7 +319,7 @@ const updateClassroom = async (req, res) => {
       return updated;
     });
     res.json({ success: true, message: 'Cập nhật lớp học thành công', data: classroom });
-  } catch (err) { console.error(err); respond(res, err); }
+  } catch (err) { logUnexpectedControllerError(err); respond(res, err); }
 };
 
 // Kept separate from the general classroom update so a client cannot silently

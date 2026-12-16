@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Bộ điều khiển Quản trị Kho Món ăn Chuẩn & Bộ Thực đơn Tuần Mẫu (`SuperAdmin Nutrition Library`).
@@ -237,7 +238,7 @@ const getPlatformNutritionOverviewHandler = async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('Lỗi getPlatformNutritionOverviewHandler:', error);
+        logUnexpectedControllerError('Lỗi getPlatformNutritionOverviewHandler:', error);
         return res.status(500).json({ message: 'Không thể tải Kho Món ăn & Thực đơn Mẫu của hệ thống' });
     }
 };
@@ -254,7 +255,7 @@ const reseedPlatformNutritionDefaultsHandler = async (req, res) => {
             data: seedResult
         });
     } catch (error) {
-        console.error('Lỗi reseedPlatformNutritionDefaultsHandler:', error);
+        logUnexpectedControllerError('Lỗi reseedPlatformNutritionDefaultsHandler:', error);
         return res.status(500).json({ message: 'Không thể đồng bộ lại bộ mẫu dinh dưỡng chuẩn' });
     }
 };
@@ -1192,7 +1193,7 @@ const autoGeneratePlatformMenuTemplateHandler = async (req, res) => {
             data: generated
         });
     } catch (error) {
-        console.error('Lỗi autoGeneratePlatformMenuTemplateHandler:', error);
+        logUnexpectedControllerError('Lỗi autoGeneratePlatformMenuTemplateHandler:', error);
         return res.status(500).json({ message: 'Không thể tự động xếp Bộ Thực đơn Tuần Mẫu' });
     }
 };

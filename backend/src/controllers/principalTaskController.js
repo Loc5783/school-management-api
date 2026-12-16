@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const PrincipalTask = require('../models/zone1_system/PrincipalTask');
 const Notification = require('../models/zone1_system/Notification');
@@ -120,7 +121,7 @@ const createTask = async (req, res) => {
         await Notification.insertMany(notifications);
       }
     } catch (notifErr) {
-      console.error('Lỗi gửi thông báo giao việc:', notifErr);
+      logUnexpectedControllerError('Lỗi gửi thông báo giao việc:', notifErr);
     }
 
     return res.status(201).json({
@@ -131,7 +132,7 @@ const createTask = async (req, res) => {
     if (error.code === 11000) {
       return res.status(409).json({ message: 'Mã công việc đã tồn tại. Vui lòng tải lại và thử lại.' });
     }
-    console.error('Lỗi tạo công việc giao việc:', error);
+    logUnexpectedControllerError('Lỗi tạo công việc giao việc:', error);
     return res.status(500).json({ message: 'Không thể tạo công việc giao việc.' });
   }
 };
@@ -213,7 +214,7 @@ const getTasks = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Lỗi lấy danh sách công việc:', error);
+    logUnexpectedControllerError('Lỗi lấy danh sách công việc:', error);
     return res.status(500).json({ message: 'Không thể tải danh sách công việc.' });
   }
 };
@@ -312,7 +313,7 @@ const updateTaskStatus = async (req, res) => {
         });
       }
     } catch (e) {
-      console.error('Lỗi gửi thông báo tiến độ:', e);
+      logUnexpectedControllerError('Lỗi gửi thông báo tiến độ:', e);
     }
 
     return res.json({
@@ -320,7 +321,7 @@ const updateTaskStatus = async (req, res) => {
       data: task
     });
   } catch (error) {
-    console.error('Lỗi cập nhật tiến độ công việc:', error);
+    logUnexpectedControllerError('Lỗi cập nhật tiến độ công việc:', error);
     return res.status(500).json({ message: 'Không thể cập nhật tiến độ công việc.' });
   }
 };
@@ -354,7 +355,7 @@ const getDepartmentStaff = async (req, res) => {
       }))
     });
   } catch (error) {
-    console.error('Lỗi lấy danh sách nhân viên bộ phận:', error);
+    logUnexpectedControllerError('Lỗi lấy danh sách nhân viên bộ phận:', error);
     return res.status(500).json({ message: 'Không thể tải danh sách nhân viên.' });
   }
 };

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const Menu = require('../models/zone5_nutrition/Menu');
 const MenuTemplate = require('../models/zone5_nutrition/MenuTemplate');
@@ -670,7 +671,7 @@ const getMenus = async (req, res) => {
         const data = req.user.role === 'parent' ? hydratedMenus.map(serializeMenuForParent) : hydratedMenus;
         res.json({ success: true, count: data.length, data });
     } catch (err) {
-        console.error('Lỗi getMenus:', err);
+        logUnexpectedControllerError('Lỗi getMenus:', err);
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể tải danh sách thực đơn' });
     }
 };
@@ -903,7 +904,7 @@ const createMenu = async (req, res) => {
             data: menu
         });
     } catch (err) {
-        if (!err.statusCode || err.statusCode >= 500) console.error('Lỗi createMenu:', err);
+        if (!err.statusCode || err.statusCode >= 500) logUnexpectedControllerError('Lỗi createMenu:', err);
         res.status(err.statusCode || 500).json({
             message: err.message || 'Không thể tạo thực đơn',
             code: err.code,
@@ -1064,7 +1065,7 @@ const updateMenu = async (req, res) => {
         });
     } catch (err) {
         if (!err.statusCode || err.statusCode >= 500) {
-            console.error('Lỗi updateMenu:', err);
+            logUnexpectedControllerError('Lỗi updateMenu:', err);
         }
         if (err.statusCode && err.statusCode < 500) {
             return res.status(err.statusCode).json({
@@ -1238,7 +1239,7 @@ const dispatchMenuNotifications = async (menu, actor, eventType, req, extraReaso
             await Notification.insertMany([...uniqueByRecipient.values()], { ordered: false });
         }
     } catch (notifErr) {
-        console.error('Lỗi gửi thông báo thực đơn:', notifErr.message);
+        logUnexpectedControllerError('Lỗi gửi thông báo thực đơn:', notifErr.message);
     }
 };
 
@@ -4223,7 +4224,7 @@ const updateEquipment = async (req, res) => {
         const eq = await KitchenEquipment.findOneAndUpdate(
             { _id: req.params.id, ...buildTenantFilter(req) },
             { $set: safeBody },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!eq) return res.status(404).json({ message: 'Không tìm thấy thiết bị bếp' });
         res.json({ success: true, message: 'Đã cập nhật thông tin thiết bị bếp', data: eq });
@@ -4371,7 +4372,7 @@ const updateKitchenStaff = async (req, res) => {
         const staff = await KitchenStaff.findOneAndUpdate(
             { _id: req.params.id, ...tenantFilter },
             { $set: safeBody },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!staff) return res.status(404).json({ message: 'Không tìm thấy nhân viên bếp' });
         res.json({ success: true, message: 'Cập nhật nhân viên bếp thành công', data: withKitchenStaffCompliance(staff) });
@@ -5240,7 +5241,7 @@ const getDailyFinancialReport = async (req, res) => {
         }
         res.json({ success: true, data: report });
     } catch (err) {
-        console.error('Lỗi tính toán báo cáo tài chính nhà ăn:', err);
+        logUnexpectedControllerError('Lỗi tính toán báo cáo tài chính nhà ăn:', err);
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể tạo báo cáo tài chính suất ăn' });
     }
 };
@@ -5263,7 +5264,7 @@ const getDailyServingPlan = async (req, res) => {
         const report = await calculateDailyServingPlan(date, classroomIds, req.tenantId || req.user?.tenantId);
         res.json({ success: true, data: report });
     } catch (err) {
-        console.error('Lỗi getDailyServingPlan:', err);
+        logUnexpectedControllerError('Lỗi getDailyServingPlan:', err);
         res.status(500).json({ success: false, message: 'Không thể lập kế hoạch suất ăn theo lớp' });
     }
 };
@@ -5345,7 +5346,7 @@ const createKitchenRequest = async (req, res) => {
                 );
             }
         } catch (notifyErr) {
-            console.error('Không thể gửi thông báo trình duyệt đề xuất bếp:', notifyErr);
+            logUnexpectedControllerError('Không thể gửi thông báo trình duyệt đề xuất bếp:', notifyErr);
         }
 
         res.status(201).json({ success: true, message: 'Đã gửi đề xuất mua sắm cho nhà bếp', data: request });
@@ -5442,7 +5443,7 @@ const approveKitchenRequest = async (req, res) => {
                     linkedProcurementRequestId = createdProc._id;
                 }
             } catch (procErr) {
-                console.error('Không thể tự động tạo đề xuất mua sắm liên thông từ bếp:', procErr);
+                logUnexpectedControllerError('Không thể tự động tạo đề xuất mua sắm liên thông từ bếp:', procErr);
             }
         }
 
@@ -5496,7 +5497,7 @@ const approveKitchenRequest = async (req, res) => {
                 await Notification.insertMany(notifDocs, { ordered: false });
             }
         } catch (notifyErr) {
-            console.error('Không thể gửi thông báo duyệt phiếu đề xuất bếp:', notifyErr);
+            logUnexpectedControllerError('Không thể gửi thông báo duyệt phiếu đề xuất bếp:', notifyErr);
         }
 
         res.json({ success: true, message: `Đã ${status === 'approved' ? 'duyệt' : 'từ chối'} đề xuất`, data: request });
@@ -5681,7 +5682,7 @@ const autoGenerateSchoolWeeklyMenu = async (req, res) => {
             data: generated
         });
     } catch (error) {
-        console.error('Lỗi autoGenerateSchoolWeeklyMenu:', error);
+        logUnexpectedControllerError('Lỗi autoGenerateSchoolWeeklyMenu:', error);
         return res.status(500).json({ message: 'Không thể tự động xếp thực đơn tuần thông minh' });
     }
 };

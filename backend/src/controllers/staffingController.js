@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const Classroom = require('../models/zone3_school/Classroom');
 const Employee = require('../models/zone2_hr/Employee');
@@ -46,7 +47,7 @@ const notifyAssignment = async (recipientId, title, message, actorId, key, reqOr
       { $setOnInsert: { ...(tenantId ? { tenantId } : {}), recipientId: validRecipient._id, title, message, type: 'info', link: '/my-staffing', createdBy: actorId, deduplicationKey: key } },
       { upsert: true }
     );
-  } catch (error) { console.error('Không thể gửi thông báo phân công:', error); }
+  } catch (error) { logUnexpectedControllerError('Không thể gửi thông báo phân công:', error); }
 };
 
 const sharedShiftDay = (first, second) => {
@@ -531,7 +532,7 @@ const createShift = async (req, res) => {
       const touchEmp = await Employee.findOneAndUpdate(
         { _id: employeeId, status: 'active', ...tenantFilter },
         { $inc: { __v: 1 } },
-        { session, new: true }
+        { session, returnDocument: 'after' }
       );
       if (!touchEmp) throw fail('Không thể phối hợp phân ca', 409);
 
@@ -600,7 +601,7 @@ const cancelShift = async (req, res) => {
       const updated = await StaffShift.findOneAndUpdate(
         { _id: req.params.id, status: 'active', ...tenantFilter },
         { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: currentActor._id }, $inc: { __v: 1 } },
-        { new: true, runValidators: true, session }
+        { returnDocument: 'after', runValidators: true, session }
       );
 
       await credentialService.audit(currentActor, 'STAFF_SHIFT_CANCELLED', StaffShift.modelName, updated._id, before, updated.toObject(), session);
@@ -774,7 +775,7 @@ const cancelReplacement = async (req, res) => {
       const updated = await StaffReplacement.findOneAndUpdate(
         { _id: req.params.id, status: 'active', ...tenantFilter },
         { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: currentActor._id }, $inc: { __v: 1 } },
-        { new: true, runValidators: true, session }
+        { returnDocument: 'after', runValidators: true, session }
       );
 
       await credentialService.audit(currentActor, 'STAFF_REPLACEMENT_CANCELLED', StaffReplacement.modelName, updated._id, before, updated.toObject(), session);

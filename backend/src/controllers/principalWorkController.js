@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Payroll = require('../models/zone2_hr/Payroll');
 const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
 const JobApplicant = require('../models/zone2_hr/JobApplicant');
@@ -94,7 +95,7 @@ const getPrincipalWork = async (req, res) => {
 
         return res.json({ data: { payroll, leave, recruitment, refunds, operatingExpenses, profileChanges, parentFeedback } });
     } catch (error) {
-        console.error('Không thể tải công việc hiệu trưởng:', error);
+        logUnexpectedControllerError('Không thể tải công việc hiệu trưởng:', error);
         res.status(500).json({ message: 'Không thể tải danh sách việc cần hiệu trưởng xem xét.' });
     }
 };

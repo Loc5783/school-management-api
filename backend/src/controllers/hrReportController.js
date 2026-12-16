@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const { ROLE_LABELS, parseReportFilters, getHrReport } = require('../services/hrReportService');
 
 const statusLabels = { active: 'Đang làm việc', on_leave: 'Đang nghỉ phép', resigned: 'Đã nghỉ việc', unlinked: 'Chưa liên kết', inactive: 'Đã khóa', suspended: 'Tạm khóa', locked: 'Đang khóa', pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', cancelled: 'Đã hủy', draft: 'Nháp', reviewed: 'Đã đối soát', confirmed: 'Đã duyệt lương', paid: 'Đã ghi nhận chi trả' };
@@ -27,7 +28,7 @@ const exportValue = (section, key, value) => {
   return value;
 };
 const handleError = (res, error) => {
-  if (!error.statusCode) console.error('Không thể lập báo cáo nhân sự:', error);
+  if (!error.statusCode) logUnexpectedControllerError('Không thể lập báo cáo nhân sự:', error);
   return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Không thể tải báo cáo nhân sự. Vui lòng thử lại.' });
 };
 const overview = async (req, res) => {

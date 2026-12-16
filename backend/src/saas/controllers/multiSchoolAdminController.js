@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Bộ điều khiển Quản trị Tổng Hệ thống Đa Trường (`SuperAdmin Control Center`).
@@ -246,7 +247,7 @@ const loginSuperAdmin = async (req, res) => {
         message: err.message
       });
     }
-    console.error('Lỗi đăng nhập Quản trị Tổng:', err);
+    logUnexpectedControllerError('Lỗi đăng nhập Quản trị Tổng:', err);
     return res.status(500).json({
       success: false,
       message: 'Lỗi hệ thống khi đăng nhập Quản trị Tổng'
@@ -495,7 +496,7 @@ const changeSuperAdminPassword = async (req, res) => {
       user: buildSuperAdminUserDto(admin)
     });
   } catch (err) {
-    console.error('Lỗi đổi mật khẩu Admin Tổng:', err);
+    logUnexpectedControllerError('Lỗi đổi mật khẩu Admin Tổng:', err);
     return res.status(500).json({
       success: false,
       message: 'Không thể cập nhật mật khẩu Admin Tổng'
@@ -607,7 +608,7 @@ const updateSuperAdminPersonalProfile = async (req, res) => {
       user: buildSuperAdminUserDto(admin)
     });
   } catch (err) {
-    console.error('Lỗi cập nhật hồ sơ cá nhân SuperAdmin:', err);
+    logUnexpectedControllerError('Lỗi cập nhật hồ sơ cá nhân SuperAdmin:', err);
     return res.status(500).json({
       success: false,
       message: 'Không thể cập nhật thông tin tài khoản cá nhân'
@@ -626,7 +627,7 @@ const listAllSchoolsOverview = async (req, res) => {
       data: dashboardData
     });
   } catch (err) {
-    console.error('Lỗi tải Dashboard hệ thống đa trường:', err);
+    logUnexpectedControllerError('Lỗi tải Dashboard hệ thống đa trường:', err);
     return res.status(500).json({ success: false, message: 'Không thể tải dữ liệu điều hành hệ thống trường học' });
   }
 };
@@ -642,7 +643,7 @@ const searchSchoolsLookupHandler = async (req, res) => {
       data: items
     });
   } catch (err) {
-    console.error('Lỗi tra cứu nhanh trường học:', err);
+    logUnexpectedControllerError('Lỗi tra cứu nhanh trường học:', err);
     return res.status(500).json({ success: false, message: 'Không thể tra cứu danh sách trường học' });
   }
 };
@@ -659,7 +660,7 @@ const getPlatformGrowthReportHandler = async (req, res) => {
       data
     });
   } catch (err) {
-    console.error('Lỗi tổng hợp báo cáo tăng trưởng SaaS:', err);
+    logUnexpectedControllerError('Lỗi tổng hợp báo cáo tăng trưởng SaaS:', err);
     return res.status(500).json({
       success: false,
       message: 'Không thể tải báo cáo tăng trưởng nền tảng SaaS'
@@ -1064,7 +1065,7 @@ const createSchoolWithAdmin = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Lỗi tạo trường học mới:', err);
+    logUnexpectedControllerError('Lỗi tạo trường học mới:', err);
     if (err.code === 11000) {
       return res.status(409).json({ success: false, message: 'Mã trường hoặc tài khoản quản trị bị trùng lặp' });
     }
@@ -1401,7 +1402,7 @@ const updateSchoolAndAdmin = async (req, res) => {
       data: resultData
     });
   } catch (err) {
-    console.error('Lỗi cập nhật trường học:', err);
+    logUnexpectedControllerError('Lỗi cập nhật trường học:', err);
     if (err.code === 11000) {
       return res.status(409).json({ success: false, message: 'Tên đăng nhập quản trị trường bị trùng lặp' });
     }
@@ -1539,7 +1540,7 @@ const enterSchoolWorkspace = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Lỗi truy cập không gian trường:', err);
+    logUnexpectedControllerError('Lỗi truy cập không gian trường:', err);
     return res.status(500).json({ success: false, message: 'Không thể chuyển vào quản lý trường học này' });
   }
 };

@@ -17,7 +17,7 @@ const acquireJobLock = async (key, leaseMs = 55 * 60 * 1000) => {
     const lock = await AttendanceJobLock.findOneAndUpdate(
       { key, $or: [{ lockedUntil: { $lt: now } }, { ownerId: workerId }] },
       { $set: { ownerId: workerId, lockedUntil: new Date(now.getTime() + leaseMs) } },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
     );
     return lock?.ownerId === workerId;
   } catch (error) {

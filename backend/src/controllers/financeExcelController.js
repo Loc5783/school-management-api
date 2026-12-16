@@ -14,7 +14,7 @@ const ImportIdempotency = require('../models/zone1_system/ImportIdempotency');
 const { runStudentTransaction } = require('../services/studentCoreService');
 const { lockOpenPeriod, fromPeriod } = require('../services/accountingPeriodService');
 const { assertTenantContext, buildTenantFilter, resolveTenantContext } = require('../services/tenantFilterService');
-const { getCashbookData } = require('./cashbookController');
+const { getCashbookData } = require('../modules/cashbook');
 const { buildAccountingReport } = require('./accountingReportController');
 const { addWorkDays, getWorkDate, isValidWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
@@ -212,7 +212,7 @@ const exportFeeSchedules = async (req, res) => {
     const filename = `MucThuHocPhi_${period || 'TatCa'}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel mức thu:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel mức thu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel mức thu.' });
   }
 };
@@ -301,7 +301,7 @@ const exportInvoices = async (req, res) => {
     const filename = `HoaDonHocPhi_${filter.period || 'TatCa'}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel hóa đơn:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel hóa đơn:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel hóa đơn học phí.' });
   }
 };
@@ -373,7 +373,7 @@ const exportDebts = async (req, res) => {
     const filename = `CongNoHocPhi_${filter.period || 'TatCa'}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel công nợ:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel công nợ:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel công nợ.' });
   }
 };
@@ -427,7 +427,7 @@ const exportPayments = async (req, res) => {
     const filename = `LichSuThuTien_BienLai_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel biên lai thu tiền:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel biên lai thu tiền:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel biên lai thu tiền.' });
   }
 };
@@ -464,7 +464,7 @@ const exportPurchaseExpenses = async (req, res) => {
     const filename = `SoChiMuaSam_${my ? my.period : 'TatCa'}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel sổ chi mua sắm:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel sổ chi mua sắm:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel sổ chi mua sắm.' });
   }
 };
@@ -509,7 +509,7 @@ const exportOperatingExpenses = async (req, res) => {
     const filename = `ChiVanHanh_${my ? my.period : 'TatCa'}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel chi vận hành:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel chi vận hành:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel chi vận hành.' });
   }
 };
@@ -548,7 +548,7 @@ const exportCashbook = async (req, res) => {
     const filename = `SoQuyDoiSoat_${from}_${to}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel sổ quỹ:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel sổ quỹ:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel sổ quỹ.' });
   }
 };
@@ -625,7 +625,7 @@ const exportPayroll = async (req, res) => {
     const filename = `BangLuong_${month}_${year}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel bảng lương:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel bảng lương:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel bảng lương.' });
   }
 };
@@ -645,7 +645,7 @@ const exportAccountingReport = async (req, res) => {
     const filename = `BaoCaoKeToan_${month}_${Date.now()}.xlsx`;
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi xuất Excel báo cáo kế toán:', err);
+    logUnexpectedControllerError('Lỗi xuất Excel báo cáo kế toán:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xuất Excel báo cáo kế toán.' });
   }
 };
@@ -661,7 +661,7 @@ const getFeeScheduleTemplate = async (req, res) => {
     const filename = 'MauNhap_MucThuHocPhi.xlsx';
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi tải mẫu mức thu:', err);
+    logUnexpectedControllerError('Lỗi tải mẫu mức thu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể sinh file mẫu mức thu.' });
   }
 };
@@ -694,7 +694,7 @@ const previewFeeScheduleImport = async (req, res) => {
 
     return res.json({ success: true, fileName: req.file.originalname, previewToken, ...result });
   } catch (err) {
-    console.error('Lỗi xem trước mức thu từ Excel:', err);
+    logUnexpectedControllerError('Lỗi xem trước mức thu từ Excel:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xem trước dữ liệu mức thu.' });
   }
 };
@@ -845,7 +845,7 @@ const confirmFeeScheduleImport = async (req, res) => {
         { $set: { status: 'failed' } }
       ).catch(() => {});
     }
-    console.error('Lỗi xác nhận import mức thu:', err);
+    logUnexpectedControllerError('Lỗi xác nhận import mức thu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể nhập mức thu từ Excel.' });
   }
 };
@@ -857,7 +857,7 @@ const getInvoiceTemplate = async (req, res) => {
     const filename = 'MauNhap_HoaDonHocPhi.xlsx';
     await sendWorkbookResponse(res, workbook, filename);
   } catch (err) {
-    console.error('Lỗi tải mẫu hóa đơn:', err);
+    logUnexpectedControllerError('Lỗi tải mẫu hóa đơn:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể sinh file mẫu hóa đơn.' });
   }
 };
@@ -1089,7 +1089,7 @@ const confirmInvoiceImport = async (req, res) => {
         { $set: { status: 'failed' } }
       ).catch(() => {});
     }
-    console.error('Lỗi xác nhận import hóa đơn:', err);
+    logUnexpectedControllerError('Lỗi xác nhận import hóa đơn:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể nhập hóa đơn từ Excel.' });
   }
 };

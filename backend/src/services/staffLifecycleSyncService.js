@@ -369,7 +369,7 @@ const syncEmployeeToKitchenStaffIfApplicable = async (employee, user = null, opt
           ...(linkedUserId ? { userId: linkedUserId } : {})
         }
       },
-      { new: true, runValidators: true, ...(session ? { session } : {}) }
+      { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) }
     );
     return updated;
   }

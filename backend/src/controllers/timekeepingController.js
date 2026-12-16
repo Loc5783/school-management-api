@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const AttendanceRecord = require('../models/zone2_hr/AttendanceRecord');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
@@ -73,7 +74,7 @@ const sendError = (res, error) => {
   if (error?.name === 'CastError') {
     return res.status(400).json({ message: 'Mã định danh dữ liệu không hợp lệ' });
   }
-  console.error('Timekeeping error:', error);
+  logUnexpectedControllerError('Timekeeping error:', error);
   return res.status(500).json({ message: 'Không thể xử lý yêu cầu chấm công lúc này' });
 };
 
@@ -168,7 +169,7 @@ const manualCheckIn = async (req, res) => {
           },
           $setOnInsert: { userId: currentActor._id, workDate }
         },
-        { new: true, upsert: true, setDefaultsOnInsert: true, session }
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, session }
       );
 
       await AttendanceAuditLog.create([{
@@ -315,7 +316,7 @@ const manualCheckOut = async (req, res) => {
           },
           $setOnInsert: { userId: currentActor._id, workDate }
         },
-        { new: true, upsert: true, setDefaultsOnInsert: true, session }
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, session }
       );
 
       await AttendanceAuditLog.create([{
@@ -994,7 +995,7 @@ const manualTimekeepingOverride = async (req, res) => {
             },
             $setOnInsert: { userId: linkedUser._id, workDate: workDateObj }
           },
-          { new: true, upsert: true, setDefaultsOnInsert: true, session }
+          { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, session }
         );
       } else {
         if (!employee.employeeCode) {

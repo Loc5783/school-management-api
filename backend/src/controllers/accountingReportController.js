@@ -3,7 +3,7 @@ const Payroll = require('../models/zone2_hr/Payroll');
 const Employee = require('../models/zone2_hr/Employee');
 const Classroom = require('../models/zone3_school/Classroom');
 const DailyCashReconciliation = require('../models/zone4_finance/DailyCashReconciliation');
-const { loadEntries, statusOf } = require('./cashbookController');
+const { loadEntries, statusOf } = require('../modules/cashbook');
 const { getWorkDate } = require('../utils/dateHelpers');
 const { resolveTenantContext, assertTenantContext } = require('../services/tenantFilterService');
 const {

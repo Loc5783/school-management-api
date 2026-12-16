@@ -37,7 +37,7 @@ const ChefDashboard = lazy(() => import('./pages/ChefDashboard'));
 const AccountantDashboard = lazy(() => import('./pages/AccountantDashboard'));
 const AccountingExpenses = lazy(() => import('./pages/AccountingExpenses'));
 const OperatingExpenses = lazy(() => import('./pages/OperatingExpenses'));
-const AccountingCashbook = lazy(() => import('./pages/AccountingCashbook'));
+const AccountingCashbook = lazy(() => import('./modules/cashbook'));
 const AccountingReport = lazy(() => import('./pages/AccountingReport'));
 const StudentList = lazy(() => import('./pages/StudentList'));
 const StudentDetail = lazy(() => import('./pages/StudentDetail'));

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const ParentFeedback = require('../models/zone3_school/ParentFeedback');
 const Student = require('../models/zone3_school/Student');
 const Classroom = require('../models/zone3_school/Classroom');
@@ -55,7 +56,7 @@ const createFeedback = async (req, res) => {
         );
       }
     } catch (notifErr) {
-      console.error('Không thể gửi chuông thông báo phản hồi phụ huynh:', notifErr.message);
+      logUnexpectedControllerError('Không thể gửi chuông thông báo phản hồi phụ huynh:', notifErr.message);
     }
 
     return res.status(201).json({ success: true, message: 'Đã gửi phản hồi riêng tới ban quản lý nhà trường.', data: item });

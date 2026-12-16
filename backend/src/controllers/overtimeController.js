@@ -98,7 +98,7 @@ const reviewOvertime = async (req, res) => {
       const current = await OvertimeRequest.findOne({ _id: request._id, status: 'pending', ...tenantFilter }).session(session);
       if (!current) throw problem('Yêu cầu đã được người khác xử lý', 409);
       const oldValue = current.toObject();
-      const result = await OvertimeRequest.findOneAndUpdate({ _id: current._id, status: 'pending', ...tenantFilter }, { $set: { status: decision, approvedMinutes, reviewedBy: req.user._id, reviewedAt: new Date(), reviewNote } }, { new: true, session });
+      const result = await OvertimeRequest.findOneAndUpdate({ _id: current._id, status: 'pending', ...tenantFilter }, { $set: { status: decision, approvedMinutes, reviewedBy: req.user._id, reviewedAt: new Date(), reviewNote } }, { returnDocument: 'after', session });
       if (!result) throw problem('Yêu cầu đã được người khác xử lý', 409);
       await AttendanceAuditLog.create([{ ...(tenantId ? { tenantId } : {}), actor: req.user._id, action: decision === 'approved' ? 'OVERTIME_APPROVED' : 'OVERTIME_REJECTED', entity: 'OvertimeRequest', entityId: result._id, oldValue, newValue: result.toObject(), reason: reviewNote, timestamp: new Date() }], { session });
       return result;
@@ -137,7 +137,7 @@ const setRate = async (req, res) => {
     const updated = await OvertimeRate.findOneAndUpdate(
       { employeeId: employee._id, month, year, ...tenantFilter },
       { $set: { hourlyAmount, reason, updatedBy: req.user._id, ...(tenantId ? { tenantId } : {}) } },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: 'after', runValidators: true }
     );
     await AttendanceAuditLog.create({ ...(tenantId ? { tenantId } : {}), actor: req.user._id, action: 'OVERTIME_RATE_SET', entity: 'OvertimeRate', entityId: updated._id, oldValue: current?.toObject() || null, newValue: updated.toObject(), reason, timestamp: new Date() });
     return res.json({ message: 'Đã lưu mức làm thêm cho kỳ lương', data: updated });

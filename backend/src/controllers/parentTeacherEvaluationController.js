@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const ParentTeacherEvaluation = require('../models/zone3_school/ParentTeacherEvaluation');
 const EvaluationPeriod = require('../models/zone3_school/EvaluationPeriod');
@@ -363,7 +364,7 @@ const listEvaluations = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Lỗi lấy báo cáo đánh giá phụ huynh:', err);
+    logUnexpectedControllerError('Lỗi lấy báo cáo đánh giá phụ huynh:', err);
     res.status(500).json({ message: 'Không thể tải báo cáo đánh giá.' });
   }
 };
@@ -485,7 +486,7 @@ const togglePeriodStatus = async (req, res) => {
       const updated = await EvaluationPeriod.findOneAndUpdate(
         { _id: id, status: existing.status, ...tenantFilter },
         { $set: { status } },
-        { ...(session ? { session } : {}), new: true }
+        { ...(session ? { session } : {}), returnDocument: 'after' }
       );
       if (!updated) {
         const current = await EvaluationPeriod.findOne({ _id: id, ...tenantFilter }).session(session);

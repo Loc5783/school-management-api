@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
 const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
@@ -222,7 +223,7 @@ const notifyChefIfMorningMealReported = async ({
             }))
         );
     } catch (err) {
-        console.error('Không thể gửi thông báo biến động suất ăn sang bộ phận Bếp:', err.message);
+        logUnexpectedControllerError('Không thể gửi thông báo biến động suất ăn sang bộ phận Bếp:', err.message);
     }
 };
 
@@ -412,7 +413,7 @@ const automaticCheckIn = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         return res.status(500).json({ message: 'Không thể xử lý điểm danh tự động' });
     }
 };
@@ -520,7 +521,7 @@ const createAttendance = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -780,7 +781,7 @@ const createBulkAttendance = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -852,7 +853,7 @@ const getAttendanceByStudent = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -917,7 +918,7 @@ const getAttendanceByClass = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -1094,7 +1095,7 @@ const updateAttendance = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -1159,7 +1160,7 @@ const deleteAttendance = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ message: err.message, success: false });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -1286,7 +1287,7 @@ const createLeaveRequest = async (req, res) => {
                 );
             }
         } catch (notifErr) {
-            console.error('Không thể gửi thông báo đơn xin nghỉ tới giáo viên/nhà trường:', notifErr.message);
+            logUnexpectedControllerError('Không thể gửi thông báo đơn xin nghỉ tới giáo viên/nhà trường:', notifErr.message);
         }
 
         return res.status(201).json({ success: true, message: 'Đã gửi đơn xin nghỉ đến nhà trường', data: request });
@@ -1294,7 +1295,7 @@ const createLeaveRequest = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         return res.status(500).json({ success: false, message: 'Không thể gửi đơn xin nghỉ' });
     }
 };
@@ -1374,7 +1375,7 @@ const getLeaveRequests = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         return res.status(500).json({ success: false, message: 'Không thể lấy danh sách đơn xin nghỉ' });
     }
 };
@@ -1642,7 +1643,7 @@ const reviewLeaveRequest = async (req, res) => {
         return res.json({ success: true, message: decision === 'approved' ? 'Đã duyệt đơn và ghi nhận nghỉ có phép' : 'Đã từ chối đơn xin nghỉ', data: reviewed });
     } catch (err) {
         const status = err.statusCode || (isDuplicateKeyError(err) ? 409 : 500);
-        if (status === 500) console.error(err);
+        if (status === 500) logUnexpectedControllerError(err);
         return res.status(status).json({ success: false, message: status < 500 ? (err.message || 'Yêu cầu không hợp lệ') : 'Không thể xử lý đơn xin nghỉ' });
     }
 };
@@ -1795,7 +1796,7 @@ const getAbsenceReport = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         return res.status(500).json({ success: false, message: 'Không thể lập báo cáo vắng mặt' });
     }
 };
@@ -1886,7 +1887,7 @@ const cancelLeaveRequest = async (req, res) => {
                 await Notification.insertMany(cancelNotifs);
             }
         } catch (notifErr) {
-            console.error('Không thể gửi thông báo hủy đơn xin nghỉ:', notifErr.message);
+            logUnexpectedControllerError('Không thể gửi thông báo hủy đơn xin nghỉ:', notifErr.message);
         }
 
         return res.json({
@@ -1898,7 +1899,7 @@ const cancelLeaveRequest = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
         }
-        console.error(err);
+        logUnexpectedControllerError(err);
         return res.status(500).json({ success: false, message: 'Không thể hủy đơn xin nghỉ lúc này' });
     }
 };
@@ -2096,7 +2097,7 @@ const getDailyClassAttendanceOverview = async (req, res) => {
         if (err.statusCode) {
             return res.status(err.statusCode).json({ success: false, message: err.message });
         }
-        console.error('Lỗi getDailyClassAttendanceOverview:', err);
+        logUnexpectedControllerError('Lỗi getDailyClassAttendanceOverview:', err);
         return res.status(500).json({ success: false, message: 'Không thể tải tổng quan điểm danh các lớp' });
     }
 };

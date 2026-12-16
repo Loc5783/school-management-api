@@ -1,4 +1,5 @@
 'use strict';
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 
 /**
  * @fileoverview Bộ điều khiển quản lý Danh sách & Cấu hình Phân hiệu / Cơ sở (Campuses)
@@ -320,7 +321,7 @@ const listCampuses = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Lỗi tải danh sách phân hiệu:', err);
+    logUnexpectedControllerError('Lỗi tải danh sách phân hiệu:', err);
     return res.status(500).json({ success: false, message: 'Không thể tải thông tin trường và phân hiệu' });
   }
 };
@@ -441,7 +442,7 @@ const createCampus = async (req, res) => {
       data: createdCampus
     });
   } catch (err) {
-    console.error('Lỗi thêm phân hiệu:', err);
+    logUnexpectedControllerError('Lỗi thêm phân hiệu:', err);
     return res.status(500).json({ success: false, message: 'Không thể thêm phân hiệu mới' });
   }
 };
@@ -887,7 +888,7 @@ const updateCampus = async (req, res) => {
     });
   } catch (err) {
     // NOTE: Chỉ ghi log lỗi hệ thống; lỗi nghiệp vụ (có statusCode) đã trả rõ cho người dùng.
-    if (!err.statusCode) console.error('Lỗi cập nhật phân hiệu:', err);
+    if (!err.statusCode) logUnexpectedControllerError('Lỗi cập nhật phân hiệu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể cập nhật phân hiệu' });
   }
 };
@@ -1050,7 +1051,7 @@ const updateCurrentSchoolInfo = async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('Lỗi cập nhật cài đặt hệ thống trường:', err);
+    logUnexpectedControllerError('Lỗi cập nhật cài đặt hệ thống trường:', err);
     return res.status(500).json({ success: false, message: 'Không thể lưu cài đặt hệ thống của trường' });
   }
 };
@@ -1168,7 +1169,7 @@ const deleteCampus = async (req, res) => {
       message: `Đã xóa phân hiệu "${targetName}"`
     });
   } catch (err) {
-    if (!err.statusCode) console.error('Lỗi xóa phân hiệu:', err);
+    if (!err.statusCode) logUnexpectedControllerError('Lỗi xóa phân hiệu:', err);
     return res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Không thể xóa phân hiệu' });
   }
 };

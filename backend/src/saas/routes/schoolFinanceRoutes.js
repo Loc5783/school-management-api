@@ -42,7 +42,7 @@ const {
 const {
   getCashbook,
   saveDailyReconciliation
-} = require('../../controllers/cashbookController');
+} = require('../../modules/cashbook');
 
 const accountingPeriod = require('../../controllers/accountingPeriodController');
 const refunds = require('../../controllers/tuitionRefundController');

@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const TuitionFee = require('../models/zone4_finance/TuitionFee');
 const InvoiceAdjustment = require('../models/zone4_finance/InvoiceAdjustment');
@@ -169,7 +170,7 @@ const createRefundRequest = async (req, res) => {
                 );
             }
         } catch (notifyErr) {
-            console.error('Không thể gửi thông báo trình duyệt yêu cầu hoàn học phí:', notifyErr);
+            logUnexpectedControllerError('Không thể gửi thông báo trình duyệt yêu cầu hoàn học phí:', notifyErr);
         }
 
         return res.status(201).json({ success: true, data: request, message: 'Đã gửi yêu cầu hoàn tiền chờ phê duyệt' });
@@ -286,7 +287,7 @@ const reviewRefundRequest = async (req, res) => {
                 await Notification.insertMany(notifDocs, { ordered: false });
             }
         } catch (notifyErr) {
-            console.error('Không thể gửi thông báo kết quả duyệt hoàn học phí:', notifyErr);
+            logUnexpectedControllerError('Không thể gửi thông báo kết quả duyệt hoàn học phí:', notifyErr);
         }
 
         return res.json({ success: true, data: updated, message: decision === 'approved' ? 'Đã duyệt; kế toán cần ghi chứng từ chi thực tế' : 'Đã từ chối yêu cầu hoàn tiền' });

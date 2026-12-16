@@ -7,6 +7,7 @@ const { getSystemSettings, sanitizeEnabledModules } = require('../../services/su
 const { runWithActorContext } = require('../../utils/requestActorContext');
 const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
 const { resolveUserCampusContext } = require('../../services/campusScopeService');
+const legacyAuthMiddleware = require('../../middlewares/authMiddleware');
 
 /**
  * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
@@ -81,6 +82,10 @@ const resolveModuleRequirement = (baseUrl = '', reqPath = '') => {
 };
 
 const schoolAuthMiddleware = async (req, res, next) => {
+  // Hỗ trợ lớp vỏ tương thích ngược app.js (Legacy Single-Tenant) dùng chung bộ định tuyến mà không cần nhân đôi file route
+  if (req.app && typeof req.app.get === 'function' && req.app.get('legacySingleTenantApp') === true) {
+    return legacyAuthMiddleware(req, res, next);
+  }
   try {
     let authHeader = req.header('Authorization');
     // Cho phép luồng SSE thời gian thực (/live-stream) truyền JWT qua query streamToken vì trình duyệt EventSource không gắn custom header

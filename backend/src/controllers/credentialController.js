@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -330,7 +331,7 @@ const saveCredential = handle(async (req, res) => {
       try {
         if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
       } catch (cleanErr) {
-        console.error('Operational error: failed to delete superseded evidence file:', oldFilenameToClean, cleanErr);
+        logUnexpectedControllerError('Operational error: failed to delete superseded evidence file:', oldFilenameToClean, cleanErr);
       }
     }
 

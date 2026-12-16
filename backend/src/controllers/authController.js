@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const User = require('../models/zone1_system/User');
 const Classroom = require('../models/zone3_school/Classroom');
 const mongoose = require('mongoose');
@@ -84,7 +85,7 @@ const changeMyPassword = async (req, res) => {
         });
       }
     } catch (tokenErr) {
-      console.error('Mint refreshed token after password change failed:', tokenErr.message);
+      logUnexpectedControllerError('Mint refreshed token after password change failed:', tokenErr.message);
     }
 
     return res.json({
@@ -92,7 +93,7 @@ const changeMyPassword = async (req, res) => {
       ...(refreshedToken ? { token: refreshedToken } : {})
     });
   } catch (error) {
-    console.error('Change own password failed:', error.message);
+    logUnexpectedControllerError('Change own password failed:', error.message);
     return res.status(500).json({ message: 'Không thể đổi mật khẩu' });
   }
 };
@@ -162,7 +163,7 @@ const login = async (req, res) => {
       token
     });
   } catch (err) {
-    console.error('Login failed:', err.message);
+    logUnexpectedControllerError('Login failed:', err.message);
     res.status(500).json({ message: 'Lỗi server' });
   }
 };
@@ -185,7 +186,7 @@ const getMe = async (req, res) => {
       permissions
     });
   } catch (err) {
-    console.error(err);
+    logUnexpectedControllerError(err);
     res.status(500).json({ message: 'Lỗi server' });
   }
 };
@@ -199,7 +200,7 @@ const getAllPermissions = async (req, res) => {
       data: permissions
     });
   } catch (err) {
-    console.error(err);
+    logUnexpectedControllerError(err);
     res.status(500).json({ message: 'Lỗi server' });
   }
 };
@@ -236,7 +237,7 @@ const updateUserPermissions = async (req, res) => {
       data: user
     });
   } catch (err) {
-    console.error(err);
+    logUnexpectedControllerError(err);
     res.status(500).json({ message: 'Lỗi server' });
   }
 };

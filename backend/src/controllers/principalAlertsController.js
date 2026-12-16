@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const Classroom = require('../models/zone3_school/Classroom');
 const Student = require('../models/zone3_school/Student');
 const StudentAttendance = require('../models/zone3_school/StudentAttendance');
@@ -69,7 +70,7 @@ const getPrincipalAlerts = async (req, res) => {
     try {
       staffing = await getStaffingSnapshot(today, req);
     } catch (e) {
-      console.error('Lỗi tính toán snapshot nhân sự:', e);
+      logUnexpectedControllerError('Lỗi tính toán snapshot nhân sự:', e);
     }
 
     const teacherShortages = (staffing.teacherShortages || [])
@@ -419,7 +420,7 @@ const getPrincipalAlerts = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Lỗi tính toán cảnh báo hiệu trưởng:', error);
+    logUnexpectedControllerError('Lỗi tính toán cảnh báo hiệu trưởng:', error);
     return res.status(500).json({ message: 'Không thể tính toán cảnh báo điều hành của hiệu trưởng.' });
   }
 };

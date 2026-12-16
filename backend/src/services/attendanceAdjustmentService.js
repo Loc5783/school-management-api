@@ -276,7 +276,7 @@ const updateDraft = async (user, adjustmentId, input, context = null, outerSessi
         },
         $inc: { version: 1 }
       },
-      { new: true, runValidators: true, session }
+      { returnDocument: 'after', runValidators: true, session }
     );
     if (!updated) throw new TimekeepingError('Phiếu đã thay đổi, vui lòng tải lại', 409, 'VERSION_CONFLICT');
 
@@ -332,7 +332,7 @@ const submitDraft = async (user, adjustmentId, expectedVersion, context = null, 
     const submitted = await TimekeepingCorrectionRequest.findOneAndUpdate(
       { _id: draft._id, status: 'DRAFT', version: draft.version, ...scope.filter },
       { $set: { status: 'PENDING', submittedAt: new Date() }, $inc: { version: 1 } },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!submitted) throw new TimekeepingError('Phiếu đã thay đổi, vui lòng tải lại', 409, 'VERSION_CONFLICT');
 
@@ -386,7 +386,7 @@ const cancelAdjustment = async (user, adjustmentId, expectedVersion, cancelReaso
         $set: { status: 'CANCELLED', isActive: false, cancelledAt: new Date(), cancelReason: cancelReason.trim() },
         $inc: { version: 1 }
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!cancelled) throw new TimekeepingError('Phiếu đã thay đổi, vui lòng tải lại', 409, 'VERSION_CONFLICT');
 
@@ -426,7 +426,7 @@ const queueRecalculation = async ({ userId, workDate, reason, tenantId = null, t
       $addToSet: { reasons: reason },
       $setOnInsert: { attempts: 0 }
     },
-    { upsert: true, new: true, session, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', session, setDefaultsOnInsert: true }
   );
 };
 
@@ -513,7 +513,7 @@ const approveAdjustment = async (admin, adjustmentId, expectedVersion, reviewNot
         },
         $inc: { version: 1 }
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!approved) throw new TimekeepingError('Phiếu đã được xử lý', 409, 'VERSION_CONFLICT');
 
@@ -613,7 +613,7 @@ const rejectAdjustment = async (admin, adjustmentId, expectedVersion, reviewNote
         },
         $inc: { version: 1 }
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!rejected) throw new TimekeepingError('Phiếu đã được xử lý', 409, 'VERSION_CONFLICT');
 

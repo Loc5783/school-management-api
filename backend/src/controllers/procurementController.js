@@ -99,7 +99,7 @@ const createItem = async (req, res) => {
         await item.save();
         res.status(201).json({ message: 'Tạo mặt hàng thành công', data: item });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể tạo mặt hàng');
     }
 };
@@ -114,7 +114,7 @@ const getItems = async (req, res) => {
         const items = await ItemMaster.find({ ...filter, ...tenantFilter }).sort({ name: 1 });
         res.json({ message: 'Lấy danh sách mặt hàng thành công', data: items });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể lấy danh sách mặt hàng');
     }
 };
@@ -125,11 +125,11 @@ const updateItem = async (req, res) => {
         const allowed = pickAllowed(req.body, ITEM_EDITABLE_FIELDS);
         normalizeItemPricePayload(allowed);
         const tenantFilter = buildTenantFilter(req);
-        const item = await ItemMaster.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: allowed }, { new: true, runValidators: true });
+        const item = await ItemMaster.findOneAndUpdate({ _id: req.params.id, ...tenantFilter }, { $set: allowed }, { returnDocument: 'after', runValidators: true });
         if (!item) return res.status(404).json({ message: 'Không tìm thấy mặt hàng' });
         res.json({ message: 'Cập nhật mặt hàng thành công', data: item });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể cập nhật mặt hàng');
     }
 };
@@ -160,7 +160,7 @@ const deleteItem = async (req, res) => {
         await currentItem.deleteOne();
         res.json({ action: 'deleted', message: 'Xóa mặt hàng thành công' });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể xóa mặt hàng');
     }
 };
@@ -268,12 +268,12 @@ const createProcurementRequest = async (req, res) => {
                 );
             }
         } catch (notifErr) {
-            console.error('Không thể gửi thông báo đề xuất mua sắm mới tới BGH:', notifErr.message);
+            logUnexpectedControllerError('Không thể gửi thông báo đề xuất mua sắm mới tới BGH:', notifErr.message);
         }
 
         res.status(201).json({ message: 'Tạo đề xuất mua sắm thành công', data: request });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể tạo đề xuất mua sắm lúc này');
     }
 };
@@ -299,7 +299,7 @@ const getProcurementRequests = async (req, res) => {
         const requests = await ProcurementRequest.find(finalQuery).sort({ createdAt: -1 }).lean();
         res.json({ message: 'Lấy danh sách đề xuất thành công', data: requests });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Không thể tải danh sách đề xuất mua sắm' });
     }
 };
@@ -378,7 +378,7 @@ const approveProcurementRequest = async (req, res) => {
         const request = await ProcurementRequest.findOneAndUpdate(
             { _id: id, ...tenantFilter, status: currentStatus },
             { $set: updateFields },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!request) {
             return res.status(409).json({ message: 'Trạng thái đề xuất vừa thay đổi bởi người khác, vui lòng tải lại danh sách' });
@@ -419,13 +419,13 @@ const approveProcurementRequest = async (req, res) => {
                     );
                 }
             } catch (notifErr) {
-                console.error('Không thể gửi thông báo duyệt Cấp 2 sang Kế toán:', notifErr.message);
+                logUnexpectedControllerError('Không thể gửi thông báo duyệt Cấp 2 sang Kế toán:', notifErr.message);
             }
         }
 
         res.json({ message: 'Duyệt đề xuất thành công', data: request });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể xử lý phê duyệt đề xuất mua sắm');
     }
 };
@@ -505,7 +505,7 @@ const createPurchaseOrder = async (req, res) => {
             const lockedRequest = await ProcurementRequest.findOneAndUpdate(
                 { _id: requestId, status: 'approved_l2', ...tenantFilter },
                 { $set: { status: 'purchased' } },
-                { new: true, ...sessionOpt }
+                { returnDocument: 'after', ...sessionOpt }
             );
             if (!lockedRequest) {
                 throw Object.assign(new Error('Đề xuất này đã có đơn đặt hàng hoặc trạng thái vừa thay đổi'), { statusCode: 409 });
@@ -531,7 +531,7 @@ const createPurchaseOrder = async (req, res) => {
         res.status(201).json({ message: 'Tạo đơn đặt hàng thành công', data: order });
     } catch (err) {
         if (err.code === 11000) return res.status(409).json({ message: 'Đề xuất này đã có đơn đặt hàng, vui lòng tải lại danh sách' });
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(err.statusCode || 500).json({ message: err.message || 'Không thể tạo đơn đặt hàng' });
     }
 };
@@ -554,7 +554,7 @@ const getPurchaseOrders = async (req, res) => {
         const orders = await PurchaseOrder.find({ ...filter, ...tenantFilter }).sort({ orderDate: -1 });
         res.json({ message: 'Lấy danh sách đơn hàng thành công', data: orders });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ message: 'Lỗi server' });
     }
 };
@@ -594,7 +594,7 @@ const updatePurchaseOrderStatus = async (req, res) => {
         }
         const order = await runSafeTransaction(async (session) => {
             const sessionOpt = session ? { session } : {};
-            const updatedOrder = await PurchaseOrder.findOneAndUpdate({ _id: id, ...tenantFilter }, { status }, { new: true, ...sessionOpt });
+            const updatedOrder = await PurchaseOrder.findOneAndUpdate({ _id: id, ...tenantFilter }, { status }, { returnDocument: 'after', ...sessionOpt });
             if (status === 'cancelled' && current.requestId) {
                 await ProcurementRequest.updateOne(
                     { _id: current.requestId, status: 'purchased', ...tenantFilter },
@@ -606,7 +606,7 @@ const updatePurchaseOrderStatus = async (req, res) => {
         });
         res.json({ message: 'Cập nhật đơn hàng thành công', data: order });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể cập nhật trạng thái đơn hàng');
     }
 };
@@ -634,7 +634,7 @@ const updatePurchaseOrderDetails = async (req, res) => {
         await order.save();
         res.json({ message: 'Đã cập nhật thông tin giao hàng', data: order });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể cập nhật thông tin giao hàng');
     }
 };
@@ -645,7 +645,7 @@ const getProcurementSuppliers = async (req, res) => {
         const suppliers = await Supplier.find({ status: 'active', ...tenantFilter }).select('name code contactPerson phone categories rating').sort({ name: 1 });
         res.json({ success: true, data: suppliers });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         res.status(500).json({ success: false, message: 'Không thể tải danh sách nhà cung cấp' });
     }
 };
@@ -723,7 +723,7 @@ const createAsset = async (req, res) => {
         });
         res.status(201).json({ message: 'Tạo tài sản thành công', data: asset });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể tạo tài sản');
     }
 };
@@ -763,7 +763,7 @@ const getAssets = async (req, res) => {
         const assets = await Asset.find(finalFilter).sort({ createdAt: -1 }).lean();
         res.json({ message: 'Lấy danh sách tài sản thành công', data: assets });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể tải danh sách tài sản');
     }
 };
@@ -857,13 +857,13 @@ const updateAsset = async (req, res) => {
             return Asset.findOneAndUpdate(
                 { _id: id, ...tenantFilter },
                 { $set: allowed },
-                { new: true, runValidators: true, ...(session ? { session } : {}) }
+                { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) }
             );
         });
         if (!asset) return res.status(404).json({ message: 'Không tìm thấy tài sản' });
         res.json({ message: 'Cập nhật tài sản thành công', data: asset });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể cập nhật tài sản');
     }
 };
@@ -963,13 +963,13 @@ const addMaintenance = async (req, res) => {
                     $push: { maintenanceHistory: maintenanceRecord },
                     $set: { status: 'maintenance' }
                 },
-                { new: true, runValidators: true, ...(session ? { session } : {}) }
+                { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) }
             );
         });
 
         res.json({ message: 'Thêm bảo trì thành công', data: asset });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể ghi nhận bảo trì tài sản');
     }
 };
@@ -1029,7 +1029,7 @@ const liquidateAsset = async (req, res) => {
                         classroomId: null
                     }
                 },
-                { new: true, runValidators: true, ...(session ? { session } : {}) }
+                { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) }
             );
             if (!updated) {
                 throw Object.assign(new Error('Tài sản này đã được thanh lý trước đó'), { statusCode: 409 });
@@ -1039,7 +1039,7 @@ const liquidateAsset = async (req, res) => {
 
         res.json({ message: 'Thanh lý tài sản thành công', data: asset });
     } catch (err) {
-        console.error(err);
+        logUnexpectedControllerError(err);
         return sendControllerError(res, err, 'Không thể thanh lý tài sản');
     }
 };

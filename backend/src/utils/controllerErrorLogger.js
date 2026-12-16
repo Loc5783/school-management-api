@@ -4,25 +4,45 @@
  * @fileoverview Tiện ích ghi nhận lỗi tầng Controller có chọn lọc (`controllerErrorLogger`).
  *
  * Mục đích vận hành Production:
- * - Các lỗi nghiệp vụ đã được kiểm soát (`400`, `401`, `403`, `404`, `409`, `422`) là phản hồi hợp lệ
- *   của hệ thống (ví dụ: chặn xóa lớp còn học sinh, chặn hủy hóa đơn đã thu tiền, chặn Zip-Bomb Excel)
- *   nên KHÔNG xả full stack trace ra `stderr` làm ngập log máy chủ và nhiễu cảnh báo vận hành.
- * - Chỉ ghi `console.error` đầy đủ khi phát sinh lỗi hệ thống bất thường (`statusCode >= 500` hoặc chưa gán mã).
+ * - Các lỗi nghiệp vụ & kiểm duyệt đầu vào thuộc nhóm `4xx` (`400`, `401`, `403`, `404`, `409`, `422`,
+ *   `ValidationError`, `CastError`) là phản hồi hợp lệ của hệ thống nên KHÔNG xả full stack trace ra `stderr`.
+ * - Chỉ ghi `console.error` đầy đủ khi phát sinh lỗi hệ thống bất thường (`statusCode >= 500` hoặc lỗi runtime chưa gán mã).
  */
 
 /**
- * Ghi log lỗi hệ thống bất thường (>= 500) tại tầng Controller.
+ * Kiểm tra một đối tượng lỗi có phải lỗi nghiệp vụ / đầu vào nhóm 4xx đã kiểm soát hay không.
  *
- * @param {string} contextLabel - Nhãn thao tác đang xử lý (VD: 'Lưu trữ lớp học')
- * @param {Error & { statusCode?: number, status?: number }} err - Đối tượng lỗi bắt được
+ * @param {unknown} candidate - Tham số truyền vào logger
+ * @returns {boolean} `true` nếu là lỗi 4xx đã kiểm soát
  */
-const logUnexpectedControllerError = (contextLabel, err) => {
-  const code = Number(err?.statusCode || err?.status || 500);
-  if (code >= 500) {
-    console.error(`[Lỗi Hệ thống - ${contextLabel}]:`, err);
+const isControlledClientError = (candidate) => {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
   }
+  const code = Number(candidate.statusCode || candidate.status || 0);
+  if (code >= 400 && code < 500) {
+    return true;
+  }
+  if (candidate.name === 'ValidationError' || candidate.name === 'CastError') {
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Ghi log lỗi hệ thống bất thường (>= 500) tại tầng Controller.
+ * Hỗ trợ truyền linh hoạt `(err)` hoặc `(contextLabel, err)` tương thích trực tiếp chữ ký `console.error`.
+ *
+ * @param {...unknown} args - Nhãn ngữ cảnh và/hoặc đối tượng lỗi bắt được
+ */
+const logUnexpectedControllerError = (...args) => {
+  if (args.some(isControlledClientError)) {
+    return;
+  }
+  console.error(...args);
 };
 
 module.exports = {
+  isControlledClientError,
   logUnexpectedControllerError
 };

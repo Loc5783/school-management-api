@@ -1,3 +1,4 @@
+const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const Request = require('../models/zone2_hr/StaffPersonalRequest');
 const Employee = require('../models/zone2_hr/Employee');
@@ -17,7 +18,7 @@ const handle = (fn) => async (req, res) => {
   try { await fn(req, res); }
   catch (error) {
     const conflict = error.code === 11000 || error.code === 112 || error instanceof mongoose.Error.VersionError;
-    if (!conflict && !error.statusCode) console.error('Không thể xử lý yêu cầu nhân viên:', error.message);
+    if (!conflict && !error.statusCode) logUnexpectedControllerError('Không thể xử lý yêu cầu nhân viên:', error.message);
     res.status(conflict ? 409 : error.statusCode || 500).json({ message: conflict ? 'Yêu cầu vừa thay đổi, đã có yêu cầu đang xử lý hoặc số xác nhận đã được dùng. Hãy tải lại.' : error.statusCode ? error.message : 'Không thể xử lý yêu cầu cá nhân.' });
   }
 };
