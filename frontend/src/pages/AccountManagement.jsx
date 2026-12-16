@@ -45,6 +45,7 @@ const statusOptions = {
 
 const QUICK_ROLE_FILTERS = [
   { key: 'all', label: 'Tất cả vai trò', group: '', role: '', position: '' },
+  { key: 'admin_ops', label: 'Admin vận hành trường', group: '', role: 'admin', position: '' },
   { key: 'leadership', label: 'Ban Giám hiệu & Quản lý CM', group: 'leadership', role: '', position: '' },
   { key: 'teacher', label: 'Giáo viên & Bảo mẫu', group: 'classroom_teacher', role: '', position: '' },
   { key: 'accountant', label: 'Tài chính & Kế toán', group: '', role: 'accountant', position: '' },
@@ -830,7 +831,11 @@ export default function AccountManagement() {
               <div>
                 <small>Tổng tài khoản nội bộ</small>
                 <strong>{totalAccountsCount}</strong>
-                <span className="acc-kpi-sub">{activeAccountsCount} tài khoản đang hoạt động</span>
+                <span className="acc-kpi-sub">
+                  {(summary?.byRole?.admin || 0) > 0
+                    ? `${Math.max(0, totalAccountsCount - (summary?.byRole?.admin || 0))} nhân sự · ${summary?.byRole?.admin || 0} Admin vận hành`
+                    : `${activeAccountsCount} tài khoản đang hoạt động`}
+                </span>
               </div>
               <span className="acc-kpi-icon blue"><Icon name="shield" size={20} /></span>
             </article>

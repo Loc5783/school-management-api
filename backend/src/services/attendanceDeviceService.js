@@ -262,11 +262,11 @@ const resolvePersonIdentity = async ({ tenantId, externalPersonId, deviceObjectI
     return { mappingStatus: 'MAPPED', subjectType: 'STUDENT', userId: null, studentId: matchedStudent._id };
   }
 
-  // Bước 3b: Fallback dò theo tên đăng nhập (`username`) của nhân sự nội bộ đang hoạt động trong trường
+  // Bước 3b: Fallback dò theo tên đăng nhập (`username`) của nhân sự nội bộ đang hoạt động trong trường (loại trừ tài khoản Admin vận hành)
   const matchedStaffByUsername = await User.findOne({
     tenantId,
     status: 'active',
-    role: { $in: ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] },
+    role: { $in: ['principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'] },
     username: { $in: [cleanExternalId, cleanExternalId.toLowerCase()] }
   }).select('_id').lean();
 
@@ -1071,6 +1071,13 @@ const kioskCheckInByIdentifier = async (actor, identifier, eventType = 'CHECK_IN
   }
   if (!employee && !linkedEmpDoc) {
     throw new TimekeepingError('Không tìm thấy nhân viên có mã này', 404, 'EMPLOYEE_NOT_FOUND');
+  }
+  if (employee && ['admin', 'superadmin'].includes(employee.role)) {
+    throw new TimekeepingError(
+      'Tài khoản Quản trị viên Nhà trường chỉ dùng để quản trị vận hành hệ thống, không tham gia chấm công. Vui lòng sử dụng tài khoản nhân sự cá nhân riêng.',
+      422,
+      'ADMIN_TIMEKEEPING_EXEMPT'
+    );
   }
 
   const operatorRoles = ['admin', 'principal', 'guard', 'hr'];

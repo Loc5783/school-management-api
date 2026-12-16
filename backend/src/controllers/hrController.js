@@ -168,11 +168,15 @@ const applyAccountActivation = async ({ user, employee, actor, reason = '', tena
     }
 };
 
-// `admin` is retained as the legacy system-owner role and is treated as the principal
-// for HR purposes. Parent accounts must never enter the employee/payroll workflow.
-const STAFF_ACCOUNT_ROLES = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
+// NOTE: Tài khoản `admin` (Quản trị viên Nhà trường & Quản trị Phân hiệu) chỉ dùng quản trị vận hành hệ thống,
+// tuyệt đối KHÔNG tham gia chấm công, KHÔNG tạo hồ sơ `Employee` và KHÔNG đưa vào bảng lương (`Payroll`).
+const {
+    STAFF_PAYROLL_ACCOUNT_ROLES,
+    ADMIN_NO_TIMEKEEPING_MESSAGE,
+    isOperationalAdminRole
+} = require('../modules/hr');
+const STAFF_ACCOUNT_ROLES = [...STAFF_PAYROLL_ACCOUNT_ROLES];
 const ROLE_POSITIONS = {
-    admin: new Set(['principal', 'vice_principal']),
     principal: new Set(['principal', 'vice_principal']),
     teacher: new Set(['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader', 'general_supervisor']),
     accountant: new Set(['accountant', 'chief_accountant']),
@@ -180,9 +184,9 @@ const ROLE_POSITIONS = {
     guard: new Set(['security', 'nurse', 'cleaner', 'maintenance', 'driver']),
     hr: new Set(['hr', 'office_admin'])
 };
-const DEFAULT_POSITION_BY_ROLE = { admin: 'principal', principal: 'principal', teacher: 'teacher', accountant: 'accountant', chef: 'chef', guard: 'security', hr: 'hr' };
-const DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE = { admin: 'principal', principal: 'principal', teacher: 'teacher', accountant: 'accountant', chef: 'chef', guard: 'guard', hr: 'hr' };
-const EMPLOYEE_CODE_PREFIX_BY_ROLE = { admin: 'HT', principal: 'HT', teacher: 'GV', accountant: 'KT', chef: 'BEP', guard: 'NV', hr: 'NS' };
+const DEFAULT_POSITION_BY_ROLE = { principal: 'principal', teacher: 'teacher', accountant: 'accountant', chef: 'chef', guard: 'security', hr: 'hr' };
+const DEFAULT_PAYROLL_ROLE_BY_ACCOUNT_ROLE = { principal: 'principal', teacher: 'teacher', accountant: 'accountant', chef: 'chef', guard: 'guard', hr: 'hr' };
+const EMPLOYEE_CODE_PREFIX_BY_ROLE = { principal: 'HT', teacher: 'GV', accountant: 'KT', chef: 'BEP', guard: 'NV', hr: 'NS' };
 const EMPLOYEE_FIELDS = [
     'employeeCode',
     'fullName',
@@ -415,6 +419,9 @@ const resolveStaffAccount = async (userId, employeeId, session, tenantFilter = {
     if (!userId) return null;
     if (!isValidObjectId(userId)) throw httpError('ID tài khoản nhân sự không hợp lệ');
     const user = await User.findOne({ _id: userId, ...tenantFilter }).session(session);
+    if (user && isOperationalAdminRole(user.role)) {
+        throw httpError(ADMIN_NO_TIMEKEEPING_MESSAGE, 422);
+    }
     if (!user || !STAFF_ACCOUNT_ROLES.includes(user.role)) throw httpError('Tài khoản được chọn không phải tài khoản nhân sự hợp lệ', 422);
     if (user.status !== 'active') throw httpError('Chỉ có thể liên kết tài khoản nhân sự đang hoạt động', 422);
     const linked = await Employee.findOne({ userId: user._id, ...(employeeId ? { _id: { $ne: employeeId } } : {}), ...tenantFilter }).session(session);
@@ -733,10 +740,16 @@ const getStaffAccounts = async (req, res) => {
         await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const targetCampus = resolveEffectiveReadCampus(req);
         const isVpCaller = await isVicePrincipal(req);
-        const users = await User.find({ role: { $in: STAFF_ACCOUNT_ROLES }, ...tenantFilter })
-            .select('username role status profile employeeInfo campusScope tenantId')
-            .sort({ 'profile.fullName': 1, username: 1 })
-            .lean();
+        const [users, adminUsers] = await Promise.all([
+            User.find({ role: { $in: STAFF_ACCOUNT_ROLES }, ...tenantFilter })
+                .select('username role status profile employeeInfo campusScope tenantId')
+                .sort({ 'profile.fullName': 1, username: 1 })
+                .lean(),
+            User.find({ role: 'admin', status: { $ne: 'inactive' }, ...tenantFilter })
+                .select('username role status profile employeeInfo campusScope tenantId')
+                .sort({ 'profile.fullName': 1, username: 1 })
+                .lean()
+        ]);
         const linkedProfiles = await Employee.find({ userId: { $in: users.map((user) => user._id) }, ...tenantFilter })
             .select('userId employeeCode fullName campus campusCode departmentId departmentName position payrollRole status tenantId')
             .lean();
@@ -750,8 +763,26 @@ const getStaffAccounts = async (req, res) => {
                   return recordMatchesCampus(targetCampus, user.employeeInfo?.campus, user.employeeInfo?.campusCode);
               })
             : users;
+        const visibleAdmins = (targetCampus
+            ? adminUsers.filter(
+                  (u) =>
+                      u.campusScope !== 'campus' ||
+                      recordMatchesCampus(targetCampus, u.employeeInfo?.campus, u.employeeInfo?.campusCode)
+              )
+            : adminUsers
+        ).map((u) => ({
+            _id: u._id,
+            username: u.username,
+            role: 'admin',
+            status: u.status,
+            fullName: u.profile?.fullName || u.username,
+            campus: u.employeeInfo?.campus || 'Toàn trường',
+            isBranchAdmin: u.campusScope === 'campus',
+            timekeepingExempt: true
+        }));
         res.json({
             message: 'Lấy danh sách tài khoản nhân sự thành công',
+            operationalAdmins: visibleAdmins,
             data: visibleUsers.map((user) => {
                 const safeUser = { ...user };
                 if (isVpCaller) {
@@ -1359,7 +1390,9 @@ const getEmployees = async (req, res) => {
             .populate({ path: 'userId', match: tenantFilter, select: 'username role status profile employeeInfo tenantId' })
             .sort({ fullName: 1 })
             .lean();
-        const mapped = employees.map((employee) => {
+        const mapped = employees
+            .filter((employee) => !isOperationalAdminRole(employee.userId?.role))
+            .map((employee) => {
             const item = { ...employee };
             if (!item.departmentId || String(item.departmentId.tenantId || '') !== String(employee.tenantId || '')) {
                 item.departmentId = null;
@@ -2541,9 +2574,10 @@ const generateMonthlyPayroll = async (req, res) => {
             : { status: { $in: ['active', 'on_leave'] }, ...tenantFilter };
 
         // Hỗ trợ tính lương đầy đủ cho toàn bộ hồ sơ Nhân sự đang làm việc thuộc phạm vi phân hiệu
-        const employees = await Employee.find(empPayrollFilter)
+        const rawPayrollEmployees = await Employee.find(empPayrollFilter)
             .populate('userId', 'role')
             .lean();
+        const employees = rawPayrollEmployees.filter((emp) => !isOperationalAdminRole(emp.userId?.role));
         if (employees.length === 0) {
             return res.status(400).json({
                 message: 'Không có nhân viên đang hoạt động để tính lương.'

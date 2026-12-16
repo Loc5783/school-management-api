@@ -49,7 +49,13 @@ const {
   startOfWorkDate
 } = require('../utils/dateHelpers');
 
-const employeeRoles = ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'];
+const {
+  STAFF_PAYROLL_ACCOUNT_ROLES,
+  ADMIN_NO_TIMEKEEPING_MESSAGE,
+  isOperationalAdminRole
+} = require('../modules/hr');
+
+const employeeRoles = [...STAFF_PAYROLL_ACCOUNT_ROLES];
 const safeBodyOf = (req) => (req?.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 
 const sendError = (res, error) => {
@@ -92,6 +98,9 @@ const rejectWebSelfPunch = (res) =>
   res.status(403).json({ code: 'WEB_SELF_PUNCH_DISABLED', message: WEB_SELF_PUNCH_DISABLED_MESSAGE });
 
 const manualCheckIn = async (req, res) => {
+  if (isOperationalAdminRole(req.user?.role)) {
+    return res.status(403).json({ code: 'ADMIN_TIMEKEEPING_EXEMPT', message: ADMIN_NO_TIMEKEEPING_MESSAGE });
+  }
   if (!isWebSelfPunchAllowed()) return rejectWebSelfPunch(res);
   try {
     const tenantContext = assertTenantContext(req);
@@ -197,6 +206,9 @@ const manualCheckIn = async (req, res) => {
  * để liên thông chính xác sang Bảng lương cuối tháng (`generateMonthlyPayroll`).
  */
 const manualCheckOut = async (req, res) => {
+  if (isOperationalAdminRole(req.user?.role)) {
+    return res.status(403).json({ code: 'ADMIN_TIMEKEEPING_EXEMPT', message: ADMIN_NO_TIMEKEEPING_MESSAGE });
+  }
   if (!isWebSelfPunchAllowed()) return rejectWebSelfPunch(res);
   try {
     const tenantContext = assertTenantContext(req);
@@ -490,10 +502,12 @@ const getDailyTimekeeping = async (req, res) => {
     // nhân sự HR chưa cấp tài khoản User (`userId: null`) vẫn được hiển thị đầy đủ trên bảng chấm công trường.
     const employeeUserIds = employees.map((e) => e.userId).filter(Boolean);
     const validUsers = employeeUserIds.length > 0
-      ? await User.find({ _id: { $in: employeeUserIds }, ...tenantFilter }).select('_id').lean()
+      ? await User.find({ _id: { $in: employeeUserIds }, ...tenantFilter }).select('_id role').lean()
       : [];
-    const validUserIdSet = new Set(validUsers.map((u) => String(u._id)));
-    const filteredEmployees = employees.filter((e) => !e.userId || validUserIdSet.has(String(e.userId)));
+    const validStaffUserIdSet = new Set(
+      validUsers.filter((u) => !isOperationalAdminRole(u.role)).map((u) => String(u._id))
+    );
+    const filteredEmployees = employees.filter((e) => !e.userId || validStaffUserIdSet.has(String(e.userId)));
 
     const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
     const recordsByUser = new Map(records.filter((r) => r.userId).map((record) => [String(record.userId), record]));

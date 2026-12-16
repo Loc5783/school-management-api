@@ -105,10 +105,12 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const storedUser = getStoredUser() || {};
+  const isOperationalAdminAccount = storedUser.role === 'admin';
   const tenant = getStoredTenant() || {};
-  const hasHrModule = isTenantModuleEnabled('hr', tenant);
-  const hasTimekeepingModule = isTenantModuleEnabled('timekeeping', tenant);
+  const hasHrModule = !isOperationalAdminAccount && isTenantModuleEnabled('hr', tenant);
+  const hasTimekeepingModule = !isOperationalAdminAccount && isTenantModuleEnabled('timekeeping', tenant);
   const availableTabs = VALID_TABS.filter((t) => {
+    if (isOperationalAdminAccount && t === 'family') return false;
     if ((t === 'payroll' || t === 'leave' || t === 'schedule') && !hasHrModule) return false;
     if (t === 'timekeeping' && !hasTimekeepingModule) return false;
     return true;
@@ -496,6 +498,20 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {isOperationalAdminAccount && (
+            <div
+              className="hn-profile-shift-quick-pill"
+              style={{ cursor: 'default', background: '#FEF9E7', borderColor: '#E8C56B' }}
+            >
+              <Icon name="shield" size={16} />
+              <div>
+                <small style={{ color: '#8A4B08' }}>CHẾ ĐỘ TÀI KHOẢN</small>
+                <strong style={{ color: '#5C3304' }}>
+                  Admin vận hành trường · Không chấm công &amp; bảng lương
+                </strong>
+              </div>
+            </div>
+          )}
           {hasTimekeepingModule && (
             <button
               type="button"
@@ -575,15 +591,17 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
             <span>Lịch phân công</span>
           </button>
         )}
-        <button
-          type="button"
-          data-no-progress="true"
-          className={`hn-profile-tab-btn ${activeTab === 'family' ? 'active' : ''}`}
-          onClick={() => switchTab('family')}
-        >
-          <Icon name="heart" size={16} />
-          <span>Gia đình &amp; Khẩn cấp</span>
-        </button>
+        {!isOperationalAdminAccount && (
+          <button
+            type="button"
+            data-no-progress="true"
+            className={`hn-profile-tab-btn ${activeTab === 'family' ? 'active' : ''}`}
+            onClick={() => switchTab('family')}
+          >
+            <Icon name="heart" size={16} />
+            <span>Gia đình &amp; Khẩn cấp</span>
+          </button>
+        )}
         {hasHrModule && (
           <button
             type="button"

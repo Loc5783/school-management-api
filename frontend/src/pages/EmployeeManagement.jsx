@@ -14,6 +14,7 @@ import EmployeeLeavePanel from '../components/EmployeeLeavePanel';
 import InternalCommunicationPanel from '../components/InternalCommunicationPanel';
 import HrAuditJournalPanel from '../components/HrAuditJournalPanel';
 import TimekeepingDevicePanel from '../components/TimekeepingDevicePanel';
+import { HrAccountSeparationPanel } from '../modules/hr';
 import {
   createEmployee,
   deleteEmployeeMedia,
@@ -425,6 +426,7 @@ export default function EmployeeManagement() {
   // Modal tóm tắt Phiếu bàn giao tài khoản mới ngay sau khi tạo nhân sự cấp TK thành công
   const [handoverSummary, setHandoverSummary] = useState(null);
   const [copiedHandover, setCopiedHandover] = useState(false);
+  const [operationalAdmins, setOperationalAdmins] = useState([]);
 
   // Trạng thái chọn Ảnh thẻ & Tệp đa phương tiện chờ tải lên trong Modal Thêm/Sửa
   const [pendingAvatarFile, setPendingAvatarFile] = useState(null);
@@ -551,9 +553,10 @@ export default function EmployeeManagement() {
       if (campusRes.data?.data?.school) {
         syncStoredTenantModules(campusRes.data.data.school);
       }
-      setEmployees(employeeRes.data.data || []);
+      setEmployees((employeeRes.data.data || []).filter((emp) => emp.userId?.role !== 'admin'));
       setPendingCorrections(correctionRes.data.data || []);
-      setStaffAccounts(staffAccountRes.data.data || []);
+      setStaffAccounts((staffAccountRes.data.data || []).filter((acc) => acc.role !== 'admin'));
+      setOperationalAdmins(staffAccountRes.data?.operationalAdmins || []);
       setDeclaredCampuses(campusRes.data?.data?.campuses || []);
       return true;
     } catch (err) {
@@ -1672,43 +1675,14 @@ export default function EmployeeManagement() {
             )}
 
             {canOperateHr && (
-              <section className="staff-account-panel">
-                <div>
-                  <p className="card-kicker">TÀI KHOẢN NỘI BỘ & BẢNG LƯƠNG</p>
-                  <h3>
-                    {unlinkedAccounts.length
-                      ? `${unlinkedAccounts.length} tài khoản chưa có hồ sơ nhân sự`
-                      : 'Tất cả tài khoản nội bộ đã được liên kết'}
-                  </h3>
-                  <p>
-                    Lương được tổng hợp theo nhóm vai trò: Ban giám hiệu, Giáo viên, Kế toán, Bếp, Bảo vệ và Nhân sự. Phụ huynh luôn được tách biệt.
-                  </p>
-                  {unlinkedAccounts.length > 0 && (
-                    <button type="button" className="button button-primary staff-sync-button" disabled={syncingStaff} onClick={synchronizeStaffAccounts}>
-                      <Icon name="users" size={15} /> {syncingStaff ? 'Đang đồng bộ...' : `Đồng bộ ${unlinkedAccounts.length} tài khoản`}
-                    </button>
-                  )}
-                </div>
-                {unlinkedAccounts.length > 0 && (
-                  <div className="staff-account-list">
-                    {unlinkedAccounts.map((account) => (
-                      <article key={account._id}>
-                        <span className="staff-account-avatar">{(account.profile?.fullName || account.username).slice(0, 1).toUpperCase()}</span>
-                        <div>
-                          <strong>{account.profile?.fullName || account.username}</strong>
-                          <small>
-                            @{account.username} · {roleText[account.role] || account.role}
-                            {account.employeeInfo?.baseSalary > 0 ? ' · Đã có mức lương' : ' · Chưa đặt lương'}
-                          </small>
-                        </div>
-                        <button type="button" className="button button-secondary" onClick={() => openEmployeeForm(null, account)}>
-                          Thiết lập riêng
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <HrAccountSeparationPanel
+                unlinkedAccounts={unlinkedAccounts}
+                operationalAdmins={operationalAdmins}
+                roleText={roleText}
+                syncingStaff={syncingStaff}
+                onSyncStaff={synchronizeStaffAccounts}
+                onSetupIndividual={(account) => openEmployeeForm(null, account)}
+              />
             )}
           </section>
         )}
@@ -2028,7 +2002,10 @@ export default function EmployeeManagement() {
                           <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
                           {PROVISIONING_ROLE_GROUPS.map((grp) => {
                             const visiblePositions = grp.positions.filter(
-                              (p) => (role === 'admin' || !p.adminOnly) && (isHqAdmin || !p.hqAdminOnly)
+                              (p) =>
+                                p.value !== 'campus_admin' &&
+                                (role === 'admin' || !p.adminOnly) &&
+                                (isHqAdmin || !p.hqAdminOnly)
                             );
                             if (!visiblePositions.length) return null;
                             return (

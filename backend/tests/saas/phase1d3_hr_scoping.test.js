@@ -422,11 +422,16 @@ describe('Task 1D.3: Cách ly nghiệp vụ nhân sự, phòng ban và nghỉ ph
 
       expect(res.status).toBe(200);
       const usernames = res.body.data.map((u) => u.username);
-      expect(usernames).toContain('admin_a');
+      expect(usernames).not.toContain('admin_a');
       expect(usernames).toContain('hr_a');
       expect(usernames).toContain('teacher_a');
       expect(usernames).not.toContain('admin_b');
       expect(usernames).not.toContain('teacher_b');
+
+      // Tài khoản Admin vận hành trường được trả riêng ở operationalAdmins (đúng phạm vi Tenant A)
+      const adminUsernames = (res.body.operationalAdmins || []).map((u) => u.username);
+      expect(adminUsernames).toContain('admin_a');
+      expect(adminUsernames).not.toContain('admin_b');
 
       // Kiểm tra employeeProfile đi kèm
       const teacherEntry = res.body.data.find((u) => u.username === 'teacher_a');

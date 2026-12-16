@@ -1086,36 +1086,48 @@ describe('Task 1D.4: State Machine Điều Chỉnh & Phê Duyệt Chấm Công t
       expect(teacherRes.status).toBe(403);
     });
 
-    it('F.4: Cấm tự phê duyệt (Self-approval prevention): Admin tự nộp phiếu và tự duyệt -> 403 SELF_APPROVAL_FORBIDDEN', async () => {
+    it('F.4: Tách biệt Admin không chấm công (403) & Cấm tự phê duyệt (Self-approval prevention): Hiệu trưởng tự nộp phiếu và tự duyệt -> 403 SELF_APPROVAL_FORBIDDEN, Admin trường duyệt -> 200', async () => {
       const dateStr = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
-      // Admin A tự tạo phiếu điều chỉnh cho chính mình
-      const adminReqRes = await request(saasApp)
+      // 1. Tài khoản Admin trường chỉ dùng quản trị vận hành -> Không được tự tạo phiếu chấm công (403)
+      const adminExemptRes = await request(saasApp)
         .post('/api/v1/timekeeping/corrections')
         .set('Authorization', `Bearer ${adminTokenA}`)
         .send({
           workDate: dateStr,
           adjustmentType: 'MISSING_CHECK_IN',
           requestedTime: '08:00',
-          reason: 'Admin tự tạo phiếu'
+          reason: 'Admin thử tự tạo phiếu'
         });
-      expect(adminReqRes.status).toBe(201);
-      const adminAdj = adminReqRes.body.data;
+      expect(adminExemptRes.status).toBe(403);
 
-      // Admin A tự duyệt phiếu của chính mình -> 403
+      // 2. Hiệu trưởng (Principal A) là nhân sự hưởng lương tự tạo phiếu điều chỉnh cho chính mình -> 201
+      const principalReqRes = await request(saasApp)
+        .post('/api/v1/timekeeping/corrections')
+        .set('Authorization', `Bearer ${principalTokenA}`)
+        .send({
+          workDate: dateStr,
+          adjustmentType: 'MISSING_CHECK_IN',
+          requestedTime: '08:00',
+          reason: 'Hiệu trưởng đi họp Sở GD quên chấm vào ca'
+        });
+      expect(principalReqRes.status).toBe(201);
+      const principalAdj = principalReqRes.body.data;
+
+      // 3. Principal A tự duyệt phiếu của chính mình -> 403 SELF_APPROVAL_FORBIDDEN
       const selfApproveRes = await request(saasApp)
-        .patch(`/api/v1/timekeeping/corrections/${adminAdj._id}/approve`)
-        .set('Authorization', `Bearer ${adminTokenA}`)
-        .send({ expectedVersion: adminAdj.version });
+        .patch(`/api/v1/timekeeping/corrections/${principalAdj._id}/approve`)
+        .set('Authorization', `Bearer ${principalTokenA}`)
+        .send({ expectedVersion: principalAdj.version });
       expect(selfApproveRes.status).toBe(403);
       expect(selfApproveRes.body.code).toBe('SELF_APPROVAL_FORBIDDEN');
 
-      // Principal A duyệt phiếu của Admin A -> Thành công (200)
-      const principalApproveRes = await request(saasApp)
-        .patch(`/api/v1/timekeeping/corrections/${adminAdj._id}/approve`)
-        .set('Authorization', `Bearer ${principalTokenA}`)
-        .send({ expectedVersion: adminAdj.version });
-      expect(principalApproveRes.status).toBe(200);
-      expect(principalApproveRes.body.data.status).toBe('APPROVED');
+      // 4. Admin A duyệt phiếu của Principal A -> Thành công (200)
+      const adminApproveRes = await request(saasApp)
+        .patch(`/api/v1/timekeeping/corrections/${principalAdj._id}/approve`)
+        .set('Authorization', `Bearer ${adminTokenA}`)
+        .send({ expectedVersion: principalAdj.version });
+      expect(adminApproveRes.status).toBe(200);
+      expect(adminApproveRes.body.data.status).toBe('APPROVED');
     });
 
     it('F.5: Cách ly liên trường: Admin Tenant A cố duyệt phiếu của Tenant B -> 404 ADJUSTMENT_NOT_FOUND', async () => {
@@ -1221,23 +1233,23 @@ describe('Task 1D.4: State Machine Điều Chỉnh & Phê Duyệt Chấm Công t
         .send({ expectedVersion: pendingAdjustmentB.version, reviewNote: 'Không duyệt được' });
       expect(alienReject.status).toBe(404);
 
-      // 2. Admin A tự tạo phiếu rồi tự từ chối -> 403 SELF_REJECTION_FORBIDDEN
-      const adminReqRes = await request(saasApp)
+      // 2. Hiệu trưởng (Principal A) tự tạo phiếu rồi tự từ chối -> 403 SELF_REJECTION_FORBIDDEN
+      const principalReqRes = await request(saasApp)
         .post('/api/v1/timekeeping/corrections')
-        .set('Authorization', `Bearer ${adminTokenA}`)
+        .set('Authorization', `Bearer ${principalTokenA}`)
         .send({
           workDate: '2026-11-01',
           adjustmentType: 'MISSING_CHECK_OUT',
           requestedTime: '17:00',
-          reason: 'Admin tự tạo phiếu ra ca'
+          reason: 'Hiệu trưởng tạo phiếu ra ca'
         });
-      expect(adminReqRes.status).toBe(201);
-      const adminAdj = adminReqRes.body.data;
+      expect(principalReqRes.status).toBe(201);
+      const principalAdj = principalReqRes.body.data;
 
       const selfRejectRes = await request(saasApp)
-        .patch(`/api/v1/timekeeping/corrections/${adminAdj._id}/reject`)
-        .set('Authorization', `Bearer ${adminTokenA}`)
-        .send({ expectedVersion: adminAdj.version, reviewNote: 'Tự từ chối' });
+        .patch(`/api/v1/timekeeping/corrections/${principalAdj._id}/reject`)
+        .set('Authorization', `Bearer ${principalTokenA}`)
+        .send({ expectedVersion: principalAdj.version, reviewNote: 'Tự từ chối' });
       expect(selfRejectRes.status).toBe(403);
       expect(selfRejectRes.body.code).toBe('SELF_REJECTION_FORBIDDEN');
 

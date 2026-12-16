@@ -80,13 +80,20 @@ test('links one active staff account to one employee profile and synchronizes op
   }).expect(422);
 });
 
-test('synchronizes only internal accounts into HR profiles and excludes accounts without configured salary from payroll', async () => {
+test('synchronizes only internal staff accounts (excluding operational school admin & parent) into HR profiles and excludes zero-salary profiles from payroll', async () => {
+  const principal = await User.create({ username: 'principal-sync', passwordHash: 'x', role: 'principal', status: 'active', profile: { fullName: 'Hiệu trưởng' } });
   const chef = await User.create({ username: 'chef-sync', passwordHash: 'x', role: 'chef', status: 'active', profile: { fullName: 'Cô Bếp' } });
   const parent = await User.create({ username: 'parent-sync', passwordHash: 'x', role: 'parent', status: 'active', profile: { fullName: 'Phụ huynh' } });
+
+  const staffAccRes = await request(app).get('/api/hr/staff-accounts').set(header(admin)).expect(200);
+  expect(staffAccRes.body.data.some((item) => item.username === 'admin-hr')).toBe(false);
+  expect(staffAccRes.body.operationalAdmins.some((item) => item.username === 'admin-hr')).toBe(true);
 
   const firstSync = await request(app).post('/api/hr/staff-accounts/sync').set(header(admin)).expect(200);
   expect(firstSync.body.data.created.map((item) => item.fullName)).toEqual(expect.arrayContaining(['Hiệu trưởng', 'Cô Bếp']));
   expect(firstSync.body.data.created.some((item) => item.fullName === 'Phụ huynh')).toBe(false);
+  expect(await Employee.exists({ userId: admin._id })).toBeNull();
+  expect(await Employee.exists({ userId: principal._id })).not.toBeNull();
 
   const chefProfile = await Employee.findOne({ userId: chef._id });
   expect(chefProfile).toMatchObject({ fullName: 'Cô Bếp', position: 'chef' });

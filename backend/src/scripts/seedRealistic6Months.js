@@ -521,6 +521,11 @@ const seedPrimarySchoolSixMonths = async ({
     });
     users[s.key] = userDoc;
 
+    // Tài khoản Quản trị vận hành (`role === 'admin'`) chỉ quản trị hệ thống, không tạo hồ sơ `Employee` / Chấm công / Bảng lương
+    if (s.role === 'admin') {
+      continue;
+    }
+
     const empDoc = await Employee.create({
       tenantId: tenant._id,
       employeeCode: s.code,
@@ -1110,6 +1115,7 @@ const seedPrimarySchoolSixMonths = async ({
     const isCurrentMonth = mObj.offset === 0;
     for (const s of staffDefs) {
       const emp = employees[s.key];
+      if (!emp) continue;
       const posAllow = s.role === 'principal' || s.role === 'admin' ? 2000000 : 800000;
       const lunchAllow = 730000;
       const insuranceDed = Math.round(s.salary * 0.105);
@@ -2177,6 +2183,7 @@ const seedPartnerSchool = async ({
       createdAt
     });
     users[r.key] = u;
+    if (r.role === 'admin') continue;
     employees[r.key] = await Employee.create({
       tenantId: tenant._id,
       employeeCode: r.code,

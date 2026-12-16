@@ -30,8 +30,14 @@ class TimekeepingError extends Error {
   }
 }
 
-const ADJUSTMENT_ROLES = Object.freeze(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
-const EMPLOYEE_ROLES = Object.freeze(['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr']);
+const {
+  STAFF_PAYROLL_ACCOUNT_ROLES,
+  ADMIN_NO_TIMEKEEPING_MESSAGE,
+  isOperationalAdminRole
+} = require('../modules/hr');
+
+const ADJUSTMENT_ROLES = Object.freeze([...STAFF_PAYROLL_ACCOUNT_ROLES]);
+const EMPLOYEE_ROLES = Object.freeze([...STAFF_PAYROLL_ACCOUNT_ROLES]);
 
 const resolveTenantScope = (user, context) => {
   if (user) {
@@ -166,6 +172,9 @@ const withTransaction = (operation) => runSafeTransaction(
 );
 
 const createDraft = async (user, input, context = null, outerSession = null) => {
+  if (isOperationalAdminRole(user?.role)) {
+    throw new TimekeepingError(ADMIN_NO_TIMEKEEPING_MESSAGE, 403, 'ADMIN_TIMEKEEPING_EXEMPT');
+  }
   const scope = resolveTenantScope(user, context);
   const payload = normalizePayload(input);
 

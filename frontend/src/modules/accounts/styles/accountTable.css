@@ -125,6 +125,20 @@
   text-overflow: ellipsis;
 }
 
+.kx-acc-admin-ops-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #78350F;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 /* Cột 2: Liên hệ */
 .kx-acc-contact {
   display: grid;

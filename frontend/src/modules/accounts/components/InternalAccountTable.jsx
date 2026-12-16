@@ -123,7 +123,12 @@ export default function InternalAccountTable({
                         </div>
                         <div className="kx-acc-meta-tags">
                           {account.role === 'admin' ? (
-                            <span className="acc-emp-code">Quản trị HT</span>
+                            <span
+                              className="kx-acc-admin-ops-pill"
+                              title="Tài khoản quản trị vận hành trường — Không tham gia chấm công và bảng lương"
+                            >
+                              Admin vận hành · Không chấm công
+                            </span>
                           ) : account.employeeId ? (
                             <span className="acc-emp-code">Mã NV: {account.employeeId}</span>
                           ) : (
@@ -131,7 +136,7 @@ export default function InternalAccountTable({
                           )}
                           {account.campus && <span>· {account.campus}</span>}
                         </div>
-                        {account.departmentName && (
+                        {account.role !== 'admin' && account.departmentName && (
                           <span className="kx-acc-dept-line" title={account.departmentName}>
                             {account.departmentName}
                           </span>

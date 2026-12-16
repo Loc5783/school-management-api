@@ -1149,6 +1149,12 @@ const createInternalAccount = async (req, res) => {
       cleanCampusCode !== 'CS-CHINH' || body.campusScope === 'campus' || role === 'admin'
         ? 'campus'
         : (body.campusScope === 'all' ? 'all' : '');
+    if (role === 'admin' && existingEmployeeId) {
+      return res.status(422).json({
+        success: false,
+        message: 'Tài khoản Quản trị viên chỉ dùng để quản trị vận hành hệ thống, không gắn với hồ sơ chấm công hay bảng lương nhân sự. Vui lòng cấp tài khoản nhân sự cá nhân riêng.'
+      });
+    }
     const payrollRoleForEmployee = role === 'admin' ? 'principal' : role;
     const cleanDepartmentCode = normalizeDepartmentCode(departmentCode || departmentName, effectivePosition);
     const cleanDepartmentName = getDepartmentLabel(cleanDepartmentCode, effectivePosition);
@@ -1218,6 +1224,28 @@ const createInternalAccount = async (req, res) => {
       }], txOpts(session));
 
       const rawRequestedCode = typeof body.employeeCode === 'string' ? body.employeeCode.trim().toUpperCase() : '';
+
+      // NOTE: Tài khoản Quản trị Vận hành (`role === 'admin'`) chỉ dùng quản trị hệ thống,
+      // tuyệt đối không sinh bản ghi `Employee` để không bị đưa vào Chấm công & Bảng lương.
+      if (role === 'admin') {
+        createdAccount.employeeInfo = {
+          position: effectivePosition,
+          departmentCode: cleanDepartmentCode,
+          campus: cleanCampus || 'Cơ sở chính',
+          campusCode: cleanCampusCode || 'CS-CHINH',
+          baseSalary: 0
+        };
+        await createdAccount.save(txOpts(session));
+
+        await writeAudit(req, 'INTERNAL_ACCOUNT_CREATED', createdAccount, {}, {
+          username: createdAccount.username,
+          role: createdAccount.role,
+          status: createdAccount.status,
+          operationalAdminOnly: true
+        }, '', session);
+
+        return { account: createdAccount, employee: null, linkedExisting: false };
+      }
 
       // Ưu tiên liên kết với hồ sơ nhân sự có sẵn chưa gắn tài khoản (tránh sinh bản ghi trùng 0đ lương)
       let targetEmployee = null;
@@ -1886,7 +1914,22 @@ const updateInternalAccount = async (req, res) => {
         target.campusScope = target.role === 'admin' ? 'campus' : body.campusScope;
       }
 
-      if (employee) {
+      if (employee && target.role === 'admin') {
+        // Nếu tài khoản được chuyển sang vai trò Quản trị Vận hành (`admin`), tách liên kết khỏi hồ sơ chấm công `Employee`
+        employee.userId = undefined;
+        await employee.save({ session });
+        await cleanupStaffOperationalAssignments({
+          employeeId: employee._id,
+          tenantFilter,
+          session,
+          releaseClassrooms: true,
+          cancelFutureShifts: true,
+          deactivateDeviceMappings: true
+        });
+        target.set('employeeInfo.employeeId', undefined);
+        target.set('employeeInfo.position', requestedUpdatePosition || 'campus_admin');
+        target.set('employeeInfo.departmentCode', normalizeDepartmentCode(departmentCode || departmentName, requestedUpdatePosition || 'campus_admin'));
+      } else if (employee) {
         if (profile.fullName !== undefined) employee.fullName = target.profile.fullName;
         if (profile.phone !== undefined) employee.phone = target.profile.phone || '';
         if (profile.email !== undefined) employee.email = target.profile.email || '';

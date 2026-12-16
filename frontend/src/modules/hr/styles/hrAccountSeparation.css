@@ -1,0 +1,140 @@
+/**
+ * @fileoverview Giao diện phân tách Tài khoản Nhân sự Hưởng lương và Tài khoản Admin Vận hành Trường (`hrAccountSeparation.css`).
+ */
+
+.kx-hr-sep-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  margin: 14px 22px 22px;
+}
+
+@media (max-width: 960px) {
+  .kx-hr-sep-grid {
+    grid-template-columns: 1fr;
+    margin: 12px 14px 18px;
+  }
+}
+
+.kx-hr-sep-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1.5px solid #D8CEB2;
+  background: linear-gradient(135deg, #F6FDE9 0%, #FFFDF7 100%);
+}
+
+.kx-hr-sep-card.is-admin-ops {
+  border-color: #DFC98E;
+  background: linear-gradient(135deg, #FFF9E6 0%, #FFFDF8 100%);
+}
+
+.kx-hr-sep-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kx-hr-sep-kicker {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #18622D;
+}
+
+.kx-hr-sep-card.is-admin-ops .kx-hr-sep-kicker {
+  color: #8A4B08;
+}
+
+.kx-hr-sep-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #13261C;
+}
+
+.kx-hr-sep-desc {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #3B4E44;
+}
+
+.kx-hr-sep-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: #DCF5B2;
+  border: 1px solid #9BD94E;
+  color: #14532D;
+}
+
+.kx-hr-sep-badge.amber {
+  background: #FEF3C7;
+  border-color: #F59E0B;
+  color: #78350F;
+}
+
+.kx-hr-admin-list {
+  display: grid;
+  gap: 8px;
+}
+
+.kx-hr-admin-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #FFFDF7;
+  border: 1px solid #E5D6AE;
+}
+
+.kx-hr-admin-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.kx-hr-admin-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #78350F;
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.kx-hr-admin-meta strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #13261C;
+}
+
+.kx-hr-admin-meta small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #42554B;
+}
