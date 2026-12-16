@@ -1103,6 +1103,7 @@ const updateSchoolAndAdmin = async (req, res) => {
       adminUsername,
       adminFullName,
       adminPhone,
+      adminEmail,
       newAdminPassword,
       enabledModules,
       quotas: rawQuotas,
@@ -1280,7 +1281,10 @@ const updateSchoolAndAdmin = async (req, res) => {
         throw Object.assign(new Error(`Mật khẩu mới của Admin trường phải từ ${minPassLen} ký tự trở lên`), { statusCode: 422 });
       }
 
-      if (cleanNextAdminUser || cleanNewPass || adminFullName != null || adminPhone != null) {
+      const desiredAdminEmailRaw = adminEmail !== undefined ? adminEmail : contactEmail;
+      const cleanAdminEmail = desiredAdminEmailRaw != null ? String(desiredAdminEmailRaw).trim().toLowerCase() : null;
+
+      if (cleanNextAdminUser || cleanNewPass || adminFullName != null || adminPhone != null || cleanAdminEmail != null) {
         const adminUser = await User.findOne({ tenantId: tenant._id, role: 'admin' }).sort({ createdAt: 1 }).session(session);
         if (adminUser) {
           if (cleanNextAdminUser && cleanNextAdminUser !== adminUser.username) {
@@ -1294,6 +1298,19 @@ const updateSchoolAndAdmin = async (req, res) => {
               throw Object.assign(new Error(dup.message), { statusCode: 409, code: dup.code, field: dup.field });
             }
             adminUser.username = cleanNextAdminUser;
+          }
+          if (cleanAdminEmail !== null && (adminEmail !== undefined || !adminUser.profile?.email)) {
+            if (cleanAdminEmail) {
+              const emailDup = await checkAccountIdentityConflict({
+                tenantFilter: { tenantId: tenant._id },
+                email: cleanAdminEmail,
+                excludeUserId: adminUser._id,
+                session
+              });
+              if (!emailDup.hasConflict) {
+                adminUser.profile.email = cleanAdminEmail;
+              }
+            }
           }
           if (adminFullName != null && String(adminFullName).trim()) {
             adminUser.profile.fullName = String(adminFullName).trim().slice(0, 120);

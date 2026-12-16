@@ -33,6 +33,9 @@ const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('.
 const { buildAccountBlockedMessage } = require('../../services/accountAccessLifecycleService');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules, getSystemSettings } = require('../../services/superAdminControlService');
 const {
+  EMAIL_PATTERN,
+  escapeRegex,
+  normalizeAccountEmail,
   normalizeLoginUsername,
   buildFlexibleUserLoginOr,
   scoreUserIdentifierMatch
@@ -46,6 +49,49 @@ const { resolveUserCampusContext } = require('../../services/campusScopeService'
  * - Với tài khoản Phụ huynh (`role: 'parent'`), tiếp tục hỗ trợ đăng nhập bằng cả Số điện thoại.
  */
 const buildSchoolUserLookupOr = (rawUsername) => buildFlexibleUserLoginOr(rawUsername);
+
+/**
+ * Dò bổ sung `userId` qua `Employee.email` và `Tenant.contactEmail` (cho tài khoản `admin` chính của trường)
+ * trong trường hợp hồ sơ HR hoặc cấu hình trường có lưu Email nhưng `User.profile.email` chưa được đồng bộ.
+ */
+const findFallbackUserIdsByEmail = async (rawIdentifier, scopedTenantId = null) => {
+  const stripped = normalizeLoginUsername(rawIdentifier, { stripLeadingAt: true });
+  const cleanEmail = normalizeAccountEmail(stripped);
+  if (!cleanEmail || !EMAIL_PATTERN.test(cleanEmail)) return [];
+
+  const exactEmailRegex = new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i');
+  const [empMatches, tenantMatches] = await Promise.all([
+    Employee.find({
+      ...(scopedTenantId ? { tenantId: scopedTenantId } : {}),
+      email: exactEmailRegex,
+      userId: { $ne: null }
+    })
+      .select('userId')
+      .limit(20)
+      .lean(),
+    Tenant.find({
+      ...(scopedTenantId ? { _id: scopedTenantId } : {}),
+      contactEmail: exactEmailRegex
+    })
+      .select('_id')
+      .limit(10)
+      .lean()
+  ]);
+
+  const ids = empMatches.map((e) => e.userId).filter(Boolean);
+  if (tenantMatches.length > 0) {
+    const adminUsers = await User.find({
+      tenantId: { $in: tenantMatches.map((t) => t._id) },
+      role: 'admin'
+    })
+      .sort({ createdAt: 1 })
+      .select('_id')
+      .limit(15)
+      .lean();
+    ids.push(...adminUsers.map((u) => u._id));
+  }
+  return ids;
+};
 
 const buildSuperAdminPayload = (platformAdmin) => ({
   success: true,
@@ -206,9 +252,13 @@ const login = async (req, res) => {
     // =========================================================================
     if (!hasSchoolCode) {
       // Bước 1A: Kiểm tra tài khoản Quản trị Tổng Đa Trường (PlatformAdmin) theo cả username hoặc Gmail cá nhân
+      const lowerEmail = cleanLogin.includes('@') ? cleanLogin.toLowerCase() : '';
+      const adminEmailRegex = lowerEmail ? new RegExp(`^${escapeRegex(lowerEmail)}$`, 'i') : null;
       const adminOrQuery = [
         { username: { $in: candidateAdminNames } },
-        ...(cleanLogin.includes('@') ? [{ email: cleanLogin.toLowerCase() }] : [])
+        ...(adminEmailRegex
+          ? [{ email: lowerEmail }, { email: adminEmailRegex }, { email: '', pendingEmailAddress: lowerEmail }]
+          : [])
       ];
       const platformAdmin = await PlatformAdmin.findOne({ $or: adminOrQuery });
 
@@ -229,8 +279,12 @@ const login = async (req, res) => {
         }
       }
 
-      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username / Email / SĐT + password
-      const userLookupOr = buildSchoolUserLookupOr(username);
+      // Bước 1B: Tự động dò tài khoản thuộc các trường học theo username / Email (User + Employee + Tenant) / SĐT + password
+      const userLookupOr = [...buildSchoolUserLookupOr(username)];
+      const fallbackUserIds = await findFallbackUserIdsByEmail(username);
+      if (fallbackUserIds.length > 0) {
+        userLookupOr.push({ _id: { $in: fallbackUserIds } });
+      }
       const candidateUsers = await User.find({
         tenantId: { $ne: null },
         $or: userLookupOr
@@ -340,9 +394,14 @@ const login = async (req, res) => {
     let schoolUser = null;
 
     if (tenant) {
+      const scopedOr = [...buildSchoolUserLookupOr(username)];
+      const scopedFallbackIds = await findFallbackUserIdsByEmail(username, tenant._id);
+      if (scopedFallbackIds.length > 0) {
+        scopedOr.push({ _id: { $in: scopedFallbackIds } });
+      }
       const schoolCandidates = await User.find({
         tenantId: tenant._id,
-        $or: buildSchoolUserLookupOr(username)
+        $or: scopedOr
       }).limit(10);
 
       // Ưu tiên khớp chính xác username trước, sau đó tới Email, cuối cùng mới tới SĐT phụ huynh
@@ -379,10 +438,14 @@ const login = async (req, res) => {
     }
 
     // Fallback thông minh: nếu trình duyệt còn lưu mã trường cũ nhưng người dùng đăng nhập bằng tài khoản Admin Tổng (theo username hoặc Gmail)
+    const fallbackLowerEmail = cleanLogin.includes('@') ? cleanLogin.toLowerCase() : '';
+    const fallbackAdminEmailRegex = fallbackLowerEmail ? new RegExp(`^${escapeRegex(fallbackLowerEmail)}$`, 'i') : null;
     const platformAdminFallback = await PlatformAdmin.findOne({
       $or: [
         { username: { $in: candidateAdminNames } },
-        ...(cleanLogin.includes('@') ? [{ email: cleanLogin.toLowerCase() }] : [])
+        ...(fallbackAdminEmailRegex
+          ? [{ email: fallbackLowerEmail }, { email: fallbackAdminEmailRegex }, { email: '', pendingEmailAddress: fallbackLowerEmail }]
+          : [])
       ]
     });
     if (platformAdminFallback) {

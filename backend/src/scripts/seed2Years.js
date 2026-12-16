@@ -20,6 +20,8 @@ require('../config/loadEnv');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const connectDB = require('../config/database');
+const Tenant = require('../models/zone1_system/Tenant');
+const User = require('../models/zone1_system/User');
 const Permission = require('../models/zone1_system/Permission');
 const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
 const PlatformAuditLog = require('../models/zone1_system/PlatformAuditLog');
@@ -35,6 +37,34 @@ const { seedSchoolAttendanceAndKitchen } = require('./seed2Years/seedAttendanceA
 
 const DEFAULT_DEMO_PASSWORD = process.env.DEMO_SEED_PASSWORD || '123456';
 
+/**
+ * Chụp nhanh Email, SĐT & mật khẩu các tài khoản thật đang có trên máy chủ trước khi làm mới dữ liệu 2 năm,
+ * giúp quản trị viên vẫn đăng nhập được bằng đúng Email & mật khẩu cá nhân đã đặt trước đó.
+ */
+async function snapshotExistingRealAccounts() {
+  const map = new Map();
+  if (process.argv.includes('--reset-passwords')) return map;
+  const tenants = await Tenant.find({}).select('_id code').lean().catch(() => []);
+  if (!tenants.length) return map;
+  const codeById = new Map(tenants.map((t) => [String(t._id), String(t.code).toUpperCase()]));
+  const users = await User.find({ tenantId: { $in: tenants.map((t) => t._id) }, role: { $ne: 'parent' } })
+    .select('tenantId username passwordHash profile.email profile.phone profile.fullName handoverSlip.passwordChangedByUser')
+    .lean()
+    .catch(() => []);
+  for (const u of users) {
+    const code = codeById.get(String(u.tenantId));
+    if (!code || !u.username) continue;
+    const hasCustomEmail = u.profile?.email && !u.profile.email.endsWith('.edu.vn');
+    const keepPass = Boolean(!u.handoverSlip?.issueType || u.handoverSlip?.passwordChangedByUser);
+    map.set(`${code}:${u.username.toLowerCase()}`, {
+      email: hasCustomEmail ? String(u.profile.email).trim().toLowerCase() : '',
+      phone: u.profile?.phone || '',
+      fullName: u.profile?.fullName || '',
+      passwordHash: keepPass ? u.passwordHash : ''
+    });
+  }
+  return map;
+}
 /**
  * Xóa sạch dữ liệu vận hành trường cũ nhưng GIỮ NGUYÊN bảng `PlatformAdmin` (SuperAdmin nền tảng)
  * để quản trị viên đang đăng nhập trên `/multi-school` không bị văng phiên hoặc mất cấu hình 2FA.
@@ -63,6 +93,7 @@ async function runSeed2Years({ skipConnect = false } = {}) {
   const startedAt = Date.now();
   const conn = skipConnect ? mongoose.connection : await connectDB();
 
+  const preservedAccounts = await snapshotExistingRealAccounts();
   await wipeOperationalCollectionsPreservingSuperAdmin(conn.db);
   await ensureMultiTenantIndexes(conn.db);
 
@@ -124,7 +155,8 @@ async function runSeed2Years({ skipConnect = false } = {}) {
       plainPassword: DEFAULT_DEMO_PASSWORD,
       permMap,
       todayKey,
-      activeMonths
+      activeMonths,
+      preservedAccounts
     });
 
     const [tkStats, finStats, kitStats] = await Promise.all([

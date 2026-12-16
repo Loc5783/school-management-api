@@ -29,7 +29,7 @@ const ALLERGY_SAMPLES = [
   { allergen: 'Lòng trắng trứng gà', severity: 'mild', note: 'Ưu tiên thay bằng thịt bằm hấp mềm' }
 ];
 
-async function seedSchoolCoreEntities({ spec, schoolIdx, passwordHash, plainPassword, permMap, todayKey, activeMonths }) {
+async function seedSchoolCoreEntities({ spec, schoolIdx, passwordHash, plainPassword, permMap, todayKey, activeMonths, preservedAccounts }) {
   const now = new Date();
   const currentSchoolYear = getSchoolYearForDate(todayKey);
   const staffCore = await seedTenantAndStaff({
@@ -38,7 +38,8 @@ async function seedSchoolCoreEntities({ spec, schoolIdx, passwordHash, plainPass
     passwordHash,
     plainPassword,
     permMap,
-    activeMonths
+    activeMonths,
+    preservedAccounts
   });
 
   const {

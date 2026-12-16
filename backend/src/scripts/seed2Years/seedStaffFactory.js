@@ -29,8 +29,8 @@ function buildStaffDefinitions(spec, campuses, schoolIdx) {
   const sfx = spec.suffix;
   const tag = spec.shortTag;
   const uName = (bareName, hhName, defaultName) => (bare ? bareName : isHH ? hhName : defaultName);
-  const mk = (key, username, role, pos, payrollRole, deptCode, fullName, gender, salary, campusIdx = 0, campusScope = undefined) => ({
-    key, username, role, pos, payrollRole, deptCode, fullName, gender, salary, campusIdx, campusScope
+  const mk = (key, username, role, pos, payrollRole, deptCode, fullName, gender, salary, campusIdx = 0, campusScope = undefined, customEmail = '') => ({
+    key, username, role, pos, payrollRole, deptCode, fullName, gender, salary, campusIdx, campusScope, customEmail
   });
 
   // 1. Tài khoản Admin vận hành trường (KHÔNG tạo hồ sơ Employee / Chấm công / Bảng lương)
@@ -46,7 +46,8 @@ function buildStaffDefinitions(spec, campuses, schoolIdx) {
       'male',
       0,
       0,
-      'all'
+      'all',
+      isHH ? 'vao@gmail.com' : ''
     )
   ];
 
@@ -72,7 +73,7 @@ function buildStaffDefinitions(spec, campuses, schoolIdx) {
   list.push(
     mk('principal', uName('principal', 'principal_hh', `principal_${sfx}`), 'principal', 'principal', 'principal', 'BOARD_OF_DIRECTORS', isHH ? 'ThS. Nguyễn Thu Minh' : bare ? 'ThS. Trương Đình Hoàng' : `ThS. ${genPersonName(schoolIdx * 41 + 2, 'female')}`, bare ? 'male' : 'female', 22000000),
     mk('supervisor', uName('tongphutrach', 'tpt_hh', `tpt_${tag}`), 'teacher', 'youth_leader', 'teacher', 'BOARD_OF_DIRECTORS', bare ? 'Cô Đặng Thu Trang' : `Cô ${genPersonName(schoolIdx * 43 + 3, 'female')}`, 'female', 13800000),
-    mk('hr', uName('hr', 'dophuongthao', `hr_${sfx}`), 'hr', 'hr', 'hr', 'HR_ADMINISTRATION', isHH ? 'Đỗ Phương Thảo' : bare ? 'Lê Hoàng Yến' : genPersonName(schoolIdx * 47 + 4, 'female'), 'female', 12800000),
+    mk('hr', uName('hr', 'dophuongthao', `hr_${sfx}`), 'hr', 'hr', 'hr', 'HR_ADMINISTRATION', isHH ? 'Đỗ Phương Thảo' : bare ? 'Lê Hoàng Yến' : genPersonName(schoolIdx * 47 + 4, 'female'), 'female', 12800000, 0, undefined, isHH ? 'dovankhoa091@gmail.com' : ''),
     mk('accountant', uName('accountant', 'ketoan_hh', `ketoan_${sfx}`), 'accountant', 'chief_accountant', 'accountant', 'FINANCE_ACCOUNTING', isHH ? 'Phạm Hải Yến' : bare ? 'Phạm Quốc Tuấn' : genPersonName(schoolIdx * 53 + 5, 'female'), bare ? 'male' : 'female', 14500000),
     mk('chef', uName('chef', 'bep_hh', `chef_${sfx}`), 'chef', 'head_chef', 'chef', 'BOARDING_KITCHEN', bare ? 'Đặng Văn Hùng' : genPersonName(schoolIdx * 59 + 6, 'male'), 'male', 11800000),
     mk('subChef', uName('phubep', 'phubep_hh', `phubep_${tag}`), 'chef', 'chef', 'chef', 'BOARDING_KITCHEN', bare ? 'Trần Thị Hoa' : genPersonName(schoolIdx * 61 + 7, 'female'), 'female', 8800000),
@@ -99,7 +100,7 @@ function buildStaffDefinitions(spec, campuses, schoolIdx) {
   return list;
 }
 
-async function seedTenantAndStaff({ spec, schoolIdx, passwordHash, plainPassword, permMap, activeMonths }) {
+async function seedTenantAndStaff({ spec, schoolIdx, passwordHash, plainPassword, permMap, activeMonths, preservedAccounts = new Map() }) {
   const now = new Date();
   const schoolCreatedAt = startOfWorkDate(activeMonths[0].firstDayYmd);
   const campuses = (spec.campuses || [{ code: 'CS-CHINH', name: 'Cơ sở chính', address: spec.address }]).map((cp) => ({
@@ -122,7 +123,7 @@ async function seedTenantAndStaff({ spec, schoolIdx, passwordHash, plainPassword
     subscriptionPlan: spec.plan,
     enabledModules: [...spec.enabledModules],
     config: { moduleGateConfigured: true },
-    contactEmail: `vanphong@${spec.suffix}.edu.vn`,
+    contactEmail: spec.code === 'HANGHAI-NAM' ? 'vao@gmail.com' : `vanphong@${spec.suffix}.edu.vn`,
     contactPhone: spec.phone || `0904${pad2(schoolIdx + 11)}6868`,
     address: spec.address,
     representativeName: spec.representativeName || `ThS. ${genPersonName(schoolIdx * 19 + 5, 'female')}`,
@@ -167,19 +168,24 @@ async function seedTenantAndStaff({ spec, schoolIdx, passwordHash, plainPassword
     const empCode = isOpAdmin ? '' : String(empSeq++);
     const permIds = (ROLE_PERMISSION_NAMES[s.role] || []).map((n) => permMap[n]).filter(Boolean);
 
+    const preserved = preservedAccounts.get(`${spec.code}:${s.username.toLowerCase()}`) || null;
+    const resolvedEmail = (preserved?.email || s.customEmail || `${s.username}@${spec.suffix}.edu.vn`).toLowerCase();
+    const resolvedPhone = preserved?.phone || `091${pad2(schoolIdx + 1)}${String(10000 + i).slice(-5)}`;
+    const resolvedPassHash = preserved?.passwordHash || passwordHash;
+
     const uDoc = {
       _id: uid,
       tenantId: tenant._id,
       username: s.username,
-      passwordHash,
+      passwordHash: resolvedPassHash,
       role: s.role,
       permissions: permIds,
       campusScope: s.campusScope || (s.campusIdx === 0 ? 'all' : ''),
       profile: {
-        fullName: s.fullName,
+        fullName: preserved?.fullName || s.fullName,
         gender: s.gender,
-        phone: `091${pad2(schoolIdx + 1)}${String(10000 + i).slice(-5)}`,
-        email: `${s.username}@${spec.suffix}.edu.vn`,
+        phone: resolvedPhone,
+        email: resolvedEmail,
         address: cp.address,
         ethnicity: 'Kinh'
       },
