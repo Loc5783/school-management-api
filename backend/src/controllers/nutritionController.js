@@ -1,3 +1,4 @@
+const nutritionModule = require('../modules/nutrition');
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const mongoose = require('mongoose');
 const Menu = require('../models/zone5_nutrition/Menu');
@@ -2463,27 +2464,44 @@ const createDish = async (req, res) => {
         const computed = await validateDishIngredients(safeBody.ingredients || [], req);
         const isAuto = safeBody.nutritionSourceMode === 'auto_from_ingredients' && computed.ingredients.length > 0;
 
-        const calories = isAuto
+        const rawCalories = isAuto
             ? computed.totals.calories
             : Math.round(parseNonNegativeNumber(safeBody.calories, 'Năng lượng (Kcal)', computed.totals.calories));
-        const protein = isAuto
+        let protein = isAuto
             ? computed.totals.protein
             : roundMacro(parseNonNegativeNumber(safeBody.protein, 'Chất đạm (Protein)', computed.totals.protein));
-        const fat = isAuto
+        let fat = isAuto
             ? computed.totals.fat
             : roundMacro(parseNonNegativeNumber(safeBody.fat, 'Chất béo (Lipid)', computed.totals.fat));
-        const carbs = isAuto
+        let carbs = isAuto
             ? computed.totals.carbs
             : roundMacro(parseNonNegativeNumber(safeBody.carbs ?? safeBody.carb, 'Chất bột đường (Glucid)', computed.totals.carbs));
+        const macrosAllZero = !isAuto && protein === 0 && fat === 0 && carbs === 0;
+        const autoMacroEstimate = macrosAllZero
+            ? nutritionModule.publicServices.estimateBalancedMacrosForCategory(safeBody.category, rawCalories)
+            : null;
+        const calories = autoMacroEstimate ? autoMacroEstimate.calories : rawCalories;
+        if (autoMacroEstimate) {
+            protein = autoMacroEstimate.protein;
+            fat = autoMacroEstimate.fat;
+            carbs = autoMacroEstimate.carbs;
+        }
         const servingSizeGram = Math.max(
             1,
-            Math.round(parseNonNegativeNumber(safeBody.servingSizeGram, 'Khối lượng 1 suất', computed.totals.servingSizeGram || 100))
+            Math.round(
+                parseNonNegativeNumber(
+                    safeBody.servingSizeGram,
+                    'Khối lượng 1 suất',
+                    computed.totals.servingSizeGram || autoMacroEstimate?.servingSizeGram || 100
+                )
+            )
         );
         if (!isAuto) {
             const hasFullMacros =
-                safeBody.protein !== undefined &&
-                safeBody.fat !== undefined &&
-                (safeBody.carbs !== undefined || safeBody.carb !== undefined);
+                Boolean(autoMacroEstimate) ||
+                (safeBody.protein !== undefined &&
+                    safeBody.fat !== undefined &&
+                    (safeBody.carbs !== undefined || safeBody.carb !== undefined));
             assertPlausibleSchoolDishNutrition({ calories, protein, fat, carbs, servingSizeGram, hasFullMacros });
         }
 
@@ -5530,162 +5548,10 @@ const getKitchenClassrooms = async (req, res) => {
 
 /**
  * Tự động xếp Thực đơn Tuần Thông minh 5 ngày cho Bếp Nhà trường (`POST /api/nutrition/menus/auto-generate`).
- * Hỗ trợ đủ 2 chế độ:
- * 1. `inventoryMode = 'use_inventory'`: Xếp theo tồn kho thực tế còn hạn (FEFO) nhân theo sĩ số học sinh thực tế.
- * 2. `inventoryMode = 'ignore_inventory'`: Xếp tối ưu dinh dưỡng không phụ thuộc kho, kèm bảng dự trù nguyên liệu thiếu.
- * // NOTE: Cách ly nghiêm ngặt theo `buildTenantFilter(req)` trên toàn bộ lớp, học sinh và kho thực phẩm.
+ * Đã tách sang Module chuẩn `backend/src/modules/nutrition` theo quy tắc cuốn chiếu `AGENTS.md`.
  */
-const autoGenerateSchoolWeeklyMenu = async (req, res) => {
-    try {
-        const ctx = resolveTenantContext(req);
-        if (!ctx.isValid) {
-            return res.status(403).json({ message: 'Ngữ cảnh trường học không hợp lệ' });
-        }
-        await ensurePlatformNutritionLibrarySeeded();
-        const tenantFilter = buildTenantFilter(req);
-        const {
-            targetAgeGroup: rawAgeGroup,
-            dietaryRegime = 'balanced',
-            mealScheduleMode = 'full_boarding_breakfast',
-            region = 'all_regions',
-            season = 'all_year',
-            inventoryMode = 'ignore_inventory',
-            strictStockOnly = false,
-            applyScope = 'school_wide',
-            classroomId = null,
-            dishScope = 'all',
-            respectSchoolAllergies = true,
-            excludedAllergens = [],
-            headcountOverride = null,
-            seed = null
-        } = req.body || {};
-
-        if (!DIETARY_REGIME_PROFILES[dietaryRegime]) {
-            return res.status(422).json({ message: 'Chế độ dinh dưỡng không hợp lệ' });
-        }
-        if (!['use_inventory', 'ignore_inventory'].includes(inventoryMode)) {
-            return res.status(422).json({ message: 'Chế độ đối chiếu kho không hợp lệ' });
-        }
-
-        const dishFilter = dishScope === 'school'
-            ? { ...tenantFilter, isSystemTemplate: { $ne: true }, status: 'active' }
-            : dishScope === 'platform'
-                ? { tenantId: null, isSystemTemplate: true, status: 'active' }
-                : { ...buildSharedOrTenantDishFilter(req), status: 'active' };
-
-        const autoMenuTargetCampus = resolveEffectiveReadCampus(req, req.body?.campusCode || req.body?.campus);
-        const autoMenuClassQuery = mergeFilterWithCampus(
-            { ...tenantFilter, status: 'active' },
-            buildCampusMongoCondition(autoMenuTargetCampus)
-        );
-        const [dishes, inventoryLots, ingredients, allClassrooms] = await Promise.all([
-            Dish.find(dishFilter).lean(),
-            Inventory.find({
-                ...tenantFilter,
-                status: { $in: ['available', 'near_expiry'] },
-                quantity: { $gt: 0 }
-            }).lean(),
-            IngredientMaster.find({
-                ...buildSharedOrTenantIngredientFilter(req),
-                status: 'active'
-            }).lean(),
-            Classroom.find(autoMenuClassQuery)
-                .select('_id name ageGroup maxSize capacity statistics.currentStudents')
-                .lean()
-        ]);
-
-        // Xác định các lớp đích để tính đúng sĩ số thực tế & độ tuổi mục tiêu
-        let targetClassrooms = allClassrooms;
-        if (applyScope === 'nursery_group') {
-            targetClassrooms = allClassrooms.filter(isNurseryClassroom);
-        } else if (applyScope === 'preschool_group') {
-            targetClassrooms = allClassrooms.filter((c) => !isNurseryClassroom(c));
-        } else if (applyScope === 'single' && classroomId && isValidObjectId(classroomId)) {
-            targetClassrooms = allClassrooms.filter((c) => String(c._id) === String(classroomId));
-        }
-
-        const resolvedAgeGroup = AGE_NUTRITION_PROFILES[rawAgeGroup]
-            ? rawAgeGroup
-            : applyScope === 'nursery_group'
-                ? 'nursery'
-                : applyScope === 'preschool_group'
-                    ? 'preschool'
-                    : targetClassrooms.length === 1
-                        ? resolveClassroomNutritionAgeKey(targetClassrooms[0])
-                        : 'all';
-
-        const targetClassIds = targetClassrooms.map((c) => c._id);
-        const enrolledStudents = targetClassIds.length > 0
-            ? await Student.find({
-                ...tenantFilter,
-                classroomId: { $in: targetClassIds },
-                status: 'enrolled'
-            }).select('_id allergies').lean()
-            : [];
-
-        const fallbackCapacity = targetClassrooms.reduce(
-            (sum, c) => sum + (Number(c.statistics?.currentStudents) || Number(c.maxSize) || Number(c.capacity) || 25),
-            0
-        ) || 30;
-        const resolvedHeadcount = Number(headcountOverride) > 0
-            ? Math.round(Number(headcountOverride))
-            : (enrolledStudents.length > 0 ? enrolledStudents.length : fallbackCapacity);
-
-        const detectedSchoolAllergenCodes = [...new Set(
-            enrolledStudents.flatMap((st) =>
-                (st.allergies || [])
-                    .map((a) => normalizeAllergen(a?.allergen || ''))
-                    .filter((code) => ALLERGEN_CODES.includes(code))
-            )
-        )];
-
-        const effectiveExcludedAllergens = [
-            ...new Set([
-                ...(Array.isArray(excludedAllergens) ? excludedAllergens.map(normalizeAllergen) : []),
-                ...(respectSchoolAllergies === 'exclude_completely' ? detectedSchoolAllergenCodes : [])
-            ])
-        ].filter(Boolean);
-
-        const generated = generateSmartWeeklyMenu({
-            dishes,
-            inventoryLots,
-            ingredientsMaster: ingredients,
-            targetAgeGroup: resolvedAgeGroup,
-            dietaryRegime,
-            mealScheduleMode: ['standard_moet', 'full_boarding_breakfast'].includes(mealScheduleMode)
-                ? mealScheduleMode
-                : 'full_boarding_breakfast',
-            region: ['north', 'central', 'south', 'all_regions'].includes(region) ? region : 'all_regions',
-            season: ['all_year', 'spring_summer', 'autumn_winter'].includes(season) ? season : 'all_year',
-            inventoryMode,
-            strictStockOnly: Boolean(strictStockOnly),
-            headcount: resolvedHeadcount,
-            excludedAllergens: effectiveExcludedAllergens,
-            schoolAllergies: detectedSchoolAllergenCodes,
-            seed
-        });
-
-        if (inventoryMode === 'use_inventory' && strictStockOnly && generated.meta.totalSelectedMeals === 0) {
-            return res.status(422).json({
-                code: 'EMPTY_OR_INSUFFICIENT_STOCK',
-                message: `Kho thực phẩm hiện tại của trường đang trống hoặc chưa đủ 100% định lượng nguyên liệu cho ${resolvedHeadcount} suất của bất kỳ món ăn nào. Vui lòng bỏ tích "Chỉ lấy món đủ 100% kho" để hệ thống kết hợp tồn kho hiện có kèm bảng dự trù mua thêm, hoặc nhập kho thực phẩm trước.`
-            });
-        }
-
-        const modeLabel = inventoryMode === 'use_inventory'
-            ? `Theo tồn kho (${generated.meta.stockCoveragePercent}% món đủ nguyên liệu kho cho ${resolvedHeadcount} suất)`
-            : `Tối ưu dinh dưỡng (${generated.averageNutrition.calories} Kcal/ngày · ${generated.meta.dietaryRegimeLabel})`;
-
-        return res.json({
-            success: true,
-            message: `Đã tự động xếp thực đơn tuần thông minh: ${modeLabel}`,
-            data: generated
-        });
-    } catch (error) {
-        logUnexpectedControllerError('Lỗi autoGenerateSchoolWeeklyMenu:', error);
-        return res.status(500).json({ message: 'Không thể tự động xếp thực đơn tuần thông minh' });
-    }
-};
+const autoGenerateSchoolWeeklyMenu = (req, res) =>
+    nutritionModule.publicServices.handleAutoGenerateSchoolMenu(req, res);
 
 /**
  * Kiểm tra nhanh (Dry-Run) tương kỵ thực phẩm & an toàn lứa tuổi cho thực đơn đang soạn.

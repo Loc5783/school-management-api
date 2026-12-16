@@ -5176,6 +5176,9 @@ export default function NutritionManagement() {
         onChangeClassroom={changeMenuClassroom}
         onCopyTemplateMenu={handleCopyTemplateIntoBuilder}
         hasTemplateMenu={Boolean(templateMenuForBuilder?.days?.length)}
+        onDishCreated={(created) =>
+          setDishes((prev) => [created, ...prev.filter((d) => String(d._id) !== String(created._id))])
+        }
         onSubmitWeek={handleSubmitWeekMenu}
         onClose={() => setShowNewMenuModal(false)}
         submitting={submitting}
@@ -5206,6 +5209,9 @@ export default function NutritionManagement() {
         ingredients={availableRecipeIngredients}
         blockedAllergens={classroomBlockedAllergens}
         allergenLabels={ALLERGEN_LABELS}
+        onDishCreated={(created) =>
+          setDishes((prev) => [created, ...prev.filter((d) => String(d._id) !== String(created._id))])
+        }
         onClose={() => {
           setShowEditDayModal(false);
           setDailyMenuForm(null);

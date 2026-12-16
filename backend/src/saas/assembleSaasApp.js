@@ -38,6 +38,7 @@ const { mountRegisteredBackendModules } = require('../modules/moduleRegistry');
 // Khởi nạp danh mục các Module chuẩn Pluggable
 require('../modules/cashbook');
 require('../modules/timesheet');
+require('../modules/nutrition');
 const timekeepingWebhookRoutes = require('../routes/timekeepingWebhookRoutes');
 
 const {

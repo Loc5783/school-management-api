@@ -17,7 +17,11 @@ import Icon from './Icon';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
-import { autoGenerateSchoolMenu } from '../api/nutrition';
+import {
+  AutoScheduleDrawer,
+  QuickSchoolDishModal,
+  autoGenerateSchoolMenuApi
+} from '../modules/nutrition';
 import { confirmAction } from '../utils/confirmDialog';
 import { cleanFoodLabel, useModalIsolation } from '../utils/nutritionHelpers';
 import {
@@ -29,11 +33,7 @@ import {
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
-import {
-  DIETARY_REGIME_OPTIONS,
-  EXTENDED_AGE_GROUP_OPTIONS,
-  evaluateClientDayCompatibility
-} from '../utils/nutritionScienceEngine';
+import { evaluateClientDayCompatibility } from '../utils/nutritionScienceEngine';
 import './WeeklyMenuBuilderModal.css';
 
 const MENU_DAYS = [
@@ -252,6 +252,7 @@ export default function WeeklyMenuBuilderModal({
   onCopyTemplateMenu,
   hasTemplateMenu = false,
   isDetachingSingleClass = false,
+  onDishCreated,
   onSubmitWeek,
   onClose,
   submitting = false
@@ -296,7 +297,34 @@ export default function WeeklyMenuBuilderModal({
   const [dishRegionFilter, setDishRegionFilter] = useState('all_regions');
   const [dishQuery, setDishQuery] = useState('');
 
-  // Cấu hình Xếp tự động thông minh
+  // Danh sách món riêng vừa tạo nóng ngay trong phiên lập thực đơn
+  const [localCreatedDishes, setLocalCreatedDishes] = useState([]);
+  const [quickDishModalOpen, setQuickDishModalOpen] = useState(false);
+
+  const mergedDishes = useMemo(() => {
+    if (!localCreatedDishes.length) return dishes;
+    const seen = new Set();
+    const list = [];
+    for (const d of [...localCreatedDishes, ...dishes]) {
+      const idStr = String(d?._id || '');
+      if (!idStr || seen.has(idStr)) continue;
+      seen.add(idStr);
+      list.push(d);
+    }
+    return list;
+  }, [localCreatedDishes, dishes]);
+
+  const schoolCustomDishes = useMemo(
+    () => mergedDishes.filter((d) => d && !d.isSystemTemplate),
+    [mergedDishes]
+  );
+
+  // Cấu hình Xếp tự động thông minh & Kết hợp Món riêng của trường
+  const [autoDishSourceMode, setAutoDishSourceMode] = useState(() =>
+    dishes.some((d) => d && !d.isSystemTemplate) ? 'prioritize_school' : 'prioritize_school'
+  );
+  const [pinnedSchoolDishIds, setPinnedSchoolDishIds] = useState([]);
+  const [lastAutoSummary, setLastAutoSummary] = useState('');
   const [autoInventoryMode, setAutoInventoryMode] = useState('use_inventory');
   const [strictStockOnly, setStrictStockOnly] = useState(false);
   const [autoAgeGroup, setAutoAgeGroup] = useState('auto');
@@ -329,8 +357,8 @@ export default function WeeklyMenuBuilderModal({
   );
 
   const dishById = useMemo(
-    () => new Map(dishes.map((d) => [String(d._id), d])),
-    [dishes]
+    () => new Map(mergedDishes.map((d) => [String(d._id), d])),
+    [mergedDishes]
   );
 
   const distinctCampuses = useMemo(
@@ -429,7 +457,7 @@ export default function WeeklyMenuBuilderModal({
           ? null
           : [catalogCategory];
 
-    const matched = dishes.filter((dish) => {
+    const matched = mergedDishes.filter((dish) => {
       // Nếu người dùng đang gõ tìm kiếm cụ thể thì tìm trên toàn bộ kho món để không bị sót
       if (!q && allowedCats && !allowedCats.includes(dish.category)) return false;
       if (dishSourceFilter === 'platform' && !dish.isSystemTemplate) return false;
@@ -445,6 +473,10 @@ export default function WeeklyMenuBuilderModal({
       const aMatchSlot = focusedSlotMeta.categories.includes(a.category) ? 1 : 0;
       const bMatchSlot = focusedSlotMeta.categories.includes(b.category) ? 1 : 0;
       if (bMatchSlot !== aMatchSlot) return bMatchSlot - aMatchSlot;
+      // Đưa món riêng của trường lên đầu nhóm bữa để Bếp thấy và kéo thả thuận tiện nhất
+      const aSchool = a.isSystemTemplate ? 0 : 1;
+      const bSchool = b.isSystemTemplate ? 0 : 1;
+      if (bSchool !== aSchool) return bSchool - aSchool;
       const aTex =
         effectiveTargetAgeForCheck === 'infant' || effectiveTargetAgeForCheck === 'nursery'
           ? (a.servingTextureLevel === 'porridge_pureed' ? 2 : a.servingTextureLevel === 'soft_rice' ? 1 : 0)
@@ -458,7 +490,7 @@ export default function WeeklyMenuBuilderModal({
     });
 
     return matched;
-  }, [dishes, dishQuery, catalogCategory, focusedSlotMeta, dishSourceFilter, dishRegionFilter, effectiveTargetAgeForCheck]);
+  }, [mergedDishes, dishQuery, catalogCategory, focusedSlotMeta, dishSourceFilter, dishRegionFilter, effectiveTargetAgeForCheck]);
 
   const filteredTemplates = useMemo(() => {
     if (templateAgeFilter === 'all') return menuTemplates;
@@ -532,7 +564,7 @@ export default function WeeklyMenuBuilderModal({
           dishes: [sourceDish],
           students: affectedStudents,
           hasSevere,
-          safeReplacementOptions: dishes.filter(
+          safeReplacementOptions: mergedDishes.filter(
             (d) =>
               String(d._id) !== String(sourceDish._id) &&
               (REPLACEMENT_CATEGORY_GROUP[d.category] || d.category) === sourceGroup &&
@@ -542,7 +574,7 @@ export default function WeeklyMenuBuilderModal({
       });
     }
     return conflicts;
-  }, [isOpen, mode, dishes, dishById, menuForm?.days, targetClassIdSet, schoolAllergies, allergenLabels]);
+  }, [isOpen, mode, mergedDishes, dishById, menuForm?.days, targetClassIdSet, schoolAllergies, allergenLabels]);
 
   if (!isOpen) return null;
 
@@ -812,12 +844,35 @@ export default function WeeklyMenuBuilderModal({
     setActiveDrawer(null);
   };
 
+  const handleQuickSchoolDishCreated = (createdDish, { pinForRandomWeek = true } = {}) => {
+    if (!createdDish?._id) return;
+    const idStr = String(createdDish._id);
+    setLocalCreatedDishes((prev) => [createdDish, ...prev.filter((d) => String(d._id) !== idStr)]);
+    onDishCreated?.(createdDish);
+    if (pinForRandomWeek) {
+      setPinnedSchoolDishIds((prev) => (prev.includes(idStr) ? prev : [...prev, idStr]));
+      if (autoDishSourceMode === 'platform_only') {
+        setAutoDishSourceMode('prioritize_school');
+      }
+    }
+    if (mode === 'single_day') {
+      addDishToSlot(0, focusedSlotKey, idStr);
+    }
+  };
+
+  const handleTogglePinSchoolDish = (dishId) => {
+    const idStr = String(dishId);
+    setPinnedSchoolDishIds((prev) =>
+      prev.includes(idStr) ? prev.filter((x) => x !== idStr) : [...prev, idStr]
+    );
+  };
+
   const handleAutoGenerateMenu = async () => {
     try {
       setAutoGenError('');
       setInlineSubmitError('');
       setAutoGenerating(true);
-      const res = await autoGenerateSchoolMenu({
+      const res = await autoGenerateSchoolMenuApi({
         targetAgeGroup: autoAgeGroup === 'auto' ? undefined : autoAgeGroup,
         dietaryRegime: autoDietaryRegime,
         mealScheduleMode,
@@ -827,22 +882,32 @@ export default function WeeklyMenuBuilderModal({
         strictStockOnly: autoInventoryMode === 'use_inventory' ? strictStockOnly : false,
         applyScope,
         classroomId: applyScope === 'single' ? menuForm?.classroomId : null,
-        dishScope: dishSourceFilter,
+        dishSourceMode: autoDishSourceMode,
+        pinnedDishIds: autoDishSourceMode === 'platform_only' ? [] : pinnedSchoolDishIds,
         respectSchoolAllergies: autoAllergyPolicy
       });
       const generated = res.data?.data;
       if (generated?.days) {
         if ((generated.meta?.totalSelectedMeals || 0) === 0) {
           setAutoGenError(
-            'Kho thực phẩm hiện tại chưa đủ 100% nguyên liệu cho món nào. Hãy bỏ tích "Chỉ món đủ 100% kho" hoặc chọn "Tối ưu Dinh dưỡng".'
+            'Kho thực phẩm hiện tại chưa đủ 100% nguyên liệu cho món nào. Hãy bỏ tích "Chỉ lấy món đủ 100% kho" hoặc chọn "Tối ưu Dinh dưỡng".'
           );
           return;
         }
         const hydratedDays = mapTemplateDaysIntoBuilder(generated.days);
+        const schoolMeals = Number(generated.meta?.schoolDishesUsedCount) || 0;
+        const platformMeals = Number(generated.meta?.platformDishesUsedCount) || 0;
+        const summaryText =
+          res.data?.message ||
+          `Đã xếp ngẫu nhiên 5 ngày: ${schoolMeals} bữa Món riêng của trường · ${platformMeals} bữa Kho chuẩn (${generated.averageNutrition?.calories || 0} Kcal/ngày).`;
+        setLastAutoSummary(summaryText);
         setMenuForm((prev) => ({
           ...prev,
           sourceTemplateId: null,
-          sourceTemplateName: `Tự động xếp (${generated.meta?.dietaryRegimeLabel || 'Cân đối'})`,
+          sourceTemplateName:
+            schoolMeals > 0
+              ? `Xếp ngẫu nhiên (${schoolMeals} bữa Món trường + ${platformMeals} bữa Chuẩn)`
+              : `Xếp ngẫu nhiên (${generated.meta?.dietaryRegimeLabel || 'Cân đối'})`,
           days: hydratedDays
         }));
         if (Array.isArray(generated.suggestedSubstitutions) && generated.suggestedSubstitutions.length > 0) {
@@ -1010,7 +1075,10 @@ export default function WeeklyMenuBuilderModal({
               title="Kéo sang ngày/bữa khác để chuyển món (giữ Ctrl hoặc Alt khi kéo để sao chép)"
             >
               <div className="wmb-placed-chip-text" onClick={(e) => { e.stopPropagation(); setDetailDish(dish); }}>
-                <span>{cleanFoodLabel(dish.name)}</span>
+                <span>
+                  {!dish.isSystemTemplate && <span className="smr-school-tag" style={{ marginRight: 5 }}>★ Trường</span>}
+                  {cleanFoodLabel(dish.name)}
+                </span>
                 <span className="wmb-placed-chip-kcal">{dish.calories || 0} Kcal</span>
               </div>
               <button
@@ -1093,9 +1161,9 @@ export default function WeeklyMenuBuilderModal({
             value={dishSourceFilter}
             onChange={(e) => setDishSourceFilter(e.target.value)}
           >
-            <option value="all">Tất cả nguồn ({dishes.length})</option>
+            <option value="all">Tất cả nguồn ({mergedDishes.length})</option>
+            <option value="school">★ Món riêng trường ({schoolCustomDishes.length})</option>
             <option value="platform">Kho Bộ Y tế / Kindexa</option>
-            <option value="school">Món riêng của trường</option>
           </select>
           <select
             aria-label="Lọc món theo vùng miền"
@@ -1107,13 +1175,40 @@ export default function WeeklyMenuBuilderModal({
             ))}
           </select>
         </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginTop: 6 }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: '#78350F' }}>
+            Món riêng của trường: <strong>{schoolCustomDishes.length}</strong>
+          </span>
+          <button
+            type="button"
+            className="smr-add-school-btn is-compact"
+            onClick={() => setQuickDishModalOpen(true)}
+          >
+            + Thêm món trường
+          </button>
+        </div>
       </div>
 
       <div className="wmb-catalog-list">
         {catalogDishes.length === 0 ? (
           <div style={{ padding: '24px 12px', textAlign: 'center', color: '#475569', fontSize: 13 }}>
-            <strong>Không có món khớp bộ lọc</strong>
-            <p style={{ margin: '6px 0 0' }}>Hãy bấm thẻ &ldquo;Tất cả món&rdquo; hoặc xóa từ khóa tìm kiếm.</p>
+            <strong>
+              {dishSourceFilter === 'school' && schoolCustomDishes.length === 0
+                ? 'Trường chưa thêm món ăn riêng nào'
+                : 'Không có món khớp bộ lọc'}
+            </strong>
+            <p style={{ margin: '6px 0 10px' }}>
+              {dishSourceFilter === 'school'
+                ? 'Bấm nút bên dưới để thêm ngay các món đặc trưng của bếp trường.'
+                : 'Hãy bấm thẻ "Tất cả món" hoặc thêm món riêng mới cho trường.'}
+            </p>
+            <button
+              type="button"
+              className="smr-add-school-btn is-compact"
+              onClick={() => setQuickDishModalOpen(true)}
+            >
+              + Thêm món riêng của trường
+            </button>
           </div>
         ) : (
           catalogDishes.map((dish) => {
@@ -1134,7 +1229,12 @@ export default function WeeklyMenuBuilderModal({
                   ⋮⋮
                 </span>
                 <div className="wmb-dish-main">
-                  <span className="wmb-dish-name">{cleanFoodLabel(dish.name)}</span>
+                  <span className="wmb-dish-name">
+                    {!dish.isSystemTemplate && (
+                      <span className="smr-school-tag" style={{ marginRight: 5 }}>★ Món trường</span>
+                    )}
+                    {cleanFoodLabel(dish.name)}
+                  </span>
                   <div className="wmb-dish-meta">
                     <span className="wmb-dish-kcal">{dish.calories || 0} Kcal</span>
                     <span>· {CATEGORY_SHORT_LABELS[dish.category] || dish.category}</span>
@@ -1248,7 +1348,7 @@ export default function WeeklyMenuBuilderModal({
                   style={{ flex: 1, justifyContent: 'center' }}
                   onClick={() => setMobilePane('catalog')}
                 >
-                  Kho Món Ăn ({dishes.length})
+                  Kho Món Ăn ({mergedDishes.length})
                 </button>
               </div>
 
@@ -1330,8 +1430,16 @@ export default function WeeklyMenuBuilderModal({
           dish={detailDish}
           isOpen={Boolean(detailDish)}
           onClose={() => setDetailDish(null)}
-          allDishes={dishes}
+          allDishes={mergedDishes}
           masterIngredients={ingredients}
+        />
+        <QuickSchoolDishModal
+          isOpen={quickDishModalOpen}
+          initialSlotKey={focusedSlotKey}
+          platformDishes={mergedDishes}
+          allergenLabels={allergenLabels}
+          onCreated={handleQuickSchoolDishCreated}
+          onClose={() => setQuickDishModalOpen(false)}
         />
       </>
     );
@@ -1502,7 +1610,17 @@ export default function WeeklyMenuBuilderModal({
                   onClick={() => setActiveDrawer((cur) => (cur === 'auto' ? null : 'auto'))}
                 >
                   <Icon name="sparkles" size={14} />
-                  <span>Xếp tự động 5 ngày</span>
+                  <span>Xếp ngẫu nhiên 5 ngày</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="wmb-pill"
+                  onClick={() => setQuickDishModalOpen(true)}
+                  title="Thêm nhanh món ăn riêng của trường để đưa vào thực đơn & lịch xếp ngẫu nhiên"
+                >
+                  <Icon name="plus" size={13} />
+                  <span>Món của trường ({schoolCustomDishes.length})</span>
                 </button>
 
                 <button
@@ -1522,92 +1640,40 @@ export default function WeeklyMenuBuilderModal({
               </div>
             </div>
 
-            {/* NGĂN KÉO MỞ RỘNG KHI CẦN (XẾP TỰ ĐỘNG / BỘ MẪU / BIỂU ĐỒ KCAL) */}
+            {/* NGĂN KÉO MỞ RỘNG KHI CẦN (XẾP NGẪU NHIÊN KẾT HỢP MÓN TRƯỜNG / BỘ MẪU / BIỂU ĐỒ KCAL) */}
             {activeDrawer === 'auto' && (
-              <div className="wmb-drawer">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-                  <strong style={{ fontSize: 13.5, color: '#14532D' }}>
-                    Xếp tự động 5 ngày (xoay vòng nhóm Đạm, không lặp món chính, tự tránh món kỵ nhau):
-                  </strong>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className={`wmb-pill ${autoInventoryMode === 'use_inventory' ? 'is-active' : ''}`}
-                      onClick={() => setAutoInventoryMode('use_inventory')}
-                    >
-                      Ưu tiên Tồn kho (FEFO)
-                    </button>
-                    <button
-                      type="button"
-                      className={`wmb-pill ${autoInventoryMode === 'ignore_inventory' ? 'is-active' : ''}`}
-                      onClick={() => setAutoInventoryMode('ignore_inventory')}
-                    >
-                      Tối ưu Dinh dưỡng (Không phụ thuộc kho)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="wmb-auto-grid">
-                  <div className="wmb-auto-field">
-                    <label>Độ tuổi</label>
-                    <select className="wmb-select" style={{ width: '100%' }} value={autoAgeGroup} onChange={(e) => setAutoAgeGroup(e.target.value)}>
-                      <option value="auto">Theo khối lớp đang chọn</option>
-                      {EXTENDED_AGE_GROUP_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="wmb-auto-field">
-                    <label>Chế độ dinh dưỡng</label>
-                    <select className="wmb-select" style={{ width: '100%' }} value={autoDietaryRegime} onChange={(e) => setAutoDietaryRegime(e.target.value)}>
-                      {DIETARY_REGIME_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="wmb-auto-field">
-                    <label>Vùng miền</label>
-                    <select className="wmb-select" style={{ width: '100%' }} value={autoRegion} onChange={(e) => setAutoRegion(e.target.value)}>
-                      {REGION_OPTIONS_VI.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="wmb-auto-field">
-                    <label>Mùa &amp; Xử lý dị ứng</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                      <select className="wmb-select" value={autoSeason} onChange={(e) => setAutoSeason(e.target.value)}>
-                        <option value="all_year">Quanh năm</option>
-                        <option value="spring_summer">Xuân–Hè</option>
-                        <option value="autumn_winter">Thu–Đông</option>
-                      </select>
-                      <select className="wmb-select" value={autoAllergyPolicy} onChange={(e) => setAutoAllergyPolicy(e.target.value)}>
-                        <option value="auto_substitute">Tách khay riêng</option>
-                        <option value="exclude_completely">Né dị nguyên</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div style={{ display: 'grid', gap: 5 }}>
-                    {autoInventoryMode === 'use_inventory' && (
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#14532D' }}>
-                        <input type="checkbox" checked={strictStockOnly} onChange={(e) => setStrictStockOnly(e.target.checked)} />
-                        Chỉ lấy món đủ 100% kho
-                      </label>
-                    )}
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      disabled={autoGenerating || submitting || !dishes.length}
-                      onClick={handleAutoGenerateMenu}
-                      style={{ width: '100%', justifyContent: 'center' }}
-                    >
-                      <Icon name="sparkles" size={14} />
-                      {autoGenerating ? 'Đang xếp...' : 'Chạy xếp tự động'}
-                    </button>
-                  </div>
-                </div>
-                {autoGenError && <div className="form-error" style={{ marginTop: 8 }}>{autoGenError}</div>}
-              </div>
+              <AutoScheduleDrawer
+                schoolDishes={schoolCustomDishes}
+                totalDishesCount={mergedDishes.length}
+                dishSourceMode={autoDishSourceMode}
+                setDishSourceMode={setAutoDishSourceMode}
+                pinnedDishIds={pinnedSchoolDishIds}
+                onTogglePinDish={handleTogglePinSchoolDish}
+                onPinAllSchoolDishes={() =>
+                  setPinnedSchoolDishIds(schoolCustomDishes.slice(0, 10).map((d) => String(d._id)))
+                }
+                onClearPinnedDishes={() => setPinnedSchoolDishIds([])}
+                onOpenQuickAddDish={() => setQuickDishModalOpen(true)}
+                autoInventoryMode={autoInventoryMode}
+                setAutoInventoryMode={setAutoInventoryMode}
+                strictStockOnly={strictStockOnly}
+                setStrictStockOnly={setStrictStockOnly}
+                autoAgeGroup={autoAgeGroup}
+                setAutoAgeGroup={setAutoAgeGroup}
+                autoDietaryRegime={autoDietaryRegime}
+                setAutoDietaryRegime={setAutoDietaryRegime}
+                autoRegion={autoRegion}
+                setAutoRegion={setAutoRegion}
+                autoSeason={autoSeason}
+                setAutoSeason={setAutoSeason}
+                autoAllergyPolicy={autoAllergyPolicy}
+                setAutoAllergyPolicy={setAutoAllergyPolicy}
+                autoGenerating={autoGenerating}
+                submitting={submitting}
+                autoGenError={autoGenError}
+                lastAutoSummary={lastAutoSummary}
+                onRunAutoGenerate={handleAutoGenerateMenu}
+              />
             )}
 
             {activeDrawer === 'templates' && (
@@ -1739,7 +1805,7 @@ export default function WeeklyMenuBuilderModal({
                 style={{ flex: 1, justifyContent: 'center' }}
                 onClick={() => setMobilePane('catalog')}
               >
-                Kho Món Ăn ({dishes.length})
+                Kho Món Ăn ({mergedDishes.length})
               </button>
             </div>
 
@@ -1766,8 +1832,22 @@ export default function WeeklyMenuBuilderModal({
                     </button>
                   </div>
 
-                  <span style={{ fontSize: 12.5, color: '#475569', fontWeight: 600 }}>
-                    Mẹo: Kéo món từ cột trái thả vào đúng Thứ &amp; Bữa · Kéo giữa các ô để đổi ngày
+                  <span style={{ fontSize: 12.5, color: '#14532D', fontWeight: 700 }}>
+                    {lastAutoSummary ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>✓ {lastAutoSummary}</span>
+                        <button
+                          type="button"
+                          className="wmb-pill is-accent"
+                          disabled={autoGenerating || submitting}
+                          onClick={handleAutoGenerateMenu}
+                        >
+                          {autoGenerating ? 'Đang đổi...' : '↻ Đổi lượt ngẫu nhiên khác'}
+                        </button>
+                      </span>
+                    ) : (
+                      'Mẹo: Bấm "+ Món của trường" để thêm món riêng rồi chạy "Xếp ngẫu nhiên 5 ngày"'
+                    )}
                   </span>
                 </div>
 
@@ -1988,8 +2068,17 @@ export default function WeeklyMenuBuilderModal({
         dish={detailDish}
         isOpen={Boolean(detailDish)}
         onClose={() => setDetailDish(null)}
-        allDishes={dishes}
+        allDishes={mergedDishes}
         masterIngredients={ingredients}
+      />
+
+      <QuickSchoolDishModal
+        isOpen={quickDishModalOpen}
+        initialSlotKey={focusedSlotKey}
+        platformDishes={mergedDishes}
+        allergenLabels={allergenLabels}
+        onCreated={handleQuickSchoolDishCreated}
+        onClose={() => setQuickDishModalOpen(false)}
       />
 
       <NutritionLegalReferenceModal

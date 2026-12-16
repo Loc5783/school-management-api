@@ -1121,11 +1121,17 @@ const scoreDishForRegime = (dish, {
     excludedAllergenSet = new Set(),
     nearExpiryNames = new Set(),
     stockInfo = null,
-    inventoryMode = 'ignore_inventory'
+    inventoryMode = 'ignore_inventory',
+    schoolDishBonus = 0
 }) => {
     let score = 50;
     const nameLower = String(dish.name || '').toLocaleLowerCase('vi-VN');
     const modes = new Set(dish.suitableDietModes || []);
+
+    // Ưu tiên món ăn riêng do chính nhà trường xây dựng khi bật chế độ ưu tiên món trường
+    if (!dish.isSystemTemplate && schoolDishBonus !== 0) {
+        score += schoolDishBonus;
+    }
 
     // Ưu tiên khớp chế độ dinh dưỡng
     if (modes.has(dietaryRegime)) score += 28;
@@ -1153,14 +1159,18 @@ const scoreDishForRegime = (dish, {
         score += 10;
     }
 
-    // Phân biệt món mặn bữa sáng (cháo/phở/nui/súp) vs món mặn bữa trưa (cơm mềm...)
+    // Phân biệt món mặn bữa sáng (cháo/phở/nui/súp/miến/xôi/bánh...) vs món mặn bữa trưa (cơm mềm hoặc món mặn riêng của trường)
+    const isMorningStyleName = /cháo|phở|bún|nui|súp|miến|mì |xôi|bánh cuốn|bánh mì|bánh bao|bánh canh|hủ tiếu/.test(nameLower);
+    const isMorningOnlyPrefix = /^(cháo|phở|bún|nui|miến|mì |xôi|bánh cuốn|bánh mì|bánh bao|bánh canh|hủ tiếu)\b/.test(nameLower);
     if (slotKey === 'breakfast') {
-        if (/cháo|phở|bún|nui|súp/.test(nameLower)) score += 35;
+        if (isMorningStyleName) score += 35;
+        else if (!dish.isSystemTemplate && !/^cơm /.test(nameLower)) score += 28;
         if (/^cơm /.test(nameLower)) score -= 40;
     }
     if (slotKey === 'mainDishes') {
         if (/^cơm /.test(nameLower)) score += 35;
-        else if (/cháo|phở|bún|nui/.test(nameLower)) score -= 25;
+        else if (isMorningOnlyPrefix) score -= 25;
+        else if (!dish.isSystemTemplate) score += 35;
     }
 
     // Phạt nặng nếu chứa dị nguyên cần loại trừ
@@ -1232,6 +1242,8 @@ const generateSmartWeeklyMenu = ({
     headcount = 30,
     excludedAllergens = [],
     schoolAllergies = [],
+    schoolDishBonus = 0,
+    randomizeDayOrder = false,
     seed = null
 } = {}) => {
     const normalizedScheduleMode = MEAL_SCHEDULE_MODES[mealScheduleMode] ? mealScheduleMode : 'full_boarding_breakfast';
@@ -1287,10 +1299,15 @@ const generateSmartWeeklyMenu = ({
 
     for (let trial = 0; trial < TRIAL_COUNT; trial += 1) {
         const virtualStock = new Map(inventoryPool.stockByNameGrams);
-        const usedBreakfastIds = new Set();
-        const usedMainIds = new Set();
-        const usedSoupIds = new Set();
-        const usedSnackIds = new Set();
+        const usedIdsBySlot = {
+            breakfast: new Set(),
+            morningSnack: new Set(),
+            mainDishes: new Set(),
+            stirFryDishes: new Set(),
+            soupDishes: new Set(),
+            desserts: new Set(),
+            afternoonSnack: new Set()
+        };
         let lastDayMainProtein = '';
         let stockMatchedMeals = 0;
         let totalSelectedMeals = 0;
@@ -1299,7 +1316,17 @@ const generateSmartWeeklyMenu = ({
         const weekPlan = {};
         let totalPenalty = 0;
 
-        for (const dayKey of DAY_KEYS) {
+        const trialDayKeys = [...DAY_KEYS];
+        if (randomizeDayOrder) {
+            for (let i = trialDayKeys.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(rng() * (i + 1));
+                const tmp = trialDayKeys[i];
+                trialDayKeys[i] = trialDayKeys[j];
+                trialDayKeys[j] = tmp;
+            }
+        }
+
+        for (const dayKey of trialDayKeys) {
             const dayChosen = {
                 breakfast: [],
                 morningSnack: [],
@@ -1316,22 +1343,16 @@ const generateSmartWeeklyMenu = ({
                     const morningPreferred = pool.filter((d) => !/^cơm /i.test(d.name || ''));
                     if (morningPreferred.length > 0) pool = morningPreferred;
                 } else if (slot.key === 'mainDishes') {
+                    const isMorningOnlyDish = (d) =>
+                        /^(cháo|phở|bún|nui|miến|mì |xôi|bánh cuốn|bánh mì|bánh bao|bánh canh|hủ tiếu)\b/i.test(d.name || '');
                     const lunchPreferred = targetAgeGroup === 'infant'
                         ? pool
-                        : pool.filter((d) => /^cơm /i.test(d.name || '') || d.calories >= 160);
+                        : pool.filter((d) => /^cơm /i.test(d.name || '') || (!d.isSystemTemplate && !isMorningOnlyDish(d)) || d.calories >= 160);
                     if (lunchPreferred.length > 0) pool = lunchPreferred;
                 }
 
-                // Tránh lặp món trong tuần nếu kho còn lựa chọn khác
-                const usedSetForSlot = slot.key === 'breakfast'
-                    ? usedBreakfastIds
-                    : slot.key === 'mainDishes'
-                        ? usedMainIds
-                        : slot.key === 'soupDishes'
-                            ? usedSoupIds
-                            : slot.key === 'afternoonSnack'
-                                ? usedSnackIds
-                                : null;
+                // Tránh lặp món trong tuần trên cả 7 nhóm bữa nếu kho còn lựa chọn khác
+                const usedSetForSlot = usedIdsBySlot[slot.key] || null;
 
                 if (usedSetForSlot) {
                     const unused = pool.filter((d) => !usedSetForSlot.has(String(d._id)));
@@ -1368,7 +1389,8 @@ const generateSmartWeeklyMenu = ({
                         excludedAllergenSet,
                         nearExpiryNames: inventoryPool.nearExpiryNames,
                         stockInfo,
-                        inventoryMode
+                        inventoryMode,
+                        schoolDishBonus
                     });
 
                     // Ưu tiên hương vị vùng miền nếu nhà trường chọn cụ thể Bắc / Trung / Nam
@@ -1563,6 +1585,7 @@ const generateSmartWeeklyMenu = ({
     const toMealItem = (d) => ({
         dishId: d._id,
         dishName: d.name,
+        isSystemTemplate: Boolean(d.isSystemTemplate),
         calories: Number(d.calories) || 0,
         protein: Number(d.protein) || 0,
         fat: Number(d.fat) || 0,
@@ -1693,6 +1716,7 @@ const generateSmartWeeklyMenu = ({
 module.exports = {
     AGE_NUTRITION_PROFILES,
     DIETARY_REGIME_PROFILES,
+    createSeededRng,
     enrichDishScientificProfile,
     evaluateDayFoodCompatibility,
     evaluateWeekMenuCompatibility,
