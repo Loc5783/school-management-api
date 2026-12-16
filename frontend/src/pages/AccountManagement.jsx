@@ -14,15 +14,14 @@ import {
   updateInternalAccount,
   changeInternalAccountAccess
 } from '../api/systemUsers';
-import AccountStatusBadge from '../components/AccountStatusBadge';
 import AccountAccessModal from '../components/AccountAccessModal';
+import { InternalAccountTable } from '../modules/accounts';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import {
   POSITION_LABELS,
   PROVISIONING_ROLE_GROUPS,
   filterRoleGroupsByTenantModules,
   getEffectivePosition,
-  getWorkspaceSummaryForAccount,
   isBranchLockedUser,
   resolveGroupKeyFromRoleAndPosition,
   resolveRoleFromPosition,
@@ -891,14 +890,10 @@ export default function AccountManagement() {
                 <h2>Danh sách Tài khoản Nhân sự ({pagination.total})</h2>
               </div>
               <div className="account-header-actions">
-                <button
-                  type="button"
-                  className="button button-primary account-create-btn"
-                  onClick={(e) => openCreateModal(e, 'create_new')}
-                >
-                  <Icon name="plus" size={16} />
-                  Cấp tài khoản nhân sự
-                </button>
+                <span className="kx-acc-header-summary">
+                  <Icon name="checkCircle" size={14} />
+                  {activeAccountsCount}/{totalAccountsCount} đang hoạt động
+                </span>
               </div>
             </div>
 
@@ -990,207 +985,20 @@ export default function AccountManagement() {
                 Đang tải danh sách tài khoản...
               </div>
             ) : (
-              <div className="table-wrap">
-                <table className="data-table account-table">
-                  <thead>
-                    <tr>
-                      <th>Nhân sự &amp; Mã định danh</th>
-                      <th>Điện thoại &amp; Email liên hệ</th>
-                      <th>Chức danh &amp; Giao diện được cấp</th>
-                      <th>Tài khoản đăng nhập</th>
-                      <th>Hoạt động</th>
-                      <th>Trạng thái</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {accounts.length ? (
-                      accounts.map((account) => {
-                        const avatarLetter = String(account.profile?.fullName || account.username || 'U')
-                          .trim()
-                          .charAt(0)
-                          .toUpperCase();
-                        const wsSummary = getWorkspaceSummaryForAccount(account);
-                        const hasPhone = Boolean(account.profile?.phone);
-                        const hasEmail = Boolean(account.profile?.email);
-
-                        return (
-                          <tr
-                            key={account._id}
-                            className={account._id === highlightedAccountId ? 'account-row-new' : ''}
-                          >
-                            <td>
-                              <div className="acc-person-cell">
-                                {account.faceDataUrl ? (
-                                  <img
-                                    src={account.faceDataUrl}
-                                    alt={account.profile?.fullName || account.username}
-                                    className="acc-face-thumb"
-                                  />
-                                ) : (
-                                  <span className={`acc-avatar-fallback tone-${wsSummary.tone}`}>
-                                    {avatarLetter}
-                                  </span>
-                                )}
-                                <div>
-                                  <div className="account-name-cell">
-                                    <strong>{account.profile?.fullName || account.username}</strong>
-                                    {account._id === highlightedAccountId && (
-                                      <span className="account-new-pill">Vừa cấp</span>
-                                    )}
-                                  </div>
-                                  <div className="acc-meta-line">
-                                    {account.role === 'admin' ? (
-                                      <span className="acc-emp-code">Quản trị hệ thống</span>
-                                    ) : account.employeeId ? (
-                                      <span className="acc-emp-code">Mã NV: {account.employeeId}</span>
-                                    ) : (
-                                      <span className="account-unlinked">Chưa gắn mã NV</span>
-                                    )}
-                                    {account.campus && <span>· {account.campus}</span>}
-                                    {account.departmentName && <span>· {account.departmentName}</span>}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-
-                            <td>
-                              <div className="acc-contact-stack">
-                                {hasPhone ? (
-                                  <span className="acc-contact-item">{account.profile.phone}</span>
-                                ) : (
-                                  <span className="acc-contact-missing">Chưa có SĐT</span>
-                                )}
-                                {hasEmail ? (
-                                  <span className="acc-contact-sub">{account.profile.email}</span>
-                                ) : (
-                                  <span className="acc-contact-missing">Chưa cập nhật Email</span>
-                                )}
-                              </div>
-                            </td>
-
-                            <td>
-                              <span className={`acc-position-pill tone-${wsSummary.tone}`}>
-                                {wsSummary.badgeLabel}
-                              </span>
-                              <span className="acc-workspace-caption">{wsSummary.workspaceLabel}</span>
-                            </td>
-
-                            <td style={{ whiteSpace: 'nowrap' }}>
-                              <button
-                                type="button"
-                                className="acc-username-btn"
-                                title="Bấm để sao chép tên đăng nhập"
-                                onClick={() => copyUsername(account.username, account._id)}
-                              >
-                                @{account.username}
-                                <Icon name={copiedUsernameId === account._id ? 'check' : 'copy'} size={12} />
-                              </button>
-                            </td>
-
-                            <td style={{ whiteSpace: 'nowrap', fontSize: 12, color: '#64748b' }}>
-                              {account.lastLogin
-                                ? new Date(account.lastLogin).toLocaleString('vi-VN', {
-                                  day: '2-digit',
-                                  month: '2-digit',
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })
-                                : 'Chưa đăng nhập'}
-                            </td>
-
-                            <td>
-                              <AccountStatusBadge status={account.status} info={account.accessStatusInfo} />
-                            </td>
-
-                            <td>
-                              {(() => {
-                                const isTargetBranchAdmin = account.role === 'admin' && isBranchLockedUser(account);
-                                const isTargetProtected =
-                                  String(account._id) === String(currentUserId) ||
-                                  (account.role === 'admin' && !(isHqAdmin && isTargetBranchAdmin)) ||
-                                  (isBranchLocked && account.role === 'principal' && getEffectivePosition(account) === 'principal') ||
-                                  (currentRole === 'principal' && account.role === 'principal') ||
-                                  (currentRole === 'hr' &&
-                                    account.role === 'principal' &&
-                                    getEffectivePosition(account) !== 'vice_principal');
-                                return (
-                                  <div className="account-row-actions">
-                                    <button
-                                      type="button"
-                                      className="button button-secondary"
-                                      onClick={(e) => openEditModal(account, e)}
-                                      disabled={saving || accessSubmitting || isTargetProtected}
-                                    >
-                                      Sửa / Bổ nhiệm
-                                    </button>
-                                    {account.status === 'active' && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className="button button-secondary"
-                                          onClick={() => openAccessModal(account, 'suspend')}
-                                          disabled={saving || accessSubmitting || isTargetProtected}
-                                        >
-                                          Tạm ngưng
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="button button-danger"
-                                          onClick={() => openAccessModal(account, 'revoke')}
-                                          disabled={saving || accessSubmitting || isTargetProtected}
-                                        >
-                                          Thu hồi
-                                        </button>
-                                      </>
-                                    )}
-                                    {account.status === 'suspended' && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          className="button button-primary"
-                                          onClick={() => openAccessModal(account, 'resume')}
-                                          disabled={saving || accessSubmitting || isTargetProtected}
-                                        >
-                                          Mở lại
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="button button-danger"
-                                          onClick={() => openAccessModal(account, 'revoke')}
-                                          disabled={saving || accessSubmitting || isTargetProtected}
-                                        >
-                                          Thu hồi
-                                        </button>
-                                      </>
-                                    )}
-                                    {account.status === 'inactive' && (
-                                      <button
-                                        type="button"
-                                        className="button button-primary"
-                                        onClick={() => openAccessModal(account, 'restore')}
-                                        disabled={saving || accessSubmitting || isTargetProtected}
-                                      >
-                                        Khôi phục
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })()}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    ) : (
-                      <tr>
-                        <td colSpan="7" className="history-empty" style={{ textAlign: 'center', padding: '32px 16px' }}>
-                          Không tìm thấy tài khoản nhân sự nào khớp với bộ lọc hiện tại.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <InternalAccountTable
+                accounts={accounts}
+                highlightedAccountId={highlightedAccountId}
+                copiedUsernameId={copiedUsernameId}
+                currentUserId={currentUserId}
+                currentRole={currentRole}
+                isHqAdmin={isHqAdmin}
+                isBranchLocked={isBranchLocked}
+                saving={saving}
+                accessSubmitting={accessSubmitting}
+                onCopyUsername={copyUsername}
+                onOpenEdit={openEditModal}
+                onOpenAccessModal={openAccessModal}
+              />
             )}
 
             {pagination.totalPages > 1 && (

@@ -1,0 +1,224 @@
+/**
+ * @fileoverview Giao diện bảng Danh sách Tài khoản Nhân sự thu gọn 5 cột (`accountTable.css`).
+ *
+ * Mục tiêu thiết kế:
+ * - Triệt tiêu hoàn toàn thanh cuộn ngang & lỗi cắt mất nút "Thu hồi" trên màn hình Laptop/Desktop (>= 1024px)
+ *   bằng cách gom 7 cột dàn trải cũ thành 5 cột cân đối (`table-layout: fixed`).
+ * - Giữ họ tên nhân sự trên dòng thoáng, rút gọn tên phòng ban / email quá dài bằng `ellipsis` kèm `title` đầy đủ.
+ * - Trên màn hình nhỏ (< 1024px) tự chuyển về cuộn ngang mượt trong `.table-wrap`.
+ */
+
+.kx-acc-header-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #EFF9DC;
+  border: 1px solid #B5E27A;
+  color: #155728;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.kx-acc-table-wrap {
+  padding: 6px 18px 18px !important;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.kx-acc-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+@media (min-width: 1024px) {
+  .kx-acc-table {
+    table-layout: fixed;
+    min-width: 0 !important;
+  }
+
+  .kx-acc-table col.col-person { width: 25%; }
+  .kx-acc-table col.col-contact { width: 17%; }
+  .kx-acc-table col.col-role { width: 21%; }
+  .kx-acc-table col.col-login { width: 18%; }
+  .kx-acc-table col.col-actions { width: 19%; }
+}
+
+@media (max-width: 1023px) {
+  .kx-acc-table {
+    min-width: 780px;
+  }
+}
+
+.kx-acc-table th {
+  padding: 10px 10px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.kx-acc-table td {
+  padding: 12px 10px !important;
+  vertical-align: middle;
+}
+
+.kx-acc-table th:first-child,
+.kx-acc-table td:first-child {
+  padding-left: 12px !important;
+}
+
+.kx-acc-table th.th-actions,
+.kx-acc-table td.td-actions {
+  padding-right: 12px !important;
+  text-align: right;
+}
+
+/* Cột 1: Nhân sự & Đơn vị */
+.kx-acc-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kx-acc-person-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.kx-acc-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kx-acc-name-row strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #13251C;
+  line-height: 1.3;
+}
+
+.kx-acc-meta-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #3E5247;
+  font-weight: 600;
+}
+
+.kx-acc-dept-line {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #495D52;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cột 2: Liên hệ */
+.kx-acc-contact {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.kx-acc-phone {
+  font-size: 13px;
+  font-weight: 700;
+  color: #14281E;
+  white-space: nowrap;
+}
+
+.kx-acc-email {
+  display: block;
+  font-size: 12px;
+  color: #3E5247;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cột 3: Chức danh & Phạm vi */
+.kx-acc-role-cell {
+  min-width: 0;
+}
+
+.kx-acc-role-cell .acc-position-pill {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.kx-acc-scope-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #3E5247;
+}
+
+/* Cột 4: Tài khoản & Trạng thái đăng nhập gộp gọn */
+.kx-acc-login-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.kx-acc-login-stack .acc-username-btn {
+  max-width: 100%;
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+
+.kx-acc-username-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kx-acc-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.kx-acc-last-login {
+  font-size: 11px;
+  font-weight: 600;
+  color: #485B50;
+  white-space: nowrap;
+}
+
+/* Cột 5: Cụm nút Thao tác thu gọn, không bao giờ tràn viền phải */
+.kx-acc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.kx-acc-actions .button {
+  min-height: 31px !important;
+  padding: 4px 9px !important;
+  border-radius: 9px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+}

@@ -165,6 +165,31 @@
   background: #FAF3DF !important;
 }
 
+/* Thu gọn khoảng đệm ngang toàn bộ bảng dữ liệu (.data-table, .classroom-table, .asset-table) tránh tràn ngang trên Laptop */
+.data-table th,
+.data-table td {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  padding-left: 16px;
+}
+
+.data-table th:last-child,
+.data-table td:last-child {
+  padding-right: 16px;
+}
+
+@media (min-width: 1080px) {
+  .classroom-table,
+  .asset-table {
+    min-width: 0 !important;
+    width: 100%;
+  }
+}
+
 /* ==========================================================================
  * 3. CHUẨN HÓA KHOẢNG ĐỆM CARD & HỘP THOẠI MODAL
  * ========================================================================== */
