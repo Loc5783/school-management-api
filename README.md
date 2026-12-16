@@ -1,4 +1,4 @@
-# Hệ thống Quản lý Trường Mầm non Đa Trường & Đa Phân hiệu (`school-management-api`)
+# Nền tảng Quản trị Trường Mầm non Đa Trường & Đa Phân hiệu Kindexa (`school-management-api`)
 
 Nền tảng quản trị toàn diện dành cho **Chuỗi Trường Mầm non & Cơ sở Giáo dục Mầm non (nhận trẻ từ 6 tháng đến 6 tuổi)** theo kiến trúc **SaaS Multi-Tenant & Unified Full-Stack** — hợp nhất cả Giao diện Web **React 19 (Vite)** lẫn API **Node.js / Express 5** và tài liệu **Swagger OpenAPI 3.0.3** trên một cổng duy nhất **`5001`**, lưu trữ trên **MongoDB Replica Set** (hỗ trợ ACID Transaction đa bảng).
 
@@ -87,8 +87,9 @@ school-management-api/
 ├── DOCKER.md                              # Hướng dẫn vận hành Docker & Sao lưu/Khôi phục MongoDB
 ├── Dockerfile & docker-compose.yml        # Đóng gói Unified Full-Stack (1 container phục vụ cổng 5001)
 ├── docs/
-│   ├── PHAN_TICH_THIET_KE_HE_THONG.md     # Phân tích nghiệp vụ, sơ đồ kiến trúc, ERD 7 phân vùng & bảo mật
-│   └── archive/                           # Tài liệu bàn giao lịch sử các giai đoạn nâng cấp
+│   ├── HUONG_DAN_SU_DUNG_CHI_TIET.md          # Cẩm nang hướng dẫn sử dụng chi tiết cho 9 vai trò
+│   ├── PHAN_TICH_THIET_KE_HE_THONG.md         # Phân tích nghiệp vụ, sơ đồ kiến trúc, ERD 7 phân vùng & bảo mật
+│   └── PHAN_TICH_THIET_KE_PHAN_HE_BEP_DINH_DUONG.md # Đặc tả chuyên sâu phân hệ Bếp ăn bán trú & Dinh dưỡng
 ├── backend/
 │   ├── server.js                          # Entrypoint khởi động HTTP Server, Index Sync & Cron nền
 │   ├── app.js                             # Express App chế độ đơn trường (tương thích kiểm thử/legacy)
@@ -171,6 +172,7 @@ npm --prefix frontend run build
 ```
 
 ### Danh mục tài liệu chuyên sâu trong kho mã nguồn
+- 📖 **[Cẩm nang Hướng dẫn Sử dụng Chi tiết 9 Vai trò](docs/HUONG_DAN_SU_DUNG_CHI_TIET.md)**: Quy trình thao tác từng bước và giải thích ý nghĩa từng trường dữ liệu trên giao diện Kindexa.
 - 📐 **[Tài liệu Phân tích & Thiết kế Hệ thống](docs/PHAN_TICH_THIET_KE_HE_THONG.md)**: Sơ đồ kiến trúc hợp nhất, luồng đăng nhập, ma trận phân quyền 9 vai trò, sơ đồ ERD 7 phân vùng và 6 lớp bảo mật chống Bot quét.
 - 📘 **[Hướng dẫn Swagger OpenAPI & Từ điển Database](backend/docs/SWAGGER_DATABASE_GUIDE.md)**: Tra cứu API trực quan tại `/api-docs` và từ điển dữ liệu trực tuyến `/api/docs/database`.
 - 🐳 **[Hướng dẫn Triển khai Docker & Sao lưu Dữ liệu](DOCKER.md)**: Thiết lập `.env`, vận hành container và quy trình backup/restore MongoDB Replica Set.

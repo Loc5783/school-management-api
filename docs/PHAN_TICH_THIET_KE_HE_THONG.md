@@ -199,8 +199,9 @@ school-management-api/
 ├── DOCKER.md                              # Hướng dẫn vận hành Docker & Sao lưu/Khôi phục DB
 ├── Dockerfile & docker-compose.yml        # Đóng gói Unified Full-Stack (1 image chạy cả FE + BE)
 ├── docs/
-│   ├── PHAN_TICH_THIET_KE_HE_THONG.md     # Tài liệu Phân tích & Thiết kế Hệ thống (tài liệu này)
-│   └── archive/                           # Lưu trữ lịch sử các bản ghi chú nâng cấp theo giai đoạn
+│   ├── HUONG_DAN_SU_DUNG_CHI_TIET.md          # Cẩm nang hướng dẫn vận hành chi tiết theo 9 vai trò
+│   ├── PHAN_TICH_THIET_KE_HE_THONG.md         # Tài liệu Phân tích & Thiết kế Hệ thống (tài liệu này)
+│   └── PHAN_TICH_THIET_KE_PHAN_HE_BEP_DINH_DUONG.md # Đặc tả chuyên sâu phân hệ Bếp ăn & Dinh dưỡng
 ├── backend/
 │   ├── server.js                          # Entrypoint khởi chạy máy chủ (0.0.0.0:5001) & Graceful Shutdown
 │   ├── app.js                             # Ứng dụng chế độ đơn trường (Legacy compatibility)

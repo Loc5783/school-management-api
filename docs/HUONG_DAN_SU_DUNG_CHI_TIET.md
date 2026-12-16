@@ -1,5 +1,5 @@
 # CẨM NANG HƯỚNG DẪN SỬ DỤNG CHI TIẾT TỪNG VAI TRÒ & GIẢI THÍCH TRƯỜNG THÔNG TIN
-## Hệ thống Quản lý Trường Mầm non Đa Trường Hoa Nắng School (Web & App)
+## Nền tảng Quản trị Trường Mầm non Đa Trường & Đa Phân hiệu Kindexa (Web & App)
 
 > **Mẹo tra cứu trực tiếp trên Phần mềm**: Ở góc trên bên phải của **tất cả các màn hình**, hệ thống đã tích hợp sẵn nút **`? Hướng dẫn`**. Khi đang ở bất kỳ trang nào, bạn chỉ cần bấm vào nút này để mở ngay bảng hướng dẫn từng bước và giải thích ý nghĩa từng ô thông tin của đúng trang đó.
 
@@ -47,7 +47,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 2: QUẢN TRỊ VIÊN NHÀ TRƯỜNG (`admin`)
-- **Tài khoản mẫu**: Mã trường `HOANANG-A` · TK `admin` · MK `123456`
+- **Tài khoản mẫu**: Mã trường `KINDEXA-A` *(hoặc `HOANANG-A` trên bản seed demo)* · TK `admin` · MK `123456`
 - **Phạm vi quản lý**: Quản trị cấu hình hệ thống, khung lớp học, tài khoản nội bộ và thiết bị của duy nhất trường mình.
 
 ### 2.1. Chức năng: Cài đặt Vận hành Nhà trường (`/campuses`)
@@ -81,7 +81,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 3: NHÂN SỰ (HR) & TIẾP NHẬN HỌC SINH (`hr`)
-- **Tài khoản mẫu**: Mã trường `HOANANG-A` · TK `hr` · MK `123456`
+- **Tài khoản mẫu**: Mã trường `KINDEXA-A` *(hoặc `HOANANG-A` trên bản seed demo)* · TK `hr` · MK `123456`
 
 ### 3.1. Chức năng: Thêm mới Học sinh & Nhập Excel Hàng loạt (`/students/new`)
 **Cách thực hiện:** Vào **`Học sinh`** -> bấm **`+ Thêm học sinh`** (hoặc bấm **`Nhập từ Excel`** để tải biểu mẫu chuẩn `.xlsx` và đẩy danh sách nhiều bé cùng lúc).
@@ -109,7 +109,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 4: GIÁO VIÊN CHỦ NHIỆM & BẢO MẪU (`teacher`)
-- **Tài khoản mẫu**: GV Chủ nhiệm `teacher` / `123456` · Bảo mẫu (phụ trách 2 lớp) `giaovienphu` / `123456` *(Mã trường: `HOANANG-A`)*
+- **Tài khoản mẫu**: GV Chủ nhiệm `teacher` / `123456` · Bảo mẫu (phụ trách 2 lớp) `giaovienphu` / `123456` *(Mã trường: `KINDEXA-A` / demo: `HOANANG-A`)*
 
 ### 4.1. Chức năng: Điểm danh Đón trẻ & Trả trẻ (`/attendance`)
 1. Chọn lớp phụ trách -> Mặc định hiển thị danh sách trẻ trong lớp.
@@ -129,7 +129,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 5: BẾP TRƯỞNG & DINH DƯỠNG BÁN TRÚ (`chef`)
-- **Tài khoản mẫu**: Mã trường `HOANANG-A` · TK `chef` · MK `123456`
+- **Tài khoản mẫu**: Mã trường `KINDEXA-A` *(hoặc `HOANANG-A` trên bản seed demo)* · TK `chef` · MK `123456`
 
 ### 5.1. Chức năng: Thêm Món ăn & Lập Thực đơn Tuần (`/nutrition`)
 1. **Thêm món mới**: Mở tab **`Danh mục Món ăn`** -> bấm **`+ Thêm món ăn`** -> Nhập **Tên món**, **Loại bữa** (Sáng / Trưa – Món mặn, Xào, Canh, Tráng miệng / Xế), **Năng lượng Kcal** và tích chọn **Chất gây dị ứng có trong món** -> Lưu.
@@ -144,7 +144,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 6: KẾ TOÁN HỌC PHÍ & SỔ QUỸ (`accountant`)
-- **Tài khoản mẫu**: Mã trường `HOANANG-A` · TK `accountant` · MK `123456`
+- **Tài khoản mẫu**: Mã trường `KINDEXA-A` *(hoặc `HOANANG-A` trên bản seed demo)* · TK `accountant` · MK `123456`
 
 ### 6.1. Chức năng: Biểu phí, Phát hành Hóa đơn, Thu tiền & Chi vận hành (`/finance`)
 1. **Khai báo Biểu phí mẫu**: Tab **`Biểu phí mẫu`** -> Nhập **Tên khoản thu**, **Số tiền**, **Khối lớp áp dụng** (VD: Học phí tháng `3.200.000 đ`, Tiền ăn bán trú `50.000 đ/ngày`).
@@ -157,7 +157,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 7: HIỆU TRƯỞNG / BAN GIÁM HIỆU (`principal`)
-- **Tài khoản mẫu**: Mã trường `HOANANG-A` · TK `principal` · MK `123456`
+- **Tài khoản mẫu**: Mã trường `KINDEXA-A` *(hoặc `HOANANG-A` trên bản seed demo)* · TK `principal` · MK `123456`
 - **Các thao tác trọng tâm**:
   1. **Hàng đợi Phê duyệt chốt cuối (`/principal`)**: Ngay đầu trang hiển thị rõ số lượng hồ sơ chờ Hiệu trưởng ký duyệt gồm: **Bảng lương tháng**, **Hoàn trả học phí**, **Đề nghị chi vận hành** và **Đơn nghỉ phép nhân sự**. Bấm **`Mở duyệt ngay →`**, kiểm tra chi tiết số liệu, nhập ghi chú duyệt (hoặc lý do trả lại) và xác nhận.
   2. **Phê duyệt & Công bố Thực đơn Tuần (`/nutrition`)**: Kiểm tra cân đối Kcal và **Danh sách khay ăn riêng cho trẻ dị ứng** rồi bấm **`Phê duyệt & Công bố`** để phát thông báo tự động tới Bếp, Giáo viên và Phụ huynh.
@@ -165,7 +165,7 @@ flowchart LR
 ---
 
 ## VAI TRÒ 8 & 9: PHỤ HUYNH (`parent`) & BẢO VỆ CỔNG TRƯỜNG (`guard`)
-- **Tài khoản mẫu**: Phụ huynh (có 2 bé ở 2 lớp) `parent` / `123456` · Bảo vệ `guard` / `123456` *(Mã trường: `HOANANG-A`)*
+- **Tài khoản mẫu**: Phụ huynh (có 2 bé ở 2 lớp) `parent` / `123456` · Bảo vệ `guard` / `123456` *(Mã trường: `KINDEXA-A` / demo: `HOANANG-A`)*
 
 ### 8.1. Thao tác dành cho Phụ huynh (`/parent-dashboard`, `/pickups`)
 1. **Chuyển đổi xem thông tin nhiều con**: Bấm trực tiếp vào thẻ tên từng bé ở đầu màn hình (VD: *Trần Gia Hân – Lớp MGB3A* hoặc *Trần Minh Khôi – Lớp MGN4A*).
