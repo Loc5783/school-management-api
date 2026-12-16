@@ -26,7 +26,7 @@
   --kx-input-border: #CEBB8E;
   --kx-input-border-hover: #84C441;
   --kx-input-border-focus: #237B3D;
-  --kx-input-placeholder: #87775E;
+  --kx-input-placeholder: #695B46;
   --kx-input-focus-ring: 0 0 0 3px rgba(128, 214, 41, 0.22);
 
   /* 3. Brand Primary & Warm Accent */
@@ -40,12 +40,12 @@
   --kx-accent-amber-soft: #FEF3C7;
   --kx-accent-amber-border: #F59E0B;
 
-  /* 4. Text Palette */
-  --kx-text-primary: #1A2B3C;
-  --kx-text-body: #24364B;
-  --kx-text-heading: #16302B;
-  --kx-text-secondary: #52616E;
-  --kx-text-muted: #6E7C87;
+  /* 4. Text Palette (High-Contrast WCAG AA >= 6.2:1 trên nền Kem ấm Kindexa) */
+  --kx-text-primary: #13231B;
+  --kx-text-body: #1E3127;
+  --kx-text-heading: #122A20;
+  --kx-text-secondary: #374A40;
+  --kx-text-muted: #4A5C52;
 
   /* 5. Semantic Status Colors */
   --kx-status-success-bg: #E7F7EC;

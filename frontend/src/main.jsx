@@ -7,6 +7,7 @@ import './styles/motion.css';
 import './styles/kindexaBrandTheme.css';
 import './styles/primitives.css';
 import './styles/forms.css';
+import './styles/contrast.css';
 import './styles/toast.css';
 import App from './App.jsx';
 import AppErrorBoundary from './components/ErrorBoundary.jsx';

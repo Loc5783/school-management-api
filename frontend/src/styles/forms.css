@@ -20,7 +20,7 @@ html body :is(
 }
 
 html body :is(input, textarea)::placeholder {
-  color: var(--kx-input-placeholder, #87775E) !important;
+  color: var(--kx-input-placeholder, #695B46) !important;
   opacity: 1;
 }
 

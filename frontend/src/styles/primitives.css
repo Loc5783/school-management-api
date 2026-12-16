@@ -47,84 +47,100 @@
   font-size: 12.5px;
 }
 
-/* Tầng 1: Primary (Xanh rừng Kindexa) */
+/* Tầng 1: Primary Solid (Xanh rừng Kindexa — Chữ & Icon Trắng tinh 100% tương phản cao) */
 .button-primary,
-.btn-primary {
-  background: linear-gradient(135deg, #237B3D 0%, #1B6830 100%);
-  border: 1.5px solid #19612D;
+.btn-primary,
+.button-emerald,
+.btn-emerald,
+.button-approve-solid,
+.button.button-violet {
+  background: linear-gradient(135deg, #237B3D 0%, #18602C 100%) !important;
+  border: 1.5px solid #155627 !important;
   color: #FFFFFF !important;
+  box-shadow: 0 6px 16px rgba(24, 96, 44, 0.2) !important;
 }
 
 .button-primary:hover:not(:disabled),
-.btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1E6D35 0%, #155627 100%);
-  border-color: #14532D;
+.btn-primary:hover:not(:disabled),
+.button-emerald:hover:not(:disabled),
+.btn-emerald:hover:not(:disabled),
+.button-approve-solid:hover:not(:disabled),
+.button.button-violet:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1C6932 0%, #124B22 100%) !important;
+  border-color: #10421E !important;
+  color: #FFFFFF !important;
 }
 
-/* Tầng 2: Secondary & Outline (Kem sáng viền ấm) */
+/* Tầng 2: Secondary & Outline (Kem sáng viền ấm — Chữ Xanh rừng đậm sắc nét) */
 .button-secondary,
 .btn-secondary,
 .button-outline,
 .btn-outline {
-  background: #FFFDF8;
-  border: 1.5px solid #D8CEB4;
-  color: #1E352B !important;
+  background: #FFFDF7 !important;
+  border: 1.5px solid #C8B589 !important;
+  color: #162D22 !important;
 }
 
 .button-secondary:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled),
 .button-outline:hover:not(:disabled),
 .btn-outline:hover:not(:disabled) {
-  background: #EFF8DF !important;
-  border-color: #88CC4B !important;
-  color: #14532D !important;
+  background: #ECF8D8 !important;
+  border-color: #78C237 !important;
+  color: #124D22 !important;
 }
 
-/* Tầng 3A: Soft Emerald / Positive Operational Action */
-.button-emerald,
-.btn-emerald,
-.button-soft {
-  background: #EAF7DC;
-  border: 1.5px solid #84CC16;
-  color: #14532D !important;
+/* Tầng 3A: Soft Green Operational Action (Nền cốm dịu — Chữ Xanh rừng thẫm) */
+.button-soft,
+.button-soft-emerald,
+.button.button-soft-blue,
+.button.button-soft-violet {
+  background: #E6F6D3 !important;
+  border: 1.5px solid #77BF36 !important;
+  color: #114A20 !important;
 }
 
-.button-emerald:hover:not(:disabled),
-.btn-emerald:hover:not(:disabled),
-.button-soft:hover:not(:disabled) {
-  background: #DCF2C4 !important;
-  border-color: #65A30D !important;
-  color: #0F3F20 !important;
+.button-soft:hover:not(:disabled),
+.button-soft-emerald:hover:not(:disabled),
+.button.button-soft-blue:hover:not(:disabled),
+.button.button-soft-violet:hover:not(:disabled) {
+  background: #D6EFC0 !important;
+  border-color: #5B9E22 !important;
+  color: #0C3A18 !important;
 }
 
 /* Tầng 3B: Warm Amber Accent (Thực đơn, Cảnh báo nhẹ, Lưu mẫu) */
 .button-amber,
-.btn-amber {
-  background: #FEF3C7;
-  border: 1.5px solid #F59E0B;
-  color: #92400E !important;
+.btn-amber,
+.button.button-soft-amber {
+  background: #FEF3C7 !important;
+  border: 1.5px solid #D97706 !important;
+  color: #78350F !important;
 }
 
 .button-amber:hover:not(:disabled),
-.btn-amber:hover:not(:disabled) {
+.btn-amber:hover:not(:disabled),
+.button.button-soft-amber:hover:not(:disabled) {
   background: #FDE68A !important;
-  border-color: #D97706 !important;
-  color: #78350F !important;
+  border-color: #B45309 !important;
+  color: #5C280B !important;
 }
 
 /* Tầng 4: Danger / Destructive */
 .button-danger,
-.btn-danger {
-  background: #FFF1F2;
-  border: 1.5px solid #FDA4AF;
-  color: #BE123C !important;
+.btn-danger,
+.order-cancel-button {
+  background: #FFE8EA !important;
+  border: 1.5px solid #F43F5E !important;
+  color: #9F1239 !important;
 }
 
 .button-danger:hover:not(:disabled),
-.btn-danger:hover:not(:disabled) {
-  background: #FFE4E6 !important;
-  border-color: #F43F5E !important;
-  color: #9F1239 !important;
+.btn-danger:hover:not(:disabled),
+.order-cancel-button:hover:not(:disabled) {
+  background: #FECDD3 !important;
+  border-color: #E11D48 !important;
+  color: #881337 !important;
 }
 
 /* ==========================================================================

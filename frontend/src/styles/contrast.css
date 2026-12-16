@@ -1,0 +1,293 @@
+/**
+ * @fileoverview Chuẩn hóa Độ tương phản Chữ Chuẩn WCAG AA (>= 6:1) trên nền Kem Ấm & Đồi Cỏ Kindexa (`contrast.css`).
+ *
+ * Khắc phục triệt để 3 nhóm lỗi tương phản:
+ * 1. Chữ trắng / xanh nhạt cũ (`#FFF`, `#DBE4FF`, `#E4EAFF`) bị tàng hình trên các Hero Banner nền Kem-Cốm sáng
+ *    (`.asset-overview`, `.parent-care-hero`, `.report-hero`, `.adjustment-hero`, `.parent-child-hero`...).
+ * 2. Chữ phụ, tiêu đề KPI, dòng mô tả bảng & trạng thái trống bị nhạt màu (`#8995A8` / `#94A3B8`, cỡ `8px–10px`)
+ *    khó đọc trên nền thẻ kem `#FCF5E3`.
+ * 3. Đảm bảo nút bấm đặc màu xanh đậm luôn hiển thị chữ & icon trắng `#FFFFFF` rõ nét, không bao giờ bị đè màu chữ tối.
+ */
+
+/* ==========================================================================
+ * 1. NÚT BẤM ĐẶC (SOLID PRIMARY / EMERALD) — BẢO VỆ CHỮ & ICON TRẮNG 100%
+ * ========================================================================== */
+html body :is(
+  .button-primary,
+  .btn-primary,
+  .button-emerald,
+  .btn-emerald,
+  .button-approve-solid,
+  .button.button-violet
+),
+html body :is(
+  .button-primary,
+  .btn-primary,
+  .button-emerald,
+  .btn-emerald,
+  .button-approve-solid,
+  .button.button-violet
+) :is(span, b, strong, small) {
+  color: #FFFFFF !important;
+}
+
+/* ==========================================================================
+ * 2. BANNER HERO NỀN KEM - CỐM SÁNG (XÓA SẠCH CHỮ TRẮNG / XANH NHẠT TÀNG HÌNH)
+ * ========================================================================== */
+html body :is(
+  .asset-overview,
+  .report-hero,
+  .adjustment-hero,
+  .parent-care-hero,
+  .parent-child-hero,
+  .attendance-report-hero,
+  .finance-progress-card,
+  .recruitment-hero,
+  .development-hero,
+  .handover-hero,
+  .account-hero
+) :is(h1, h2, h3) {
+  color: #122A20 !important;
+}
+
+html body :is(
+  .asset-overview,
+  .report-hero,
+  .adjustment-hero,
+  .parent-care-hero,
+  .parent-child-hero,
+  .attendance-report-hero,
+  .finance-progress-card,
+  .recruitment-hero,
+  .development-hero,
+  .handover-hero,
+  .account-hero
+) p:not(.card-kicker) {
+  color: #263C31 !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.55 !important;
+}
+
+/* Dải thống kê dưới Banner Cơ sở vật chất ("0 vị trí quản lý · 0 tài sản đã ghi nhận") */
+html body .asset-overview-copy > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: #1F382B !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+html body .asset-overview-copy > div > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.92);
+  border: 1px solid #A9DC67;
+  color: #1E382A !important;
+}
+
+html body .asset-overview-copy > div b {
+  color: #14532D !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+}
+
+html body .asset-overview-copy i {
+  width: 5px !important;
+  height: 5px !important;
+  background: #4E9F3D !important;
+}
+
+html body .asset-overview-status > span b {
+  color: #14532D !important;
+}
+
+html body .asset-overview-status > span small {
+  color: #244231 !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+}
+
+html body .asset-overview-status > span.has-alert {
+  background: #FFF4CE !important;
+  border: 1.5px solid #EAB308 !important;
+  color: #78350F !important;
+}
+
+html body .asset-overview-status > span.has-alert :is(b, small) {
+  color: #78350F !important;
+}
+
+/* Các ô chỉ số bên phải Banner Sổ chăm sóc Phụ huynh & Hồ sơ Tài khoản */
+html body .parent-care-hero > div:last-child span,
+html body .account-hero-metrics span {
+  background: rgba(255, 253, 246, 0.94) !important;
+  border: 1.5px solid #A8DF65 !important;
+  color: #1F382B !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+html body .parent-care-hero > div:last-child b,
+html body .account-hero-metrics strong {
+  color: #14532D !important;
+}
+
+html body .parent-care-hero > div:last-child span.has-private {
+  background: #FFF4CE !important;
+  border-color: #EAB308 !important;
+  color: #78350F !important;
+}
+
+html body .parent-care-hero > div:last-child span.has-private b {
+  color: #78350F !important;
+}
+
+html body .attendance-rate {
+  color: #1F382B !important;
+  font-size: 11.5px !important;
+}
+
+/* ==========================================================================
+ * 3. TĂNG TƯƠNG PHẢN THẺ KPI, TIÊU ĐỀ PHỤ, BẢNG DỮ LIỆU & TRẠNG THÁI TRỐNG
+ * ========================================================================== */
+html body :is(
+  .asset-metrics small,
+  .stat-card p,
+  .acc-kpi-card small,
+  .report-metric-grid small,
+  .attendance-summary-grid small,
+  .finance-summary-grid small,
+  .parent-summary-grid small,
+  .bgh-kpi-label,
+  .nt-kpi-label,
+  .finance-kpi-label
+) {
+  color: #2E4338 !important;
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.03em;
+}
+
+html body :is(
+  .asset-metrics strong,
+  .stat-card strong,
+  .acc-kpi-card strong,
+  .report-metric-grid strong,
+  .parent-summary-grid strong
+) {
+  color: #12261C !important;
+}
+
+html body :is(
+  .asset-metrics em,
+  .stat-card small,
+  .acc-kpi-card span.acc-kpi-sub,
+  .report-metric-grid em,
+  .finance-summary-grid em,
+  .finance-status-row
+) {
+  color: #3E5247 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+/* Tiêu đề phụ của Panel, Thẻ nội dung & Thanh công cụ */
+html body :is(
+  .asset-panel-head p:not(.card-kicker),
+  .report-panel-heading p:not(.card-kicker),
+  .card-heading p:not(.card-kicker),
+  .list-toolbar p:not(.card-kicker),
+  .page-subtitle,
+  .hik-hero-subtitle,
+  .account-form-note,
+  .asset-modal header p:not(.card-kicker),
+  .report-modal header p:not(.card-kicker)
+) {
+  color: #364A3F !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+/* Trạng thái trống (Empty States) sắc nét, dễ đọc */
+html body :is(.asset-empty h3, .report-empty h3, .empty-state strong, .kx-empty-title) {
+  color: #13271D !important;
+  font-size: 16px !important;
+  font-weight: 800 !important;
+}
+
+html body :is(
+  .asset-empty p,
+  .report-empty p,
+  .empty-state p,
+  .kx-empty-desc,
+  .request-column-empty,
+  .nutrition-finance-empty
+) {
+  color: #3B4E44 !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.55 !important;
+}
+
+/* Thanh Tab chưa chọn & Huy hiệu số đếm trong Tab */
+html body :is(.asset-tabs, .report-tabs) button:not(.active) {
+  color: #21372C !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+
+html body :is(.asset-tabs, .report-tabs) button:not(.active) b {
+  background: #E8DEC5 !important;
+  color: #1B3025 !important;
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+}
+
+/* Bảng dữ liệu, dòng phụ nhỏ & dòng tài khoản vừa cấp mới */
+html body :is(.data-table th, .asset-table th, .report-table th) {
+  color: #243A2F !important;
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+}
+
+html body :is(.data-table td, .asset-table td, .report-table td) {
+  color: #1E3228 !important;
+  font-size: 13px;
+}
+
+html body :is(
+  .data-table td small,
+  .asset-table td small,
+  .report-checkin-list small,
+  .acc-meta-line,
+  .acc-contact-sub,
+  .acc-contact-missing,
+  .nutrition-finance-table-panel td small,
+  .nutrition-finance-breakdown small,
+  .saved-report-list p,
+  .saved-report-list small,
+  .field-help,
+  .asset-field small,
+  .student-form label > small
+) {
+  color: #3F5348 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+html body .account-row-new {
+  background: #F1FAE2 !important;
+}
+
+html body .account-new-pill {
+  background: #DCF5B2 !important;
+  border: 1px solid #9BD94E !important;
+  color: #14532D !important;
+}
