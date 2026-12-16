@@ -6,6 +6,7 @@ import Icon from '../components/Icon';
 import LegalComplianceModal from '../components/LegalComplianceModal';
 import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
+import '../styles/loginResponsive.css';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -279,6 +280,25 @@ export default function Login() {
       </section>
 
       <section className="login-form-section">
+        {/* Header thương hiệu tinh gọn dành riêng cho Mobile & Tablet dọc (< 960px) */}
+        <div className="kx-login-mobile-hero">
+          <div className="kx-login-mobile-brand-bar">
+            <img
+              src={HOA_NANG_ASSETS.logos.appIconRounded}
+              alt="Biểu tượng Kindexa"
+              width={36}
+              height={36}
+            />
+            <div className="kx-login-mobile-brand-text">
+              <strong>Kindexa</strong>
+              <small>Mầm Non · Phát triển &amp; Nuôi dưỡng</small>
+            </div>
+          </div>
+          <p className="kx-login-mobile-tagline">
+            Mọi việc của trường, <em>ấm áp trong một nơi.</em>
+          </p>
+        </div>
+
         <div className="login-form-wrap">
           <div className="mobile-brand login-brand" style={{ marginBottom: 18 }}>
             <img
@@ -584,6 +604,22 @@ export default function Login() {
             >
               Điều khoản SaaS &amp; Bảo vệ dữ liệu
             </button>
+          </div>
+        </div>
+
+        {/* 3 Huy hiệu nghiệp vụ cốt lõi đặt gọn phía dưới Form trên Mobile (không đẩy Form xuống sâu) */}
+        <div className="kx-login-mobile-badges" aria-hidden="true">
+          <div className="kx-login-mobile-badge">
+            <span><Icon name="attendance" size={15} /></span>
+            <small>Điểm danh &amp; Đón trẻ</small>
+          </div>
+          <div className="kx-login-mobile-badge">
+            <span><Icon name="classes" size={15} /></span>
+            <small>Đa phân hiệu</small>
+          </div>
+          <div className="kx-login-mobile-badge">
+            <span><Icon name="utensils" size={15} /></span>
+            <small>Bếp chuẩn 24h</small>
           </div>
         </div>
       </section>

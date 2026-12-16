@@ -1,0 +1,307 @@
+/**
+ * @fileoverview Tối ưu Giao diện Trang Đăng nhập Kindexa chuẩn Mobile-First & Đa màn hình (`loginResponsive.css`).
+ * - Trên Mobile & Tablet dọc (< 960px): Đưa Form Đăng nhập lên ngay màn hình đầu tiên (Above the Fold),
+ *   kết hợp Header thương hiệu gọn ấm, triệt tiêu cuộn dài và trùng lặp logo.
+ * - Chuẩn hóa cỡ chữ >= 16px cho ô nhập liệu cảm ứng (chống iOS Safari tự zoom) và vùng bấm >= 48px.
+ * - Trên Desktop (>= 960px): Giữ bố cục 2 cột cân đối, bọc nền sáng mờ cho `.login-highlights` không đè lên minh họa đồi cỏ.
+ */
+
+.kx-login-mobile-hero,
+.kx-login-mobile-badges {
+  display: none;
+}
+
+/* Nâng độ rõ nét và cỡ chữ chuẩn trên cả Desktop & Mobile cho Form Đăng nhập */
+.login-page-refresh.hn-login-meadow .login-form-wrap {
+  width: min(100%, 420px);
+  padding: 30px 28px 24px;
+}
+
+.login-page-refresh.hn-login-meadow .login-form-wrap h2 {
+  margin: 4px 0 6px;
+  font-size: 25px;
+  color: #16302B;
+}
+
+.login-page-refresh.hn-login-meadow .login-intro {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #4A5B68;
+}
+
+.login-page-refresh.hn-login-meadow .login-field > span:first-child {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1E352B;
+}
+
+.login-page-refresh.hn-login-meadow .login-input-wrap {
+  min-height: 48px;
+  padding: 0 12px;
+}
+
+.login-page-refresh.hn-login-meadow .login-form-wrap form input {
+  font-size: 14.5px !important;
+  font-weight: 600;
+  color: #1A2B3C !important;
+}
+
+.login-page-refresh.hn-login-meadow .login-form-wrap form input::placeholder {
+  color: #82929E;
+  font-weight: 500;
+}
+
+.login-page-refresh.hn-login-meadow .password-toggle {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: #EFF9DC !important;
+  font-size: 12.5px !important;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.login-page-refresh.hn-login-meadow .login-options {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.login-page-refresh.hn-login-meadow .form-error {
+  font-size: 13px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #FECDD3;
+}
+
+.login-page-refresh.hn-login-meadow .login-button {
+  min-height: 50px;
+  width: 100%;
+  font-size: 15px !important;
+}
+
+.login-page-refresh.hn-login-meadow .login-support {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #E8DFC8;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #52616E;
+}
+
+/* Tăng độ tương phản cho 3 dòng điểm nhấn phía trên nền đồi cỏ ở Desktop */
+.login-page-refresh.hn-login-meadow .login-highlights {
+  position: relative;
+  z-index: 2;
+  gap: 10px;
+}
+
+.login-page-refresh.hn-login-meadow .login-highlights span {
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.88);
+  border: 1px solid rgba(196, 226, 158, 0.85);
+  backdrop-filter: blur(4px);
+  max-width: 190px;
+}
+
+/* ==========================================================================
+ * GIAO DIỆN MOBILE & TABLET DỌC (< 960px): FORM-FIRST, GỌN TRONG 1 MÀN HÌNH
+ * ========================================================================== */
+@media (max-width: 959px) {
+  .login-page-refresh.hn-login-meadow {
+    display: flex !important;
+    flex-direction: column;
+    min-height: 100dvh;
+    background:
+      radial-gradient(circle at 88% 0%, rgba(186, 238, 120, 0.34), transparent 38%),
+      radial-gradient(circle at 10% 100%, rgba(255, 210, 82, 0.20), transparent 36%),
+      linear-gradient(180deg, #F4FBE3 0%, #FAF2DD 38%, #F8EFD8 100%) !important;
+  }
+
+  /* Ẩn cột giới thiệu dài của Desktop để Form Đăng nhập nằm ngay tầm mắt */
+  .login-page-refresh.hn-login-meadow .login-presentation {
+    display: none !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-section {
+    flex: 1;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)) !important;
+    background: transparent !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-section::after {
+    display: none !important;
+  }
+
+  /* Header Thương hiệu Kindexa tinh gọn đầu màn hình điện thoại */
+  .kx-login-mobile-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    width: min(100%, 430px);
+    margin: 2px auto 14px;
+    gap: 8px;
+  }
+
+  .kx-login-mobile-brand-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px 6px 8px;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.95);
+    border: 1px solid #CFE7B2;
+    box-shadow: 0 6px 18px rgba(35, 123, 61, 0.08);
+  }
+
+  .kx-login-mobile-brand-bar img {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .kx-login-mobile-brand-text {
+    text-align: left;
+  }
+
+  .kx-login-mobile-brand-text strong {
+    display: block;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: #19642E;
+    line-height: 1.15;
+  }
+
+  .kx-login-mobile-brand-text small {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #52616E;
+  }
+
+  .kx-login-mobile-tagline {
+    margin: 2px 0 0;
+    font-family: var(--kx-font-display);
+    font-size: clamp(19px, 5.2vw, 23px);
+    font-weight: 800;
+    line-height: 1.25;
+    color: #1A2E44;
+    letter-spacing: -0.3px;
+  }
+
+  .kx-login-mobile-tagline em {
+    font-style: normal;
+    color: #1E7336;
+  }
+
+  /* Ẩn logo mầm cây lặp lần 2 bên trong thẻ trắng khi đã có Header thương hiệu ở trên */
+  .login-page-refresh.hn-login-meadow .mobile-brand,
+  .login-page-refresh.hn-login-meadow .hn-login-welcome-sprout {
+    display: none !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-wrap {
+    width: min(100%, 430px);
+    margin: 0 auto;
+    padding: 22px 18px 18px !important;
+    border-radius: 22px !important;
+    box-shadow: 0 14px 34px rgba(33, 54, 90, 0.08) !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-wrap .eyebrow {
+    margin: 0 0 2px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #1E7336;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-wrap h2 {
+    font-size: 22px;
+    margin: 2px 0 5px;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-intro {
+    font-size: 13px;
+    margin-bottom: 14px;
+    line-height: 1.45;
+  }
+
+  /* Bắt buộc 16px trên điện thoại để iOS Safari không tự động phóng to giật màn hình */
+  .login-page-refresh.hn-login-meadow .login-form-wrap form input {
+    font-size: 16px !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-options {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between;
+    margin: 2px 0 14px;
+  }
+
+  /* 3 Huy hiệu tin cậy nhỏ gọn nằm BÊN DƯỚI thẻ đăng nhập */
+  .kx-login-mobile-badges {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: min(100%, 430px);
+    margin: 12px auto 0;
+  }
+
+  .kx-login-mobile-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    padding: 8px 6px;
+    border-radius: 13px;
+    background: rgba(255, 253, 247, 0.86);
+    border: 1px solid #DFD5BC;
+    color: #21365A;
+  }
+
+  .kx-login-mobile-badge span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #EAF7DC;
+    color: #1E6F36;
+  }
+
+  .kx-login-mobile-badge small {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+}
+
+@media (max-width: 375px) {
+  .login-page-refresh.hn-login-meadow .login-form-section {
+    padding: 12px 12px 16px !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .login-form-wrap {
+    padding: 18px 15px 16px !important;
+  }
+
+  .kx-login-mobile-tagline {
+    font-size: 18px;
+  }
+}
