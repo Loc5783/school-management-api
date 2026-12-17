@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
-import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
@@ -19,7 +18,7 @@ import {
   isTenantModuleEnabled,
   syncStoredTenantModules
 } from '../utils/tenantModules';
-import { SchoolPackageShowcase } from '../modules/campuses';
+import { CampusConfigModal, SchoolPackageShowcase } from '../modules/campuses';
 import { toFriendlyVietnameseNotice } from '../utils/vietnameseHardwareTranslator';
 
 const DEFAULT_SCHOOL_SETTINGS = {
@@ -300,6 +299,7 @@ export default function SchoolCampusManagement() {
       maxClassrooms: 20,
       notes: '',
       isActive: true,
+      autoExpandQuota: true,
       adminMode: 'none',
       campusAdminUserId: '',
       newCampusAdmin: { ...EMPTY_NEW_LEADER },
@@ -405,7 +405,10 @@ export default function SchoolCampusManagement() {
       }
 
       if (campusModal.mode === 'create') {
-        await createCampus(payload);
+        await createCampus({
+          ...payload,
+          autoExpandQuota: campusModal.autoExpandQuota !== false && activeCampusesCount >= maxCampusesQuota
+        });
         setNotice({ type: 'success', text: `Đã tạo phân hiệu "${cleanName}".` });
       } else {
         await updateCampus(campusModal.originalCode, payload);
@@ -593,21 +596,32 @@ export default function SchoolCampusManagement() {
                   </h3>
                 </div>
 
-                {!isVendorSupport && isHqAdmin && (
-                  <span
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      padding: '5px 11px',
-                      borderRadius: 999,
-                      background: '#FAF3DF',
-                      border: '1px solid #DFD3B6',
-                      color: '#334155'
-                    }}
-                  >
-                    Hạn mức &amp; khởi tạo phân hiệu do SuperAdmin cấp phép
-                  </span>
-                )}
+                {isVendorSupport ? (
+                  <button type="button" className="button button-primary" onClick={openCreateCampusModal}>
+                    <Icon name="plus" size={14} /> + Mở thêm Phân hiệu
+                  </button>
+                ) : isHqAdmin ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        padding: '5px 11px',
+                        borderRadius: 999,
+                        background: '#FAF3DF',
+                        border: '1px solid #DFD3B6',
+                        color: '#334155'
+                      }}
+                    >
+                      Đang dùng {activeCampusesCount}/{maxCampusesQuota} cơ sở · SuperAdmin cấp mở thêm phân hiệu
+                    </span>
+                    {Boolean(localStorage.getItem('superadmin_token')) && (
+                      <Link to="/multi-school" className="button button-primary" style={{ minHeight: 32, fontSize: 12.5 }}>
+                        <Icon name="plus" size={13} /> Mở từ Cổng SuperAdmin
+                      </Link>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               <div
@@ -1032,303 +1046,22 @@ export default function SchoolCampusManagement() {
           </div>
         )}
 
-        {/* MODAL CẤU HÌNH PHÂN HIỆU & BỔ NHIỆM ADMIN PHÂN HIỆU / PHÓ PHỤ TRÁCH */}
-        {campusModal &&
-          createPortal(
-            <div
-              className="modal-backdrop"
-              role="presentation"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget && !campusSaving) setCampusModal(null);
-              }}
-            >
-              <form
-                className="content-card classroom-form classroom-modal"
-                style={{ maxWidth: 680 }}
-                role="dialog"
-                aria-modal="true"
-                onSubmit={handleSubmitCampusModal}
-              >
-                <div className="card-heading">
-                  <div>
-                    <p className="card-kicker">
-                      {campusModal.mode === 'create' ? 'TẠO PHÂN HIỆU MỚI' : `CẤU HÌNH PHÂN HIỆU · ${campusModal.originalCode}`}
-                    </p>
-                    <h2>{campusModal.mode === 'create' ? 'Khai báo Phân hiệu' : campusModal.name}</h2>
-                  </div>
-                  <button type="button" className="button button-secondary" disabled={campusSaving} onClick={() => setCampusModal(null)}>
-                    Đóng
-                  </button>
-                </div>
-
-                {campusModalError && <p className="form-error">{campusModalError}</p>}
-
-                <div className="classroom-form-fields">
-                  <label>
-                    <span className="field-label-inline">Tên phân hiệu <span className="field-required">*</span></span>
-                    <input
-                      required
-                      maxLength={120}
-                      disabled={isBranchLocked}
-                      placeholder="VD: Phân hiệu Nam"
-                      value={campusModal.name}
-                      onChange={(e) => setCampusModal({ ...campusModal, name: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Mã phân hiệu
-                    <input
-                      maxLength={24}
-                      disabled={campusModal.mode === 'edit'}
-                      placeholder="VD: PH-NAM"
-                      value={campusModal.code}
-                      onChange={(e) => setCampusModal({ ...campusModal, code: e.target.value.toUpperCase() })}
-                    />
-                  </label>
-                  <label>
-                    Điện thoại cơ sở
-                    <input
-                      maxLength={25}
-                      placeholder="VD: 0912345678"
-                      value={campusModal.phone}
-                      onChange={(e) => setCampusModal({ ...campusModal, phone: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Người đại diện hiển thị
-                    <input
-                      maxLength={120}
-                      placeholder="Tự điền theo Phó phụ trách nếu trống"
-                      value={campusModal.managerName}
-                      onChange={(e) => setCampusModal({ ...campusModal, managerName: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Giờ mở cửa đón trẻ
-                    <input
-                      type="time"
-                      value={campusModal.openTime}
-                      onChange={(e) => setCampusModal({ ...campusModal, openTime: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Giờ đóng cửa trả trẻ
-                    <input
-                      type="time"
-                      value={campusModal.closeTime}
-                      onChange={(e) => setCampusModal({ ...campusModal, closeTime: e.target.value })}
-                    />
-                  </label>
-                  <label className="form-wide">
-                    Địa chỉ phân hiệu
-                    <input
-                      maxLength={300}
-                      placeholder="Nhập địa chỉ cơ sở"
-                      value={campusModal.address}
-                      onChange={(e) => setCampusModal({ ...campusModal, address: e.target.value })}
-                    />
-                  </label>
-                </div>
-
-                {/* Khối bổ nhiệm / tạo nhanh Admin Phân hiệu & Phó phụ trách (dành cho Admin Tổng trên các Phân hiệu con) */}
-                {isHqAdmin && campusModal.mode === 'edit' && campusModal.originalCode !== 'CS-CHINH' && (
-                  <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
-                    {/* 1. Admin Phân hiệu */}
-                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#F6FBF2', border: '1px solid #CFE8B4' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                        <strong style={{ fontSize: 13.5, color: '#14532D' }}>1. Tài khoản Admin Phân hiệu (Quản trị cơ sở này)</strong>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <button
-                            type="button"
-                            className={campusModal.adminMode === 'existing' ? 'button button-primary' : 'button button-secondary'}
-                            style={{ padding: '3px 10px', fontSize: 12 }}
-                            onClick={() => setCampusModal({ ...campusModal, adminMode: 'existing' })}
-                          >
-                            Chọn TK có sẵn
-                          </button>
-                          <button
-                            type="button"
-                            className={campusModal.adminMode === 'create_new' ? 'button button-primary' : 'button button-secondary'}
-                            style={{ padding: '3px 10px', fontSize: 12 }}
-                            onClick={() => setCampusModal({ ...campusModal, adminMode: 'create_new' })}
-                          >
-                            + Tạo TK mới
-                          </button>
-                        </div>
-                      </div>
-
-                      {campusModal.adminMode === 'existing' ? (
-                        <select
-                          value={campusModal.campusAdminUserId || ''}
-                          onChange={(e) => setCampusModal({ ...campusModal, campusAdminUserId: e.target.value })}
-                          style={{ width: '100%' }}
-                        >
-                          <option value="">-- Chưa gán Admin Phân hiệu --</option>
-                          {staffCandidates
-                            .filter((u) => !(u.role === 'admin' && !isBranchLockedUser(u)))
-                            .map((u) => (
-                              <option key={u._id} value={u._id}>
-                                {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
-                              </option>
-                            ))}
-                        </select>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-                          <input
-                            placeholder="Họ tên Admin PH *"
-                            value={campusModal.newCampusAdmin.fullName}
-                            onChange={(e) => {
-                              const fullName = e.target.value;
-                              setCampusModal((m) => ({
-                                ...m,
-                                newCampusAdmin: {
-                                  ...m.newCampusAdmin,
-                                  fullName,
-                                  username: m.newCampusAdmin.username || suggestUsernameFromFullName(fullName, 'campus_admin')
-                                }
-                              }));
-                            }}
-                          />
-                          <input
-                            placeholder="Tên đăng nhập (@username) *"
-                            value={campusModal.newCampusAdmin.username}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newCampusAdmin: { ...m.newCampusAdmin, username: e.target.value }
-                              }))
-                            }
-                          />
-                          <input
-                            type="text"
-                            placeholder="Mật khẩu (>= 8 ký tự) *"
-                            value={campusModal.newCampusAdmin.password}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newCampusAdmin: { ...m.newCampusAdmin, password: e.target.value }
-                              }))
-                            }
-                          />
-                          <input
-                            placeholder="Số điện thoại"
-                            value={campusModal.newCampusAdmin.phone}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newCampusAdmin: { ...m.newCampusAdmin, phone: e.target.value }
-                              }))
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 2. Phó phụ trách Phân hiệu */}
-                    <div style={{ padding: '12px 14px', borderRadius: 12, background: '#FFFDF6', border: '1px solid #DFD3B6' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                        <strong style={{ fontSize: 13.5, color: '#14532D' }}>2. Phó phụ trách Phân hiệu (Điều hành chuyên môn &amp; bán trú)</strong>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
-                          <button
-                            type="button"
-                            className={campusModal.vpMode === 'existing' ? 'button button-primary' : 'button button-secondary'}
-                            style={{ padding: '3px 10px', fontSize: 12 }}
-                            onClick={() => setCampusModal({ ...campusModal, vpMode: 'existing' })}
-                          >
-                            Chọn TK có sẵn
-                          </button>
-                          <button
-                            type="button"
-                            className={campusModal.vpMode === 'create_new' ? 'button button-primary' : 'button button-secondary'}
-                            style={{ padding: '3px 10px', fontSize: 12 }}
-                            onClick={() => setCampusModal({ ...campusModal, vpMode: 'create_new' })}
-                          >
-                            + Tạo TK mới
-                          </button>
-                        </div>
-                      </div>
-
-                      {campusModal.vpMode === 'existing' ? (
-                        <select
-                          value={campusModal.vicePrincipalUserId || ''}
-                          onChange={(e) => setCampusModal({ ...campusModal, vicePrincipalUserId: e.target.value })}
-                          style={{ width: '100%' }}
-                        >
-                          <option value="">-- Chưa gán Phó phụ trách --</option>
-                          {staffCandidates
-                            .filter((u) => u.role !== 'admin')
-                            .map((u) => (
-                              <option key={u._id} value={u._id}>
-                                {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
-                              </option>
-                            ))}
-                        </select>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-                          <input
-                            placeholder="Họ tên Phó phụ trách *"
-                            value={campusModal.newVicePrincipal.fullName}
-                            onChange={(e) => {
-                              const fullName = e.target.value;
-                              setCampusModal((m) => ({
-                                ...m,
-                                newVicePrincipal: {
-                                  ...m.newVicePrincipal,
-                                  fullName,
-                                  username: m.newVicePrincipal.username || suggestUsernameFromFullName(fullName, 'vice_principal')
-                                }
-                              }));
-                            }}
-                          />
-                          <input
-                            placeholder="Tên đăng nhập (@username) *"
-                            value={campusModal.newVicePrincipal.username}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newVicePrincipal: { ...m.newVicePrincipal, username: e.target.value }
-                              }))
-                            }
-                          />
-                          <input
-                            type="text"
-                            placeholder="Mật khẩu (>= 8 ký tự) *"
-                            value={campusModal.newVicePrincipal.password}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newVicePrincipal: { ...m.newVicePrincipal, password: e.target.value }
-                              }))
-                            }
-                          />
-                          <input
-                            placeholder="Số điện thoại"
-                            value={campusModal.newVicePrincipal.phone}
-                            onChange={(e) =>
-                              setCampusModal((m) => ({
-                                ...m,
-                                newVicePrincipal: { ...m.newVicePrincipal, phone: e.target.value }
-                              }))
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="form-actions" style={{ marginTop: 14 }}>
-                  <button type="button" className="button button-secondary" disabled={campusSaving} onClick={() => setCampusModal(null)}>
-                    Hủy
-                  </button>
-                  <button type="submit" className="button button-primary" disabled={campusSaving}>
-                    {campusSaving ? 'Đang lưu...' : 'Lưu cấu hình Phân hiệu'}
-                  </button>
-                </div>
-              </form>
-            </div>,
-            document.body
-          )}
+        <CampusConfigModal
+          campusModal={campusModal}
+          setCampusModal={setCampusModal}
+          campusSaving={campusSaving}
+          campusModalError={campusModalError}
+          isBranchLocked={isBranchLocked}
+          isHqAdmin={isHqAdmin}
+          staffCandidates={staffCandidates}
+          isBranchLockedUser={isBranchLockedUser}
+          suggestUsernameFromFullName={suggestUsernameFromFullName}
+          isQuotaFull={activeCampusesCount >= maxCampusesQuota}
+          activeCampusesCount={activeCampusesCount}
+          maxCampusesQuota={maxCampusesQuota}
+          onClose={() => setCampusModal(null)}
+          onSubmit={handleSubmitCampusModal}
+        />
       </section>
     </AppShell>
   );

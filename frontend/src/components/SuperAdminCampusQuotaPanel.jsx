@@ -113,6 +113,7 @@ export default function SuperAdminCampusQuotaPanel({
     if (creating) return;
     setCreating(true);
     try {
+      const shouldAutoExpand = isQuotaValid && state.activeCount >= quota;
       const res = await createSuperAdminSchoolCampus(school._id, {
         name: cleanName,
         code: createForm.code.trim().toUpperCase() || undefined,
@@ -120,11 +121,16 @@ export default function SuperAdminCampusQuotaPanel({
         phone: createForm.phone.trim(),
         maxClassrooms: Number(createForm.maxClassrooms) || 20,
         maxStudents: Math.max(0, Number(createForm.maxStudents) || 0),
-        maxStaff: Math.max(0, Number(createForm.maxStaff) || 0)
+        maxStaff: Math.max(0, Number(createForm.maxStaff) || 0),
+        autoExpandQuota: shouldAutoExpand
       });
+      const nextData = res.data?.data || {};
+      if (nextData.schoolQuotas?.maxCampuses && Number(nextData.schoolQuotas.maxCampuses) > quota) {
+        onMaxCampusesChange?.(nextData.schoolQuotas.maxCampuses);
+      }
       setShowCreate(false);
       setCreateForm(EMPTY_CREATE_FORM);
-      applyResult(res.data?.data || {}, res.data?.message || `Đã tạo phân hiệu "${cleanName}".`);
+      applyResult(nextData, res.data?.message || `Đã tạo phân hiệu "${cleanName}".`);
     } catch (err) {
       notify.error(err.response?.data?.message || 'Không thể tạo phân hiệu mới.');
     } finally {
@@ -304,91 +310,106 @@ export default function SuperAdminCampusQuotaPanel({
               gap: 10
             }}
           >
-            <strong style={{ fontSize: 14, color: '#14532D' }}>Khởi tạo Phân hiệu trực thuộc mới</strong>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+            <strong style={{ fontSize: 14, color: '#14532D' }}>Mở nhanh Phân hiệu trực thuộc mới</strong>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
               <label style={{ margin: 0 }}>
                 Tên phân hiệu *
                 <input
+                  autoFocus
                   value={createForm.name}
                   onChange={(e) => setCreateForm((c) => ({ ...c, name: e.target.value }))}
-                  placeholder="VD: Phân hiệu Nam"
+                  placeholder="VD: Cơ sở 2 - Mỹ Đình"
                 />
               </label>
               <label style={{ margin: 0 }}>
-                Mã phân hiệu (tự sinh nếu trống)
-                <input
-                  value={createForm.code}
-                  maxLength={24}
-                  onChange={(e) => setCreateForm((c) => ({ ...c, code: e.target.value.toUpperCase() }))}
-                  placeholder="VD: PH-NAM"
-                />
-              </label>
-              <label style={{ margin: 0 }}>
-                Số điện thoại cơ sở
-                <input
-                  value={createForm.phone}
-                  onChange={(e) => setCreateForm((c) => ({ ...c, phone: e.target.value }))}
-                  placeholder="VD: 0243 999 8686"
-                />
-              </label>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              <label style={{ margin: 0 }}>
-                Số lớp tối đa
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={createForm.maxClassrooms}
-                  onChange={(e) => setCreateForm((c) => ({ ...c, maxClassrooms: e.target.value }))}
-                />
-              </label>
-              <label style={{ margin: 0 }}>
-                Hạn mức Học sinh (0 = chung)
-                <input
-                  type="number"
-                  min={0}
-                  max={schoolMaxStudents}
-                  value={createForm.maxStudents}
-                  onChange={(e) => setCreateForm((c) => ({ ...c, maxStudents: e.target.value }))}
-                />
-              </label>
-              <label style={{ margin: 0 }}>
-                Hạn mức Nhân sự (0 = chung)
-                <input
-                  type="number"
-                  min={0}
-                  max={schoolMaxStaff}
-                  value={createForm.maxStaff}
-                  onChange={(e) => setCreateForm((c) => ({ ...c, maxStaff: e.target.value }))}
-                />
-              </label>
-              <label style={{ margin: 0 }}>
-                Địa chỉ cơ sở
+                Địa chỉ cơ sở (tùy chọn)
                 <input
                   value={createForm.address}
                   onChange={(e) => setCreateForm((c) => ({ ...c, address: e.target.value }))}
-                  placeholder="Số nhà, đường, quận..."
+                  placeholder="Số nhà, đường, quận (có thể bổ sung sau)"
                 />
               </label>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={creating}
-                onClick={() => setShowCreate(false)}
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={creating}
-                onClick={handleCreateCampus}
-              >
-                <Icon name="check" size={14} /> {creating ? 'Đang tạo…' : 'Tạo Phân hiệu'}
-              </button>
+
+            <details style={{ padding: '7px 10px', borderRadius: 9, border: '1px dashed #CBD5E1', background: '#FFFFFF' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
+                Tùy chỉnh mã, SĐT hoặc hạn mức riêng (Mặc định ổn định: 20 lớp · Chung trần HS/NS trường)
+              </summary>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 10, marginTop: 9 }}>
+                <label style={{ margin: 0 }}>
+                  Mã phân hiệu (tự sinh)
+                  <input
+                    value={createForm.code}
+                    maxLength={24}
+                    onChange={(e) => setCreateForm((c) => ({ ...c, code: e.target.value.toUpperCase() }))}
+                    placeholder="VD: CS2-MY-DINH"
+                  />
+                </label>
+                <label style={{ margin: 0 }}>
+                  Số điện thoại cơ sở
+                  <input
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm((c) => ({ ...c, phone: e.target.value }))}
+                    placeholder="VD: 0243 999 8686"
+                  />
+                </label>
+                <label style={{ margin: 0 }}>
+                  Số lớp tối đa
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={createForm.maxClassrooms}
+                    onChange={(e) => setCreateForm((c) => ({ ...c, maxClassrooms: e.target.value }))}
+                  />
+                </label>
+                <label style={{ margin: 0 }}>
+                  Trần HS (0 = chung)
+                  <input
+                    type="number"
+                    min={0}
+                    max={schoolMaxStudents}
+                    value={createForm.maxStudents}
+                    onChange={(e) => setCreateForm((c) => ({ ...c, maxStudents: e.target.value }))}
+                  />
+                </label>
+                <label style={{ margin: 0 }}>
+                  Trần NS (0 = chung)
+                  <input
+                    type="number"
+                    min={0}
+                    max={schoolMaxStaff}
+                    value={createForm.maxStaff}
+                    onChange={(e) => setCreateForm((c) => ({ ...c, maxStaff: e.target.value }))}
+                  />
+                </label>
+              </div>
+            </details>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <small style={{ color: '#166534', fontWeight: 600 }}>
+                {isQuotaValid && state.activeCount >= quota
+                  ? `* Đang đạt ${state.activeCount}/${quota} cơ sở — bấm tạo sẽ tự nâng trần lên ${state.activeCount + 1} cơ sở.`
+                  : '* Chỉ cần nhập Tên phân hiệu để khởi tạo ngay.'}
+              </small>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={creating}
+                  onClick={() => setShowCreate(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={creating}
+                  onClick={handleCreateCampus}
+                >
+                  <Icon name="check" size={14} /> {creating ? 'Đang tạo…' : '+ Mở Phân hiệu'}
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -1,0 +1,240 @@
+/**
+ * Styles riêng cho bộ Modal Mở nhanh Phân hiệu & Cấp phép Trường tối giản (`frontend/src/modules/multi-school`).
+ */
+
+.sa-campus-pill-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid #BCE784;
+  background: #F4FBE9;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.sa-campus-pill-trigger:hover {
+  background: #E7F7D0;
+  border-color: #86EFAC;
+  transform: translateY(-1px);
+}
+
+.sa-campus-pill-trigger .sa-campus-pill-plus {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #1B6B32;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.sa-btn-open-campus {
+  border-color: #86EFAC !important;
+  background: #F0FDF4 !important;
+  color: #166534 !important;
+  font-weight: 800 !important;
+}
+
+.sa-btn-open-campus:hover {
+  background: #DCFCE7 !important;
+  border-color: #4ADE80 !important;
+}
+
+.sa-quick-modal-card {
+  width: min(620px, 96vw) !important;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px 22px !important;
+}
+
+.sa-quick-create-school-card {
+  width: min(680px, 96vw) !important;
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 20px 22px !important;
+}
+
+.sa-quick-default-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #F6FBF2;
+  border: 1px solid #D5EAB8;
+  font-size: 12.5px;
+  color: #1E293B;
+}
+
+.sa-quick-default-strip strong {
+  color: #166534;
+}
+
+.sa-quick-quota-expand-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #FEFCE8;
+  border: 1px solid #FDE047;
+  font-size: 12.8px;
+  color: #713F12;
+  line-height: 1.45;
+}
+
+.sa-quick-quota-expand-banner input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: #1B6B32;
+}
+
+.sa-optional-drawer {
+  border: 1px dashed #CBD5E1;
+  border-radius: 11px;
+  background: #FCFBF7;
+  padding: 8px 12px;
+}
+
+.sa-optional-drawer > summary {
+  cursor: pointer;
+  font-size: 12.8px;
+  font-weight: 700;
+  color: #334155;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  user-select: none;
+}
+
+.sa-optional-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sa-optional-drawer[open] > summary {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #E2E8F0;
+  color: #166534;
+}
+
+.sa-quick-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sa-quick-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sa-quick-campus-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sa-quick-campus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+}
+
+.sa-quick-campus-row.is-locked {
+  background: #FFF8F8;
+  border-color: #FECACA;
+}
+
+.sa-quick-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sa-quick-preset-card {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid #E2E8F0;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sa-quick-preset-card:hover {
+  border-color: #86EFAC;
+  background: #F8FEF3;
+}
+
+.sa-quick-preset-card.active {
+  border-color: #1B6B32;
+  background: #F2FCE8;
+  box-shadow: 0 0 0 2px rgba(27, 107, 50, 0.1);
+}
+
+.sa-quick-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sa-quick-preset-head strong {
+  font-size: 13.5px;
+  color: #0F172A;
+}
+
+.sa-quick-preset-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.sa-quick-preset-card small {
+  font-size: 11.8px;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.sa-quick-admin-strip {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: #F8FAF5;
+  border: 1px solid #D9E8C6;
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .sa-quick-grid-2,
+  .sa-quick-grid-3,
+  .sa-quick-preset-grid {
+    grid-template-columns: 1fr;
+  }
+}

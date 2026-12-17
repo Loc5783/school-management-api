@@ -28,6 +28,7 @@ import {
   dispatchSuperAdminNotification
 } from '../api/multiSchool';
 import SuperAdminCampusQuotaPanel from '../components/SuperAdminCampusQuotaPanel';
+import { QuickCampusModal, QuickCreateSchoolModal } from '../modules/multi-school';
 import { getStoredSuperAdminUser, getStoredUser } from '../utils/storage';
 import './MultiSchoolManagement.css';
 
@@ -450,6 +451,10 @@ export default function MultiSchoolManagement() {
   const [supportReasonInput, setSupportReasonInput] = useState('');
   const [supportModalError, setSupportModalError] = useState('');
 
+  // Modal Mở nhanh Phân hiệu 1 bước & cờ chuyển đổi Tạo trường nhanh / nâng cao
+  const [quickCampusSchool, setQuickCampusSchool] = useState(null);
+  const [createAdvancedMode, setCreateAdvancedMode] = useState(false);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchQuery.trim());
@@ -657,6 +662,7 @@ export default function MultiSchoolManagement() {
     setCreateError('');
     setShowCreatePass(true);
     setCreateModalTab('info');
+    setCreateAdvancedMode(false);
     setShowCustomPricingBox(false);
     setActivePriceEditorKey('');
     setCreateForm(
@@ -720,19 +726,14 @@ export default function MultiSchoolManagement() {
       setCreateError('Mã trường chỉ gồm chữ in hoa, số, gạch nối/dưới (3–20 ký tự, VD: BINHMINH-HN).');
       return;
     }
-    if (!cleanPhone) {
+    if (cleanPhone && !/^(0\d{9,10}|\+84\d{9,10})$/.test(cleanPhone.replace(/[\s.\-()]/g, ''))) {
       setCreateModalTab('info');
-      setCreateError('Vui lòng nhập Số điện thoại liên hệ của trường.');
+      setCreateError('Số điện thoại liên hệ không hợp lệ (nhập 10–11 chữ số bắt đầu bằng 0 hoặc +84, hoặc để trống).');
       return;
     }
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setCreateModalTab('info');
       setCreateError('Email liên hệ chưa đúng định dạng.');
-      return;
-    }
-    if (!createForm.address.trim()) {
-      setCreateModalTab('info');
-      setCreateError('Vui lòng nhập Địa chỉ thực tế của trường.');
       return;
     }
     const reqMaxCampuses = Number(createForm.maxCampuses);
@@ -1036,7 +1037,7 @@ export default function MultiSchoolManagement() {
       recentSchools.find((s) => String(s._id) === String(school._id)) ||
       school;
     setStatusModalSchool(fullSchool);
-    setStatusReason('');
+    setStatusReason(fullSchool.status === 'active' ? 'Tạm dừng theo đề nghị của Ban Giám hiệu' : '');
     setStatusModalError('');
   };
 
@@ -1961,6 +1962,13 @@ export default function MultiSchoolManagement() {
                           <SchoolWebhookStatusLine school={s} />
 
                           <div className="classroom-actions" style={{ flexWrap: 'wrap', marginTop: 'auto' }}>
+                            <button
+                              type="button"
+                              className="button button-secondary sa-btn-open-campus"
+                              onClick={() => setQuickCampusSchool(s)}
+                            >
+                              <Icon name="plus" size={14} /> Mở phân hiệu ({s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3})
+                            </button>
                             <button type="button" className="button button-secondary" onClick={() => setAccountModalSchool(s)}>
                               Quản lý Account ({s.accountStats?.totalAccounts || 0})
                             </button>
@@ -2188,6 +2196,13 @@ export default function MultiSchoolManagement() {
                             </td>
                             <td>
                               <div className="classroom-actions" style={{ flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="button button-secondary sa-btn-open-campus"
+                                  onClick={() => setQuickCampusSchool(s)}
+                                >
+                                  <Icon name="plus" size={13} /> Phân hiệu ({s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3})
+                                </button>
                                 <button
                                   type="button"
                                   className="button button-secondary"
@@ -2481,9 +2496,20 @@ export default function MultiSchoolManagement() {
                                 <div className="superadmin-progress-track" style={{ margin: '6px 0' }}>
                                   <div className="superadmin-progress-fill blue" style={{ width: `${quotaPercent}%` }} />
                                 </div>
-                                <small>
-                                  <strong>{s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3} phân hiệu</strong>
-                                  {s.lockedCampusCount > 0 ? ` (${s.lockedCampusCount} đang khóa)` : ''} ·{' '}
+                                <button
+                                  type="button"
+                                  className="sa-campus-pill-trigger"
+                                  onClick={() => setQuickCampusSchool(s)}
+                                  title="Bấm để mở thêm hoặc quản lý phân hiệu của trường này"
+                                >
+                                  <Icon name="mapPin" size={12} />
+                                  <span>
+                                    {s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3} phân hiệu
+                                    {s.lockedCampusCount > 0 ? ` (${s.lockedCampusCount} khóa)` : ''}
+                                  </span>
+                                  <span className="sa-campus-pill-plus">+ Mở</span>
+                                </button>
+                                <small style={{ display: 'block' }}>
                                   {s.classCount} lớp · {s.staffCount}/{s.quotas?.maxStaff || 200} hồ sơ NS ·{' '}
                                   <strong>{s.enabledModules?.length || moduleCatalog.length}/{moduleCatalog.length}</strong> quyền
                                 </small>
@@ -2496,6 +2522,13 @@ export default function MultiSchoolManagement() {
 
                               <td>
                                 <div className="sa-school-actions-grid">
+                                  <button
+                                    type="button"
+                                    className="button button-secondary sa-btn-open-campus"
+                                    onClick={() => setQuickCampusSchool(s)}
+                                  >
+                                    <Icon name="plus" size={13} /> Mở phân hiệu
+                                  </button>
                                   <button type="button" className="button button-secondary" onClick={() => openEditModal(s)}>
                                     Cấu hình gói
                                   </button>
@@ -3018,10 +3051,10 @@ export default function MultiSchoolManagement() {
               </div>
 
               <label className="form-wide">
-                Lý do hỗ trợ kỹ thuật cụ thể *
+                Lý do hỗ trợ kỹ thuật (đã điền sẵn mẫu kiểm toán) *
                 <textarea
                   required
-                  rows={3}
+                  rows={2}
                   maxLength={300}
                   placeholder="Nhập lý do cụ thể (tối thiểu 6 ký tự, kèm mã phiếu hỗ trợ nếu có)..."
                   value={supportReasonInput}
@@ -3062,8 +3095,47 @@ export default function MultiSchoolManagement() {
       )}
 
 
-      {/* MODAL KHỞI TẠO TRƯỜNG MỚI — BỐ CỤC 3 TAB GỌN NHẸ, THAO TÁC ÍT CHẠM */}
-      {showCreateModal && createPortal(
+      {/* MODAL MỞ NHANH & ĐIỀU PHỐI PHÂN HIỆU 1 CHẠM */}
+      {quickCampusSchool && (
+        <QuickCampusModal
+          school={quickCampusSchool}
+          onClose={() => setQuickCampusSchool(null)}
+          onChanged={load}
+          onOpenAdvancedTab={(target) => openEditModal(target, 'campuses')}
+        />
+      )}
+
+      {/* MODAL KHỞI TẠO TRƯỜNG MỚI — MẶC ĐỊNH MỞ CHẾ ĐỘ TỐI GIẢN 1 BƯỚC */}
+      {showCreateModal && !createAdvancedMode && (() => {
+        const est = estimateModalBilling(createForm, 0);
+        const estLabel = est.isTrial
+          ? `Dùng thử 0 đ (Sau thử: ${formatCurrency(est.netArr)}/năm)`
+          : `Ước tính: ${formatCurrency(est.netArr)}/năm`;
+        return (
+          <QuickCreateSchoolModal
+            createForm={createForm}
+            setCreateForm={setCreateForm}
+            creating={creating}
+            createError={createError}
+            onSubmit={handleCreateSchool}
+            onClose={() => setShowCreateModal(false)}
+            suggestSchoolCodeFromName={suggestSchoolCodeFromName}
+            generateRandomAdminPassword={generateRandomAdminPassword}
+            minPasswordLength={systemSettings?.securityPolicy?.minPasswordLength || 6}
+            allModuleKeys={moduleCatalog.map((m) => m.key)}
+            basicModuleKeys={BASIC_PRESET_MODULES}
+            coreModuleKeys={saasPricing?.coreModules?.length ? saasPricing.coreModules : CORE_ONLY_PRESET_MODULES}
+            estimatedPriceLabel={estLabel}
+            onSwitchAdvancedMode={() => {
+              setCreateAdvancedMode(true);
+              setCreateModalTab('permissions');
+            }}
+          />
+        );
+      })()}
+
+      {/* MODAL KHỞI TẠO TRƯỜNG MỚI (CHẾ ĐỘ TÙY CHỈNH NÂNG CAO 3 TAB) */}
+      {showCreateModal && createAdvancedMode && createPortal(
         <div className="account-modal-backdrop" role="dialog" aria-modal="true" aria-label="Thêm trường học mới">
           <form
             className="account-modal-card student-form sa-modal-wide sa-school-config-modal"
@@ -3073,10 +3145,17 @@ export default function MultiSchoolManagement() {
           >
             <div className="account-modal-header sa-clean-modal-header">
               <div>
-                <p className="card-kicker">CẤP PHÉP TRƯỜNG MỚI</p>
+                <p className="card-kicker">CẤP PHÉP TRƯỜNG MỚI · CHẾ ĐỘ TÙY CHỈNH CHI TIẾT</p>
                 <div className="sa-modal-title-row">
                   <h2>Thêm trường học vào hệ thống</h2>
                   {createForm.code && <span className="sa-school-code-pill">{createForm.code}</span>}
+                  <button
+                    type="button"
+                    className="sa-link-inline-btn"
+                    onClick={() => setCreateAdvancedMode(false)}
+                  >
+                    ← Quay lại tạo nhanh 1 bước
+                  </button>
                 </div>
               </div>
               <button
@@ -3218,13 +3297,12 @@ export default function MultiSchoolManagement() {
                     </label>
 
                     <label>
-                      Số điện thoại liên hệ *
+                      Số điện thoại liên hệ
                       <input
                         type="tel"
-                        required
                         autoComplete="off"
                         maxLength={25}
-                        placeholder="VD: 0912 345 678"
+                        placeholder="VD: 0912 345 678 (tùy chọn)"
                         value={createForm.contactPhone}
                         onChange={(e) => setCreateForm((prev) => ({ ...prev, contactPhone: e.target.value }))}
                       />
@@ -3244,12 +3322,11 @@ export default function MultiSchoolManagement() {
                   </div>
 
                   <label className="form-wide" style={{ display: 'block' }}>
-                    Địa chỉ trường *
+                    Địa chỉ trường
                     <input
-                      required
                       autoComplete="off"
                       maxLength={300}
-                      placeholder="VD: Số 18 Cầu Giấy, Hà Nội"
+                      placeholder="VD: Số 18 Cầu Giấy, Hà Nội (tùy chọn)"
                       value={createForm.address}
                       onChange={(e) => setCreateForm({ ...createForm, address: e.target.value })}
                     />

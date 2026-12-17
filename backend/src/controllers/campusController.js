@@ -382,14 +382,22 @@ const createCampus = async (req, res) => {
 
     const maxAllowedCampuses = tenant.quotas?.maxCampuses || settings.preschoolStandards?.defaultMaxCampusesPerSchool || 1;
     if (tenant.campuses.length >= maxAllowedCampuses) {
-      return res.status(403).json({
-        success: false,
-        code: 'QUOTA_EXCEEDED',
-        message:
-          maxAllowedCampuses <= 1
-            ? 'Quản trị viên của trường chỉ quản lý duy nhất đơn vị trường học của mình (không tách nhiều cơ sở trong cùng một trường). Nếu cần mở thêm trường mới, vui lòng liên hệ Quản trị Nền tảng (SuperAdmin) để cấp phép đơn vị trường độc lập.'
-            : `Trường đã đạt giới hạn tối đa ${maxAllowedCampuses} đơn vị theo cấu hình cấp phép. Vui lòng liên hệ Quản trị Nền tảng để điều chỉnh.`
-      });
+      if (req.user?.isVendorSupport && req.body?.autoExpandQuota === true && tenant.campuses.length < 100) {
+        const currentQuotas = tenant.quotas?.toObject?.() || tenant.quotas || {};
+        tenant.quotas = {
+          ...currentQuotas,
+          maxCampuses: tenant.campuses.length + 1
+        };
+      } else {
+        return res.status(403).json({
+          success: false,
+          code: 'QUOTA_EXCEEDED',
+          message:
+            maxAllowedCampuses <= 1
+              ? 'Quản trị viên của trường chỉ quản lý duy nhất đơn vị trường học của mình (không tách nhiều cơ sở trong cùng một trường). Nếu cần mở thêm trường mới, vui lòng liên hệ Quản trị Nền tảng (SuperAdmin) để cấp phép đơn vị trường độc lập.'
+              : `Trường đã đạt giới hạn tối đa ${maxAllowedCampuses} đơn vị theo cấu hình cấp phép. Vui lòng liên hệ Quản trị Nền tảng để điều chỉnh.`
+        });
+      }
     }
 
     const nameDup = tenant.campuses.find(

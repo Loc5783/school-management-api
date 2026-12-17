@@ -180,14 +180,25 @@ const createSchoolCampusBySuperAdmin = async (req, res) => {
       if (!tenant) throw Object.assign(new Error('Không tìm thấy trường học'), { statusCode: 404 });
 
       tenant.campuses = ensureMainCampusPresent(tenant.campuses, { openTime: defaultOpen, closeTime: defaultClose });
-      const maxAllowed = tenant.quotas?.maxCampuses || 1;
+      let maxAllowed = tenant.quotas?.maxCampuses || 1;
       const activeOrUnlockedCount = tenant.campuses.filter((c) => c.isActive !== false && !c.platformLocked).length;
+      let autoExpandedTo = null;
 
       if (activeOrUnlockedCount >= maxAllowed) {
-        throw Object.assign(
-          new Error(`Trường đã đạt giới hạn ${maxAllowed}/${maxAllowed} phân hiệu hoạt động. Vui lòng nâng hạn mức phân hiệu của trường trước khi tạo thêm.`),
-          { statusCode: 403, code: 'QUOTA_EXCEEDED' }
-        );
+        if (body.autoExpandQuota === true && activeOrUnlockedCount < 100) {
+          autoExpandedTo = activeOrUnlockedCount + 1;
+          const currentQuotas = tenant.quotas?.toObject?.() || tenant.quotas || {};
+          tenant.quotas = {
+            ...currentQuotas,
+            maxCampuses: autoExpandedTo
+          };
+          maxAllowed = autoExpandedTo;
+        } else {
+          throw Object.assign(
+            new Error(`Trường đã đạt giới hạn ${maxAllowed}/${maxAllowed} phân hiệu hoạt động. Vui lòng nâng hạn mức phân hiệu của trường trước khi tạo thêm.`),
+            { statusCode: 403, code: 'QUOTA_EXCEEDED' }
+          );
+        }
       }
 
       if (tenant.campuses.some((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase())) {
@@ -238,7 +249,8 @@ const createSchoolCampusBySuperAdmin = async (req, res) => {
             campusName: savedCampus.name,
             maxClassrooms: savedCampus.maxClassrooms,
             maxStudents: savedCampus.maxStudents,
-            maxStaff: savedCampus.maxStaff
+            maxStaff: savedCampus.maxStaff,
+            ...(autoExpandedTo ? { autoExpandedMaxCampuses: autoExpandedTo } : {})
           }
         }],
         sessionOpt

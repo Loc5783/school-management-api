@@ -241,5 +241,46 @@ describe('SuperAdmin: Hạn mức & Khóa / Mở khóa Phân hiệu', () => {
     const empty = await check({});
     expect(empty.body.data.employeeCode.checked).toBe(false);
   });
+
+  test('7. Mở nhanh phân hiệu với autoExpandQuota=true tự nâng trần cơ sở + tạo trường tối giản không ép SĐT/địa chỉ', async () => {
+    // Mở khóa lại toàn bộ 3 phân hiệu và đồng bộ hạn mức bằng đúng số cơ sở đang mở (3/3)
+    await Tenant.updateOne(
+      { _id: tenantId },
+      {
+        $set: {
+          'quotas.maxCampuses': 3,
+          'campuses.$[].platformLocked': false,
+          'campuses.$[].isActive': true
+        }
+      }
+    );
+
+    // Mặc định không bật autoExpandQuota -> chặn 403 QUOTA_EXCEEDED
+    const blocked = await sa(request(app).post(`/api/multi-school/schools/${tenantId}/campuses`)).send({
+      name: 'Cơ sở D - Mỹ Đình'
+    });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.code).toBe('QUOTA_EXCEEDED');
+
+    // Bật autoExpandQuota=true với payload tối giản (chỉ cần name) -> 201 + tự nâng trần lên 4
+    const quickOpen = await sa(request(app).post(`/api/multi-school/schools/${tenantId}/campuses`)).send({
+      name: 'Cơ sở D - Mỹ Đình',
+      autoExpandQuota: true
+    });
+    expect(quickOpen.status).toBe(201);
+    expect(quickOpen.body.data.schoolQuotas.maxCampuses).toBe(4);
+    expect(quickOpen.body.data.activeCount).toBe(4);
+    expect(quickOpen.body.campus.maxClassrooms).toBe(20);
+
+    // Cấp phép trường mới tối giản (không bắt buộc nhập SĐT hay địa chỉ)
+    const quickSchool = await sa(request(app).post('/api/multi-school/schools')).send({
+      code: 'TRG-TOIGIAN',
+      name: 'Trường Mầm non Tối Giản',
+      adminUsername: 'admin_toigian',
+      adminPassword: 'QuickAdmin@2026'
+    });
+    expect(quickSchool.status).toBe(201);
+    expect(quickSchool.body.data.school.code).toBe('TRG-TOIGIAN');
+  });
 });
 
