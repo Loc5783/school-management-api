@@ -8,6 +8,10 @@ const Asset = require('../models/zone6_procurement/Asset');
 const { getWorkDate } = require('../utils/dateHelpers');
 const { fail, checkId, text, inTransaction, audit } = require('../services/credentialService');
 const { buildTenantFilter } = require('../services/tenantFilterService');
+const {
+  TEACHER_ABSENCE_EVENTS,
+  dispatchTeacherAbsenceAlerts
+} = require('../modules/teacher-continuity');
 
 const handle = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (error) {
@@ -89,9 +93,21 @@ const create = handle(async (req, res) => {
     const current = await assignments(source, session, tenantFilter);
     const [plan] = await Handover.create([{ ...(tenantId ? { tenantId } : {}), employeeId: source._id, receiverEmployeeId: receiver._id, kind: req.body.kind, reason, effectiveAt, items: snapshotItems(current), createdBy: req.user._id }], { session });
     await audit(req.user, 'STAFF_HANDOVER_CREATED', 'StaffHandover', plan._id, {}, { employeeId: source._id, receiverEmployeeId: receiver._id, kind: plan.kind, effectiveAt, itemCount: plan.items.length }, session, reason);
-    return plan;
+    return { plan, source };
   });
-  res.json({ message: 'Đã tạo danh sách bàn giao', data });
+  dispatchTeacherAbsenceAlerts({
+    eventType: TEACHER_ABSENCE_EVENTS.HANDOVER_SCHEDULED,
+    teacherName: data.source.fullName,
+    employeeId: data.source._id,
+    userId: data.source.userId?._id || data.source.userId,
+    startDate: effectiveAt.toISOString().slice(0, 10),
+    reason,
+    actorId: req.user._id,
+    tenantId,
+    tenantFilter,
+    dedupeToken: `handover-created:${data.plan._id}`
+  }).catch(() => {});
+  res.json({ message: 'Đã tạo danh sách bàn giao', data: data.plan });
 });
 const addItem = handle(async (req, res) => {
   checkId(req.params.id);

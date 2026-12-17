@@ -40,15 +40,20 @@ const getStaffingSnapshot = async (date, context) => {
       .map((id) => byUserId.get(id) || byEmployeeId.get(id))
       .filter((employee) => employee && (employee.userId?.role === 'teacher' || isUnlinkedTeachingEmployee(employee)));
     const covering = replacements.filter((entry) => entry.kind === 'classroom' && String(entry.classroomId) === String(classroom._id) &&
-      assigned.some((employee) => String(employee._id) === String(entry.absentEmployeeId)) && away.has(String(entry.absentEmployeeId)))
+      assigned.some((employee) => String(employee._id) === String(entry.absentEmployeeId)) && !available(byEmployeeId.get(String(entry.absentEmployeeId))))
       .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).filter(available);
     const present = [...new Map([...assigned.filter(available), ...covering].map((employee) => [String(employee._id), employee])).values()];
-    const required = Math.max(1, classroom.requiredTeachers || 1);
+    const required = Math.max(1, classroom.requiredTeachers || 1, assigned.length > 1 ? assigned.length : 1);
     const missingTeachers = schoolDay ? Math.max(0, required - present.length) : 0;
     const quotaStatus = !schoolDay ? 'off' : missingTeachers > 0 ? 'shortage' : (present.length > required ? 'surplus' : 'sufficient');
+    const homeroomEmp = classroom.homeroomTeacherId
+      ? (byUserId.get(String(classroom.homeroomTeacherId)) || byEmployeeId.get(String(classroom.homeroomTeacherId)) || null)
+      : null;
     return {
       _id: classroom._id, name: classroom.name, schoolYear: classroom.schoolYear, requiredTeachers: required, teachingWeekdays: classroom.teachingWeekdays || [1, 2, 3, 4, 5], schoolDay,
       homeroomTeacherId: classroom.homeroomTeacherId || null,
+      homeroomAbsent: Boolean(schoolDay && (!homeroomEmp || !available(homeroomEmp))),
+      unassigned: assigned.length === 0,
       supportTeacherIds: (classroom.teachers || []).filter((entry) => entry.role === 'support').map((entry) => entry.teacherId),
       assigned: assigned.map((employee) => ({ _id: employee._id, name: employee.fullName, absent: !available(employee) })),
       replacements: covering.map((employee) => ({ _id: employee._id, name: employee.fullName })),
@@ -58,7 +63,7 @@ const getStaffingSnapshot = async (date, context) => {
   const duties = shifts.filter((shift) => worksOn(shift, date)).map((shift) => {
     const employee = byEmployeeId.get(String(shift.employeeId));
     const covering = replacements.filter((entry) => entry.kind === 'shift' && String(entry.shiftId) === String(shift._id) &&
-      String(entry.absentEmployeeId) === String(shift.employeeId) && away.has(String(entry.absentEmployeeId)))
+      String(entry.absentEmployeeId) === String(shift.employeeId) && !available(employee))
       .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).find(available);
     const uncovered = !available(employee) && !covering;
     return {
@@ -107,10 +112,10 @@ const getStaffingTimetable = async ({ startDate, daysCount = 7, schoolYear, role
         .map((id) => byUserId.get(id) || byEmployeeId.get(id))
         .filter((emp) => emp && (emp.userId?.role === 'teacher' || isUnlinkedTeachingEmployee(emp)));
       const covering = dateReplacements.filter((entry) => entry.kind === 'classroom' && String(entry.classroomId) === String(classroom._id) &&
-        assigned.some((emp) => String(emp._id) === String(entry.absentEmployeeId)) && away.has(String(entry.absentEmployeeId)))
+        assigned.some((emp) => String(emp._id) === String(entry.absentEmployeeId)) && !available(byEmployeeId.get(String(entry.absentEmployeeId))))
         .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).filter(available);
       const present = [...new Map([...assigned.filter(available), ...covering].map((emp) => [String(emp._id), emp])).values()];
-      const required = Math.max(1, classroom.requiredTeachers || 1);
+      const required = Math.max(1, classroom.requiredTeachers || 1, assigned.length > 1 ? assigned.length : 1);
       const missingTeachers = schoolDay ? Math.max(0, required - present.length) : 0;
       const quotaStatus = !schoolDay ? 'off' : missingTeachers > 0 ? 'shortage' : (present.length > required ? 'surplus' : 'sufficient');
 
@@ -141,7 +146,7 @@ const getStaffingTimetable = async ({ startDate, daysCount = 7, schoolYear, role
     let duties = allShifts.filter((shift) => worksOn(shift, date)).map((shift) => {
       const employee = byEmployeeId.get(String(shift.employeeId));
       const covering = dateReplacements.filter((entry) => entry.kind === 'shift' && String(entry.shiftId) === String(shift._id) &&
-        String(entry.absentEmployeeId) === String(shift.employeeId) && away.has(String(entry.absentEmployeeId)))
+        String(entry.absentEmployeeId) === String(shift.employeeId) && !available(employee))
         .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).find(available);
       const uncovered = !available(employee) && !covering;
       return {

@@ -40,6 +40,11 @@ const {
   syncParentStudentReverseLinks
 } = require('../services/staffLifecycleSyncService');
 const {
+  TEACHER_ABSENCE_EVENTS,
+  collectAffectedClassroomsBeforeTeacherChange,
+  dispatchTeacherAbsenceAlerts
+} = require('../modules/teacher-continuity');
+const {
   ACCESS_ACTIONS,
   buildAccessStatusInfo,
   validateAccessReason,
@@ -1811,6 +1816,42 @@ const updateInternalAccount = async (req, res) => {
 
       // 8. Re-check or atomically release Classroom assignment for teacher in transaction with same session
       const requestedRole = role !== undefined ? role : target.role;
+      let accountContinuityDispatch = null;
+      const isRoleLeavingTeacher = target.role === 'teacher' && requestedRole && requestedRole !== 'teacher';
+      const isStatusDisruptingTeacher =
+        target.role === 'teacher' &&
+        status !== undefined &&
+        status !== target.status &&
+        ['inactive', 'suspended'].includes(status);
+
+      if ((isRoleLeavingTeacher && shouldReleaseClassrooms) || isStatusDisruptingTeacher) {
+        const affectedBefore = await collectAffectedClassroomsBeforeTeacherChange({
+          userId: target._id,
+          employeeId: employee?._id || null,
+          tenantFilter,
+          session
+        });
+        if (affectedBefore.length > 0) {
+          const evType =
+            status === 'inactive'
+              ? TEACHER_ABSENCE_EVENTS.ACCOUNT_REVOKED
+              : status === 'suspended'
+                ? TEACHER_ABSENCE_EVENTS.ACCOUNT_SUSPENDED
+                : TEACHER_ABSENCE_EVENTS.ROLE_TRANSFERRED;
+          accountContinuityDispatch = {
+            eventType: evType,
+            teacherName: profile.fullName || target.profile?.fullName || employee?.fullName || target.username,
+            employeeId: employee?._id || null,
+            userId: target._id,
+            affectedClassrooms: affectedBefore,
+            actorId: req.user._id,
+            tenantId: target.tenantId || req.tenantId || req.user?.tenantId || null,
+            tenantFilter,
+            dedupeToken: `acc-update:${target._id}:${evType}:${target.authVersion || 0}`
+          };
+        }
+      }
+
       if (target.role === 'teacher' && requestedRole && requestedRole !== 'teacher') {
         if (shouldReleaseClassrooms) {
           await Promise.all([
@@ -2015,11 +2056,17 @@ const updateInternalAccount = async (req, res) => {
         authVersion: target.authVersion
       }, '', session);
 
-      return { target, employee };
+      return { target, employee, accountContinuityDispatch };
     };
 
     // Both with Employee and without Employee are executed in the transaction session
     const updated = await runLinkedAccountTransaction(applyUpdate);
+
+    if (updated.accountContinuityDispatch) {
+      dispatchTeacherAbsenceAlerts(updated.accountContinuityDispatch).catch((err) =>
+        logUnexpectedControllerError('Không gửi được cảnh báo cập nhật tài khoản giáo viên:', err.message)
+      );
+    }
 
     return res.json({
       success: true,
@@ -2098,8 +2145,17 @@ const deactivateInternalAccount = async (req, res) => {
     const body = safeBodyOf(req);
     const cleanReason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 300) : 'Thu hồi quyền truy cập';
     const before = { status: account.status, authVersion: account.authVersion || 0 };
+    let affectedClassroomsBeforeRevoke = [];
     if (account.status !== 'inactive') {
       await runSafeTransaction(async (session) => {
+        if (account.role === 'teacher') {
+          affectedClassroomsBeforeRevoke = await collectAffectedClassroomsBeforeTeacherChange({
+            userId: account._id,
+            employeeId: linkedEmployee?._id || null,
+            tenantFilter,
+            session
+          });
+        }
         account.status = 'inactive';
         account.authVersion = (account.authVersion || 0) + 1;
         account.accessStatusInfo = buildAccessStatusInfo('revoked', cleanReason, req.user);
@@ -2123,6 +2179,23 @@ const deactivateInternalAccount = async (req, res) => {
           session
         );
       });
+
+      if (affectedClassroomsBeforeRevoke.length > 0) {
+        dispatchTeacherAbsenceAlerts({
+          eventType: TEACHER_ABSENCE_EVENTS.ACCOUNT_REVOKED,
+          teacherName: account.profile?.fullName || linkedEmployee?.fullName || account.username,
+          employeeId: linkedEmployee?._id || null,
+          userId: account._id,
+          affectedClassrooms: affectedClassroomsBeforeRevoke,
+          reason: cleanReason,
+          actorId: req.user._id,
+          tenantId: account.tenantId || req.tenantId || req.user?.tenantId || null,
+          tenantFilter,
+          dedupeToken: `acc-revoke:${account._id}:${account.authVersion}`
+        }).catch((err) =>
+          logUnexpectedControllerError('Không gửi được cảnh báo thu hồi tài khoản giáo viên:', err.message)
+        );
+      }
     }
 
     return res.json({
@@ -2243,6 +2316,22 @@ const changeInternalAccountAccess = async (req, res) => {
       await account.save(session ? { session } : undefined);
       await writeAudit(req, transition.audit, account, before, { status: account.status, authVersion: account.authVersion }, cleanReason, session);
     });
+
+    if (action === ACCESS_ACTIONS.SUSPEND && account.role === 'teacher') {
+      dispatchTeacherAbsenceAlerts({
+        eventType: TEACHER_ABSENCE_EVENTS.ACCOUNT_SUSPENDED,
+        teacherName: account.profile?.fullName || linkedEmployee?.fullName || account.username,
+        employeeId: linkedEmployee?._id || null,
+        userId: account._id,
+        reason: cleanReason,
+        actorId: req.user._id,
+        tenantId: account.tenantId || req.tenantId || req.user?.tenantId || null,
+        tenantFilter: loaded.tenantFilter,
+        dedupeToken: `acc-suspend:${account._id}:${account.authVersion}`
+      }).catch((err) =>
+        logUnexpectedControllerError('Không gửi được cảnh báo tạm ngưng tài khoản giáo viên:', err.message)
+      );
+    }
 
     const messages = {
       [ACCESS_ACTIONS.SUSPEND]: `Đã tạm ngưng tài khoản @${account.username}. Phân công lớp và ca trực được giữ nguyên.`,

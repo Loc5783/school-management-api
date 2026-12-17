@@ -85,18 +85,28 @@ const getTeacherClassroomIds = async (user, context) => {
         const absentProfiles = replacements.length ? await Employee.find({
             _id: { $in: replacements.map((item) => item.absentEmployeeId) },
             ...tenantFilter
-        }).select('_id userId').lean() : [];
+        }).select('_id userId status').populate({ path: 'userId', match: tenantFilter, select: '_id status' }).lean() : [];
 
         const absentById = new Map(absentProfiles.map((item) => [String(item._id), item]));
 
         for (const item of replacements) {
-            const absentUserId = absentById.get(String(item.absentEmployeeId))?.userId;
-            if (absentUserId && leaves.some((leave) => String(leave.employeeId) === String(item.absentEmployeeId) && leaveOn(leave, date))) {
+            const absentProfile = absentById.get(String(item.absentEmployeeId));
+            const absentUserId = absentProfile?.userId?._id || absentProfile?.userId;
+            const absentRefIds = [absentUserId, absentProfile?._id].filter(Boolean);
+            const isEffectivelyAbsent =
+                leaves.some((leave) => String(leave.employeeId) === String(item.absentEmployeeId) && leaveOn(leave, date)) ||
+                absentProfile?.status === 'on_leave' ||
+                (absentProfile?.userId && typeof absentProfile.userId === 'object' && absentProfile.userId.status !== 'active');
+
+            if (absentRefIds.length > 0 && isEffectivelyAbsent) {
                 const replacedClassExists = await Classroom.exists({
                     ...tenantFilter,
                     _id: item.classroomId,
                     status: 'active',
-                    $or: [{ homeroomTeacherId: absentUserId }, { 'teachers.teacherId': absentUserId }]
+                    $or: [
+                        { homeroomTeacherId: { $in: absentRefIds } },
+                        { 'teachers.teacherId': { $in: absentRefIds } }
+                    ]
                 });
                 if (replacedClassExists) {
                     assigned.add(String(item.classroomId));

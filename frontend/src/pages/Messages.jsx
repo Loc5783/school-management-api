@@ -876,6 +876,11 @@ export default function Messages() {
                       <strong>{contactMeta.totalStudentsInScope} học sinh</strong> nhưng chưa có tài khoản Phụ huynh kích hoạt.
                       Hãy bổ sung SĐT Phụ huynh trong hồ sơ bé để hệ thống tự tạo tài khoản liên lạc.
                     </>
+                  ) : !isTeacher && contactMeta.missingTeacherClassrooms?.length > 0 ? (
+                    <>
+                      {contactMeta.missingTeacherClassrooms[0].guidance} Bạn vẫn có thể gửi Đơn xin nghỉ phép tại mục{' '}
+                      <strong>Sổ chăm sóc của con</strong> hoặc gửi Góp ý trực tiếp tới Ban Giám hiệu.
+                    </>
                   ) : (
                     'Danh bạ sẽ tự động đồng bộ ngay khi lớp có học sinh đang theo học và gắn tài khoản Phụ huynh.'
                   )}

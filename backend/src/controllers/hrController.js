@@ -64,6 +64,11 @@ const {
     syncStaffDisplayNameReferences,
     backfillEmployeeBiometricUserLink
 } = require('../services/staffLifecycleSyncService');
+const {
+    TEACHER_ABSENCE_EVENTS,
+    collectAffectedClassroomsBeforeTeacherChange,
+    dispatchTeacherAbsenceAlerts
+} = require('../modules/teacher-continuity');
 const Asset = require('../models/zone6_procurement/Asset');
 const KitchenStaff = require('../models/zone5_nutrition/KitchenStaff');
 const AttendanceDevicePersonMapping = require('../models/zone2_hr/AttendanceDevicePersonMapping');
@@ -1811,6 +1816,7 @@ const updateEmployee = async (req, res) => {
         // Mặc định tự động gỡ phân công lớp khi nhân sự rời vị trí đứng lớp, trừ khi caller tường minh truyền releaseClassroomAssignments = false
         const shouldReleaseClassrooms = body.releaseClassroomAssignments !== false;
         let promotionNotification = null;
+        let teacherContinuityDispatch = null;
         const employee = await runHrTransaction(async (session) => {
             const currentActor = await User.findOne({
                 _id: req.user._id,
@@ -1943,6 +1949,41 @@ const updateEmployee = async (req, res) => {
             const isLeavingClassroomTeaching =
                 !CLASSROOM_TEACHING_POSITIONS.has(next.position) ||
                 (linkedUser ? Boolean(nextAccountRole && nextAccountRole !== 'teacher') : payrollRoleFromPosition(next.position) !== 'teacher');
+
+            // Chụp danh sách lớp đứng lớp TRƯỚC khi gỡ phân công hoặc chuyển trạng thái nghỉ làm / tạm nghỉ
+            const isBecomingResigned = fields.status === 'resigned' && current.status !== 'resigned';
+            const isBecomingOnLeave = fields.status === 'on_leave' && current.status !== 'on_leave';
+            const isReleasingRoleOrCampus =
+                (wasClassroomTeaching && isLeavingClassroomTeaching && shouldReleaseClassrooms) ||
+                (campusChanged && shouldReleaseClassrooms);
+            if (isBecomingResigned || isBecomingOnLeave || isReleasingRoleOrCampus) {
+                const affectedBefore = await collectAffectedClassroomsBeforeTeacherChange({
+                    userId: linkedUser?._id || formerLinkedUser?._id || current.userId || null,
+                    employeeId: current._id,
+                    tenantFilter,
+                    session
+                });
+                if (affectedBefore.length > 0) {
+                    const evType = isBecomingResigned
+                        ? TEACHER_ABSENCE_EVENTS.RESIGNED
+                        : isBecomingOnLeave
+                            ? TEACHER_ABSENCE_EVENTS.ON_LEAVE
+                            : TEACHER_ABSENCE_EVENTS.ROLE_TRANSFERRED;
+                    teacherContinuityDispatch = {
+                        eventType: evType,
+                        teacherName: next.fullName || current.fullName,
+                        employeeId: current._id,
+                        userId: linkedUser?._id || formerLinkedUser?._id || current.userId || null,
+                        affectedClassrooms: affectedBefore,
+                        startDate: getWorkDate(),
+                        reason: typeof body.promotionNote === 'string' ? body.promotionNote.trim() : '',
+                        actorId: currentActor._id,
+                        tenantId: current.tenantId || req.tenantId || req.user?.tenantId || null,
+                        tenantFilter,
+                        dedupeToken: `emp-status:${current._id}:${evType}:${getWorkDate()}`
+                    };
+                }
+            }
 
             if (wasClassroomTeaching && isLeavingClassroomTeaching) {
                 const candidateTeacherIds = [linkedUser?._id, current._id].filter(Boolean);
@@ -2143,6 +2184,11 @@ const updateEmployee = async (req, res) => {
         if (promotionNotification) {
             Notification.create(promotionNotification).catch(() => { });
         }
+        if (teacherContinuityDispatch) {
+            dispatchTeacherAbsenceAlerts(teacherContinuityDispatch).catch((err) =>
+                logUnexpectedControllerError('Không gửi được cảnh báo giáo viên nghỉ/rời lớp:', err)
+            );
+        }
         res.json({ message: 'Cập nhật nhân viên thành công', data: employee });
     } catch (error) {
         const status = resolveHrErrorStatus(error);
@@ -2270,11 +2316,32 @@ const createLeaveRequest = async (req, res) => {
         });
 
         try {
+            const empUserIdForAlert = employee.userId?._id || employee.userId || null;
+            const alertOutcome = await dispatchTeacherAbsenceAlerts({
+                eventType: TEACHER_ABSENCE_EVENTS.LEAVE_REQUESTED,
+                teacherName: employee.fullName,
+                employeeId: employee._id,
+                userId: empUserIdForAlert,
+                startDate,
+                endDate,
+                reason: cleanReason,
+                actorId: actor._id,
+                tenantId: tenantContext.tenantId || employee.tenantId || null,
+                tenantFilter,
+                dedupeToken: `leave-requested:${leaveRequest._id}`
+            });
+            // Với nhân sự không đứng lớp (Bếp, Bảo vệ, Kế toán...) hoặc Admin trường vẫn nhận thông báo duyệt đơn chuẩn
             const formatYmdVi = (ymd) => {
                 const str = String(ymd || '').trim();
                 return /^\d{4}-\d{2}-\d{2}$/.test(str) ? str.split('-').reverse().join('/') : str;
             };
-            const reviewers = await User.find({ role: { $in: ['admin', 'principal', 'hr'] }, status: 'active', _id: { $ne: actor._id }, ...tenantFilter }).select('_id').lean();
+            const reviewerRoles = alertOutcome.affectedClassCount > 0 ? ['admin'] : ['admin', 'principal', 'hr'];
+            const reviewers = await User.find({
+                role: { $in: reviewerRoles },
+                status: 'active',
+                _id: { $ne: actor._id },
+                ...tenantFilter
+            }).select('_id').lean();
             if (reviewers.length) {
                 await Notification.insertMany(reviewers.map((reviewer) => ({
                     ...(tenantContext.tenantId ? { tenantId: tenantContext.tenantId } : {}),
@@ -2533,18 +2600,34 @@ const processLeaveRequest = async (req, res) => {
         }
         if (approved) {
             try {
-                const hrUsers = await User.find({ role: 'hr', status: 'active', _id: { $ne: updated.actor._id }, ...tenantFilter }).select('_id').lean();
                 const hrNotifTenantId = req.tenantId || req.user?.tenantId || updated.employee?.tenantId || null;
-                if (hrUsers.length) {
-                    await Notification.insertMany(hrUsers.map((hrUser) => ({
-                        ...(hrNotifTenantId ? { tenantId: hrNotifTenantId } : {}),
-                        recipientId: hrUser._id,
-                        title: 'Cần kiểm tra phân công khi nhân viên nghỉ',
-                        message: `${updated.result.employeeName} nghỉ ${updated.result.totalDays} ngày; kiểm tra lớp hoặc ca cần người thay.`,
-                        type: 'leave_request',
-                        link: '/hr?tab=leave',
-                        createdBy: updated.actor._id
-                    })));
+                const alertOutcome = await dispatchTeacherAbsenceAlerts({
+                    eventType: TEACHER_ABSENCE_EVENTS.LEAVE_APPROVED,
+                    teacherName: updated.result.employeeName,
+                    employeeId: updated.result.employeeId,
+                    userId: recipientUserId,
+                    startDate: getWorkDate(updated.result.startDate),
+                    endDate: getWorkDate(updated.result.endDate),
+                    reason: updated.result.reason,
+                    actorId: updated.actor._id,
+                    tenantId: hrNotifTenantId,
+                    tenantFilter,
+                    dedupeToken: `leave-approved:${updated.result._id}`
+                });
+                // Nếu nhân sự không phụ trách lớp học (VD: Bếp, Bảo vệ...), vẫn giữ thông báo kiểm tra ca trực cho HR
+                if (!alertOutcome.affectedClassCount) {
+                    const hrUsers = await User.find({ role: 'hr', status: 'active', _id: { $ne: updated.actor._id }, ...tenantFilter }).select('_id').lean();
+                    if (hrUsers.length) {
+                        await Notification.insertMany(hrUsers.map((hrUser) => ({
+                            ...(hrNotifTenantId ? { tenantId: hrNotifTenantId } : {}),
+                            recipientId: hrUser._id,
+                            title: 'Cần kiểm tra phân công khi nhân viên nghỉ',
+                            message: `${updated.result.employeeName} nghỉ ${updated.result.totalDays} ngày; kiểm tra lớp hoặc ca cần người thay.`,
+                            type: 'leave_request',
+                            link: '/hr?tab=leave',
+                            createdBy: updated.actor._id
+                        })));
+                    }
                 }
             } catch (notificationError) { logUnexpectedControllerError('Không gửi được thông báo sắp xếp người thay:', notificationError); }
         }

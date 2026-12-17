@@ -1277,22 +1277,61 @@ const createLeaveRequest = async (req, res) => {
             reason: reason.trim()
         });
 
-        // Gửi thông báo CHỈ tới Giáo viên phụ trách lớp & Ban Giám hiệu trong phạm vi đúng trường này (tenantId)
+        // Gửi thông báo tới Giáo viên lớp (GVCN + GV phụ + GV dạy thay hôm nay), Tổng phụ trách chuyên môn & Ban Giám hiệu trong đúng trường (tenantId)
         try {
-            const clsDoc = student.classroomId
-                ? await Classroom.findOne({ _id: student.classroomId, ...tenantFilter })
-                    .select('homeroomTeacherId teachers')
+            const Employee = require('../models/zone2_hr/Employee');
+            const StaffReplacement = require('../models/zone2_hr/StaffReplacement');
+            const todayDateKey = getWorkDate(new Date(), DEFAULT_SCHOOL_TIMEZONE);
+            const [clsDoc, todaySubs, supervisorEmps] = await Promise.all([
+                student.classroomId
+                    ? Classroom.findOne({ _id: student.classroomId, ...tenantFilter })
+                        .select('homeroomTeacherId teachers')
+                        .lean()
+                    : Promise.resolve(null),
+                student.classroomId
+                    ? StaffReplacement.find({
+                        ...tenantFilter,
+                        kind: 'classroom',
+                        classroomId: student.classroomId,
+                        date: todayDateKey,
+                        status: 'active'
+                    })
+                        .select('replacementEmployeeId')
+                        .lean()
+                    : Promise.resolve([]),
+                Employee.find({
+                    ...tenantFilter,
+                    status: 'active',
+                    userId: { $ne: null },
+                    position: { $in: ['general_supervisor', 'youth_leader', 'head_teacher'] }
+                })
+                    .select('userId')
                     .lean()
-                : null;
+            ]);
+
+            const subEmpIds = todaySubs.map((s) => s.replacementEmployeeId).filter(Boolean);
+            const subEmps = subEmpIds.length
+                ? await Employee.find({ _id: { $in: subEmpIds }, status: 'active', userId: { $ne: null }, ...tenantFilter })
+                    .select('userId')
+                    .lean()
+                : [];
+
             const classTeacherIds = [
                 clsDoc?.homeroomTeacherId,
-                ...((clsDoc?.teachers || []).map((t) => t.teacherId))
+                ...((clsDoc?.teachers || []).map((t) => t.teacherId)),
+                ...subEmps.map((e) => e.userId),
+                ...supervisorEmps.map((e) => e.userId)
             ].filter(Boolean);
 
             const managers = await User.find({
                 ...tenantFilter,
                 $or: [
                     { role: { $in: ['admin', 'principal'] }, status: 'active' },
+                    {
+                        role: 'teacher',
+                        status: 'active',
+                        'employeeInfo.position': { $in: ['general_supervisor', 'youth_leader', 'head_teacher'] }
+                    },
                     ...(classTeacherIds.length ? [{ _id: { $in: classTeacherIds }, status: 'active' }] : [])
                 ]
             }).select('_id role').lean();

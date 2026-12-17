@@ -25,6 +25,10 @@ const FoodSample = require('../models/zone5_nutrition/FoodSample');
 const RawAttendanceEvent = require('../models/zone2_hr/RawAttendanceEvent');
 const { getTeacherClassroomIds, hasSchoolWideReadAccessAsync } = require('./schoolDataAccessService');
 const { ALL_ENABLED_MODULES, sanitizeEnabledModules } = require('./superAdminControlService');
+const {
+  CONTINUITY_STATUS,
+  analyzeClassroomContinuity
+} = require('../modules/teacher-continuity');
 
 // Bộ đệm ngắn 45 giây theo từng user trong trường để không truy vấn lặp mỗi lần polling chuông 5 giây
 const SYNC_THROTTLE_MS = 45 * 1000;
@@ -230,6 +234,82 @@ const collectSchoolOperationalAlerts = async ({ tenantId, user, req = null }) =>
         message: 'Mở quản lý Thiết bị chấm công của trường để ánh xạ ID máy với Học sinh hoặc Nhân viên.',
         link: role === 'admin' ? '/devices' : '/hr?tab=devices'
       });
+    }
+  }
+
+  // 7. Cảnh báo Giáo viên nghỉ làm, lớp khuyết GV Chủ nhiệm, lớp trống GV hoặc dữ liệu phân công mồ côi
+  // (Gửi cho HR, Tổng phụ trách / Tổ trưởng chuyên môn, Ban Giám hiệu và Giáo viên phụ cùng lớp)
+  if (hasMod('classrooms') && !isWeekend && ['hr', 'principal', 'teacher'].includes(role)) {
+    const isManagerOrSupervisor = ['hr', 'principal'].includes(role) || isSchoolWideTeacher;
+    let restrictClassIds = null;
+    if (!isManagerOrSupervisor) {
+      restrictClassIds = await getTeacherClassroomIds(user, req);
+    }
+
+    if (isManagerOrSupervisor || (Array.isArray(restrictClassIds) && restrictClassIds.length > 0)) {
+      const continuity = await analyzeClassroomContinuity({
+        tenantFilter,
+        dateKey: todayKey,
+        restrictClassroomIds: restrictClassIds
+      });
+
+      if (isManagerOrSupervisor) {
+        const criticalClasses = continuity.classrooms.filter(
+          (c) => c.continuityStatus === CONTINUITY_STATUS.UNASSIGNED_CRITICAL
+        );
+        if (criticalClasses.length > 0) {
+          const names = criticalClasses.slice(0, 4).map((c) => c.name).join(', ');
+          alerts.push({
+            key: `teacher-continuity-critical:${todayKey}`,
+            severity: 'critical',
+            type: 'warning',
+            title: `Khẩn: Có ${criticalClasses.length} lớp có học sinh đang trống hoàn toàn giáo viên`,
+            message: `Các lớp (${names}) chưa có giáo viên đứng lớp ngày ${todayDisplay}. HR & Tổng phụ trách cần bố trí giáo viên ngay.`,
+            link: role === 'hr' ? '/hr?tab=staffing' : '/classrooms'
+          });
+        }
+
+        const absentOrMissingHomeroom = continuity.classrooms.filter((c) =>
+          [
+            CONTINUITY_STATUS.HOMEROOM_ABSENT_TODAY,
+            CONTINUITY_STATUS.SUPPORT_ABSENT_TODAY,
+            CONTINUITY_STATUS.SHORTAGE_TODAY,
+            CONTINUITY_STATUS.MISSING_HOMEROOM_COVERED
+          ].includes(c.continuityStatus)
+        );
+        if (absentOrMissingHomeroom.length > 0) {
+          const names = absentOrMissingHomeroom.slice(0, 4).map((c) => c.name).join(', ');
+          alerts.push({
+            key: `teacher-continuity-absent:${todayKey}`,
+            severity: 'warning',
+            type: 'warning',
+            title: `Có ${absentOrMissingHomeroom.length} lớp có giáo viên nghỉ làm hoặc khuyết GV Chủ nhiệm`,
+            message: `Lớp cần lưu ý (${names}) ngày ${todayDisplay}. Vui lòng kiểm tra giáo viên phụ tiếp quản hoặc phân người dạy thay.`,
+            link: role === 'hr' ? '/hr?tab=staffing' : '/classrooms'
+          });
+        }
+      } else {
+        // Giáo viên phụ lớp / đồng phụ trách lớp: nhận cảnh báo khi đồng nghiệp cùng lớp nghỉ làm hôm nay hoặc lớp khuyết GVCN
+        const myAffectedClasses = continuity.classrooms.filter((c) =>
+          [
+            CONTINUITY_STATUS.HOMEROOM_ABSENT_TODAY,
+            CONTINUITY_STATUS.SUPPORT_ABSENT_TODAY,
+            CONTINUITY_STATUS.SHORTAGE_TODAY,
+            CONTINUITY_STATUS.MISSING_HOMEROOM_COVERED
+          ].includes(c.continuityStatus)
+        );
+        if (myAffectedClasses.length > 0) {
+          const detail = myAffectedClasses.map((c) => `${c.name}: ${c.statusHeadline}`).join('; ');
+          alerts.push({
+            key: `co-teacher-continuity:${todayKey}`,
+            severity: 'warning',
+            type: 'warning',
+            title: 'Lớp bạn phụ trách có giáo viên nghỉ làm / khuyết GVCN hôm nay',
+            message: `${detail}. Hệ thống đảm bảo đầy đủ quyền Điểm danh, Báo suất ăn Bếp, Đón trả & Sổ chăm sóc cho bạn.`,
+            link: '/attendance'
+          });
+        }
+      }
     }
   }
 

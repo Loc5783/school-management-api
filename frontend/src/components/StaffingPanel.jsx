@@ -82,15 +82,42 @@ function StaffingManagementInner({ employees, initialDate }) {
     : snapshot?.duties || [];
 
   const absentOptions = replacementForm.kind === 'classroom'
-    ? (chosenTarget?.assigned || []).filter((item) => leaves.some((leave) => idOf(leave.employeeId) === idOf(item._id) && leaveCovers(leave, date)))
-    : chosenTarget ? employees.filter((employee) => idOf(employee._id) === idOf(chosenTarget.employeeId) && leaves.some((leave) => idOf(leave.employeeId) === idOf(employee._id) && leaveCovers(leave, date))).map((employee) => ({ _id: employee._id, name: employee.fullName })) : [];
-  
-  const replacementCandidates = (replacementForm.kind === 'classroom' ? teachers : shiftWorkers.filter((employee) => (employee.userId?.role || employee.payrollRole) === (chosenTarget?.role || chosenTarget?.payrollRole)))
+    ? (chosenTarget?.assigned || []).filter(
+        (item) => item.absent || leaves.some((leave) => idOf(leave.employeeId) === idOf(item._id) && leaveCovers(leave, date))
+      )
+    : chosenTarget
+      ? employees
+          .filter(
+            (employee) =>
+              idOf(employee._id) === idOf(chosenTarget.employeeId) &&
+              (chosenTarget.absent || leaves.some((leave) => idOf(leave.employeeId) === idOf(employee._id) && leaveCovers(leave, date)))
+          )
+          .map((employee) => ({ _id: employee._id, name: employee.fullName }))
+      : [];
+
+  const replacementCandidates = (replacementForm.kind === 'classroom'
+    ? teachers
+    : shiftWorkers.filter((employee) => (employee.userId?.role || employee.payrollRole) === (chosenTarget?.role || chosenTarget?.payrollRole)))
     .filter((employee) => !leaves.some((leave) => idOf(leave.employeeId) === idOf(employee._id) && leaveCovers(leave, date)))
     .filter((employee) => !(snapshot?.replacements || []).some((item) => idOf(item.replacementEmployeeId) === idOf(employee._id)))
-    .filter((employee) => replacementForm.kind === 'classroom'
-      ? !(snapshot?.classrooms || []).some((classroom) => classroom.schoolYear === chosenTarget?.schoolYear && (classroom.assigned || []).some((item) => idOf(item._id) === idOf(employee._id)))
-      : !(snapshot?.duties || []).some((duty) => idOf(duty.employeeId) === idOf(employee._id)));
+    .filter((employee) => {
+      if (replacementForm.kind !== 'classroom') {
+        return !(snapshot?.duties || []).some((duty) => idOf(duty.employeeId) === idOf(employee._id));
+      }
+      const empIdStr = idOf(employee._id);
+      const empUidStr = idOf(employee.userId);
+      // Không chọn người vốn đã thuộc chính lớp đang cần thay
+      if ((chosenTarget?.assigned || []).some((item) => idOf(item._id) === empIdStr)) return false;
+      // Cho phép GV phụ lớp ở lớp khác hoặc GV của lớp không học ngày hôm nay dạy thay; chỉ chặn GV đang Chủ nhiệm lớp khác có lịch học trùng ngày
+      return !(snapshot?.classrooms || []).some(
+        (classroom) =>
+          classroom.schoolYear === chosenTarget?.schoolYear &&
+          classroom.schoolDay &&
+          idOf(classroom._id) !== idOf(chosenTarget?._id) &&
+          classroom.homeroomTeacherId &&
+          (idOf(classroom.homeroomTeacherId) === empUidStr || idOf(classroom.homeroomTeacherId) === empIdStr)
+      );
+    });
 
   const load = useCallback(async () => {
     setState((old) => ({ ...old, loading: true, error: '' }));

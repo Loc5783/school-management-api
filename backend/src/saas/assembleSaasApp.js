@@ -39,6 +39,7 @@ const { mountRegisteredBackendModules } = require('../modules/moduleRegistry');
 require('../modules/cashbook');
 require('../modules/timesheet');
 require('../modules/nutrition');
+require('../modules/teacher-continuity');
 const timekeepingWebhookRoutes = require('../routes/timekeepingWebhookRoutes');
 
 const {

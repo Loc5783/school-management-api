@@ -17,6 +17,10 @@ const {
 } = require('../services/tenantFilterService');
 const { getStaffingSnapshot, getStaffingTimetable, leaveOn, weekdayOf, worksOn } = require('../services/staffingService');
 const {
+  TEACHER_ABSENCE_EVENTS,
+  dispatchTeacherAbsenceAlerts
+} = require('../modules/teacher-continuity');
+const {
   getReqCampusContext,
   resolveEffectiveReadCampus,
   buildCampusMongoCondition,
@@ -668,8 +672,12 @@ const createReplacement = async (req, res) => {
       }
 
       const leaves = await LeaveRequest.find({ employeeId: absentEmployeeId, status: 'approved', ...tenantFilter }).session(session).select('startDate endDate workDates status').lean();
-      if (!leaves.some((leave) => leaveOn(leave, date))) {
-        throw fail('Chỉ phân người thay khi nhân viên vắng có đơn nghỉ đã duyệt trong ngày này', 409);
+      const isAbsentByLeaveOrStatus =
+        leaves.some((leave) => leaveOn(leave, date)) ||
+        absent.status === 'on_leave' ||
+        (absentUserMeta && absentUserMeta.status !== 'active');
+      if (!isAbsentByLeaveOrStatus) {
+        throw fail('Chỉ phân người thay khi nhân viên vắng có đơn nghỉ đã duyệt, đang tạm nghỉ dài hạn hoặc tạm ngưng công tác trong ngày này', 409);
       }
 
       const replacementLeaves = await LeaveRequest.find({ employeeId: replacementEmployeeId, status: 'approved', ...tenantFilter }).session(session).select('startDate endDate workDates status').lean();
@@ -701,8 +709,23 @@ const createReplacement = async (req, res) => {
           throw fail('Lớp không có lịch học trong ngày này');
         }
         const replCandidateIds = [replCanonicalId, repl._id].filter(Boolean);
-        if (await Classroom.exists({ status: 'active', schoolYear: tgt.schoolYear, ...tenantFilter, $or: [{ homeroomTeacherId: { $in: replCandidateIds } }, { 'teachers.teacherId': { $in: replCandidateIds } }] }).session(session)) {
-          throw fail('Giáo viên thay đã được phân công lớp trong năm học này', 409);
+        // Cho phép Giáo viên phụ lớp (support) ở lớp khác hoặc GV của lớp nghỉ học ngày hôm đó được phân công dạy thay hỗ trợ;
+        // chỉ chặn nếu giáo viên thay đang là GV Chủ nhiệm (homeroom) của một lớp khác có lịch học trùng ngày này.
+        const conflictingHomeroom = await Classroom.findOne({
+          _id: { $ne: tgt._id },
+          status: 'active',
+          schoolYear: tgt.schoolYear,
+          ...tenantFilter,
+          $or: [
+            { homeroomTeacherId: { $in: replCandidateIds } },
+            { teachers: { $elemMatch: { teacherId: { $in: replCandidateIds }, role: 'homeroom' } } }
+          ]
+        })
+          .select('name teachingWeekdays')
+          .session(session)
+          .lean();
+        if (conflictingHomeroom && (conflictingHomeroom.teachingWeekdays || [1, 2, 3, 4, 5]).includes(weekdayOf(date))) {
+          throw fail(`Giáo viên thay đang là GV Chủ nhiệm lớp ${conflictingHomeroom.name} có lịch học trùng ngày ${date}`, 409);
         }
       } else {
         if (!id(shiftId) || !['chef', 'guard'].includes(absentEffectiveRole) || replEffectiveRole !== absentEffectiveRole) {
@@ -739,10 +762,33 @@ const createReplacement = async (req, res) => {
       }], { session });
 
       await credentialService.audit(currentActor, 'STAFF_REPLACEMENT_CREATED', StaffReplacement.modelName, createdDoc._id, {}, createdDoc.toObject(), session);
-      return { created: createdDoc, target: tgt, replacement: { userId: replUserMeta } };
+      return {
+        created: createdDoc,
+        target: tgt,
+        absentEmp: absent,
+        absentUserId: absentUserMeta?._id || absent.userId || null,
+        replacementEmp: repl,
+        replacement: { userId: replUserMeta }
+      };
     });
 
     await notifyAssignment(replacement.userId?._id, 'Bạn được phân công thay thế', `Ngày ${date}: ${kind === 'classroom' ? `phụ trách lớp ${target.name}` : `thay ca ${target.name}`}.${note ? ` Ghi chú: ${note}` : ''}`, req.user._id, `replacement-created:${created._id}`, req);
+    if (kind === 'classroom') {
+      dispatchTeacherAbsenceAlerts({
+        eventType: TEACHER_ABSENCE_EVENTS.REPLACEMENT_ASSIGNED,
+        teacherName: created && target ? (await Employee.findById(absentEmployeeId).select('fullName').lean())?.fullName || 'Giáo viên' : 'Giáo viên',
+        employeeId: absentEmployeeId,
+        userId: replacement.userId?._id || null,
+        startDate: date,
+        endDate: date,
+        reason: note,
+        replacementTeacherName: (await Employee.findById(replacementEmployeeId).select('fullName').lean())?.fullName || 'Giáo viên dạy thay',
+        actorId: req.user._id,
+        tenantId: tenantContext.tenantId || null,
+        tenantFilter,
+        dedupeToken: `replacement-assigned:${created._id}`
+      }).catch(() => {});
+    }
     res.status(201).json({ message: 'Đã phân người thay thế', data: created });
   } catch (error) { respond(res, error); }
 };

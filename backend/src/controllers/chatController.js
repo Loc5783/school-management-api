@@ -158,6 +158,7 @@ const resolveAuthorizedTeacherMapByClassrooms = async (classrooms, tenantFilter 
         const [employees, leaves] = await Promise.all([
             Employee.find({ _id: { $in: empIds }, ...tenantFilter })
                 .select('_id userId status')
+                .populate({ path: 'userId', match: tenantFilter, select: '_id status' })
                 .lean(),
             LeaveRequest.find({
                 employeeId: { $in: replacements.map((r) => r.absentEmployeeId) },
@@ -175,20 +176,24 @@ const resolveAuthorizedTeacherMapByClassrooms = async (classrooms, tenantFilter 
             if (!cls) continue;
             const absentEmp = empById.get(String(rep.absentEmployeeId));
             const repEmp = empById.get(String(rep.replacementEmployeeId));
-            if (!absentEmp?.userId || !repEmp?.userId || repEmp.status !== 'active') continue;
+            const repUserId = repEmp?.userId?._id || repEmp?.userId || null;
+            if (!absentEmp || !repUserId || repEmp.status !== 'active') continue;
 
-            const absentUserIdStr = String(absentEmp.userId);
+            const absentUserId = absentEmp.userId?._id || absentEmp.userId || null;
+            const absentUserStatus = typeof absentEmp.userId === 'object' ? absentEmp.userId?.status : 'active';
+            const absentCandidateStrs = [absentUserId, absentEmp._id].filter(Boolean).map(String);
             const isAbsentAssignedToClass =
-                (cls.homeroomTeacherId && String(cls.homeroomTeacherId) === absentUserIdStr) ||
-                (cls.teachers || []).some((t) => t?.teacherId && String(t.teacherId) === absentUserIdStr);
+                (cls.homeroomTeacherId && absentCandidateStrs.includes(String(cls.homeroomTeacherId))) ||
+                (cls.teachers || []).some((t) => t?.teacherId && absentCandidateStrs.includes(String(t.teacherId)));
             if (!isAbsentAssignedToClass) continue;
 
-            const hasApprovedLeaveToday = leaves.some(
-                (lv) => String(lv.employeeId) === String(rep.absentEmployeeId) && leaveOn(lv, todayDate)
-            );
+            const hasApprovedLeaveToday =
+                leaves.some((lv) => String(lv.employeeId) === String(rep.absentEmployeeId) && leaveOn(lv, todayDate)) ||
+                absentEmp.status === 'on_leave' ||
+                (absentUserId && absentUserStatus !== 'active');
             if (hasApprovedLeaveToday) {
                 const roleMap = result.get(cid);
-                const repUserIdStr = String(repEmp.userId);
+                const repUserIdStr = String(repUserId);
                 if (roleMap && !roleMap.has(repUserIdStr)) {
                     roleMap.set(repUserIdStr, 'GV Dạy thay hôm nay');
                 }
@@ -406,6 +411,7 @@ const listContacts = async (req, res) => {
         let classroomMetaList = [];
         let totalStudentsInScope = 0;
         let unlinkedStudentsCount = 0;
+        const missingTeacherClassrooms = [];
 
         if (req.user.role === 'parent') {
             const students = await Student.find({
@@ -450,6 +456,12 @@ const listContacts = async (req, res) => {
                 const roleMap = authMapByClass.get(cid);
                 if (!roleMap || roleMap.size === 0) {
                     unlinkedStudentsCount += 1;
+                    missingTeacherClassrooms.push({
+                        classroomId: cid,
+                        className: student.className || classroomNameById.get(cid) || 'Lớp của con',
+                        studentName: student.fullName,
+                        guidance: 'Lớp đang trong quá trình điều chuyển/bổ sung giáo viên. Ban Giám hiệu & Tổng phụ trách chuyên môn đang trực tiếp theo dõi lớp.'
+                    });
                     continue;
                 }
                 let matchedAny = false;
@@ -464,7 +476,15 @@ const listContacts = async (req, res) => {
                         })
                     );
                 }
-                if (!matchedAny) unlinkedStudentsCount += 1;
+                if (!matchedAny) {
+                    unlinkedStudentsCount += 1;
+                    missingTeacherClassrooms.push({
+                        classroomId: cid,
+                        className: student.className || classroomNameById.get(cid) || 'Lớp của con',
+                        studentName: student.fullName,
+                        guidance: 'Giáo viên lớp đang tạm nghỉ công tác. Ban Giám hiệu & Tổng phụ trách chuyên môn đang trực tiếp theo dõi lớp.'
+                    });
+                }
             }
         } else {
             // Giáo viên Chủ nhiệm + Giáo viên Phụ lớp / Bảo mẫu + Giáo viên Dạy thay hôm nay
@@ -553,7 +573,8 @@ const listContacts = async (req, res) => {
             meta: {
                 classrooms: classroomMetaList,
                 totalStudentsInScope,
-                unlinkedStudentsCount
+                unlinkedStudentsCount,
+                missingTeacherClassrooms
             }
         });
     } catch (error) {

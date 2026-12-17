@@ -17,9 +17,14 @@ import {
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isBranchLockedUser, isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
-import { syncStoredTenantModules } from '../utils/tenantModules';
+import { isRouteAllowedByTenant, syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
-import ClassroomTeacherAssignModal from '../modules/classrooms/components/ClassroomTeacherAssignModal';
+import {
+  ClassroomTeacherAssignModal,
+  ClassroomContinuityAlertBar,
+  getTeacherContinuityOverview,
+  reconcileTeacherContinuity
+} from '../modules/classrooms';
 
 const EXCLUDED_TEACHER_POSITIONS = new Set([
   'principal',
@@ -65,23 +70,29 @@ export default function ClassroomManagement() {
   const [assigningTeacher, setAssigningTeacher] = useState(false);
   const [campusesList, setCampusesList] = useState([]);
   const [campusFilter, setCampusFilter] = useState('all');
+  const [continuityReport, setContinuityReport] = useState(null);
+  const [onlyAlertClasses, setOnlyAlertClasses] = useState(false);
+  const [reconcilingContinuity, setReconcilingContinuity] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [response, staffResponse, campusResponse] = await Promise.all([
+      const continuityParams = campusFilter !== 'all' ? { campus: campusFilter } : {};
+      const [response, staffResponse, campusResponse, continuityResponse] = await Promise.all([
         listClassrooms(showArchived),
         canAssignTeacher
           ? getTeacherCandidates().catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
-        getSchoolCampuses().catch(() => ({ data: { data: { campuses: [] } } }))
+        getSchoolCampuses().catch(() => ({ data: { data: { campuses: [] } } })),
+        getTeacherContinuityOverview(continuityParams).catch(() => ({ data: { data: null } }))
       ]);
       if (campusResponse.data?.data?.school) {
         syncStoredTenantModules(campusResponse.data.data.school);
       }
       setCampusesList(campusResponse.data?.data?.campuses || []);
       setItems(response.data.data || []);
+      setContinuityReport(continuityResponse.data?.data || null);
       setTeacherAccounts(
         (staffResponse.data.data || []).filter((account) => {
           if (account.role !== 'teacher' || account.status !== 'active') return false;
@@ -95,7 +106,7 @@ export default function ClassroomManagement() {
     } finally {
       setLoading(false);
     }
-  }, [showArchived, canAssignTeacher]);
+  }, [showArchived, canAssignTeacher, campusFilter]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
@@ -120,12 +131,31 @@ export default function ClassroomManagement() {
     return map;
   }, [items]);
 
+  const continuityByClassId = useMemo(
+    () =>
+      new Map(
+        (continuityReport?.classrooms || []).map((entry) => [String(entry.classroomId), entry])
+      ),
+    [continuityReport]
+  );
+
+  const alertClassIdSet = useMemo(
+    () => new Set((continuityReport?.alerts || []).map((entry) => String(entry.classroomId))),
+    [continuityReport]
+  );
+
   const filteredItems = useMemo(() => {
-    if (campusFilter === 'all') return items;
-    return items.filter(
-      (cls) => String(cls.campus || DEFAULT_CAMPUS).trim().toLowerCase() === campusFilter.toLowerCase()
-    );
-  }, [items, campusFilter]);
+    let base = items;
+    if (campusFilter !== 'all') {
+      base = base.filter(
+        (cls) => String(cls.campus || DEFAULT_CAMPUS).trim().toLowerCase() === campusFilter.toLowerCase()
+      );
+    }
+    if (onlyAlertClasses && alertClassIdSet.size > 0) {
+      base = base.filter((cls) => alertClassIdSet.has(String(cls._id)));
+    }
+    return base;
+  }, [items, campusFilter, onlyAlertClasses, alertClassIdSet]);
 
   const summary = useMemo(() => filteredItems.reduce((result, item) => ({
     active: result.active + (item.status === 'active' ? 1 : 0),
@@ -290,6 +320,30 @@ export default function ClassroomManagement() {
     }
   };
 
+  const handleReconcileContinuity = async (payload = {}) => {
+    if (reconcilingContinuity) return;
+    setReconcilingContinuity(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await reconcileTeacherContinuity(payload);
+      setNotice(res.data?.message || 'Đã đồng bộ dữ liệu giáo viên lớp học.');
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Không thể xử lý đồng bộ dữ liệu lớp thiếu giáo viên.');
+    } finally {
+      setReconcilingContinuity(false);
+    }
+  };
+
+  const handleAssignFromAlertBar = (classroomId) => {
+    const target = items.find((cls) => String(cls._id) === String(classroomId));
+    if (target) openTeacherAssignment(target);
+  };
+
+  const canOpenHrStaffing =
+    ['admin', 'principal', 'hr'].includes(role) && isRouteAllowedByTenant('/hr', getStoredTenant());
+
   const actions = canManage ? (
     <button type="button" className="button button-primary classroom-create-button" onClick={openCreate}>
       <Icon name="plus" size={17} />Tạo lớp mới
@@ -338,10 +392,24 @@ export default function ClassroomManagement() {
       <CampusFilterBar
         campuses={campusesList.length ? campusesList : campusOptions}
         selectedCampus={campusFilter}
-        onSelectCampus={setCampusFilter}
+        onSelectCampus={(next) => {
+          setCampusFilter(next);
+          setOnlyAlertClasses(false);
+        }}
         countsByCampus={countsByCampus}
         totalCount={items.length}
         canManageCampuses={role === 'admin'}
+      />
+
+      <ClassroomContinuityAlertBar
+        report={continuityReport}
+        canManageContinuity={canAssignTeacher}
+        canOpenHrStaffing={canOpenHrStaffing}
+        onlyAlertClasses={onlyAlertClasses}
+        onToggleOnlyAlertClasses={setOnlyAlertClasses}
+        reconciling={reconcilingContinuity}
+        onReconcile={handleReconcileContinuity}
+        onAssignTeacherForClassroom={handleAssignFromAlertBar}
       />
 
       <section className="content-card classroom-list classroom-list-full">
@@ -404,6 +472,7 @@ export default function ClassroomManagement() {
                       ? 'inactive'
                       : 'active');
                   const supportAssignments = (item.teachers || []).filter((t) => t.role === 'support');
+                  const classContinuity = continuityByClassId.get(String(item._id)) || null;
                   return (
                     <tr key={item._id}>
                       <td>
@@ -482,6 +551,24 @@ export default function ClassroomManagement() {
                             })}
                           </small>
                         )}
+                        {classContinuity &&
+                          classContinuity.continuityStatus !== 'healthy' &&
+                          classContinuity.continuityStatus !== 'unassigned_empty' && (
+                            <div>
+                              <span
+                                className={`kx-inline-continuity-tag ${
+                                  classContinuity.severity === 'critical' ? 'critical' : 'warning'
+                                }`}
+                              >
+                                {classContinuity.statusHeadline}
+                              </span>
+                              {classContinuity.activeSubstitutes?.length > 0 && (
+                                <span className="kx-inline-continuity-tag sub" style={{ marginLeft: 6 }}>
+                                  Dạy thay: {classContinuity.activeSubstitutes.map((s) => s.name).join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          )}
                       </td>
                       <td>
                         <span className={`student-status ${item.status === 'archived' ? 'withdrawn' : 'enrolled'}`}>
