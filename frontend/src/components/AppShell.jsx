@@ -180,6 +180,7 @@ const principalNavSections = [
       { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/nutrition', label: 'Bếp ăn Bán trú & Thực đơn', icon: 'utensils' },
       { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
+      { to: '/internal-notices', label: 'Thông báo Nội bộ Trường', icon: 'bell' },
       { to: '/parent-feedback', label: 'Góp ý từ Phụ huynh', icon: 'chat' },
     ],
   },
@@ -224,6 +225,7 @@ const vicePrincipalNavSections = [
       { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
       { to: '/assets', label: 'Đề xuất & Vật tư lớp', icon: 'settings' },
       { to: '/hr?tab=leave', label: 'Duyệt Nghỉ phép Giáo viên', icon: 'calendar' },
+      { to: '/internal-notices', label: 'Thông báo Nội bộ Trường', icon: 'bell' },
     ],
   },
 ];

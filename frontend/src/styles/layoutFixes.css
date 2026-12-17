@@ -1,0 +1,121 @@
+/**
+ * Stylesheet chuẩn hóa khoảng cách biểu mẫu, hộp thoại dùng chung, bảng con 2 cột
+ * và thanh tiêu đề di động (< 640px) trên toàn hệ thống Kindexa.
+ * Tách riêng khỏi index.css theo quy chuẩn kiến trúc module AGENTS.md (<= 350 dòng).
+ */
+
+/* 1. Triệt tiêu lỗi lồng padding kép khi đặt .card-heading bên trong .student-form / .student-list-card */
+.student-form > .card-heading,
+.student-list-card > .card-heading {
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #E5D9B8;
+}
+
+.student-form > .form-actions {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed #E5DEC9;
+}
+
+/* 2. Bảng phụ trong bố cục chia 2 cột (Cân nặng/Chiều cao & Sổ tiêm chủng học sinh) */
+.data-table.kx-compact-subtable th,
+.data-table.kx-compact-subtable td {
+  padding: 9px 6px;
+  font-size: 12px;
+}
+
+.data-table.kx-compact-subtable th:first-child,
+.data-table.kx-compact-subtable td:first-child {
+  padding-left: 8px;
+}
+
+.data-table.kx-compact-subtable th:last-child,
+.data-table.kx-compact-subtable td:last-child {
+  padding-right: 8px;
+}
+
+/* 3. Chuẩn hóa hộp thoại Lớp học (.classroom-modal) & Nhân sự (.hr-modal):
+ *    - Khắc phục viền kép trên ô tìm kiếm .search-box > input bên trong .student-form
+ *    - Cố định thanh nút Lưu/Hủy ở đáy hộp thoại khi danh sách dài */
+.student-form .search-box input:not([type='checkbox']):not([type='radio']) {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+.classroom-modal .form-actions,
+.hr-modal .form-actions {
+  position: sticky;
+  bottom: -22px;
+  z-index: 4;
+  margin: 18px -22px -22px;
+  padding: 14px 22px;
+  background: rgba(255, 253, 248, 0.96);
+  border-top: 1px solid #E5D9B8;
+  backdrop-filter: blur(6px);
+}
+
+/* 4. Chống vỡ chữ 3 dòng cho huy hiệu Phân hiệu / Năm học trên bảng Lớp học & Nhân sự */
+.classroom-list .data-table td,
+.hr-workspace .data-table td {
+  vertical-align: middle;
+}
+
+.classroom-list .student-status,
+.classroom-list .status-badge,
+.classroom-list .kx-campus-pill {
+  white-space: nowrap;
+}
+
+/* 5. Thu gọn khoảng đệm ngang bảng Nhân sự (/hr) để cột Thao tác (Chi tiết / Sửa)
+ *    hiển thị trọn vẹn trong màn hình Laptop 1366x768 mà không cần kéo ngang */
+.hr-workspace .table-wrap {
+  padding: 0 16px 18px;
+}
+
+.hr-workspace .data-table th,
+.hr-workspace .data-table td {
+  padding: 11px 10px;
+}
+
+/* 6. Khắc phục thanh Topbar trên điện thoại (< 640px) bị ép tiêu đề h1 rớt từng chữ cái dọc */
+.topbar-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 14px 16px !important;
+  }
+
+  .topbar-copy {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .topbar h1 {
+    max-width: 100% !important;
+    font-size: 18.5px !important;
+    line-height: 1.25 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar .page-subtitle {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px !important;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+}

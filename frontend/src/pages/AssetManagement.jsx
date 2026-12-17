@@ -3,6 +3,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import { getStoredUser } from '../utils/storage';
 import { getEffectivePosition, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 
@@ -603,7 +604,7 @@ export default function AssetManagement() {
                 <input value={newAssetForm.location} onChange={(e) => setNewAssetForm({ ...newAssetForm, location: e.target.value })} required />
               </Field>
               <Field label="Nguyên giá (VNĐ)">
-                <input type="number" min="0" value={newAssetForm.originalCost} onChange={(e) => setNewAssetForm({ ...newAssetForm, originalCost: Number(e.target.value) })} required />
+                <CurrencyInput min={0} value={newAssetForm.originalCost} onChange={(e) => setNewAssetForm({ ...newAssetForm, originalCost: Number(e.target.value || 0) })} required />
               </Field>
               <Field label="Số serial / mã nhận diện" hint="Không bắt buộc">
                 <input value={newAssetForm.serialNumber} onChange={(e) => setNewAssetForm({ ...newAssetForm, serialNumber: e.target.value })} />
@@ -621,7 +622,7 @@ export default function AssetManagement() {
               <textarea rows="3" value={maintenanceForm.description} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, description: e.target.value })} required />
             </Field>
             <div className="asset-form-grid">
-              <Field label="Chi phí (VNĐ)"><input type="number" min="0" value={maintenanceForm.cost} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, cost: Number(e.target.value) })} /></Field>
+              <Field label="Chi phí (VNĐ)"><CurrencyInput min={0} value={maintenanceForm.cost} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, cost: Number(e.target.value || 0) })} /></Field>
               <Field label="Đơn vị thực hiện" hint="Tên nhà cung cấp / người sửa chữa"><input value={maintenanceForm.contractor} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, contractor: e.target.value })} /></Field>
             </div>
             <Field label="Ghi chú" hint="Không bắt buộc"><input value={maintenanceForm.note} onChange={(e) => setMaintenanceForm({ ...maintenanceForm, note: e.target.value })} /></Field>
@@ -655,7 +656,7 @@ export default function AssetManagement() {
               <Field label="Mặt hàng cần mua" hint="Tên mặt hàng hoặc thiết bị"><input value={newRequestForm.items[0].itemName} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], itemName: e.target.value }] })} required /></Field>
               <Field label="Số lượng"><input type="number" min="1" step="1" value={newRequestForm.items[0].quantity} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], quantity: e.target.value }] })} required /></Field>
               <Field label="Đơn vị tính"><input value={newRequestForm.items[0].unit} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], unit: e.target.value }] })} required /></Field>
-              <Field label="Đơn giá dự kiến (VNĐ)"><input type="number" min="0" step="1" value={newRequestForm.items[0].estimatedPrice} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], estimatedPrice: e.target.value }] })} /></Field>
+              <Field label="Đơn giá dự kiến (VNĐ)"><CurrencyInput min={0} value={newRequestForm.items[0].estimatedPrice} onChange={(e) => setNewRequestForm({ ...newRequestForm, items: [{ ...newRequestForm.items[0], estimatedPrice: e.target.value }] })} /></Field>
             </div>
             <div className="order-total-preview">
               <span>Tổng dự toán đề xuất</span>
@@ -683,7 +684,7 @@ export default function AssetManagement() {
                 <div className="asset-form-grid" key={`${item.itemName}-${index}`}>
                   <Field label="Mặt hàng"><input value={item.itemName} onChange={(event) => setOrderDraft({ ...orderDraft, items: orderDraft.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, itemName: event.target.value } : entry) })} required /></Field>
                   <Field label="Số lượng"><input type="number" min="1" max="100000" step="1" value={item.quantity} onChange={(event) => setOrderDraft({ ...orderDraft, items: orderDraft.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, quantity: Number(event.target.value) } : entry) })} required /></Field>
-                  <Field label="Đơn giá chốt (VNĐ)"><input type="number" min="0" max="100000000000" value={item.unitPrice} onChange={(event) => setOrderDraft({ ...orderDraft, items: orderDraft.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unitPrice: Number(event.target.value) } : entry) })} required /></Field>
+                  <Field label="Đơn giá chốt (VNĐ)"><CurrencyInput min={0} max={100000000000} value={item.unitPrice} onChange={(event) => setOrderDraft({ ...orderDraft, items: orderDraft.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, unitPrice: Number(event.target.value || 0) } : entry) })} required /></Field>
                 </div>
               ))}
             </div>

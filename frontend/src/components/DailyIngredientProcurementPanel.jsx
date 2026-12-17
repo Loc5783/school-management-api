@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './Icon';
+import CurrencyInput from './ui/CurrencyInput';
 import { confirmAction } from '../utils/confirmDialog';
 import {
   getDailyProcurementPlan,
@@ -535,15 +536,13 @@ export default function DailyIngredientProcurementPanel({
 
                     {canReceiveForDate && (
                       <td data-label="Đơn giá (VNĐ)">
-                        <input
-                          type="number"
+                        <CurrencyInput
                           className="ksc-input"
-                          min="0"
-                          step="500"
+                          min={0}
                           aria-label={`Đơn giá ${item.ingredientName}`}
                           value={line.costPerUnit ?? 0}
                           onChange={(e) => updateLine(key, { costPerUnit: e.target.value })}
-                          style={{ width: 108 }}
+                          style={{ width: 118 }}
                         />
                       </td>
                     )}

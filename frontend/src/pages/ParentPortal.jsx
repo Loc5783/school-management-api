@@ -253,6 +253,9 @@ export default function ParentPortal() {
       const list = res.data.data || [];
       setStudents(list);
       setSelectedId((current) => current || list[0]?._id || "");
+      if (list.length === 0) {
+        setState({ loading: false, error: "" });
+      }
     } catch (err) {
       setState({
         loading: false,

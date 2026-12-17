@@ -135,10 +135,12 @@ const BANNER_LEVEL_LABELS = {
 export default function SuperAdminSettingsPanel({
   initialSettings,
   schools = [],
+  totalSchools = 0,
   superUser = null,
   onSaved,
   onNavigateSection
 }) {
+  const effectiveTotalSchools = Math.max(Number(totalSchools) || 0, schools.length);
   const [form, setForm] = useState(() => mergeWithDefaults(initialSettings));
   const [savedSnapshot, setSavedSnapshot] = useState(() => mergeWithDefaults(initialSettings));
   const [loading, setLoading] = useState(!initialSettings);
@@ -1291,7 +1293,7 @@ export default function SuperAdminSettingsPanel({
             {savedSnapshot.branding.systemName || 'Kindexa'}
           </h3>
           <p style={{ margin: 0, fontSize: 12.2, color: '#64748b', lineHeight: 1.45 }}>
-            Cấu hình đang thực sự có hiệu lực trên máy chủ cho <strong>{schools.length} trường thành viên</strong>.
+            Cấu hình đang thực sự có hiệu lực trên máy chủ cho <strong>{effectiveTotalSchools} trường thành viên</strong>.
           </p>
 
           <div className="hn-summary-list">
@@ -1406,7 +1408,7 @@ export default function SuperAdminSettingsPanel({
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Icon name="classes" size={15} /> Quản lý Trường &amp; Account ({schools.length})
+                  <Icon name="classes" size={15} /> Quản lý Trường &amp; Account ({effectiveTotalSchools})
                 </span>
                 <Icon name="chevronRight" size={15} />
               </button>

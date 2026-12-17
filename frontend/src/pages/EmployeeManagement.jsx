@@ -6,6 +6,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import StudentPagination from '../components/StudentPagination';
 import StaffingPanel from '../components/StaffingPanel';
 import StudentTransferPanel from '../components/StudentTransferPanel';
@@ -658,16 +659,20 @@ export default function EmployeeManagement() {
         setFormError('Số CCCD/CMND phải gồm đúng 9 hoặc 12 chữ số.');
         return;
       }
-      const monthlySalary = salaryInMonth(form);
-      if (!Number.isSafeInteger(monthlySalary) || monthlySalary < 0) {
-        setModalSection('salary');
-        setFormError('Mức lương phải là số nguyên VND hợp lệ.');
-        return;
-      }
-      if (monthlySalary > 0 && monthlySalary < LOW_MONTHLY_SALARY && !form.lowMonthlySalaryConfirmed) {
-        setModalSection('salary');
-        setFormError('Hãy xác nhận rõ đây là lương theo tháng, hoặc đổi sang nhập tiền một công.');
-        return;
+      const monthlySalary = hideSalaryForViewer
+        ? Number(editingEmployee?.salaryConfig?.baseSalary || 0)
+        : salaryInMonth(form);
+      if (!hideSalaryForViewer) {
+        if (!Number.isSafeInteger(monthlySalary) || monthlySalary < 0) {
+          setModalSection('salary');
+          setFormError('Mức lương phải là số nguyên VND hợp lệ.');
+          return;
+        }
+        if (monthlySalary > 0 && monthlySalary < LOW_MONTHLY_SALARY && !form.lowMonthlySalaryConfirmed) {
+          setModalSection('salary');
+          setFormError('Hãy xác nhận rõ đây là lương theo tháng, hoặc đổi sang nhập tiền một công.');
+          return;
+        }
       }
       const isCreatingAccountInline = !editingEmployee && form.accountMode === 'create_new';
       if (isCreatingAccountInline) {
@@ -752,16 +757,21 @@ export default function EmployeeManagement() {
           : {}),
         salaryConfig: {
           ...(editingEmployee?.salaryConfig || {}),
-          baseSalary: monthlySalary,
-          positionAllowance: Math.max(0, Math.round(Number(form.positionAllowance || 0))),
-          lunchAllowance: Math.max(0, Math.round(Number(form.lunchAllowance || 0))),
+          ...(hideSalaryForViewer
+            ? {}
+            : {
+              baseSalary: monthlySalary,
+              positionAllowance: Math.max(0, Math.round(Number(form.positionAllowance || 0))),
+              lunchAllowance: Math.max(0, Math.round(Number(form.lunchAllowance || 0))),
+              lowMonthlySalaryConfirmed:
+                monthlySalary > 0 && monthlySalary < LOW_MONTHLY_SALARY ? form.lowMonthlySalaryConfirmed : false
+            }),
           bankAccount: {
             bankName: String(form.bankName || '').trim(),
             accountNumber: String(form.accountNumber || '').trim(),
             accountHolder: String(form.accountHolder || '').trim().toUpperCase()
           },
-          standardWorkDays: Number(form.standardWorkDays),
-          lowMonthlySalaryConfirmed: monthlySalary > 0 && monthlySalary < LOW_MONTHLY_SALARY ? form.lowMonthlySalaryConfirmed : false
+          standardWorkDays: Number(form.standardWorkDays)
         }
       };
       let savedRes;
@@ -1884,12 +1894,12 @@ export default function EmployeeManagement() {
             <nav className="hr-modern-tabs" role="tablist">
               {[
                 ['identity', '1. Cá nhân & CCCD', 'users', null],
-                ['work', '2. Công tác, Bằng cấp & Sức khỏe', 'classes', null],
+                ['work', '2. Công tác & Bằng cấp', 'classes', null],
                 ['family', '3. Gia đình & Khẩn cấp', 'phone', null],
-                ['salary', '4. Lương & Ngân hàng', 'money', null],
+                ['salary', hideSalaryForViewer ? '4. Công & Ngân hàng' : '4. Lương & Ngân hàng', 'money', null],
                 [
                   'multimedia',
-                  '5. Đa phương tiện & Minh chứng',
+                  '5. Hồ sơ đính kèm',
                   'image',
                   (editingEmployee?.mediaAttachments?.length || 0) + pendingMediaQueue.length
                 ]
@@ -2353,15 +2363,17 @@ export default function EmployeeManagement() {
                             ? ` — tự động đồng bộ vai trò & giao diện cho tài khoản @${editingEmployee.userId.username}.`
                             : '.'}
                         </div>
-                        <button
-                          type="button"
-                          data-no-progress="true"
-                          className="button button-secondary"
-                          style={{ minHeight: 34, fontSize: 12 }}
-                          onClick={() => setModalSection('salary')}
-                        >
-                          Điều chỉnh lương &amp; phụ cấp →
-                        </button>
+                        {!hideSalaryForViewer && (
+                          <button
+                            type="button"
+                            data-no-progress="true"
+                            className="button button-secondary"
+                            style={{ minHeight: 34, fontSize: 12 }}
+                            onClick={() => setModalSection('salary')}
+                          >
+                            Điều chỉnh lương &amp; phụ cấp →
+                          </button>
+                        )}
                       </div>
 
                       <label style={{ margin: 0 }}>
@@ -2667,84 +2679,96 @@ export default function EmployeeManagement() {
               {/* PHẦN 4: MỨC LƯƠNG, PHỤ CẤP & TÀI KHOẢN NGÂN HÀNG */}
               {modalSection === 'salary' && (
                 <div className="student-form-grid">
-                  <div
-                    className="form-wide"
-                    style={{
-                      padding: '12px 16px',
-                      borderRadius: 12,
-                      background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
-                      border: '1px solid #86efac',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 10
-                    }}
-                  >
-                    <div>
-                      <small style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#15803d' }}>
-                        TỔNG THU NHẬP ĐỊNH MỨC THÁNG (LƯƠNG CB + PHỤ CẤP)
-                      </small>
-                      <strong style={{ fontSize: 18, color: '#14532d' }}>
-                        {money(
-                          salaryInMonth(form) +
-                          Math.max(0, Number(form.positionAllowance || 0)) +
-                          Math.max(0, Number(form.lunchAllowance || 0))
-                        )}
-                      </strong>
-                    </div>
-                    <span style={{ fontSize: 12.5, color: '#166534' }}>
-                      Tự động ẩn <code>***</code> trên bảng chung sau khi lưu
-                    </span>
-                  </div>
-
-                  <label>
-                    Đơn vị nhập lương
-                    <select
-                      value={form.salaryUnit}
-                      onChange={(e) => setForm({ ...form, salaryUnit: e.target.value, baseSalary: '', lowMonthlySalaryConfirmed: false })}
+                  {hideSalaryForViewer ? (
+                    <div
+                      className="form-wide"
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: 12,
+                        background: '#FAF3DF',
+                        border: '1px solid #DFD3B6',
+                        color: '#3B4E40',
+                        fontSize: 13
+                      }}
                     >
-                      <option value="monthly">Lương theo tháng</option>
-                      <option value="daily">Tiền một công</option>
-                    </select>
-                  </label>
-                  <label>
-                    {form.salaryUnit === 'daily' ? 'Tiền một công (VNĐ)' : 'Lương cơ bản / tháng (VNĐ)'}
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={form.baseSalary}
-                      onChange={(e) => setForm({ ...form, baseSalary: e.target.value, lowMonthlySalaryConfirmed: false })}
-                      placeholder="0"
-                    />
-                    <small>
-                      {form.salaryUnit === 'daily'
-                        ? `Quy đổi: ${money(salaryInMonth(form))}/tháng`
-                        : `~${money(Number(form.baseSalary || 0) / Number(form.standardWorkDays || 26))}/công`}
-                    </small>
-                  </label>
+                      <strong>Phân quyền bảo mật tiền lương:</strong> Bộ phận Nhân sự (HR) chỉ cập nhật số công chuẩn và tài khoản ngân hàng nhận lương. Định mức lương &amp; phụ cấp do bộ phận Kế toán và Ban Giám hiệu quản lý riêng.
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        className="form-wide"
+                        style={{
+                          padding: '12px 16px',
+                          borderRadius: 12,
+                          background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
+                          border: '1px solid #86efac',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 10
+                        }}
+                      >
+                        <div>
+                          <small style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#15803d' }}>
+                            TỔNG THU NHẬP ĐỊNH MỨC THÁNG (LƯƠNG CB + PHỤ CẤP)
+                          </small>
+                          <strong style={{ fontSize: 18, color: '#14532d' }}>
+                            {money(
+                              salaryInMonth(form) +
+                              Math.max(0, Number(form.positionAllowance || 0)) +
+                              Math.max(0, Number(form.lunchAllowance || 0))
+                            )}
+                          </strong>
+                        </div>
+                        <span style={{ fontSize: 12.5, color: '#166534' }}>
+                          Tự động ẩn <code>***</code> trên bảng chung sau khi lưu
+                        </span>
+                      </div>
 
-                  <label>
-                    Phụ cấp chức vụ / tháng (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="10000"
-                      value={form.positionAllowance}
-                      onChange={(e) => setForm({ ...form, positionAllowance: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Phụ cấp ăn trưa / tháng (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="10000"
-                      value={form.lunchAllowance}
-                      onChange={(e) => setForm({ ...form, lunchAllowance: e.target.value })}
-                    />
-                  </label>
+                      <label>
+                        Đơn vị nhập lương
+                        <select
+                          value={form.salaryUnit}
+                          onChange={(e) => setForm({ ...form, salaryUnit: e.target.value, baseSalary: '', lowMonthlySalaryConfirmed: false })}
+                        >
+                          <option value="monthly">Lương theo tháng</option>
+                          <option value="daily">Tiền một công</option>
+                        </select>
+                      </label>
+                      <label>
+                        {form.salaryUnit === 'daily' ? 'Tiền một công (VNĐ)' : 'Lương cơ bản / tháng (VNĐ)'}
+                        <CurrencyInput
+                          min={0}
+                          value={form.baseSalary}
+                          onChange={(e) => setForm({ ...form, baseSalary: e.target.value, lowMonthlySalaryConfirmed: false })}
+                          placeholder="0"
+                        />
+                        <small>
+                          {form.salaryUnit === 'daily'
+                            ? `Quy đổi: ${money(salaryInMonth(form))}/tháng`
+                            : `~${money(Number(form.baseSalary || 0) / Number(form.standardWorkDays || 26))}/công`}
+                        </small>
+                      </label>
+
+                      <label>
+                        Phụ cấp chức vụ / tháng (VNĐ)
+                        <CurrencyInput
+                          min={0}
+                          value={form.positionAllowance}
+                          onChange={(e) => setForm({ ...form, positionAllowance: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Phụ cấp ăn trưa / tháng (VNĐ)
+                        <CurrencyInput
+                          min={0}
+                          value={form.lunchAllowance}
+                          onChange={(e) => setForm({ ...form, lunchAllowance: e.target.value })}
+                        />
+                      </label>
+                    </>
+                  )}
 
                   <label>
                     Số công chuẩn mỗi tháng
@@ -2788,7 +2812,7 @@ export default function EmployeeManagement() {
                     />
                   </label>
 
-                  {salaryInMonth(form) > 0 && salaryInMonth(form) < LOW_MONTHLY_SALARY && (
+                  {!hideSalaryForViewer && salaryInMonth(form) > 0 && salaryInMonth(form) < LOW_MONTHLY_SALARY && (
                     <div className="form-wide salary-unit-warning">
                       <strong>Kiểm tra đơn vị lương</strong>
                       <p>

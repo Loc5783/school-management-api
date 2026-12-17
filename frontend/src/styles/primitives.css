@@ -316,3 +316,21 @@
   gap: 8px;
   margin-top: 6px;
 }
+
+/* ==========================================================================
+ * 5. CHUẨN HÓA ĐƯỜNG KẺ BẢNG (CHỐNG LỆCH BORDER-BOTTOM & VỠ COLSPAN)
+ * ========================================================================== */
+.data-table th,
+.data-table td,
+.report-table th,
+.report-table td {
+  display: table-cell;
+  vertical-align: middle;
+}
+
+.data-table td:first-child > .student-avatar,
+.report-table td:first-child > .student-avatar {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-right: 9px;
+}

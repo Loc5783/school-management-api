@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
+import CurrencyInput from './ui/CurrencyInput';
 import {
   AddonAdoptionChart,
   PlatformGrowthTimelineChart,
@@ -432,12 +433,10 @@ export default function SuperAdminUsageAnalyticsPanel({
                 Đơn giá Gói Nền chuẩn / 1 Học sinh / Năm (VND) *
               </label>
               <div className="hn-input-suffix-wrap">
-                <input
+                <CurrencyInput
                   id="cfg-base-stu-price"
-                  type="number"
-                  min={10000}
+                  min={0}
                   max={50000000}
-                  step={5000}
                   required
                   value={pricingDraft.basePricePerStudentYear}
                   onChange={(e) =>
@@ -495,11 +494,9 @@ export default function SuperAdminUsageAnalyticsPanel({
                       <option value="per_student_year">Add-on: đ / HS / năm</option>
                       <option value="flat_school_year">Add-on: đ / Trường / năm</option>
                     </select>
-                    <input
-                      type="number"
+                    <CurrencyInput
                       min={0}
                       disabled={isIncluded}
-                      step={addon.pricingMode === 'flat_school_year' ? 50000 : 1000}
                       value={isIncluded ? 0 : addon.price}
                       onChange={(e) => handleAddonDraftChange(addon.moduleKey, 'price', e.target.value)}
                     />
@@ -648,6 +645,7 @@ export default function SuperAdminUsageAnalyticsPanel({
             coreArr={summary.totalCoreArr || 0}
             perStudentAddonArr={summary.totalPerStudentAddonArr || 0}
             flatAddonArr={summary.totalFlatAddonArr || 0}
+            netArr={summary.totalEstimatedArr || 0}
             potentialTrialArr={summary.totalPotentialTrialArr || 0}
           />
         </section>

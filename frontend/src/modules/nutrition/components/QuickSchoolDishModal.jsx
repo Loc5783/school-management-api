@@ -249,16 +249,17 @@ export default function QuickSchoolDishModal({
 
             <label>
               Định lượng 1 trẻ (g/ml) &amp; Vùng miền
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(115px, 1fr) minmax(110px, 1fr)', gap: 6 }}>
                 <input
                   type="number"
                   min="15"
                   max="600"
                   value={servingSizeInput}
                   onChange={(e) => setServingSizeInput(e.target.value)}
-                  placeholder="Tự tính g/ml"
+                  placeholder="VD: 180 g/ml"
+                  style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}
                 />
-                <select value={region} onChange={(e) => setRegion(e.target.value)}>
+                <select value={region} onChange={(e) => setRegion(e.target.value)} style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
                   {REGION_OPTIONS_VI.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}

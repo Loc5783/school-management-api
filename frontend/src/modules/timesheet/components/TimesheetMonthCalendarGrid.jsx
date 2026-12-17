@@ -79,11 +79,32 @@ export default function TimesheetMonthCalendarGrid({
               >
                 <div className="kx-ts-cal-cell-top">
                   <strong className="kx-ts-cal-daynum">{dayNum}</strong>
-                  {day.dailyCong > 0 ? (
-                    <span className="kx-ts-cal-cong">{day.dailyCong} công</span>
-                  ) : day.isSunday ? (
-                    <span className="kx-ts-cal-subtag">CN</span>
-                  ) : null}
+                  <div className="kx-ts-cal-top-badges">
+                    {day.dailyCong > 0 ? (
+                      <span className="kx-ts-cal-cong">{day.dailyCong} công</span>
+                    ) : day.isSunday ? (
+                      <span className="kx-ts-cal-subtag">CN</span>
+                    ) : null}
+                    {showEdit && (
+                      <button
+                        type="button"
+                        className="kx-ts-cal-action"
+                        onClick={() => onOverrideDay?.(day)}
+                        title={`Sửa giờ ngày ${day.dayLabel}`}
+                      >
+                        Sửa
+                      </button>
+                    )}
+                    {showRequest && (
+                      <button
+                        type="button"
+                        className="kx-ts-cal-action is-amber"
+                        onClick={() => onCorrectionDay?.(day)}
+                      >
+                        Bù công
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {hasTime ? (
@@ -101,25 +122,6 @@ export default function TimesheetMonthCalendarGrid({
                   <span className="kx-ts-cal-status" title={day.note || day.statusLabel}>
                     {day.statusLabel}
                   </span>
-                  {showEdit && (
-                    <button
-                      type="button"
-                      className="kx-ts-cal-action"
-                      onClick={() => onOverrideDay?.(day)}
-                      title={`Sửa giờ ngày ${day.dayLabel}`}
-                    >
-                      Sửa
-                    </button>
-                  )}
-                  {showRequest && (
-                    <button
-                      type="button"
-                      className="kx-ts-cal-action is-amber"
-                      onClick={() => onCorrectionDay?.(day)}
-                    >
-                      Bù công
-                    </button>
-                  )}
                 </div>
               </div>
             );

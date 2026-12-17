@@ -796,10 +796,10 @@
   margin: 0 !important;
 }
 
-/* Thanh 3 Tab điều hướng gọn rõ ngay dưới Header Modal */
+/* Thanh 3-4 Tab điều hướng gọn rõ trên cùng 1 hàng ngay dưới Header Modal */
 .sa-modal-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 6px;
   padding: 5px;
   margin-bottom: 14px;

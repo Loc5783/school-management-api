@@ -11,6 +11,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import CurrencyInput from './ui/CurrencyInput';
 import {
   approveKitchenRequest,
   createEquipment,
@@ -874,9 +875,8 @@ export default function KitchenEquipmentPanel({
                           }))
                         }
                       />
-                      <input
-                        type="number"
-                        min="0"
+                      <CurrencyInput
+                        min={0}
                         placeholder="Dự toán (đ)"
                         value={item.estimatedCost}
                         onChange={(e) =>

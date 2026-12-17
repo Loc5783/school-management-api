@@ -33,6 +33,8 @@ import {
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
+import CurrencyInput from '../components/ui/CurrencyInput';
+import { TuitionAdjustmentModal, TuitionPaymentModal } from '../modules/finance';
 import Icon from '../components/Icon';
 import FeeSchedulePanel from '../components/FeeSchedulePanel';
 import FinanceExcelImportModal from '../components/FinanceExcelImportModal';
@@ -1168,15 +1170,35 @@ export default function FinanceManagement() {
                   >
                     ‹ Tháng trước
                   </button>
-                  <input
-                    type="month"
+                  <select
+                    className="finance-class-select"
                     aria-label="Chọn tháng thu học phí"
-                    value={periodToMonthInput(filters.period)}
+                    style={{ minWidth: 118 }}
+                    value={Number(String(filters.period || '').split('-')[0]) || new Date().getMonth() + 1}
                     onChange={(e) => {
-                      const nextPeriod = monthInputToPeriod(e.target.value);
-                      if (nextPeriod) updateSharedPeriod(nextPeriod);
+                      const [, yyyy] = String(filters.period || '').split('-');
+                      const nextMm = String(e.target.value).padStart(2, '0');
+                      updateSharedPeriod(`${nextMm}-${yyyy || new Date().getFullYear()}`);
                     }}
-                  />
+                  >
+                    {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                      <option key={m} value={m}>Tháng {m}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="finance-class-select"
+                    aria-label="Chọn năm thu học phí"
+                    style={{ minWidth: 116 }}
+                    value={Number(String(filters.period || '').split('-')[1]) || new Date().getFullYear()}
+                    onChange={(e) => {
+                      const [mm] = String(filters.period || '').split('-');
+                      updateSharedPeriod(`${mm || '01'}-${e.target.value}`);
+                    }}
+                  >
+                    {Array.from({ length: 7 }, (_, idx) => new Date().getFullYear() - 3 + idx).map((y) => (
+                      <option key={y} value={y}>Năm {y}</option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     className="finance-step-btn"
@@ -1187,24 +1209,6 @@ export default function FinanceManagement() {
                   </button>
                 </div>
               </div>
-
-              <label className="finance-control-group">
-                <span>Phân hiệu</span>
-                <select
-                  className="finance-class-select"
-                  aria-label="Lọc theo phân hiệu"
-                  value={filters.campus}
-                  onChange={(e) => updateSharedCampus(e.target.value)}
-                  style={{ minWidth: 175 }}
-                >
-                  <option value="">Tất cả phân hiệu ({campusOptions.length})</option>
-                  {campusOptions.map((campusName) => (
-                    <option key={campusName} value={campusName}>
-                      {campusName}
-                    </option>
-                  ))}
-                </select>
-              </label>
 
               <label className="finance-control-group">
                 <span>Phạm vi lớp học</span>
@@ -1511,7 +1515,7 @@ export default function FinanceManagement() {
                                   </span>
                                 </div>
                               </td>
-                              <td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
                                 <strong>{item.period}</strong>
                               </td>
                               <td>
@@ -1565,21 +1569,17 @@ export default function FinanceManagement() {
                                       {canManageInvoices ? 'Điều chỉnh' : 'LS điều chỉnh'}
                                     </button>
                                   )}
-                                  {canCancel && item.status !== 'cancelled' && (
+                                  {canCancel && item.status !== 'cancelled' && !cannotDirectCancel && (
                                     <button
                                       type="button"
                                       className="button button-danger"
                                       style={{ minHeight: 34, padding: '0 10px', fontSize: 12.5, whiteSpace: 'nowrap' }}
-                                      disabled={Boolean(cancellingId) || cannotDirectCancel}
-                                      title={
-                                        cannotDirectCancel
-                                          ? 'Phiếu đã phát sinh thu tiền hoặc không ở trạng thái Chưa nộp nên không thể hủy trực tiếp'
-                                          : 'Hủy phiếu thu chưa phát sinh giao dịch'
-                                      }
+                                      disabled={Boolean(cancellingId)}
+                                      title="Hủy phiếu thu chưa phát sinh giao dịch"
                                       aria-busy={cancellingId === item._id}
                                       onClick={() => handleRequestCancel(item)}
                                     >
-                                      {cancellingId === item._id ? 'Đang hủy...' : 'Hủy phiếu'}
+                                      {cancellingId === item._id ? 'Đang hủy...' : 'Hủy'}
                                     </button>
                                   )}
                                 </div>
@@ -1781,10 +1781,10 @@ export default function FinanceManagement() {
                                 </span>
                               </div>
                             </td>
-                            <td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
                               <strong>{item.period}</strong>
                             </td>
-                            <td>{dateText(item.dueDate)}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>{dateText(item.dueDate)}</td>
                             <td>
                               <span className="finance-money">{money(item.totalAmount)}</span>
                             </td>
@@ -2601,12 +2601,11 @@ export default function FinanceManagement() {
 
               <label>
                 Học phí chính (VNĐ) *
-                <input
-                  type="number"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={form.tuitionBase}
                   onChange={(e) => setForm({ ...form, tuitionBase: e.target.value })}
-                  placeholder="VD: 1500000"
+                  placeholder="VD: 1.500.000"
                   required
                 />
                 <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.tuitionBase)}</small>
@@ -2614,24 +2613,22 @@ export default function FinanceManagement() {
 
               <label>
                 Tiền ăn bán trú trọn tháng (VNĐ)
-                <input
-                  type="number"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={form.mealFee}
                   onChange={(e) => {
                     setStudentCreditOverrides({});
                     setForm({ ...form, mealFee: e.target.value });
                   }}
-                  placeholder="VD: 600000"
+                  placeholder="VD: 600.000"
                 />
                 <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.mealFee)}</small>
               </label>
 
               <label>
                 Tiền xe đưa đón (VNĐ)
-                <input
-                  type="number"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={form.busFee}
                   onChange={(e) => setForm({ ...form, busFee: e.target.value })}
                 />
@@ -2640,21 +2637,19 @@ export default function FinanceManagement() {
 
               <label>
                 Khoản thu định kỳ khác (VNĐ)
-                <input
-                  type="number"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={form.extraFee}
                   onChange={(e) => setForm({ ...form, extraFee: e.target.value })}
-                  placeholder="Năng khiếu, bán trú chiều..."
+                  placeholder="VD: 300.000"
                 />
                 <small>{money(form.extraFee)}</small>
               </label>
 
               <label>
                 Miễn giảm chung (VNĐ)
-                <input
-                  type="number"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={form.discount}
                   onChange={(e) => setForm({ ...form, discount: e.target.value })}
                 />
@@ -2735,10 +2730,8 @@ export default function FinanceManagement() {
                     </label>
                     <label>
                       Đơn giá hoàn ăn / 1 ngày nghỉ có phép (VNĐ)
-                      <input
-                        type="number"
-                        min="0"
-                        step="1000"
+                      <CurrencyInput
+                        min={0}
                         value={form.dailyMealCreditRate}
                         onChange={(e) => {
                           setStudentCreditOverrides({});
@@ -2747,7 +2740,7 @@ export default function FinanceManagement() {
                         placeholder={
                           Number(form.mealFee) > 0
                             ? `Tự tính: ${new Intl.NumberFormat('vi-VN').format(Math.round(Number(form.mealFee) / 22))} đ/ngày`
-                            : 'VD: 35000'
+                            : 'VD: 35.000'
                         }
                       />
                       <small>Để trống để tự chia Tiền ăn / 22 ngày chuẩn, hoặc nhập mức hoàn ăn cố định của trường.</small>
@@ -2770,10 +2763,9 @@ export default function FinanceManagement() {
                       placeholder="Tên khoản thu, ví dụ: Đồng phục"
                       required
                     />
-                    <input
+                    <CurrencyInput
                       aria-label={`Số tiền khoản thu thêm ${index + 1}`}
-                      type="number"
-                      min="1"
+                      min={1}
                       value={item.amount}
                       onChange={(e) => updateAdditionalItem(index, 'amount', e.target.value)}
                       placeholder="Số tiền (VNĐ)"
@@ -3023,11 +3015,9 @@ export default function FinanceManagement() {
                                 )}
                               </td>
                               <td>
-                                <input
-                                  type="number"
-                                  min="0"
+                                <CurrencyInput
+                                  min={0}
                                   max={row.rowBase}
-                                  step="1000"
                                   disabled={row.alreadyIssued}
                                   value={inputVal}
                                   onChange={(e) =>
@@ -3155,12 +3145,11 @@ export default function FinanceManagement() {
                 </label>
                 <label>
                   Số tiền / học sinh (VNĐ)
-                  <input
-                    type="number"
-                    min="1"
+                  <CurrencyInput
+                    min={1}
                     value={bulkItem.amount}
                     onChange={(e) => setBulkItem({ ...bulkItem, amount: e.target.value })}
-                    placeholder="100000"
+                    placeholder="100.000"
                     required
                   />
                 </label>
@@ -3383,389 +3372,49 @@ export default function FinanceManagement() {
         )}
 
       {/* Modal Thu tiền học phí (Kế toán / Admin) */}
-      {payment &&
-        createPortal(
-          <div className="modal-backdrop">
-            <form className="content-card student-form" onSubmit={submitPayment}>
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">GHI NHẬN THU HỌC PHÍ</p>
-                  <h2>
-                    {getSafeStudentName(payment.invoice)} · Kỳ {payment.invoice.period}
-                  </h2>
-                  <p>
-                    Số tiền còn phải thu:{' '}
-                    <strong>{money(payment.invoice.totalAmount - payment.invoice.paidAmount)}</strong>
-                  </p>
-                </div>
-                <div className="classroom-actions">
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={handleExportPayments}
-                    disabled={exporting}
-                  >
-                    <Icon name="download" size={16} />
-                    {exporting ? 'Đang xuất...' : 'Xuất Excel'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => setPayment(null)}
-                    disabled={paymentSubmitting}
-                  >
-                    Đóng
-                  </button>
-                </div>
-              </div>
-              {paymentError && (
-                <div className="form-error" role="alert">
-                  {paymentError}
-                </div>
-              )}
-              <div className="student-form-grid">
-                <label>
-                  Số tiền thu lần này (VNĐ)
-                  <input
-                    type="number"
-                    min="1"
-                    max={payment.invoice.totalAmount - payment.invoice.paidAmount}
-                    value={payment.amount}
-                    onChange={(e) => changePayment('amount', e.target.value)}
-                    required
-                  />
-                </label>
-                <label>
-                  Phương thức thanh toán
-                  <select value={payment.method} onChange={(e) => changePayment('method', e.target.value)}>
-                    <option value="cash">Tiền mặt</option>
-                    <option value="bank_transfer">Chuyển khoản ngân hàng</option>
-                    <option value="ewallet">Ví điện tử</option>
-                  </select>
-                </label>
-                {payment.method !== 'cash' && (
-                  <label className="form-wide">
-                    Mã giao dịch để đối soát sao kê
-                    <input
-                      value={payment.txnRef}
-                      onChange={(e) => changePayment('txnRef', e.target.value)}
-                      placeholder="Nhập mã giao dịch trên sao kê / ví điện tử"
-                      maxLength="120"
-                      required
-                    />
-                  </label>
-                )}
-                <label className="form-wide">
-                  Ghi chú thu tiền
-                  <input
-                    value={payment.note}
-                    onChange={(e) => changePayment('note', e.target.value)}
-                    placeholder="Ví dụ: Phụ huynh nộp tại phòng Kế toán"
-                  />
-                </label>
-              </div>
-              <div className="form-actions">
-                <button className="button button-primary" disabled={paymentSubmitting}>
-                  {paymentSubmitting ? 'Đang ghi nhận...' : 'Xác nhận thu tiền'}
-                </button>
-              </div>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Số biên lai</th>
-                      <th>Ngày thu</th>
-                      <th>Số tiền</th>
-                      <th>Đối soát</th>
-                      <th>Biên lai</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payments.map((item) => (
-                      <tr key={item._id}>
-                        <td>{item.receiptNumber || `PT-${String(item._id || '').slice(-6).toUpperCase()}`}</td>
-                        <td>{dateText(item.paidAt)}</td>
-                        <td>
-                          <span className="finance-money paid">{money(item.amount)}</span>
-                        </td>
-                        <td>{item.txnRef || (item.method === 'cash' ? 'Tiền mặt' : 'Chưa có mã')}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="button button-secondary"
-                            onClick={() => openReceipt(item._id)}
-                          >
-                            Xem biên lai
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {!payments.length && (
-                      <tr>
-                        <td colSpan="5" className="history-empty">
-                          Chưa có lần thu tiền nào trước đó.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </form>
-          </div>,
-          document.body
-        )}
+      <TuitionPaymentModal
+        payment={payment}
+        payments={payments}
+        paymentError={paymentError}
+        paymentSubmitting={paymentSubmitting}
+        exporting={exporting}
+        onChangeField={changePayment}
+        onSubmit={submitPayment}
+        onClose={() => setPayment(null)}
+        onExportPayments={handleExportPayments}
+        onOpenReceipt={openReceipt}
+        getSafeStudentName={getSafeStudentName}
+        money={money}
+        dateText={dateText}
+      />
 
       {/* Modal Lịch sử Điều chỉnh & Hồ sơ Hoàn phí của từng Phiếu thu */}
-      {adjustment &&
-        createPortal(
-          <div className="modal-backdrop">
-            <div className="content-card student-form" style={{ width: 'min(760px, 100%)' }}>
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">LỊCH SỬ ĐIỀU CHỈNH & HOÀN PHÍ</p>
-                  <h2>
-                    {getSafeStudentName(adjustment)} · Kỳ {adjustment.period}
-                  </h2>
-                  <p>
-                    Quy trình hoàn phí: Kế toán lập đề nghị ➔ Hiệu trưởng phê duyệt ➔ Kế toán chi trả & ghi số chứng từ.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={adjustmentSubmitting}
-                  onClick={() => {
-                    adjustmentKey.current = null;
-                    setAdjustment(null);
-                  }}
-                >
-                  Đóng
-                </button>
-              </div>
-              {error && (
-                <div className="form-error" role="alert">
-                  {error}
-                </div>
-              )}
-              {canManageInvoices && (
-                <form onSubmit={submitAdjustment}>
-                  <div className="student-form-grid">
-                    <label>
-                      Loại nghiệp vụ điều chỉnh
-                      <select
-                        value={adjustmentForm.type}
-                        onChange={(e) => changeAdjustment({ type: e.target.value })}
-                      >
-                        <option value="discount">Giảm trừ học phí</option>
-                        <option value="surcharge">Thu thêm khoản phát sinh</option>
-                        <option value="refund">Lập đề nghị hoàn tiền trình Hiệu trưởng</option>
-                      </select>
-                    </label>
-                    <label>
-                      Số tiền (VNĐ)
-                      <input
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={adjustmentForm.amount}
-                        onChange={(e) => changeAdjustment({ amount: e.target.value })}
-                        required
-                      />
-                    </label>
-                    <label className="form-wide">
-                      Lý do chi tiết (tối thiểu 5 ký tự)
-                      <textarea
-                        value={adjustmentForm.reason}
-                        onChange={(e) => changeAdjustment({ reason: e.target.value })}
-                        minLength="5"
-                        maxLength="1000"
-                        required
-                      />
-                    </label>
-                  </div>
-                  <div className="form-actions">
-                    <button className="button button-primary" disabled={adjustmentSubmitting}>
-                      {adjustmentSubmitting
-                        ? 'Đang lưu...'
-                        : adjustmentForm.type === 'refund'
-                          ? 'Gửi đề nghị trình Hiệu trưởng duyệt'
-                          : 'Lưu điều chỉnh'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              <div className="table-wrap" style={{ marginTop: 14 }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Ngày ghi nhận</th>
-                      <th>Nghiệp vụ</th>
-                      <th>Số tiền</th>
-                      <th>Lý do</th>
-                      <th>Người thực hiện</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {adjustments.map((item) => (
-                      <tr key={item._id}>
-                        <td>{dateText(item.paidAt || item.createdAt)}</td>
-                        <td>
-                          <strong>{ADJUSTMENT_TEXT[item.type] || item.type}</strong>
-                        </td>
-                        <td>
-                          <span className="finance-money">{money(item.amount)}</span>
-                        </td>
-                        <td>{item.reason}</td>
-                        <td>{item.recordedByName}</td>
-                      </tr>
-                    ))}
-                    {!adjustments.length && (
-                      <tr>
-                        <td colSpan="5" className="history-empty">
-                          Phiếu thu này chưa có biến động điều chỉnh nào.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="card-heading" style={{ paddingLeft: 0, paddingRight: 0 }}>
-                <div>
-                  <p className="card-kicker">ĐỀ NGHỊ HOÀN PHÍ CỦA PHIẾU NÀY</p>
-                  <h3>Trạng thái xét duyệt & chi trả</h3>
-                </div>
-              </div>
-
-              {refundRequests.map((request) => (
-                <div
-                  key={request._id}
-                  className="content-card"
-                  style={{ padding: 16, marginBottom: 12, border: '1.5px solid #DFD3B6' }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <strong style={{ fontSize: 16, color: '#0f172a' }}>
-                      Đề nghị hoàn: {money(request.amount)}
-                    </strong>
-                    <span
-                      className={`finance-badge ${
-                        request.status === 'paid'
-                          ? 'is-paid'
-                          : request.status === 'approved'
-                            ? 'is-approved'
-                            : request.status === 'rejected'
-                              ? 'is-unpaid'
-                              : 'is-partial'
-                      }`}
-                    >
-                      {REFUND_STATUS_TEXT[request.status] || request.status}
-                    </span>
-                  </div>
-                  <p style={{ margin: '8px 0', color: '#1e293b', fontSize: 14 }}>
-                    <strong>Lý do:</strong> {request.reason} · <strong>Người trình:</strong> {request.requestedByName} (
-                    {dateText(request.createdAt)})
-                  </p>
-                  {request.reviewedByName && (
-                    <p style={{ margin: '4px 0 8px', color: '#334155', fontSize: 13.5 }}>
-                      <strong>Người duyệt:</strong> {request.reviewedByName} · Ghi chú:{' '}
-                      {request.reviewNote || 'Không ghi chú'}
-                    </p>
-                  )}
-
-                  {request.status === 'pending' && canReviewRefund && (
-                    <div style={{ marginTop: 10 }}>
-                      <label>
-                        Ghi chú phê duyệt hoặc lý do từ chối (tối thiểu 5 ký tự nếu từ chối)
-                        <input
-                          maxLength="500"
-                          value={refundReviewNote}
-                          onChange={(event) => setRefundReviewNote(event.target.value)}
-                        />
-                      </label>
-                      <div className="form-actions">
-                        <button
-                          type="button"
-                          className="button button-danger"
-                          disabled={adjustmentSubmitting}
-                          onClick={() => reviewRefundInModal(request, 'rejected')}
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          className="button button-approve-solid"
-                          disabled={adjustmentSubmitting}
-                          onClick={() => reviewRefundInModal(request, 'approved')}
-                        >
-                          Đồng ý duyệt hoàn phí
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {request.status === 'approved' && canManageInvoices && (
-                    <div className="student-form-grid" style={{ marginTop: 12 }}>
-                      <label>
-                        Ngày chi thực tế
-                        <input
-                          type="date"
-                          max={schoolToday()}
-                          value={adjustmentForm.paidDate}
-                          onChange={(event) => changeAdjustment({ paidDate: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        Phương thức chi
-                        <select
-                          value={adjustmentForm.method}
-                          onChange={(event) => changeAdjustment({ method: event.target.value, transactionRef: '' })}
-                        >
-                          <option value="bank_transfer">Chuyển khoản ngân hàng</option>
-                          <option value="cash">Tiền mặt</option>
-                        </select>
-                      </label>
-                      <label>
-                        Số chứng từ chi *
-                        <input
-                          maxLength="120"
-                          placeholder="VD: PC-2026-015"
-                          value={adjustmentForm.documentNumber}
-                          onChange={(event) => changeAdjustment({ documentNumber: event.target.value })}
-                        />
-                      </label>
-                      {adjustmentForm.method === 'bank_transfer' && (
-                        <label>
-                          Mã giao dịch ngân hàng *
-                          <input
-                            maxLength="120"
-                            placeholder="Mã trên sao kê ngân hàng"
-                            value={adjustmentForm.transactionRef}
-                            onChange={(event) => changeAdjustment({ transactionRef: event.target.value })}
-                          />
-                        </label>
-                      )}
-                      <div className="form-actions form-wide">
-                        <button
-                          type="button"
-                          className="button button-primary"
-                          disabled={adjustmentSubmitting}
-                          onClick={() => payRefund(request)}
-                        >
-                          Xác nhận đã chi trả cho phụ huynh
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {!refundRequests.length && (
-                <p style={{ color: '#334155', fontSize: 14 }}>Chưa có đề nghị hoàn phí nào cho phiếu thu này.</p>
-              )}
-            </div>
-          </div>,
-          document.body
-        )}
+      <TuitionAdjustmentModal
+        adjustment={adjustment}
+        adjustmentForm={adjustmentForm}
+        adjustments={adjustments}
+        refundRequests={refundRequests}
+        error={error}
+        adjustmentSubmitting={adjustmentSubmitting}
+        canManageInvoices={canManageInvoices}
+        canReviewRefund={canReviewRefund}
+        refundReviewNote={refundReviewNote}
+        onRefundReviewNoteChange={setRefundReviewNote}
+        onChangeAdjustment={changeAdjustment}
+        onSubmitAdjustment={submitAdjustment}
+        onReviewRefund={reviewRefundInModal}
+        onPayRefund={payRefund}
+        onClose={() => {
+          adjustmentKey.current = null;
+          setAdjustment(null);
+        }}
+        adjustmentText={ADJUSTMENT_TEXT}
+        refundStatusText={REFUND_STATUS_TEXT}
+        getSafeStudentName={getSafeStudentName}
+        money={money}
+        dateText={dateText}
+        maxPaidDate={schoolToday()}
+      />
 
       {/* Modal Biên lai Thu học phí */}
       {receipt &&

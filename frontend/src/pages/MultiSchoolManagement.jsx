@@ -3,6 +3,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import { HoaNangBrandMark } from '../components/KindexaBrandAssets';
 import RoleFeatureGuideModal from '../components/RoleFeatureGuideModal';
 import {
@@ -1286,10 +1287,8 @@ export default function MultiSchoolManagement() {
                 <option value="free">Miễn phí (0 đ)</option>
               </select>
               {effMode !== 'free' && (
-                <input
-                  type="number"
+                <CurrencyInput
                   min={0}
-                  step={effMode === 'flat_school_year' ? 50000 : 1000}
                   aria-label={`Đơn giá Add-on ${shortLabel}`}
                   value={effPrice}
                   onChange={(e) =>
@@ -1416,10 +1415,8 @@ export default function MultiSchoolManagement() {
 
               <label>
                 Đơn giá Gói Nền / HS / năm (đ)
-                <input
-                  type="number"
+                <CurrencyInput
                   min={0}
-                  step={5000}
                   disabled={!formState.useCustomBasePrice}
                   value={
                     formState.useCustomBasePrice
@@ -1921,6 +1918,7 @@ export default function MultiSchoolManagement() {
                     coreArr={summary.totalCoreArr || 0}
                     perStudentAddonArr={summary.totalPerStudentAddonArr || 0}
                     flatAddonArr={summary.totalFlatAddonArr || 0}
+                    netArr={summary.totalEstimatedArr || 0}
                     potentialTrialArr={summary.totalPotentialTrialArr || 0}
                   />
                 </section>
@@ -2621,6 +2619,7 @@ export default function MultiSchoolManagement() {
               key={systemSettings?.updatedAt || 'global-settings'}
               initialSettings={systemSettings}
               schools={schools}
+              totalSchools={summary.totalSchools || schools.length}
               superUser={superUser}
               onNavigateSection={(sec) => {
                 handleSelectSection(sec);

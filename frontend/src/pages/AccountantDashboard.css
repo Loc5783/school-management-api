@@ -1,41 +1,340 @@
-.accounting-dashboard { display: grid; gap: 20px; }
-.accounting-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 24px; }
-.accounting-toolbar h2, .accounting-section h2 { margin: 4px 0 8px; color: #1e3b70; }
-.accounting-toolbar p:last-child, .accounting-footnote { margin: 0; color: #667b9b; line-height: 1.5; }
-.accounting-toolbar-actions { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
-.accounting-toolbar-actions label { display: grid; gap: 6px; color: #556d92; font-size: 12px; font-weight: 700; }
-.accounting-toolbar-actions input { min-height: 44px; padding: 0 12px; border: 1px solid #d3e1f5; border-radius: 11px; background: #fff; color: #254675; font: inherit; }
-.accounting-loading, .accounting-empty { padding: 24px; color: #7085a2; }
-.accounting-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.accounting-metrics article { display: grid; gap: 8px; padding: 20px; }
-.accounting-metrics small, .accounting-payroll-grid small { color: #7588a4; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
-.accounting-metrics strong { color: #21365A; font-size: clamp(20px, 2vw, 27px); }
-.accounting-metrics span, .accounting-payroll-grid span { color: #52616E; font-size: 12px; }
-.accounting-metrics a { color: #1B6B32; font-size: 12px; font-weight: 700; text-decoration: none; }
-.accounting-metric-warning { background: #fff9ee; }
-.accounting-metric-warning strong { color: #a3602a; }
-.accounting-section { overflow: hidden; }
-.accounting-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 22px 24px; border-bottom: 1px solid #E2D6BA; }
-.accounting-table-wrap { overflow-x: auto; padding: 16px 24px 24px; }
-.accounting-table-wrap table { width: 100%; border-collapse: collapse; min-width: 650px; }
-.accounting-table-wrap th, .accounting-table-wrap td { padding: 13px; border-bottom: 1px solid #EAE0C8; text-align: left; }
-.accounting-table-wrap th { color: #3B4E40; background: #F5EDD8; font-size: 11px; text-transform: uppercase; }
-.accounting-table-wrap td { color: #21365A; font-size: 13px; }
-.accounting-table-wrap td:first-child { font-weight: 700; }
-.accounting-payroll-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding: 20px 24px; }
-.accounting-payroll-grid div { display: grid; gap: 7px; padding: 15px; border: 1px solid #E2D6BA; border-radius: 12px; background: #FFFDF8; }
-.accounting-procurement-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 20px 24px; }
-.accounting-procurement-summary div { display: grid; gap: 6px; padding: 15px; border: 1px solid #E2D6BA; border-radius: 12px; background: #FFFDF8; }
-.accounting-procurement-summary small, .accounting-procurement-summary span { color: #6a7f9f; font-size: 12px; }
-.accounting-procurement-summary strong { color: #244677; font-size: 25px; }
-.accounting-payroll-grid strong { color: #244677; font-size: 26px; }
-.accounting-footnote { padding: 0 24px 22px; font-size: 12px; }
-.accounting-expense-total { display: grid; gap: 6px; padding: 20px 24px; }
-.accounting-expense-total strong { color: #20417b; font-size: 27px; }
-.accounting-expense-total span { color: #6b7f9e; font-size: 12px; }
-.accounting-error { margin: 0; padding: 14px 17px; border: 1px solid #f2c9c9; border-radius: 12px; color: #a34b4b; background: #fff3f3; }
-.accounting-section .accounting-error { margin: 18px 24px; }
-@media (max-width: 1180px) { .accounting-payroll-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1100px) { .accounting-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .accounting-payroll-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 680px) { .accounting-toolbar, .accounting-section-heading { align-items: stretch; flex-direction: column; }.accounting-metrics, .accounting-payroll-grid, .accounting-procurement-summary { grid-template-columns: 1fr; } }
+/**
+ * Stylesheet chuẩn hóa khoảng cách (padding / margin), cỡ chữ KPI hàng tỷ đồng
+ * và bố cục thẻ kỳ kế toán trên trang Tổng quan Kế toán (/accounting).
+ */
+
+.accounting-dashboard {
+  display: grid;
+  gap: 18px;
+}
+
+.accounting-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  padding: 20px 24px;
+  border: 1.5px solid #DFD3B6;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+}
+
+.accounting-toolbar h2,
+.accounting-section h2,
+.accounting-period-card h2 {
+  margin: 4px 0 0;
+  color: #13261C;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.accounting-toolbar p:last-child,
+.accounting-footnote {
+  margin: 0;
+  color: #4A5E50;
+  line-height: 1.5;
+}
+
+.accounting-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.accounting-period-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.accounting-period-picker select {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1.5px solid #D5C8AB;
+  border-radius: 11px;
+  background: #FFFDF8;
+  color: #13261C;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.accounting-step-btn {
+  min-height: 42px !important;
+  padding: 0 12px !important;
+  font-size: 13px !important;
+}
+
+.accounting-period-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding: 20px 24px;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFDF8;
+}
+
+.accounting-period-card.is-open {
+  border-left: 5px solid #16A34A;
+}
+
+.accounting-period-card.is-closed {
+  border-left: 5px solid #D97706;
+  background: #FFFDF5;
+}
+
+.accounting-loading,
+.accounting-empty {
+  padding: 22px 24px;
+  color: #4A5E50;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.accounting-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.accounting-metrics article {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1.5px solid #DFD3B6;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FCF5E3 100%);
+}
+
+.accounting-metrics small,
+.accounting-payroll-grid small {
+  color: #4A5E50;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* NOTE: Chống rớt ký hiệu "đ" xuống dòng thứ 2 khi số tiền lên tới hàng tỷ đồng (1.578.610.000 đ) */
+.accounting-metrics strong {
+  color: #13261C;
+  font-size: clamp(17px, 1.38vw, 21.5px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounting-metrics span,
+.accounting-payroll-grid span {
+  color: #4A5E50;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.accounting-metrics a {
+  color: #166534;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.accounting-metrics a:hover {
+  text-decoration: underline;
+}
+
+.accounting-metric-warning {
+  background: #FFFBEB !important;
+  border-color: #FCD34D !important;
+}
+
+.accounting-metric-warning strong {
+  color: #9A3412;
+}
+
+.accounting-quick-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  border: 1.5px solid #DFD3B6;
+  background: #FAF5E6;
+}
+
+.accounting-section {
+  overflow: hidden;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFDF8;
+}
+
+.accounting-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 20px 24px;
+  border-bottom: 1px solid #E5D9B8;
+  background: linear-gradient(180deg, #FAF3DF 0%, #FFFDF8 100%);
+}
+
+.accounting-table-wrap {
+  overflow-x: auto;
+  padding: 16px 24px 22px;
+}
+
+.accounting-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 620px;
+}
+
+.accounting-table-wrap th,
+.accounting-table-wrap td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #EAE0C8;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounting-table-wrap th {
+  color: #3B4E40;
+  background: #F5EDD8;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.accounting-table-wrap td {
+  color: #13261C;
+  font-size: 13.5px;
+}
+
+.accounting-table-wrap td:first-child {
+  font-weight: 700;
+}
+
+.accounting-payroll-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.accounting-payroll-grid div {
+  display: grid;
+  gap: 6px;
+  padding: 15px 16px;
+  border: 1px solid #E2D6BA;
+  border-radius: 14px;
+  background: #FAF6EC;
+}
+
+.accounting-procurement-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 20px 24px 4px;
+}
+
+.accounting-procurement-summary div {
+  display: grid;
+  gap: 6px;
+  padding: 15px 16px;
+  border: 1px solid #E2D6BA;
+  border-radius: 14px;
+  background: #FAF6EC;
+}
+
+.accounting-procurement-summary small,
+.accounting-procurement-summary span {
+  color: #4A5E50;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.accounting-procurement-summary strong,
+.accounting-payroll-grid strong {
+  color: #13261C;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounting-footnote {
+  padding: 0 24px 20px;
+  font-size: 12.5px;
+}
+
+.accounting-expense-total {
+  display: grid;
+  gap: 6px;
+  padding: 20px 24px;
+}
+
+.accounting-expense-total strong {
+  color: #14532D;
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounting-expense-total span {
+  color: #4A5E50;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.accounting-error {
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid #F2C9C9;
+  border-radius: 12px;
+  color: #991B1B;
+  background: #FEF2F2;
+}
+
+.accounting-section .accounting-error {
+  margin: 18px 24px;
+}
+
+@media (max-width: 1180px) {
+  .accounting-payroll-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1120px) {
+  .accounting-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .accounting-payroll-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .accounting-toolbar,
+  .accounting-section-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .accounting-metrics,
+  .accounting-payroll-grid,
+  .accounting-procurement-summary {
+    grid-template-columns: 1fr;
+  }
+}

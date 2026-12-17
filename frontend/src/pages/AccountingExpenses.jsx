@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import { getExpenseOrders, getPurchaseExpenses, recordPurchaseExpense, exportPurchaseExpenses } from '../api/finance';
 import './AccountingExpenses.css';
 import { generateClientId, getStoredUser } from '../utils/storage';
@@ -31,7 +32,10 @@ export default function AccountingExpenses() {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [showRecordForm, setShowRecordForm] = useState(false);
   const period = asPeriod(month);
+  const [selYear, selMonth] = month.split('-').map(Number);
+  const yearOptions = Array.from({ length: 7 }, (_, idx) => new Date().getFullYear() - 3 + idx);
   const selected = orders.find((order) => order._id === form.orderId);
   const remaining = selected ? selected.totalAmount - (selected.paidAmount || 0) : 0;
 
@@ -84,12 +88,55 @@ export default function AccountingExpenses() {
 
   return <AppShell title="Sổ chi mua sắm" subtitle="Chỉ ghi tiền thực chi cho đơn đã giao, có chứng từ để đối soát.">
     <div className="accounting-expenses">
-      <section className="content-card accounting-expense-summary"><div><p className="card-kicker">CHI MUA SẮM ĐÃ GHI NHẬN</p><h2>{money(summary.total)}</h2><span>{summary.count} khoản chi · kỳ {period}. Chưa bao gồm lương và khoản chi ngoài đơn mua sắm.</span></div><label>Chọn tháng<input type="month" value={month} onChange={(event) => { if (event.target.value) { setMonth(event.target.value); setPage(1); } }} /></label></section>
+      <section className="content-card accounting-expense-summary">
+        <div>
+          <p className="card-kicker">CHI MUA SẮM ĐÃ GHI NHẬN</p>
+          <h2>{money(summary.total)}</h2>
+          <span>{summary.count} khoản chi · kỳ {period}. Chưa bao gồm lương và khoản chi ngoài đơn mua sắm.</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <select
+            aria-label="Chọn tháng sổ chi mua sắm"
+            value={selMonth}
+            onChange={(event) => {
+              setMonth(`${selYear}-${String(event.target.value).padStart(2, '0')}`);
+              setPage(1);
+            }}
+            style={{ minHeight: 42, padding: '0 12px', borderRadius: 10, border: '1.5px solid #D5C8AB', background: '#FFFDF8', fontWeight: 700 }}
+          >
+            {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+              <option key={m} value={m}>Tháng {m}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Chọn năm sổ chi mua sắm"
+            value={selYear}
+            onChange={(event) => {
+              setMonth(`${event.target.value}-${String(selMonth).padStart(2, '0')}`);
+              setPage(1);
+            }}
+            style={{ minHeight: 42, padding: '0 12px', borderRadius: 10, border: '1.5px solid #D5C8AB', background: '#FFFDF8', fontWeight: 700 }}
+          >
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>Năm {y}</option>
+            ))}
+          </select>
+          {canRecord && (
+            <button
+              type="button"
+              className={`button ${showRecordForm ? 'button-secondary' : 'button-primary'}`}
+              onClick={() => setShowRecordForm((prev) => !prev)}
+            >
+              {showRecordForm ? 'Thu gọn biểu mẫu' : `＋ Ghi nhận khoản chi${orders.length ? ` (${orders.length} đơn chờ)` : ''}`}
+            </button>
+          )}
+        </div>
+      </section>
       {error && <div className="form-error" role="alert">{error}</div>}{notice && <div className="form-success" role="status">{notice}</div>}
-      {canRecord && <section className="content-card student-form"><div className="card-heading"><div><p className="card-kicker">CHỨNG TỪ CHI</p><h2>Ghi nhận thanh toán cho đơn đã giao</h2><p>Có thể chi nhiều lần nhưng tổng không vượt giá trị đơn. Đơn đang đặt hoặc đã hủy không được ghi chi.</p></div></div><form className="student-form-grid" onSubmit={submit}>
+      {canRecord && showRecordForm && <section className="content-card student-form"><div className="card-heading"><div><p className="card-kicker">CHỨNG TỪ CHI</p><h2>Ghi nhận thanh toán cho đơn đã giao</h2><p>Có thể chi nhiều lần nhưng tổng không vượt giá trị đơn. Đơn đang đặt hoặc đã hủy không được ghi chi.</p></div><button type="button" className="button button-secondary" onClick={() => setShowRecordForm(false)}>Đóng</button></div><form className="student-form-grid" onSubmit={submit}>
         <label className="form-wide">Đơn mua sắm đã giao<select required value={form.orderId} onChange={(event) => changeField('orderId', event.target.value)}><option value="">Chọn đơn chưa thanh toán đủ</option>{orders.map((order) => <option key={order._id} value={order._id}>{order.orderCode} · {order.supplierName} · còn {money(order.totalAmount - (order.paidAmount || 0))}</option>)}</select></label>
         {selected && <div className="form-wide accounting-order-balance">Tổng đơn {money(selected.totalAmount)} · Đã chi {money(selected.paidAmount)} · Còn lại <strong>{money(remaining)}</strong></div>}
-        <label>Số tiền chi (VNĐ)<input type="number" min="1" max={remaining || undefined} step="1" required value={form.amount} onChange={(event) => changeField('amount', event.target.value)} /></label>
+        <label>Số tiền chi (VNĐ)<CurrencyInput min={1} max={remaining || undefined} required value={form.amount} onChange={(event) => changeField('amount', event.target.value)} /></label>
         <label>Ngày chi<input type="date" max={schoolToday()} required value={form.paidAt} onChange={(event) => changeField('paidAt', event.target.value)} /></label>
         <label>Hình thức<select value={form.method} onChange={(event) => changeField('method', event.target.value)}><option value="bank_transfer">Chuyển khoản</option><option value="cash">Tiền mặt</option></select></label>
         <label>Số chứng từ<input required maxLength="120" value={form.documentNumber} onChange={(event) => changeField('documentNumber', event.target.value)} placeholder="Ví dụ: PC-2026-001" /></label>

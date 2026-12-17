@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import CurrencyInput from '../../../components/ui/CurrencyInput';
 import {
   CASHFLOW_FIELD_LABELS,
   CASHFLOW_KEYS,
@@ -39,7 +40,7 @@ export default function CashbookReconciliationModal({
         onClick={(event) => event.stopPropagation()}
         onSubmit={onSubmit}
       >
-        <div className="card-heading">
+        <div className="card-heading cashbook-modal-heading">
           <div>
             <p className="card-kicker">ĐỐI CHIẾU THỦ CÔNG</p>
             <h2>Ngày {formatWorkDateVi(selectedDay.workDate)}</h2>
@@ -65,10 +66,8 @@ export default function CashbookReconciliationModal({
           {CASHFLOW_KEYS.map((key) => (
             <label key={key}>
               {CASHFLOW_FIELD_LABELS[key]}
-              <input
-                type="number"
-                min="0"
-                step="1"
+              <CurrencyInput
+                min={0}
                 required
                 value={form.actual[key]}
                 onChange={(e) =>

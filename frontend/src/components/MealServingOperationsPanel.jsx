@@ -491,7 +491,7 @@ export default function MealServingOperationsPanel({
                     !Number.isSafeInteger(parsedInputNum) ||
                     parsedInputNum <= 0;
                   const inlineCountError =
-                    isInvalidCount && (hasUserTyped || Number(suggested) <= 0)
+                    isInvalidCount && hasUserTyped
                       ? `${actionFieldLabel} phải lớn hơn 0.`
                       : '';
 

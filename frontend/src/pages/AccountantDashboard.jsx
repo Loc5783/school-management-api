@@ -25,6 +25,12 @@ const currentMonth = () => {
   const month = parts.find((item) => item.type === 'month').value;
   return `${year}-${month}`;
 };
+const shiftMonthStr = (ymStr, delta) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ymStr || ''))) return currentMonth();
+  const [yyyy, mm] = String(ymStr).split('-').map(Number);
+  const next = new Date(yyyy, mm - 1 + delta, 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+};
 const asPeriod = (month) => `${month.slice(5, 7)}-${month.slice(0, 4)}`;
 const money = (amount) => `${new Intl.NumberFormat('vi-VN').format(Number(amount) || 0)} đ`;
 const errorText = (error) => error?.response?.data?.message || (error?.response ? 'Không tải được số liệu.' : 'Không kết nối được máy chủ.');
@@ -135,27 +141,65 @@ export default function AccountantDashboard() {
     ? state.periodState.history[state.periodState.history.length - 1]
     : null;
 
+  const [selectedYearNum, selectedMonthNum] = month.split('-').map(Number);
+  const yearOptions = Array.from({ length: 7 }, (_, idx) => new Date().getFullYear() - 3 + idx);
+
   return <AppShell title="Tổng quan kế toán" subtitle="Thu học phí, công nợ, chi vận hành và khóa sổ kỳ kế toán">
-    <main className="accounting-dashboard">
+    <div className="accounting-dashboard">
       <section className="content-card accounting-toolbar">
         <div>
           <p className="card-kicker">SỔ KẾ TOÁN</p>
           <h2>Kỳ tháng {monthLabel}</h2>
         </div>
         <div className="accounting-toolbar-actions">
-          <label>
-            Chọn tháng
-            <input
-              type="month"
-              value={month}
-              onChange={(event) => {
-                if (event.target.value) {
-                  setMonth(event.target.value);
-                  setPeriodNotice({ type: '', text: '' });
-                }
+          <div className="accounting-period-picker" role="group" aria-label="Chọn kỳ kế toán">
+            <button
+              type="button"
+              className="button button-secondary accounting-step-btn"
+              onClick={() => {
+                setMonth(shiftMonthStr(month, -1));
+                setPeriodNotice({ type: '', text: '' });
               }}
-            />
-          </label>
+            >
+              ‹ Tháng trước
+            </button>
+            <select
+              aria-label="Chọn tháng kế toán"
+              value={selectedMonthNum}
+              onChange={(event) => {
+                const nextMm = String(event.target.value).padStart(2, '0');
+                setMonth(`${selectedYearNum}-${nextMm}`);
+                setPeriodNotice({ type: '', text: '' });
+              }}
+            >
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                <option key={m} value={m}>Tháng {m}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Chọn năm kế toán"
+              value={selectedYearNum}
+              onChange={(event) => {
+                const nextMm = String(selectedMonthNum).padStart(2, '0');
+                setMonth(`${event.target.value}-${nextMm}`);
+                setPeriodNotice({ type: '', text: '' });
+              }}
+            >
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>Năm {y}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="button button-secondary accounting-step-btn"
+              onClick={() => {
+                setMonth(shiftMonthStr(month, 1));
+                setPeriodNotice({ type: '', text: '' });
+              }}
+            >
+              Tháng sau ›
+            </button>
+          </div>
           <button type="button" className="button button-secondary" disabled={state.loading} onClick={() => setReloadKey((value) => value + 1)}>Làm mới</button>
         </div>
       </section>
@@ -163,15 +207,7 @@ export default function AccountantDashboard() {
       {state.loading && <section className="content-card accounting-loading">Đang tổng hợp số liệu kỳ {period}...</section>}
       {!state.loading && <>
         <section
-          className="content-card accounting-section"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '14px 20px',
-            borderLeft: isPeriodClosed ? '4px solid #d97706' : '4px solid #16a34a'
-          }}
+          className={`content-card accounting-period-card ${isPeriodClosed ? 'is-closed' : 'is-open'}`}
         >
           <div style={{ flex: '1 1 280px' }}>
             <p className="card-kicker">TRẠNG THÁI & KHÓA KỲ KẾ TOÁN</p>
@@ -256,7 +292,7 @@ export default function AccountantDashboard() {
           <article className="content-card"><small>CÒN PHẢI THU</small><strong>{state.finance ? money(state.finance.totalRemaining) : '—'}</strong><span>Công nợ học phí kỳ {period}</span><Link to={`/finance?tab=debts&period=${period}`}>Xem công nợ →</Link></article>
           <article className="content-card accounting-metric-warning"><small>NỢ QUÁ HẠN</small><strong>{state.debts ? money(state.debts.summary?.overdueDebt) : '—'}</strong><span>{state.debts?.summary?.invoices ?? '—'} phiếu còn nợ</span><Link to={`/finance?tab=debts&period=${period}`}>Xem danh sách →</Link></article>
         </div>
-        <div className="toolbar-buttons" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <div className="accounting-quick-links">
           <Link className="button button-primary" to={`/finance?tab=create&period=${period}`}>＋ Tạo kỳ thu tiền {period}</Link>
           <Link className="button button-secondary" to="/accounting/cashbook">Mở sổ đối soát thu – chi →</Link>
           <Link className="button button-secondary" to="/accounting/report">Xem báo cáo kế toán →</Link>
@@ -287,6 +323,6 @@ export default function AccountantDashboard() {
           </section>
         )}
       </>}
-    </main>
+    </div>
   </AppShell>;
 }

@@ -1,0 +1,280 @@
+/**
+ * Stylesheet chuẩn hóa hộp thoại Thu học phí & Điều chỉnh / Hoàn phí của phân hệ Tài chính.
+ * Khắc phục triệt để lỗi lồng padding kép (.student-form + .card-heading), tách biệt rõ
+ * khu vực nhập liệu, thanh nút xác nhận và bảng lịch sử biên lai bên dưới.
+ */
+
+.kx-fin-modal {
+  width: min(740px, calc(100vw - 28px));
+  max-height: min(90vh, 880px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFDF8;
+  box-shadow: 0 24px 64px rgba(19, 38, 28, 0.24);
+}
+
+.kx-fin-modal--wide {
+  width: min(800px, calc(100vw - 28px));
+}
+
+.kx-fin-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #E5D9B8;
+  background: linear-gradient(180deg, #FAF3DF 0%, #FFFDF8 100%);
+}
+
+.kx-fin-modal-header h2 {
+  margin: 4px 0 4px;
+  color: #13261C;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.kx-fin-modal-sub {
+  margin: 0;
+  color: #4A5E50;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.kx-fin-modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kx-fin-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+  display: grid;
+  gap: 18px;
+}
+
+.kx-fin-balance-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid #E2D6BA;
+  background: #FAF5E6;
+}
+
+.kx-fin-balance-item {
+  display: grid;
+  gap: 3px;
+}
+
+.kx-fin-balance-item small {
+  color: #5A6B5E;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kx-fin-balance-item strong {
+  color: #13261C;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.kx-fin-balance-item.is-highlight strong {
+  color: #166534;
+}
+
+.kx-fin-form-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid #E5DEC9;
+  background: #FFFFFF;
+}
+
+.kx-fin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+
+.kx-fin-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  color: #24382B;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.kx-fin-field--wide {
+  grid-column: 1 / -1;
+}
+
+.kx-fin-field input,
+.kx-fin-field select,
+.kx-fin-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 13px;
+  border-radius: 11px;
+  border: 1.5px solid #CBD5C0;
+  background: #FFFDF9;
+  color: #13261C;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kx-fin-field input.kx-currency-input {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #14532D;
+}
+
+.kx-fin-field textarea {
+  min-height: 80px;
+  padding: 10px 13px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.kx-fin-field input:focus,
+.kx-fin-field select:focus,
+.kx-fin-field textarea:focus {
+  border-color: #2E8B47;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(46, 139, 71, 0.14);
+}
+
+.kx-fin-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.kx-fin-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #C6DFB8;
+  background: #EFF9EA;
+  color: #166534;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.kx-fin-chip:hover {
+  background: #DCFCE7;
+  border-color: #86EFAC;
+}
+
+.kx-fin-submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed #E5DEC9;
+}
+
+.kx-fin-history-section {
+  display: grid;
+  gap: 10px;
+}
+
+.kx-fin-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kx-fin-history-head h3 {
+  margin: 0;
+  color: #1E3526;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.kx-fin-history-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #EFF5EC;
+  border: 1px solid #D3E3CC;
+  color: #265334;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.kx-fin-empty-box {
+  padding: 18px 16px;
+  border-radius: 13px;
+  border: 1px dashed #D8CCB0;
+  background: #FAF6EC;
+  color: #5C6D60;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.kx-fin-table-box {
+  overflow-x: auto;
+  border-radius: 13px;
+  border: 1px solid #E5D9B8;
+  background: #FFFFFF;
+}
+
+.kx-fin-table-box .data-table th {
+  padding: 11px 14px;
+  background: #F6EFE0;
+  color: #3B4E40;
+  font-size: 11px;
+}
+
+.kx-fin-table-box .data-table td {
+  padding: 12px 14px;
+  font-size: 13px;
+  color: #1E293B;
+}
+
+.kx-fin-refund-card {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFFFF;
+  display: grid;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .kx-fin-modal-header {
+    flex-direction: column;
+    padding: 16px 18px 14px;
+  }
+
+  .kx-fin-modal-body {
+    padding: 16px 18px 20px;
+  }
+
+  .kx-fin-balance-strip,
+  .kx-fin-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

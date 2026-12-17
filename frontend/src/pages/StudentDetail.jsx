@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
-import QrCodeImage from '../components/QrCodeImage';
 import {
   changeStudentStatus,
   deleteStudent,
@@ -20,7 +19,6 @@ import {
 import { getVietnamToday } from '../utils/dateHelpers';
 import api from '../api/axiosConfig';
 import { generateClientId, getStoredUser } from '../utils/storage';
-import { isTenantModuleEnabled } from '../utils/tenantModules';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
 
 const labels = { pending_admission: 'Chờ nhập học', enrolled: 'Đang theo học', temporarily_absent: 'Tạm nghỉ', withdrawn: 'Đã thôi học', transferred: 'Đã chuyển trường', graduated: 'Đã tốt nghiệp' };
@@ -56,7 +54,6 @@ const isSameTransferPayload = (p1, p2) => {
 export default function StudentDetail() {
   const { id } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const backToListUrl =
     typeof location.state?.returnTo === 'string' && location.state.returnTo.startsWith('/')
       ? location.state.returnTo
@@ -573,12 +570,8 @@ export default function StudentDetail() {
       title="Chi tiết Hồ sơ Học sinh"
       subtitle="Tổng quan hồ sơ cá nhân, y tế - tiêm chủng, điều chuyển lớp và lịch sử trạng thái."
       actions={
-        <div className="toolbar-buttons">
-          <button type="button" className="button button-soft-blue" onClick={() => navigate(backToListUrl)}>
-            <Icon name="arrowLeft" size={16} />
-            Quay lại danh sách
-          </button>
-          {student && ['admin', 'principal', 'teacher'].includes(role) && (
+        student && ['admin', 'principal', 'teacher'].includes(role) ? (
+          <div className="toolbar-buttons">
             <Link
               className="button button-emerald"
               to={`/students/${id}/edit`}
@@ -587,8 +580,8 @@ export default function StudentDetail() {
               <Icon name="edit" size={16} />
               Chỉnh sửa hồ sơ
             </Link>
-          )}
-        </div>
+          </div>
+        ) : null
       }
     >
       <PageBackBar
@@ -637,17 +630,6 @@ export default function StudentDetail() {
             </div>
 
             <div className="student-detail-grid">
-              {(isTenantModuleEnabled('guard') || isTenantModuleEnabled('pickups')) && (
-                <article className="student-qr-card">
-                  <QrCodeImage value={`STUDENT:${student.studentCode}`} size={126} label={`QR học sinh ${student.fullName}`} />
-                  <div>
-                    <h3>QR qua cổng &amp; đón trả</h3>
-                    <p>Quét mã này để tìm đúng hồ sơ và đối chiếu thông tin học sinh tại cổng trường.</p>
-                    <small>{student.studentCode}</small>
-                  </div>
-                </article>
-              )}
-
               <article>
                 <h3>Thông tin tổng quan</h3>
                 <dl>
@@ -803,8 +785,8 @@ export default function StudentDetail() {
             </div>
 
             {/* Khu vực theo dõi Thể chất theo tháng & Sổ tiêm chủng */}
-            <div style={{ marginTop: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
+            <div style={{ marginTop: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px', alignItems: 'start' }}>
+              <section style={{ minWidth: 0, border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">PHÁT TRIỂN THỂ CHẤT</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Cân nặng & Chiều cao theo tháng</h3>
@@ -873,14 +855,14 @@ export default function StudentDetail() {
 
                 {student.growthRecords?.length ? (
                   <div className="table-wrap">
-                    <table className="data-table">
+                    <table className="data-table kx-compact-subtable">
                       <thead>
                         <tr>
                           <th>Tháng</th>
                           <th>Cân nặng</th>
                           <th>Chiều cao</th>
-                          <th>BMI & Thể trạng</th>
-                          {canUpdateHealth && <th></th>}
+                          <th>BMI &amp; Thể trạng</th>
+                          {canUpdateHealth && <th style={{ width: 52 }} aria-label="Thao tác" />}
                         </tr>
                       </thead>
                       <tbody>
@@ -890,34 +872,34 @@ export default function StudentDetail() {
                           const diffH = prev ? Number((rec.heightCm - prev.heightCm).toFixed(1)) : null;
                           return (
                             <tr key={rec._id || rec.month}>
-                              <td><strong>{rec.month ? rec.month.split('-').reverse().join('/') : '—'}</strong></td>
-                              <td>
+                              <td style={{ whiteSpace: 'nowrap' }}><strong>{rec.month ? rec.month.split('-').reverse().join('/') : '—'}</strong></td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
                                 <strong>{rec.weightKg} kg</strong>
                                 {diffW !== null && (
-                                  <small style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: diffW >= 0 ? '#15803d' : '#b45309' }}>
+                                  <small style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: diffW >= 0 ? '#15803d' : '#b45309' }}>
                                     {diffW >= 0 ? `+${diffW}` : diffW} kg
                                   </small>
                                 )}
                               </td>
-                              <td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
                                 <strong>{rec.heightCm} cm</strong>
                                 {diffH !== null && (
-                                  <small style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: diffH >= 0 ? '#15803d' : '#475569' }}>
+                                  <small style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: diffH >= 0 ? '#15803d' : '#475569' }}>
                                     {diffH >= 0 ? `+${diffH}` : diffH} cm
                                   </small>
                                 )}
                               </td>
                               <td>
                                 <div>BMI: <b>{rec.bmi || '—'}</b> · {rec.nutritionStatus || 'Bình thường'}</div>
-                                {rec.note && <small style={{ color: '#334155', fontSize: '13px' }}>{rec.note}</small>}
+                                {rec.note && <small style={{ color: '#334155', fontSize: '12.5px' }}>{rec.note}</small>}
                               </td>
                               {canUpdateHealth && (
-                                <td>
+                                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                                   {rec._id && (
                                     <button
                                       type="button"
                                       className="button button-soft-amber"
-                                      style={{ minHeight: '32px', padding: '0 10px', fontSize: '12.5px' }}
+                                      style={{ minHeight: '30px', padding: '0 10px', fontSize: '12px' }}
                                       disabled={Boolean(deletingGrowthId) || savingGrowth}
                                       aria-busy={deletingGrowthId === String(rec._id)}
                                       onClick={() => handleDeleteGrowth(rec._id)}
@@ -938,7 +920,7 @@ export default function StudentDetail() {
                 )}
               </section>
 
-              <section style={{ border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
+              <section style={{ minWidth: 0, border: '1.5px solid #DFD3B6', borderRadius: '16px', padding: '18px', background: '#FFFDF7' }}>
                 <div style={{ marginBottom: '12px' }}>
                   <p className="card-kicker">Y TẾ HỌC ĐƯỜNG</p>
                   <h3 style={{ margin: '4px 0', color: '#0f172a', fontSize: '18px', fontWeight: 800 }}>Sổ theo dõi tiêm chủng</h3>
@@ -1024,14 +1006,14 @@ export default function StudentDetail() {
 
                 {student.vaccinations?.length ? (
                   <div className="table-wrap">
-                    <table className="data-table">
+                    <table className="data-table kx-compact-subtable">
                       <thead>
                         <tr>
                           <th>Vắc-xin</th>
                           <th>Mũi</th>
                           <th>Ngày tiêm</th>
                           <th>Trạng thái</th>
-                          {canUpdateHealth && <th></th>}
+                          {canUpdateHealth && <th style={{ width: 52 }} aria-label="Thao tác" />}
                         </tr>
                       </thead>
                       <tbody>
@@ -1045,15 +1027,15 @@ export default function StudentDetail() {
                                 </small>
                               )}
                             </td>
-                            <td>Mũi {v.doseNumber || 1}</td>
-                            <td>{v.vaccinatedDate ? new Date(v.vaccinatedDate).toLocaleDateString('vi-VN') : '—'}</td>
-                            <td>
+                            <td style={{ whiteSpace: 'nowrap' }}>Mũi {v.doseNumber || 1}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>{v.vaccinatedDate ? new Date(v.vaccinatedDate).toLocaleDateString('vi-VN') : '—'}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
                               <span className={`student-status ${v.status === 'completed' ? 'enrolled' : 'temporarily_absent'}`}>
                                 {v.status === 'completed' ? 'Đã tiêm' : v.status === 'scheduled' ? 'Lịch hẹn' : 'Chưa tiêm'}
                               </span>
                             </td>
                             {canUpdateHealth && (
-                              <td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                                 {v._id && (
                                   <button
                                     type="button"

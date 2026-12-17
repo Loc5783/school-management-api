@@ -641,12 +641,18 @@
   font-weight: 600;
 }
 
-/* Lưới 5 ngày Thứ Hai -> Thứ Sáu rõ ràng, nhìn ngay món chính */
+/* Lưới 5 ngày Thứ Hai -> Thứ Sáu rõ ràng, nhìn ngay món chính (không tràn Thứ Sáu ở 1366x768) */
 .nt-week-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(220px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
   overflow-x: auto;
+}
+
+@media (max-width: 1120px) {
+  .nt-week-grid {
+    grid-template-columns: repeat(5, minmax(210px, 1fr));
+  }
 }
 
 .nt-day-card {

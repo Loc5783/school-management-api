@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { deleteFeeSchedule, getFeeSchedules, saveFeeSchedule } from '../api/finance';
+import CurrencyInput from './ui/CurrencyInput';
 import './FeeSchedulePanel.css';
 
 const archivedClassTagStyle = {
@@ -232,27 +233,27 @@ export default function FeeSchedulePanel({
         </label>
         <label>
           Học phí chính
-          <input type="number" min="0" value={form.tuitionBase} onChange={(e) => setForm({ ...form, tuitionBase: e.target.value })} />
+          <CurrencyInput min={0} value={form.tuitionBase} onChange={(e) => setForm({ ...form, tuitionBase: e.target.value })} />
           <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.tuitionBase)}</small>
         </label>
         <label>
           Tiền ăn bán trú (22 ngày chuẩn)
-          <input type="number" min="0" value={form.mealFee} onChange={(e) => setForm({ ...form, mealFee: e.target.value })} />
+          <CurrencyInput min={0} value={form.mealFee} onChange={(e) => setForm({ ...form, mealFee: e.target.value })} />
           <small style={{ color: '#1B6B32', fontWeight: 700 }}>{money(form.mealFee)}</small>
         </label>
         <label>
           Tiền xe đưa đón
-          <input type="number" min="0" value={form.busFee} onChange={(e) => setForm({ ...form, busFee: e.target.value })} />
+          <CurrencyInput min={0} value={form.busFee} onChange={(e) => setForm({ ...form, busFee: e.target.value })} />
           <small style={{ color: '#64748b' }}>{money(form.busFee)}</small>
         </label>
         <label>
           Khoản thu khác (năng khiếu/học phẩm)
-          <input type="number" min="0" value={form.extraFee} onChange={(e) => setForm({ ...form, extraFee: e.target.value })} />
+          <CurrencyInput min={0} value={form.extraFee} onChange={(e) => setForm({ ...form, extraFee: e.target.value })} />
           <small style={{ color: '#64748b' }}>{money(form.extraFee)}</small>
         </label>
         <label>
           Miễn giảm mặc định
-          <input type="number" min="0" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
+          <CurrencyInput min={0} value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
           <small style={{ color: '#b91c1c' }}>- {money(form.discount)}</small>
         </label>
         <label>

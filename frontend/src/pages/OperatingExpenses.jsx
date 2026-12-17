@@ -3,6 +3,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import {
   createOperatingExpenseRequest,
   getOperatingExpenseRequests,
@@ -361,17 +362,36 @@ export default function OperatingExpenses() {
                 >
                   ‹ Tháng trước
                 </button>
-                <input
-                  type="month"
+                <select
+                  className="finance-class-select"
                   aria-label="Chọn tháng chi vận hành"
-                  value={month}
+                  style={{ minWidth: 118 }}
+                  value={Number(month.split('-')[1]) || new Date().getMonth() + 1}
                   onChange={(event) => {
-                    if (event.target.value) {
-                      setMonth(event.target.value);
-                      setPage(1);
-                    }
+                    const [yyyy] = month.split('-');
+                    setMonth(`${yyyy}-${String(event.target.value).padStart(2, '0')}`);
+                    setPage(1);
                   }}
-                />
+                >
+                  {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                    <option key={m} value={m}>Tháng {m}</option>
+                  ))}
+                </select>
+                <select
+                  className="finance-class-select"
+                  aria-label="Chọn năm chi vận hành"
+                  style={{ minWidth: 116 }}
+                  value={Number(month.split('-')[0]) || new Date().getFullYear()}
+                  onChange={(event) => {
+                    const [, mm] = month.split('-');
+                    setMonth(`${event.target.value}-${mm || '01'}`);
+                    setPage(1);
+                  }}
+                >
+                  {Array.from({ length: 7 }, (_, idx) => new Date().getFullYear() - 3 + idx).map((y) => (
+                    <option key={y} value={y}>Năm {y}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   className="finance-step-btn"
@@ -521,11 +541,9 @@ export default function OperatingExpenses() {
               </label>
               <label>
                 Số tiền chi (VNĐ) *
-                <input
+                <CurrencyInput
                   required
-                  type="number"
-                  min="1"
-                  step="1"
+                  min={1}
                   value={requestForm.amount}
                   onChange={(event) => changeRequest('amount', event.target.value)}
                 />

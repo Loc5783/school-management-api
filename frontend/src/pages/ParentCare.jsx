@@ -14,7 +14,12 @@ export default function ParentCare() {
 
   const loadChildren = useCallback(async () => { try {
     const response = await api.get('/students', { params: { status: 'all', limit: 100, sortBy: 'fullName' } });
-    const items = response.data.data || []; setChildren(items); setSelectedId((current) => current || items[0]?._id || '');
+    const items = response.data.data || [];
+    setChildren(items);
+    setSelectedId((current) => current || items[0]?._id || '');
+    if (items.length === 0) {
+      setState({ loading: false, error: '' });
+    }
   } catch (error) { setState({ loading: false, error: error.response?.data?.message || 'Không thể tải danh sách con.' }); } }, []);
   const loadReports = useCallback(async () => { if (!selected) return; setState({ loading: true, error: '' }); try {
     const response = await api.get('/class-communication/care-reports', { params: { classroomId: selected.classroomId } });

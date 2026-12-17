@@ -1,6 +1,25 @@
 .accounting-expenses {
   display: grid;
-  gap: 20px;
+  gap: 18px;
+}
+
+/* NOTE: Loại bỏ padding kép khi lồng .card-heading bên trong .student-form hoặc .student-list-card */
+.accounting-expenses .student-form,
+.accounting-expenses .student-list-card {
+  padding: 20px 24px;
+  border: 1.5px solid #DFD3B6;
+}
+
+.accounting-expenses .student-form > .card-heading,
+.accounting-expenses .student-list-card > .card-heading {
+  padding: 0 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #E5D9B8;
+}
+
+.accounting-expenses .student-list-card > .table-wrap {
+  margin: 0 -24px;
+  padding: 0 24px;
 }
 
 .accounting-expense-summary {

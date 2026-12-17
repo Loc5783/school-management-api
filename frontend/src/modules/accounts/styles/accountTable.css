@@ -64,6 +64,7 @@
 .kx-acc-table td {
   padding: 12px 10px !important;
   vertical-align: middle;
+  overflow: hidden;
 }
 
 .kx-acc-table th:first-child,
@@ -129,6 +130,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 2px 8px;
   border-radius: 999px;
   background: #FEF3C7;
@@ -136,7 +138,8 @@
   color: #78350F;
   font-size: 11px;
   font-weight: 800;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 /* Cột 2: Liên hệ */

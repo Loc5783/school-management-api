@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../../../components/Icon';
+import CurrencyInput from '../../../components/ui/CurrencyInput';
 import {
   getPayrollSalaryConfigs,
   updatePayrollSalaryConfig,
@@ -124,10 +125,8 @@ export default function AccountantSalaryConfigModal({ open, canEdit = false, onC
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
               <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
                 Lương cơ bản tháng (VNĐ) *
-                <input
-                  type="number"
-                  min="0"
-                  step="50000"
+                <CurrencyInput
+                  min={0}
                   required
                   value={form.baseSalary}
                   onChange={(e) => setForm({ ...form, baseSalary: e.target.value })}
@@ -135,20 +134,16 @@ export default function AccountantSalaryConfigModal({ open, canEdit = false, onC
               </label>
               <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
                 Phụ cấp chức vụ (VNĐ)
-                <input
-                  type="number"
-                  min="0"
-                  step="50000"
+                <CurrencyInput
+                  min={0}
                   value={form.positionAllowance}
                   onChange={(e) => setForm({ ...form, positionAllowance: e.target.value })}
                 />
               </label>
               <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 700 }}>
                 Phụ cấp ăn trưa tháng (VNĐ)
-                <input
-                  type="number"
-                  min="0"
-                  step="50000"
+                <CurrencyInput
+                  min={0}
                   value={form.lunchAllowance}
                   onChange={(e) => setForm({ ...form, lunchAllowance: e.target.value })}
                 />

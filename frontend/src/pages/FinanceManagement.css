@@ -305,10 +305,11 @@
 
 .finance-kpi-value {
   font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
-  font-size: 23px;
+  font-size: clamp(17.5px, 1.45vw, 22px);
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.25;
   letter-spacing: -0.02em;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: #0f172a;
 }
@@ -816,7 +817,7 @@
 }
 
 .finance-panel > .table-wrap {
-  margin: 18px 24px 22px;
+  margin: 16px 16px 20px;
   border: 1.5px solid #DFD3B6;
   border-radius: 14px;
   background: #FFFDF9;
@@ -824,13 +825,25 @@
 }
 
 .finance-panel > .table-wrap .data-table th {
-  padding: 13px 20px;
+  padding: 11px 9px;
   border-top: 0;
+  white-space: nowrap;
 }
 
 .finance-panel > .table-wrap .data-table td {
-  padding: 14px 20px;
+  padding: 12px 9px;
   vertical-align: middle;
+}
+
+.finance-panel > .table-wrap .data-table th:first-child,
+.finance-panel > .table-wrap .data-table td:first-child {
+  padding-left: 13px;
+}
+
+.finance-panel > .table-wrap .data-table .col-actions-sticky .button {
+  min-height: 32px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
 }
 
 .finance-panel > .table-wrap .data-table td:first-child {

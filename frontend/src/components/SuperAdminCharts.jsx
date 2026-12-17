@@ -254,13 +254,19 @@ export function SaasRevenueBreakdownDonut({
   coreArr = 0,
   perStudentAddonArr = 0,
   flatAddonArr = 0,
+  netArr = null,
   potentialTrialArr = 0
 }) {
   const safeCore = Math.max(0, Number(coreArr) || 0);
   const safeStuAddon = Math.max(0, Number(perStudentAddonArr) || 0);
   const safeFlatAddon = Math.max(0, Number(flatAddonArr) || 0);
   const totalArr = safeCore + safeStuAddon + safeFlatAddon;
-  const estimatedMrr = Math.round(totalArr / 12);
+  const effectiveNetArr =
+    netArr !== null && netArr !== undefined && Number.isFinite(Number(netArr)) && Number(netArr) > 0
+      ? Math.round(Number(netArr))
+      : totalArr;
+  const discountDiff = Math.max(0, totalArr - effectiveNetArr);
+  const estimatedMrr = Math.round(effectiveNetArr / 12);
 
   const segments = [
     { key: 'core', label: 'Gói Nền (Thu theo Học sinh/năm)', value: safeCore, color: '#237B3D' },
@@ -303,7 +309,7 @@ export function SaasRevenueBreakdownDonut({
             TỔNG ARR / NĂM
           </text>
           <text x="80" y="92" textAnchor="middle" fontSize="13.5" fontWeight="800" fill="#0f172a">
-            {formatCompactVnd(totalArr)}
+            {formatCompactVnd(effectiveNetArr)}
           </text>
           <text x="80" y="107" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#15803d">
             ~{formatCompactVnd(estimatedMrr)}/tháng
@@ -328,8 +334,15 @@ export function SaasRevenueBreakdownDonut({
           );
         })}
 
+        {discountDiff > 0 && (
+          <div className="sa-donut-row">
+            <span style={{ color: '#475569', fontWeight: 700 }}>Chiết khấu hợp đồng ưu đãi</span>
+            <strong style={{ color: '#b45309' }}>−{formatFullVnd(discountDiff)}</strong>
+          </div>
+        )}
+
         <div className="sa-donut-row sa-donut-net">
-          <span>Bình quân doanh thu tháng (MRR ước tính)</span>
+          <span>Bình quân doanh thu tháng (MRR sau chiết khấu)</span>
           <strong style={{ color: '#15803d' }}>{formatFullVnd(estimatedMrr)} / tháng</strong>
         </div>
 

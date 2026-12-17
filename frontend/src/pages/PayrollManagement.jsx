@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import Icon from '../components/Icon';
+import CurrencyInput from '../components/ui/CurrencyInput';
 import { AccountantSalaryConfigModal } from '../modules/timesheet';
 import {
   generatePayroll,
@@ -34,10 +35,10 @@ const schoolToday = () => {
 };
 
 const STATUS_TEXT = {
-  draft: 'Kế toán lập nháp (Chờ đối soát)',
-  reviewed: 'Chờ Hiệu trưởng duyệt',
-  confirmed: 'Hiệu trưởng đã duyệt',
-  paid: 'Đã chi trả lương'
+  draft: 'Chờ KT đối soát',
+  reviewed: 'Chờ HT duyệt',
+  confirmed: 'Đã duyệt · Chờ chi',
+  paid: 'Đã chi trả'
 };
 
 const STATUS_BADGE_CLASS = {
@@ -70,15 +71,6 @@ const POSITION_TEXT = {
   janitor: 'Tạp vụ / Vệ sinh',
   maintenance: 'Kỹ thuật / Bảo trì',
   driver: 'Tài xế xe đưa đón'
-};
-
-const PAYROLL_ROLE_TEXT = {
-  principal: 'Ban Giám hiệu',
-  teacher: 'Khối Giáo viên & Chuyên môn',
-  accountant: 'Tài chính - Kế toán',
-  chef: 'Bếp ăn Bán trú',
-  guard: 'Vận hành & An ninh',
-  hr: 'Nhân sự - Hành chính'
 };
 
 const DEFAULT_INSURANCE_BASIS_NOTE = 'Đối chiếu đúng cấu hình BHXH hợp đồng';
@@ -821,12 +813,11 @@ export default function PayrollManagement() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Nhân viên</th>
-                    <th>Bộ phận / Chức danh</th>
-                    <th>Ngày công</th>
-                    <th>Lương cơ bản</th>
-                    <th>Phụ cấp / Thưởng</th>
-                    <th>Khấu trừ / BHXH</th>
+                    <th>Nhân sự &amp; Chức danh</th>
+                    <th>Công</th>
+                    <th>Lương CB</th>
+                    <th>Phụ cấp</th>
+                    <th>Khấu trừ</th>
                     <th>Thực lĩnh</th>
                     <th>Trạng thái</th>
                     <th className="col-actions-sticky">Thao tác</th>
@@ -854,16 +845,16 @@ export default function PayrollManagement() {
                                 <span style={resignedTagStyle}>(Đã nghỉ việc)</span>
                               )}
                             </strong>
-                            <span>Mã NV: {getPayrollEmployeeCode(p)}</span>
+                            <span>
+                              Mã NV: {getPayrollEmployeeCode(p)} ·{' '}
+                              {POSITION_TEXT[p.employeeId?.position || p.position] ||
+                                p.employeeId?.position ||
+                                p.position ||
+                                'Nhân sự'}
+                            </span>
                           </div>
                         </td>
-                        <td>
-                          <div className="finance-student-cell">
-                            <strong>{POSITION_TEXT[p.employeeId?.position || p.position] || p.employeeId?.position || p.position || 'Nhân sự'}</strong>
-                            <span>{PAYROLL_ROLE_TEXT[p.payrollRole] || p.payrollRole}</span>
-                          </div>
-                        </td>
-                        <td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
                           <div className="finance-student-cell">
                             <span>
                               <strong>{p.actualWorkDays || 0}</strong> / {p.standardWorkDays || 26} công
@@ -1036,10 +1027,8 @@ export default function PayrollManagement() {
                 <div className="student-form-grid">
                   <label>
                     Thưởng / Phụ cấp khác (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="10000"
+                    <CurrencyInput
+                      min={0}
                       disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
                       value={adjustmentForm.bonus}
                       onChange={(e) => setAdjustmentForm({ ...adjustmentForm, bonus: e.target.value })}
@@ -1048,10 +1037,8 @@ export default function PayrollManagement() {
 
                   <label>
                     Tạm ứng lương đã nhận (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="10000"
+                    <CurrencyInput
+                      min={0}
                       disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
                       value={adjustmentForm.advancePayment}
                       onChange={(e) => setAdjustmentForm({ ...adjustmentForm, advancePayment: e.target.value })}
@@ -1060,10 +1047,8 @@ export default function PayrollManagement() {
 
                   <label>
                     Khấu trừ bảo hiểm BHXH, BHYT (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="1000"
+                    <CurrencyInput
+                      min={0}
                       disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
                       value={adjustmentForm.insurance}
                       onChange={(e) => setAdjustmentForm({ ...adjustmentForm, insurance: e.target.value })}
@@ -1072,10 +1057,8 @@ export default function PayrollManagement() {
 
                   <label>
                     Khấu trừ khác (VNĐ)
-                    <input
-                      type="number"
-                      min="0"
-                      step="1000"
+                    <CurrencyInput
+                      min={0}
                       disabled={!canReview || ['confirmed', 'paid'].includes(adjustingPayroll.status)}
                       value={adjustmentForm.otherDeduction}
                       onChange={(e) => setAdjustmentForm({ ...adjustmentForm, otherDeduction: e.target.value })}
