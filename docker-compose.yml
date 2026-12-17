@@ -2,7 +2,7 @@ name: school-management
 
 services:
   # ============================================================================
-  # 1. MONGODB 7.0 (Chế độ Replica Set 1-node `rs0` hỗ trợ ACID Transactions)
+  # 1. MONGODB 7.0 (Chế độ Replica Set 1-node `rs0` tự phục hồi, hỗ trợ ACID Transactions)
   # ============================================================================
   mongodb:
     image: mongo:7.0
@@ -23,17 +23,19 @@ services:
           "mongosh",
           "--quiet",
           "--eval",
-          "try { const s = rs.status(); if (s.ok === 1 && s.members.some(m => m.stateStr === 'PRIMARY')) quit(0); quit(1); } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }); quit(1); }"
+          "try { const s = rs.status(); if (s.ok === 1 && s.members && s.members.some(m => m.stateStr === 'PRIMARY')) { quit(0); } const cfg = rs.conf(); if (cfg && cfg.members && cfg.members[0] && cfg.members[0].host !== 'mongodb:27017') { cfg.members[0].host = 'mongodb:27017'; rs.reconfig(cfg, { force: true }); } quit(1); } catch (e) { try { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }); } catch (e2) { try { const cfg = rs.conf(); cfg.members[0].host = 'mongodb:27017'; rs.reconfig(cfg, { force: true }); } catch (e3) {} } quit(1); }"
         ]
       interval: 5s
       timeout: 5s
-      retries: 15
+      retries: 20
       start_period: 10s
     networks:
       - school-net
 
   # ============================================================================
-  # 2. BACKEND HỢP NHẤT (Bắt buộc tạo `backend/.env` chứa JWT_SECRET thật trên Production)
+  # 2. BACKEND HỢP NHẤT (Phục vụ cả Web SPA + API `/api/*` trên cổng 5001)
+  # - Tự nạp `.env` gốc hoặc `backend/.env`; nếu chưa tạo khóa JWT_SECRET sẽ tự sinh
+  #   khóa ngẫu nhiên 384-bit lưu bền vững trên volume `backend_uploads` (không bị crash 502).
   # ============================================================================
   backend:
     build:
@@ -51,6 +53,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     env_file:
+      - path: ./.env
+        required: false
       - path: ./backend/.env
         required: false
     environment:
@@ -63,10 +67,12 @@ services:
       ALLOW_STANDALONE_MONGODB: "${ALLOW_STANDALONE_MONGODB:-false}"
       SAAS_MODE: "${SAAS_MODE:-phase1e}"
       TRUST_PROXY: "${TRUST_PROXY:-1}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-https://chaosin3d.io.vn,https://www.chaosin3d.io.vn,http://chaosin3d.io.vn,http://www.chaosin3d.io.vn,http://localhost:5001,http://localhost:5173}"
     ports:
-      # Mặc định khóa cổng 5001 vào loopback 127.0.0.1 để bắt buộc đi qua Nginx HTTPS;
-      # Nếu test nội bộ không dùng Nginx, đặt BACKEND_BIND_HOST=0.0.0.0 khi chạy compose.
-      - "${BACKEND_BIND_HOST:-127.0.0.1}:5001:5001"
+      # Mặc định mở 0.0.0.0:5001 để tương thích cả Nginx trên Host, Cloudflare Tunnel (cloudflared container),
+      # Nginx Proxy Manager, Coolify/Portainer lẫn truy cập LAN (tránh lỗi 502 Bad Gateway).
+      # Nếu muốn khóa chặt chỉ loopback trên VPS có Nginx cùng máy, đặt BACKEND_BIND_HOST=127.0.0.1.
+      - "${BACKEND_BIND_HOST:-0.0.0.0}:${BACKEND_HOST_PORT:-5001}:5001"
     volumes:
       - backend_uploads:/app/uploads
     networks:

@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 mongoose.set('autoIndex', false);
 
 const connectDB = require('./src/config/database');
+const { applyDockerRuntimeSecretsIfNeeded } = require('./src/config/dockerRuntimeSecrets');
 const { assertProductionSecurityConfig } = require('./src/config/productionSecurityGuard');
 const createLegacyApp = require('./app');
 const assembleSaasApp = require('./src/saas/assembleSaasApp');
@@ -107,15 +108,19 @@ const ensureFreshFrontendBuild = () => {
 };
 
 const startServer = async () => {
+  applyDockerRuntimeSecretsIfNeeded();
   assertProductionSecurityConfig();
   ensureFreshFrontendBuild();
   await connectDB();
-  if (!useLegacyApp && process.env.ENSURE_SAAS_INDEXES !== 'false') {
+  const skipDuplicateDockerBootstrap = process.env.DOCKER_BOOTSTRAP_COMPLETED === 'true';
+  if (!useLegacyApp && process.env.ENSURE_SAAS_INDEXES !== 'false' && !skipDuplicateDockerBootstrap) {
     await ensureMultiTenantIndexes(mongoose.connection.db).catch((err) => {
       console.warn('⚠️ [Bootstrap Indexes] Không thể đồng bộ một số index phụ:', err.message);
     });
   }
-  await ensureDefaultAdminAccount({ useLegacyApp });
+  if (!skipDuplicateDockerBootstrap) {
+    await ensureDefaultAdminAccount({ useLegacyApp });
+  }
 
   const app = useLegacyApp
     ? createLegacyApp()
