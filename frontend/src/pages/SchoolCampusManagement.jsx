@@ -15,11 +15,11 @@ import { getInternalAccounts } from '../api/systemUsers';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isBranchLockedUser, suggestUsernameFromFullName } from '../utils/roleWorkspaceConfig';
 import {
-  MODULE_LABELS,
   isRouteAllowedByTenant,
   isTenantModuleEnabled,
   syncStoredTenantModules
 } from '../utils/tenantModules';
+import { SchoolPackageShowcase } from '../modules/campuses';
 import { toFriendlyVietnameseNotice } from '../utils/vietnameseHardwareTranslator';
 
 const DEFAULT_SCHOOL_SETTINGS = {
@@ -1021,53 +1021,14 @@ export default function SchoolCampusManagement() {
               </article>
             </div>
 
-            <section className="content-card" style={{ padding: '18px 22px' }}>
-              <p className="card-kicker">GÓI PHÂN HỆ &amp; CỔNG WEBHOOK</p>
-              {hasTimekeepingAddon && school?.code && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    padding: '10px 14px',
-                    margin: '8px 0 14px',
-                    borderRadius: 12,
-                    background: '#FAF3DF',
-                    border: '1px dashed #9AE058'
-                  }}
-                >
-                  <span style={{ fontSize: 12.5, wordBreak: 'break-all' }}>
-                    Webhook: <code style={{ fontWeight: 800, color: '#165B2B' }}>{dynamicWebhookUrl}</code>
-                  </span>
-                  <button type="button" className="button button-secondary" onClick={copyWebhookUrl}>
-                    <Icon name="copy" size={14} /> {copiedWebhook ? 'Đã sao chép!' : 'Sao chép URL'}
-                  </button>
-                </div>
-              )}
-
-              {Array.isArray(school?.enabledModules) && school.enabledModules.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                  {school.enabledModules.map((modKey) => (
-                    <span
-                      key={modKey}
-                      style={{
-                        padding: '5px 12px',
-                        borderRadius: 999,
-                        background: '#F2FCE2',
-                        border: '1px solid #BCE784',
-                        color: '#18622D',
-                        fontSize: 12.5,
-                        fontWeight: 600
-                      }}
-                    >
-                      ✓ {MODULE_LABELS[modKey] || modKey}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </section>
+            <SchoolPackageShowcase
+              school={school}
+              hasTimekeepingAddon={hasTimekeepingAddon}
+              dynamicWebhookUrl={dynamicWebhookUrl}
+              copiedWebhook={copiedWebhook}
+              onCopyWebhook={copyWebhookUrl}
+              canNavigateAdmin={isAdmin}
+            />
           </div>
         )}
 

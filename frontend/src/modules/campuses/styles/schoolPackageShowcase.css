@@ -1,0 +1,335 @@
+/**
+ * Stylesheet chuyên biệt cho Không gian Gói Phần mềm, Add-on Mở rộng & Cổng Webhook của trường.
+ * Thiết kế dạng Bento Feature Cards sang trọng, độ tương phản cao trên tông nền Kem mật ong Kindexa.
+ */
+
+.kx-pkg-stack { display: grid; gap: 16px; }
+
+/* 1. BANNER TỔNG QUAN BẢN QUYỀN & BỘ LỌC NHÓM GÓI */
+.kx-pkg-hero {
+  display: grid;
+  gap: 15px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 1.5px solid #D5C8A8;
+  background: linear-gradient(135deg, #F6FCEB 0%, #FFFDF7 56%, #FAF2DD 100%);
+  box-shadow: 0 8px 24px rgba(30, 62, 40, 0.05);
+}
+
+.kx-pkg-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
+.kx-pkg-hero-copy h3 {
+  margin: 4px 0 5px;
+  color: #13261C;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.kx-pkg-hero-copy p {
+  margin: 0;
+  max-width: 650px;
+  color: #4A5E50;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.kx-pkg-meter-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid #CBE3B0;
+  background: #FFFFFF;
+  min-width: 245px;
+}
+
+.kx-pkg-meter-ring {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #237B3D 0%, #155E2B 100%);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(35, 123, 61, 0.22);
+}
+
+.kx-pkg-meter-info { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.kx-pkg-meter-info strong { color: #13261C; font-size: 14px; font-weight: 800; }
+.kx-pkg-meter-info small { color: #4A5E50; font-size: 12px; font-weight: 600; }
+
+.kx-pkg-progress-bar {
+  height: 6px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: #E8E2CE;
+  overflow: hidden;
+}
+
+.kx-pkg-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2E9B4B 0%, #72CC27 100%);
+  transition: width 0.25s ease;
+}
+
+.kx-pkg-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 14px;
+  border-top: 1px solid #E5DBC0;
+}
+
+.kx-pkg-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #EFE7CF;
+  border: 1px solid #DFD3B4;
+}
+
+.kx-pkg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #3D5143;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.kx-pkg-tab:hover { color: #14532D; background: rgba(255, 253, 248, 0.65); }
+.kx-pkg-tab.is-active { background: #FFFDF9; color: #14532D; box-shadow: 0 2px 8px rgba(19, 38, 28, 0.09); }
+
+.kx-pkg-tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #E5F5D3;
+  color: #166534;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.kx-pkg-search {
+  min-height: 38px;
+  width: min(270px, 100%);
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1.5px solid #D5C8A8;
+  background: #FFFDF9;
+  color: #13261C;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kx-pkg-search:focus {
+  outline: none;
+  border-color: #2E8B47;
+  box-shadow: 0 0 0 3px rgba(46, 139, 71, 0.12);
+}
+
+/* 2. LƯỚI THẺ GÓI ADD-ON & PHÂN HỆ (BENTO FEATURE CARDS) */
+.kx-pkg-section-block { display: grid; gap: 12px; }
+
+.kx-pkg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 0 2px;
+}
+
+.kx-pkg-section-head h4 {
+  margin: 0;
+  color: #13261C;
+  font-size: 15.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kx-pkg-section-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: #EFF8E2;
+  border: 1px solid #C5E2A0;
+  color: #18622D;
+}
+
+.kx-pkg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.kx-pkg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1.5px solid #DFD3B6;
+  background: #FFFDF9;
+  box-shadow: 0 4px 14px rgba(27, 50, 36, 0.035);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kx-pkg-card:hover {
+  transform: translateY(-2px);
+  border-color: #8FD448;
+  box-shadow: 0 10px 24px rgba(27, 75, 42, 0.09);
+}
+
+.kx-pkg-card.is-locked {
+  background: #FAF7EE;
+  border-style: dashed;
+  border-color: #D6CCB4;
+  opacity: 0.86;
+}
+
+.kx-pkg-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kx-pkg-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.kx-pkg-icon.tone-emerald { background: #E9F9EE; color: #166534; border-color: #BBF7D0; }
+.kx-pkg-icon.tone-amber   { background: #FEF3C7; color: #B45309; border-color: #FDE68A; }
+.kx-pkg-icon.tone-blue    { background: #E0F2FE; color: #0369A1; border-color: #BAE6FD; }
+.kx-pkg-icon.tone-teal    { background: #CCFBF1; color: #0F766E; border-color: #99F6E4; }
+.kx-pkg-icon.tone-violet  { background: #F3E8FF; color: #6D28D9; border-color: #E9D5FF; }
+.kx-pkg-icon.tone-rose    { background: #FFE4E6; color: #BE123C; border-color: #FECDD3; }
+
+.kx-pkg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.kx-pkg-status.is-active { background: #ECFDF5; border: 1px solid #86EFAC; color: #15803D; }
+.kx-pkg-status.is-active::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #16A34A; }
+.kx-pkg-status.is-locked { background: #EFEAD8; border: 1px solid #D5CBB3; color: #5C685E; }
+
+.kx-pkg-title-group { display: grid; gap: 4px; }
+.kx-pkg-domain { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #266A38; }
+.kx-pkg-title-group h5 { margin: 0; color: #13261C; font-size: 15.5px; font-weight: 800; line-height: 1.32; }
+.kx-pkg-desc { margin: 0; color: #46584C; font-size: 13px; line-height: 1.5; }
+
+.kx-pkg-highlights {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 11px;
+  background: #F7F2E2;
+  border: 1px solid #EAE0C6;
+}
+
+.kx-pkg-highlights li { display: flex; align-items: center; gap: 7px; color: #24382B; font-size: 12.3px; font-weight: 700; }
+.kx-pkg-highlights li svg { color: #1E7A38; flex-shrink: 0; }
+
+.kx-pkg-card-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed #E5DBC2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kx-pkg-roles { color: #54665A; font-size: 11.8px; font-weight: 600; line-height: 1.35; min-width: 0; flex: 1; }
+
+.kx-pkg-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #EFF8E2;
+  border: 1px solid #C6E3A3;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.kx-pkg-open-link svg { flex-shrink: 0; }
+
+.kx-pkg-open-link:hover { background: #DCFCE7; }
+
+/* 3. THẺ TÍCH HỢP CỔNG WEBHOOK MÁY CHẤM CÔNG RIÊNG BIỆT */
+.kx-pkg-webhook-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 22px;
+  border-radius: 16px;
+  border: 1.5px solid #D5C8A8;
+  background: #FFFDF8;
+}
+
+.kx-pkg-webhook-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.kx-pkg-webhook-head h4 { margin: 3px 0 0; color: #13261C; font-size: 16px; font-weight: 800; }
+
+.kx-pkg-webhook-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #F6F0DC;
+  border: 1px solid #DDD0AE;
+}
+
+.kx-pkg-webhook-url { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 360px; }
+.kx-pkg-method-tag { padding: 3px 8px; border-radius: 6px; background: #14532D; color: #FFFFFF; font-size: 11px; font-weight: 800; flex-shrink: 0; }
+.kx-pkg-webhook-url code { font-size: 12.5px; font-weight: 700; color: #14532D; word-break: break-all; }
