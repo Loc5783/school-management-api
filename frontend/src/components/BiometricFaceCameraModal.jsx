@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { compressFaceImageUnder200KB } from '../utils/facePhotoCompressor';
+import './TimekeepingDevicePanel.css';
 
 /**
  * Modal Chụp Ảnh Khuôn Mặt Chấm Công trực tiếp từ Webcam máy tính / Camera điện thoại (Trước/Sau)
@@ -326,6 +327,23 @@ export default function BiometricFaceCameraModal({
             </div>
           ) : (
             <>
+              {capturedInfo.qualityWarning && (
+                <div
+                  style={{
+                    padding: '8px 11px',
+                    marginBottom: 10,
+                    borderRadius: 9,
+                    background: '#fffbeb',
+                    border: '1px solid #fcd34d',
+                    color: '#92400e',
+                    fontSize: 12.2,
+                    lineHeight: 1.45
+                  }}
+                >
+                  <strong>Gợi ý ánh sáng:</strong> {capturedInfo.qualityWarning}
+                </div>
+              )}
+
               <label
                 style={{
                   display: 'flex',

@@ -38,7 +38,8 @@ export default function EmployeeIdentityTabSection({
   staffAccounts = [],
   chooseStaffAccount,
   roleText = {},
-  employeeCodeCheck = {}
+  employeeCodeCheck = {},
+  photoBarSlot = null
 }) {
   const [usernameCheck, setUsernameCheck] = useState({
     checking: false,
@@ -83,6 +84,7 @@ export default function EmployeeIdentityTabSection({
 
   return (
     <div className="student-form-grid">
+      {photoBarSlot}
       {!editingEmployee && (
         <div className="hr-account-mode-strip">
           <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155' }}>Tài khoản đăng nhập:</span>

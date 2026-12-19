@@ -32,7 +32,8 @@ import {
   getPendingCorrections,
   approveCorrection,
   rejectCorrection,
-  recalculateAttendance
+  recalculateAttendance,
+  listTimekeepingDevices
 } from '../api/timekeeping';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { toVietnamDateInput } from '../utils/dateHelpers';
@@ -72,7 +73,10 @@ import {
 } from '../utils/roleWorkspaceConfig';
 import AccountStatusBadge from '../components/AccountStatusBadge';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
+import BiometricFaceCameraModal from '../components/BiometricFaceCameraModal';
 import EmployeeIdentityTabSection from '../components/hr/EmployeeIdentityTabSection';
+import EmployeeBiometricPhotoBar from '../components/hr/EmployeeBiometricPhotoBar';
+import { syncEmployeeBiometricFaceOnSave } from '../utils/hrBiometricOnboardingSync';
 import './PersonalProfile.css';
 import '../styles/employeeModals.css';
 
@@ -428,9 +432,15 @@ export default function EmployeeManagement() {
   const [copiedHandover, setCopiedHandover] = useState(false);
   const [operationalAdmins, setOperationalAdmins] = useState([]);
 
-  // Trạng thái chọn Ảnh thẻ & Tệp đa phương tiện chờ tải lên trong Modal Thêm/Sửa
+  // Trạng thái chọn Ảnh thẻ, Chụp Camera Khuôn mặt (<200KB) & Đẩy xuống Máy chấm công trong Modal Thêm/Sửa
   const [pendingAvatarFile, setPendingAvatarFile] = useState(null);
   const [pendingAvatarPreview, setPendingAvatarPreview] = useState('');
+  const [pendingBiometricCapture, setPendingBiometricCapture] = useState(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [showHrCameraModal, setShowHrCameraModal] = useState(false);
+  const [syncFaceToDevice, setSyncFaceToDevice] = useState(true);
+  const [targetFaceDeviceId, setTargetFaceDeviceId] = useState('ALL_CAMPUS');
+  const [attendanceDevices, setAttendanceDevices] = useState([]);
   const [pendingMediaQueue, setPendingMediaQueue] = useState([]);
   const [draftMediaCategory, setDraftMediaCategory] = useState('DEGREE_CERT');
   const [draftMediaTitle, setDraftMediaTitle] = useState('');
@@ -805,7 +815,20 @@ export default function EmployeeManagement() {
         }
       }
 
-      if (pendingAvatarPreview) {
+      let biometricSyncSuffix = '';
+      if (savedEmployeeId && pendingBiometricCapture?.dataUrl) {
+        const bioOut = await syncEmployeeBiometricFaceOnSave({
+          employeeId: savedEmployeeId,
+          campus: form.campus,
+          biometricCapture: pendingBiometricCapture,
+          syncToDevice: syncFaceToDevice,
+          targetDeviceId: targetFaceDeviceId,
+          availableDevices: attendanceDevices
+        });
+        biometricSyncSuffix = bioOut.noticeSuffix || '';
+      }
+
+      if (pendingAvatarPreview && pendingAvatarPreview.startsWith('blob:')) {
         URL.revokeObjectURL(pendingAvatarPreview);
       }
       const createdLoginSnapshot = isCreatingAccountInline
@@ -820,6 +843,8 @@ export default function EmployeeManagement() {
 
       setPendingAvatarFile(null);
       setPendingAvatarPreview('');
+      setPendingBiometricCapture(null);
+      setShowHrCameraModal(false);
       setPendingMediaQueue([]);
       setShowForm(false);
       setFormError('');
@@ -837,7 +862,7 @@ export default function EmployeeManagement() {
           : isCreatingAccountInline
             ? `Đã tạo đồng thời hồ sơ nhân sự và tài khoản đăng nhập @${String(form.accountUsername).trim()} thành công.`
             : 'Đã tạo hồ sơ nhân sự mới thành công.'
-          }${mediaUploadWarn}`
+          }${biometricSyncSuffix}${mediaUploadWarn}`
       });
     } catch (err) {
       setFormError(err.response?.data?.message || 'Không thể lưu hồ sơ nhân viên.');
@@ -846,12 +871,26 @@ export default function EmployeeManagement() {
     }
   };
 
+  const applyCapturedOrUploadedHrPhoto = useCallback((compressedInfo) => {
+    if (!compressedInfo?.file || !compressedInfo?.dataUrl) return;
+    setFormError('');
+    setPendingBiometricCapture(compressedInfo);
+    setPendingAvatarFile(compressedInfo.file);
+    setPendingAvatarPreview((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return compressedInfo.dataUrl;
+    });
+  }, []);
+
   const resetMediaDrafts = useCallback(() => {
     setPendingAvatarFile(null);
     setPendingAvatarPreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
       return '';
     });
+    setPendingBiometricCapture(null);
+    setShowHrCameraModal(false);
+    setCompressingPhoto(false);
     setPendingMediaQueue([]);
     setDraftMediaCategory('DEGREE_CERT');
     setDraftMediaTitle('');
@@ -869,6 +908,11 @@ export default function EmployeeManagement() {
   const openEmployeeForm = (employee = null, account = null, initialSection = 'identity') => {
     resetMediaDrafts();
     setFormError('');
+    setSyncFaceToDevice(true);
+    setTargetFaceDeviceId('ALL_CAMPUS');
+    listTimekeepingDevices()
+      .then((res) => setAttendanceDevices(res.data?.data || []))
+      .catch(() => {});
     setModalSection(initialSection || 'identity');
     const populatedAccount = employee?.userId && typeof employee.userId === 'object' ? employee.userId : null;
     const linkedAccount = account || staffAccounts.find((item) => String(item._id) === String(populatedAccount?._id || employee?.userId)) || populatedAccount;
@@ -1845,9 +1889,13 @@ export default function EmployeeManagement() {
             <header className="hr-modern-modal-hero">
               <div className="hr-modern-hero-top">
                 <div className="hr-modern-identity">
-                  <label
+                  <button
+                    type="button"
+                    data-no-progress="true"
                     className="hr-hero-avatar-upload"
-                    title="Bấm vào ảnh để tải lên ảnh thẻ nhân sự (JPG, PNG, WebP)"
+                    style={{ background: 'transparent', border: 'none', padding: 0 }}
+                    onClick={() => setShowHrCameraModal(true)}
+                    title="Bấm để mở Camera chụp khuôn mặt hoặc chọn ảnh tự động nén < 200KB"
                   >
                     {pendingAvatarPreview ? (
                       <span className="hr-modern-avatar-lg">
@@ -1862,21 +1910,7 @@ export default function EmployeeManagement() {
                     <span className="hr-hero-avatar-badge" aria-hidden="true">
                       <Icon name="camera" size={12} />
                     </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] || null;
-                        if (!file) return;
-                        setPendingAvatarPreview((prev) => {
-                          if (prev) URL.revokeObjectURL(prev);
-                          return URL.createObjectURL(file);
-                        });
-                        setPendingAvatarFile(file);
-                      }}
-                    />
-                  </label>
+                  </button>
                   <div className="hr-modern-title-block">
                     <p className="card-kicker" style={{ margin: 0 }}>HỒ SƠ NHÂN SỰ, PHÁP LÝ &amp; ĐA PHƯƠNG TIỆN</p>
                     <h2>{editingEmployee ? `Cập nhật hồ sơ: ${editingEmployee.fullName}` : 'Thêm nhân sự mới vào trường'}</h2>
@@ -1963,6 +1997,22 @@ export default function EmployeeManagement() {
                   chooseStaffAccount={chooseStaffAccount}
                   roleText={roleText}
                   employeeCodeCheck={employeeCodeCheck}
+                  photoBarSlot={
+                    <EmployeeBiometricPhotoBar
+                      biometricCapture={pendingBiometricCapture}
+                      compressingPhoto={compressingPhoto}
+                      setCompressingPhoto={setCompressingPhoto}
+                      onOpenCameraModal={() => setShowHrCameraModal(true)}
+                      onApplyCompressedPhoto={applyCapturedOrUploadedHrPhoto}
+                      onPhotoError={(msg) => setFormError(msg)}
+                      syncToAttendanceDevice={syncFaceToDevice}
+                      setSyncToAttendanceDevice={setSyncFaceToDevice}
+                      targetAttendanceDeviceId={targetFaceDeviceId}
+                      setTargetAttendanceDeviceId={setTargetFaceDeviceId}
+                      attendanceDevices={attendanceDevices}
+                      selectedCampus={form.campus}
+                    />
+                  }
                 />
               )}
 
@@ -2918,6 +2968,24 @@ export default function EmployeeManagement() {
           </div>,
           document.body
         )}
+
+      {/* MODAL CAMERA CHỤP & TỰ ĐỘNG NÉN KHUÔN MẶT (<200KB) NGAY TRONG HỒ SƠ NHÂN SỰ */}
+      {showForm && showHrCameraModal && (
+        <BiometricFaceCameraModal
+          target={{
+            subjectType: 'EMPLOYEE',
+            subjectId: editingEmployee?._id || 'draft_employee',
+            fullName: String(form.fullName || '').trim() || 'Nhân sự mới',
+            personCode: String(form.employeeCode || '').trim() || 'Tự cấp mã',
+            campus: form.campus || 'Cơ sở chính',
+            faceDataUrl: pendingAvatarPreview || ''
+          }}
+          onClose={() => setShowHrCameraModal(false)}
+          onConfirmSave={async (capturedInfo) => {
+            applyCapturedOrUploadedHrPhoto(capturedInfo);
+          }}
+        />
+      )}
 
       {/* MODAL XEM CHI TIẾT HỒ SƠ, ĐA PHƯƠNG TIỆN & LỊCH SỬ (BẤM RA NGOÀI LÀ TẮT) */}
       <EmployeeDetailModal
