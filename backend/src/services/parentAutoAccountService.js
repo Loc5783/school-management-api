@@ -23,6 +23,8 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/zone1_system/User');
+const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
+const Tenant = require('../models/zone1_system/Tenant');
 const Student = require('../models/zone3_school/Student');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 
@@ -233,8 +235,13 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
     return { createdCount: 0, linkedCount: 0, newlyLinkedStudentCount: 0 };
   }
 
-  // Bước 2: Truy vấn 1 lần duy nhất các User liên quan trong cùng trường (tenantId)
+  // Bước 2: Truy vấn tài khoản Phụ huynh trong cùng trường (để gộp anh/chị/em ruột) VÀ kiểm tra username/email đã chiếm toàn hệ thống
   const tenantCondition = tenantId ? { tenantId } : { tenantId: { $in: [null, undefined] } };
+  let schoolSlug = '';
+  if (tenantId) {
+    const tenantDoc = await Tenant.findById(tenantId).select('code').session(session).lean();
+    schoolSlug = String(tenantDoc?.code || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+  }
   const candidatePhones = new Set();
   const candidateEmails = new Set();
   const candidateUsernames = new Set();
@@ -244,6 +251,10 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
       candidatePhones.add(g.phone);
       candidateUsernames.add(g.phone);
       candidateUsernames.add(`ph.${g.phone}`);
+      if (schoolSlug) {
+        candidateUsernames.add(`${g.phone}.${schoolSlug}`);
+        candidateUsernames.add(`ph.${g.phone}.${schoolSlug}`);
+      }
     }
     if (g.email) {
       candidateEmails.add(g.email);
@@ -263,15 +274,22 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
   }
 
   const orClauses = [];
+  const globalOrClauses = [];
+  const adminOrClauses = [];
   if (candidateUsernames.size > 0) {
-    orClauses.push({ username: { $in: [...candidateUsernames] } });
+    const unameArr = [...candidateUsernames];
+    orClauses.push({ username: { $in: unameArr } });
+    globalOrClauses.push({ username: { $in: unameArr } });
+    adminOrClauses.push({ username: { $in: unameArr } });
   }
   if (candidatePhones.size > 0) {
     orClauses.push({ role: 'parent', 'profile.phone': { $in: [...candidatePhones] } });
   }
   if (candidateEmails.size > 0) {
-    // Lấy cả tài khoản nhân sự nội bộ lẫn phụ huynh để tránh ghi trùng profile.email gây lỗi E11000 unique index
-    orClauses.push({ 'profile.email': { $in: [...candidateEmails] } });
+    const emailArr = [...candidateEmails];
+    orClauses.push({ 'profile.email': { $in: emailArr } });
+    globalOrClauses.push({ 'profile.email': { $in: emailArr } });
+    adminOrClauses.push({ email: { $in: emailArr } });
   }
 
   const existingUsers = orClauses.length > 0
@@ -284,11 +302,46 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
         .lean()
     : [];
 
+  const globalOccupiedUsers = globalOrClauses.length > 0
+    ? await User.find({ $or: globalOrClauses })
+        .select('username profile.email')
+        .session(session)
+        .lean()
+    : [];
+  const globalOccupiedAdmins = adminOrClauses.length > 0
+    ? await PlatformAdmin.find({ $or: adminOrClauses })
+        .select('username email')
+        .session(session)
+        .lean()
+    : [];
+
   const parentByUsername = new Map();
   const parentByPhone = new Map();
   const parentByEmail = new Map();
   const occupiedUsernamesLower = new Set();
   const occupiedEmailsLower = new Set();
+
+  for (const gu of globalOccupiedUsers) {
+    const uname = String(gu.username || '').trim().toLowerCase();
+    const umail = normalizeParentEmailUsername(gu.profile?.email);
+    if (uname) {
+      occupiedUsernamesLower.add(uname);
+      if (EMAIL_ACCOUNT_REGEX.test(uname)) occupiedEmailsLower.add(uname);
+    }
+    if (umail) {
+      occupiedEmailsLower.add(umail);
+      occupiedUsernamesLower.add(umail);
+    }
+  }
+  for (const ga of globalOccupiedAdmins) {
+    const aname = String(ga.username || '').trim().toLowerCase();
+    const amail = normalizeParentEmailUsername(ga.email);
+    if (aname) occupiedUsernamesLower.add(aname);
+    if (amail) {
+      occupiedEmailsLower.add(amail);
+      occupiedUsernamesLower.add(amail);
+    }
+  }
 
   for (const u of existingUsers) {
     const unameLower = String(u.username || '').trim().toLowerCase();
@@ -380,11 +433,13 @@ const syncParentAccountsForStudents = async ({ students = [], tenantId = null, s
     if (existingParent) {
       queueAttachToExistingParent(existingParent, studentObjectIds, group.phone, group.email);
     } else {
-      // Chọn username và email không va chạm với tài khoản nhân sự nội bộ (trường hợp giáo viên có con học tại trường)
+      // Chọn username và email duy nhất trên toàn hệ thống (không va chạm với nhân sự hoặc trường khác)
       const candidates = [
         group.phone,
         group.email && !occupiedEmailsLower.has(group.email.toLowerCase()) ? group.email : '',
         group.phone ? `ph.${group.phone}` : '',
+        schoolSlug && group.phone ? `${group.phone}.${schoolSlug}` : '',
+        schoolSlug && group.phone ? `ph.${group.phone}.${schoolSlug}` : '',
         group.email ? `ph.${group.email}` : ''
       ].filter(Boolean);
 

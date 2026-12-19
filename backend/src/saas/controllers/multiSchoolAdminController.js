@@ -56,7 +56,13 @@ const {
 const { generatePlatformAdminToken, generateSchoolUserToken } = require('../utils/saasJwt');
 const { runSafeTransaction } = require('../../utils/safeTransaction');
 const { isHoneypotTriggered } = require('../../middlewares/botScannerShieldMiddleware');
-const { checkAccountIdentityConflict } = require('../../services/accountIdentityService');
+const {
+  EMAIL_PATTERN,
+  normalizeLoginUsername,
+  normalizeAccountEmail,
+  checkAccountIdentityConflict,
+  suggestGloballyAvailableUsername
+} = require('../../services/accountIdentityService');
 const { countActiveCampuses, isCampusActive } = require('../../services/campusLockService');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
@@ -536,14 +542,16 @@ const updateSuperAdminPersonalProfile = async (req, res) => {
           message: 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
         });
       }
-      const duplicate = await PlatformAdmin.exists({
+      const globalDupUser = await checkAccountIdentityConflict({
         username: cleanNewUser,
-        _id: { $ne: admin._id }
+        excludePlatformAdminId: admin._id
       });
-      if (duplicate) {
+      if (globalDupUser.hasConflict) {
         return res.status(409).json({
           success: false,
-          message: `Tên đăng nhập "${cleanNewUser}" đã được sử dụng`
+          code: globalDupUser.code,
+          field: 'username',
+          message: globalDupUser.message
         });
       }
       admin.username = cleanNewUser;
@@ -575,14 +583,16 @@ const updateSuperAdminPersonalProfile = async (req, res) => {
         });
       }
       if (cleanEmail) {
-        const dupEmail = await PlatformAdmin.exists({
+        const globalDupEmail = await checkAccountIdentityConflict({
           email: cleanEmail,
-          _id: { $ne: admin._id }
+          excludePlatformAdminId: admin._id
         });
-        if (dupEmail) {
+        if (globalDupEmail.hasConflict) {
           return res.status(409).json({
             success: false,
-            message: 'Địa chỉ Gmail này đã gắn cho tài khoản Quản trị Tổng khác'
+            code: globalDupEmail.code,
+            field: 'email',
+            message: globalDupEmail.message
           });
         }
       }
@@ -845,7 +855,10 @@ const createSchoolWithAdmin = async (req, res) => {
 
     const cleanCode = String(code || '').trim().toUpperCase();
     const cleanName = String(name || '').trim();
-    const cleanAdminUser = String(adminUsername || 'admin').trim();
+    const defaultSchoolAdminUser = cleanCode
+      ? `admin_${cleanCode.toLowerCase().replace(/[^a-z0-9]/g, '')}`
+      : 'admin_school';
+    const cleanAdminUser = normalizeLoginUsername(String(adminUsername || defaultSchoolAdminUser), { stripLeadingAt: true });
     const cleanAdminPass = String(adminPassword || '');
 
     if (!TENANT_CODE_REGEX.test(cleanCode)) {
@@ -974,11 +987,39 @@ const createSchoolWithAdmin = async (req, res) => {
       });
     }
 
+    const cleanAdminEmailPre = normalizeAccountEmail(adminEmail || cleanEmail || '');
+    const preCreateAdminConflict = await checkAccountIdentityConflict({
+      username: cleanAdminUser,
+      email: cleanAdminEmailPre
+    });
+    if (preCreateAdminConflict.hasConflict) {
+      return res.status(409).json({
+        success: false,
+        code: preCreateAdminConflict.code,
+        field: preCreateAdminConflict.field,
+        message: preCreateAdminConflict.message
+      });
+    }
+
     const { createdSchool, createdAdmin } = await runSafeTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
       const existing = await Tenant.findOne({ code: cleanCode }).session(session);
       if (existing) {
         throw Object.assign(new Error(`Mã trường "${cleanCode}" đã tồn tại trên hệ thống`), { statusCode: 409 });
+      }
+
+      const cleanAdminEmail = normalizeAccountEmail(adminEmail || cleanEmail || '');
+      const txAdminConflict = await checkAccountIdentityConflict({
+        username: cleanAdminUser,
+        email: cleanAdminEmail,
+        session
+      });
+      if (txAdminConflict.hasConflict) {
+        throw Object.assign(new Error(txAdminConflict.message), {
+          statusCode: 409,
+          code: txAdminConflict.code,
+          field: txAdminConflict.field
+        });
       }
 
       const [tenant] = await Tenant.create(
@@ -1005,7 +1046,6 @@ const createSchoolWithAdmin = async (req, res) => {
         sessionOpt
       );
 
-      const cleanAdminEmail = String(adminEmail || cleanEmail || '').trim().toLowerCase();
       const [schoolAdmin] = await User.create(
         [
           {
@@ -1071,6 +1111,8 @@ const createSchoolWithAdmin = async (req, res) => {
     }
     return res.status(err.statusCode || 500).json({
       success: false,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.field ? { field: err.field } : {}),
       message: err.message || 'Không thể tạo trường học mới'
     });
   }
@@ -1329,10 +1371,11 @@ const updateSchoolAndAdmin = async (req, res) => {
           }
           await adminUser.save(sessionOpt);
         } else if (cleanNewPass) {
-          const targetUsername = cleanNextAdminUser || 'admin';
-          const dup = await User.exists({ tenantId: tenant._id, username: targetUsername }).session(session);
-          if (dup) {
-            throw Object.assign(new Error(`Tên đăng nhập "@${targetUsername}" đã thuộc về nhân sự khác trong trường`), { statusCode: 409 });
+          const defaultFallbackAdmin = `admin_${String(tenant.code || 'school').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+          const targetUsername = cleanNextAdminUser || (await suggestGloballyAvailableUsername(defaultFallbackAdmin, { session }));
+          const dup = await checkAccountIdentityConflict({ username: targetUsername, session });
+          if (dup.hasConflict) {
+            throw Object.assign(new Error(dup.message), { statusCode: 409, code: dup.code, field: dup.field });
           }
           const permissionIds = await ensureAllPermissions();
           const passwordHash = await bcrypt.hash(cleanNewPass, BCRYPT_SALT_ROUNDS);
@@ -1461,9 +1504,9 @@ const enterSchoolWorkspace = async (req, res) => {
       } else {
         const permissionIds = await ensureAllPermissions();
         const defaultHash = await bcrypt.hash('123456', BCRYPT_SALT_ROUNDS);
-        const fallbackUsername = (await User.exists({ tenantId: tenant._id, username: 'admin' }))
-          ? `admin_${String(tenant.code || 'school').toLowerCase()}`
-          : 'admin';
+        const fallbackUsername = await suggestGloballyAvailableUsername(
+          `admin_${String(tenant.code || 'school').toLowerCase().replace(/[^a-z0-9]/g, '')}`
+        );
         schoolAdmin = await User.create({
           tenantId: tenant._id,
           username: fallbackUsername,
@@ -1600,8 +1643,78 @@ const createSchoolAccountHandler = async (req, res) => {
     }
     return res.status(err.statusCode || 500).json({
       success: false,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.field ? { field: err.field } : {}),
       message: err.message || 'Không thể tạo tài khoản mới cho trường'
     });
+  }
+};
+
+/**
+ * Kiểm tra trực tiếp thời gian thực tính duy nhất của `username` và `email` trên TOÀN BỘ HỆ THỐNG cho SuperAdmin.
+ */
+const checkPlatformAccountAvailabilityHandler = async (req, res) => {
+  try {
+    const rawUsername = typeof req.query?.username === 'string' ? req.query.username : '';
+    const rawEmail = typeof req.query?.email === 'string' ? req.query.email : '';
+    const excludeUserId =
+      typeof req.query?.excludeUserId === 'string' && mongoose.isValidObjectId(req.query.excludeUserId)
+        ? req.query.excludeUserId
+        : null;
+
+    const cleanUsername = normalizeLoginUsername(rawUsername, { stripLeadingAt: true });
+    const cleanEmail = normalizeAccountEmail(rawEmail);
+    const usernameFormatValid = !cleanUsername || /^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername);
+    const emailFormatValid = !cleanEmail || (cleanEmail.length <= 254 && EMAIL_PATTERN.test(cleanEmail));
+
+    const [uCheck, eCheck] = await Promise.all([
+      cleanUsername && usernameFormatValid
+        ? checkAccountIdentityConflict({ username: cleanUsername, excludeUserId })
+        : Promise.resolve({ hasConflict: false, message: '' }),
+      cleanEmail && emailFormatValid
+        ? checkAccountIdentityConflict({ email: cleanEmail, excludeUserId })
+        : Promise.resolve({ hasConflict: false, message: '' })
+    ]);
+
+    const suggestedUsername =
+      cleanUsername && usernameFormatValid && uCheck.hasConflict
+        ? await suggestGloballyAvailableUsername(cleanUsername)
+        : '';
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        username: {
+          value: cleanUsername,
+          checked: Boolean(cleanUsername),
+          validFormat: usernameFormatValid,
+          available: usernameFormatValid && !uCheck.hasConflict,
+          suggestedUsername,
+          message: !cleanUsername
+            ? ''
+            : !usernameFormatValid
+              ? 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
+              : uCheck.hasConflict
+                ? uCheck.message
+                : 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
+        },
+        email: {
+          value: cleanEmail,
+          checked: Boolean(cleanEmail),
+          validFormat: emailFormatValid,
+          available: emailFormatValid && !eCheck.hasConflict,
+          message: !cleanEmail
+            ? ''
+            : !emailFormatValid
+              ? 'Địa chỉ Email chưa đúng định dạng'
+              : eCheck.hasConflict
+                ? eCheck.message
+                : 'Email hợp lệ, chưa có trên hệ thống'
+        }
+      }
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Không thể kiểm tra trạng thái tài khoản' });
   }
 };
 
@@ -1630,6 +1743,8 @@ const updateSchoolAccountHandler = async (req, res) => {
     }
     return res.status(err.statusCode || 500).json({
       success: false,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.field ? { field: err.field } : {}),
       message: err.message || 'Không thể cập nhật tài khoản của trường'
     });
   }
@@ -1778,5 +1893,6 @@ module.exports = {
   enterSchoolWorkspace,
   listSchoolAccountsHandler,
   createSchoolAccountHandler,
-  updateSchoolAccountHandler
+  updateSchoolAccountHandler,
+  checkPlatformAccountAvailabilityHandler
 };

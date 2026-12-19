@@ -732,7 +732,7 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
       expect(auditLog.actorId.toString()).toBe(adminA._id.toString());
     });
 
-    test('B.2: Cùng một username giữa Tenant A và Tenant B đều được tạo thành công (201)', async () => {
+    test('B.2: Trùng username xuyên trường (Tenant A -> Tenant B) bị chặn 409 DUPLICATE_USERNAME để đăng nhập toàn cục không cần mã trường', async () => {
       // Create 'shared_username' in Tenant A
       const resA = await request(saasApp)
         .post('/api/v1/system/accounts')
@@ -745,8 +745,8 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
         });
       expect(resA.status).toBe(201);
 
-      // Create 'shared_username' in Tenant B
-      const resB = await request(saasApp)
+      // Attempt same 'shared_username' in Tenant B -> rejected 409 across entire system
+      const resBConflict = await request(saasApp)
         .post('/api/v1/system/accounts')
         .set('Authorization', `Bearer ${tokenAdminB}`)
         .send({
@@ -755,14 +755,24 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
           role: 'teacher',
           profile: { fullName: 'Giáo Viên Trường B' }
         });
-      expect(resB.status).toBe(201);
+      expect(resBConflict.status).toBe(409);
+      expect(resBConflict.body.code).toBe('DUPLICATE_USERNAME');
 
-      // Confirm 2 distinct users in DB
+      // Create distinct username in Tenant B -> 201
+      const resBOk = await request(saasApp)
+        .post('/api/v1/system/accounts')
+        .set('Authorization', `Bearer ${tokenAdminB}`)
+        .send({
+          username: 'shared_username_b',
+          password: 'Password123@#',
+          role: 'teacher',
+          profile: { fullName: 'Giáo Viên Trường B' }
+        });
+      expect(resBOk.status).toBe(201);
+
       const usersInDb = await User.find({ username: 'shared_username' });
-      expect(usersInDb).toHaveLength(2);
-      const tenantIds = usersInDb.map((u) => u.tenantId.toString());
-      expect(tenantIds).toContain(tenantA._id.toString());
-      expect(tenantIds).toContain(tenantB._id.toString());
+      expect(usersInDb).toHaveLength(1);
+      expect(usersInDb[0].tenantId.toString()).toBe(tenantA._id.toString());
     });
 
     test('B.3: Trùng username trong CÙNG một tenant trả về 409 và không tạo dữ liệu dở dang (orphan)', async () => {

@@ -3,6 +3,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
+  checkSuperAdminAccountAvailability,
   createSuperAdminSchoolAccount,
   getSuperAdminSchoolAccounts,
   updateSuperAdminSchoolAccount
@@ -87,6 +88,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
   const [showPass, setShowPass] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [liveAvail, setLiveAvail] = useState({
+    checking: false,
+    username: { checked: false, available: true, message: '', suggestedUsername: '' },
+    email: { checked: false, available: true, message: '' }
+  });
   const formErrorRef = useRef(null);
 
   // Phiếu bàn giao 1 chạm ngay khi vừa tạo / đổi mật khẩu
@@ -145,6 +151,40 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose, formMode, submitting]);
+
+  useEffect(() => {
+    if (!formMode) return undefined;
+    const rawU = String(form.username || '').trim();
+    const rawE = String(form.email || '').trim().toLowerCase();
+    if (!rawU && !rawE) return undefined;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setLiveAvail((prev) => ({ ...prev, checking: true }));
+      checkSuperAdminAccountAvailability({
+        ...(rawU ? { username: rawU } : {}),
+        ...(rawE ? { email: rawE } : {}),
+        ...(formMode === 'edit' && editingAcc?._id ? { excludeUserId: editingAcc._id } : {})
+      })
+        .then((res) => {
+          if (cancelled) return;
+          const d = res.data?.data || {};
+          setLiveAvail({
+            checking: false,
+            username: d.username || { checked: false, available: true, message: '', suggestedUsername: '' },
+            email: d.email || { checked: false, available: true, message: '' }
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setLiveAvail((prev) => ({ ...prev, checking: false }));
+        });
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [formMode, form.username, form.email, editingAcc?._id]);
 
   if (!schoolId) return null;
 
@@ -220,6 +260,14 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     }
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       showFormValidationError('Email liên hệ chưa đúng định dạng (VD: ten@truong.edu.vn).');
+      return;
+    }
+    if (liveAvail.username.checked && !liveAvail.username.available) {
+      showFormValidationError(liveAvail.username.message || 'Tên đăng nhập đã tồn tại trên hệ thống.');
+      return;
+    }
+    if (cleanEmail && liveAvail.email.checked && !liveAvail.email.available) {
+      showFormValidationError(liveAvail.email.message || 'Địa chỉ Email đã tồn tại trên hệ thống.');
       return;
     }
     if (formMode === 'create' && cleanPass.length < 6) {
@@ -529,7 +577,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
               </label>
 
               <label>
-                Tên đăng nhập *
+                Tên đăng nhập (duy nhất toàn hệ thống) *
                 <input
                   required
                   minLength={3}
@@ -539,6 +587,21 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value.replace(/\s+/g, '') })}
                 />
+                {form.username.trim() && liveAvail.username.checked && (
+                  <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: liveAvail.username.available ? '#15803d' : '#dc2626' }}>
+                    {liveAvail.username.available ? '✓ ' : '✗ '}{liveAvail.username.message}
+                    {!liveAvail.username.available && liveAvail.username.suggestedUsername && (
+                      <button
+                        type="button"
+                        className="sa-link-inline-btn"
+                        style={{ marginLeft: 6 }}
+                        onClick={() => setForm((p) => ({ ...p, username: liveAvail.username.suggestedUsername }))}
+                      >
+                        Dùng @{liveAvail.username.suggestedUsername}
+                      </button>
+                    )}
+                  </small>
+                )}
               </label>
 
               {formMode === 'edit' ? (
@@ -585,6 +648,11 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
+                {form.email.trim() && liveAvail.email.checked && (
+                  <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: liveAvail.email.available ? '#15803d' : '#dc2626' }}>
+                    {liveAvail.email.available ? '✓ ' : '✗ '}{liveAvail.email.message}
+                  </small>
+                )}
               </label>
 
               <label className="form-wide">

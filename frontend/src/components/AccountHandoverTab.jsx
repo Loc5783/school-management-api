@@ -81,7 +81,6 @@ const buildHandoverCopyText = (item, loginUrl) => {
     `--------------------------------------------`,
     `• Người nhận: ${item.fullName}`,
     `• Vai trò: ${roleDesc}`,
-    ...(item.schoolCode ? [`• Mã trường / Phân hiệu: ${item.schoolCode}`] : []),
     `• Tên tài khoản: ${item.username}`,
     ...(item.email ? [`• Email đăng nhập: ${item.email}`] : []),
     pwdLine,
@@ -89,7 +88,7 @@ const buildHandoverCopyText = (item, loginUrl) => {
     `--------------------------------------------`,
     `HƯỚNG DẪN ĐĂNG NHẬP & SỬ DỤNG (3 BƯỚC):`,
     `1. Mở trình duyệt điện thoại/máy tính truy cập: ${loginUrl}`,
-    `2. Nhập Tên tài khoản (${item.username})${item.email ? ` hoặc Email (${item.email})` : ''} và Mật khẩu khởi tạo ở trên${item.schoolCode ? ` (Mã trường ${item.schoolCode} nếu hệ thống yêu cầu)` : ''}.`,
+    `2. Nhập Tên tài khoản (${item.username})${item.email ? ` hoặc Email (${item.email})` : ''} và Mật khẩu khởi tạo ở trên (không cần nhập Mã trường).`,
     `3. Sau khi vào hệ thống, bấm vào tên tài khoản góc phải trên -> chọn "Hồ sơ cá nhân" -> "Đổi mật khẩu" để đặt mật khẩu riêng.`
   ].join('\n');
 };
@@ -549,12 +548,6 @@ export default function AccountHandoverTab({
                           <span>Cổng đăng nhập:</span>
                           <strong>{loginUrl}</strong>
                         </div>
-                        {item.schoolCode && (
-                          <div className="handover-cred-row">
-                            <span>Mã trường:</span>
-                            <code className="handover-cred-code">{item.schoolCode}</code>
-                          </div>
-                        )}
                         <div className="handover-cred-row">
                           <span>Tên đăng nhập:</span>
                           <code className="handover-cred-code">{item.username}</code>

@@ -3,9 +3,10 @@
  * Người dùng chỉ cần nhập Tên trường học — hệ thống tự gợi ý Mã trường, @username Admin,
  * mật khẩu mạnh sẵn sàng bàn giao và gói cấu hình ổn định (không ép nhập SĐT/Địa chỉ hay đi qua 3 tab).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../../../components/Icon';
+import { checkSuperAdminAccountAvailability } from '../api/multiSchoolQuickApi';
 import {
   QUICK_SCHOOL_PACKAGE_PRESETS,
   computeFutureDaysIso
@@ -49,6 +50,42 @@ export default function QuickCreateSchoolModal({
 }) {
   const [selectedPresetId, setSelectedPresetId] = useState('full');
   const [showPass, setShowPass] = useState(true);
+  const [userCheck, setUserCheck] = useState({ checking: false, checked: false, available: true, message: '', suggestedUsername: '' });
+
+  const currentAdminUser = String(createForm.adminUsername || '').trim();
+  const isUsernameTouched = Boolean(createForm.adminUsernameTouched);
+
+  useEffect(() => {
+    if (!currentAdminUser || currentAdminUser.length < 3) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setUserCheck((p) => ({ ...p, checking: true }));
+      checkSuperAdminAccountAvailability({ username: currentAdminUser })
+        .then((res) => {
+          if (cancelled) return;
+          const u = res.data?.data?.username || {};
+          if (!isUsernameTouched && u.checked && !u.available && u.suggestedUsername) {
+            setCreateForm((prev) => ({ ...prev, adminUsername: u.suggestedUsername }));
+            setUserCheck({ checking: false, checked: true, available: true, message: 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống', suggestedUsername: '' });
+            return;
+          }
+          setUserCheck({
+            checking: false,
+            checked: Boolean(u.checked),
+            available: u.available !== false,
+            message: u.message || '',
+            suggestedUsername: u.suggestedUsername || ''
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setUserCheck((p) => ({ ...p, checking: false }));
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [currentAdminUser, isUsernameTouched, setCreateForm]);
 
   const applyPreset = (preset) => {
     setSelectedPresetId(preset.id);
@@ -201,9 +238,8 @@ export default function QuickCreateSchoolModal({
             <div className="sa-quick-admin-strip">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <strong style={{ fontSize: 13, color: '#14532D' }}>
-                  Tài khoản Admin trường (tự động tạo sẵn để bàn giao)
+                  Tài khoản Admin trường (duy nhất toàn hệ thống, đăng nhập không cần mã trường)
                 </strong>
-                <small style={{ color: '#64748B', fontSize: 12 }}>Có thể đổi lại nếu muốn</small>
               </div>
               <div className="sa-quick-grid-2">
                 <label style={{ margin: 0 }}>
@@ -220,6 +256,21 @@ export default function QuickCreateSchoolModal({
                       }))
                     }
                   />
+                  {currentAdminUser.length >= 3 && userCheck.checked && (
+                    <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: userCheck.available ? '#15803D' : '#DC2626' }}>
+                      {userCheck.available ? '✓ ' : '✗ '}{userCheck.message}
+                      {!userCheck.available && userCheck.suggestedUsername && (
+                        <button
+                          type="button"
+                          className="sa-link-inline-btn"
+                          style={{ marginLeft: 6 }}
+                          onClick={() => setCreateForm((p) => ({ ...p, adminUsername: userCheck.suggestedUsername }))}
+                        >
+                          Dùng @{userCheck.suggestedUsername}
+                        </button>
+                      )}
+                    </small>
+                  )}
                 </label>
 
                 <label style={{ margin: 0 }}>
@@ -270,7 +321,11 @@ export default function QuickCreateSchoolModal({
               <button type="button" className="button button-secondary" disabled={creating} onClick={onClose}>
                 Hủy
               </button>
-              <button type="submit" className="button button-primary" disabled={creating}>
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={creating || (userCheck.checked && !userCheck.available)}
+              >
                 <Icon name="check" size={16} />
                 {creating ? 'Đang khởi tạo...' : 'Tạo trường & Nhận phiếu bàn giao'}
               </button>

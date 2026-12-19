@@ -1,21 +1,19 @@
 'use strict';
 
 /**
- * @fileoverview Dịch vụ Định danh Tài khoản, Kiểm tra Trùng lặp (Username & Email) và Đối chiếu Đăng nhập Linh hoạt.
+ * @fileoverview Dịch vụ Định danh Tài khoản Toàn Hệ thống, Kiểm tra Trùng lặp (Username & Email) và Đăng nhập Không Mã Trường.
  *
  * Quy tắc nghiệp vụ cốt lõi:
- * 1. Trong phạm vi mỗi đơn vị trường (`tenantId`), cả `username` và `profile.email` đều là định danh đăng nhập
- *    của người dùng (Admin trường, Ban Giám hiệu, Giáo viên, Kế toán, Nhân sự, Đầu bếp, Bảo vệ, Phụ huynh).
- * 2. Do đó khi tạo mới hoặc cập nhật tài khoản:
- *    - `username` không được trùng (không phân biệt hoa/thường) với bất kỳ `username` hoặc `profile.email` nào đã có trong trường.
- *    - `profile.email` (nếu có nhập) không được trùng (không phân biệt hoa/thường) với bất kỳ `profile.email` hoặc `username` nào đã có trong trường
- *      (ngoại trừ luồng tự động gộp nhiều con vào chung 1 tài khoản Phụ huynh `role: 'parent'`).
- * 3. Hỗ trợ đăng nhập bằng **Tên tài khoản** (`username` hoặc `@username`, không phân biệt hoa/thường) HOẶC **Email** (`profile.email`)
- *    cho toàn bộ các vai trò trong hệ thống, đồng thời giữ nguyên hỗ trợ đăng nhập bằng **Số điện thoại** cho Phụ huynh.
+ * 1. Mỗi tài khoản trên TOÀN BỘ HỆ THỐNG (`User` thuộc mọi trường học + `PlatformAdmin` Quản trị Tổng)
+ *    bắt buộc có `username` và `email` đăng nhập **duy nhất trên toàn nền tảng** (không phân biệt chữ hoa/thường),
+ *    nhờ đó người dùng đăng nhập chỉ cần `Tên tài khoản / Email` + `Mật khẩu`, **tuyệt đối không cần nhập Mã trường**.
+ * 2. Bảo mật & Cách ly dữ liệu Multi-Tenant: không làm lộ `_id` hay tên tài khoản của trường khác khi trùng chéo trường;
+ *    ngoại lệ gộp con (`ignoreParentEmailMatch: true`) chỉ áp dụng cho `role: 'parent'` trong **cùng một trường** (`tenantId`).
  */
 
 const mongoose = require('mongoose');
 const User = require('../models/zone1_system/User');
+const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
 const {
   normalizeParentPhoneUsername,
   normalizeParentEmailUsername
@@ -24,16 +22,14 @@ const {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * Thoát các ký tự đặc biệt trước khi đưa chuỗi người dùng nhập vào biểu thức chính quy MongoDB.
- *
+ * Thoát ký tự đặc biệt trước khi đưa chuỗi người dùng nhập vào biểu thức chính quy MongoDB.
  * @param {string} raw
  * @returns {string}
  */
 const escapeRegex = (raw) => String(raw || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Chuẩn hóa tên tài khoản đăng nhập (cắt khoảng trắng hai đầu, bỏ ký tự `@` đầu chuỗi nếu chỉ là tiền tố hiển thị `@username`).
- *
+ * Chuẩn hóa tên tài khoản đăng nhập (cắt khoảng trắng, bỏ `@` đầu chuỗi nếu là tiền tố `@username`).
  * @param {unknown} rawUsername
  * @param {{ stripLeadingAt?: boolean }} [options]
  * @returns {string}
@@ -50,18 +46,13 @@ const normalizeLoginUsername = (rawUsername, { stripLeadingAt = false } = {}) =>
 
 /**
  * Chuẩn hóa địa chỉ Email về chữ thường để lưu trữ và tra cứu nhất quán.
- *
  * @param {unknown} rawEmail
  * @returns {string}
  */
-const normalizeAccountEmail = (rawEmail) => {
-  if (typeof rawEmail !== 'string') return '';
-  return rawEmail.trim().toLowerCase();
-};
+const normalizeAccountEmail = (rawEmail) => (typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '');
 
 /**
  * Kiểm tra định dạng Email hợp lệ.
- *
  * @param {unknown} rawEmail
  * @returns {boolean}
  */
@@ -70,171 +61,182 @@ const isValidAccountEmail = (rawEmail) => {
   return Boolean(clean && clean.length <= 254 && EMAIL_PATTERN.test(clean));
 };
 
+const extractTenantIdString = (tenantFilter = {}) => {
+  const raw = tenantFilter?.tenantId;
+  if (!raw) return '';
+  if (typeof raw === 'string' || raw instanceof mongoose.Types.ObjectId) {
+    return mongoose.isValidObjectId(raw) ? String(raw) : '';
+  }
+  return '';
+};
+
+const buildEmptyConflictResult = () => ({
+  hasConflict: false,
+  field: null,
+  code: null,
+  message: '',
+  usernameAvailable: true,
+  emailAvailable: true,
+  conflictAccount: null
+});
+
+const fetchGlobalIdentityCandidates = async ({ userFilter, adminFilter, session }) => {
+  const userQuery = User.find(userFilter).select('_id tenantId username role status profile.email').limit(10).lean();
+  const adminQuery = PlatformAdmin.find(adminFilter).select('_id username email role status').limit(5).lean();
+  let userMatches;
+  let adminMatches;
+  if (session) {
+    // NOTE: Trong MongoDB Transaction trên Replica Set, hai lệnh đầu tiên trên cùng session phải chạy tuần tự để tránh xung đột startTransaction
+    userMatches = await userQuery.session(session);
+    adminMatches = await adminQuery.session(session);
+  } else {
+    [userMatches, adminMatches] = await Promise.all([userQuery, adminQuery]);
+  }
+  return [
+    ...adminMatches.map((a) => ({ _id: a._id, tenantId: null, isPlatformAdmin: true, username: a.username || '', role: 'superadmin', email: a.email || '' })),
+    ...userMatches.map((u) => ({ _id: u._id, tenantId: u.tenantId || null, isPlatformAdmin: false, username: u.username || '', role: u.role || '', email: u.profile?.email || '' }))
+  ];
+};
+
 /**
- * Kiểm tra xung đột `username` và `profile.email` trong phạm vi trường (`tenantFilter`) chỉ bằng 1 truy vấn duy nhất.
+ * Kiểm tra xung đột `username` và `email` trên TOÀN BỘ HỆ THỐNG (`User` mọi trường + `PlatformAdmin`).
  *
  * @param {object} params
- * @param {object} params.tenantFilter Bộ lọc cách ly `tenantId` lấy từ `buildTenantFilter(req)` hoặc `{ tenantId }`
+ * @param {object} [params.tenantFilter] Ngữ cảnh trường hiện tại (để ẩn PII nếu trùng chéo trường khác)
  * @param {string} [params.username] Tên đăng nhập cần kiểm tra
  * @param {string} [params.email] Địa chỉ Email cần kiểm tra
- * @param {string|import('mongoose').Types.ObjectId|null} [params.excludeUserId] Bỏ qua chính tài khoản đang chỉnh sửa
- * @param {boolean} [params.ignoreParentEmailMatch] Đặt `true` khi luồng Phụ huynh đã xử lý gộp con riêng cho `role: 'parent'`
- * @param {import('mongoose').ClientSession|null} [params.session] Phiên giao dịch MongoDB (nếu có)
- * @returns {Promise<{
- *   hasConflict: boolean,
- *   field: 'username' | 'email' | null,
- *   code: 'DUPLICATE_USERNAME' | 'DUPLICATE_EMAIL' | null,
- *   message: string,
- *   usernameAvailable: boolean,
- *   emailAvailable: boolean,
- *   conflictAccount: { _id: any, username: string, role: string, email: string } | null
- * }>}
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.excludeUserId] Bỏ qua `User` đang sửa
+ * @param {string|import('mongoose').Types.ObjectId|null} [params.excludePlatformAdminId] Bỏ qua `PlatformAdmin` đang sửa
+ * @param {boolean} [params.ignoreParentEmailMatch] Bỏ qua trùng `profile.email` của `parent` trong CÙNG trường
+ * @param {import('mongoose').ClientSession|null} [params.session] Phiên giao dịch MongoDB
+ * @returns {Promise<object>}
  */
 const checkAccountIdentityConflict = async ({
   tenantFilter = {},
   username = '',
   email = '',
   excludeUserId = null,
+  excludePlatformAdminId = null,
   ignoreParentEmailMatch = false,
   session = null
 }) => {
-  const cleanUsername = normalizeLoginUsername(username);
+  const cleanUsername = normalizeLoginUsername(username, { stripLeadingAt: true });
   const cleanEmail = normalizeAccountEmail(email);
+  const currentTenantIdStr = extractTenantIdString(tenantFilter);
 
-  const orConditions = [];
+  const userOr = [];
+  const adminOr = [];
   if (cleanUsername) {
     const exactUserRegex = new RegExp(`^${escapeRegex(cleanUsername)}$`, 'i');
-    orConditions.push({ username: exactUserRegex });
-    if (EMAIL_PATTERN.test(cleanUsername)) {
-      orConditions.push({ 'profile.email': cleanUsername.toLowerCase() });
-    }
+    userOr.push({ username: exactUserRegex }, { 'profile.email': EMAIL_PATTERN.test(cleanUsername) ? cleanUsername.toLowerCase() : exactUserRegex });
+    adminOr.push({ username: exactUserRegex }, { email: exactUserRegex });
   }
-
   if (cleanEmail) {
     const exactEmailRegex = new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i');
-    orConditions.push({ username: exactEmailRegex });
-    if (ignoreParentEmailMatch) {
-      orConditions.push({ role: { $ne: 'parent' }, 'profile.email': exactEmailRegex });
-    } else {
-      orConditions.push({ 'profile.email': exactEmailRegex });
-    }
+    userOr.push({ username: exactEmailRegex }, { 'profile.email': exactEmailRegex });
+    adminOr.push({ username: exactEmailRegex }, { email: exactEmailRegex });
   }
+  if (userOr.length === 0) return buildEmptyConflictResult();
 
-  if (orConditions.length === 0) {
-    return {
-      hasConflict: false,
-      field: null,
-      code: null,
-      message: '',
-      usernameAvailable: true,
-      emailAvailable: true,
-      conflictAccount: null
-    };
-  }
-
-  const queryFilter = {
-    ...tenantFilter,
-    ...(excludeUserId && mongoose.isValidObjectId(excludeUserId)
-      ? { _id: { $ne: new mongoose.Types.ObjectId(String(excludeUserId)) } }
-      : {}),
-    $or: orConditions
+  const userFilter = {
+    ...(excludeUserId && mongoose.isValidObjectId(excludeUserId) ? { _id: { $ne: new mongoose.Types.ObjectId(String(excludeUserId)) } } : {}),
+    $or: userOr
+  };
+  const adminFilter = {
+    ...(excludePlatformAdminId && mongoose.isValidObjectId(excludePlatformAdminId) ? { _id: { $ne: new mongoose.Types.ObjectId(String(excludePlatformAdminId)) } } : {}),
+    $or: adminOr
   };
 
-  let query = User.find(queryFilter)
-    .select('_id username role status profile.email profile.fullName')
-    .limit(5)
-    .lean();
-
-  if (session) {
-    query = query.session(session);
-  }
-
-  const matches = await query;
-  if (!matches.length) {
-    return {
-      hasConflict: false,
-      field: null,
-      code: null,
-      message: '',
-      usernameAvailable: true,
-      emailAvailable: true,
-      conflictAccount: null
-    };
-  }
+  const combined = await fetchGlobalIdentityCandidates({ userFilter, adminFilter, session });
+  if (!combined.length) return buildEmptyConflictResult();
 
   const lowerUsername = cleanUsername.toLowerCase();
+  const isSameSchoolParentIgnored = (doc) =>
+    ignoreParentEmailMatch && !doc.isPlatformAdmin && doc.role === 'parent' && currentTenantIdStr && doc.tenantId && String(doc.tenantId) === currentTenantIdStr;
+
   const usernameConflictDoc = cleanUsername
-    ? matches.find(
-        (doc) =>
-          String(doc.username || '').trim().toLowerCase() === lowerUsername ||
-          (EMAIL_PATTERN.test(cleanUsername) &&
-            String(doc.profile?.email || '').trim().toLowerCase() === lowerUsername)
-      )
+    ? combined.find((doc) => {
+        const docUser = String(doc.username || '').trim().toLowerCase();
+        const docMail = String(doc.email || '').trim().toLowerCase();
+        return docUser === lowerUsername || Boolean(docMail && docMail === lowerUsername && !isSameSchoolParentIgnored(doc));
+      })
     : null;
 
   const emailConflictDoc = cleanEmail
-    ? matches.find((doc) => {
-        const docUsername = String(doc.username || '').trim().toLowerCase();
-        const docEmail = String(doc.profile?.email || '').trim().toLowerCase();
-        if (docUsername === cleanEmail) return true;
-        if (ignoreParentEmailMatch && doc.role === 'parent') return false;
-        return docEmail === cleanEmail;
+    ? combined.find((doc) => {
+        const docUser = String(doc.username || '').trim().toLowerCase();
+        const docMail = String(doc.email || '').trim().toLowerCase();
+        if (docUser === cleanEmail && !isSameSchoolParentIgnored(doc)) return true;
+        if (isSameSchoolParentIgnored(doc)) return false;
+        return Boolean(docMail && docMail === cleanEmail);
       })
     : null;
 
   if (usernameConflictDoc) {
+    const isSameTenant = !usernameConflictDoc.isPlatformAdmin && currentTenantIdStr && usernameConflictDoc.tenantId && String(usernameConflictDoc.tenantId) === currentTenantIdStr;
     return {
       hasConflict: true,
       field: 'username',
       code: 'DUPLICATE_USERNAME',
-      // NOTE: Giữ cụm từ "Tên đăng nhập đã tồn tại" để tương thích ngược 100% với các kiểm thử hợp đồng API
-      message: `Tên đăng nhập đã tồn tại trong hệ thống (@${usernameConflictDoc.username}). Vui lòng chọn tên tài khoản khác.`,
+      // NOTE: Giữ cụm từ "Tên đăng nhập đã tồn tại" để tương thích hợp đồng API & thông báo rõ phạm vi toàn hệ thống
+      message: `Tên đăng nhập đã tồn tại trên hệ thống (@${cleanUsername}). Vui lòng chọn tên tài khoản khác.`,
       usernameAvailable: false,
       emailAvailable: !emailConflictDoc,
-      conflictAccount: {
-        _id: usernameConflictDoc._id,
-        username: usernameConflictDoc.username,
-        role: usernameConflictDoc.role,
-        email: usernameConflictDoc.profile?.email || ''
-      }
+      conflictAccount: isSameTenant
+        ? { _id: usernameConflictDoc._id, username: usernameConflictDoc.username, role: usernameConflictDoc.role, email: usernameConflictDoc.email }
+        : { _id: null, username: cleanUsername, role: 'external', email: '' }
     };
   }
 
   if (emailConflictDoc) {
+    const isSameTenant = !emailConflictDoc.isPlatformAdmin && currentTenantIdStr && emailConflictDoc.tenantId && String(emailConflictDoc.tenantId) === currentTenantIdStr;
     return {
       hasConflict: true,
       field: 'email',
       code: 'DUPLICATE_EMAIL',
-      message: `Địa chỉ Email "${cleanEmail}" đã tồn tại trên hệ thống (đang gắn với tài khoản @${emailConflictDoc.username}). Vui lòng dùng Email khác.`,
+      message: isSameTenant
+        ? `Địa chỉ Email "${cleanEmail}" đã tồn tại trên hệ thống (đang gắn với tài khoản @${emailConflictDoc.username}). Vui lòng dùng Email khác.`
+        : `Địa chỉ Email "${cleanEmail}" đã được sử dụng cho một tài khoản trên hệ thống. Vui lòng dùng Email khác.`,
       usernameAvailable: true,
       emailAvailable: false,
-      conflictAccount: {
-        _id: emailConflictDoc._id,
-        username: emailConflictDoc.username,
-        role: emailConflictDoc.role,
-        email: emailConflictDoc.profile?.email || ''
-      }
+      conflictAccount: isSameTenant
+        ? { _id: emailConflictDoc._id, username: emailConflictDoc.username, role: emailConflictDoc.role, email: emailConflictDoc.email }
+        : { _id: null, username: '', role: 'external', email: cleanEmail }
     };
   }
 
-  return {
-    hasConflict: false,
-    field: null,
-    code: null,
-    message: '',
-    usernameAvailable: true,
-    emailAvailable: true,
-    conflictAccount: null
-  };
+  return buildEmptyConflictResult();
 };
 
 /**
- * Xây dựng mảng điều kiện `$or` để người dùng có thể đăng nhập bằng:
- * - Tên tài khoản (`username` hoặc `@username`, không phân biệt hoa/thường), HOẶC
- * - Địa chỉ Email (`profile.email`, không phân biệt hoa/thường) cho **TẤT CẢ các vai trò**, HOẶC
- * - Số điện thoại (`profile.phone`) đối với tài khoản Phụ huynh (`role: 'parent'`).
- *
- * @param {string} rawIdentifier Chuỗi người dùng nhập tại ô "Tên tài khoản hoặc Email"
+ * Gợi ý một `username` chưa tồn tại trên toàn hệ thống chỉ bằng 1 lần truy vấn prefix (không N+1).
+ * @param {string} baseUsername
+ * @param {{ session?: import('mongoose').ClientSession|null }} [options]
+ * @returns {Promise<string>}
+ */
+const suggestGloballyAvailableUsername = async (baseUsername, { session = null } = {}) => {
+  const cleaned = normalizeLoginUsername(baseUsername, { stripLeadingAt: true }).toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 42);
+  const seed = cleaned.length >= 3 ? cleaned : 'tk_kindexa';
+  const prefixRegex = new RegExp(`^${escapeRegex(seed)}\\d*$`, 'i');
+
+  const uQuery = User.find({ username: prefixRegex }).select('username').limit(200).lean();
+  const aQuery = PlatformAdmin.find({ username: prefixRegex }).select('username').limit(50).lean();
+  const [uDocs, aDocs] = session
+    ? [await uQuery.session(session), await aQuery.session(session)]
+    : await Promise.all([uQuery, aQuery]);
+  const taken = new Set([...uDocs, ...aDocs].map((d) => String(d.username || '').trim().toLowerCase()).filter(Boolean));
+
+  if (!taken.has(seed)) return seed;
+  for (let suffix = 2; suffix <= 999; suffix += 1) {
+    const candidate = `${seed}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${seed}_${Date.now().toString(36).slice(-4)}`;
+};
+
+/**
+ * Xây dựng mảng điều kiện `$or` để đăng nhập bằng `username` (`@username`), `Email` hoặc `SĐT` (Phụ huynh).
+ * @param {string} rawIdentifier
  * @returns {Array<object>}
  */
 const buildFlexibleUserLoginOr = (rawIdentifier) => {
@@ -247,42 +249,24 @@ const buildFlexibleUserLoginOr = (rawIdentifier) => {
   const normEmail = normalizeParentEmailUsername(strippedAt);
 
   const orList = [{ username: trimmed }];
-  if (strippedAt !== trimmed) {
-    orList.push({ username: strippedAt });
-  }
-  if (lower && lower !== trimmed && lower !== strippedAt) {
-    orList.push({ username: lower });
-  }
-
-  // Hỗ trợ khớp không phân biệt chữ hoa/thường cho username (VD: "Hoa123" vs "hoa123")
+  if (strippedAt !== trimmed) orList.push({ username: strippedAt });
+  if (lower && lower !== trimmed && lower !== strippedAt) orList.push({ username: lower });
   if (/^[a-zA-Z0-9._-]{3,50}$/.test(strippedAt)) {
     orList.push({ username: new RegExp(`^${escapeRegex(strippedAt)}$`, 'i') });
   }
-
-  // Cho phép TẤT CẢ các vai trò (Admin, Hiệu trưởng, Giáo viên, Kế toán, HR, Đầu bếp, Bảo vệ, Phụ huynh) đăng nhập bằng Email
   if (normEmail) {
-    if (normEmail !== trimmed && normEmail !== lower) {
-      orList.push({ username: normEmail });
-    }
-    orList.push({ 'profile.email': normEmail });
-    orList.push({ 'profile.email': new RegExp(`^${escapeRegex(normEmail)}$`, 'i') });
+    if (normEmail !== trimmed && normEmail !== lower) orList.push({ username: normEmail });
+    orList.push({ 'profile.email': normEmail }, { 'profile.email': new RegExp(`^${escapeRegex(normEmail)}$`, 'i') });
   }
-
-  // Giữ nguyên hỗ trợ đăng nhập bằng Số điện thoại cho Phụ huynh
   if (normPhone) {
-    if (normPhone !== trimmed && normPhone !== strippedAt) {
-      orList.push({ username: normPhone });
-    }
+    if (normPhone !== trimmed && normPhone !== strippedAt) orList.push({ username: normPhone });
     orList.push({ role: 'parent', 'profile.phone': normPhone });
   }
-
   return orList;
 };
 
 /**
- * Chấm điểm độ khớp ưu tiên khi có nhiều bản ghi ứng viên:
- * Ưu tiên khớp chính xác `username` trước, sau đó tới `profile.email`, cuối cùng là `profile.phone`.
- *
+ * Chấm điểm độ khớp ưu tiên: khớp chính xác `username` > `profile.email` > `profile.phone`.
  * @param {object} candidateUser
  * @param {string} rawIdentifier
  * @returns {number}
@@ -303,7 +287,7 @@ module.exports = {
   normalizeAccountEmail,
   isValidAccountEmail,
   checkAccountIdentityConflict,
+  suggestGloballyAvailableUsername,
   buildFlexibleUserLoginOr,
   scoreUserIdentifierMatch
 };
-

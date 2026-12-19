@@ -3,6 +3,7 @@
  * Mọi lời gọi HTTP đều đi qua `api/multiSchool` (sử dụng `axiosConfig.js` chuẩn của hệ thống).
  */
 import {
+  checkSuperAdminAccountAvailability,
   createSuperAdminSchoolCampus,
   deleteSuperAdminSchoolCampus,
   getSuperAdminSchoolCampuses,
@@ -10,6 +11,7 @@ import {
 } from '../../../api/multiSchool';
 
 export {
+  checkSuperAdminAccountAvailability,
   createSuperAdminSchoolCampus,
   deleteSuperAdminSchoolCampus,
   getSuperAdminSchoolCampuses,

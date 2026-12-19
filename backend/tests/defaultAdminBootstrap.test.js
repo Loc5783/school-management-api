@@ -82,8 +82,8 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
     expect(superLoginRes.body.user.role).toBe('superadmin');
     expect(superLoginRes.body.user.username).toBe('admin');
 
-    // 2. Admin Tổng chủ động tạo trường đầu tiên và cấp tài khoản Admin riêng cho trường đó
-    const createSchoolRes = await request(saasApp)
+    // 2. Cố tình tạo trường mới nhưng lấy username 'admin' trùng với PlatformAdmin -> Bị chặn 409 DUPLICATE_USERNAME toàn hệ thống
+    const dupSuperUsernameRes = await request(saasApp)
       .post('/api/multi-school/schools')
       .set('Authorization', `Bearer ${superLoginRes.body.token}`)
       .send({
@@ -93,22 +93,44 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
         adminPassword: 'MatKhauTruongA!',
         adminFullName: 'Quản trị Trường A'
       });
+    expect(dupSuperUsernameRes.status).toBe(409);
+    expect(dupSuperUsernameRes.body.code).toBe('DUPLICATE_USERNAME');
+
+    // Kiểm tra API check-availability của SuperAdmin báo 'admin' đã có và gợi ý mã mới
+    const saAvailCheck = await request(saasApp)
+      .get('/api/multi-school/accounts/check-availability')
+      .set('Authorization', `Bearer ${superLoginRes.body.token}`)
+      .query({ username: 'admin' });
+    expect(saAvailCheck.status).toBe(200);
+    expect(saAvailCheck.body.data.username.available).toBe(false);
+    expect(saAvailCheck.body.data.username.suggestedUsername).toBe('admin2');
+
+    // Tạo trường đầu tiên với tên tài khoản Admin riêng duy nhất (hoặc để trống tự sinh theo mã trường) -> 201
+    const createSchoolRes = await request(saasApp)
+      .post('/api/multi-school/schools')
+      .set('Authorization', `Bearer ${superLoginRes.body.token}`)
+      .send({
+        code: 'HOANANG-A',
+        name: 'Trường Mầm non Hoa Nắng - Cơ sở A',
+        adminUsername: 'admin_hoananga',
+        adminPassword: 'MatKhauTruongA!',
+        adminFullName: 'Quản trị Trường A'
+      });
     expect(createSchoolRes.status).toBe(201);
 
-    // 3. Có nhập Mã trường HOANANG-A + tài khoản riêng của trường A -> Vào đúng không gian làm việc Trường A
-    const schoolLoginRes = await request(saasApp)
+    // 3. Đăng nhập tài khoản Admin Trường A KHÔNG CẦN Mã trường -> Vào thẳng không gian làm việc Trường A
+    const schoolAdminAutoDetectRes = await request(saasApp)
       .post('/api/auth/login')
       .send({
-        schoolCode: 'HOANANG-A',
-        username: 'admin',
+        username: 'admin_hoananga',
         password: 'MatKhauTruongA!'
       });
-    expect(schoolLoginRes.status).toBe(200);
-    expect(schoolLoginRes.body.isSuperAdmin).toBeUndefined();
-    expect(schoolLoginRes.body.user.role).toBe('admin');
-    expect(schoolLoginRes.body.tenant.code).toBe('HOANANG-A');
+    expect(schoolAdminAutoDetectRes.status).toBe(200);
+    expect(schoolAdminAutoDetectRes.body.isSuperAdmin).toBeUndefined();
+    expect(schoolAdminAutoDetectRes.body.user.role).toBe('admin');
+    expect(schoolAdminAutoDetectRes.body.tenant.code).toBe('HOANANG-A');
 
-    // 4. Để trống Mã trường + mật khẩu của Admin Tổng vẫn vào đúng Admin Tổng (không bị nhầm sang Trường A)
+    // 4. Đăng nhập tài khoản Admin Tổng KHÔNG CẦN Mã trường -> Vào thẳng Admin Tổng (/multi-school)
     const superLoginAgain = await request(saasApp)
       .post('/api/auth/login')
       .send({
@@ -118,17 +140,6 @@ describe('Default Admin Tổng Bootstrap & Unified Login (Auto-create Admin Tổ
     expect(superLoginAgain.status).toBe(200);
     expect(superLoginAgain.body.isSuperAdmin).toBe(true);
     expect(superLoginAgain.body.user.role).toBe('superadmin');
-
-    // 5. KHÔNG cần nhập Mã trường: tài khoản riêng của Trường A (mật khẩu khác Admin Tổng) tự động nhận diện vào thẳng Trường A!
-    const schoolAdminAutoDetectRes = await request(saasApp)
-      .post('/api/auth/login')
-      .send({
-        username: 'admin',
-        password: 'MatKhauTruongA!'
-      });
-    expect(schoolAdminAutoDetectRes.status).toBe(200);
-    expect(schoolAdminAutoDetectRes.body.user.role).toBe('admin');
-    expect(schoolAdminAutoDetectRes.body.tenant.code).toBe('HOANANG-A');
 
     // 6. Kể cả khi còn lưu Mã trường HOANANG-A, đăng nhập bằng tài khoản Admin Tổng vẫn tự động vào đúng /multi-school (superadmin)
     const superAdminWithStaleSchoolCodeRes = await request(saasApp)

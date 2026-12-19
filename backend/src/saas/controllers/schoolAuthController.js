@@ -309,21 +309,25 @@ const login = async (req, res) => {
           (entry) => !isTenantSuspended(entry.tenant) && !isUserLockedOrExpired(entry.user, now)
         );
 
-        if (activeEntries.length === 1) {
-          const lockedCampusAtLogin = await findPlatformLockedCampusForUser(activeEntries[0].user, activeEntries[0].tenant);
+        if (activeEntries.length >= 1) {
+          // Do toàn hệ thống đã kiểm soát username/email duy nhất toàn cục, người dùng tuyệt đối không cần nhập Mã trường.
+          // Nếu dữ liệu cũ trước nâng cấp từng có bản ghi trùng, ưu tiên khớp chính xác username > vai trò nội bộ > lần đăng nhập gần nhất.
+          activeEntries.sort((a, b) => {
+            const scoreDiff = scoreUserIdentifierMatch(b.user, username) - scoreUserIdentifierMatch(a.user, username);
+            if (scoreDiff !== 0) return scoreDiff;
+            const staffDiff = (b.user.role !== 'parent' ? 1 : 0) - (a.user.role !== 'parent' ? 1 : 0);
+            if (staffDiff !== 0) return staffDiff;
+            const bTime = new Date(b.user.lastLogin || b.user.createdAt || 0).getTime();
+            const aTime = new Date(a.user.lastLogin || a.user.createdAt || 0).getTime();
+            return bTime - aTime;
+          });
+          const chosen = activeEntries[0];
+          const lockedCampusAtLogin = await findPlatformLockedCampusForUser(chosen.user, chosen.tenant);
           if (lockedCampusAtLogin) {
             return res.status(403).json({ success: false, code: 'CAMPUS_LOCKED', message: buildCampusLockedMessage(lockedCampusAtLogin) });
           }
-          const payload = await buildSchoolUserPayload(activeEntries[0].user, activeEntries[0].tenant);
+          const payload = await buildSchoolUserPayload(chosen.user, chosen.tenant);
           return res.status(200).json(payload);
-        }
-
-        if (activeEntries.length > 1) {
-          return res.status(401).json({
-            success: false,
-            code: 'SCHOOL_CODE_REQUIRED',
-            message: 'Tài khoản này trùng ở nhiều trường học. Vui lòng nhập thêm Mã trường học (VD: HOANANG-A) để vào đúng trường.'
-          });
         }
 
         if (matchedEntries.length === 1) {

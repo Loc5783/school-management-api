@@ -428,6 +428,28 @@ export default function AccountManagement() {
         });
         if (reqId !== availabilityReqRef.current) return;
         const payload = res.data?.data || {};
+        if (
+          !editingAccount &&
+          !form.usernameManuallyEdited &&
+          payload.username?.checked &&
+          !payload.username.available &&
+          payload.username.suggestedUsername
+        ) {
+          setForm((curr) => ({ ...curr, username: payload.username.suggestedUsername }));
+          setAvailability({
+            checking: false,
+            username: {
+              checked: true,
+              available: true,
+              validFormat: true,
+              suggestedUsername: '',
+              message: 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
+            },
+            email: payload.email || EMPTY_AVAILABILITY_STATE.email,
+            employeeCode: payload.employeeCode || EMPTY_AVAILABILITY_STATE.employeeCode
+          });
+          return;
+        }
         setAvailability({
           checking: false,
           username: payload.username || EMPTY_AVAILABILITY_STATE.username,
@@ -441,7 +463,7 @@ export default function AccountManagement() {
     }, 320);
 
     return () => window.clearTimeout(debounceTimer);
-  }, [showModal, form.username, form.email, form.employeeCode, form.sourceMode, editingAccount]);
+  }, [showModal, form.username, form.usernameManuallyEdited, form.email, form.employeeCode, form.sourceMode, editingAccount]);
 
   useEffect(() => {
     if (!showModal) return undefined;
@@ -1473,11 +1495,37 @@ export default function AccountManagement() {
                       </div>
                       {form.username.trim() && (
                         availability.checking ? (
-                          <span className="acc-field-status checking">Đang kiểm tra tên tài khoản...</span>
+                          <span className="acc-field-status checking">Đang kiểm tra trên toàn hệ thống...</span>
                         ) : availability.username.checked ? (
                           <span className={`acc-field-status ${availability.username.available ? 'ok' : 'error'}`}>
                             <Icon name={availability.username.available ? 'check' : 'alertCircle'} size={14} />
-                            <span>{availability.username.message}</span>
+                            <span>
+                              {availability.username.message}
+                              {!availability.username.available && availability.username.suggestedUsername && (
+                                <button
+                                  type="button"
+                                  style={{
+                                    marginLeft: 8,
+                                    border: 'none',
+                                    background: 'none',
+                                    color: '#166534',
+                                    fontWeight: 800,
+                                    textDecoration: 'underline',
+                                    cursor: 'pointer',
+                                    padding: 0
+                                  }}
+                                  onClick={() =>
+                                    setForm((c) => ({
+                                      ...c,
+                                      username: availability.username.suggestedUsername,
+                                      usernameManuallyEdited: true
+                                    }))
+                                  }
+                                >
+                                  Dùng @{availability.username.suggestedUsername}
+                                </button>
+                              )}
+                            </span>
                           </span>
                         ) : null
                       )}

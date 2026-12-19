@@ -37,7 +37,8 @@ const {
   enterSchoolWorkspace,
   listSchoolAccountsHandler,
   createSchoolAccountHandler,
-  updateSchoolAccountHandler
+  updateSchoolAccountHandler,
+  checkPlatformAccountAvailabilityHandler
 } = require('../controllers/multiSchoolAdminController');
 const {
   listSchoolCampusesBySuperAdmin,
@@ -80,6 +81,7 @@ router.patch('/me/2fa/method', authLimiter, switchSuperAdmin2faMethodHandler);
 router.post('/me/2fa/disable', authLimiter, disableSuperAdmin2fa);
 router.post('/me/password', authLimiter, changeSuperAdminPassword);
 router.get('/schools/lookup', searchSchoolsLookupHandler);
+router.get('/accounts/check-availability', checkPlatformAccountAvailabilityHandler);
 router.get('/schools', listAllSchoolsOverview);
 router.get('/growth-report', getPlatformGrowthReportHandler);
 router.get('/schools/:id/report', getSchoolDetailedReportHandler);

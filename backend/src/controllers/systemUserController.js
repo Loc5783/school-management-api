@@ -14,7 +14,8 @@ const { encryptHandoverPassword, decryptHandoverPassword } = require('../utils/h
 const {
   normalizeLoginUsername,
   normalizeAccountEmail,
-  checkAccountIdentityConflict
+  checkAccountIdentityConflict,
+  suggestGloballyAvailableUsername
 } = require('../services/accountIdentityService');
 const { assertPersonCodeAvailable, generateNextPersonCode } = require('../services/personCodeService');
 const {
@@ -469,7 +470,7 @@ const createParentAccount = async (req, res) => {
     }
     const studentMap = new Map(validStudents.map((s) => [String(s._id), s]));
 
-    // Chặn trường hợp Email của phụ huynh trùng với Email hoặc Username của tài khoản nhân sự/quản trị nội bộ trong cùng trường
+    // Chặn trường hợp Email của phụ huynh trùng với Email hoặc Username đã tồn tại trên hệ thống (ngoại trừ gộp con cùng trường)
     if (normEmail) {
       const staffEmailConflict = await checkAccountIdentityConflict({
         tenantFilter,
@@ -481,7 +482,7 @@ const createParentAccount = async (req, res) => {
           success: false,
           code: staffEmailConflict.code,
           field: 'email',
-          message: `Địa chỉ Email "${normEmail}" đã thuộc về tài khoản nhân sự/quản trị (@${staffEmailConflict.conflictAccount?.username || ''}) trong trường. Vui lòng dùng Email riêng hoặc Số điện thoại của phụ huynh.`
+          message: staffEmailConflict.message
         });
       }
     }
@@ -556,7 +557,7 @@ const createParentAccount = async (req, res) => {
       });
     }
 
-    // Kiểm tra xem username có bị trùng (không phân biệt hoa/thường) với tài khoản nhân sự nội bộ trong trường không
+    // Kiểm tra xem username có bị trùng trên toàn hệ thống không (nếu phụ huynh gõ tay username cụ thể thì báo trùng ngay; nếu tự sinh từ SĐT thì thử tiền tố ph.)
     let finalUsername = resolvedUsername;
     const parentUserConflict = await checkAccountIdentityConflict({
       tenantFilter,
@@ -564,6 +565,14 @@ const createParentAccount = async (req, res) => {
       ignoreParentEmailMatch: true
     });
     if (parentUserConflict.hasConflict) {
+      if (rawUsername) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_USERNAME',
+          field: 'username',
+          message: parentUserConflict.message
+        });
+      }
       const altCandidate = normEmail && normEmail !== finalUsername ? normEmail : `ph.${finalUsername}`;
       const altConflict = await checkAccountIdentityConflict({
         tenantFilter,
@@ -575,7 +584,7 @@ const createParentAccount = async (req, res) => {
           success: false,
           code: 'DUPLICATE_USERNAME',
           field: 'username',
-          message: 'Tên đăng nhập đã tồn tại trong trường'
+          message: 'Tên đăng nhập đã tồn tại trên hệ thống. Vui lòng nhập tên tài khoản khác.'
         });
       }
       finalUsername = altCandidate;
@@ -2871,6 +2880,11 @@ const checkAccountAvailability = async (req, res) => {
       checkEmployeeCodeAvailability(rawEmployeeCode, tenantFilter, excludeId, excludeEmployeeId)
     ]);
 
+    const suggestedUsername =
+      cleanUsername && usernameFormatValid && usernameCheck.hasConflict
+        ? await suggestGloballyAvailableUsername(cleanUsername)
+        : '';
+
     return res.json({
       success: true,
       data: {
@@ -2879,13 +2893,14 @@ const checkAccountAvailability = async (req, res) => {
           checked: Boolean(cleanUsername),
           validFormat: usernameFormatValid,
           available: usernameFormatValid && !usernameCheck.hasConflict,
+          suggestedUsername,
           message: !cleanUsername
             ? ''
             : !usernameFormatValid
               ? 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới/ngang (3–50 ký tự)'
               : usernameCheck.hasConflict
                 ? usernameCheck.message
-                : 'Tên tài khoản hợp lệ, chưa có trên hệ thống'
+                : 'Tên tài khoản hợp lệ, duy nhất trên toàn hệ thống'
         },
         email: {
           value: cleanEmail,

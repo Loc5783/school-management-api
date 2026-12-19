@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import { getPublicSystemMeta, sendSuperAdminLoginMfaEmail } from '../api/multiSchool';
@@ -11,8 +11,6 @@ import '../styles/loginResponsive.css';
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [schoolCode, setSchoolCode] = useState('');
-  const [showSchoolCodeField, setShowSchoolCodeField] = useState(false);
   const [hpWebsite, setHpWebsite] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(() => {
@@ -38,7 +36,6 @@ export default function Login() {
     systemName: 'Kindexa',
     supportEmail: 'support@kindexa.edu.vn'
   });
-  const schoolCodeInputRef = useRef(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -90,8 +87,6 @@ export default function Login() {
     }
   };
 
-  const trimmedSchoolCode = schoolCode.trim().toUpperCase();
-
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (loading) return;
@@ -104,9 +99,6 @@ export default function Login() {
         password,
         ...(hpWebsite ? { _hp_website: hpWebsite } : {})
       };
-      if (trimmedSchoolCode) {
-        payload.schoolCode = trimmedSchoolCode;
-      }
 
       const res = mfaChallengeToken
         ? await api.post(
@@ -151,7 +143,7 @@ export default function Login() {
       localStorage.setItem('token', res.data.token);
       localStorage.setItem('user', JSON.stringify(res.data.user));
 
-      const resolvedSchoolCode = res.data.tenant?.code || trimmedSchoolCode;
+      const resolvedSchoolCode = res.data.tenant?.code || '';
       if (resolvedSchoolCode) {
         localStorage.setItem('last_school_code', resolvedSchoolCode);
       }
@@ -182,11 +174,7 @@ export default function Login() {
         setError(err.response?.data?.message || 'Phiên xác thực 2 lớp đã hết hạn. Vui lòng đăng nhập lại.');
         return;
       }
-      if (errCode === 'SCHOOL_CODE_REQUIRED') {
-        setShowSchoolCodeField(true);
-        setError(err.response?.data?.message || 'Tài khoản trùng ở nhiều trường, vui lòng nhập thêm Mã trường học.');
-        setTimeout(() => schoolCodeInputRef.current?.focus(), 60);
-      } else if (errCode === 'ACCOUNT_LOCKED') {
+      if (errCode === 'ACCOUNT_LOCKED') {
         setError('Tài khoản đã bị tạm khóa hoặc ngưng hoạt động. Vui lòng liên hệ quản trị nhà trường.');
       } else if (errCode === 'TENANT_SUSPENDED') {
         setError('Trường học đang tạm ngừng hoạt động. Vui lòng liên hệ quản trị hệ thống.');
@@ -390,55 +378,10 @@ export default function Login() {
               </span>
             </label>
 
-            {showSchoolCodeField && (
-              <label className="login-field">
-                <span>Mã trường học (tùy chọn)</span>
-                <span className="login-input-wrap">
-                  <Icon name="classes" size={18} />
-                  <input
-                    ref={schoolCodeInputRef}
-                    type="text"
-                    autoComplete="organization"
-                    value={schoolCode}
-                    onChange={(event) => {
-                      setSchoolCode(event.target.value.toUpperCase());
-                      if (error) setError('');
-                    }}
-                    placeholder="VD: HOANANG-A (để trống nếu là SuperAdmin)"
-                    spellCheck="false"
-                  />
-                  {schoolCode && (
-                    <button
-                      type="button"
-                      className="password-toggle"
-                      onClick={() => {
-                        setSchoolCode('');
-                        if (error) setError('');
-                      }}
-                    >
-                      Xóa
-                    </button>
-                  )}
-                </span>
-              </label>
-            )}
-
             <div className="login-options">
-              <button
-                type="button"
-                onClick={() => setShowSchoolCodeField((prev) => !prev)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  color: '#237B3D',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  cursor: 'pointer'
-                }}
-              >
-                {showSchoolCodeField ? 'Ẩn ô Mã trường học' : 'Nhập Mã trường học (nếu trùng tài khoản)'}
-              </button>
+              <span style={{ fontSize: '12.3px', color: '#475569', fontWeight: 600 }}>
+                Tự động nhận diện trường &amp; vai trò (không cần mã trường)
+              </span>
               <a href={`mailto:${publicMeta.supportEmail}`} style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
             </div>
 

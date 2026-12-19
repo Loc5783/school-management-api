@@ -1,6 +1,8 @@
 /**
- * @fileoverview Khối bổ nhiệm nhanh Admin Phân hiệu & Phó phụ trách trong `CampusConfigModal`.
+ * @fileoverview Khối bổ nhiệm nhanh Admin Phân hiệu & Phó phụ trách trong `CampusConfigModal` (kèm kiểm tra trùng tài khoản toàn hệ thống).
  */
+import { useEffect, useState } from 'react';
+import { checkAccountAvailability } from '../api/campusAccountApi';
 
 const generateQuickStaffPassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -28,6 +30,44 @@ export default function CampusLeaderAssignSection({
   isBranchLockedUser,
   suggestUsernameFromFullName
 }) {
+  const [adminUserCheck, setAdminUserCheck] = useState(null);
+  const [vpUserCheck, setVpUserCheck] = useState(null);
+
+  const adminNewUser = campusModal.adminMode === 'create_new' ? String(campusModal.newCampusAdmin?.username || '').trim() : '';
+  const vpNewUser = campusModal.vpMode === 'create_new' ? String(campusModal.newVicePrincipal?.username || '').trim() : '';
+
+  useEffect(() => {
+    if (!adminNewUser || adminNewUser.length < 3) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      checkAccountAvailability({ username: adminNewUser })
+        .then((res) => {
+          if (!cancelled) setAdminUserCheck(res.data?.data?.username || null);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [adminNewUser]);
+
+  useEffect(() => {
+    if (!vpNewUser || vpNewUser.length < 3) return undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      checkAccountAvailability({ username: vpNewUser })
+        .then((res) => {
+          if (!cancelled) setVpUserCheck(res.data?.data?.username || null);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [vpNewUser]);
+
   const switchLeaderMode = (roleField, nextMode, objField) => {
     setCampusModal((prev) => {
       const currentObj = prev[objField] || {};
@@ -84,43 +124,64 @@ export default function CampusLeaderAssignSection({
               ))}
           </select>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
-            <input
-              placeholder="Họ tên Admin PH *"
-              value={campusModal.newCampusAdmin.fullName}
-              onChange={(e) => {
-                const fullName = e.target.value;
-                setCampusModal((m) => ({
-                  ...m,
-                  newCampusAdmin: {
-                    ...m.newCampusAdmin,
-                    fullName,
-                    username: suggestUsernameFromFullName(fullName, 'campus_admin')
-                  }
-                }));
-              }}
-            />
-            <input
-              placeholder="@username (tự gợi ý) *"
-              value={campusModal.newCampusAdmin.username}
-              onChange={(e) =>
-                setCampusModal((m) => ({
-                  ...m,
-                  newCampusAdmin: { ...m.newCampusAdmin, username: e.target.value }
-                }))
-              }
-            />
-            <input
-              type="text"
-              placeholder="Mật khẩu tự sinh *"
-              value={campusModal.newCampusAdmin.password}
-              onChange={(e) =>
-                setCampusModal((m) => ({
-                  ...m,
-                  newCampusAdmin: { ...m.newCampusAdmin, password: e.target.value }
-                }))
-              }
-            />
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+              <input
+                placeholder="Họ tên Admin PH *"
+                value={campusModal.newCampusAdmin.fullName}
+                onChange={(e) => {
+                  const fullName = e.target.value;
+                  setCampusModal((m) => ({
+                    ...m,
+                    newCampusAdmin: {
+                      ...m.newCampusAdmin,
+                      fullName,
+                      username: suggestUsernameFromFullName(fullName, 'campus_admin')
+                    }
+                  }));
+                }}
+              />
+              <input
+                placeholder="@username (duy nhất hệ thống) *"
+                value={campusModal.newCampusAdmin.username}
+                onChange={(e) =>
+                  setCampusModal((m) => ({
+                    ...m,
+                    newCampusAdmin: { ...m.newCampusAdmin, username: e.target.value }
+                  }))
+                }
+              />
+              <input
+                type="text"
+                placeholder="Mật khẩu tự sinh *"
+                value={campusModal.newCampusAdmin.password}
+                onChange={(e) =>
+                  setCampusModal((m) => ({
+                    ...m,
+                    newCampusAdmin: { ...m.newCampusAdmin, password: e.target.value }
+                  }))
+                }
+              />
+            </div>
+            {adminNewUser.length >= 3 && adminUserCheck?.checked && (
+              <small style={{ display: 'block', marginTop: 5, fontWeight: 700, color: adminUserCheck.available ? '#15803D' : '#DC2626' }}>
+                {adminUserCheck.available ? '✓ ' : '✗ '}{adminUserCheck.message}
+                {!adminUserCheck.available && adminUserCheck.suggestedUsername && (
+                  <button
+                    type="button"
+                    style={{ marginLeft: 6, border: 'none', background: 'none', color: '#166534', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+                    onClick={() =>
+                      setCampusModal((m) => ({
+                        ...m,
+                        newCampusAdmin: { ...m.newCampusAdmin, username: adminUserCheck.suggestedUsername }
+                      }))
+                    }
+                  >
+                    Dùng @{adminUserCheck.suggestedUsername}
+                  </button>
+                )}
+              </small>
+            )}
           </div>
         )}
       </div>
@@ -165,43 +226,64 @@ export default function CampusLeaderAssignSection({
               ))}
           </select>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
-            <input
-              placeholder="Họ tên Phó phụ trách *"
-              value={campusModal.newVicePrincipal.fullName}
-              onChange={(e) => {
-                const fullName = e.target.value;
-                setCampusModal((m) => ({
-                  ...m,
-                  newVicePrincipal: {
-                    ...m.newVicePrincipal,
-                    fullName,
-                    username: suggestUsernameFromFullName(fullName, 'vice_principal')
-                  }
-                }));
-              }}
-            />
-            <input
-              placeholder="@username (tự gợi ý) *"
-              value={campusModal.newVicePrincipal.username}
-              onChange={(e) =>
-                setCampusModal((m) => ({
-                  ...m,
-                  newVicePrincipal: { ...m.newVicePrincipal, username: e.target.value }
-                }))
-              }
-            />
-            <input
-              type="text"
-              placeholder="Mật khẩu tự sinh *"
-              value={campusModal.newVicePrincipal.password}
-              onChange={(e) =>
-                setCampusModal((m) => ({
-                  ...m,
-                  newVicePrincipal: { ...m.newVicePrincipal, password: e.target.value }
-                }))
-              }
-            />
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+              <input
+                placeholder="Họ tên Phó phụ trách *"
+                value={campusModal.newVicePrincipal.fullName}
+                onChange={(e) => {
+                  const fullName = e.target.value;
+                  setCampusModal((m) => ({
+                    ...m,
+                    newVicePrincipal: {
+                      ...m.newVicePrincipal,
+                      fullName,
+                      username: suggestUsernameFromFullName(fullName, 'vice_principal')
+                    }
+                  }));
+                }}
+              />
+              <input
+                placeholder="@username (duy nhất hệ thống) *"
+                value={campusModal.newVicePrincipal.username}
+                onChange={(e) =>
+                  setCampusModal((m) => ({
+                    ...m,
+                    newVicePrincipal: { ...m.newVicePrincipal, username: e.target.value }
+                  }))
+                }
+              />
+              <input
+                type="text"
+                placeholder="Mật khẩu tự sinh *"
+                value={campusModal.newVicePrincipal.password}
+                onChange={(e) =>
+                  setCampusModal((m) => ({
+                    ...m,
+                    newVicePrincipal: { ...m.newVicePrincipal, password: e.target.value }
+                  }))
+                }
+              />
+            </div>
+            {vpNewUser.length >= 3 && vpUserCheck?.checked && (
+              <small style={{ display: 'block', marginTop: 5, fontWeight: 700, color: vpUserCheck.available ? '#15803D' : '#DC2626' }}>
+                {vpUserCheck.available ? '✓ ' : '✗ '}{vpUserCheck.message}
+                {!vpUserCheck.available && vpUserCheck.suggestedUsername && (
+                  <button
+                    type="button"
+                    style={{ marginLeft: 6, border: 'none', background: 'none', color: '#166534', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+                    onClick={() =>
+                      setCampusModal((m) => ({
+                        ...m,
+                        newVicePrincipal: { ...m.newVicePrincipal, username: vpUserCheck.suggestedUsername }
+                      }))
+                    }
+                  >
+                    Dùng @{vpUserCheck.suggestedUsername}
+                  </button>
+                )}
+              </small>
+            )}
           </div>
         )}
       </div>

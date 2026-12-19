@@ -40,6 +40,8 @@ export const disableSuperAdmin2fa = (data) => api.post('/multi-school/me/2fa/dis
 export const changeSuperAdminPassword = (data) => api.post('/multi-school/me/password', data, { headers: superAdminHeaders() });
 export const getSuperAdminSchools = (params = {}) =>
   api.get('/multi-school/schools', { params, headers: superAdminHeaders() });
+export const checkSuperAdminAccountAvailability = (params = {}) =>
+  api.get('/multi-school/accounts/check-availability', { params, headers: superAdminHeaders() });
 export const searchSuperAdminSchoolsLookup = (params = {}) =>
   api.get('/multi-school/schools/lookup', { params, headers: superAdminHeaders() });
 export const getSuperAdminGrowthReport = (range = '12m') =>

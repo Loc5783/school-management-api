@@ -275,6 +275,9 @@ UserSchema.index(
 );
 
 UserSchema.index({ tenantId: 1, status: 1 });
+// Chỉ mục toàn cục (non-unique) phục vụ kiểm tra trùng tài khoản/email trên toàn hệ thống và đăng nhập không cần mã trường
+UserSchema.index({ username: 1 }, { name: 'global_username_lookup_1' });
+UserSchema.index({ 'profile.email': 1 }, { name: 'global_profile_email_lookup_1', sparse: true });
 // Chỉ mục phục vụ tra cứu nhanh mối quan hệ 1 Phụ huynh – Nhiều Học sinh (1-N / N-N) và đối chiếu SĐT / Email không trùng lặp
 UserSchema.index({ tenantId: 1, role: 1, 'parentInfo.studentIds': 1 });
 UserSchema.index({ tenantId: 1, role: 1, 'profile.phone': 1 });

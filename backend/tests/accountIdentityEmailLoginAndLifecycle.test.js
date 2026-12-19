@@ -203,7 +203,7 @@ describe('Account Identity (Unique Username & Email), Bcrypt Encryption, Flexibl
     expect(availSelfEdit.body.data.username.available).toBe(true);
     expect(availSelfEdit.body.data.email.available).toBe(true);
 
-    // Cách ly Multi-Tenant: Trường B kiểm tra cùng email/username đó vẫn hoàn toàn khả dụng trong Trường B
+    // Duy nhất trên TOÀN HỆ THỐNG (không cần Mã trường khi đăng nhập): Trường B kiểm tra cùng username/email đã có ở Trường A -> báo đã tồn tại (kèm gợi ý tên mới & không làm lộ dữ liệu Trường A)
     const availOtherSchool = await request(app)
       .get('/api/system/accounts/check-availability')
       .set('Authorization', `Bearer ${tokenAdminB}`)
@@ -213,8 +213,28 @@ describe('Account Identity (Unique Username & Email), Bcrypt Encryption, Flexibl
       });
 
     expect(availOtherSchool.status).toBe(200);
-    expect(availOtherSchool.body.data.username.available).toBe(true);
-    expect(availOtherSchool.body.data.email.available).toBe(true);
+    expect(availOtherSchool.body.data.username.available).toBe(false);
+    expect(availOtherSchool.body.data.username.suggestedUsername).toBe('gv.phuongthao2');
+    expect(availOtherSchool.body.data.email.available).toBe(false);
+    expect(availOtherSchool.body.data.email.message).not.toContain('gv.phuongthao');
+
+    // Trường B cố tạo trùng username của Trường A -> bị chặn 409 DUPLICATE_USERNAME toàn hệ thống
+    const crossTenantDupRes = await request(app)
+      .post('/api/system/accounts')
+      .set('Authorization', `Bearer ${tokenAdminB}`)
+      .send({
+        username: 'gv.phuongthao',
+        password: 'TeacherB@2026Strong',
+        role: 'teacher',
+        position: 'teacher',
+        profile: {
+          fullName: 'Cô Giáo Trường B',
+          phone: '0919888777',
+          email: 'giaovien.b@kindexa.edu.vn'
+        }
+      });
+    expect(crossTenantDupRes.status).toBe(409);
+    expect(crossTenantDupRes.body.code).toBe('DUPLICATE_USERNAME');
   });
 
   test('2. Chặn tuyệt đối tạo hoặc cập nhật tài khoản bị trùng Tên đăng nhập (kể cả khác hoa/thường) hoặc trùng Email (409), không sinh bản ghi Employee mồ côi', async () => {
