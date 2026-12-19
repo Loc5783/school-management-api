@@ -104,20 +104,20 @@
  * MODAL CHI TIẾT & MODAL CẬP NHẬT HỒ SƠ NHÂN SỰ (MODERN LAYOUT)
  * ============================================================================ */
 .hr-modern-modal {
-  width: min(920px, 96vw) !important;
-  max-height: 92dvh !important;
+  width: min(940px, 96vw) !important;
+  max-height: 90dvh !important;
   display: flex;
   flex-direction: column;
   padding: 0 !important;
   overflow: hidden !important;
-  border-radius: 22px !important;
+  border-radius: 20px !important;
   border: 1.5px solid #DFD3B6 !important;
   background: linear-gradient(180deg, #FFFDF6 0%, #FAF2DD 100%) !important;
   box-shadow: 0 26px 64px rgba(33, 48, 38, 0.28) !important;
 }
 
 .hr-modern-modal-hero {
-  padding: 20px 24px 16px;
+  padding: 15px 22px 13px;
   background: linear-gradient(135deg, #FCF6E3 0%, #EFFBD9 100%);
   border-bottom: 1px solid #DFD3B6;
   flex-shrink: 0;
@@ -127,33 +127,58 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 14px;
+  flex-wrap: nowrap;
 }
 
 .hr-modern-identity {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .hr-modern-avatar-lg {
   position: relative;
-  width: 72px;
-  height: 72px;
-  border-radius: 20px;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
   background: linear-gradient(135deg, #2D8E47 0%, #1B6B32 100%);
   color: #ffffff;
-  font-size: 26px;
+  font-size: 21px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
-  border: 2.5px solid #FFFDF6;
-  box-shadow: 0 10px 22px -8px rgba(35, 123, 61, 0.36);
+  border: 2px solid #FFFDF6;
+  box-shadow: 0 8px 18px -8px rgba(35, 123, 61, 0.34);
+}
+
+.hr-hero-avatar-upload {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: 0 !important;
+}
+
+.hr-hero-avatar-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #1F7337;
+  color: #ffffff;
+  border: 2px solid #FFFDF6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
 }
 
 .hr-modern-avatar-lg.clickable {
@@ -167,8 +192,8 @@
 }
 
 .hr-modern-title-block h2 {
-  margin: 2px 0 6px;
-  font-size: 20px;
+  margin: 2px 0 5px;
+  font-size: 18.5px;
   font-weight: 800;
   color: #0f172a;
   line-height: 1.25;
@@ -222,7 +247,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 /* Thanh độ hoàn thiện hồ sơ nhân sự */
@@ -271,28 +297,29 @@
   color: #52616E;
 }
 
-/* Thanh Tab điều hướng trong Modal */
+/* Thanh Tab điều hướng trong Modal — căn vừa khít 5 tab trên 1 dòng không phát sinh thanh cuộn ngang */
 .hr-modern-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 24px;
+  gap: 5px;
+  padding: 8px 20px;
   background: #F5EDD8;
   border-bottom: 1px solid #DFD3B6;
   overflow-x: auto;
+  scrollbar-width: none;
   flex-shrink: 0;
 }
 
 .hr-modern-tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border-radius: 11px;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: #52616E;
-  font-size: 13px;
+  color: #465765;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -319,15 +346,19 @@
   color: #5C3D00;
 }
 
-/* Vùng cuộn nội dung Modal */
+/* Vùng cuộn nội dung Modal tinh gọn, tiết kiệm chiều cao dọc */
 .hr-modern-body {
-  padding: 20px 24px 24px;
+  padding: 16px 22px 18px;
   overflow-y: auto;
   flex: 1 1 auto;
 }
 
+.hr-modern-body .student-form-grid {
+  gap: 11px 15px !important;
+}
+
 .hr-modern-footer {
-  padding: 14px 24px;
+  padding: 12px 22px;
   background: #F6EFE0;
   border-top: 1px solid #DFD3B6;
   display: flex;
@@ -336,6 +367,117 @@
   gap: 12px;
   flex-wrap: wrap;
   flex-shrink: 0;
+}
+
+/* Thanh chọn nhanh phương thức cấp tài khoản & ô mật khẩu gắn icon mắt gọn trên 1 hàng */
+.hr-account-mode-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: #FAF3DF;
+  border: 1px solid #E3D6B8;
+}
+
+.hr-account-mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.hr-account-mode-pill {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 12.3px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hr-account-mode-pill:hover {
+  background: #EFFAD9;
+  color: #18622D;
+}
+
+.hr-account-mode-pill.is-active {
+  background: #1F7337;
+  color: #ffffff;
+  border-color: #18622D;
+}
+
+.hr-pw-inline-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hr-pw-inline-field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hr-pw-inline-field input {
+  width: 100%;
+  padding-right: 38px !important;
+}
+
+.hr-pw-eye-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #52616E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+
+.hr-pw-eye-btn:hover {
+  color: #18622D;
+  background: rgba(35, 123, 61, 0.08) !important;
+}
+
+.hr-optional-drawer-toggle {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 13px;
+  border-radius: 11px;
+  border: 1px dashed #CBBF9E;
+  background: #FDF9EE;
+  color: #2B4C35;
+  font-size: 12.8px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.hr-optional-drawer-toggle:hover {
+  background: #F4FBE9;
+  border-color: #82C944;
 }
 
 /* Khối Section Card trong Modal Chi tiết */

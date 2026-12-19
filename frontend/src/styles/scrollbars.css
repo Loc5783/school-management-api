@@ -1,0 +1,86 @@
+/**
+ * Stylesheet chuẩn hóa Thanh cuộn (Scrollbar) & Triệt tiêu cuộn ngang thừa trên toàn hệ thống Kindexa.
+ * Tách riêng khỏi index.css theo quy chuẩn kiến trúc module AGENTS.md (<= 350 dòng).
+ */
+
+/* 1. Chuẩn hóa thanh cuộn mảnh, bo tròn đồng bộ tông Kem & Xanh lá Kindexa cho toàn bộ vùng cuộn */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 94, 65, 0.26) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(56, 94, 65, 0.26);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(35, 123, 61, 0.48);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 2. Ẩn hoàn toàn thanh cuộn ngang thô dưới các dãy Tab / Chip lọc (vẫn giữ cuộn cảm ứng & lăn chuột trên màn nhỏ) */
+.hr-modern-tabs,
+.hik-workspace-tabs,
+.akb-hub-bar,
+.wmb-cat-row,
+.hn-chat-class-filter-row,
+.hn-smart-template-chips,
+.timekeeping-hub-tabs,
+.sa-filter-pills,
+.account-role-tabs {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.hr-modern-tabs::-webkit-scrollbar,
+.hik-workspace-tabs::-webkit-scrollbar,
+.akb-hub-bar::-webkit-scrollbar,
+.wmb-cat-row::-webkit-scrollbar,
+.hn-chat-class-filter-row::-webkit-scrollbar,
+.hn-smart-template-chips::-webkit-scrollbar,
+.timekeeping-hub-tabs::-webkit-scrollbar,
+.sa-filter-pills::-webkit-scrollbar,
+.account-role-tabs::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 3. Ngăn cuộn chồng 2 lớp (Double-scroll) trên các khung Modal:
+ *    Khung thẻ ngoài giữ bo góc sạch (overflow: hidden) khi bên trong đã có vùng thân cuộn riêng */
+.hr-modern-modal,
+.sa-clean-modal {
+  overflow: hidden !important;
+}
+
+.hr-modern-body,
+.account-modal-card,
+.modal-backdrop .student-form,
+.nutrition-modal-backdrop > div {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 4. Tối ưu thanh cuộn ngang cho bảng dữ liệu: chỉ hiện thanh mảnh 6px khi thực sự tràn màn hình nhỏ */
+.table-wrap,
+.accounting-table-wrap,
+.hik-roster-table-wrap,
+.audit-table-wrap,
+.kr-scroll,
+.chef-ingredient-table-wrap {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}

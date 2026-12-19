@@ -44,11 +44,9 @@ import {
   DEGREE_OPTIONS,
   DEPARTMENT_OPTIONS,
   DEFAULT_DEPARTMENT_BY_POSITION,
-  ETHNICITY_OPTIONS,
   FAMILY_RELATION_OPTIONS,
   HR_HEALTH_STATUS_OPTIONS,
   HR_MEDIA_CATEGORY_OPTIONS,
-  ID_CARD_ISSUE_PLACE_OPTIONS,
   PEDAGOGICAL_CERT_SUGGESTIONS,
   buildCampusOptions,
   formatBankLabel,
@@ -74,6 +72,7 @@ import {
 } from '../utils/roleWorkspaceConfig';
 import AccountStatusBadge from '../components/AccountStatusBadge';
 import EmployeeDetailModal, { EmployeeAvatar } from '../components/EmployeeDetailModal';
+import EmployeeIdentityTabSection from '../components/hr/EmployeeIdentityTabSection';
 import './PersonalProfile.css';
 import '../styles/employeeModals.css';
 
@@ -1846,16 +1845,38 @@ export default function EmployeeManagement() {
             <header className="hr-modern-modal-hero">
               <div className="hr-modern-hero-top">
                 <div className="hr-modern-identity">
-                  {pendingAvatarPreview ? (
-                    <span className="hr-modern-avatar-lg">
-                      <img src={pendingAvatarPreview} alt="Xem trước ảnh thẻ" />
+                  <label
+                    className="hr-hero-avatar-upload"
+                    title="Bấm vào ảnh để tải lên ảnh thẻ nhân sự (JPG, PNG, WebP)"
+                  >
+                    {pendingAvatarPreview ? (
+                      <span className="hr-modern-avatar-lg">
+                        <img src={pendingAvatarPreview} alt="Xem trước ảnh thẻ" />
+                      </span>
+                    ) : (
+                      <EmployeeAvatar
+                        employee={editingEmployee || { fullName: form.fullName, employeeCode: form.employeeCode }}
+                        className="hr-modern-avatar-lg"
+                      />
+                    )}
+                    <span className="hr-hero-avatar-badge" aria-hidden="true">
+                      <Icon name="camera" size={12} />
                     </span>
-                  ) : (
-                    <EmployeeAvatar
-                      employee={editingEmployee || { fullName: form.fullName, employeeCode: form.employeeCode }}
-                      className="hr-modern-avatar-lg"
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        if (!file) return;
+                        setPendingAvatarPreview((prev) => {
+                          if (prev) URL.revokeObjectURL(prev);
+                          return URL.createObjectURL(file);
+                        });
+                        setPendingAvatarFile(file);
+                      }}
                     />
-                  )}
+                  </label>
                   <div className="hr-modern-title-block">
                     <p className="card-kicker" style={{ margin: 0 }}>HỒ SƠ NHÂN SỰ, PHÁP LÝ &amp; ĐA PHƯƠNG TIỆN</p>
                     <h2>{editingEmployee ? `Cập nhật hồ sơ: ${editingEmployee.fullName}` : 'Thêm nhân sự mới vào trường'}</h2>
@@ -1869,7 +1890,7 @@ export default function EmployeeManagement() {
                         </>
                       ) : (
                         <span className="hr-pill amber">
-                          Chưa chọn chức vụ · Vui lòng chọn vị trí bổ nhiệm
+                          Chưa chọn chức vụ · Bấm ảnh bên trái để chọn ảnh thẻ
                         </span>
                       )}
                       <span className="hr-pill">{form.campus || 'Cơ sở chính'}</span>
@@ -1881,11 +1902,14 @@ export default function EmployeeManagement() {
                   <button
                     type="button"
                     data-no-progress="true"
-                    className="button button-secondary"
+                    className="button button-secondary modal-close-btn"
+                    style={{ width: 36, height: 36, minHeight: 36, padding: 0, flexShrink: 0 }}
+                    aria-label="Đóng hộp thoại nhân sự"
+                    title="Đóng"
                     disabled={saving}
                     onClick={closeEmployeeFormModal}
                   >
-                    Đóng
+                    <Icon name="close" size={18} />
                   </button>
                 </div>
               </div>
@@ -1923,343 +1947,23 @@ export default function EmployeeManagement() {
             <div className="hr-modern-body">
               {formError && <p className="form-error" role="alert" style={{ marginBottom: 14 }}>{formError}</p>}
 
-              {/* PHẦN 1: TÀI KHOẢN, ẢNH THẺ, CÁ NHÂN & ĐỊNH DANH CCCD */}
+              {/* PHẦN 1: TÀI KHOẢN, CÁ NHÂN & ĐỊNH DANH CCCD (TINH GỌN KHÔNG CUỘN DÀI) */}
               {modalSection === 'identity' && (
-                <div className="student-form-grid">
-                  <div className="hr-form-avatar-picker">
-                    {pendingAvatarPreview ? (
-                      <span className="hr-emp-avatar-sm" style={{ width: 52, height: 52, borderRadius: 14 }}>
-                        <img src={pendingAvatarPreview} alt="Ảnh thẻ mới" />
-                      </span>
-                    ) : (
-                      <EmployeeAvatar
-                        employee={editingEmployee || { fullName: form.fullName, employeeCode: form.employeeCode }}
-                        className="hr-emp-avatar-sm"
-                      />
-                    )}
-                    <div style={{ flex: 1, minWidth: 180 }}>
-                      <strong style={{ display: 'block', fontSize: 13.5, color: '#0f172a' }}>
-                        Ảnh thẻ nhân sự
-                      </strong>
-                      <small style={{ color: '#64748b' }}>
-                        JPG, PNG, WebP (tối đa 15MB).
-                      </small>
-                    </div>
-                    <label
-                      className="button button-secondary"
-                      style={{ margin: 0, cursor: 'pointer', fontSize: 12.5 }}
-                    >
-                      <Icon name="camera" size={15} /> Chọn ảnh thẻ
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] || null;
-                          if (!file) return;
-                          setPendingAvatarPreview((prev) => {
-                            if (prev) URL.revokeObjectURL(prev);
-                            return URL.createObjectURL(file);
-                          });
-                          setPendingAvatarFile(file);
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  {!editingEmployee && (
-                    <label className="form-wide">
-                      Phương thức tài khoản đăng nhập
-                      <select
-                        value={form.accountMode}
-                        onChange={(e) => {
-                          const nextMode = e.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            accountMode: nextMode,
-                            userId: nextMode === 'link_existing' ? prev.userId : '',
-                            ...(nextMode === 'create_new' && prev.position
-                              ? {
-                                payrollRole: ACCOUNT_ROLE_BY_POSITION[prev.position] || payrollRoleFromAccountRole(prev.accountRole)
-                              }
-                              : {})
-                          }));
-                        }}
-                      >
-                        <option value="create_new">Tạo đồng thời Hồ sơ &amp; Tài khoản đăng nhập (Khuyên dùng)</option>
-                        <option value="link_existing">Gắn với tài khoản nội bộ có sẵn</option>
-                        <option value="none">Chỉ lưu hồ sơ (chưa cấp tài khoản)</option>
-                      </select>
-                    </label>
-                  )}
-
-                  {!editingEmployee && form.accountMode === 'create_new' && (
-                    <>
-                      <label>
-                        Chức vụ / Vị trí bổ nhiệm *
-                        <select
-                          value={form.position}
-                          required
-                          onChange={(e) => {
-                            const nextPos = e.target.value;
-                            const nextRole = ACCOUNT_ROLE_BY_POSITION[nextPos] || 'teacher';
-                            setForm((prev) => ({
-                              ...prev,
-                              position: nextPos,
-                              accountRole: nextRole,
-                              payrollRole: nextRole,
-                              departmentCode: DEFAULT_DEPARTMENT_BY_POSITION[nextPos] || prev.departmentCode
-                            }));
-                          }}
-                        >
-                          <option value="">-- Chọn chức vụ / vị trí bổ nhiệm --</option>
-                          {PROVISIONING_ROLE_GROUPS.map((grp) => {
-                            const visiblePositions = grp.positions.filter(
-                              (p) =>
-                                p.value !== 'campus_admin' &&
-                                (role === 'admin' || !p.adminOnly) &&
-                                (isHqAdmin || !p.hqAdminOnly)
-                            );
-                            if (!visiblePositions.length) return null;
-                            return (
-                              <optgroup key={grp.groupKey} label={grp.title}>
-                                {visiblePositions.map((posOpt) => (
-                                  <option key={posOpt.value} value={posOpt.value}>
-                                    {posOpt.label}
-                                  </option>
-                                ))}
-                                {grp.groupKey === 'leadership' && (
-                                  <option value="general_supervisor">Tổng phụ trách</option>
-                                )}
-                              </optgroup>
-                            );
-                          })}
-                        </select>
-                      </label>
-                      <label>
-                        Tên đăng nhập *
-                        <input
-                          value={form.accountUsername}
-                          onChange={(e) => setForm({ ...form, accountUsername: e.target.value.trim(), usernameTouched: true })}
-                          placeholder="Tự điền theo SĐT hoặc nhập VD: gv.hoa"
-                        />
-                      </label>
-                      <label className="form-wide">
-                        Mật khẩu khởi tạo *
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <input
-                            type={showInitialPassword ? 'text' : 'password'}
-                            autoComplete="new-password"
-                            value={form.accountPassword}
-                            onChange={(e) => setForm({ ...form, accountPassword: e.target.value })}
-                            placeholder="Tối thiểu 6 ký tự (mặc định 12345678)"
-                            style={{ flex: '1 1 220px' }}
-                            required
-                          />
-                          <button
-                            type="button"
-                            className="button button-secondary"
-                            onClick={() => setShowInitialPassword((v) => !v)}
-                            style={{ minHeight: 40, padding: '0 12px' }}
-                          >
-                            {showInitialPassword ? 'Ẩn' : 'Hiện'}
-                          </button>
-                          <button
-                            type="button"
-                            className="button button-secondary"
-                            onClick={() => {
-                              setForm((prev) => ({ ...prev, accountPassword: generateInitialStaffPassword() }));
-                              setShowInitialPassword(true);
-                            }}
-                            style={{ minHeight: 40, padding: '0 12px' }}
-                          >
-                            Tạo mật khẩu mạnh
-                          </button>
-                        </div>
-                      </label>
-                    </>
-                  )}
-
-                  {(editingEmployee || form.accountMode === 'link_existing') && (
-                    <label className="form-wide">
-                      Tài khoản đăng nhập liên kết
-                      <select value={form.userId} onChange={(e) => chooseStaffAccount(e.target.value)}>
-                        <option value="">Chưa liên kết tài khoản</option>
-                        {staffAccounts.map((account) => {
-                          const unavailable = Boolean(account.employeeProfile && String(account.employeeProfile._id) !== String(editingEmployee?._id));
-                          return (
-                            <option key={account._id} value={account._id} disabled={unavailable}>
-                              {account.profile?.fullName || account.username} · @{account.username} · {roleText[account.role] || account.role}
-                              {unavailable ? ' (đã gán)' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </label>
-                  )}
-
-                  <label>
-                    Mã nhân viên / Mã chấm công
-                    <input
-                      value={form.employeeCode}
-                      maxLength={40}
-                      aria-invalid={employeeCodeCheck.checked && !employeeCodeCheck.available ? 'true' : undefined}
-                      style={
-                        employeeCodeCheck.checked
-                          ? { borderColor: employeeCodeCheck.available ? '#16a34a' : '#dc2626' }
-                          : undefined
-                      }
-                      onChange={(e) => setForm({ ...form, employeeCode: e.target.value.toUpperCase() })}
-                      placeholder="Để trống tự đánh số hoặc nhập mã riêng"
-                    />
-                    {employeeCodeCheck.checking ? (
-                      <small style={{ display: 'block', marginTop: 4, fontSize: 13, color: '#475569' }}>Đang kiểm tra mã trong trường...</small>
-                    ) : employeeCodeCheck.checked ? (
-                      <small
-                        role={employeeCodeCheck.available ? undefined : 'alert'}
-                        style={{ display: 'block', marginTop: 4, fontSize: 13, fontWeight: 700, color: employeeCodeCheck.available ? '#15803d' : '#b91c1c' }}
-                      >
-                        {employeeCodeCheck.available ? '✓ ' : ''}{employeeCodeCheck.message}
-                      </small>
-                    ) : null}
-                  </label>
-                  <label>
-                    Họ và tên đầy đủ *
-                    <input
-                      value={form.fullName}
-                      onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                      placeholder="Nhập họ và tên đầy đủ"
-                      required
-                    />
-                  </label>
-
-                  <label>
-                    Ngày tháng năm sinh
-                    <input
-                      type="date"
-                      value={form.birthDate}
-                      onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Giới tính
-                    <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}>
-                      <option value="">-- Chọn giới tính --</option>
-                      <option value="female">Nữ</option>
-                      <option value="male">Nam</option>
-                      <option value="other">Khác</option>
-                    </select>
-                  </label>
-
-                  <label>
-                    Số điện thoại *
-                    <input
-                      value={form.phone}
-                      onChange={(e) => {
-                        const nextPhone = e.target.value;
-                        const normalizedDigits = nextPhone.replace(/\D/g, '');
-                        setForm((prev) => ({
-                          ...prev,
-                          phone: nextPhone,
-                          ...(!editingEmployee && prev.accountMode === 'create_new' && !prev.usernameTouched
-                            ? { accountUsername: normalizedDigits }
-                            : {})
-                        }));
-                      }}
-                      placeholder="VD: 0901 234 567"
-                      required
-                    />
-                  </label>
-                  <label>
-                    Email liên hệ
-                    <input
-                      type="email"
-                      value={form.email}
-                      onChange={(e) => setForm({ ...form, email: e.target.value })}
-                      placeholder="email@truong.edu.vn"
-                    />
-                  </label>
-
-                  <label>
-                    Số CCCD / CMND (9 hoặc 12 số)
-                    <input
-                      maxLength={12}
-                      inputMode="numeric"
-                      value={form.idCard}
-                      onChange={(e) => setForm({ ...form, idCard: e.target.value.replace(/\s+/g, '') })}
-                      placeholder="9 hoặc 12 chữ số (VD: 001095012345)"
-                    />
-                  </label>
-                  <label>
-                    Ngày cấp CCCD
-                    <input
-                      type="date"
-                      value={form.idCardIssueDate}
-                      onChange={(e) => setForm({ ...form, idCardIssueDate: e.target.value })}
-                    />
-                  </label>
-                  <label className="form-wide">
-                    Nơi cấp CCCD
-                    <select
-                      value={form.idCardIssuePlace}
-                      onChange={(e) => setForm({ ...form, idCardIssuePlace: e.target.value })}
-                    >
-                      {ID_CARD_ISSUE_PLACE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Mã số BHXH
-                    <input
-                      value={form.socialInsuranceNumber}
-                      onChange={(e) => setForm({ ...form, socialInsuranceNumber: e.target.value })}
-                      placeholder="Mã số bảo hiểm xã hội"
-                    />
-                  </label>
-                  <label>
-                    Mã số thuế TNCN
-                    <input
-                      value={form.taxCode}
-                      onChange={(e) => setForm({ ...form, taxCode: e.target.value })}
-                      placeholder="Mã số thuế cá nhân"
-                    />
-                  </label>
-
-                  <label>
-                    Dân tộc
-                    <select
-                      value={form.ethnicity || 'Kinh'}
-                      onChange={(e) => setForm({ ...form, ethnicity: e.target.value })}
-                    >
-                      {ETHNICITY_OPTIONS.map((eth) => (
-                        <option key={eth} value={eth}>
-                          {eth}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Quê quán / Thường trú
-                    <input
-                      value={form.hometown}
-                      onChange={(e) => setForm({ ...form, hometown: e.target.value })}
-                      placeholder="Tỉnh / Thành phố quê quán"
-                    />
-                  </label>
-
-                  <label className="form-wide">
-                    Địa chỉ nơi ở hiện tại
-                    <input
-                      value={form.address}
-                      onChange={(e) => setForm({ ...form, address: e.target.value })}
-                      placeholder="Số nhà, đường/phố, phường/xã, quận/huyện"
-                    />
-                  </label>
-                </div>
+                <EmployeeIdentityTabSection
+                  editingEmployee={editingEmployee}
+                  form={form}
+                  setForm={setForm}
+                  role={role}
+                  isHqAdmin={isHqAdmin}
+                  payrollRoleFromAccountRole={payrollRoleFromAccountRole}
+                  showInitialPassword={showInitialPassword}
+                  setShowInitialPassword={setShowInitialPassword}
+                  generateInitialStaffPassword={generateInitialStaffPassword}
+                  staffAccounts={staffAccounts}
+                  chooseStaffAccount={chooseStaffAccount}
+                  roleText={roleText}
+                  employeeCodeCheck={employeeCodeCheck}
+                />
               )}
 
               {/* PHẦN 2: CHỨC VỤ, BỔ NHIỆM / THĂNG CHỨC, SƯ PHẠM, SỨC KHỎE & HỢP ĐỒNG */}
@@ -3062,11 +2766,14 @@ export default function EmployeeManagement() {
                 </div>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary modal-close-btn"
+                  style={{ width: 36, height: 36, minHeight: 36, padding: 0, flexShrink: 0 }}
+                  aria-label="Đóng"
+                  title="Đóng"
                   disabled={rejectSaving}
                   onClick={() => setRejectingCorrection(null)}
                 >
-                  Đóng
+                  <Icon name="close" size={18} />
                 </button>
               </div>
               {rejectError && (
@@ -3129,10 +2836,13 @@ export default function EmployeeManagement() {
                 </div>
                 <button
                   type="button"
-                  className="button button-secondary"
+                  className="button button-secondary modal-close-btn"
+                  style={{ width: 36, height: 36, minHeight: 36, padding: 0, flexShrink: 0 }}
+                  aria-label="Đóng"
+                  title="Đóng"
                   onClick={() => setHandoverSummary(null)}
                 >
-                  Đóng
+                  <Icon name="close" size={18} />
                 </button>
               </div>
 

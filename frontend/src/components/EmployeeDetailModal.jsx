@@ -619,11 +619,14 @@ function EmployeeDetailModalBody({
                 <button
                   type="button"
                   data-no-progress="true"
-                  className="button button-secondary"
+                  className="button button-secondary modal-close-btn"
+                  style={{ width: 36, height: 36, minHeight: 36, padding: 0, flexShrink: 0 }}
+                  aria-label="Đóng chi tiết nhân sự"
+                  title="Đóng"
                   disabled={uploading}
                   onClick={onClose}
                 >
-                  Đóng
+                  <Icon name="close" size={18} />
                 </button>
               </div>
             </div>
