@@ -372,8 +372,9 @@ export default function Login() {
                   className="password-toggle"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 >
-                  {showPassword ? 'Ẩn' : 'Hiện'}
+                  <Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} />
                 </button>
               </span>
             </label>

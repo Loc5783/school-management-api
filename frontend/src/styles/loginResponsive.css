@@ -53,13 +53,24 @@
 }
 
 .login-page-refresh.hn-login-meadow .password-toggle {
+  width: 34px;
+  height: 34px;
   min-height: 34px;
-  padding: 4px 10px;
-  border-radius: 9px;
-  background: #EFF9DC !important;
-  font-size: 12.5px !important;
-  font-weight: 800;
+  padding: 0;
+  border: none !important;
+  border-radius: 50%;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #5B6E62 !important;
+  cursor: pointer;
   flex-shrink: 0;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.login-page-refresh.hn-login-meadow .password-toggle:hover,
+.login-page-refresh.hn-login-meadow .password-toggle:focus-visible {
+  color: #1B6B32 !important;
+  background: rgba(35, 123, 61, 0.08) !important;
 }
 
 .login-page-refresh.hn-login-meadow .login-options {
