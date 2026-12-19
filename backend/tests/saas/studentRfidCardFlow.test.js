@@ -99,6 +99,8 @@ describe('Student RFID Card Assignment & Biometric Overview Integration', () => 
       .set('Authorization', `Bearer ${adminTokenA}`);
 
     expect(overviewRes.status).toBe(200);
+    expect(overviewRes.headers['content-security-policy']).toContain('https://static.cloudflareinsights.com');
+    expect(overviewRes.headers['content-security-policy']).toContain('script-src-elem');
     expect(overviewRes.body.data.kpi.withStudentCardCount).toBe(1);
     const rowA1 = overviewRes.body.data.roster.find((r) => r.subjectId === String(studentA1._id));
     expect(rowA1).toBeTruthy();

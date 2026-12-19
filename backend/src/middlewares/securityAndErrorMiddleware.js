@@ -14,14 +14,15 @@ const { botScannerShieldMiddleware, requestPayloadSanitizer } = require('./botSc
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  // Bản build Vite chỉ dùng <script src> (không có script inline) -> không cần 'unsafe-inline' cho script
-  "script-src 'self'",
+  // Bản build Vite chỉ dùng <script src> (không có script inline); mở phép script thống kê/bảo vệ Cloudflare (cloudflareinsights / challenges) khi triển khai qua Cloudflare Proxy
+  "script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com",
+  "script-src-elem 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https: http:",
   "connect-src 'self' https: http: ws: wss:",
   "media-src 'self' data: blob: https: http:",
-  "frame-src 'self' blob: data:",
+  "frame-src 'self' blob: data: https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'self'",
   "base-uri 'self'",
