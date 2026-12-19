@@ -115,8 +115,11 @@ export default function SuperAdminSchoolReportModal({
         className="account-modal-card"
         style={{ width: 'min(1080px, 96vw)', maxHeight: '90dvh', overflowY: 'auto', padding: '24px 28px' }}
       >
-        <div className="account-modal-header" style={{ alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
+        <div
+          className="account-modal-header"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'nowrap' }}
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
             <p className="card-kicker">HỒ SƠ KHÁCH HÀNG TRƯỜNG HỌC &amp; BÁO CÁO SỬ DỤNG 360°</p>
             <h2 style={{ margin: '4px 0' }}>
               {school ? `${school.name} (${school.code})` : 'Đang tải thông tin trường...'}
@@ -132,50 +135,59 @@ export default function SuperAdminSchoolReportModal({
                 {school.contactEmail ? ` · Email: ${school.contactEmail}` : ''}
               </p>
             )}
+            {(onToggleStatus || onOpenConfig || onEnterWorkspace) && school && (
+              <div className="classroom-actions" style={{ flexWrap: 'wrap', marginTop: 10 }}>
+                {onToggleStatus && (
+                  <button
+                    type="button"
+                    className={`button ${school.status === 'active' ? 'button-danger' : 'button-primary'}`}
+                    onClick={() => {
+                      onClose?.();
+                      onToggleStatus(school);
+                    }}
+                  >
+                    <Icon name={school.status === 'active' ? 'lock' : 'unlock'} size={15} />{' '}
+                    {school.status === 'active' ? 'Tạm ngưng trường' : 'Kích hoạt lại'}
+                  </button>
+                )}
+                {onOpenConfig && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => {
+                      onClose?.();
+                      onOpenConfig(school);
+                    }}
+                  >
+                    <Icon name="settings" size={15} /> Cấu hình Giá &amp; Add-on
+                  </button>
+                )}
+                {school.status === 'active' && onEnterWorkspace && (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => {
+                      onClose?.();
+                      onEnterWorkspace(school);
+                    }}
+                  >
+                    <Icon name="shield" size={15} /> Vào hỗ trợ kỹ thuật
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="classroom-actions" style={{ flexWrap: 'wrap' }}>
-            {school && onToggleStatus && (
-              <button
-                type="button"
-                className={`button ${school.status === 'active' ? 'button-danger' : 'button-primary'}`}
-                onClick={() => {
-                  onClose?.();
-                  onToggleStatus(school);
-                }}
-              >
-                <Icon name={school.status === 'active' ? 'lock' : 'unlock'} size={15} />{' '}
-                {school.status === 'active' ? 'Tạm ngưng trường' : 'Kích hoạt lại'}
-              </button>
-            )}
-            {school && onOpenConfig && (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => {
-                  onClose?.();
-                  onOpenConfig(school);
-                }}
-              >
-                <Icon name="settings" size={15} /> Cấu hình Giá &amp; Add-on
-              </button>
-            )}
-            {school?.status === 'active' && onEnterWorkspace && (
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => {
-                  onClose?.();
-                  onEnterWorkspace(school);
-                }}
-              >
-                <Icon name="shield" size={15} /> Vào hỗ trợ kỹ thuật
-              </button>
-            )}
-            <button type="button" className="button button-secondary" onClick={onClose}>
-              Đóng
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button button-secondary modal-close-btn"
+            style={{ width: 38, height: 38, minHeight: 38, padding: 0, flexShrink: 0 }}
+            onClick={onClose}
+            aria-label="Đóng báo cáo"
+            title="Đóng"
+          >
+            <Icon name="close" size={18} />
+          </button>
         </div>
 
         {loading ? (

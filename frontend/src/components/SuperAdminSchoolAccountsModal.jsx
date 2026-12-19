@@ -399,14 +399,20 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     <div
       className="account-modal-backdrop"
       role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose?.();
+      }}
     >
       <div
         className="account-modal-card sa-school-accounts-modal"
         style={{ width: 'min(1080px, 96vw)', maxHeight: '92dvh', overflowY: 'auto' }}
       >
-        {/* TIÊU ĐỀ MODAL */}
-        <div className="account-modal-header" style={{ flexWrap: 'wrap', gap: 14 }}>
-          <div>
+        {/* TIÊU ĐỀ MODAL — NÚT X CỐ ĐỊNH GÓC TRÊN PHẢI */}
+        <div
+          className="account-modal-header"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'nowrap' }}
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="sa-school-code-pill">{schoolMeta?.code || school?.code}</span>
               <span className="card-kicker" style={{ margin: 0 }}>
@@ -415,27 +421,21 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
             </div>
             <h2 style={{ margin: '6px 0 3px' }}>{schoolMeta?.name || school?.name}</h2>
             <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-              SuperAdmin cấp tài khoản <strong>Admin riêng</strong> để bàn giao cho trường; đồng thời có thể xem và hỗ trợ đặt lại mật khẩu cho các tài khoản <strong>Ban Giám đốc, Giáo viên, Đầu bếp, Kế toán, Nhân sự, Bảo vệ</strong> của trường khi cần.
+              Cấp tài khoản <strong>Admin riêng</strong> để bàn giao cho trường; xem và hỗ trợ đặt lại mật khẩu cho các tài khoản <strong>Ban Giám đốc, Giáo viên, Đầu bếp, Kế toán, Nhân sự, Bảo vệ</strong> khi cần.
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => openCreateForm('admin')}
-            >
-              <Icon name="plus" size={15} /> Cấp thêm Account cho trường
-            </button>
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={submitting}
-              onClick={onClose}
-            >
-              <Icon name="close" size={16} /> Đóng
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button button-secondary modal-close-btn"
+            style={{ width: 38, height: 38, minHeight: 38, padding: 0, flexShrink: 0 }}
+            disabled={submitting}
+            onClick={onClose}
+            aria-label="Đóng hộp thoại"
+            title="Đóng"
+          >
+            <Icon name="close" size={18} />
+          </button>
         </div>
 
         {/* THÔNG BÁO THAO TÁC */}
@@ -720,7 +720,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
           </form>
         )}
 
-        {/* THANH TÌM KIẾM TRONG DANH SÁCH ACCOUNT CỦA TRƯỜNG */}
+        {/* THANH TÌM KIẾM & NÚT CẤP THÊM ACCOUNT TRONG DANH SÁCH TRƯỜNG */}
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
           <label className="search-box" style={{ flex: '1 1 280px' }}>
             <Icon name="search" size={16} />
@@ -733,6 +733,13 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
           <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 600 }}>
             Hiển thị <strong>{accounts.length}</strong> / {pagination.total} tài khoản
           </span>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => openCreateForm('admin')}
+          >
+            <Icon name="plus" size={15} /> Cấp thêm Account cho trường
+          </button>
         </div>
 
         {/* BẢNG DANH SÁCH TÀI KHOẢN CỦA TRƯỜNG */}

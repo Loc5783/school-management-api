@@ -4,6 +4,7 @@
  * (Mã tự sinh, Giờ mở–đóng 07:00–16:30, Người đại diện) được đặt sẵn giá trị chuẩn và thu gọn gọn gàng.
  */
 import { createPortal } from 'react-dom';
+import Icon from '../../../components/Icon';
 import CampusLeaderAssignSection from './CampusLeaderAssignSection';
 
 /**
@@ -61,15 +62,23 @@ export default function CampusConfigModal({
         aria-modal="true"
         onSubmit={onSubmit}
       >
-        <div className="card-heading" style={{ marginBottom: 10 }}>
-          <div>
+        <div className="card-heading" style={{ marginBottom: 10, alignItems: 'flex-start', flexWrap: 'nowrap', gap: 12 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <p className="card-kicker">
               {isCreate ? 'MỞ PHÂN HIỆU MỚI' : `CẤU HÌNH PHÂN HIỆU · ${campusModal.originalCode}`}
             </p>
             <h2>{isCreate ? 'Khai báo Phân hiệu nhanh' : campusModal.name}</h2>
           </div>
-          <button type="button" className="button button-secondary" disabled={campusSaving} onClick={onClose}>
-            Đóng
+          <button
+            type="button"
+            className="button button-secondary modal-close-btn"
+            style={{ width: 36, height: 36, minHeight: 36, padding: 0, flexShrink: 0 }}
+            disabled={campusSaving}
+            onClick={onClose}
+            aria-label="Đóng"
+            title="Đóng"
+          >
+            <Icon name="close" size={18} />
           </button>
         </div>
 
