@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
-import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/axiosConfig';
 import {
@@ -27,9 +26,9 @@ import {
   PresentStudentCard,
   AbsentStudentCard
 } from '../components/AttendanceKanbanComponents';
+import AttendanceWorkspaceHeader from '../components/attendance/AttendanceWorkspaceHeader';
+import StudentAttendanceHistoryModal from '../components/attendance/StudentAttendanceHistoryModal';
 import { MORNING_AND_LATE_NOTE_CHIPS, formatClockInputHHMM } from '../utils/attendanceKanbanHelpers';
-import PickupManagement from './PickupManagement';
-import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import { getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
 import '../styles/attendanceKanban.css';
@@ -40,13 +39,6 @@ const statuses = [
   { value: 'absent', short: 'Vắng' },
   { value: 'absent_permission', short: 'Có phép' }
 ];
-
-const STATUS_LABELS = {
-  present: 'Có mặt',
-  late: 'Đi muộn',
-  absent: 'Vắng không phép',
-  absent_permission: 'Nghỉ có phép'
-};
 
 const VIEW_MODE_STORAGE_KEY = 'hoanang_attendance_view_mode';
 
@@ -95,13 +87,10 @@ export default function AttendanceDetail() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const hasPickups = isTenantModuleEnabled('pickups');
-  const hasDailyCare = isTenantModuleEnabled('daily_care');
-  const hasNutrition = isTenantModuleEnabled('nutrition');
   const hasMessages = isTenantModuleEnabled('chat');
   const role = getStoredUser()?.role || '';
   const canMessageParent = hasMessages && role === 'teacher';
 
-  const activeTab = hasPickups && searchParams.get('tab') === 'departure' ? 'departure' : 'arrival';
   const urlDate = searchParams.get('date');
 
   const [viewMode, setViewMode] = useState(() => {
@@ -131,7 +120,6 @@ export default function AttendanceDetail() {
   const [page, setPage] = useState(1);
 
   const [historyStudent, setHistoryStudent] = useState(null);
-  const [kitchenNetServings, setKitchenNetServings] = useState(null);
   const [historyRows, setHistoryRows] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
@@ -842,14 +830,6 @@ export default function AttendanceDetail() {
   );
   const stayingCount = Math.max(0, arrivedCount - checkedOutCount);
 
-  const presentAllergyCount = useMemo(
-    () =>
-      arrivedStudentsAll.filter(
-        (s) => Boolean(s.hasAllergyAlert) || (Array.isArray(s.allergies) && s.allergies.length > 0)
-      ).length,
-    [arrivedStudentsAll]
-  );
-
   // Dữ liệu hiển thị cho 3 cột Kanban (áp dụng bộ lọc từ khóa & sub-tab từng cột)
   const kanbanUnmarkedList = useMemo(
     () => queryFilteredStudents.filter((s) => !attendanceMap[s._id]?.status),
@@ -882,18 +862,6 @@ export default function AttendanceDetail() {
     [classOverviewList, classroomId]
   );
 
-  const setTab = (tabName) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (tabName === 'departure') {
-        next.set('tab', 'departure');
-      } else {
-        next.delete('tab');
-      }
-      return next;
-    });
-  };
-
   const backListPath = `/attendance?list=1${urlDate ? `&date=${urlDate}` : ''}`;
 
   return (
@@ -901,9 +869,7 @@ export default function AttendanceDetail() {
       title={
         currentClassMeta?.name
           ? `Điểm danh — ${currentClassMeta.name}`
-          : hasPickups
-            ? 'Điểm danh & Đón trả trẻ'
-            : 'Điểm danh lớp học'
+          : 'Điểm danh lớp học'
       }
       actions={
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -914,183 +880,32 @@ export default function AttendanceDetail() {
         </div>
       }
     >
-
-      {/* Thanh Sub-Navigation không gian lớp học đồng bộ như các nền tảng Mầm non hiện đại */}
-      <nav className="akb-hub-nav" aria-label="Không gian nghiệp vụ lớp học">
-        <div className="akb-hub-pills">
-          <button
-            type="button"
-            className={`akb-hub-pill ${activeTab === 'arrival' ? 'active' : ''}`}
-            onClick={() => setTab('arrival')}
-          >
-            <Icon name="attendance" size={16} />
-            Điểm danh &amp; Ra về
-          </button>
-          {hasPickups && (
-            <button
-              type="button"
-              className={`akb-hub-pill ${activeTab === 'departure' ? 'active' : ''}`}
-              onClick={() => setTab('departure')}
-            >
-              <Icon name="users" size={16} />
-              Bàn giao QR / OTP
-            </button>
-          )}
-          {hasDailyCare && ['admin', 'principal', 'teacher'].includes(role) && (
-            <Link className="akb-hub-pill" to={`/daily-care?classroomId=${classroomId}`}>
-              <Icon name="heart" size={16} />
-              Sổ chăm sóc &amp; Nhận xét
-            </Link>
-          )}
-          {hasNutrition && ['admin', 'principal', 'teacher', 'chef'].includes(role) && (
-            <Link className="akb-hub-pill" to="/nutrition">
-              <Icon name="nutrition" size={16} />
-              Thực đơn &amp; Bán trú
-            </Link>
-          )}
-          {canMessageParent && (
-            <Link className="akb-hub-pill" to="/messages">
-              <Icon name="chat" size={16} />
-              Tương tác Phụ huynh
-            </Link>
-          )}
-          {['admin', 'principal', 'teacher'].includes(role) && (
-            <Link className="akb-hub-pill" to="/attendance/leave-requests">
-              <Icon name="clipboard" size={16} />
-              Đơn xin nghỉ
-              {pendingLeavesForBanner.length > 0 && (
-                <span className="akb-hub-badge">{pendingLeavesForBanner.length}</span>
-              )}
-            </Link>
-          )}
-          {['admin', 'principal', 'teacher'].includes(role) && (
-            <Link className="akb-hub-pill" to="/attendance/reports">
-              <Icon name="chart" size={16} />
-              Báo cáo vắng
-            </Link>
-          )}
-        </div>
-      </nav>
-
-      {/* Thanh điều khiển thông minh: Bộ nhảy ngày + Đổi lớp nhanh + Báo suất bếp + Tìm kiếm + Đổi chế độ xem */}
-      <div className="akb-toolbar">
-        <div className="akb-toolbar-left">
-          <div className="akb-date-stepper">
-            <button
-              type="button"
-              className="akb-date-step-btn"
-              title="Ngày hôm trước"
-              onClick={() => handleDateChange(shiftDateKey(attendDate, -1))}
-            >
-              ‹
-            </button>
-            <input
-              type="date"
-              className="akb-date-input"
-              max={todayStr}
-              value={attendDate}
-              onChange={(event) => handleDateChange(event.target.value)}
-            />
-            <button
-              type="button"
-              className="akb-date-step-btn"
-              title="Ngày kế tiếp"
-              disabled={attendDate >= todayStr}
-              onClick={() => handleDateChange(shiftDateKey(attendDate, 1))}
-            >
-              ›
-            </button>
-          </div>
-
-          {!isToday && (
-            <button
-              type="button"
-              className="akb-today-chip"
-              onClick={() => handleDateChange(todayStr)}
-            >
-              Về Hôm nay
-            </button>
-          )}
-
-          {classOverviewList.length > 0 && (
-            <select
-              aria-label="Chuyển nhanh lớp học"
-              className="akb-class-select"
-              value={classroomId}
-              onChange={(e) => handleClassSwitch(e.target.value)}
-            >
-              {classOverviewList.map((cls) => (
-                <option key={cls.classroomId} value={cls.classroomId}>
-                  {cls.name} ({cls.arrivedCount ?? 0}/{cls.totalStudents ?? 0} đi học)
-                </option>
-              ))}
-            </select>
-          )}
-
-          <span
-            className="akb-metric-chip"
-            title="Số suất ăn thực tế Bếp nấu hôm nay (đã trừ trẻ tự mang cơm riêng và trẻ báo cắt suất)"
-          >
-            <Icon name="utensils" size={14} /> Báo bếp: <b>{kitchenNetServings ?? arrivedCount}/{totalCount}</b> suất
-          </span>
-
-          {presentAllergyCount > 0 && (
-            <span
-              className="akb-metric-chip allergy"
-              title="Số học sinh có cơ địa dị ứng thực phẩm đang có mặt tại lớp hôm nay"
-            >
-              <Icon name="alertTriangle" size={14} /> {presentAllergyCount} bé dị ứng đi học
-            </span>
-          )}
-        </div>
-
-        {activeTab === 'arrival' && (
-          <div className="akb-toolbar-right">
-            <label className="akb-search-box">
-              <Icon name="search" size={16} />
-              <input
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Tìm tên bé, biệt danh, mã HS..."
-              />
-            </label>
-
-            {unmarkedCount > 0 && (
-              <button
-                type="button"
-                className="button button-emerald"
-                disabled={saving}
-                onClick={markAllPresent}
-              >
-                <Icon name="check" size={16} />
-                Điểm danh tất cả Đi học ({unmarkedCount})
-              </button>
-            )}
-
-            <div className="akb-view-toggle" role="group" aria-label="Chế độ hiển thị">
-              <button
-                type="button"
-                className={`akb-view-btn ${viewMode === 'board' ? 'active' : ''}`}
-                onClick={() => changeViewMode('board')}
-                title="Chế độ Bảng 3 cột trực quan"
-              >
-                <Icon name="grid" size={14} /> Bảng 3 cột
-              </button>
-              <button
-                type="button"
-                className={`akb-view-btn ${viewMode === 'list' ? 'active' : ''}`}
-                onClick={() => changeViewMode('list')}
-                title="Chế độ Bảng danh sách truyền thống"
-              >
-                <Icon name="menu" size={14} /> Danh sách
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <AttendanceWorkspaceHeader
+        role={role}
+        pendingLeavesCount={pendingLeavesForBanner.length}
+        attendDate={attendDate}
+        todayStr={todayStr}
+        isToday={isToday}
+        onDateChange={handleDateChange}
+        shiftDateKey={shiftDateKey}
+        classroomId={classroomId}
+        classOverviewList={classOverviewList}
+        onClassSwitch={handleClassSwitch}
+        arrivedCount={arrivedCount}
+        totalCount={totalCount}
+        checkedOutCount={checkedOutCount}
+        absentCount={absentCount}
+        unmarkedCount={unmarkedCount}
+        query={query}
+        onQueryChange={(nextQuery) => {
+          setQuery(nextQuery);
+          setPage(1);
+        }}
+        saving={saving}
+        onMarkAllPresent={markAllPresent}
+        viewMode={viewMode}
+        onViewModeChange={changeViewMode}
+      />
 
       {loading ? (
         <section className="content-card">
@@ -1107,21 +922,8 @@ export default function AttendanceDetail() {
             </div>
           )}
 
-          {hasNutrition && activeTab === 'arrival' && ['admin', 'principal', 'teacher'].includes(role) && (
-            <ClassKitchenReportBar
-              classroomId={classroomId}
-              className={currentClassMeta?.name || ''}
-              dateKey={attendDate}
-              students={students}
-              userRole={role}
-              refreshSignal={arrivedCount * 1000 + unmarkedCount}
-              onPlanSynced={(matchedPlan) => setKitchenNetServings(matchedPlan ? matchedPlan.recommendedServings : null)}
-              onFeedback={(type, text) => setNotice({ type: type === 'error' ? 'error' : 'success', text })}
-            />
-          )}
-
           {/* Cảnh báo nhanh Đơn xin nghỉ phép Phụ huynh gửi trong ngày */}
-          {activeTab === 'arrival' && pendingLeavesForBanner.length > 0 && (
+          {pendingLeavesForBanner.length > 0 && (
             <div className="akb-leave-banner">
               <div className="akb-leave-banner-head">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1153,11 +955,7 @@ export default function AttendanceDetail() {
             </div>
           )}
 
-          {activeTab === 'departure' ? (
-            <section className="attendance-departure-section">
-              <PickupManagement embedded classroomId={classroomId} filterDate={attendDate} />
-            </section>
-          ) : viewMode === 'board' ? (
+          {viewMode === 'board' ? (
             /* ==================== CHẾ ĐỘ 1: BẢNG 3 CỘT KANBAN HIỆN ĐẠI ==================== */
             <>
               <div className="akb-mobile-col-tabs" role="tablist" aria-label="Chuyển cột trên màn hình nhỏ">
@@ -1423,13 +1221,11 @@ export default function AttendanceDetail() {
                     const checkInClock = formatClockTime(record.checkInTime);
                     const checkOutClock = formatClockTime(record.checkOutTime);
                     const methodBadge =
-                      record.attendanceMethod === 'face'
-                        ? 'Khuôn mặt'
-                        : record.attendanceMethod === 'card'
-                          ? 'Thẻ từ'
-                          : record.attendanceMethod === 'qr'
-                            ? 'Mã QR'
-                            : '';
+                      record.attendanceMethod === 'card'
+                        ? 'Thẻ từ'
+                        : record.attendanceMethod === 'face'
+                          ? 'Máy chấm công'
+                          : '';
 
                     return (
                       <article className="student-row" key={student._id}>
@@ -1610,87 +1406,14 @@ export default function AttendanceDetail() {
         </>
       )}
 
-      {historyStudent &&
-        createPortal(
-          <div className="account-modal-backdrop" onClick={() => setHistoryStudent(null)} role="presentation">
-            <div
-              className="account-modal-card"
-              style={{ width: 'min(760px, 95vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="account-modal-header">
-                <div>
-                  <p className="card-kicker">LỊCH SỬ CHUYÊN CẦN CÁ NHÂN</p>
-                  <h2>
-                    {historyStudent.fullName} ({historyStudent.studentCode})
-                    {historyStudent.nickname ? ` • ${historyStudent.nickname}` : ''}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className="button button-secondary modal-close-btn"
-                  onClick={() => setHistoryStudent(null)}
-                >
-                  <Icon name="close" size={18} />
-                </button>
-              </div>
-              <div style={{ overflowY: 'auto', padding: '4px 0 8px' }}>
-                {historyLoading ? (
-                  <div className="inline-loader">
-                    <span className="loading-orb" />
-                    Đang tải lịch sử chuyên cần...
-                  </div>
-                ) : historyRows.length === 0 ? (
-                  <div className="empty-state compact">Chưa có lịch sử điểm danh cho học sinh này.</div>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Ngày học</th>
-                          <th>Trạng thái</th>
-                          <th>Giờ đến</th>
-                          <th>Giờ về &amp; Người đón</th>
-                          <th>Ghi chú</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {historyRows.map((item) => (
-                          <tr key={item._id}>
-                            <td>
-                              <strong>{formatDateVN(item.attendDate)}</strong>
-                            </td>
-                            <td>
-                              <span
-                                className={`student-status ${['present', 'late'].includes(item.status) ? 'enrolled' : 'temporarily_absent'
-                                  }`}
-                              >
-                                {STATUS_LABELS[item.status] || item.status}
-                              </span>
-                            </td>
-                            <td>{formatClockTime(item.checkInTime) || '—'}</td>
-                            <td>
-                              {item.checkOutTime
-                                ? `${formatClockTime(item.checkOutTime)}${item.pickerName ? ` · ${item.pickerName}` : ''}`
-                                : '—'}
-                            </td>
-                            <td>{item.note || '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-              <div className="form-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-                <button type="button" className="button button-secondary" onClick={() => setHistoryStudent(null)}>
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <StudentAttendanceHistoryModal
+        student={historyStudent}
+        historyRows={historyRows}
+        loading={historyLoading}
+        onClose={() => setHistoryStudent(null)}
+        formatDateVN={formatDateVN}
+        formatClockTime={formatClockTime}
+      />
     </AppShell>
   );
 }

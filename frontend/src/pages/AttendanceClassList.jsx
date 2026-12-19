@@ -158,7 +158,7 @@ export default function AttendanceClassList() {
               Tổng sĩ số: <strong>{schoolSummary.totalStudents || 0}</strong> bé
             </span>
             <span style={{ padding: '4px 11px', borderRadius: 999, background: '#DCFCE7', border: '1px solid #86EFAC', color: '#166534', fontWeight: 800 }}>
-              Đi học / Báo bếp: {schoolSummary.arrivedCount || 0} ({schoolSummary.checkedOutCount || 0} đã về)
+              Đi học: {schoolSummary.arrivedCount || 0} ({schoolSummary.checkedOutCount || 0} đã về)
             </span>
             <span style={{ padding: '4px 11px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', color: '#92400E', fontWeight: 800 }}>
               Chưa ĐD: {schoolSummary.unmarkedCount || 0}
