@@ -44,12 +44,12 @@ export const ROLE_GUIDE_META = Object.freeze({
   guard: {
     key: 'guard',
     label: 'Bảo vệ & An ninh Cổng trường',
-    summary: 'Xác thực người đón trẻ bằng mã QR / OTP an toàn tại cổng, ghi sổ khách đến liên hệ công tác, kiểm soát giao nhận thực phẩm bếp và báo cáo sự cố.',
+    summary: 'Đối chiếu danh sách người đón ủy quyền / CCCD và xác thực OTP an toàn tại cổng, ghi sổ khách đến liên hệ công tác, kiểm soát giao nhận thực phẩm bếp và báo cáo sự cố.',
   },
   parent: {
     key: 'parent',
     label: 'Phụ huynh Học sinh',
-    summary: 'Theo dõi nhiều con trên cùng một tài khoản: xem điểm danh hằng ngày, nhật ký ăn ngủ, thực đơn tuần, đóng học phí, gửi đơn xin nghỉ phép và đăng ký người đón QR.',
+    summary: 'Theo dõi nhiều con trên cùng một tài khoản: xem điểm danh hằng ngày, nhật ký ăn ngủ, thực đơn tuần, đóng học phí, gửi đơn xin nghỉ phép và đăng ký người đón ủy quyền.',
   },
 });
 
@@ -556,15 +556,15 @@ export const FEATURE_GUIDES = [
     id: 'parent-guard-pickup-portal',
     roles: ['parent', 'guard', 'admin', 'principal'],
     routePrefixes: ['/parent-dashboard', '/parent-portal', '/pickups', '/guard'],
-    title: 'Cổng Phụ huynh Đa Bé, Xin nghỉ phép & Đăng ký Người đón Mã QR An toàn',
+    title: 'Cổng Phụ huynh Đa Bé, Xin nghỉ phép & Đăng ký Người đón Ủy quyền An toàn',
     purpose:
-      'Kết nối chặt chẽ Phụ huynh – Giáo viên – Bảo vệ cổng trường: bố mẹ theo dõi nhiều bé trên 1 tài khoản, xin nghỉ phép online và ủy quyền người đón bằng mã QR/OTP chống đón nhầm trẻ.',
-    howToAddTitle: 'Cách Phụ huynh thêm người đón QR, gửi đơn nghỉ & Bảo vệ xác nhận trả trẻ',
+      'Kết nối chặt chẽ Phụ huynh – Giáo viên – Bảo vệ cổng trường: bố mẹ theo dõi nhiều bé trên 1 tài khoản, xin nghỉ phép online và đăng ký danh sách người thân được phép đón trẻ chống đón nhầm.',
+    howToAddTitle: 'Cách Phụ huynh đăng ký người đón, gửi đơn nghỉ & Nhà trường xác nhận trả trẻ',
     steps: [
       'Chuyển đổi giữa các con (dành cho phụ huynh có 2–3 bé học cùng trường): Bấm chọn thẻ tên bé ở ngay đầu trang Cổng Phụ huynh.',
-      'Đăng ký người được phép đón bé: Vào menu "Đăng ký đón trẻ & Mã QR", điền Họ tên người đón, Mối quan hệ (Ông, Bà, Cô, Chú...), Số điện thoại, Biển số xe -> Bấm "Thêm người đón" để nhận Mã QR định danh.',
-      'Báo đón hôm nay / Gửi đơn xin nghỉ: Chọn Người đón + Giờ đón dự kiến (hoặc vào tab "Xin nghỉ" chọn Từ ngày – Đến ngày và Lý do nghỉ rồi bấm Gửi đơn).',
-      'Tại cổng trường (Vai trò Bảo vệ / Giáo viên): Mở danh sách đón trả trẻ, quét Mã QR của người đón (hoặc bấm xác thực OTP qua SĐT phụ huynh nếu người nhà đón đột xuất), đối chiếu ảnh/thông tin và bấm "Xác nhận bàn giao trẻ".',
+      'Đăng ký người được phép đón bé: Vào menu "Đăng ký người đón trẻ", điền Họ tên người đón, Mối quan hệ (Ông, Bà, Cô, Chú...), Số điện thoại, CCCD, Biển số xe -> Bấm "Lưu & Gửi duyệt người đón".',
+      'Báo đón hôm nay / Gửi đơn xin nghỉ: Chọn Người đón + Giờ đón dự kiến (hoặc vào tab "Xin nghỉ & phản hồi" chọn Từ ngày – Đến ngày và Lý do nghỉ rồi bấm Gửi đơn).',
+      'Tại cổng trường (Vai trò Bảo vệ / Giáo viên): Mở danh sách đón trả trẻ, đối chiếu CCCD / thông tin người đón ủy quyền (hoặc bấm xác thực OTP qua SĐT phụ huynh nếu người nhà đón đột xuất) rồi bấm "Đối chiếu & Bàn giao".',
     ],
     fields: [
       {

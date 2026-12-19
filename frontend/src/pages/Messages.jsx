@@ -100,7 +100,7 @@ const TEACHER_SMART_TEMPLATES = {
   pickup: {
     label: 'Đón trả trẻ',
     items: [
-      'Dạ cô đã ghi nhận thông tin người đón hộ hôm nay. Nhờ gia đình nhắc người đón mang theo mã QR/CCCD ạ.',
+      'Dạ cô đã ghi nhận thông tin người đón hộ hôm nay. Nhờ gia đình nhắc người đón mang theo CCCD để đối chiếu tại cổng ạ.',
       'Dạ không sao ạ, chiều nay cô sẽ trông con ở lớp chờ bố/mẹ tới đón ạ.',
       'Cô vừa bàn giao bé cho gia đình đón về an toàn lúc chiều nay rồi ạ.'
     ]

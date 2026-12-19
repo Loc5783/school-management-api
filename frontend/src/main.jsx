@@ -11,6 +11,7 @@ import './styles/contrast.css';
 import './styles/toast.css';
 import './styles/layoutFixes.css';
 import './styles/scrollbars.css';
+import './styles/parentWorkspace.css';
 import App from './App.jsx';
 import AppErrorBoundary from './components/ErrorBoundary.jsx';
 import { installGlobalActionProgressGuard } from './utils/actionProgressGuard.js';

@@ -10,7 +10,6 @@ import { HoaNangEmptyState } from "../components/KindexaBrandAssets";
 import Icon from "../components/Icon";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
-import QrCodeImage from "../components/QrCodeImage";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
 import { ALLERGEN_LABELS_VI, cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/kindexaDesignTokens";
@@ -156,6 +155,7 @@ export default function ParentPortal() {
   }, []);
 
   const hasAttendance = isTenantModuleEnabled("attendance", tenant);
+  const hasPickups = isTenantModuleEnabled("pickups", tenant);
   const hasFinance = isTenantModuleEnabled("finance", tenant);
   const hasNutrition = isTenantModuleEnabled("nutrition", tenant);
   const hasFeedback = isTenantModuleEnabled("feedback", tenant);
@@ -571,19 +571,59 @@ export default function ParentPortal() {
       ) : (
         <>
           <section className="parent-child-hero hn-parent-meadow-hero">
-            <span className="student-avatar large" style={{ background: "linear-gradient(135deg, #2D8E47, #1E7034)", color: "#fff" }}>
-              {child.fullName?.charAt(0) || "B"}
-            </span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <p className="card-kicker">{child.studentCode} · {tenant?.name || "Kindexa"}</p>
-              <h2>{child.fullName}</h2>
-              <p>
-                {child.currentClassName || "Chưa xếp lớp"} ·{" "}
-                {child.gender === "female" ? "Nữ" : "Nam"} · Sinh ngày{" "}
-                {dateText(child.birthDate)}
-              </p>
+            <div style={{ display: "flex", alignItems: "center", gap: 14, flex: "1 1 280px", minWidth: 0 }}>
+              <span className="student-avatar large" style={{ background: "linear-gradient(135deg, #2D8E47, #1E7034)", color: "#fff", flexShrink: 0 }}>
+                {child.fullName?.charAt(0) || "B"}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p className="card-kicker">{child.studentCode} · {tenant?.name || "Kindexa"}</p>
+                <h2>{child.fullName}</h2>
+                <p>
+                  {child.currentClassName || "Chưa xếp lớp"} ·{" "}
+                  {child.gender === "female" ? "Nữ" : "Nam"} · Sinh ngày{" "}
+                  {dateText(child.birthDate)}
+                </p>
+              </div>
             </div>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 14 }}>
+
+            {!isOverview && (
+              <div className="parent-hero-quick-pills">
+                {hasAttendance && (
+                  <button type="button" className="parent-hero-stat-pill" onClick={() => openPortalTab("attendance")}>
+                    <Icon name="attendance" size={15} />
+                    <span>
+                      Đi học 30 ngày: <b>{data.attendance.filter((item) => ["present", "late"].includes(item.status)).length}</b> ngày
+                    </span>
+                  </button>
+                )}
+                {hasFinance && (
+                  <button type="button" className="parent-hero-stat-pill" onClick={() => openPortalTab("finance")}>
+                    <Icon name="money" size={15} />
+                    <span>
+                      Học phí cần nộp:{" "}
+                      <b>
+                        {money(
+                          upcomingInvoices.reduce(
+                            (sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)),
+                            0,
+                          ),
+                        )}
+                      </b>
+                    </span>
+                  </button>
+                )}
+                {hasNutrition && (
+                  <button type="button" className="parent-hero-stat-pill" onClick={() => openPortalTab("menu")}>
+                    <Icon name="utensils" size={15} />
+                    <span>
+                      Thực đơn: <b>{latestMenu ? `Tuần ${latestMenu.weekNumber}` : "Chưa công bố"}</b>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
               <span className="student-status enrolled">
                 {child.status === "enrolled" ? "Đang theo học" : child.status}
               </span>
@@ -591,70 +631,60 @@ export default function ParentPortal() {
                 className="hn-banner-mascot-art"
                 src={HOA_NANG_ASSETS.illustrations3D.fullBody}
                 alt=""
-                width={70}
-                height={70}
+                width={64}
+                height={64}
                 loading="lazy"
                 aria-hidden="true"
               />
             </div>
           </section>
-          <section className="parent-summary-grid">
-            {hasAttendance && (
-              <article>
-                <span>
-                  <Icon name="attendance" />
-                </span>
-                <div>
-                  <small>Điểm danh 30 ngày</small>
-                  <strong>
-                    {
-                      data.attendance.filter((item) => ["present", "late"].includes(item.status))
-                        .length
-                    }{" "}
-                    ngày có mặt
-                  </strong>
-                </div>
-              </article>
-            )}
-            {hasFinance && (
-              <article>
-                <span>
-                  <Icon name="money" />
-                </span>
-                <div>
-                  <small>Học phí cần theo dõi</small>
-                  <strong>
-                    {money(
-                      upcomingInvoices.reduce(
-                        (sum, item) =>
-                          sum +
-                          Math.max(
-                            0,
-                            (item.totalAmount || 0) - (item.paidAmount || 0),
-                          ),
-                        0,
-                      ),
-                    )}
-                  </strong>
-                </div>
-              </article>
-            )}
-            {hasNutrition && (
-              <article>
-                <span>
-                  <Icon name="utensils" />
-                </span>
-                <div>
-                  <small>Thực đơn</small>
-                  <strong>
-                    {latestMenu
-                      ? `Tuần ${latestMenu.weekNumber}`
-                      : "Chưa công bố"}
-                  </strong>
-                </div>
-              </article>
-            )}
-          </section>
+
+          {isOverview && (
+            <section className="parent-summary-grid">
+              {hasAttendance && (
+                <article style={{ cursor: "pointer" }} onClick={() => openPortalTab("attendance")}>
+                  <span>
+                    <Icon name="attendance" />
+                  </span>
+                  <div>
+                    <small>Điểm danh 30 ngày</small>
+                    <strong>
+                      {data.attendance.filter((item) => ["present", "late"].includes(item.status)).length} ngày có mặt
+                    </strong>
+                  </div>
+                </article>
+              )}
+              {hasFinance && (
+                <article style={{ cursor: "pointer" }} onClick={() => openPortalTab("finance")}>
+                  <span>
+                    <Icon name="money" />
+                  </span>
+                  <div>
+                    <small>Học phí cần theo dõi</small>
+                    <strong>
+                      {money(
+                        upcomingInvoices.reduce(
+                          (sum, item) => sum + Math.max(0, (item.totalAmount || 0) - (item.paidAmount || 0)),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  </div>
+                </article>
+              )}
+              {hasNutrition && (
+                <article style={{ cursor: "pointer" }} onClick={() => openPortalTab("menu")}>
+                  <span>
+                    <Icon name="utensils" />
+                  </span>
+                  <div>
+                    <small>Thực đơn bán trú</small>
+                    <strong>{latestMenu ? `Tuần ${latestMenu.weekNumber}` : "Chưa công bố"}</strong>
+                  </div>
+                </article>
+              )}
+            </section>
+          )}
           {isOverview ? (
             <section className="parent-dashboard">
               <article className="content-card parent-action-card">
@@ -671,7 +701,40 @@ export default function ParentPortal() {
                       <span><Icon name={item.icon} size={18} /></span><div><strong>{item.title}</strong><small>{item.detail}</small></div><Icon name="chevronRight" size={17} />
                     </button>)}
                   </div>
-                ) : <div className="parent-all-clear"><span><Icon name="check" size={20} /></span><div><strong>Hôm nay chưa có việc nào cần xử lý</strong><p>Bạn sẽ nhận thông báo tại đây khi có thông tin mới từ nhà trường.</p></div></div>}
+                ) : (
+                  <div style={{ display: "grid", gap: 14, padding: "20px 22px 22px" }}>
+                    <div className="parent-all-clear" style={{ padding: 0 }}>
+                      <span><Icon name="check" size={20} /></span>
+                      <div>
+                        <strong>Hôm nay chưa có việc nào cần xử lý</strong>
+                        <p>Các thông báo học phí, phản hồi đơn xin nghỉ và tin mới từ giáo viên sẽ hiển thị ngay tại đây.</p>
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                        gap: 10,
+                        paddingTop: 14,
+                        borderTop: "1px solid #ECE2C6"
+                      }}
+                    >
+                      <div style={{ padding: "11px 13px", borderRadius: 11, background: "#FAF6EA", border: "1px solid #E5D9BE" }}>
+                        <small style={{ display: "block", fontSize: 12, fontWeight: 800, color: "#475569" }}>MÃ HỌC SINH &amp; LỚP</small>
+                        <strong style={{ display: "block", marginTop: 3, fontSize: 14.5, color: "#0F172A" }}>
+                          {child.studentCode} · {child.currentClassName || "Chưa xếp lớp"}
+                        </strong>
+                      </div>
+                      <div style={{ padding: "11px 13px", borderRadius: 11, background: "#FAF6EA", border: "1px solid #E5D9BE" }}>
+                        <small style={{ display: "block", fontSize: 12, fontWeight: 800, color: "#475569" }}>LIÊN HỆ KHẨN CẤP</small>
+                        <strong style={{ display: "block", marginTop: 3, fontSize: 14.5, color: "#0F172A" }}>
+                          {child.emergencyContact?.name || "Chưa cập nhật"}
+                          {child.emergencyContact?.phone ? ` · ${child.emergencyContact.phone}` : ""}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </article>
               <div className="parent-dashboard-side">
                 <article className="content-card parent-today-card">
@@ -784,55 +847,41 @@ export default function ParentPortal() {
             </div>
             {profileNotice && <div className={`timekeeping-notice ${profileNotice.startsWith("Đã ") ? "success" : "error"}`}>{profileNotice}</div>}
             {!profileEditing && child?.studentCode && (
-              <div
-                style={{
-                  margin: "0 22px 16px",
-                  padding: "16px 18px",
-                  borderRadius: 14,
-                  border: "1.5px solid #CFE8B4",
-                  background: "linear-gradient(135deg, #F8FCF3 0%, #FFFDF7 100%)",
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: 18
-                }}
-              >
-                <div
-                  style={{
-                    padding: 8,
-                    borderRadius: 12,
-                    background: "#FFFFFF",
-                    border: "1px solid #DFD3B6",
-                    boxShadow: "0 2px 8px rgba(15, 23, 42, 0.05)"
-                  }}
-                >
-                  <QrCodeImage
-                    value={`STUDENT:${child.studentCode}`}
-                    size={128}
-                    label={`Mã QR Đón trẻ của bé ${child.fullName}`}
-                  />
-                </div>
-                <div style={{ flex: "1 1 240px", display: "grid", gap: 6 }}>
-                  <p className="card-kicker" style={{ margin: 0 }}>MÃ QR ĐÓN TRẺ CỦA BÉ</p>
-                  <strong style={{ fontSize: 17, color: "#0F172A" }}>{child.fullName}</strong>
-                  <span style={{ fontSize: 13.5, color: "#334155" }}>
-                    Mã học sinh: <strong style={{ color: "#165B2B" }}>{child.studentCode}</strong> · Lớp{" "}
-                    <strong>{child.currentClassName || child.className || "Chưa xếp lớp"}</strong>
+              <div className="parent-student-id-banner">
+                <div className="parent-student-id-main">
+                  <span className="parent-student-id-icon" aria-hidden="true">
+                    <Icon name="card" size={22} />
                   </span>
-                  <small style={{ color: "#475569", lineHeight: 1.45 }}>
-                    Xuất trình Mã QR này tại cổng trường khi đưa đón bé, hoặc đặt lịch người đón ủy quyền theo ngày để lấy Mã QR bàn giao riêng.
-                  </small>
-                  <div style={{ marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      style={{ minHeight: 34, padding: "0 12px", fontSize: 12.5 }}
-                      onClick={() => navigate("/pickups")}
-                    >
-                      <Icon name="qrCode" size={15} /> Quản lý người đón &amp; Mã QR theo ngày
-                    </button>
+                  <div className="parent-student-id-copy">
+                    <strong>{child.fullName}</strong>
+                    <div className="parent-student-id-meta">
+                      <span>
+                        Mã học sinh: <b style={{ color: "#166534" }}>{child.studentCode}</b>
+                      </span>
+                      <span>
+                        Lớp: <b>{child.currentClassName || child.className || "Chưa xếp lớp"}</b>
+                      </span>
+                      <span>
+                        Thẻ từ điểm danh:{" "}
+                        <b style={{ color: child.attendanceCardId ? "#166534" : "#64748B" }}>
+                          {child.attendanceCardId ? `#${child.attendanceCardId}` : "Điểm danh trực tiếp tại lớp"}
+                        </b>
+                      </span>
+                    </div>
+                    <p className="parent-student-id-note">
+                      Nhà trường quản lý điểm danh bằng Thẻ từ học sinh / điểm danh lớp và chỉ bàn giao bé cho Bố/Mẹ hoặc người thân trong danh sách ủy quyền.
+                    </p>
                   </div>
                 </div>
+                {hasPickups && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => navigate("/pickups")}
+                  >
+                    <Icon name="users" size={16} /> Đăng ký người đón trẻ
+                  </button>
+                )}
               </div>
             )}
             {profileEditing ? (
@@ -874,90 +923,102 @@ export default function ParentPortal() {
               <p className="form-wide parent-profile-policy">Mọi thay đổi đều được gửi nhà trường phê duyệt trước khi áp dụng. Mã học sinh, lớp, năm học và trạng thái học tập do nhà trường quản lý.</p>
             </form>
             ) : (
-            <div className="parent-profile-grid">
-              <div>
-                <small>Ngày nhập học</small>
-                <strong>{dateText(child.admissionDate)}</strong>
+            <>
+              <div className="parent-profile-tiles">
+                <div className="parent-profile-tile">
+                  <small>Ngày nhập học</small>
+                  <strong>{dateText(child.admissionDate)}</strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Lớp &amp; Năm học</small>
+                  <strong>
+                    {child.currentClassName || child.className || "Chưa xếp lớp"}
+                    {child.schoolYear ? ` · ${child.schoolYear}` : ""}
+                  </strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Nơi sinh</small>
+                  <strong>{child.birthPlace || "Chưa cập nhật"}</strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Quốc tịch / Dân tộc</small>
+                  <strong>
+                    {[child.nationality, child.ethnicity].filter(Boolean).join(" · ") || "Chưa cập nhật"}
+                  </strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Số thẻ Bảo hiểm Y tế</small>
+                  <strong>{child.healthInsuranceCode || "Chưa cập nhật"}</strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Nhóm máu</small>
+                  <strong>{child.bloodType ? `Nhóm ${child.bloodType}` : "Chưa xác định"}</strong>
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Liên hệ khẩn cấp</small>
+                  <strong>{child.emergencyContact?.name || "Chưa cập nhật"}</strong>
+                  {child.emergencyContact?.phone && <p>{child.emergencyContact.phone}</p>}
+                </div>
+                <div className="parent-profile-tile">
+                  <small>Địa chỉ thường trú</small>
+                  <strong>{child.address || "Chưa cập nhật"}</strong>
+                </div>
               </div>
-              <div>
-                <small>Nơi sinh</small>
-                <strong>{child.birthPlace || "Chưa cập nhật"}</strong>
+
+              <div className="parent-health-pair">
+                <div className="parent-health-box">
+                  <small>Dị ứng &amp; Chế độ ăn đặc thù</small>
+                  <strong>
+                    {[
+                      ...(child.allergies || []).map((item) => {
+                        const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
+                        return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
+                      }),
+                      ...(child.dietaryRestrictions || []).map(
+                        (code) =>
+                          ({
+                            vegetarian: "Ăn chay trường",
+                            vegetarian_lunar: "Ăn chay Rằm/Mùng 1",
+                            no_pork: "Không ăn thịt lợn",
+                            no_beef: "Không ăn thịt bò",
+                            no_seafood: "Không ăn hải sản",
+                            no_allium: "Kiêng hành tỏi",
+                            low_sugar_no_spicy: "Ít đường, không cay",
+                            g6pd_deficiency: "Thiếu men G6PD",
+                          }[code] || code)
+                      ),
+                      child.foodTexture && child.foodTexture !== "regular"
+                        ? { soft_rice: "Ăn cơm nát/mềm", porridge_pureed: "Ăn cháo/xay nhuyễn" }[child.foodTexture]
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Không có dữ liệu dị ứng / kiêng khem"}
+                  </strong>
+                </div>
+
+                <div className="parent-health-box">
+                  <small>Bệnh lý cần lưu ý &amp; Ghi chú nhà trường</small>
+                  <strong>
+                    {(() => {
+                      const isNoneVal = (val) => /^(không|khong|không có|khong co|none|-|—)$/i.test(String(val || "").trim());
+                      const dName = String(child.disease?.name || "").trim();
+                      const dDesc = String(child.disease?.description || child.disease?.note || "").trim();
+                      const noteVal = String(child.notes || "").trim();
+                      const parts = [
+                        dName && !isNoneVal(dName) ? dName : "",
+                        dDesc && !isNoneVal(dDesc) && dDesc.toLowerCase() !== dName.toLowerCase() ? dDesc : "",
+                        noteVal && !isNoneVal(noteVal) ? `Ghi chú: ${noteVal}` : ""
+                      ].filter(Boolean);
+                      return parts.length ? parts.join(" · ") : "Không có bệnh lý hoặc ghi chú đặc biệt";
+                    })()}
+                  </strong>
+                </div>
               </div>
-              <div>
-                <small>Quốc tịch / dân tộc</small>
-                <strong>
-                  {[child.nationality, child.ethnicity]
-                    .filter(Boolean)
-                    .join(" · ") || "Chưa cập nhật"}
-                </strong>
-              </div>
-              <div>
-                <small>Địa chỉ</small>
-                <strong>{child.address || "Chưa cập nhật"}</strong>
-              </div>
-              <div>
-                <small>Số thẻ Bảo hiểm Y tế (BHYT)</small>
-                <strong>{child.healthInsuranceCode || "Chưa cập nhật"}</strong>
-              </div>
-              <div>
-                <small>Nhóm máu</small>
-                <strong>{child.bloodType ? `Nhóm ${child.bloodType}` : "Chưa xác định"}</strong>
-              </div>
-              <div className="is-wide">
-                <small>Dị ứng &amp; Chế độ ăn đặc thù</small>
-                <strong>
-                  {[
-                    ...(child.allergies || []).map((item) => {
-                      const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
-                      return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
-                    }),
-                    ...(child.dietaryRestrictions || []).map(
-                      (code) =>
-                        ({
-                          vegetarian: "Ăn chay trường",
-                          vegetarian_lunar: "Ăn chay Rằm/Mùng 1",
-                          no_pork: "Không ăn thịt lợn",
-                          no_beef: "Không ăn thịt bò",
-                          no_seafood: "Không ăn hải sản",
-                          no_allium: "Kiêng hành tỏi",
-                          low_sugar_no_spicy: "Ít đường, không cay",
-                          g6pd_deficiency: "Thiếu men G6PD",
-                        }[code] || code)
-                    ),
-                    child.foodTexture && child.foodTexture !== "regular"
-                      ? { soft_rice: "Ăn cơm nát/mềm", porridge_pureed: "Ăn cháo/xay nhuyễn" }[child.foodTexture]
-                      : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "Không có dữ liệu dị ứng / kiêng khem"}
-                </strong>
-              </div>
-              <div className="is-wide">
-                <small>Bệnh lý cần lưu ý</small>
-                <strong>
-                  {child.disease?.name
-                    ? [child.disease.name, child.disease.description || child.disease.note]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "Không có dữ liệu bệnh lý"}
-                </strong>
-              </div>
-              <div>
-                <small>Liên hệ khẩn cấp</small>
-                <strong>
-                  {child.emergencyContact?.name || "Chưa cập nhật"}
-                </strong>
-                <p>{child.emergencyContact?.phone || ""}</p>
-              </div>
-              <div>
-                <small>Ghi chú nhà trường</small>
-                <strong>{child.notes || "Không có ghi chú"}</strong>
-              </div>
-            </div>
+            </>
             )}
-            <div style={{ marginTop: "8px", padding: "18px 22px 22px", borderTop: "1px solid #ECE2C6", display: "grid", gap: "18px" }}>
-              <div>
-                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#165B2B" }}>Theo dõi Cân nặng & Chiều cao theo tháng</h3>
+            <div className="parent-medical-pair">
+              <div className="parent-medical-box">
+                <h3>Theo dõi Cân nặng &amp; Chiều cao theo tháng</h3>
                 {child.growthRecords?.length ? (
                   <div className="table-wrap">
                     <table className="data-table">
@@ -967,7 +1028,7 @@ export default function ParentPortal() {
                           <th>Cân nặng</th>
                           <th>Chiều cao</th>
                           <th>BMI</th>
-                          <th>Đánh giá thể trạng</th>
+                          <th>Thể trạng</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -984,12 +1045,12 @@ export default function ParentPortal() {
                     </table>
                   </div>
                 ) : (
-                  <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>Nhà trường chưa cập nhật số đo cân nặng – chiều cao hàng tháng cho bé.</p>
+                  <p style={{ margin: 0, fontSize: "14px", color: "#475569" }}>Nhà trường chưa cập nhật số đo cân nặng – chiều cao hàng tháng cho bé.</p>
                 )}
               </div>
 
-              <div>
-                <h3 style={{ margin: "0 0 10px", fontSize: "15px", color: "#165B2B" }}>Sổ tiêm chủng</h3>
+              <div className="parent-medical-box">
+                <h3>Sổ tiêm chủng</h3>
                 {child.vaccinations?.length ? (
                   <div className="table-wrap">
                     <table className="data-table">
@@ -999,7 +1060,6 @@ export default function ParentPortal() {
                           <th>Mũi số</th>
                           <th>Ngày tiêm</th>
                           <th>Trạng thái</th>
-                          <th>Ghi chú / Cơ sở tiêm</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1013,14 +1073,13 @@ export default function ParentPortal() {
                                 {v.status === "completed" ? "Đã tiêm" : v.status === "scheduled" ? "Lịch hẹn" : "Chưa tiêm"}
                               </span>
                             </td>
-                            <td>{[v.facility, v.note].filter(Boolean).join(" · ") || "—"}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>Chưa có dữ liệu mũi tiêm chủng trong hồ sơ.</p>
+                  <p style={{ margin: 0, fontSize: "14px", color: "#475569" }}>Chưa có dữ liệu mũi tiêm chủng trong hồ sơ.</p>
                 )}
               </div>
             </div>
@@ -1035,9 +1094,12 @@ export default function ParentPortal() {
                 <h2>Thông tin từ giáo viên</h2>
               </div>
             </div>
-            <div className="daily-care-history parent-care-history">
-              {data.announcements.length ? (
-                data.announcements.slice(0, 6).map((item) => (
+            {data.announcements.length ? (
+              <div
+                className="daily-care-history parent-care-history"
+                style={data.announcements.length === 1 ? { gridTemplateColumns: "1fr" } : undefined}
+              >
+                {data.announcements.slice(0, 6).map((item) => (
                   <article key={item._id}>
                     <div>
                       <strong>{item.title}</strong>
@@ -1048,85 +1110,106 @@ export default function ParentPortal() {
                       <b>Người gửi:</b> {item.createdByName}
                     </p>
                   </article>
-                ))
-              ) : (
-                <div className="empty-state compact">
-                  Chưa có thông báo mới từ lớp.
-                </div>
-              )}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state compact" style={{ padding: "36px 20px" }}>
+                Chưa có thông báo mới từ lớp.
+              </div>
+            )}
           </section>
           )}
           {activeTab === "attendance" && (
-          <section className="parent-portal-grid parent-leave-grid">
-            <article className="content-card">
-              <div className="card-heading">
-                <div>
-                  <p className="card-kicker">ĐIỂM DANH</p>
-                  <h2>30 ngày gần đây</h2>
-                </div>
+          <section className="content-card">
+            <div className="card-heading" style={{ flexWrap: "wrap", gap: 10 }}>
+              <div>
+                <p className="card-kicker">ĐIỂM DANH &amp; ĐÓN TRẢ</p>
+                <h2>Nhật ký chuyên cần 30 ngày gần đây</h2>
               </div>
-              {state.loading ? (
-                <div className="inline-loader">
-                  <span className="loading-orb" />
-                  Đang tải...
-                </div>
-              ) : data.attendance.length ? (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Ngày</th>
-                        <th>Trạng thái</th>
-                        <th>Giờ đến</th>
-                        <th>Giờ về &amp; Người đón</th>
-                        <th>Ghi chú</th>
+              <button type="button" className="button button-primary" onClick={() => openPortalTab("leave")}>
+                <Icon name="calendar" size={16} /> Gửi đơn xin nghỉ phép
+              </button>
+            </div>
+
+            <div className="parent-att-kpi-grid">
+              <div className="parent-att-kpi tone-present">
+                <small>Có mặt đúng giờ</small>
+                <strong>{data.attendance.filter((x) => x.status === "present").length} ngày</strong>
+              </div>
+              <div className="parent-att-kpi tone-late">
+                <small>Đi muộn</small>
+                <strong>{data.attendance.filter((x) => x.status === "late").length} ngày</strong>
+              </div>
+              <div className="parent-att-kpi tone-excused">
+                <small>Nghỉ có phép</small>
+                <strong>{data.attendance.filter((x) => x.status === "absent_permission").length} ngày</strong>
+              </div>
+              <div className="parent-att-kpi tone-absent">
+                <small>Vắng không phép</small>
+                <strong>{data.attendance.filter((x) => x.status === "absent").length} ngày</strong>
+              </div>
+            </div>
+
+            {state.loading ? (
+              <div className="inline-loader">
+                <span className="loading-orb" />
+                Đang tải dữ liệu điểm danh...
+              </div>
+            ) : data.attendance.length ? (
+              <div className="table-wrap" style={{ padding: "0 22px 20px" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Ngày học</th>
+                      <th>Trạng thái</th>
+                      <th>Giờ đến</th>
+                      <th>Giờ về &amp; Người đón</th>
+                      <th>Ghi chú giáo viên</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.attendance.slice(0, 30).map((item) => (
+                      <tr key={item._id}>
+                        <td><strong>{dateText(item.attendDate)}</strong></td>
+                        <td>
+                          <span
+                            className={`student-status ${["present", "late"].includes(item.status) ? "enrolled" : "temporarily_absent"}`}
+                          >
+                            {attendanceText[item.status] || item.status}
+                          </span>
+                        </td>
+                        <td>
+                          {item.checkInTime
+                            ? new Date(item.checkInTime).toLocaleTimeString(
+                                "vi-VN",
+                                { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" },
+                              )
+                            : "—"}
+                        </td>
+                        <td>
+                          {item.checkOutTime
+                            ? `${new Date(item.checkOutTime).toLocaleTimeString("vi-VN", {
+                                timeZone: "Asia/Ho_Chi_Minh",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}${item.pickerName ? ` · ${item.pickerName}` : ""}`
+                            : "—"}
+                        </td>
+                        <td>{item.note || "—"}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {data.attendance.slice(0, 30).map((item) => (
-                        <tr key={item._id}>
-                          <td>{dateText(item.attendDate)}</td>
-                          <td>
-                            <span
-                              className={`student-status ${["present", "late"].includes(item.status) ? "enrolled" : "temporarily_absent"}`}
-                            >
-                              {attendanceText[item.status] || item.status}
-                            </span>
-                          </td>
-                          <td>
-                            {item.checkInTime
-                              ? new Date(item.checkInTime).toLocaleTimeString(
-                                  "vi-VN",
-                                  { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" },
-                                )
-                              : "—"}
-                          </td>
-                          <td>
-                            {item.checkOutTime
-                              ? `${new Date(item.checkOutTime).toLocaleTimeString("vi-VN", {
-                                  timeZone: "Asia/Ho_Chi_Minh",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}${item.pickerName ? ` · ${item.pickerName}` : ""}`
-                              : "—"}
-                          </td>
-                          <td>{item.note || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="empty-state compact">
-                  Chưa có bản ghi điểm danh.
-                </div>
-              )}
-            </article>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty-state compact" style={{ padding: "36px 20px" }}>
+                Chưa phát sinh bản ghi điểm danh của bé trong 30 ngày gần đây.
+              </div>
+            )}
           </section>
           )}
           {activeTab === "finance" && (
-          <section className="parent-portal-grid parent-leave-grid">
+          <section className="parent-two-col-balanced">
             <article className="content-card">
               <div className="card-heading">
                 <div>
@@ -1175,12 +1258,12 @@ export default function ParentPortal() {
                         <div
                           style={{
                             display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
-                            gap: 8,
-                            padding: "10px 12px",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+                            gap: 10,
+                            padding: "11px 14px",
                             borderRadius: 10,
                             background: "#FAF3DF",
-                            fontSize: 12
+                            fontSize: 13.5
                           }}
                         >
                           <div><span style={{ color: "#64748B" }}>Học phí chính:</span> <strong style={{ display: "block" }}>{money(item.tuitionBase || 0)}</strong></div>
@@ -1235,8 +1318,8 @@ export default function ParentPortal() {
                       }}
                     >
                       <div>
-                        <strong style={{ fontSize: 13.5, color: "#0F172A" }}>Kỳ {item.period}</strong>
-                        <small style={{ display: "block", color: "#64748B", fontSize: 11.5 }}>
+                        <strong style={{ fontSize: 14.5, color: "#0F172A" }}>Kỳ {item.period}</strong>
+                        <small style={{ display: "block", color: "#475569", fontSize: 13 }}>
                           Đã nộp đủ: {money(item.paidAmount || item.totalAmount || 0)}
                           {(item.discount || 0) > 0 ? ` · Đã khấu trừ: ${money(item.discount)}` : ""}
                         </small>
@@ -1254,7 +1337,7 @@ export default function ParentPortal() {
           </section>
           )}
           {activeTab === "leave" && (
-          <section className="parent-portal-grid parent-leave-grid">
+          <section className="parent-two-col-balanced">
             <article className="content-card student-form">
               <div className="card-heading">
                 <div>
@@ -1601,22 +1684,9 @@ export default function ParentPortal() {
                         {copiedTransferMemo ? "✓ Đã sao chép" : "Sao chép"}
                       </button>
                     </div>
-                    <small style={{ display: "block", marginTop: 6, color: "#64748B", fontSize: 11.5 }}>
+                    <small style={{ display: "block", marginTop: 6, color: "#475569", fontSize: 13 }}>
                       Quý phụ huynh có thể chuyển khoản theo nội dung trên hoặc nộp trực tiếp tại phòng Kế toán nhà trường. Ngay khi ghi nhận, biên lai điện tử sẽ cập nhật tự động trên ứng dụng.
                     </small>
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => {
-                        setCopiedTransferMemo(false);
-                        setOnlinePaymentInvoice(null);
-                      }}
-                    >
-                      Đóng
-                    </button>
                   </div>
                 </section>
               </div>,

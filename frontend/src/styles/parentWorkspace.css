@@ -1,0 +1,332 @@
+/**
+ * @fileoverview Chuẩn hóa cỡ chữ, độ tương phản và bố cục cân đối 100% chiều ngang cho Không gian Phụ huynh
+ * (`/parent-dashboard`, `/parent-portal`, `/parent-care`, `/pickups`, `/parent-settings`).
+ *
+ * NOTE: Khắc phục triệt để lỗi thẻ đơn nằm lơ lửng 1 cột bên trái (57% bề ngang) và cỡ chữ 8px-11px quá nhỏ.
+ */
+
+/* 1. Thanh chuyển đổi học sinh & Thẻ Hero thông tin bé */
+.parent-child-switcher button {
+  min-width: 220px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+.parent-child-switcher strong {
+  font-size: 14.5px;
+  color: #0F172A;
+}
+
+.parent-child-switcher small {
+  font-size: 13px;
+  color: #475569;
+}
+
+.parent-child-hero {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.parent-child-hero h2 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.parent-child-hero .card-kicker {
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+
+.parent-child-hero p {
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.parent-hero-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.parent-hero-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #C5E4B3;
+  background: rgba(255, 255, 255, 0.92);
+  color: #14532D;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.parent-hero-stat-pill:hover {
+  border-color: #16A34A;
+  transform: translateY(-1px);
+}
+
+/* 2. Thẻ chỉ số tổng hợp & Thanh Tab tự động lấp đầy 100% bề ngang */
+.parent-summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.parent-summary-grid article {
+  padding: 16px 18px;
+  gap: 13px;
+  border-radius: 14px;
+}
+
+.parent-summary-grid article > span {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.parent-summary-grid small {
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.parent-summary-grid strong {
+  margin-top: 4px;
+  font-size: 17.5px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.parent-portal-tabs {
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 6px;
+  padding: 7px;
+  border-radius: 14px;
+  border: 1px solid #D9CEB4;
+  background: #FAF3E0;
+}
+
+.parent-portal-tabs button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border-bottom: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.parent-portal-tabs button:hover {
+  color: #166534;
+  background: #FFFDF8;
+}
+
+.parent-portal-tabs button.active {
+  border-radius: 10px;
+  color: #FFFFFF;
+  background: #1E7A3A;
+  box-shadow: 0 4px 12px rgba(22, 101, 52, 0.2);
+}
+
+/* Lưới 2 cột cân đối 50/50 cho Xin nghỉ & Học phí; panel 100% cho Điểm danh / Thông báo / Hồ sơ */
+.parent-two-col-balanced {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.parent-two-col-balanced > .content-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* 3. Thẻ định danh Học sinh & Lưới Hồ sơ dạng thẻ ô đều khít (không có khoảng trắng lơ lửng) */
+.parent-student-id-banner {
+  margin: 0 22px 16px;
+  padding: 15px 18px;
+  border-radius: 14px;
+  border: 1.5px solid #CFE8B4;
+  background: linear-gradient(135deg, #F6FBF0 0%, #FFFDF7 100%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.parent-student-id-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.parent-student-id-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #DCFCE7;
+  border: 1px solid #86EFAC;
+  color: #166534;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.parent-student-id-copy strong {
+  display: block;
+  font-size: 16.5px;
+  color: #0F172A;
+  margin-bottom: 3px;
+}
+
+.parent-student-id-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 14px;
+  color: #334155;
+}
+
+.parent-student-id-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.parent-profile-actions .button {
+  min-height: 38px;
+  padding: 0 15px;
+  font-size: 13.5px;
+}
+
+.parent-profile-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 22px 14px;
+}
+
+.parent-profile-tile {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #E5D9BE;
+  background: #FFFDF8;
+}
+
+.parent-profile-tile small,
+.parent-health-box small {
+  display: block;
+  margin-bottom: 5px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.parent-profile-tile strong,
+.parent-health-box strong {
+  display: block;
+  color: #0F172A;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.parent-profile-tile p {
+  margin: 3px 0 0;
+  color: #1E293B;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.parent-health-pair,
+.parent-medical-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0 22px 18px;
+}
+
+.parent-health-box,
+.parent-medical-box {
+  padding: 15px 18px;
+  border-radius: 13px;
+  border: 1px solid #E5D9BE;
+  background: #FAF6EA;
+}
+
+.parent-medical-box h3 {
+  margin: 0 0 10px;
+  font-size: 15.5px;
+  color: #165B2B;
+}
+
+/* 4. Dải 4 thẻ thống kê Điểm danh 30 ngày chiếm trọn 100% chiều ngang */
+.parent-att-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 22px 16px;
+}
+
+.parent-att-kpi {
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+.parent-att-kpi small {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.parent-att-kpi strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.parent-att-kpi.tone-present { background: #ECFDF5; border-color: #A7F3D0; }
+.parent-att-kpi.tone-present strong { color: #15803D; }
+.parent-att-kpi.tone-late { background: #FFFBEB; border-color: #FDE68A; }
+.parent-att-kpi.tone-late strong { color: #B45309; }
+.parent-att-kpi.tone-excused { background: #EFF6FF; border-color: #BFDBFE; }
+.parent-att-kpi.tone-excused strong { color: #1D4ED8; }
+.parent-att-kpi.tone-absent { background: #FEF2F2; border-color: #FECACA; }
+.parent-att-kpi.tone-absent strong { color: #B91C1C; }
+
+/* 5. Cỡ chữ Tổng quan, Form, Đơn xin nghỉ, Thực đơn, Sổ chăm sóc, Đón trả & Góp ý */
+.parent-profile-form > label, .pickup-toolbar label, .pickup-picker-form label, .pickup-request-form label, .parent-feedback-form label { font-size: 13.5px; color: #1E293B; }
+.parent-profile-form > label > input, .parent-profile-form > label > select, .pickup-toolbar input, .pickup-toolbar select, .pickup-picker-form input, .pickup-picker-form select, .pickup-request-form input, .pickup-request-form select, .pickup-request-form textarea, .parent-feedback-form input, .parent-feedback-form select, .parent-feedback-form textarea { font-size: 14px; color: #0F172A; }
+.parent-form-section-title strong, .parent-all-clear strong, .daily-care-history article strong, .parent-care-timeline header strong { font-size: 15px; color: #0F172A; }
+.parent-action-item strong, .parent-today-list strong, .parent-menu-days strong, .leave-response-head strong, .pickup-picker-list strong, .pickup-record-main strong, .pickup-record-time strong, .parent-feedback-history article > div > b { font-size: 14.5px; color: #0F172A; white-space: normal; }
+.parent-action-item small, .parent-all-clear p, .parent-dashboard-notifications small, .parent-menu-days p, .leave-response-head small, .leave-response-note p, .daily-care-history article p, .parent-care-details > p, .parent-care-private p, .pickup-help, .pickup-add-help, .pickup-picker-list small, .pickup-record-main small, .parent-feedback-note, .parent-feedback-history article p { font-size: 13.5px; color: #334155; line-height: 1.55; white-space: normal; }
+.parent-today-list small, .leave-response-note b, .leave-response-note small, .daily-care-history article small, .parent-care-timeline header small { font-size: 12.5px; color: #475569; }
+.parent-quick-card > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.parent-quick-card button { min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: #166534; background: #F6FBF0; border-color: #C5E4B3; }
+.parent-action-card { display: flex; flex-direction: column; justify-content: space-between; }
+
+@media (max-width: 960px) {
+  .parent-profile-tiles, .parent-att-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .parent-two-col-balanced, .parent-health-pair, .parent-medical-pair { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  .parent-profile-tiles, .parent-att-kpi-grid { grid-template-columns: 1fr; }
+}

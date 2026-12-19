@@ -5,8 +5,6 @@ import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
-import QrCodeImage from '../components/QrCodeImage';
-import QrScanner from '../components/QrScanner';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 import { PICKER_RELATION_OPTIONS, VEHICLE_TYPE_OPTIONS, formatPickerRelationLabel } from '../utils/preschoolOptions';
@@ -72,8 +70,6 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const [recordPage, setRecordPage] = useState(1);
   const [pickers, setPickers] = useState([]);
   const [pickerDirectory, setPickerDirectory] = useState([]);
-  const [verifiedQrRecordIds, setVerifiedQrRecordIds] = useState(() => new Set());
-  const [guardQrStudentHint, setGuardQrStudentHint] = useState(null);
   const [form, setForm] = useState({ pickerId: '', expectedPickupTime: '', note: '' });
   const [pickerForm, setPickerForm] = useState(emptyPicker);
   const [pickerToRemove, setPickerToRemove] = useState(null);
@@ -489,7 +485,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     ];
     const ok = await persistPickersImmediately(
       nextPickers,
-      'Đã lưu và gửi nhà trường phê duyệt người đón mới. Bạn có thể tạo Mã QR đón trẻ ngay bên phải.',
+      'Đã lưu và gửi nhà trường phê duyệt người đón mới. Bạn có thể đặt lịch hẹn đón ngay bên phải.',
       true
     );
     if (ok) {
@@ -513,48 +509,6 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
     );
     if (ok) {
       setPickerToRemove(null);
-    }
-  };
-
-  const handleGuardResolveQr = async (code) => {
-    if (!code || state.saving) return;
-    setState((old) => ({ ...old, saving: true, error: '', success: '' }));
-    setGuardQrStudentHint(null);
-    try {
-      const response = await api.post('/guard/qr/resolve', { code });
-      const resolved = response.data?.data;
-      if (resolved?.type === 'pickup' && resolved.pickup) {
-        setVerifiedQrRecordIds((prev) => {
-          const next = new Set(prev);
-          next.add(String(resolved.pickup._id));
-          return next;
-        });
-        setConfirmationRecord(resolved.pickup);
-        setIdentityVerified(false);
-        setPhotoCompared(false);
-        setVehicleCompared(false);
-        setConfirmationNote('');
-        setState((old) => ({
-          ...old,
-          saving: false,
-          success: `Mã QR hợp lệ cho bé ${resolved.pickup.studentName}. Vui lòng đối chiếu thông tin người đón trước khi xác nhận bàn giao.`
-        }));
-      } else if (resolved?.type === 'student' && resolved.student) {
-        setGuardQrStudentHint(resolved.student);
-        setState((old) => ({
-          ...old,
-          saving: false,
-          success: `Đã nhận diện Mã QR học sinh ${resolved.student.fullName} (${resolved.student.studentCode}). Nếu người đón chưa có Mã QR hẹn đón hôm nay, hãy bấm "Xác thực OTP Phụ huynh".`
-        }));
-      } else {
-        setState((old) => ({ ...old, saving: false, error: 'Không nhận diện được Mã QR đón trẻ.' }));
-      }
-    } catch (error) {
-      setState((old) => ({
-        ...old,
-        saving: false,
-        error: error.response?.data?.message || 'Mã QR không hợp lệ hoặc đã hết hiệu lực.'
-      }));
     }
   };
 
@@ -786,15 +740,15 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
         </section>
       )}
 
-      {/* KHU VỰC BẮT BUỘC XÁC THỰC MÃ QR HOẶC OTP DÀNH RIÊNG CHO BẢO VỆ TRỰC CỔNG (BV-06) */}
+      {/* KHU VỰC XÁC THỰC ĐÓN TRẢ TRẺ DÀNH RIÊNG CHO BẢO VỆ TRỰC CỔNG */}
       {isGuard && (
         <section className="content-card" style={{ marginBottom: '18px' }}>
           <div className="card-heading" style={{ flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <p className="card-kicker">AN NINH CỔNG TRƯỜNG · XÁC THỰC BẮT BUỘC</p>
-              <h2>Quét / Nhập Mã QR hoặc Xác thực OTP Đón trả trẻ</h2>
+              <p className="card-kicker">AN NINH CỔNG TRƯỜNG · ĐỐI CHIẾU NGƯỜI ĐÓN</p>
+              <h2>Đối chiếu Người đón Ủy quyền hoặc Xác thực OTP Phụ huynh</h2>
               <p>
-                Theo quy định an toàn trường mầm non, Bảo vệ không trả trẻ thủ công khi chưa quét Mã QR hợp lệ hoặc xác thực Mã OTP 6 số từ Phụ huynh.
+                Bảo vệ kiểm tra CCCD / danh sách người đón đã đăng ký bên dưới; trường hợp người thân phát sinh đột xuất chưa có trong danh sách, bấm gửi &amp; xác thực Mã OTP 6 số với Phụ huynh.
               </p>
             </div>
             <button
@@ -807,59 +761,8 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 void searchOtpStudents();
               }}
             >
-              <Icon name="phone" size={16} /> Gửi & Xác thực Mã OTP
+              <Icon name="phone" size={16} /> Gửi &amp; Xác thực Mã OTP
             </button>
-          </div>
-
-          <div style={{ padding: '0 22px 20px', display: 'grid', gap: 14 }}>
-            <QrScanner onResult={handleGuardResolveQr} disabled={state.saving || !isTodaySelected} />
-            {guardQrStudentHint && (
-              <div
-                style={{
-                  padding: '12px 16px',
-                  borderRadius: 12,
-                  background: '#F8FAFC',
-                  border: '1.5px solid #CBD5E1',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12
-                }}
-              >
-                <div>
-                  <strong>
-                    Học sinh: {guardQrStudentHint.fullName} ({guardQrStudentHint.studentCode}) · {guardQrStudentHint.className}
-                  </strong>
-                  {guardQrStudentHint.authorizedPickers?.length > 0 && (
-                    <div style={{ marginTop: 6, fontSize: 13, color: '#334155' }}>
-                      {guardQrStudentHint.authorizedPickers.map((pk, idx) => (
-                        <div key={pk._id || idx}>
-                          • <b>{pk.fullName}</b> ({pk.relationship}) — SĐT: {maskLast4Display(pk.phoneLast4)} · CCCD: {maskLast4Display(pk.identityCardLast4)}
-                          {pk.isPendingApproval && (
-                            <span style={{ marginLeft: 6, color: '#92400E', fontWeight: 700 }}>
-                              [Người đón mới chờ duyệt — Bắt buộc đối chiếu CCCD gốc tại cổng]
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="button button-soft-violet"
-                  onClick={() => {
-                    setOtpStudents([guardQrStudentHint]);
-                    setOtpForm({ ...emptyOtpPicker, studentId: guardQrStudentHint._id });
-                    setOtpChallenge(null);
-                    setShowOtpModal(true);
-                  }}
-                >
-                  <Icon name="phone" size={16} /> Xác thực OTP cho bé này
-                </button>
-              </div>
-            )}
           </div>
         </section>
       )}
@@ -1182,7 +1085,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 </button>
               </div>
               <p className="pickup-add-help" style={{ gridColumn: '1 / -1' }}>
-                Lưu 1 chạm lên hệ thống. Trong thời gian chờ nhà trường duyệt hồ sơ, bạn vẫn có thể chọn người đón này để sinh Mã QR ngay bên phải (Bảo vệ sẽ đối chiếu CCCD gốc tại cổng).
+                Lưu 1 chạm lên hệ thống. Trong thời gian chờ nhà trường duyệt hồ sơ, bạn vẫn có thể chọn người đón này để báo lịch đón ngay bên phải (Giáo viên &amp; Bảo vệ sẽ đối chiếu CCCD gốc khi bàn giao bé).
               </p>
             </div>
           </article>
@@ -1190,7 +1093,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
           <article className="content-card pickup-card">
             <div className="card-heading">
               <div>
-                <p className="card-kicker">ĐẶT LỊCH ĐÓN & NHẬN MÃ QR</p>
+                <p className="card-kicker">ĐẶT LỊCH HẸN ĐÓN TRONG NGÀY</p>
                 <h2>Người đón hôm nay</h2>
               </div>
             </div>
@@ -1213,10 +1116,10 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 <small>Ví dụ: 17:00 (tùy chọn).</small>
               </label>
               <label>Ngày đón<input value={dateText(pickupDate)} readOnly /></label>
-              <label className="form-wide">Ghi chú cho giáo viên & bảo vệ<textarea value={form.note} maxLength="500" onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: Hôm nay Ông ngoại đón bé lúc 16h30." /></label>
+              <label className="form-wide">Ghi chú cho giáo viên &amp; bảo vệ<textarea value={form.note} maxLength="500" onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: Hôm nay Ông ngoại đón bé lúc 16h30." /></label>
               <div className="form-actions form-wide">
                 <button className="button button-primary" disabled={state.saving || !parentSelectablePickers.length}>
-                  {state.saving ? 'Đang tạo Mã QR...' : 'Tạo lịch đón & Sinh Mã QR'}
+                  {state.saving ? 'Đang lưu lịch hẹn...' : 'Báo lịch người đón hôm nay'}
                 </button>
               </div>
             </form>
@@ -1294,17 +1197,22 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                       </div>
                     )}
                     {record.note && <em>{record.note}</em>}
-                    {isParent && record.status === 'scheduled' && record.pickupQrPayload && (
-                      <div className="pickup-qr-ticket">
-                        <QrCodeImage value={record.pickupQrPayload} size={112} label={`QR đón ${record.studentName}`} />
-                        <span>
-                          <strong>QR bàn giao hôm nay ({record.pickupQrPayload})</strong>
-                          <small>
-                            {record.isPendingPickerApproval
-                              ? 'Người đón mới chờ duyệt — Bắt buộc mang theo CCCD gốc để đối chiếu cùng Mã QR này tại cổng trường.'
-                              : 'Người đón đưa mã này cho bảo vệ quét tại cổng. Không chia sẻ cho người không được ủy quyền.'}
-                          </small>
-                        </span>
+                    {isParent && record.status === 'scheduled' && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '7px 11px',
+                          borderRadius: 8,
+                          background: '#EFFBD9',
+                          border: '1px solid #BCE784',
+                          color: '#166534',
+                          fontSize: 13,
+                          fontWeight: 700
+                        }}
+                      >
+                        {record.isPendingPickerApproval
+                          ? 'Đã gửi lịch đón — Người đón vui lòng mang CCCD gốc để đối chiếu tại cổng trường.'
+                          : 'Đã báo lịch đón tới Giáo viên lớp & Bảo vệ cổng trường.'}
                       </div>
                     )}
                   </div>
@@ -1325,38 +1233,20 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                     </button>
                   )}
                   {record.status === 'scheduled' && !isParent && (
-                    !isGuard ||
-                    record.authorizationMethod === 'otp' ||
-                    verifiedQrRecordIds.has(String(record._id)) ||
-                    searchParams.get('qrVerified') === '1' ? (
-                      <button
-                        type="button"
-                        className="button button-primary"
-                        disabled={state.saving || !isTodaySelected}
-                        onClick={() => {
-                          setConfirmationRecord(record);
-                          setIdentityVerified(false);
-                          setPhotoCompared(false);
-                          setVehicleCompared(false);
-                          setConfirmationNote('');
-                        }}
-                      >
-                        Xác nhận bàn giao
-                      </button>
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: 12.5,
-                          fontWeight: 700,
-                          color: '#0369A1',
-                          padding: '5px 10px',
-                          borderRadius: 8,
-                          background: '#E0F2FE'
-                        }}
-                      >
-                        Quét Mã QR ở trên để bàn giao
-                      </span>
-                    )
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      disabled={state.saving || !isTodaySelected}
+                      onClick={() => {
+                        setConfirmationRecord(record);
+                        setIdentityVerified(false);
+                        setPhotoCompared(false);
+                        setVehicleCompared(false);
+                        setConfirmationNote('');
+                      }}
+                    >
+                      Đối chiếu &amp; Bàn giao
+                    </button>
                   )}
                   {record.status === 'confirmed' && (
                     <small>{record.confirmedByName}</small>
