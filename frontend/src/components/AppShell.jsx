@@ -103,11 +103,12 @@ const adminNavSections = [
   },
   {
     id: 'admin-accounts-rbac',
-    label: 'TÀI KHOẢN & PHÂN QUYỀN',
+    label: 'TÀI KHOẢN & NHÂN SỰ',
     icon: 'shield',
     theme: 'hr',
     items: [
       { to: '/accounts', label: 'Cấp Tài khoản & Phiếu bàn giao', icon: 'shield' },
+      { to: '/hr', label: 'Hồ sơ Nhân sự & Phân ca', icon: 'users' },
     ],
   },
   {
@@ -161,6 +162,7 @@ const principalNavSections = [
       { to: '/finance', label: 'Học phí, Công nợ & Hoàn phí', icon: 'money' },
       { to: '/payroll?tab=approvals', label: 'Duyệt Bảng lương tháng', icon: 'check' },
       { to: '/accounting/operating-expenses', label: 'Duyệt Chi vận hành', icon: 'card' },
+      { to: '/accounting/cashbook', label: 'Đối soát Sổ quỹ thu – chi', icon: 'chart' },
       { to: '/assets', label: 'Tài sản & Duyệt mua sắm', icon: 'settings' },
       { to: '/accounting/report', label: 'Báo cáo & Khóa sổ Kế toán', icon: 'chart' },
     ],
@@ -175,6 +177,8 @@ const principalNavSections = [
       { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
       { to: '/student-profile-change-requests', label: 'Duyệt sửa hồ sơ HS', icon: 'card' },
       { to: '/attendance', label: 'Điểm danh & Đơn xin nghỉ HS', icon: 'attendance' },
+      { to: '/daily-care', label: 'Sổ chăm sóc các lớp', icon: 'heart' },
+      { to: '/pickups', label: 'Giám sát Đón trả trẻ', icon: 'users' },
       { to: '/hr', label: 'Nhân sự, Chấm công & Nghỉ phép', icon: 'users' },
       { to: '/timesheet', label: 'Bảng chấm công toàn trường', icon: 'clock' },
       { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
@@ -187,9 +191,9 @@ const principalNavSections = [
 ];
 
 /**
- * Menu tinh gọn 8 mục cốt lõi dành riêng cho PHÓ HIỆU TRƯỞNG (Chuyên môn & Bán trú):
- * Sát sao điểm danh lớp, sổ chăm sóc bé, thực đơn – suất ăn – lưu mẫu 24h, duyệt nghỉ phép GV & phụ huynh;
- * ẩn hoàn toàn Sổ quỹ thu-chi và Duyệt bảng lương tổng của Hiệu trưởng.
+ * Menu tinh gọn theo đúng chức trách PHÓ HIỆU TRƯỞNG (Chuyên môn & Bán trú):
+ * Sát sao điểm danh lớp, sổ chăm sóc bé, thực đơn – suất ăn – lưu mẫu 24h, đề xuất vật tư lớp, duyệt nghỉ phép GV & phụ huynh;
+ * ẩn hoàn toàn Sổ quỹ thu-chi, Đơn đặt hàng tài chính và Duyệt bảng lương tổng của Hiệu trưởng.
  */
 const vicePrincipalNavSections = [
   {
@@ -200,6 +204,7 @@ const vicePrincipalNavSections = [
     items: [
       { to: '/principal', label: 'Điều hành Lớp & Bán trú', icon: 'grid' },
       { to: '/attendance', label: 'Điểm danh các lớp hôm nay', icon: 'attendance' },
+      { to: '/daily-care', label: 'Sổ chăm sóc các lớp', icon: 'heart' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp & Giáo viên', icon: 'classes' },
     ],
   },
@@ -225,6 +230,7 @@ const vicePrincipalNavSections = [
       { to: '/guard', label: 'An ninh & Sự cố cổng', icon: 'shield' },
       { to: '/assets', label: 'Đề xuất & Vật tư lớp', icon: 'settings' },
       { to: '/hr?tab=leave', label: 'Duyệt Nghỉ phép Giáo viên', icon: 'calendar' },
+      { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'clock' },
       { to: '/internal-notices', label: 'Thông báo Nội bộ Trường', icon: 'bell' },
     ],
   },
@@ -295,7 +301,7 @@ const hrNavSections = [
     icon: 'users',
     theme: 'hr',
     items: [
-      { to: '/hr', label: 'Hồ sơ, Phân ca & Duyệt công', icon: 'users' },
+      { to: '/hr', label: 'Hồ sơ, Phân ca & Nghỉ phép', icon: 'users' },
       { to: '/timesheet', label: 'Bảng chấm công tháng', icon: 'clock' },
       { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'card' },
@@ -310,6 +316,7 @@ const hrNavSections = [
     theme: 'student',
     items: [
       { to: '/students', label: 'Tra cứu & Điều chuyển HS', icon: 'students' },
+      { to: '/assets', label: 'Đề xuất vật tư văn phòng', icon: 'settings' },
       { to: '/internal-notices', label: 'Thông báo & Bảng tin trường', icon: 'bell' },
     ],
   },
@@ -382,6 +389,7 @@ const generalSupervisorNavSections = [
     theme: 'student',
     items: [
       { to: '/attendance', label: 'Điểm danh & Sĩ số các lớp', icon: 'attendance' },
+      { to: '/daily-care', label: 'Sổ chăm sóc các lớp', icon: 'heart' },
       { to: '/attendance/reports', label: 'Báo cáo chuyên cần & Vắng', icon: 'chart' },
       { to: '/nutrition', label: 'Duyệt Thực đơn & Lưu mẫu Bếp', icon: 'utensils' },
       { to: '/guard', label: 'An ninh & Khẩn cấp cổng', icon: 'shield' },
@@ -432,7 +440,7 @@ const guardNavSections = [
     theme: 'ops',
     items: [
       { to: '/guard', label: 'Trực cổng, Khách & An ninh', icon: 'shield' },
-      { to: '/pickups', label: 'Đối chiếu Đón trả trẻ & OTP', icon: 'card' },
+      { to: '/pickups', label: 'Đối chiếu Đón trả trẻ', icon: 'card' },
       { to: '/timekeeping', label: 'Trạm Check-in Mã & Thẻ từ', icon: 'clock' },
       { to: '/my-timesheet', label: 'Bảng chấm công của tôi', icon: 'calendar' },
       { to: '/internal-notices', label: 'Thông báo nội bộ', icon: 'bell' },
@@ -452,7 +460,7 @@ const parentNavSections = [
       { to: '/parent-dashboard', label: 'Tổng quan hôm nay', icon: 'grid' },
       { to: '/parent-portal', label: 'Hồ sơ, Học phí & Xin nghỉ', icon: 'students' },
       { to: '/parent-care', label: 'Sổ chăm sóc của con', icon: 'attendance' },
-      { to: '/pickups', label: 'Đăng ký đón trẻ & Mã QR', icon: 'card' },
+      { to: '/pickups', label: 'Đăng ký người đón trẻ', icon: 'card' },
       { to: '/messages', label: 'Nhắn tin với Giáo viên', icon: 'chat' },
       { to: '/parent-settings', label: 'Góp ý & Bảo mật TK', icon: 'settings' },
     ],
@@ -1634,11 +1642,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
                   to="/profile"
                   onClick={() => setMobileNavOpen(false)}
                   className={({ isActive }) => `sidebar-personal-shortcut ${isActive ? 'active' : ''}`.trim()}
-                  title="Mở Hồ sơ cá nhân, Chấm công, Nghỉ phép, Lịch phân công & Bảng lương của tôi"
+                  title={
+                    isAdmin
+                      ? 'Mở Thông tin & Bảo mật tài khoản Quản trị viên'
+                      : 'Mở Hồ sơ cá nhân, Chấm công, Nghỉ phép, Lịch phân công & Phiếu lương của tôi'
+                  }
                 >
                   <span className="sidebar-personal-shortcut-label">
                     <Icon name="users" size={16} />
-                    <span>Hồ sơ &amp; Tiện ích cá nhân</span>
+                    <span>{isAdmin ? 'Tài khoản & Bảo mật Admin' : 'Hồ sơ & Tiện ích cá nhân'}</span>
                   </span>
                   <Icon name="chevronRight" size={14} />
                 </NavLink>
@@ -1708,11 +1720,15 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             <NavLink
               to="/profile"
               className={({ isActive }) => `sidebar-personal-shortcut ${isActive ? 'active' : ''}`.trim()}
-              title="Mở Hồ sơ cá nhân, Chấm công vào/ra ca, Nghỉ phép, Lịch phân công & Phiếu lương của tôi"
+              title={
+                isAdmin
+                  ? 'Mở Thông tin & Bảo mật tài khoản Quản trị viên'
+                  : 'Mở Hồ sơ cá nhân, Chấm công vào/ra ca, Nghỉ phép, Lịch phân công & Phiếu lương của tôi'
+              }
             >
               <span className="sidebar-personal-shortcut-label">
                 <Icon name="users" size={16} />
-                <span>Hồ sơ &amp; Tiện ích cá nhân</span>
+                <span>{isAdmin ? 'Tài khoản & Bảo mật Admin' : 'Hồ sơ & Tiện ích cá nhân'}</span>
               </span>
               <Icon name="chevronRight" size={14} />
             </NavLink>

@@ -446,6 +446,8 @@ export default function EmployeeManagement() {
   const [draftMediaTitle, setDraftMediaTitle] = useState('');
 
   const toggleRowSensitive = useCallback((emp) => {
+    const currentUser = getStoredUser() || {};
+    if (isVicePrincipal(currentUser)) return;
     const empId = emp?._id || emp;
     const key = String(empId);
     setRevealedRowIds((prev) => {
@@ -555,7 +557,7 @@ export default function EmployeeManagement() {
     try {
       const [employeeRes, correctionRes, staffAccountRes, campusRes] = await Promise.all([
         getEmployees(),
-        canReviewHr && hasTimekeeping
+        canApproveTimekeeping && hasTimekeeping
           ? getPendingCorrections().catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
         canManageHr ? getStaffAccounts() : Promise.resolve({ data: { data: [] } }),
@@ -576,7 +578,7 @@ export default function EmployeeManagement() {
     } finally {
       setLoading(false);
     }
-  }, [canManageHr, canReviewHr, hasTimekeeping]);
+  }, [canManageHr, canApproveTimekeeping, hasTimekeeping]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -620,16 +622,16 @@ export default function EmployeeManagement() {
   useEffect(() => {
     const allowed = [
       'employees',
-      ...(hasTimekeeping ? ['timekeeping', 'corrections'] : []),
-      ...(canReviewHr && hasTimekeeping ? ['devices'] : []),
-      ...(canReviewHr ? ['audit'] : []),
+      ...(hasTimekeeping && !isVicePrincipalUser ? ['timekeeping', 'corrections'] : []),
+      ...(canApproveTimekeeping && hasTimekeeping ? ['devices'] : []),
+      ...(canReviewHr && !isVicePrincipalUser ? ['audit'] : []),
       ...(canReviewHr ? ['staffing'] : []),
       ...(canManageHr && hasStudentTransfer ? ['transfers'] : []),
       ...(canManageHr && hasNotifications ? ['internal'] : []),
       ...(canReviewHr ? ['leave'] : [])
     ];
-    setTab(allowed.includes(initialTab) ? initialTab : 'employees');
-  }, [initialTab, canManageHr, canReviewHr, role, hasTimekeeping, hasStudentTransfer, hasNotifications]);
+    setTab(allowed.includes(initialTab) ? initialTab : isVicePrincipalUser ? 'leave' : 'employees');
+  }, [initialTab, canManageHr, canReviewHr, canApproveTimekeeping, isVicePrincipalUser, role, hasTimekeeping, hasStudentTransfer, hasNotifications]);
 
   const changeTab = (nextTab) => {
     setTab(nextTab);
@@ -1278,7 +1280,7 @@ export default function EmployeeManagement() {
         ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : [])
       ]
     },
-    ...(hasTimekeeping
+    ...(hasTimekeeping && !isVicePrincipalUser
       ? [
         {
           id: 'timekeeping_hub',
@@ -1286,25 +1288,27 @@ export default function EmployeeManagement() {
           icon: 'clock',
           subTabs: [
             ['timekeeping', 'Chấm công ngày', 'clock'],
-            ...(canReviewHr ? [['devices', 'Máy chấm công', 'shield']] : [])
+            ...(canApproveTimekeeping ? [['devices', 'Máy chấm công', 'shield']] : [])
           ]
         }
       ]
       : []),
-    ...(canReviewHr || hasTimekeeping
+    ...(canReviewHr || (hasTimekeeping && !isVicePrincipalUser)
       ? [
         {
           id: 'approvals',
-          label: `3. Đơn bù công & Nghỉ phép${pendingCorrections.length ? ` (${pendingCorrections.length})` : ''}`,
+          label: isVicePrincipalUser
+            ? '2. Nghỉ phép Giáo viên & Nhân sự'
+            : `3. Đơn bù công & Nghỉ phép${pendingCorrections.length ? ` (${pendingCorrections.length})` : ''}`,
           icon: 'calendar',
           subTabs: [
-            ...(hasTimekeeping ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']] : []),
+            ...(hasTimekeeping && !isVicePrincipalUser ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']] : []),
             ...(canReviewHr ? [['leave', 'Đơn nghỉ phép', 'calendar']] : [])
           ]
         }
       ]
       : []),
-    ...((canManageHr && hasNotifications) || canReviewHr
+    ...((canManageHr && hasNotifications) || (canReviewHr && !isVicePrincipalUser)
       ? [
         {
           id: 'logs',
@@ -1312,7 +1316,7 @@ export default function EmployeeManagement() {
           icon: 'fileText',
           subTabs: [
             ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
-            ...(canReviewHr ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
+            ...(canReviewHr && !isVicePrincipalUser ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
           ]
         }
       ]

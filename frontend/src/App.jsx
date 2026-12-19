@@ -249,7 +249,6 @@ function PickupRoute({ children }) {
     }
     const searchParams = new URLSearchParams(location.search);
     const classroomId = searchParams.get('classroomId');
-    searchParams.set('tab', 'departure');
     if (classroomId) {
       searchParams.delete('classroomId');
       const search = searchParams.toString();
@@ -300,7 +299,7 @@ function AssetAccessRoute({ children }) {
   if (isKitchenHelperStaff(user)) {
     return <Navigate to={getRoleHomePath(user)} replace />;
   }
-  return ['admin', 'principal', 'teacher', 'chef', 'accountant'].includes(user.role)
+  return ['admin', 'principal', 'teacher', 'chef', 'accountant', 'hr'].includes(user.role)
     ? children
     : <Navigate to={getRoleHomePath(user)} replace />;
 }
