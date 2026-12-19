@@ -28,7 +28,9 @@ const toMealItem = (dish) => ({
 const resolveTargetSlotForPinnedDish = (dish, mealScheduleMode) => {
   const cat = dish.category;
   const nameLower = String(dish.name || '').toLocaleLowerCase('vi-VN');
+  const noteLower = String(dish.nutritionQualityNote || '').toLocaleLowerCase('vi-VN');
   const isMorningStyle =
+    noteLower.includes('bữa sáng') ||
     /^(cháo|phở|bún|nui|súp|miến|mì |xôi|bánh cuốn|bánh mì|bánh bao|bánh canh|hủ tiếu)\b/.test(nameLower);
   if (cat === 'main_course') {
     if (mealScheduleMode === 'full_boarding_breakfast' && isMorningStyle) return 'breakfast';

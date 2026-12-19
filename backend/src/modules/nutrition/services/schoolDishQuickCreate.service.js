@@ -93,8 +93,23 @@ const createQuickSchoolDish = async ({ tenantId }, validated) => {
     throw err;
   }
 
-  // Bước 2: Nếu có đính kèm nguyên liệu chuẩn 100g -> gom truy vấn 1 lần bằng $in (chống N+1 query)
-  const validIngRows = (validated.ingredients || []).filter(
+  // Bước 2: Nếu chọn chép từ món chuẩn Bộ Y tế (sourceTemplateId), kế thừa nguyên liệu & vi chất gốc
+  let sourceTpl = null;
+  if (validated.sourceTemplateId && isValidObjectId(validated.sourceTemplateId)) {
+    sourceTpl = await Dish.findOne({
+      _id: validated.sourceTemplateId,
+      $or: [{ tenantId }, { tenantId: null, isSystemTemplate: true }]
+    }).lean();
+  }
+
+  // Nếu có đính kèm nguyên liệu chuẩn 100g -> gom truy vấn 1 lần bằng $in (chống N+1 query)
+  const rawIngSource =
+    Array.isArray(validated.ingredients) && validated.ingredients.length > 0
+      ? validated.ingredients
+      : Array.isArray(sourceTpl?.ingredients)
+        ? sourceTpl.ingredients
+        : [];
+  const validIngRows = rawIngSource.filter(
     (row) => row && isValidObjectId(row.ingredientId) && Number(row.quantity) > 0
   );
   let computedFromIngs = null;
@@ -109,7 +124,12 @@ const createQuickSchoolDish = async ({ tenantId }, validated) => {
   }
 
   // Bước 3: Tính toán hoặc tự ước tính Kcal - Đạm - Béo - Tinh bột chuẩn mầm non
-  const useAutoIng = Boolean(computedFromIngs && computedFromIngs.ingredients.length > 0);
+  const hasCustomCalories = Number.isFinite(validated.calories) && Number(validated.calories) > 0;
+  const useAutoIng = Boolean(
+    computedFromIngs &&
+      computedFromIngs.ingredients.length > 0 &&
+      (!hasCustomCalories || Math.abs(Number(validated.calories) - computedFromIngs.totals.calories) <= 5)
+  );
   const hasExplicitMacros =
     Number(validated.protein) > 0 || Number(validated.fat) > 0 || Number(validated.carbs) > 0;
   const estimated = estimateBalancedMacrosForCategory(
@@ -120,27 +140,35 @@ const createQuickSchoolDish = async ({ tenantId }, validated) => {
 
   const calories = useAutoIng
     ? computedFromIngs.totals.calories
-    : hasExplicitMacros && Number(validated.calories) > 0
+    : hasExplicitMacros && hasCustomCalories
       ? Math.round(validated.calories)
       : estimated.calories;
+  const tplScale =
+    sourceTpl && Number(sourceTpl.calories) > 0 ? calories / Number(sourceTpl.calories) : 0;
   const protein = useAutoIng
     ? computedFromIngs.totals.protein
     : hasExplicitMacros
       ? round1(validated.protein)
-      : estimated.protein;
+      : tplScale > 0 && Number(sourceTpl.protein) > 0
+        ? round1(Number(sourceTpl.protein) * tplScale)
+        : estimated.protein;
   const fat = useAutoIng
     ? computedFromIngs.totals.fat
     : hasExplicitMacros
       ? round1(validated.fat)
-      : estimated.fat;
+      : tplScale > 0 && Number(sourceTpl.fat) > 0
+        ? round1(Number(sourceTpl.fat) * tplScale)
+        : estimated.fat;
   const carbs = useAutoIng
     ? computedFromIngs.totals.carbs
     : hasExplicitMacros
       ? round1(validated.carbs)
-      : estimated.carbs;
-  const servingSizeGram = useAutoIng
-    ? computedFromIngs.totals.servingSizeGram
-    : validated.servingSizeGram || estimated.servingSizeGram;
+      : tplScale > 0 && Number(sourceTpl.carbs) > 0
+        ? round1(Number(sourceTpl.carbs) * tplScale)
+        : estimated.carbs;
+  const servingSizeGram =
+    validated.servingSizeGram ||
+    (useAutoIng ? computedFromIngs.totals.servingSizeGram : sourceTpl?.servingSizeGram || estimated.servingSizeGram);
 
   // Bước 4: Tự động gợi ý & hợp nhất nhãn dị nguyên từ tên món + nguyên liệu để bảo vệ trẻ dị ứng
   const inferredAllergens = (suggestAllergensFromName(validated.name) || []).filter((c) =>
@@ -182,21 +210,25 @@ const createQuickSchoolDish = async ({ tenantId }, validated) => {
     protein,
     fat,
     carbs,
-    fiber: useAutoIng ? computedFromIngs.totals.fiber : 0,
-    calciumMg: useAutoIng ? computedFromIngs.totals.calciumMg : 0,
-    ironMg: useAutoIng ? computedFromIngs.totals.ironMg : 0,
-    zincMg: useAutoIng ? computedFromIngs.totals.zincMg : 0,
-    vitaminAMcg: useAutoIng ? computedFromIngs.totals.vitaminAMcg : 0,
-    vitaminCMg: useAutoIng ? computedFromIngs.totals.vitaminCMg : 0,
-    vitaminDMcg: useAutoIng ? computedFromIngs.totals.vitaminDMcg : 0,
-    sodiumMg: useAutoIng ? computedFromIngs.totals.sodiumMg : 0,
+    fiber: computedFromIngs ? computedFromIngs.totals.fiber : Number(sourceTpl?.fiber) || 0,
+    calciumMg: computedFromIngs ? computedFromIngs.totals.calciumMg : Number(sourceTpl?.calciumMg) || 0,
+    ironMg: computedFromIngs ? computedFromIngs.totals.ironMg : Number(sourceTpl?.ironMg) || 0,
+    zincMg: computedFromIngs ? computedFromIngs.totals.zincMg : Number(sourceTpl?.zincMg) || 0,
+    vitaminAMcg: computedFromIngs ? computedFromIngs.totals.vitaminAMcg : Number(sourceTpl?.vitaminAMcg) || 0,
+    vitaminCMg: computedFromIngs ? computedFromIngs.totals.vitaminCMg : Number(sourceTpl?.vitaminCMg) || 0,
+    vitaminDMcg: computedFromIngs ? computedFromIngs.totals.vitaminDMcg : Number(sourceTpl?.vitaminDMcg) || 0,
+    sodiumMg: computedFromIngs ? computedFromIngs.totals.sodiumMg : Number(sourceTpl?.sodiumMg) || 0,
     servingSizeGram,
-    grossPurchaseGram: useAutoIng ? computedFromIngs.totals.grossPurchaseGram : servingSizeGram,
+    grossPurchaseGram: computedFromIngs ? computedFromIngs.totals.grossPurchaseGram : servingSizeGram,
     nutritionSourceMode: useAutoIng ? 'auto_from_ingredients' : 'manual',
-    nutritionQualityNote: validated.nutritionQualityNote || 'Món ăn đặc trưng riêng của nhà trường',
-    recipe: validated.recipe,
+    nutritionQualityNote:
+      validated.nutritionQualityNote ||
+      (validated.mealHint === 'breakfast'
+        ? 'Món ăn đặc trưng riêng của nhà trường (Ưu tiên Bữa sáng)'
+        : 'Món ăn đặc trưng riêng của nhà trường'),
+    recipe: validated.recipe || sourceTpl?.recipe || '',
     allergens: mergedAllergens,
-    ingredients: useAutoIng ? computedFromIngs.ingredients : [],
+    ingredients: computedFromIngs ? computedFromIngs.ingredients : [],
     prepInstructions: scientific.prepInstructions,
     cookingSteps: scientific.cookingSteps,
     textureByAge: scientific.textureByAge,

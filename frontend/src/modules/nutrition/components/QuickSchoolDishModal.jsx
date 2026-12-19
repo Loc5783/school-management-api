@@ -4,7 +4,7 @@
  * Cho phép Bếp trưởng / BGH / Quản trị trường:
  * 1. Tạo mới món đặc trưng của trường chỉ trong vài giây (hệ thống tự ước tính Kcal - Đạm - Béo - Tinh bột chuẩn Nhi khoa
  *    hoặc nhận Kcal nhập tay) và đưa thẳng vào kho món + ghim vào lịch xếp ngẫu nhiên tuần này.
- * 2. Hoặc chọn nhanh 1 món từ Kho chuẩn Bộ Y tế để nhân bản & đổi tên thành món riêng của trường.
+ * 2. Hoặc tìm không dấu / chọn trực tiếp toàn bộ Kho món chuẩn Bộ Y tế để chép nhanh thông số & biến tấu cho trường.
  */
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -12,7 +12,9 @@ import Icon from '../../../components/Icon';
 import { REGION_OPTIONS_VI } from '../../../utils/nutritionAnalytics';
 import { cleanFoodLabel, useModalIsolation } from '../../../utils/nutritionHelpers';
 import { createQuickSchoolDishApi } from '../api/schoolNutritionApi';
+import QuickDishTemplatePicker from './QuickDishTemplatePicker';
 import '../styles/schoolMenuRandom.css';
+import '../styles/quickSchoolDishModal.css';
 
 const QUICK_CATEGORY_OPTIONS = [
   { value: 'main_course', mealHint: 'general', label: 'Món mặn chính Bữa trưa (VD: Cá hồi sốt cam, Thịt kho trứng)', defaultKcal: 250 },
@@ -32,7 +34,7 @@ const COMMON_ALLERGEN_OPTIONS = [
   { code: 'peanut', label: 'Đậu phộng (Lạc)' },
   { code: 'soy', label: 'Đậu nành' },
   { code: 'wheat', label: 'Lúa mì / Gluten' },
-  { code: 'tree_nut', label: 'Hạt cây (Óc chó, Hạnh nhân)' }
+  { code: 'tree_nut', label: 'Hạt cây' }
 ];
 
 const mapSlotToQuickCat = (slotKey = '') => {
@@ -53,7 +55,7 @@ export default function QuickSchoolDishModal({
   onClose
 }) {
   const [name, setName] = useState('');
-  const [quickCat, setQuickCat] = useState(() => mapSlotToQuickCat(initialSlotKey));
+  const [quickCatOverride, setQuickCatOverride] = useState('');
   const [region, setRegion] = useState('all_regions');
   const [caloriesInput, setCaloriesInput] = useState('');
   const [servingSizeInput, setServingSizeInput] = useState('');
@@ -65,33 +67,31 @@ export default function QuickSchoolDishModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useModalIsolation(isOpen, onClose, saving);
+  const quickCat = quickCatOverride || mapSlotToQuickCat(initialSlotKey);
+
+  const handleCloseModal = () => {
+    setQuickCatOverride('');
+    onClose?.();
+  };
+
+  useModalIsolation(isOpen, handleCloseModal, saving);
 
   const selectedCatMeta = useMemo(
     () => QUICK_CATEGORY_OPTIONS.find((o) => o.value === quickCat) || QUICK_CATEGORY_OPTIONS[0],
     [quickCat]
   );
 
-  const matchingTemplates = useMemo(() => {
-    const q = templateSearch.trim().toLocaleLowerCase('vi-VN');
-    if (!q) return [];
-    return platformDishes
-      .filter((d) => d.isSystemTemplate && cleanFoodLabel(d.name).toLocaleLowerCase('vi-VN').includes(q))
-      .slice(0, 8);
-  }, [platformDishes, templateSearch]);
-
   if (!isOpen) return null;
 
   const handlePickTemplate = (tplDish) => {
+    if (!tplDish) return;
     setSourceTemplateId(String(tplDish._id));
     setName(`${cleanFoodLabel(tplDish.name)} (Bếp trường)`);
     const mappedCat =
-      tplDish.category === 'main_course' && /^(cháo|phở|bún|nui|súp)/i.test(tplDish.name || '')
+      tplDish.category === 'main_course' && /^(cháo|phở|bún|nui|súp|miến|mì |xôi|bánh)/i.test(tplDish.name || '')
         ? 'main_course_breakfast'
         : tplDish.category || 'main_course';
-    setQuickCat(
-      QUICK_CATEGORY_OPTIONS.some((o) => o.value === mappedCat) ? mappedCat : 'main_course'
-    );
+    setQuickCatOverride(QUICK_CATEGORY_OPTIONS.some((o) => o.value === mappedCat) ? mappedCat : 'main_course');
     setCaloriesInput(String(tplDish.calories || ''));
     setServingSizeInput(String(tplDish.servingSizeGram || ''));
     setSelectedAllergens(Array.isArray(tplDish.allergens) ? tplDish.allergens : []);
@@ -100,9 +100,7 @@ export default function QuickSchoolDishModal({
   };
 
   const toggleAllergen = (code) => {
-    setSelectedAllergens((prev) =>
-      prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]
-    );
+    setSelectedAllergens((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]));
   };
 
   const handleSubmit = async (e) => {
@@ -134,6 +132,7 @@ export default function QuickSchoolDishModal({
         onCreated?.(createdDish, { pinForRandomWeek });
       }
       setName('');
+      setQuickCatOverride('');
       setCaloriesInput('');
       setServingSizeInput('');
       setSelectedAllergens([]);
@@ -152,7 +151,7 @@ export default function QuickSchoolDishModal({
       className="smr-quick-backdrop"
       role="presentation"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose?.();
+        if (e.target === e.currentTarget && !saving) handleCloseModal();
       }}
     >
       <form
@@ -167,104 +166,88 @@ export default function QuickSchoolDishModal({
             <p className="card-kicker" style={{ margin: 0, color: '#8A5300' }}>
               MÓN ĂN ĐẶC TRƯNG CỦA TRƯỜNG · ĐƯA NGAY VÀO LỊCH XẾP NGẪU NHIÊN
             </p>
-            <h3 style={{ margin: '4px 0 0', fontSize: 18, color: '#0F172A' }}>
+            <h3 style={{ margin: '3px 0 0', fontSize: 18.5, color: '#0F172A' }}>
               Thêm món ăn riêng của trường
             </h3>
           </div>
           <button
             type="button"
-            className="button button-secondary modal-close-btn"
-            aria-label="Đóng"
+            className="smr-close-btn"
+            aria-label="Đóng hộp thoại"
             disabled={saving}
-            onClick={onClose}
+            onClick={handleCloseModal}
           >
             <Icon name="close" size={18} />
           </button>
         </div>
 
         <div className="smr-quick-body">
-          {/* Gợi ý lấy nhanh từ món chuẩn nếu bếp muốn biến tấu từ món có sẵn */}
-          <div style={{ background: '#FAF3E0', padding: '9px 12px', borderRadius: 10, border: '1px solid #DEC99A' }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 800, color: '#78350F', marginBottom: 4 }}>
-              Lấy nhanh thông số từ món chuẩn Bộ Y tế để tùy chỉnh riêng (tùy chọn):
-            </label>
+          <QuickDishTemplatePicker
+            platformDishes={platformDishes}
+            quickCat={quickCat}
+            sourceTemplateId={sourceTemplateId}
+            templateSearch={templateSearch}
+            onSearchChange={setTemplateSearch}
+            onPickTemplate={handlePickTemplate}
+          />
+
+          <label className="smr-field">
+            <span>Tên món ăn của trường *</span>
             <input
-              type="search"
-              value={templateSearch}
-              onChange={(e) => setTemplateSearch(e.target.value)}
-              placeholder="Gõ tìm món chuẩn để chép nhanh (VD: cá hồi, sườn non, canh cua)..."
-              style={{ width: '100%' }}
+              type="text"
+              required
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="VD: Cơm gà xé phay trường mình / Cá hồi sốt cam / Canh cua rau đay..."
             />
-            {matchingTemplates.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
-                {matchingTemplates.map((tpl) => (
-                  <button
-                    key={tpl._id}
-                    type="button"
-                    className="smr-pin-chip"
-                    onClick={() => handlePickTemplate(tpl)}
-                  >
-                    + Chép: {cleanFoodLabel(tpl.name)} ({tpl.calories} Kcal)
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          </label>
 
-          <div className="form-grid">
-            <label className="full-width">
-              Tên món ăn của trường *
-              <input
-                type="text"
-                required
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="VD: Cơm gà xé phay trường mình / Cá hồi sốt cam / Canh cua rau đay..."
-              />
-            </label>
+          <label className="smr-field">
+            <span>Nhóm bữa phục vụ (để hệ thống xếp đúng vào Bữa sáng, Trưa hoặc Xế) *</span>
+            <select value={quickCat} onChange={(e) => setQuickCatOverride(e.target.value)}>
+              {QUICK_CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <label className="full-width">
-              Nhóm bữa phục vụ (để hệ thống xếp đúng vào Bữa sáng, Trưa hoặc Xế) *
-              <select value={quickCat} onChange={(e) => setQuickCat(e.target.value)}>
-                {QUICK_CATEGORY_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Năng lượng 1 suất (Kcal)
+          <div className="smr-field-grid-3">
+            <label className="smr-field">
+              <span>Năng lượng 1 suất (Kcal)</span>
               <input
                 type="number"
                 min="15"
                 max="750"
                 value={caloriesInput}
                 onChange={(e) => setCaloriesInput(e.target.value)}
-                placeholder={`Bỏ trống = tự ước tính ~${selectedCatMeta.defaultKcal} Kcal`}
+                placeholder={`Tự tính ~${selectedCatMeta.defaultKcal} Kcal`}
               />
             </label>
 
-            <label>
-              Định lượng 1 trẻ (g/ml) &amp; Vùng miền
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(115px, 1fr) minmax(110px, 1fr)', gap: 6 }}>
-                <input
-                  type="number"
-                  min="15"
-                  max="600"
-                  value={servingSizeInput}
-                  onChange={(e) => setServingSizeInput(e.target.value)}
-                  placeholder="VD: 180 g/ml"
-                  style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}
-                />
-                <select value={region} onChange={(e) => setRegion(e.target.value)} style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
-                  {REGION_OPTIONS_VI.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </div>
+            <label className="smr-field">
+              <span>Định lượng 1 trẻ (g / ml)</span>
+              <input
+                type="number"
+                min="15"
+                max="600"
+                value={servingSizeInput}
+                onChange={(e) => setServingSizeInput(e.target.value)}
+                placeholder="VD: 180 g/ml"
+              />
+            </label>
+
+            <label className="smr-field">
+              <span>Vùng miền ẩm thực</span>
+              <select value={region} onChange={(e) => setRegion(e.target.value)}>
+                {REGION_OPTIONS_VI.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
 
@@ -290,10 +273,10 @@ export default function QuickSchoolDishModal({
             </div>
           </div>
 
-          <label style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>
-            Ghi chú cách nấu / thành phần đặc trưng của trường (tùy chọn)
+          <label className="smr-field">
+            <span>Ghi chú cách nấu / thành phần đặc trưng của trường (tùy chọn)</span>
             <textarea
-              rows={2}
+              rows={3}
               value={recipeNote}
               onChange={(e) => setRecipeNote(e.target.value)}
               placeholder="VD: Cá hồi phi lê áp chảo sốt cam ngọt tự nhiên, nêm nhạt chuẩn mầm non..."
@@ -308,17 +291,17 @@ export default function QuickSchoolDishModal({
         </div>
 
         <div className="smr-quick-foot">
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.8, fontWeight: 800, color: '#14532D', cursor: 'pointer' }}>
+          <label className="smr-pin-check">
             <input
               type="checkbox"
               checked={pinForRandomWeek}
               onChange={(e) => setPinForRandomWeek(e.target.checked)}
             />
-            Ghim đưa ngay món này vào lịch Xếp ngẫu nhiên tuần đang lập
+            <span>Ghim đưa ngay vào lịch Xếp ngẫu nhiên tuần này</span>
           </label>
 
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="button button-secondary" disabled={saving} onClick={onClose}>
+          <div className="smr-foot-actions">
+            <button type="button" className="button button-secondary" disabled={saving} onClick={handleCloseModal}>
               Hủy
             </button>
             <button type="submit" className="button button-approve-solid" disabled={saving}>
