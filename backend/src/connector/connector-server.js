@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * @fileoverview Cầu nối Mạng Nội Bộ Hoa Nắng (`Hoa Nắng Local LAN Connector` — `http://127.0.0.1:18686`).
+ * @fileoverview Cầu nối Mạng Nội Bộ Kindexa (`Kindexa Local LAN Connector` — `http://127.0.0.1:18686`).
  *
  * Giải quyết bài toán triển khai thực tế:
  * - Phần mềm Web chạy trên máy chủ Cloud công cộng (HTTPS), trong khi máy chấm công Hikvision (`192.168.x.x`)
@@ -34,12 +34,13 @@ const { execFile } = require('child_process');
 
 const DEFAULT_CONNECTOR_PORT = Number(process.env.HOANANG_CONNECTOR_PORT || 18686);
 const DEFAULT_CONNECTOR_HOST = '127.0.0.1';
-const CONNECTOR_VERSION = '2.3.0';
+const CONNECTOR_VERSION = '2.4.0';
 const MAX_HIKVISION_FACE_BYTES = 200 * 1024;
 const MAX_ISAPI_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_LOCAL_REQUEST_BYTES = 64 * 1024 * 1024;
-const PRIVATE_IPV4_REGEX = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
-const PRIVATE_SUBNET_PREFIX_REGEX = /^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3})$/;
+const PRIVATE_IPV4_REGEX = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|192\.0\.0\.\d{1,3})$/;
+const PRIVATE_SUBNET_PREFIX_REGEX = /^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3}|192\.0\.0)$/;
+const COMMON_CROSS_SUBNET_PREFIXES = ['192.168.1', '192.168.0', '192.168.2', '192.168.10', '192.168.100', '10.0.0'];
 
 // Tập mã subEventType xác thực người THÀNH CÔNG của Hikvision (major = 5)
 const VALID_AUTH_PASS_SUB_EVENTS = new Set([1, 38, 39, 75, 77, 104]);
@@ -1178,11 +1179,12 @@ async function configureHikvisionWebhookOnLan(cfg, { expectedSerial = '', webhoo
  * - Phát hiện TẤT CẢ máy chấm công Hikvision đang bật trên cùng mạng LAN vật lý chỉ trong < 1 giây mà KHÔNG CẦN mật khẩu.
  * - Trả về chính xác tên dòng máy (`DS-K1T320MX`, `DS-K1T320MFWX`...), `serialNumber` phần cứng, địa chỉ `MAC` và `HttpPort` thực tế (kể cả khi kỹ thuật đổi cổng khác 80).
  */
-function probeHikvisionSadpMulticast(localBindIps = [], waitMs = 950) {
+function probeHikvisionSadpMulticast(localBindIps = [], waitMs = 1050) {
   return new Promise((resolve) => {
     const byHost = new Map();
     const sockets = [];
-    const bindTargets = Array.from(new Set([...localBindIps.filter((ip) => PRIVATE_IPV4_REGEX.test(ip)), '0.0.0.0']));
+    const validLocalIps = localBindIps.filter((ip) => PRIVATE_IPV4_REGEX.test(ip));
+    const bindTargets = Array.from(new Set([...validLocalIps, '0.0.0.0']));
 
     const extractXmlTag = (xml, tag) => {
       const m = xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`, 'i'));
@@ -1198,6 +1200,7 @@ function probeHikvisionSadpMulticast(localBindIps = [], waitMs = 950) {
       const deviceSn = extractXmlTag(xml, 'DeviceSN');
       const mac = extractXmlTag(xml, 'MAC');
       const swVer = extractXmlTag(xml, 'SoftwareVersion');
+      const dhcpRaw = extractXmlTag(xml, 'DHCP');
       const httpPortRaw = Number(extractXmlTag(xml, 'HttpPort'));
       const httpPort = Number.isInteger(httpPortRaw) && httpPortRaw >= 1 && httpPortRaw <= 65535 ? httpPortRaw : 80;
 
@@ -1209,9 +1212,31 @@ function probeHikvisionSadpMulticast(localBindIps = [], waitMs = 950) {
         serialNumber: deviceSn || '',
         macAddress: mac || '',
         firmwareVersion: swVer || '',
+        dhcpEnabled: dhcpRaw ? dhcpRaw.toLowerCase() === 'true' : null,
         discoveredVia: 'SADP'
       });
     };
+
+    // Lắng nghe cả trên cổng chuẩn SADP 37020 + join nhóm Multicast 239.255.255.250
+    // để bắt được gói ProbeMatch từ máy chấm công KHÁC DẢI MẠNG (VD 192.168.1.64 / 192.0.0.64) cắm chung Switch Layer-2!
+    try {
+      const mcastReceiver = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      sockets.push(mcastReceiver);
+      mcastReceiver.on('error', () => {});
+      mcastReceiver.on('message', handleMessage);
+      mcastReceiver.bind(37020, '0.0.0.0', () => {
+        try {
+          mcastReceiver.addMembership('239.255.255.250');
+        } catch { /* ignore */ }
+        for (const lip of validLocalIps) {
+          try {
+            mcastReceiver.addMembership('239.255.255.250', lip);
+          } catch { /* ignore */ }
+        }
+      });
+    } catch {
+      // Bỏ qua nếu cổng 37020 đang bị khóa độc quyền bởi phần mềm SADP khác
+    }
 
     for (const bindIp of bindTargets) {
       try {
@@ -1260,6 +1285,43 @@ function probeHikvisionSadpMulticast(localBindIps = [], waitMs = 950) {
   });
 }
 
+/**
+ * Tự động phát hiện dải mạng Modem cha / Router lớp trên (Upstream Private Subnets)
+ * khi máy tính đang bắt Wi-Fi cục phát phụ (VD: PC `192.168.2.147` -> Router Wi-Fi `192.168.2.1` -> Modem chính `192.168.1.1` hoặc `192.168.88.1`).
+ */
+function detectUpstreamPrivateSubnets(existingPrefixesSet = new Set()) {
+  if (process.env.NODE_ENV === 'test') {
+    return Promise.resolve([]);
+  }
+  return new Promise((resolve) => {
+    const foundPrefixes = new Set();
+    const collectPrivatePrefixesFromText = (txt) => {
+      const matches = String(txt || '').match(
+        /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/g
+      );
+      for (const ip of matches || []) {
+        if (ip.endsWith('.0') || ip.endsWith('.255') || ip.startsWith('127.')) continue;
+        const p = ip.split('.');
+        const pref = `${p[0]}.${p[1]}.${p[2]}`;
+        if (PRIVATE_SUBNET_PREFIX_REGEX.test(pref) && !existingPrefixesSet.has(pref)) {
+          foundPrefixes.add(pref);
+        }
+      }
+    };
+
+    const isWin = process.platform === 'win32';
+    const cmd = isWin ? 'tracert' : 'traceroute';
+    const args = isWin ? ['-d', '-h', '3', '-w', '220', '1.1.1.1'] : ['-n', '-m', '3', '-w', '1', '1.1.1.1'];
+
+    execFile(cmd, args, { timeout: 1350, windowsHide: true }, (_err, stdout) => {
+      if (stdout) {
+        collectPrivatePrefixesFromText(stdout);
+      }
+      resolve(Array.from(foundPrefixes));
+    });
+  });
+}
+
 function ipToSortableNumber(ip) {
   const parts = String(ip || '').split('.').map((n) => Number(n) || 0);
   if (parts.length !== 4) return Number.MAX_SAFE_INTEGER;
@@ -1286,9 +1348,15 @@ async function discoverLocalLanDevices({ subnetPrefix = '', probeUsername = 'adm
   const hasExplicitFilter = Boolean(subnetPrefix && String(subnetPrefix).trim());
 
   const localLanIps = getLocalMachineLanIps();
+  const localPrefixSet = new Set(
+    localLanIps
+      .filter((ip) => PRIVATE_IPV4_REGEX.test(ip))
+      .map((ip) => ip.split('.').slice(0, 3).join('.'))
+  );
 
-  if (hasExplicitFilter) {
-    const raw = String(subnetPrefix).trim();
+  const appendSingleFilterToken = (tokenRaw) => {
+    const raw = String(tokenRaw || '').trim();
+    if (!raw) return;
     const cidrMatch = raw.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\/\d{1,2}$/);
     const rangeMatch = raw.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})\s*-\s*(?:\1\.)?(\d{1,3})$/);
     const singleIp = PRIVATE_IPV4_REGEX.test(raw) ? raw : null;
@@ -1310,10 +1378,21 @@ async function discoverLocalLanDevices({ subnetPrefix = '', probeUsername = 'adm
       for (let i = 1; i <= 254; i += 1) candidates.add(`${prefixClean}.${i}`);
     } else {
       throw new ConnectorOperationError(
-        'Địa chỉ mạng bạn nhập chưa đúng dạng mạng nội bộ (ví dụ: 192.168.1 hoặc 192.168.1.8). Hãy xóa trắng ô nhập để hệ thống tự tìm nhé.',
+        'Địa chỉ mạng bạn nhập chưa đúng dạng mạng nội bộ (ví dụ: 192.168.1, 192.168.1, 192.168.0 hoặc 192.168.1.8). Hãy xóa trắng ô nhập để hệ thống tự tìm nhé.',
         'INVALID_SUBNET_PREFIX',
         400
       );
+    }
+  };
+
+  if (hasExplicitFilter) {
+    const rawFilter = String(subnetPrefix).trim();
+    const tokens =
+      rawFilter.toUpperCase() === 'AUTO_MULTI_SUBNET'
+        ? [...COMMON_CROSS_SUBNET_PREFIXES]
+        : rawFilter.split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
+    for (const tok of tokens) {
+      appendSingleFilterToken(tok);
     }
   } else {
     const prefixes = new Set();
@@ -1334,6 +1413,13 @@ async function discoverLocalLanDevices({ subnetPrefix = '', probeUsername = 'adm
     }
     const chosenPrefixes = prefixes.size > 0 ? prefixes : fallbackPrefixes;
     if (chosenPrefixes.size === 0) chosenPrefixes.add('192.168.1');
+
+    // Tự động bổ sung dải mạng Modem gốc lớp trên (qua tracert 3 hop) nếu máy tính đang đứng sau cục phát Wi-Fi phụ
+    const upstreamPrefixes = await detectUpstreamPrivateSubnets(chosenPrefixes);
+    for (const up of upstreamPrefixes) {
+      chosenPrefixes.add(up);
+    }
+
     for (const p of chosenPrefixes) {
       scannedSubnets.push(`${p}.1 - ${p}.254`);
       for (let i = 1; i <= 254; i += 1) candidates.add(`${p}.${i}`);
@@ -1426,11 +1512,15 @@ async function discoverLocalLanDevices({ subnetPrefix = '', probeUsername = 'adm
   await Promise.all(Array.from({ length: workerCount }, () => tcpScanWorker()));
 
   const discoveredByHost = new Map();
+  const openIpSet = new Set(openEndpoints.map((ep) => ep.ip));
 
   // Đưa trước toàn bộ thiết bị phản hồi chuẩn Hikvision SADP vào danh sách kết quả
+  // (Kể cả thiết bị cắm chung Switch Layer-2 nhưng đang để IP tĩnh khác dải chưa định tuyến TCP, VD 192.0.0.64 / 192.168.1.64)
   for (const [host, sadpItem] of sadpMap.entries()) {
     if (excludedSet.has(host)) continue;
     if (hasExplicitFilter && !candidates.has(host)) continue;
+    const hostPrefix = host.split('.').slice(0, 3).join('.');
+    const isDifferentLocalSubnet = localPrefixSet.size > 0 && !localPrefixSet.has(hostPrefix);
     discoveredByHost.set(host, {
       host: sadpItem.host,
       port: sadpItem.port || 80,
@@ -1440,7 +1530,8 @@ async function discoverLocalLanDevices({ subnetPrefix = '', probeUsername = 'adm
       macAddress: sadpItem.macAddress || '',
       currentStoredUsers: null,
       maxUserCapacity: 500,
-      authVerified: false
+      authVerified: false,
+      crossSubnetUnreachable: Boolean(isDifferentLocalSubnet && !openIpSet.has(host))
     });
   }
 

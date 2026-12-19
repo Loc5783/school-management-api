@@ -18,9 +18,10 @@ const os = require('os');
 const net = require('net');
 const dgram = require('dgram');
 
-// Strict SSRF IP Validation: Only allow standard private LAN subnets
-const PRIVATE_IPV4_REGEX = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
-const PRIVATE_SUBNET_PREFIX_REGEX = /^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3})$/;
+// Strict SSRF IP Validation: Only allow standard private LAN subnets + Hikvision factory default 192.0.0.x (RFC 6890 non-routable)
+const PRIVATE_IPV4_REGEX = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|192\.0\.0\.\d{1,3})$/;
+const PRIVATE_SUBNET_PREFIX_REGEX = /^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3}|192\.0\.0)$/;
+const COMMON_CROSS_SUBNET_PREFIXES = ['192.168.1', '192.168.0', '192.168.2', '192.168.10', '192.168.100', '10.0.0'];
 
 // Danh sách IP loại trừ tùy chọn theo biến môi trường (mặc định rỗng để quét và kết nối được 100% máy chấm công trong mạng trường)
 const FORBIDDEN_IPS = Object.freeze([]);
@@ -1548,6 +1549,22 @@ function probeHikvisionSadpLan(waitMs = 900) {
       });
     };
 
+    // Bắt thêm gói SADP ProbeMatch multicast trả về cổng 37020 từ máy chấm công khác dải mạng trên cùng Switch Layer-2
+    try {
+      const mcastReceiver = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      sockets.push(mcastReceiver);
+      mcastReceiver.on('error', () => {});
+      mcastReceiver.on('message', onMsg);
+      mcastReceiver.bind(37020, '0.0.0.0', () => {
+        try { mcastReceiver.addMembership('239.255.255.250'); } catch { /* ignore */ }
+        for (const bip of bindTargets) {
+          if (bip !== '0.0.0.0') {
+            try { mcastReceiver.addMembership('239.255.255.250', bip); } catch { /* ignore */ }
+          }
+        }
+      });
+    } catch { /* ignore */ }
+
     for (const bindIp of bindTargets) {
       try {
         const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -1645,8 +1662,9 @@ function resolveLanScanCandidateIps(subnetPrefix, existingDevices = []) {
   const candidates = new Set();
   const scannedLabels = [];
 
-  if (subnetPrefix && String(subnetPrefix).trim()) {
-    const raw = String(subnetPrefix).trim();
+  const appendTokenCandidates = (rawToken) => {
+    const raw = String(rawToken || '').trim();
+    if (!raw) return;
 
     // Dạng CIDR: 192.168.1.0/24
     const cidrMatch = raw.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\/\d{1,2}$/);
@@ -1682,10 +1700,21 @@ function resolveLanScanCandidateIps(subnetPrefix, existingDevices = []) {
       for (let i = 1; i <= 254; i += 1) candidates.add(`${prefixClean}.${i}`);
     } else {
       throw new HikvisionError(
-        'Dải mạng quét LAN không hợp lệ. Hãy nhập dạng 192.168.1, 192.168.1.0/24, 192.168.1.1-50 hoặc IP cụ thể 192.168.1.8',
+        'Dải mạng quét LAN không hợp lệ. Hãy nhập dạng 192.168.1, 192.168.1, 192.168.0, 192.168.1.0/24 hoặc IP cụ thể 192.168.1.8',
         'INVALID_SUBNET_PREFIX',
         400
       );
+    }
+  };
+
+  if (subnetPrefix && String(subnetPrefix).trim()) {
+    const rawFilter = String(subnetPrefix).trim();
+    const tokens =
+      rawFilter.toUpperCase() === 'AUTO_MULTI_SUBNET'
+        ? [...COMMON_CROSS_SUBNET_PREFIXES]
+        : rawFilter.split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
+    for (const tok of tokens) {
+      appendTokenCandidates(tok);
     }
   } else {
     const prefixes = new Set();

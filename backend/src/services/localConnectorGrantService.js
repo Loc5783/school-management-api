@@ -274,7 +274,7 @@ async function generateDownloadableConnectorZipBuffer() {
 
   const configJson = JSON.stringify(
     {
-      version: '2.3.0',
+      version: '2.4.0',
       keyId: cryptoBundle.keyId,
       publicKeyPem: cryptoBundle.publicKeyPem,
       envelopeSecretHex: cryptoBundle.envelopeSecretHex,
@@ -287,11 +287,11 @@ async function generateDownloadableConnectorZipBuffer() {
   const startAndAutoInstallBat = [
     '@echo off',
     'chcp 65001 >nul',
-    'title Bo Ket Noi May Cham Cong Noi Bo - Kindexa (v2.3.0)',
+    'title Bo Ket Noi May Cham Cong Noi Bo - Kindexa (v2.4.0)',
     'cd /d "%~dp0"',
     'echo ================================================================',
     'echo   BO KET NOI MAY CHAM CONG NOI BO KINDEXA (127.0.0.1:18686)',
-    'echo   Phien ban: v2.3.0 - Dong Bo Ho So 500 Slot + Luot Quet On Dinh',
+    'echo   Phien ban: v2.4.0 - Quet Xuyen Dai Mang + Dong Bo 500 Slot',
     'echo ================================================================',
     'where node >nul 2>nul',
     'if %errorlevel% neq 0 (',
@@ -307,7 +307,7 @@ async function generateDownloadableConnectorZipBuffer() {
     'echo WshShell.CurrentDirectory = "%~dp0" >> "%STARTUP_VBS%"',
     'echo WshShell.Run "node ""%~dp0connector-server.js""", 0, False >> "%STARTUP_VBS%"',
     'echo [2/3] Da cai tu dong khoi dong cung Windows!',
-    'echo [3/3] Dang bat Bo ket noi v2.3.0 ngam tai cong 127.0.0.1:18686...',
+    'echo [3/3] Dang bat Bo ket noi v2.4.0 ngam tai cong 127.0.0.1:18686...',
     'wscript.exe "%STARTUP_VBS%"',
     'timeout /t 2 >nul',
     'echo.',

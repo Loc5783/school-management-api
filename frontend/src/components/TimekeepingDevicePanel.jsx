@@ -3,6 +3,8 @@ import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import BiometricFaceCameraModal from './BiometricFaceCameraModal';
+import CrossSubnetScanHintCard from './timekeeping/CrossSubnetScanHintCard';
+import { CROSS_SUBNET_AUTO_TOKEN } from '../utils/crossSubnetScanHelper';
 import { compressFaceImageUnder200KB } from '../utils/facePhotoCompressor';
 import {
   getBiometricOverview,
@@ -497,8 +499,10 @@ export default function TimekeepingDevicePanel() {
   const handleScanLan = async (overrideRange) => {
     if (scanningLan) return;
     const isExplicitOverride = typeof overrideRange === 'string';
+    const isAutoMultiToken =
+      isExplicitOverride && overrideRange.trim().toUpperCase() === CROSS_SUBNET_AUTO_TOKEN;
     if (isExplicitOverride) {
-      setSubnetPrefix(overrideRange);
+      setSubnetPrefix(isAutoMultiToken ? '' : overrideRange);
     }
     setScanningLan(true);
     setScanProgress(8);
@@ -530,7 +534,10 @@ export default function TimekeepingDevicePanel() {
 
     try {
       const rawRange = (isExplicitOverride ? overrideRange : subnetPrefix).trim();
-      const safeRange = rawRange && /^\d/.test(rawRange) ? rawRange : '';
+      const safeRange =
+        rawRange && (rawRange.toUpperCase() === CROSS_SUBNET_AUTO_TOKEN || /^\d/.test(rawRange))
+          ? rawRange
+          : '';
       if (rawRange && !safeRange) {
         setSubnetPrefix('');
       }
@@ -539,6 +546,7 @@ export default function TimekeepingDevicePanel() {
       if (isLocalBridgeReady) {
         const bridgeOut = await discoverLanViaLocalConnector({
           subnetPrefix: safeRange,
+          knownDeviceHosts: devices.map((d) => d?.host).filter(Boolean),
           onProgress: (pct, msg) => {
             setScanProgress((prev) => Math.max(prev, Number(pct) || 0));
             if (msg) setScanStatusText(msg);
@@ -593,6 +601,13 @@ export default function TimekeepingDevicePanel() {
   };
 
   const openConnectDiscoveredModal = (item) => {
+    if (item.crossSubnetUnreachable) {
+      showToast(
+        `Đã phát hiện máy chấm công (${item.host}) trên cùng dây Switch nhưng đang khác lớp mạng với máy tính này. Bạn hãy vào Cài đặt Mạng (TCP/IP) trên màn hình máy chấm công -> bật DHCP (Tự động nhận IP) rồi bấm Quét lại nhé!`,
+        'info'
+      );
+      return;
+    }
     if (item.lockedToOtherCampus) {
       showToast(
         'Chiếc máy chấm công này đang được khóa bảo mật cho một phân hiệu trường khác. Vui lòng liên hệ Kỹ thuật viên Nhà cung cấp phần mềm nếu cần chuyển máy sang phân hiệu của bạn.',
@@ -2028,7 +2043,15 @@ export default function TimekeepingDevicePanel() {
                   spellCheck={false}
                   value={subnetPrefix}
                   onChange={(e) => setSubnetPrefix(e.target.value)}
-                  placeholder="Tùy chọn dải mạng / IP (VD: 192.168.1)"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleScanLan();
+                    }
+                  }}
+                  style={{ minWidth: 235 }}
+                  title="Nhập 1 dải (VD: 192.168.1), nhiều dải cách dấu phẩy (VD: 192.168.1, 192.168.0) hoặc IP cụ thể (VD: 192.168.1.8)"
+                  placeholder="Dải khác / IP (VD: 192.168.1)"
                 />
                 <button
                   type="button"
@@ -2126,45 +2149,14 @@ export default function TimekeepingDevicePanel() {
                 </div>
               </div>
             ) : lanScanResult.discoveredDevices?.length === 0 ? (
-              <div
-                style={{
-                  background: '#FFFDF7',
-                  padding: '14px 16px',
-                  borderRadius: 12,
-                  fontSize: 13.5,
-                  color: '#334155',
-                  lineHeight: 1.6,
-                  border: '1px solid #DFD3B6',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap'
-                }}
-              >
-                <div style={{ flex: '1 1 360px' }}>
-                  {subnetPrefix.trim() && /^\d{1,3}(\.\d{1,3}){3}$/.test(subnetPrefix.trim()) ? (
-                    <>
-                      Địa chỉ <strong>{subnetPrefix.trim()}</strong> hiện không phản hồi (máy chấm công có thể đã đổi sang địa chỉ IP mới qua DHCP trong cùng mạng LAN, ví dụ <code>192.168.1.22</code>). Bạn hãy bấm nút bên cạnh để quét toàn bộ dải mạng LAN tự tìm IP mới nhé.
-                    </>
-                  ) : (
-                    <>
-                      Chưa tìm thấy máy chấm công nào đang bật trong dải mạng này. Bạn hãy kiểm tra xem máy chấm công ở cổng đã cắm điện và dùng chung mạng Wi-Fi/dây mạng với máy tính này chưa, hoặc nhập địa chỉ IP của máy vào ô bên trên rồi bấm <strong>Quét lại</strong>.
-                    </>
-                  )}
-                </div>
-                {subnetPrefix.trim() && (
-                  <button
-                    type="button"
-                    className="hik-btn hik-btn-primary hik-btn-sm"
-                    disabled={scanningLan}
-                    onClick={() => handleScanLan('')}
-                  >
-                    <Icon name="radar" size={14} />
-                    <span>Quét toàn bộ mạng LAN (tự tìm IP mới)</span>
-                  </button>
-                )}
-              </div>
+              <CrossSubnetScanHintCard
+                subnetPrefix={subnetPrefix}
+                scannedSubnets={lanScanResult.scannedSubnets || []}
+                connectorLanIps={connectorHealth.lanIps || []}
+                scanningLan={scanningLan}
+                onQuickScanRange={(range) => handleScanLan(range)}
+                onOpenManualAdd={isAdmin ? openAddDeviceForm : undefined}
+              />
             ) : (
               <div className="hik-lan-list">
                 {lanScanResult.discoveredDevices.map((item) => {
@@ -2197,15 +2189,26 @@ export default function TimekeepingDevicePanel() {
                         <div className="hik-lan-item-copy">
                           <div className="hik-lan-item-title">
                             <span>Máy chấm công Hikvision ({item.host})</span>
-                            {!item.lockedToOtherCampus && !item.alreadySaved && (
+                            {item.crossSubnetUnreachable ? (
+                              <span
+                                className="hik-status-pill hik-status-auth"
+                                style={{ fontSize: 11 }}
+                                title="Máy chấm công đang cắm cùng dây Switch nhưng để IP khác lớp mạng với máy tính. Hãy bật DHCP trên màn hình máy chấm công."
+                              >
+                                Khác lớp mạng (cần bật DHCP trên máy)
+                              </span>
+                            ) : !item.lockedToOtherCampus && !item.alreadySaved ? (
                               <span className="hik-status-pill hik-status-online" style={{ fontSize: 11 }}>
                                 Đang bật trong mạng LAN
                               </span>
-                            )}
+                            ) : null}
                           </div>
                           <div className="hik-lan-item-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 5 }}>
                             <span className="hik-code-tag">Dòng máy: {item.model || 'DS-K1T320MX'}</span>
                             <span className="hik-code-tag">Địa chỉ: {item.host}:{item.port || 80}</span>
+                            {item.macAddress && (
+                              <span className="hik-code-tag">MAC: {item.macAddress}</span>
+                            )}
                             {shortSn && (
                               <span className="hik-code-tag" title={`Số Seri đầy đủ: ${item.serialNumber}`}>
                                 Số Seri: {shortSn}

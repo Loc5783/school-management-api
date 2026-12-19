@@ -18,6 +18,11 @@ import {
   configureTimekeepingDeviceWebhook
 } from '../api/timekeeping';
 import { beginTrackedActionNetworkCall } from '../utils/actionProgressGuard';
+import {
+  parseSubnetScanTargets,
+  buildCrossSubnetFallbackPrefixes,
+  mergeMultiSubnetScanPayloads
+} from '../utils/crossSubnetScanHelper';
 
 export const LOCAL_CONNECTOR_BASE_URL = 'http://127.0.0.1:18686';
 const LOCAL_CONNECTOR_CANDIDATE_URLS = [
@@ -238,6 +243,8 @@ async function callLocalConnectorPost(endpointPath, bodyPayload = {}, timeoutMs 
  */
 export async function discoverLanViaLocalConnector({
   subnetPrefix = '',
+  knownDeviceHosts = [],
+  autoExpandCrossSubnets = true,
   probeUsername = 'admin',
   probePassword = '',
   onProgress = null
@@ -252,13 +259,42 @@ export async function discoverLanViaLocalConnector({
   let mergedSubnets = [];
   let mergedDevices = [];
 
-  const isSingleIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(cleanInput);
-  const isExplicitRange = /-/.test(cleanInput);
+  const parsedTargets = parseSubnetScanTargets(cleanInput);
+  const isMultiTargetScan = parsedTargets.isMultiAll || parsedTargets.targets.length > 1;
+  const effectiveSingleInput =
+    !isMultiTargetScan && parsedTargets.targets.length === 1 ? parsedTargets.targets[0] : '';
 
-  if (isLegacyV20 && !isSingleIp && !isExplicitRange) {
+  const isSingleIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(effectiveSingleInput);
+  const isExplicitRange = /-/.test(effectiveSingleInput);
+
+  if (isMultiTargetScan) {
+    // Quét danh sách nhiều dải mạng khác nhau (VD: "192.168.1, 192.168.0" hoặc chế độ Quét đa dải mạng)
+    const payloads = [];
+    const targets = parsedTargets.targets;
+    for (let idx = 0; idx < targets.length; idx += 1) {
+      const targetPref = targets[idx];
+      if (typeof onProgress === 'function') {
+        const pct = Math.min(91, Math.round(14 + ((idx + 0.5) / targets.length) * 76));
+        const foundSoFar = payloads.reduce((acc, p) => acc + (p?.discoveredDevices?.length || 0), 0);
+        onProgress(
+          pct,
+          `Đang dò xuyên dải mạng ${idx + 1}/${targets.length} (${targetPref}.x)${foundSoFar > 0 ? ` · Đã thấy ${foundSoFar} máy` : ''}...`
+        );
+      }
+      const subRes = await callLocalConnectorPost(
+        '/lan/discover',
+        { subnetPrefix: targetPref, probeUsername, probePassword },
+        35000
+      ).catch(() => null);
+      if (subRes) payloads.push(subRes);
+    }
+    const combined = mergeMultiSubnetScanPayloads(payloads);
+    mergedSubnets = combined.scannedSubnets;
+    mergedDevices = combined.discoveredDevices;
+  } else if (isLegacyV20 && !isSingleIp && !isExplicitRange) {
     // Chia nhỏ thành từng chặng 10 IP cho bản Connector 2.0.0 đang chạy nền để bắt 100% thiết bị Hikvision trên Windows
     const basePrefixes = [];
-    const cleanedPrefix = cleanInput.replace(/\.\d+\/\d+$/, '').replace(/\.\*$/, '').replace(/\.$/, '');
+    const cleanedPrefix = effectiveSingleInput.replace(/\.\d+\/\d+$/, '').replace(/\.\*$/, '').replace(/\.$/, '');
     if (/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(cleanedPrefix)) {
       basePrefixes.push(cleanedPrefix);
     } else {
@@ -311,16 +347,58 @@ export async function discoverLanViaLocalConnector({
     }
   } else {
     if (typeof onProgress === 'function') {
-      const targetHint = cleanInput || (health.lanIps?.[0] ? `${health.lanIps[0].split('.').slice(0, 3).join('.')}.1 - 254` : 'mạng nội bộ');
-      onProgress(28, `Đang dò tìm máy chấm công trực tuyến trên dải ${targetHint}...`);
+      const targetHint =
+        effectiveSingleInput ||
+        (health.lanIps?.[0] ? `${health.lanIps[0].split('.').slice(0, 3).join('.')}.1 - 254` : 'mạng nội bộ');
+      onProgress(24, `Đang dò tìm máy chấm công trực tuyến trên dải ${targetHint}...`);
     }
     const localData = await callLocalConnectorPost(
       '/lan/discover',
-      { subnetPrefix: cleanInput, probeUsername, probePassword },
+      { subnetPrefix: effectiveSingleInput, probeUsername, probePassword },
       45000
     );
     mergedSubnets = localData?.scannedSubnets || [];
     mergedDevices = localData?.discoveredDevices || [];
+
+    // Bước tự động mở rộng xuyên dải mạng (Cross-Subnet Auto-Fallback):
+    // Khi quét mặc định (không khóa cứng 1 dải) mà dải hiện tại của Wi-Fi/PC trả về 0 máy,
+    // tự động dò tiếp sang các dải Modem gốc / VLAN phổ biến (192.168.1.x, 192.168.0.x, 192.168.10.x...)
+    if (!effectiveSingleInput && autoExpandCrossSubnets && mergedDevices.length === 0) {
+      const fallbackPrefixes = buildCrossSubnetFallbackPrefixes({
+        localLanIps: health.lanIps || [],
+        alreadyScannedSubnets: mergedSubnets,
+        knownDeviceHosts,
+        maxFallbackSubnets: 3
+      });
+
+      const extraPayloads = [{ scannedSubnets: mergedSubnets, discoveredDevices: mergedDevices }];
+      for (let i = 0; i < fallbackPrefixes.length; i += 1) {
+        const nextPref = fallbackPrefixes[i];
+        if (typeof onProgress === 'function') {
+          const pct = Math.min(91, Math.round(52 + ((i + 1) / (fallbackPrefixes.length + 0.4)) * 38));
+          onProgress(
+            pct,
+            `Chưa thấy trên dải hiện tại — đang tự động mở rộng dò sang lớp mạng khác (${nextPref}.1 - 254)...`
+          );
+        }
+        const crossRes = await callLocalConnectorPost(
+          '/lan/discover',
+          { subnetPrefix: nextPref, probeUsername, probePassword },
+          30000
+        ).catch(() => null);
+
+        if (crossRes) {
+          extraPayloads.push(crossRes);
+          // Nếu đã tìm thấy máy chấm công ở lớp mạng Modem gốc thì dừng quét mở rộng ngay để trả kết quả tức thì
+          if ((crossRes.discoveredDevices?.length || 0) > 0) {
+            break;
+          }
+        }
+      }
+      const combined = mergeMultiSubnetScanPayloads(extraPayloads);
+      mergedSubnets = combined.scannedSubnets;
+      mergedDevices = combined.discoveredDevices;
+    }
   }
 
   if (typeof onProgress === 'function') {
