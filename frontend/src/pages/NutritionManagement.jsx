@@ -32,7 +32,7 @@ import {
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
-import { getEffectivePosition, isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
+import { getEffectivePosition, isGeneralSupervisorTeacher, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 import { getStoredUser } from '../utils/storage';
 import {
   DISPOSAL_METHOD_OPTIONS_VI,
@@ -755,6 +755,7 @@ export default function NutritionManagement() {
   const isSupervisor =
     isGeneralSupervisorTeacher(currentUser) ||
     (sessionRole === 'teacher' && currentUser.employeeInfo?.position === 'general_supervisor');
+  const isVicePrincipalUser = isVicePrincipal(currentUser);
   const isRegularTeacher = sessionRole === 'teacher' && !isSupervisor;
   const isParent = sessionRole === 'parent';
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
@@ -766,14 +767,14 @@ export default function NutritionManagement() {
     (['admin', 'principal', 'chef'].includes(sessionRole) || isSupervisor) &&
     !isAccountant &&
     !isKitchenHelper;
-  const canManageInventory = canManageKitchen || isAccountant;
-  const canExportOrDisposeInventory = canManageKitchen;
+  const canManageInventory = (['admin', 'chef', 'principal'].includes(sessionRole) && !isVicePrincipalUser && !isKitchenHelper) || isAccountant;
+  const canExportOrDisposeInventory = ['admin', 'chef', 'principal'].includes(sessionRole) && !isVicePrincipalUser && !isKitchenHelper;
   const canManageSamples = ['admin', 'chef', 'principal'].includes(sessionRole) || isSupervisor;
   const canApproveMenus = ['admin', 'principal'].includes(sessionRole) || isSupervisor;
-  const canReconcileInventory = canManageKitchen;
-  const canViewReconciliations = canManageKitchen || isAccountant;
-  const canApproveKitchenRequest = ['admin', 'principal', 'accountant'].includes(sessionRole) || isSupervisor;
-  const canViewFinance = ['admin', 'principal'].includes(sessionRole);
+  const canReconcileInventory = canExportOrDisposeInventory;
+  const canViewReconciliations = canManageInventory;
+  const canApproveKitchenRequest = (['admin', 'principal', 'accountant'].includes(sessionRole) && !isVicePrincipalUser) || isSupervisor;
+  const canViewFinance = ['admin', 'principal'].includes(sessionRole) && !isVicePrincipalUser;
 
   const thisMonday = useMemo(() => getMonday(), []);
   const nextMonday = useMemo(() => addCalendarDays(thisMonday, 7), [thisMonday]);
@@ -783,6 +784,7 @@ export default function NutritionManagement() {
     (rawTab) => {
       if (isParent) return 'menus';
       if (isRegularTeacher) return ['menus', 'servings'].includes(rawTab) ? rawTab : 'menus';
+      if (isKitchenHelper) return ['menus', 'samples', 'servings'].includes(rawTab) ? rawTab : 'menus';
       if (isAccountant) {
         if (rawTab === 'inventoryAudit') return 'inventory';
         if (['equipment', 'requests', 'menuArchive'].includes(rawTab)) return 'menuArchive';
@@ -790,12 +792,16 @@ export default function NutritionManagement() {
       }
       if (['dailyKitchenReport', 'finance', 'equipment'].includes(rawTab)) return 'menuArchive';
       if (rawTab === 'inventoryAudit') return 'inventory';
-      const allowed = isExecutiveOrSupervisor
-        ? ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive']
-        : ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive'];
+      if (isSupervisor) {
+        return ['menus', 'samples', 'menuArchive'].includes(rawTab) ? rawTab : 'menus';
+      }
+      if (isVicePrincipalUser) {
+        return ['menus', 'dishes', 'samples', 'menuArchive'].includes(rawTab) ? rawTab : 'menus';
+      }
+      const allowed = ['menus', 'dishes', 'samples', 'inventory', 'suppliers', 'menuArchive'];
       return allowed.includes(rawTab) ? rawTab : 'menus';
     },
-    [isParent, isRegularTeacher, isAccountant, isExecutiveOrSupervisor]
+    [isParent, isRegularTeacher, isKitchenHelper, isAccountant, isSupervisor, isVicePrincipalUser]
   );
 
   const [activeTab, setActiveTab] = useState(() => resolveValidTab(searchParams.get('tab') || 'menus'));
@@ -1427,7 +1433,7 @@ export default function NutritionManagement() {
     })
     .filter((allocation) => allocation.remainingQuantity > 0);
 
-  // Cấu hình danh sách 6 Tab gọn đẹp, không bị rớt dòng (DB-01)
+  // Cấu hình danh sách Tab đúng thẩm quyền từng vai trò — ẩn triệt để các tab kho/nhà cung cấp không thuộc vai trò
   const roleTabs = useMemo(() => {
     if (isParent) {
       return [{ key: 'menus', label: 'Thực đơn Tuần', icon: 'utensils' }];
@@ -1436,6 +1442,13 @@ export default function NutritionManagement() {
       return [
         { key: 'menus', label: 'Thực đơn Tuần', icon: 'utensils' },
         { key: 'servings', label: 'Xác nhận Suất ăn', icon: 'attendance' }
+      ];
+    }
+    if (isKitchenHelper) {
+      return [
+        { key: 'menus', label: 'Thực đơn Tuần', icon: 'utensils' },
+        { key: 'samples', label: 'Lưu mẫu 24h', icon: 'shield' },
+        { key: 'servings', label: 'Chia khay & Suất ăn', icon: 'attendance' }
       ];
     }
     if (isAccountant) {
@@ -1448,6 +1461,31 @@ export default function NutritionManagement() {
         },
         { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
         { key: 'menuArchive', label: 'Đề xuất Bếp', icon: 'clipboard' }
+      ];
+    }
+    if (isSupervisor) {
+      return [
+        {
+          key: 'menus',
+          label: 'Thực đơn Tuần',
+          icon: 'check',
+          badge: pendingWeekMenus.length > 0 ? pendingWeekMenus.length : null
+        },
+        { key: 'samples', label: 'Lưu mẫu 24h', icon: 'shield' },
+        { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
+      ];
+    }
+    if (isVicePrincipalUser) {
+      return [
+        {
+          key: 'menus',
+          label: 'Thực đơn Tuần',
+          icon: 'check',
+          badge: pendingWeekMenus.length > 0 ? pendingWeekMenus.length : null
+        },
+        { key: 'dishes', label: 'Thư viện Món ăn', icon: 'menu' },
+        { key: 'samples', label: 'Lưu mẫu 24h', icon: 'shield' },
+        { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
       ];
     }
     if (isExecutiveOrSupervisor) {
@@ -1488,7 +1526,7 @@ export default function NutritionManagement() {
       { key: 'suppliers', label: 'Đối tác VSATTP', icon: 'shieldCheck' },
       { key: 'menuArchive', label: 'Lưu trữ & Suất ăn', icon: 'calendar' }
     ];
-  }, [isParent, isRegularTeacher, isAccountant, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
+  }, [isParent, isRegularTeacher, isKitchenHelper, isAccountant, isSupervisor, isVicePrincipalUser, isExecutiveOrSupervisor, pendingWeekMenus.length, criticalInventoryCount]);
 
   // Mở Modal Lập Thực đơn Tuần Chung (mặc định gợi ý Tuần tới nếu đang chuẩn bị trước, hoặc tuần đang chọn)
   const openNewMenuModal = async (presetStartDate) => {

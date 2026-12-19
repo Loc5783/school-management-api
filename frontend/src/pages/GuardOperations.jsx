@@ -60,22 +60,22 @@ export default function GuardOperations() {
   const role = storedUser.role || '';
   const isManager = ['admin', 'principal'].includes(role);
   const isSupervisor = isGeneralSupervisorTeacher(storedUser);
-  const canOperateGate = ['guard', 'admin', 'principal'].includes(role);
+  const isGateBoothStaff = role === 'guard';
+  const canOperateGate = isGateBoothStaff;
   const canResolveEmergency = ['guard', 'admin', 'principal'].includes(role) || isSupervisor;
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTabParam = searchParams.get('tab');
 
-  // NOTE: Chỉ cho phép vào tab 'gate' và 'deliveries' khi có quyền vận hành cổng để Tổng phụ trách không mở vào khung trống.
+  // NOTE: Tách rõ các tab thao tác bốt trực cổng (chỉ dành cho Bảo vệ) và các tab giám sát an ninh (BGH / Tổng phụ trách).
   const allowedTabs = useMemo(() => [
     'overview',
-    ...(canOperateGate ? ['gate'] : []),
-    'visitors',
+    ...(isGateBoothStaff ? ['gate'] : []),
+    ...(!isSupervisor ? ['visitors'] : []),
     'incidents',
-    'handover',
-    ...(canOperateGate ? ['deliveries'] : []),
+    ...(isGateBoothStaff ? ['handover', 'deliveries'] : []),
     'emergency',
     ...(isManager ? ['reports'] : [])
-  ], [canOperateGate, isManager]);
+  ], [isGateBoothStaff, isSupervisor, isManager]);
 
   const activeTab = allowedTabs.includes(currentTabParam) ? currentTabParam : 'overview';
 
@@ -494,17 +494,17 @@ export default function GuardOperations() {
   const canOpenPickups = (canOperateGate || isManager) && isRouteAllowedByTenant('/pickups');
   const canOpenTimekeeping = isRouteAllowedByTenant('/timekeeping');
   const tabs = useMemo(() => [
-    ['overview', 'Tổng quan ca trực', 'grid'],
-    ...(canOperateGate ? [['gate', 'Học sinh & QR', 'attendance']] : []),
-    ['visitors', 'Khách ra vào', 'users'],
-    ...(canOperateGate ? [['deliveries', 'Giao nhận hàng', 'card']] : []),
+    ['overview', isGateBoothStaff ? 'Tổng quan ca trực' : 'Tổng quan an ninh', 'grid'],
+    ...(isGateBoothStaff ? [['gate', 'Đón trả tại cổng', 'attendance']] : []),
+    ...(!isSupervisor ? [['visitors', 'Khách ra vào', 'users']] : []),
+    ...(isGateBoothStaff ? [['deliveries', 'Giao nhận hàng', 'card']] : []),
     ['incidents', 'Sự cố an ninh', 'alertCircle'],
-    ['handover', 'Bàn giao ca', 'clock'],
+    ...(isGateBoothStaff ? [['handover', 'Bàn giao ca', 'clock']] : []),
     ['emergency', 'Khẩn cấp', 'shield'],
-    ...(isManager ? [['reports', 'Báo cáo cổng', 'chart']] : [])
-  ], [canOperateGate, isManager]);
+    ...(isManager ? [['reports', 'Báo cáo an ninh', 'chart']] : [])
+  ], [isGateBoothStaff, isSupervisor, isManager]);
 
-  return <AppShell title="Trực cổng trường" subtitle="Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn." actions={<label className="guard-date-filter">Ngày trực<input type="date" value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
+  return <AppShell title={isGateBoothStaff ? 'Trực cổng trường' : 'Giám sát An ninh & Sự cố cổng'} subtitle={isGateBoothStaff ? 'Kiểm soát khách ra vào, sự cố an ninh, xử lý khẩn cấp và bàn giao ca an toàn.' : 'Theo dõi tình hình an ninh cổng trường, khách ra vào, sự cố và cảnh báo khẩn cấp.'} actions={<label className="guard-date-filter">Ngày xem<input type="date" value={date} onChange={(event) => { setDate(event.target.value); setGatePage(1); setState((old) => ({ ...old, error: '', success: '' })); }} /></label>}>
     {state.error && <div className="form-error guard-notice">{state.error}</div>}
     {state.success && <div className="timekeeping-notice success guard-notice">{state.success}</div>}
     {liveScanBanner && (

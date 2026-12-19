@@ -538,14 +538,16 @@ export default function SchoolCampusManagement() {
               <Icon name="clock" size={15} />
               <span>Giờ đón trả &amp; Quy tắc trường</span>
             </button>
-            <button
-              type="button"
-              className={activeTab === 'overview' ? 'active' : ''}
-              onClick={() => switchTab('overview')}
-            >
-              <Icon name="shield" size={15} />
-              <span>Gói phần mềm &amp; Webhook</span>
-            </button>
+            {isHqAdmin && (
+              <button
+                type="button"
+                className={activeTab === 'overview' ? 'active' : ''}
+                onClick={() => switchTab('overview')}
+              >
+                <Icon name="shield" size={15} />
+                <span>Gói phần mềm &amp; Webhook</span>
+              </button>
+            )}
           </div>
         )}
 

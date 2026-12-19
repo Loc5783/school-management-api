@@ -61,8 +61,9 @@ export default function CheckInStation() {
   }
 
   const canMonitorSchoolBoard = ['admin', 'principal', 'hr'].includes(role) && isTenantModuleEnabled('hr');
-  const canOpenDevices = ['admin', 'principal', 'hr'].includes(role) && isRouteAllowedByTenant('/devices');
-  const canOpenHrApprovals = ['admin', 'principal', 'hr'].includes(role) && isRouteAllowedByTenant('/hr');
+  const canOpenDevices = ['admin', 'hr'].includes(role) && isRouteAllowedByTenant('/devices');
+  const canOpenHrApprovals = ['admin', 'hr'].includes(role) && isRouteAllowedByTenant('/hr');
+  const hasPersonalTimekeeping = role !== 'admin';
 
   const activeTab = canMonitorSchoolBoard && requestedTab === 'daily' ? 'daily' : 'kiosk';
 
@@ -86,9 +87,11 @@ export default function CheckInStation() {
               <Icon name="clipboardCheck" size={15} /> Duyệt đơn công bù
             </Link>
           )}
-          <Link className="button button-primary" to="/profile?tab=timekeeping">
-            <Icon name="clock" size={15} /> Chấm công cá nhân của tôi
-          </Link>
+          {hasPersonalTimekeeping && (
+            <Link className="button button-primary" to="/profile?tab=timekeeping">
+              <Icon name="clock" size={15} /> Chấm công cá nhân của tôi
+            </Link>
+          )}
         </div>
       }
     >

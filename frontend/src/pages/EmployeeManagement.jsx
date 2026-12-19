@@ -620,16 +620,16 @@ export default function EmployeeManagement() {
   }, [showForm, canManageHr, form.employeeCode, editingEmployee]);
 
   useEffect(() => {
-    const allowed = [
-      'employees',
-      ...(hasTimekeeping && !isVicePrincipalUser ? ['timekeeping', 'corrections'] : []),
-      ...(canApproveTimekeeping && hasTimekeeping ? ['devices'] : []),
-      ...(canReviewHr && !isVicePrincipalUser ? ['audit'] : []),
-      ...(canReviewHr ? ['staffing'] : []),
-      ...(canManageHr && hasStudentTransfer ? ['transfers'] : []),
-      ...(canManageHr && hasNotifications ? ['internal'] : []),
-      ...(canReviewHr ? ['leave'] : [])
-    ];
+    const allowed = isVicePrincipalUser
+      ? ['leave', 'staffing']
+      : [
+          'employees',
+          ...(canManageHr && hasTimekeeping ? ['timekeeping', 'devices'] : []),
+          ...(canApproveTimekeeping && hasTimekeeping ? ['corrections'] : []),
+          ...(canReviewHr ? ['audit', 'staffing', 'leave'] : []),
+          ...(canManageHr && hasStudentTransfer ? ['transfers'] : []),
+          ...(canManageHr && hasNotifications ? ['internal'] : [])
+        ];
     setTab(allowed.includes(initialTab) ? initialTab : isVicePrincipalUser ? 'leave' : 'employees');
   }, [initialTab, canManageHr, canReviewHr, canApproveTimekeeping, isVicePrincipalUser, role, hasTimekeeping, hasStudentTransfer, hasNotifications]);
 
@@ -1269,66 +1269,91 @@ export default function EmployeeManagement() {
   };
 
   // Gom 9 tab rời rạc xuống đúng 4 nhóm chức năng chính để giao diện gọn trong 1 màn hình (1366x768 & Mobile)
-  const hrNavGroups = [
-    {
-      id: 'roster',
-      label: '1. Hồ sơ & Phân công',
-      icon: 'users',
-      subTabs: [
-        ['employees', `Hồ sơ nhân sự (${employees.length})`, 'users'],
-        ...(canReviewHr ? [['staffing', 'Phân công & Lịch dạy', 'classes']] : []),
-        ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : [])
-      ]
-    },
-    ...(hasTimekeeping && !isVicePrincipalUser
-      ? [
+  const hrNavGroups = isVicePrincipalUser
+    ? [
         {
-          id: 'timekeeping_hub',
-          label: '2. Chấm công & Thiết bị',
-          icon: 'clock',
-          subTabs: [
-            ['timekeeping', 'Chấm công ngày', 'clock'],
-            ...(canApproveTimekeeping ? [['devices', 'Máy chấm công', 'shield']] : [])
-          ]
-        }
-      ]
-      : []),
-    ...(canReviewHr || (hasTimekeeping && !isVicePrincipalUser)
-      ? [
-        {
-          id: 'approvals',
-          label: isVicePrincipalUser
-            ? '2. Nghỉ phép Giáo viên & Nhân sự'
-            : `3. Đơn bù công & Nghỉ phép${pendingCorrections.length ? ` (${pendingCorrections.length})` : ''}`,
+          id: 'vp_leave',
+          label: 'Đơn nghỉ phép & Cảnh báo thiếu GV',
           icon: 'calendar',
-          subTabs: [
-            ...(hasTimekeeping && !isVicePrincipalUser ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']] : []),
-            ...(canReviewHr ? [['leave', 'Đơn nghỉ phép', 'calendar']] : [])
-          ]
-        }
-      ]
-      : []),
-    ...((canManageHr && hasNotifications) || (canReviewHr && !isVicePrincipalUser)
-      ? [
+          subTabs: [['leave', 'Đơn nghỉ phép', 'calendar']]
+        },
         {
-          id: 'logs',
-          label: '4. Thông báo & Nhật ký',
-          icon: 'fileText',
-          subTabs: [
-            ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
-            ...(canReviewHr && !isVicePrincipalUser ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
-          ]
+          id: 'vp_staffing',
+          label: 'Phân công & Lịch dạy lớp',
+          icon: 'classes',
+          subTabs: [['staffing', 'Phân công & Lịch dạy', 'classes']]
         }
       ]
-      : [])
-  ].filter((g) => g.subTabs.length > 0);
+    : [
+        {
+          id: 'roster',
+          label: '1. Hồ sơ & Phân công',
+          icon: 'users',
+          subTabs: [
+            ['employees', `Hồ sơ nhân sự (${employees.length})`, 'users'],
+            ...(canReviewHr ? [['staffing', 'Phân công & Lịch dạy', 'classes']] : []),
+            ...(canManageHr && hasStudentTransfer ? [['transfers', 'Chuyển lớp học sinh', 'students']] : [])
+          ]
+        },
+        ...(canManageHr && hasTimekeeping
+          ? [
+              {
+                id: 'timekeeping_hub',
+                label: '2. Chấm công & Thiết bị',
+                icon: 'clock',
+                subTabs: [
+                  ['timekeeping', 'Chấm công ngày', 'clock'],
+                  ['devices', 'Máy chấm công', 'shield']
+                ]
+              }
+            ]
+          : []),
+        ...(canReviewHr || (canApproveTimekeeping && hasTimekeeping)
+          ? [
+              {
+                id: 'approvals',
+                label: `${canManageHr && hasTimekeeping ? '3' : '2'}. Đơn bù công & Nghỉ phép${
+                  pendingCorrections.length ? ` (${pendingCorrections.length})` : ''
+                }`,
+                icon: 'calendar',
+                subTabs: [
+                  ...(canApproveTimekeeping && hasTimekeeping
+                    ? [['corrections', `Đơn bù công (${pendingCorrections.length})`, 'clock']]
+                    : []),
+                  ...(canReviewHr ? [['leave', 'Đơn nghỉ phép', 'calendar']] : [])
+                ]
+              }
+            ]
+          : []),
+        ...((canManageHr && hasNotifications) || canReviewHr
+          ? [
+              {
+                id: 'logs',
+                label: `${canManageHr && hasTimekeeping ? '4' : '3'}. ${
+                  canManageHr ? 'Thông báo & Nhật ký' : 'Nhật ký bảo mật HR'
+                }`,
+                icon: 'fileText',
+                subTabs: [
+                  ...(canManageHr && hasNotifications ? [['internal', 'Thông báo nội bộ', 'bell']] : []),
+                  ...(canReviewHr ? [['audit', 'Nhật ký & Quyền dữ liệu', 'fileText']] : [])
+                ]
+              }
+            ]
+          : [])
+      ].filter((g) => g.subTabs.length > 0);
 
   const activeHrGroup =
     hrNavGroups.find((g) => g.subTabs.some(([subKey]) => subKey === tab)) || hrNavGroups[0];
 
   return (
     <AppShell
-      title={isBranchLocked ? 'Nhân sự Phân hiệu' : 'Quản trị Nhân sự'}
+      title={
+        isVicePrincipalUser
+          ? 'Nghỉ phép Giáo viên & Phân công Lớp'
+          : isBranchLocked
+            ? 'Nhân sự Phân hiệu'
+            : 'Quản trị Nhân sự'
+      }
       actions={(
         <div className="toolbar-buttons">
           <button type="button" className="button button-secondary" onClick={load} disabled={loading}>
@@ -1372,20 +1397,22 @@ export default function EmployeeManagement() {
               })}
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12.5, padding: '4px 6px' }}>
-              <span style={{ padding: '4px 10px', borderRadius: 999, background: '#F2FCE2', border: '1px solid #BCE784', fontWeight: 700, color: '#166534' }}>
-                Đang làm: {activeCount}/{employees.length}
-              </span>
-              {pendingCorrections.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => changeTab('corrections')}
-                  style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', fontWeight: 800, color: '#92400E', cursor: 'pointer', fontSize: 12.5 }}
-                >
-                  Chờ duyệt bù công: {pendingCorrections.length}
-                </button>
-              )}
-            </div>
+            {!isVicePrincipalUser && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12.5, padding: '4px 6px' }}>
+                <span style={{ padding: '4px 10px', borderRadius: 999, background: '#F2FCE2', border: '1px solid #BCE784', fontWeight: 700, color: '#166534' }}>
+                  Đang làm: {activeCount}/{employees.length}
+                </span>
+                {pendingCorrections.length > 0 && canApproveTimekeeping && (
+                  <button
+                    type="button"
+                    onClick={() => changeTab('corrections')}
+                    style={{ padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', border: '1px solid #FCD34D', fontWeight: 800, color: '#92400E', cursor: 'pointer', fontSize: 12.5 }}
+                  >
+                    Chờ duyệt bù công: {pendingCorrections.length}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {activeHrGroup && activeHrGroup.subTabs.length > 1 && (
