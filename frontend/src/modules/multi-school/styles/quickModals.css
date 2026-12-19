@@ -231,6 +231,22 @@
   gap: 8px;
 }
 
+.sa-live-avail-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1.4;
+}
+
+.sa-live-avail-hint.is-ok {
+  color: #15803D !important;
+}
+
+.sa-live-avail-hint.is-error {
+  color: #DC2626 !important;
+}
+
 @media (max-width: 640px) {
   .sa-quick-grid-2,
   .sa-quick-grid-3,

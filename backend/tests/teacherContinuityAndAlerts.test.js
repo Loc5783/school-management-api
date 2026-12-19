@@ -335,14 +335,20 @@ describe('Cảnh báo Giáo viên Nghỉ làm & Xử lý Thiếu Dữ liệu L�
 
     // Phụ huynh gửi đơn xin nghỉ cho bé ở lớp Mầm A3 (trống toàn bộ GV) -> Tổng phụ trách vẫn nhận được thông báo để xử lý thay!
     await Notification.deleteMany({});
+    const nextWorkDate = (() => {
+      const d = new Date();
+      d.setDate(d.getDate() + 2);
+      if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+      return d.toISOString().slice(0, 10);
+    })();
     const studentCritical = await Student.findOne({ tenantId: tenantA._id, studentCode: 'HS-A-002' }).lean();
     await request(app)
       .post('/api/attendance/leave-requests')
       .set('Authorization', `Bearer ${tokenParentA}`)
       .send({
         studentId: studentCritical._id.toString(),
-        startDate: '2026-12-18',
-        endDate: '2026-12-18',
+        startDate: nextWorkDate,
+        endDate: nextWorkDate,
         reason: 'Gia đình đưa bé đi tiêm chủng định kỳ'
       })
       .expect(201);

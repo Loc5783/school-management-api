@@ -257,7 +257,7 @@ export default function QuickCreateSchoolModal({
                     }
                   />
                   {currentAdminUser.length >= 3 && userCheck.checked && (
-                    <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: userCheck.available ? '#15803D' : '#DC2626' }}>
+                    <span className={`sa-live-avail-hint ${userCheck.available ? 'is-ok' : 'is-error'}`}>
                       {userCheck.available ? '✓ ' : '✗ '}{userCheck.message}
                       {!userCheck.available && userCheck.suggestedUsername && (
                         <button
@@ -269,7 +269,7 @@ export default function QuickCreateSchoolModal({
                           Dùng @{userCheck.suggestedUsername}
                         </button>
                       )}
-                    </small>
+                    </span>
                   )}
                 </label>
 

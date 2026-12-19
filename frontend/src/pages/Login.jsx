@@ -345,7 +345,7 @@ export default function Login() {
                     setUsername(event.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Nhập tên tài khoản, Email (hoặc SĐT phụ huynh)"
+                  placeholder="Tên tài khoản, Email hoặc SĐT"
                   required
                 />
               </span>

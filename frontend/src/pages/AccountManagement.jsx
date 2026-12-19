@@ -1632,7 +1632,11 @@ export default function AccountManagement() {
                   <button
                     type="submit"
                     className="button button-primary"
-                    disabled={saving}
+                    disabled={
+                      saving ||
+                      (Boolean(form.username.trim()) && availability.username.checked && !availability.username.available) ||
+                      (Boolean(form.email.trim()) && availability.email.checked && !availability.email.available)
+                    }
                   >
                     <Icon name="check" size={16} />
                     {saving

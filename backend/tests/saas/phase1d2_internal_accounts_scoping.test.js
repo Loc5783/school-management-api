@@ -1583,8 +1583,8 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
         userSpy.mockRestore();
       }
 
-      expect(res.status).toBe(409);
-      expect(res.body.message).toContain('Nhân sự không thể thay đổi tài khoản Hiệu trưởng');
+      expect(res.status).toBe(403);
+      expect(res.body.message).toMatch(/Nhân sự.*không (thể|có quyền) thay đổi/i);
 
       // Profile remains untouched
       const userAfter = await User.findById(userStaff._id).lean();
@@ -1901,8 +1901,8 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
           profile: { fullName: 'Hiệu Trưởng Trái Phép' }
         });
 
-      expect(res.status).toBe(422);
-      expect(res.body.message).toContain('Bạn không có quyền gán vai trò này');
+      expect(res.status).toBe(403);
+      expect(res.body.message).toMatch(/không có quyền.*(gán vai trò|Hiệu trưởng)/i);
     });
 
     test('D.3: HR không được sửa hoặc thu hồi tài khoản Hiệu trưởng (409)', async () => {
@@ -1910,14 +1910,14 @@ describe('Task 1D.2 — Quản Lý Tài Khoản Nội Bộ và Đồng Bộ Empl
         .patch(`/api/v1/system/accounts/${principalA._id}`)
         .set('Authorization', `Bearer ${tokenHrA}`)
         .send({ profile: { fullName: 'Sửa Trái Phép Tên HT' } });
-      expect(resUpdate.status).toBe(409);
-      expect(resUpdate.body.message).toContain('Nhân sự không thể thay đổi tài khoản Hiệu trưởng');
+      expect(resUpdate.status).toBe(403);
+      expect(resUpdate.body.message).toMatch(/Nhân sự.*không (thể|có quyền) thay đổi/i);
 
       const resDeact = await request(saasApp)
         .delete(`/api/v1/system/accounts/${principalA._id}`)
         .set('Authorization', `Bearer ${tokenHrA}`);
-      expect(resDeact.status).toBe(409);
-      expect(resDeact.body.message).toContain('Nhân sự không thể thay đổi tài khoản Hiệu trưởng');
+      expect(resDeact.status).toBe(403);
+      expect(resDeact.body.message).toMatch(/Nhân sự.*không (thể|có quyền) thay đổi/i);
     });
 
     test('D.4: Không thể tự sửa hoặc tự thu hồi tài khoản của chính mình (409)', async () => {

@@ -588,7 +588,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   onChange={(e) => setForm({ ...form, username: e.target.value.replace(/\s+/g, '') })}
                 />
                 {form.username.trim() && liveAvail.username.checked && (
-                  <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: liveAvail.username.available ? '#15803d' : '#dc2626' }}>
+                  <span className={`sa-live-avail-hint ${liveAvail.username.available ? 'is-ok' : 'is-error'}`}>
                     {liveAvail.username.available ? '✓ ' : '✗ '}{liveAvail.username.message}
                     {!liveAvail.username.available && liveAvail.username.suggestedUsername && (
                       <button
@@ -600,7 +600,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                         Dùng @{liveAvail.username.suggestedUsername}
                       </button>
                     )}
-                  </small>
+                  </span>
                 )}
               </label>
 
@@ -649,9 +649,9 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
                 {form.email.trim() && liveAvail.email.checked && (
-                  <small style={{ display: 'block', marginTop: 4, fontWeight: 700, color: liveAvail.email.available ? '#15803d' : '#dc2626' }}>
+                  <span className={`sa-live-avail-hint ${liveAvail.email.available ? 'is-ok' : 'is-error'}`}>
                     {liveAvail.email.available ? '✓ ' : '✗ '}{liveAvail.email.message}
-                  </small>
+                  </span>
                 )}
               </label>
 
