@@ -65,6 +65,7 @@ const BLOOD_TYPE_OPTIONS = ["", "A", "B", "AB", "O", "A+", "A-", "B+", "B-", "AB
 
 const empty = {
   studentCode: "",
+  attendanceCardId: "",
   identityCode: "",
   healthInsuranceCode: "",
   bloodType: "",
@@ -222,6 +223,7 @@ export default function StudentForm() {
         setForm((old) => ({
           ...old,
           ...data,
+          attendanceCardId: data.attendanceCardId || "",
           identityCode: data.identityCode || "",
           healthInsuranceCode: data.healthInsuranceCode || "",
           bloodType: data.bloodType || "",
@@ -318,7 +320,12 @@ export default function StudentForm() {
         "dietaryNote",
         "mealProvisionMode",
       ];
-      const managerFields = [...teacherCreateFields, "admissionDate", "schoolYear"];
+      const managerFields = [
+        ...teacherCreateFields,
+        "attendanceCardId",
+        "admissionDate",
+        "schoolYear",
+      ];
       const fields = manager
         ? managerFields
         : editing
@@ -497,6 +504,23 @@ export default function StudentForm() {
                 onChange={(e) => set("studentCode", e.target.value)}
               />
             </label>
+            {manager && (
+              <label>
+                Mã thẻ từ điểm danh / đón trả (RFID)
+                <input
+                  maxLength="40"
+                  placeholder="Quẹt thẻ từ lên đầu đọc USB hoặc nhập mã thẻ (VD: 0008451923)"
+                  value={form.attendanceCardId || ""}
+                  onChange={(e) => set("attendanceCardId", e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    // Đầu đọc thẻ từ USB HID tự bắn phím Enter sau khi đọc xong UID -> chặn gửi sớm form
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                    }
+                  }}
+                />
+              </label>
+            )}
             <label>
               Mã định danh học sinh
               <input

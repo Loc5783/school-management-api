@@ -1707,6 +1707,33 @@ async function uploadBiometricFace(req, res) {
   }
 }
 
+async function updateStudentAttendanceCard(req, res) {
+  try {
+    const tenantId = assertTenantContext(req);
+    await ensureReqTenantForDevice(req, tenantId);
+    const { assignStudentAttendanceCard } = require('../services/studentRfidCardService');
+    const updated = await assignStudentAttendanceCard({
+      req,
+      tenantId,
+      studentId: req.params.studentId,
+      attendanceCardId: req.body?.attendanceCardId
+    });
+    return res.json({
+      success: true,
+      data: updated,
+      message: updated.attendanceCardId
+        ? `Đã gán thẻ từ "${updated.attendanceCardId}" cho học sinh ${updated.fullName}!`
+        : `Đã gỡ mã thẻ từ khỏi hồ sơ học sinh ${updated.fullName}.`
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      success: false,
+      code: err.code || 'STUDENT_CARD_UPDATE_FAILED',
+      message: err.message || 'Không thể cập nhật mã thẻ từ cho học sinh.'
+    });
+  }
+}
+
 async function removeBiometricFace(req, res) {
   try {
     const tenantId = assertTenantContext(req);
@@ -2068,6 +2095,7 @@ module.exports = {
   pruneDeviceInactiveSlots,
   unlockDeviceDoor,
   uploadBiometricFace,
+  updateStudentAttendanceCard,
   removeBiometricFace,
   pushSingleBiometricPerson,
   downloadConnectorPackage,

@@ -3,6 +3,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import BiometricFaceCameraModal from './BiometricFaceCameraModal';
+import StudentRfidAssignModal from './timekeeping/StudentRfidAssignModal';
 import CrossSubnetScanHintCard from './timekeeping/CrossSubnetScanHintCard';
 import { CROSS_SUBNET_AUTO_TOKEN } from '../utils/crossSubnetScanHelper';
 import { compressFaceImageUnder200KB } from '../utils/facePhotoCompressor';
@@ -167,6 +168,7 @@ export default function TimekeepingDevicePanel() {
     activeStaffCount: 0,
     activeStudentCount: 0,
     withBiometricFaceCount: 0,
+    withStudentCardCount: 0,
     reclaimableInactiveCount: 0,
     storedOnDevicesCount: 0,
     unmatchedOnDevicesCount: 0
@@ -237,6 +239,7 @@ export default function TimekeepingDevicePanel() {
   const [unmatchedLinkChoice, setUnmatchedLinkChoice] = useState({});
   const [linkingExtKey, setLinkingExtKey] = useState('');
   const [cameraTarget, setCameraTarget] = useState(null);
+  const [studentCardTarget, setStudentCardTarget] = useState(null);
 
   // Hộp xác nhận an toàn trước khi đẩy toàn bộ / xóa / mở cửa
   const [confirmState, setConfirmState] = useState(null);
@@ -2292,12 +2295,14 @@ export default function TimekeepingDevicePanel() {
           </div>
 
           <div className="hik-kpi-card hik-kpi-rose">
-            <p className="hik-kpi-label">Ảnh khuôn mặt sẵn sàng trên Web</p>
-            <p className="hik-kpi-value">{kpi.withBiometricFaceCount} ảnh khuôn mặt</p>
+            <p className="hik-kpi-label">Khuôn mặt (NS) &amp; Thẻ từ (HS)</p>
+            <p className="hik-kpi-value">
+              {kpi.withBiometricFaceCount} mặt • {kpi.withStudentCardCount || 0} thẻ từ
+            </p>
             <p className="hik-kpi-sub">
               {kpi.reclaimableInactiveCount > 0
                 ? `${kpi.reclaimableInactiveCount} hồ sơ đã nghỉ có thể dọn khỏi máy`
-                : 'Ảnh chân dung chuẩn < 200KB để đồng bộ xuống máy'}
+                : 'Nhân sự quét Khuôn mặt (<200KB) • Học sinh quét Thẻ từ'}
             </p>
           </div>
         </div>
@@ -3276,7 +3281,7 @@ export default function TimekeepingDevicePanel() {
               Danh Sách Hồ Sơ Trên Web &amp; Đồng Bộ Xuống Máy ({pagination.totalItems} hồ sơ)
             </h3>
             <p>
-              Danh sách Học sinh &amp; Nhân sự của phân hiệu trên phần mềm Web. Bấm <strong>&ldquo;Chụp Camera&rdquo;</strong> hoặc <strong>&ldquo;Chọn ảnh&rdquo;</strong> để gắn ảnh khuôn mặt chuẩn <code>&lt; 200KB</code>, sau đó bấm <strong>&ldquo;Đồng bộ xuống máy&rdquo;</strong>.
+              <strong>Nhân sự</strong> sử dụng <strong>Ảnh khuôn mặt</strong> (<code>&lt; 200KB</code>); <strong>Học sinh</strong> sử dụng <strong>Thẻ từ RFID</strong> để điểm danh &amp; đón trả an toàn (không chụp ảnh khuôn mặt học sinh).
             </p>
             <div
               style={{
@@ -3295,7 +3300,7 @@ export default function TimekeepingDevicePanel() {
             >
               <Icon name="shield" size={14} />
               <span>
-                Lưu ý pháp lý (Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP): Chỉ tải lên &amp; đồng bộ ảnh khuôn mặt khi Nhà trường đã có xác nhận đồng ý của Phụ huynh (đối với trẻ em) hoặc Nhân sự phục vụ điểm danh tại trường.
+                Tuân thủ Luật 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP: Học sinh điểm danh bằng mã Thẻ từ phi sinh trắc học; chỉ thu thập ảnh khuôn mặt Nhân sự khi có xác nhận đồng ý.
               </span>
             </div>
           </div>
@@ -3339,9 +3344,9 @@ export default function TimekeepingDevicePanel() {
                 setRosterPage(1);
               }}
             >
-              <option value="ALL">Tất cả trạng thái ảnh</option>
-              <option value="WITH_FACE">Đã có ảnh khuôn mặt</option>
-              <option value="MISSING_FACE">Chưa có ảnh khuôn mặt</option>
+              <option value="ALL">Tất cả Ảnh mặt (NS) / Thẻ từ (HS)</option>
+              <option value="WITH_FACE">Đã có Ảnh mặt / Thẻ từ</option>
+              <option value="MISSING_FACE">Chưa gắn Ảnh mặt / Thẻ từ</option>
             </select>
 
             <input
@@ -3354,7 +3359,7 @@ export default function TimekeepingDevicePanel() {
                   setRosterPage(1);
                 }
               }}
-              placeholder="Tìm mã NV/HS, họ tên, lớp..."
+              placeholder="Tìm mã NV/HS, mã thẻ từ, họ tên, lớp..."
             />
 
             <button type="submit" className="hik-btn hik-btn-secondary hik-btn-sm">
@@ -3369,7 +3374,7 @@ export default function TimekeepingDevicePanel() {
               <tr>
                 <th>Mã chấm công</th>
                 <th>Họ tên &amp; Lớp / Bộ phận</th>
-                <th>Ảnh Khuôn Mặt Chấm Công</th>
+                <th>Khuôn Mặt (NS) / Thẻ Từ (HS)</th>
                 <th>Trạng thái trên máy</th>
                 <th style={{ textAlign: 'right' }}>Đồng bộ Web → Máy</th>
               </tr>
@@ -3414,48 +3419,76 @@ export default function TimekeepingDevicePanel() {
                       </td>
 
                       <td>
-                        <div className="hik-face-cell">
-                          {item.hasBiometricFace && item.faceDataUrl ? (
-                            <span className="hik-face-ready-badge">
-                              <img src={item.faceDataUrl} alt={`Face ${item.fullName}`} />
-                              <span>Đã có ảnh ({item.faceSizeKB}KB)</span>
-                            </span>
-                          ) : (
-                            <span className="hik-face-empty-badge">Chưa có ảnh mặt</span>
-                          )}
-
-                          {canManageSync && (
-                            <>
+                        {item.subjectType === 'STUDENT' ? (
+                          <div className="hik-face-cell">
+                            {item.attendanceCardId ? (
+                              <span
+                                className="hik-face-ready-badge"
+                                style={{ padding: '4px 10px', gap: 6 }}
+                                title="Mã thẻ từ RFID gắn cho học sinh"
+                              >
+                                <Icon name="card" size={14} />
+                                <span>Thẻ từ: {item.attendanceCardId}</span>
+                              </span>
+                            ) : (
+                              <span className="hik-face-empty-badge">Chưa gắn thẻ từ</span>
+                            )}
+                            {canManageSync && (
                               <button
                                 type="button"
-                                className="hik-btn hik-btn-primary hik-btn-sm"
+                                className="hik-btn hik-btn-secondary hik-btn-sm"
                                 disabled={Boolean(busyMode)}
-                                onClick={() => setCameraTarget(item)}
+                                onClick={() => setStudentCardTarget(item)}
                               >
-                                <Icon name="camera" size={13} />
-                                <span>Chụp Camera</span>
+                                <Icon name="card" size={13} />
+                                <span>{item.attendanceCardId ? 'Đổi thẻ từ' : 'Gán thẻ từ'}</span>
                               </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="hik-face-cell">
+                            {item.hasBiometricFace && item.faceDataUrl ? (
+                              <span className="hik-face-ready-badge">
+                                <img src={item.faceDataUrl} alt={`Face ${item.fullName}`} />
+                                <span>Đã có ảnh ({item.faceSizeKB}KB)</span>
+                              </span>
+                            ) : (
+                              <span className="hik-face-empty-badge">Chưa có ảnh mặt</span>
+                            )}
 
-                              <label className="hik-btn hik-btn-secondary hik-btn-sm">
-                                <Icon name="upload" size={13} />
-                                <span>
-                                  {busyMode === 'upload'
-                                    ? 'Đang nén...'
-                                    : item.hasBiometricFace
-                                      ? 'Đổi ảnh'
-                                      : 'Chọn ảnh'}
-                                </span>
-                                <input
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp"
-                                  hidden
+                            {canManageSync && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="hik-btn hik-btn-primary hik-btn-sm"
                                   disabled={Boolean(busyMode)}
-                                  onChange={(e) => handleFileUploadForPerson(item, e)}
-                                />
-                              </label>
-                            </>
-                          )}
-                        </div>
+                                  onClick={() => setCameraTarget(item)}
+                                >
+                                  <Icon name="camera" size={13} />
+                                  <span>Chụp Camera</span>
+                                </button>
+
+                                <label className="hik-btn hik-btn-secondary hik-btn-sm">
+                                  <Icon name="upload" size={13} />
+                                  <span>
+                                    {busyMode === 'upload'
+                                      ? 'Đang nén...'
+                                      : item.hasBiometricFace
+                                        ? 'Đổi ảnh'
+                                        : 'Chọn ảnh'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    hidden
+                                    disabled={Boolean(busyMode)}
+                                    onChange={(e) => handleFileUploadForPerson(item, e)}
+                                  />
+                                </label>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td>
@@ -3635,8 +3668,28 @@ export default function TimekeepingDevicePanel() {
         </section>
       )}
 
-      {/* ─── MODAL CHỤP CAMERA & NÉN ẢNH KHUÔN MẶT (<200KB) ─── */}
-      {cameraTarget && (
+      {/* ─── MODAL QUẸT / GÁN THẺ TỪ RFID CHO HỌC SINH ─── */}
+      {studentCardTarget && (
+        <StudentRfidAssignModal
+          key={`student-card:${studentCardTarget.subjectId}`}
+          studentTarget={studentCardTarget}
+          canSyncDevice={devices.length > 0 && canManageSync}
+          onClose={() => setStudentCardTarget(null)}
+          onSaved={async (updated, shouldPush, msg) => {
+            showToast(msg || 'Đã cập nhật mã thẻ từ cho học sinh!', 'success');
+            await loadOverview();
+            if (shouldPush) {
+              await handlePushSinglePerson({
+                ...studentCardTarget,
+                attendanceCardId: updated?.attendanceCardId || ''
+              });
+            }
+          }}
+        />
+      )}
+
+      {/* ─── MODAL CHỤP CAMERA & NÉN ẢNH KHUÔN MẶT (<200KB — CHỈ DÀNH CHO NHÂN SỰ) ─── */}
+      {cameraTarget && cameraTarget.subjectType === 'EMPLOYEE' && (
         <BiometricFaceCameraModal
           key={`${cameraTarget.subjectType}:${cameraTarget.subjectId}`}
           target={cameraTarget}

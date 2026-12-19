@@ -119,6 +119,7 @@ router.post('/connector-grant', roleCheck(['admin', 'principal', 'hr']), deviceC
 router.post('/devices/connector-enrich-scan', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.enrichConnectorLanScan);
 
 router.get('/biometric-overview', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.getBiometricOverview);
+router.put('/student-cards/:studentId', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.updateStudentAttendanceCard);
 router.put('/biometric-faces/:subjectType/:subjectId', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.uploadBiometricFace);
 router.delete('/biometric-faces/:subjectType/:subjectId', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.removeBiometricFace);
 router.post('/biometric-faces/:subjectType/:subjectId/push', roleCheck(['admin', 'principal', 'hr']), deviceCtrl.pushSingleBiometricPerson);

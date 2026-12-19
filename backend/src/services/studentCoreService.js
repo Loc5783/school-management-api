@@ -61,6 +61,7 @@ const serializeStudent = (student, role, mode = 'detail') => {
         exitDate: raw.exitDate || null,
         status: raw.status,
         avatar: raw.avatar || '',
+        attendanceCardId: raw.attendanceCardId || '',
         createdAt: raw.createdAt,
         updatedAt: raw.updatedAt
     };

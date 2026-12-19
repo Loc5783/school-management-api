@@ -437,8 +437,9 @@ async function loadTenantBiometricContext(tenantId, options = {}) {
     const isActive = ['enrolled', 'temporarily_absent'].includes(stu.status);
     const isReclaimableInactive = ['withdrawn', 'transferred', 'graduated'].includes(stu.status) && Boolean(personCode);
 
+    const cleanStudentCardId = stu.attendanceCardId ? String(stu.attendanceCardId).trim().toUpperCase() : '';
     const altCodes = [
-      stu.attendanceCardId ? String(stu.attendanceCardId).trim().toUpperCase() : '',
+      cleanStudentCardId,
       stu.faceProfileId ? String(stu.faceProfileId).trim().toUpperCase() : '',
       personCode ? personCode.replace(/[^A-Z0-9]/g, '') : ''
     ].filter(Boolean);
@@ -455,6 +456,8 @@ async function loadTenantBiometricContext(tenantId, options = {}) {
       userId: null,
       mappingSubjectId: String(stu._id),
       personCode,
+      attendanceCardId: cleanStudentCardId,
+      hasAttendanceCard: Boolean(cleanStudentCardId),
       altCodes,
       username: '',
       fullName: stu.fullName,
@@ -909,12 +912,14 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
 
   const filteredActiveRoster = enrichedActiveRoster.filter((item) => {
     if (subjectFilter !== 'ALL' && item.subjectType !== subjectFilter) return false;
-    if (faceFilter === 'WITH_FACE' && !item.hasBiometricFace) return false;
-    if (faceFilter === 'MISSING_FACE' && item.hasBiometricFace) return false;
+    const hasAuthCredential =
+      item.subjectType === 'STUDENT' ? Boolean(item.hasAttendanceCard) : Boolean(item.hasBiometricFace);
+    if (faceFilter === 'WITH_FACE' && !hasAuthCredential) return false;
+    if (faceFilter === 'MISSING_FACE' && hasAuthCredential) return false;
     if (syncStatusFilter === 'ON_DEVICE' && !item.isOnDevice) return false;
     if (syncStatusFilter === 'NOT_ON_DEVICE' && item.isOnDevice) return false;
     if (search) {
-      const hay = `${item.personCode} ${item.fullName} ${item.roleOrClassLabel} ${item.campus}`.toLowerCase();
+      const hay = `${item.personCode} ${item.attendanceCardId || ''} ${item.fullName} ${item.roleOrClassLabel} ${item.campus}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
@@ -1018,7 +1023,8 @@ async function getBiometricOverview(tenantId, query = {}, sanitizeDeviceFn = (d)
       activeWithCodeCount: activeWithCode.length,
       activeStaffCount: activeWithCode.filter((x) => x.subjectType === 'EMPLOYEE').length,
       activeStudentCount: activeWithCode.filter((x) => x.subjectType === 'STUDENT').length,
-      withBiometricFaceCount: activeWithFace.length,
+      withBiometricFaceCount: activeWithCode.filter((x) => x.subjectType === 'EMPLOYEE' && x.hasBiometricFace).length,
+      withStudentCardCount: activeWithCode.filter((x) => x.subjectType === 'STUDENT' && x.hasAttendanceCard).length,
       reclaimableInactiveCount: reclaimableInactive.length,
       storedOnDevicesCount: Math.max(totalStoredOnDevices, deviceStoredPeople.length),
       unmatchedOnDevicesCount
@@ -1719,8 +1725,10 @@ async function syncSmartToDevices(
         existingOnDev && String(existingOnDev.name || '').trim() === expectedSanitizedName
       );
       const noFaceUpdateNeeded = !faceDoc || alreadySyncedFaceOnThisDevice;
+      const noCardUpdateNeeded =
+        !target.attendanceCardId || Number(existingOnDev?.numOfCard || 0) > 0;
 
-      if (useDelta && nameUnchanged && noFaceUpdateNeeded) {
+      if (useDelta && nameUnchanged && noFaceUpdateNeeded && noCardUpdateNeeded) {
         syncedUsers += 1;
         skippedUnchangedCount += 1;
         if (target.subjectType === 'EMPLOYEE') syncedStaffCount += 1;
@@ -1735,6 +1743,7 @@ async function syncSmartToDevices(
         const pushRes = await hikvisionIsapiService.upsertPersonAndFaceOnDevice(config, {
           personCode: target.personCode,
           fullName: target.fullName,
+          cardNo: target.attendanceCardId || '',
           faceBuffer: faceBuf,
           existingOnDevice: existingOnDev
         });
@@ -2065,6 +2074,7 @@ async function pushSinglePersonToCampusDevices(tenantId, {
       const pushRes = await hikvisionIsapiService.upsertPersonAndFaceOnDevice(config, {
         personCode: target.personCode,
         fullName: target.fullName,
+        cardNo: target.attendanceCardId || '',
         faceBuffer: faceBuf
       });
 
@@ -2348,6 +2358,7 @@ async function prepareConnectorDeviceTask(
       subjectId: t.subjectId,
       personCode: t.personCode,
       fullName: t.fullName,
+      cardNo: t.attendanceCardId || '',
       imageBase64: t.faceProfileDoc?.imageBase64 || '',
       alreadySyncedOnDevice: Boolean(
         t.faceProfileDoc &&

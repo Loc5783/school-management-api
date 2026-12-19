@@ -306,7 +306,19 @@ const ingestDeviceEvent = async (input) => {
   let resolvedEmployeeName = '';
 
   if (!userId && !studentId && externalPersonId && tenantId) {
-    const resolved = await resolvePersonIdentity({ tenantId, externalPersonId, deviceObjectId });
+    let resolved = await resolvePersonIdentity({ tenantId, externalPersonId, deviceObjectId });
+    const rawCardCandidate = rawPayload?.cardNo ? String(rawPayload.cardNo).trim() : '';
+    if (
+      resolved.mappingStatus === 'UNMAPPED' &&
+      rawCardCandidate &&
+      rawCardCandidate.toUpperCase() !== String(externalPersonId).trim().toUpperCase()
+    ) {
+      resolved = await resolvePersonIdentity({
+        tenantId,
+        externalPersonId: rawCardCandidate,
+        deviceObjectId
+      });
+    }
     userId = resolved.userId;
     studentId = resolved.studentId;
     subjectType = resolved.subjectType;

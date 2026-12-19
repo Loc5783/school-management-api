@@ -1161,7 +1161,7 @@ async function downloadDeviceFaceBuffer(deviceConfig, rawFaceUrl) {
  * - Nếu chưa có trên máy: gọi `POST /ISAPI/AccessControl/UserInfo/Record?format=json` (fallback sang Modify / SetUp).
  * - Nếu có `faceBuffer` hợp lệ (<= 200KB): nạp lên thư viện FDLib (`PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json`).
  */
-async function upsertPersonAndFaceOnDevice(deviceConfig, { personCode, fullName, faceBuffer = null, existingOnDevice = null }) {
+async function upsertPersonAndFaceOnDevice(deviceConfig, { personCode, fullName, cardNo = '', faceBuffer = null, existingOnDevice = null }) {
   const cleanCode = String(personCode || '').replace(/[\u0000-\u001F\u007F]+/g, '').trim().slice(0, 32);
   if (!cleanCode) {
     throw new HikvisionError('Thiếu mã chấm công (personCode) khi đồng bộ xuống máy', 'MISSING_PERSON_CODE', 400);
@@ -1241,7 +1241,38 @@ async function upsertPersonAndFaceOnDevice(deviceConfig, { personCode, fullName,
   }
 
   let faceSynced = Boolean(foundExisting && Number(foundExisting.numOfFace) > 0);
+  let cardSynced = Boolean(foundExisting && Number(foundExisting.numOfCard) > 0);
   let faceRejectedReason = null;
+
+  const cleanCardNo = String(cardNo || '').replace(/[\u0000-\u001F\u007F\s]+/g, '').trim().slice(0, 32);
+  if (userSynced && cleanCardNo) {
+    const cardPayload = {
+      CardInfo: {
+        employeeNo: cleanCode,
+        cardNo: cleanCardNo,
+        cardType: 'normalCard'
+      }
+    };
+    try {
+      await sendIsapiRequest(deviceConfig, {
+        method: 'PUT',
+        path: '/ISAPI/AccessControl/CardInfo/SetUp?format=json',
+        body: cardPayload
+      });
+      cardSynced = true;
+    } catch {
+      try {
+        await sendIsapiRequest(deviceConfig, {
+          method: 'POST',
+          path: '/ISAPI/AccessControl/CardInfo/Record?format=json',
+          body: cardPayload
+        });
+        cardSynced = true;
+      } catch {
+        // Một số dòng máy chỉ quản lý mã thẻ qua employeeNo/ánh xạ trung tâm
+      }
+    }
+  }
 
   if (userSynced && Buffer.isBuffer(faceBuffer) && faceBuffer.length > 0 && faceBuffer.length <= MAX_HIKVISION_FACE_BYTES) {
     const boundary = `----HikvisionFaceSyncBoundary${crypto.randomBytes(6).toString('hex')}`;
@@ -1298,6 +1329,7 @@ async function upsertPersonAndFaceOnDevice(deviceConfig, { personCode, fullName,
   return {
     success: userSynced,
     faceSynced,
+    cardSynced,
     faceRejectedReason,
     preservedBiometrics: Boolean(foundExisting)
   };

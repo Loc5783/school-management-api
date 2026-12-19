@@ -5,6 +5,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
+import StudentRfidAssignModal from '../components/timekeeping/StudentRfidAssignModal';
 import {
   changeStudentStatus,
   deleteStudent,
@@ -91,7 +92,9 @@ export default function StudentDetail() {
   const role = getStoredUser()?.role || '';
   const manager = ['admin', 'principal'].includes(role);
   const canTransfer = ['admin', 'hr', 'principal'].includes(role);
+  const canAssignRfidCard = ['admin', 'hr', 'principal'].includes(role);
   const canUpdateHealth = ['admin', 'principal', 'teacher'].includes(role);
+  const [showRfidModal, setShowRfidModal] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [statusReasonModal, setStatusReasonModal] = useState(null);
@@ -634,6 +637,24 @@ export default function StudentDetail() {
                 <h3>Thông tin tổng quan</h3>
                 <dl>
                   <dt>Mã ID học sinh</dt><dd><strong>{student.studentCode || '—'}</strong></dd>
+                  <dt>Thẻ từ đón trả (RFID)</dt>
+                  <dd style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {student.attendanceCardId ? (
+                      <strong style={{ color: '#15803d' }}>{student.attendanceCardId}</strong>
+                    ) : (
+                      <span style={{ color: '#64748b' }}>Chưa gắn thẻ từ</span>
+                    )}
+                    {canAssignRfidCard && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        style={{ minHeight: 26, padding: '0 9px', fontSize: 12 }}
+                        onClick={() => setShowRfidModal(true)}
+                      >
+                        <Icon name="card" size={13} /> {student.attendanceCardId ? 'Đổi thẻ' : 'Gán thẻ từ'}
+                      </button>
+                    )}
+                  </dd>
                   <dt>Tên thân mật ở nhà</dt><dd>{student.nickname || '—'}</dd>
                   <dt>Mã định danh</dt><dd>{student.identityCode || '—'}</dd>
                   <dt>Số thẻ BHYT</dt><dd><strong>{student.healthInsuranceCode || 'Chưa cập nhật'}</strong></dd>
@@ -1346,6 +1367,19 @@ export default function StudentDetail() {
                 </form>
               </div>,
               document.body
+            )}
+            {showRfidModal && student && (
+              <StudentRfidAssignModal
+                studentTarget={student}
+                canSyncDevice={false}
+                onClose={() => setShowRfidModal(false)}
+                onSaved={async (updated, _shouldPush, msg) => {
+                  setStudent((prev) =>
+                    prev ? { ...prev, attendanceCardId: updated?.attendanceCardId || '' } : prev
+                  );
+                  setNotice(msg || 'Đã cập nhật mã thẻ từ đón trả cho học sinh!');
+                }}
+              />
             )}
           </>
         )}

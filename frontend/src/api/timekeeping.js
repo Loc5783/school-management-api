@@ -67,6 +67,8 @@ export const unlockTimekeepingDeviceDoor = (id, doorNo = 1) =>
 
 export const uploadBiometricFacePhoto = (subjectType, subjectId, payload) =>
   api.put(`/timekeeping/biometric-faces/${subjectType}/${subjectId}`, payload);
+export const updateStudentAttendanceCard = (studentId, attendanceCardId) =>
+  api.put(`/timekeeping/student-cards/${studentId}`, { attendanceCardId });
 export const deleteBiometricFacePhoto = (subjectType, subjectId) =>
   api.delete(`/timekeeping/biometric-faces/${subjectType}/${subjectId}`);
 export const pushSingleBiometricPerson = (subjectType, subjectId, payload = {}) =>

@@ -916,10 +916,13 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
       const cleanName = sanitizeHikvisionPersonName(item.fullName, cleanCode);
       const existing = existingMap.get(cleanCode) || null;
 
+      const cleanCardNo = String(item.cardNo || '').replace(/[\u0000-\u001F\u007F\s]+/g, '').trim().slice(0, 32);
+
       if (
         fastDelta &&
         existing &&
         String(existing.name || '').trim() === cleanName &&
+        (!cleanCardNo || Number(existing.numOfCard || 0) > 0) &&
         (!item.imageBase64 || (item.alreadySyncedOnDevice && Number(existing.numOfFace) > 0))
       ) {
         syncedUsers += 1;
@@ -974,6 +977,35 @@ async function pushRosterAndFacesToDevice(cfg, { expectedSerial = '', targets = 
           numOfFP: existing?.numOfFP || 0,
           numOfFace: existing?.numOfFace || 0
         });
+
+        if (cleanCardNo) {
+          const cardBody = {
+            CardInfo: {
+              employeeNo: cleanCode,
+              cardNo: cleanCardNo,
+              cardType: 'normalCard'
+            }
+          };
+          try {
+            await sendIsapiDigest(cfg, {
+              method: 'PUT',
+              path: '/ISAPI/AccessControl/CardInfo/SetUp?format=json',
+              body: cardBody
+            });
+            const snapCard = existingMap.get(cleanCode);
+            if (snapCard) snapCard.numOfCard = Math.max(1, Number(snapCard.numOfCard || 0));
+          } catch {
+            try {
+              await sendIsapiDigest(cfg, {
+                method: 'POST',
+                path: '/ISAPI/AccessControl/CardInfo/Record?format=json',
+                body: cardBody
+              });
+              const snapCard = existingMap.get(cleanCode);
+              if (snapCard) snapCard.numOfCard = Math.max(1, Number(snapCard.numOfCard || 0));
+            } catch { /* ignore */ }
+          }
+        }
 
         if (item.imageBase64) {
           const faceBuf = Buffer.from(item.imageBase64, 'base64');

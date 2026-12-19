@@ -359,6 +359,10 @@ StudentSchema.index({ tenantId: 1, 'parents.userId': 1 });
 // Chuẩn hóa các trường Enum & ràng buộc Phụ huynh 1 chính (isPrimary) trước khi kiểm tra CSDL
 StudentSchema.pre('validate', function () {
     this.ethnicity = normalizeEthnicity(this.ethnicity);
+    if (this.attendanceCardId !== undefined) {
+        const cleanCard = String(this.attendanceCardId || '').replace(/[\u0000-\u001F\u007F\s]+/g, '').trim().toUpperCase();
+        this.attendanceCardId = cleanCard || undefined;
+    }
     if (Array.isArray(this.parents) && this.parents.length > 0) {
         let primaryAssigned = false;
         this.parents.forEach((parent) => {
