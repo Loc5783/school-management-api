@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import MonthPickerInput from '../components/ui/MonthPickerInput';
 import {
   getAccountingReport,
   getAccountingPeriod,
@@ -173,12 +174,12 @@ export default function AccountingReport() {
           <div className="accounting-report-actions">
             <label>
               Chọn tháng
-              <input
-                type="month"
+              <MonthPickerInput
                 value={month}
                 onChange={(event) => {
                   if (event.target.value) setMonth(event.target.value);
                 }}
+                required
               />
             </label>
             <button type="button" className="button button-secondary" onClick={handleExport} disabled={exporting || loading}>

@@ -34,6 +34,8 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import DatePickerInput from '../components/ui/DatePickerInput';
+import MonthPickerInput from '../components/ui/MonthPickerInput';
 import { TuitionAdjustmentModal, TuitionPaymentModal } from '../modules/finance';
 import Icon from '../components/Icon';
 import FeeSchedulePanel from '../components/FeeSchedulePanel';
@@ -2281,8 +2283,7 @@ export default function FinanceManagement() {
                   >
                     ‹ Tháng trước
                   </button>
-                  <input
-                    type="month"
+                  <MonthPickerInput
                     aria-label="Chọn tháng áp dụng biểu phí"
                     value={periodToMonthInput(filters.period)}
                     onChange={(event) => {
@@ -2476,8 +2477,7 @@ export default function FinanceManagement() {
             <form className="student-form-grid" onSubmit={submitInvoices}>
               <label>
                 Tháng thu học phí *
-                <input
-                  type="month"
+                <MonthPickerInput
                   value={periodToMonthInput(form.period)}
                   onChange={(e) => {
                     const nextPeriod = monthInputToPeriod(e.target.value);
@@ -2574,8 +2574,7 @@ export default function FinanceManagement() {
 
               <label>
                 Hạn thanh toán *
-                <input
-                  type="date"
+                <DatePickerInput
                   value={form.dueDate}
                   onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
                   required
@@ -2714,8 +2713,7 @@ export default function FinanceManagement() {
                   <div className="student-form-grid" style={{ padding: 0 }}>
                     <label>
                       Tháng điểm danh dùng đối soát
-                      <input
-                        type="month"
+                      <MonthPickerInput
                         value={periodToMonthInput(form.creditPeriod)}
                         onChange={(e) => {
                           const nextCredit = monthInputToPeriod(e.target.value);
@@ -3109,8 +3107,7 @@ export default function FinanceManagement() {
               <div className="student-form-grid">
                 <label>
                   Tháng thu
-                  <input
-                    type="month"
+                  <MonthPickerInput
                     value={periodToMonthInput(bulkItem.period)}
                     onChange={(e) => {
                       const nextPeriod = monthInputToPeriod(e.target.value);

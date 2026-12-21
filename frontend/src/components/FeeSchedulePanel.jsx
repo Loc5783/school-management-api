@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { deleteFeeSchedule, getFeeSchedules, saveFeeSchedule } from '../api/finance';
 import CurrencyInput from './ui/CurrencyInput';
+import DatePickerInput from './ui/DatePickerInput';
 import './FeeSchedulePanel.css';
 
 const archivedClassTagStyle = {
@@ -224,12 +225,7 @@ export default function FeeSchedulePanel({
         </label>
         <label>
           Hạn đóng tiền dự kiến *
-          <input
-            type="date"
-            required
-            value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-          />
+          <DatePickerInput required value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
         </label>
         <label>
           Học phí chính

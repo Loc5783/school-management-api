@@ -6,6 +6,7 @@ import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
 import Icon from '../components/Icon';
 import StudentRfidAssignModal from '../components/timekeeping/StudentRfidAssignModal';
+import MonthPickerInput from '../components/ui/MonthPickerInput';
 import {
   changeStudentStatus,
   deleteStudent,
@@ -820,12 +821,11 @@ export default function StudentDetail() {
                   <form className="student-form" onSubmit={handleSaveGrowth} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', marginBottom: '14px', padding: '14px', borderRadius: '12px', background: '#F4FCE6', border: '1.5px solid #BCE784', boxShadow: 'none' }}>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
                       Tháng đo *
-                      <input
-                        type="month"
+                      <MonthPickerInput
                         required
                         value={growthForm.month}
                         onChange={(e) => setGrowthForm({ ...growthForm, month: e.target.value })}
-                        style={{ width: '100%', marginTop: '5px', fontSize: '14.5px' }}
+                        style={{ width: '100%', marginTop: '5px' }}
                       />
                     </label>
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>

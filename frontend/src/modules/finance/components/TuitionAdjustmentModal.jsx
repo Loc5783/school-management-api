@@ -5,6 +5,7 @@
  */
 import { createPortal } from 'react-dom';
 import CurrencyInput from '../../../components/ui/CurrencyInput';
+import DatePickerInput from '../../../components/ui/DatePickerInput';
 import '../styles/financeModals.css';
 
 /**
@@ -273,8 +274,7 @@ export default function TuitionAdjustmentModal({
                     <div className="kx-fin-form-grid" style={{ paddingTop: 8, borderTop: '1px dashed #E5DEC9' }}>
                       <label className="kx-fin-field">
                         <span>Ngày chi thực tế</span>
-                        <input
-                          type="date"
+                        <DatePickerInput
                           max={maxPaidDate}
                           value={adjustmentForm.paidDate}
                           onChange={(event) => onChangeAdjustment({ paidDate: event.target.value })}

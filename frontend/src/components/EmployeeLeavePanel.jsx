@@ -9,6 +9,7 @@ import { getEmployeeLeaves, getEmployeeLeaveOverview, reviewEmployeeLeave } from
 import LeaveReviewModal from './hr/LeaveReviewModal';
 import LeaveShortageAlertBar from './hr/LeaveShortageAlertBar';
 import { LEAVE_TYPE_LABEL, formatLeaveDateVi } from './hr/leaveUiHelpers';
+import DatePickerInput from './ui/DatePickerInput';
 
 const today = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -144,7 +145,13 @@ export default function EmployeeLeavePanel({ canApprove, onOpenStaffing }) {
             </label>
             <label style={FILTER_LABEL_STYLE}>
               Ngày kiểm tra lớp
-              <input type="date" value={date} onChange={(event) => setDate(event.target.value)} style={FILTER_INPUT_STYLE} />
+              <DatePickerInput
+                required
+                value={date}
+                onChange={(event) => {
+                  if (event.target.value) setDate(event.target.value);
+                }}
+              />
             </label>
           </div>
         </div>

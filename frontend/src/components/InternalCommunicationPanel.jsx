@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getInternalOverview, publishMonthlyTimesheet, sendInternalAnnouncement } from '../api/hr';
 import { generateClientId, getStoredTenant, getStoredUser } from '../utils/storage';
+import MonthPickerInput from './ui/MonthPickerInput';
 
 const roles = { admin: 'Quản trị', principal: 'Hiệu trưởng', teacher: 'Giáo viên', accountant: 'Kế toán', chef: 'Nhà bếp', guard: 'Bảo vệ', hr: 'Nhân sự' };
 const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour12: false }) : '';
@@ -86,7 +87,7 @@ export default function InternalCommunicationPanel() {
                 ))}
             </select>
           </label>
-          <label>Tháng công<input type="month" required max={maxPeriod} value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
+          <label>Tháng công<MonthPickerInput required max={maxPeriod} value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
           <div className="internal-full form-actions"><button className="button button-primary" disabled={busy}>Gửi bảng công</button></div>
         </form>
       )}

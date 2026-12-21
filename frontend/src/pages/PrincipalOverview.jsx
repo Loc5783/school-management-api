@@ -4,6 +4,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
+import MonthPickerInput from '../components/ui/MonthPickerInput';
 import { getExecutiveSummary } from '../api/reports';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
@@ -194,12 +195,12 @@ export default function PrincipalOverview() {
           {!isVPMode && (
             <label className="bgh-month-picker" title="Chọn tháng xem báo cáo tài chính & quỹ lương">
               <span>Kỳ báo cáo:</span>
-              <input
-                type="month"
+              <MonthPickerInput
                 value={selectedMonth}
                 onChange={(e) => {
                   if (e.target.value) setSelectedMonth(e.target.value);
                 }}
+                required
               />
             </label>
           )}

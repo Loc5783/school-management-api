@@ -1,0 +1,293 @@
+/**
+ * @fileoverview Giao diện chuẩn Tiếng Việt 100% cho bộ chọn Tháng/Năm (MonthPickerInput)
+ * và Ngày/Tháng/Năm (DatePickerInput), đồng bộ bảng màu Kindexa, không phụ thuộc ngôn ngữ trình duyệt.
+ */
+
+.kx-vi-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+  min-width: 155px;
+}
+
+.kx-vi-picker-trigger {
+  width: 100%;
+  min-height: 43px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid #d5dec9;
+  background: #fffdf8;
+  color: #162419;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  font-variant-numeric: tabular-nums;
+}
+
+.kx-vi-picker-trigger:hover:not(:disabled) {
+  border-color: #237b3d;
+  background: #ffffff;
+}
+
+.kx-vi-picker-trigger.is-open,
+.kx-vi-picker-trigger:focus-visible {
+  outline: none;
+  border-color: #1f7a3e;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(31, 122, 62, 0.16);
+}
+
+.kx-vi-picker-trigger:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  background: #f3f4f0;
+}
+
+.kx-vi-picker-text.is-placeholder {
+  color: #718072;
+  font-weight: 500;
+}
+
+.kx-vi-picker-icon {
+  color: #36523c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kx-vi-picker-trigger.is-open .kx-vi-picker-icon {
+  color: #1f7a3e;
+}
+
+.kx-vi-picker-hidden-input {
+  position: absolute;
+  inset: auto 0 0 50%;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
+
+/* Khung Popover nổi qua Portal (không bị cắt bởi overflow:hidden) */
+.kx-vi-picker-popover {
+  position: fixed;
+  z-index: 1000050;
+  background: #ffffff;
+  border: 1.5px solid #cfdBC2;
+  border-radius: 15px;
+  box-shadow: 0 16px 38px rgba(18, 38, 23, 0.18), 0 3px 10px rgba(18, 38, 23, 0.08);
+  padding: 12px;
+  color: #162419;
+  user-select: none;
+}
+
+.kx-vi-picker-popover.is-month {
+  width: 276px;
+}
+
+.kx-vi-picker-popover.is-date {
+  width: 296px;
+}
+
+.kx-vi-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eef2e8;
+}
+
+.kx-vi-picker-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #14532d;
+}
+
+.kx-vi-picker-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid #dce5d3;
+  background: #f8fbf4;
+  color: #1b4328;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.kx-vi-picker-nav-btn:hover:not(:disabled) {
+  background: #e9f7ed;
+  border-color: #237b3d;
+}
+
+.kx-vi-picker-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Lưới 12 tháng Tiếng Việt */
+.kx-vi-month-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.kx-vi-month-cell {
+  min-height: 38px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: #f7faf3;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kx-vi-month-cell:hover:not(:disabled):not(.is-selected) {
+  background: #e7f6ec;
+  border-color: #86efac;
+  color: #14532d;
+}
+
+.kx-vi-month-cell.is-current:not(.is-selected) {
+  border-color: #237b3d;
+  color: #15803d;
+  background: #f0fdf4;
+}
+
+.kx-vi-month-cell.is-selected {
+  background: #1f7a3e;
+  border-color: #1f7a3e;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(31, 122, 62, 0.28);
+}
+
+.kx-vi-month-cell:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Lưới Lịch Ngày T2..CN Tiếng Việt */
+.kx-vi-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 5px;
+  text-align: center;
+}
+
+.kx-vi-weekdays span {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #556b58;
+  padding: 3px 0;
+}
+
+.kx-vi-weekdays span:last-child {
+  color: #b91c1c;
+}
+
+.kx-vi-day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.kx-vi-day-cell {
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.kx-vi-day-cell.is-outside {
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.kx-vi-day-cell:hover:not(:disabled):not(.is-selected) {
+  background: #e7f6ec;
+  color: #14532d;
+}
+
+.kx-vi-day-cell.is-today:not(.is-selected) {
+  border-color: #237b3d;
+  color: #15803d;
+  font-weight: 800;
+  background: #f0fdf4;
+}
+
+.kx-vi-day-cell.is-selected {
+  background: #1f7a3e;
+  border-color: #1f7a3e;
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.kx-vi-day-cell:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.kx-vi-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #eef2e8;
+}
+
+.kx-vi-picker-link-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kx-vi-picker-link-btn.is-clear {
+  color: #64748b;
+}
+
+.kx-vi-picker-link-btn.is-clear:hover {
+  background: #f1f5f9;
+  color: #b91c1c;
+}
+
+.kx-vi-picker-link-btn.is-today {
+  color: #15803d;
+  background: #eefbf2;
+  border-color: #bbf7d0;
+  margin-left: auto;
+}
+
+.kx-vi-picker-link-btn.is-today:hover {
+  background: #dcfce7;
+}
