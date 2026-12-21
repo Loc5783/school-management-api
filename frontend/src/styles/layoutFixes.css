@@ -186,3 +186,41 @@ html body .kx-inline-checkbox-label input[type='checkbox'] {
   display: inline-block !important;
   accent-color: #237B3D;
 }
+
+/* 9. [P2-8] Màn <= 768px (500px & 375px): đổi nhãn "Bảng 3 cột" thành "Theo nhóm" và chống tràn ngang 375px */
+.akb-label-mobile {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .akb-label-desktop {
+    display: none !important;
+  }
+
+  .akb-label-mobile {
+    display: inline !important;
+  }
+}
+
+@media (max-width: 480px) {
+  html body .akb-toolbar,
+  html body .akb-toolbar-left,
+  html body .akb-toolbar-right {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  html body .akb-search-box,
+  html body .akb-class-select {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
+  html body .student-filters select,
+  html body .student-filters .search-box {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+}

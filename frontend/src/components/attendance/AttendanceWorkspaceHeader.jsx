@@ -178,9 +178,11 @@ export default function AttendanceWorkspaceHeader({
               type="button"
               className={`akb-view-btn ${viewMode === 'board' ? 'active' : ''}`}
               onClick={() => onViewModeChange('board')}
-              title="Chế độ Bảng 3 cột trực quan"
+              title="Chế độ thẻ phân nhóm trạng thái"
             >
-              <Icon name="grid" size={14} /> Bảng 3 cột
+              <Icon name="grid" size={14} />
+              <span className="akb-label-desktop">Bảng 3 cột</span>
+              <span className="akb-label-mobile">Theo nhóm</span>
             </button>
             <button
               type="button"
