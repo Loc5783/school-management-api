@@ -1366,7 +1366,17 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
           detail: 'Chủ động gửi thông báo nhắc gia hạn hợp đồng năm tiếp theo cho nhà trường.'
         });
       }
-      if (stu.enrolledCount >= Math.round(quotas.maxStudents * 0.9)) {
+      if (stu.enrolledCount >= quotas.maxStudents) {
+        alerts.push({
+          severity: 'critical',
+          category: 'quota',
+          schoolId: t._id,
+          schoolCode: t.code,
+          schoolName: t.name,
+          title: 'Đã đạt hạn mức, không thể thêm học sinh',
+          detail: `Đang sử dụng ${stu.enrolledCount}/${quotas.maxStudents} học sinh (100% hạn mức gói — cần nâng hạn mức trước khi tiếp nhận thêm học sinh).`
+        });
+      } else if (stu.enrolledCount >= Math.round(quotas.maxStudents * 0.9)) {
         alerts.push({
           severity: 'warning',
           category: 'quota',
