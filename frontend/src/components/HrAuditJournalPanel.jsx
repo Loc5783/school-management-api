@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getHrAudit, getHrAuditEntry, getHrAuditOptions } from '../api/hr';
 import Icon from './Icon';
+import ActorAutocompleteFilter from './audit/ActorAutocompleteFilter';
 import { getVietnamToday } from '../utils/dateHelpers';
 import {
   OPERATION_META,
@@ -960,20 +961,15 @@ export default function HrAuditJournalPanel() {
             </select>
           </label>
 
-          <label className="audit-field">
-            Chọn đích danh người thao tác
-            <select
-              value={draft.actorId}
-              onChange={(e) => applyInstantFilter({ actorId: e.target.value })}
-            >
-              <option value="">Tất cả tài khoản ({filteredActors.length})</option>
-              {filteredActors.map((actor) => (
-                <option key={actor._id} value={actor._id}>
-                  {actor.fullName} — {resolveRoleLabelVi(actor.role, actor.roleLabel)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="audit-field">
+            <span>Chọn đích danh người thao tác</span>
+            <ActorAutocompleteFilter
+              actors={filteredActors}
+              selectedActorId={draft.actorId}
+              resolveRoleLabel={resolveRoleLabelVi}
+              onSelectActor={(nextActorId) => applyInstantFilter({ actorId: nextActorId })}
+            />
+          </div>
 
           <label className="audit-field">
             Nhóm nghiệp vụ / Dữ liệu
