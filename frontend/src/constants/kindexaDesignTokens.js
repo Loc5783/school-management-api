@@ -41,7 +41,8 @@ export const KINDEXA_DESIGN_TOKENS = Object.freeze({
 
 export const KINDEXA_ASSETS = Object.freeze({
   logos: {
-    appIconRounded: '/brand/logo/app_icon_rounded_512.png',
+    appIconRounded: '/brand/logo/app_icon_rounded.svg',
+    appIconPng512: '/brand/logo/app_icon_rounded_512.png',
     appIconSvg: '/brand/logo/app_icon_rounded.svg',
     mascotGlass: '/brand/logo/mascot_glass_512.png',
     horizontalLightSvg: '/brand/logo/logo_horizontal_light.svg',

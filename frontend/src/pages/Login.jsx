@@ -197,6 +197,9 @@ export default function Login() {
             alt="Biểu tượng Kindexa"
             width={42}
             height={42}
+            loading="eager"
+            fetchPriority="high"
+            decoding="sync"
           />
           <div>
             <strong>Kindexa</strong>
@@ -223,6 +226,7 @@ export default function Login() {
               width={196}
               height={196}
               loading="eager"
+              fetchPriority="high"
               decoding="async"
             />
           </div>

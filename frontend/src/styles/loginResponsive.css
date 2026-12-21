@@ -102,6 +102,19 @@
   color: #52616E;
 }
 
+/* [P2-7] Khoảng thở rõ ràng giữa cụm Logo Kindexa và nhãn "ĐỒNG BỘ WEB & MOBILE APP" ở 1440x900 */
+@media (min-width: 960px) {
+  .login-page-refresh.hn-login-meadow .hn-login-top-lockup {
+    margin-bottom: 20px !important;
+  }
+
+  .login-page-refresh.hn-login-meadow .presentation-copy .login-story-label {
+    display: inline-flex;
+    margin-top: 4px;
+    margin-bottom: 10px;
+  }
+}
+
 /* Tăng độ tương phản cho 3 dòng điểm nhấn phía trên nền đồi cỏ ở Desktop */
 .login-page-refresh.hn-login-meadow .login-highlights {
   position: relative;
