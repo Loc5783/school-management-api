@@ -45,6 +45,10 @@ const {
     normalizeMedicalDeclaration,
     normalizeDietaryDeclaration
 } = require('../utils/healthDeclarationNormalizer');
+const {
+    evaluateClassroomCapacityAndStaffingWarnings,
+    evaluateStudentEnrollmentWarnings
+} = require('../utils/preschoolEnrollmentStandards');
 
 const VALID_DIETARY_RESTRICTIONS = new Set([
     'vegetarian',
@@ -498,7 +502,19 @@ const createStudent = async (req, res) => {
             await audit(req, 'STUDENT_CREATED', created, {}, { studentCode: created.studentCode, status }, session);
             return created;
         });
-        res.status(201).json({ success: true, message: 'Thêm học sinh thành công', data: serializeStudent(student, req.user.role) });
+        const enrollmentWarnings = evaluateStudentEnrollmentWarnings({
+            birthDate: student.birthDate,
+            foodTexture: student.foodTexture,
+            classroom,
+            addingCount: isClassroomCountedStatus(status) ? 1 : 0,
+            customStandards: req.tenant?.config?.preschoolStandards || null
+        });
+        res.status(201).json({
+            success: true,
+            message: 'Thêm học sinh thành công',
+            data: serializeStudent(student, req.user.role),
+            enrollmentWarnings
+        });
     } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
@@ -780,7 +796,21 @@ const updateStudent = async (req, res) => {
             await audit(req, 'STUDENT_UPDATED', updated, {}, { changedFields: Object.keys(updates).filter((key) => key !== 'updatedBy') }, session);
             return updated;
         });
-        res.json({ success: true, message: 'Cập nhật học sinh thành công', data: serializeStudent(student, req.user.role) });
+        const effectiveClsForWarn = target || (student.classroomId
+            ? await Classroom.findOne({ _id: student.classroomId, ...tenantFilter }).lean()
+            : null);
+        const enrollmentWarnings = evaluateStudentEnrollmentWarnings({
+            birthDate: student.birthDate,
+            foodTexture: student.foodTexture,
+            classroom: effectiveClsForWarn,
+            customStandards: req.tenant?.config?.preschoolStandards || null
+        });
+        res.json({
+            success: true,
+            message: 'Cập nhật học sinh thành công',
+            data: serializeStudent(student, req.user.role),
+            enrollmentWarnings
+        });
     } catch (err) { logUnexpectedControllerError(err); return respondError(res, err); }
 };
 
@@ -1118,6 +1148,36 @@ const previewExcelImport = async (req, res) => {
             parsedResult.totalErrors += exceededMessages.length;
         }
 
+        const customStandards = req.tenant?.config?.preschoolStandards || null;
+        let ageOrTextureMismatchCount = 0;
+        for (const row of parsedResult.rows) {
+            if (!row.isValid) continue;
+            const rowCls = row.resolvedClassroomId ? classMap.get(String(row.resolvedClassroomId)) : null;
+            const rowWarns = evaluateStudentEnrollmentWarnings({
+                birthDate: row.birthDate,
+                foodTexture: row.foodTexture || 'regular',
+                classroom: rowCls
+                    ? { ...rowCls, statistics: { ...(rowCls.statistics || {}), currentStudents: 0 } }
+                    : null,
+                customStandards
+            }).filter((w) => w.code === 'AGE_CLASSROOM_MISMATCH' || w.code === 'INFANT_REGULAR_RICE_TEXTURE_RISK');
+            row.enrollmentWarnings = rowWarns;
+            if (rowWarns.length > 0) ageOrTextureMismatchCount += 1;
+        }
+
+        const classroomStandardWarnings = [];
+        for (const [clsId, addingCount] of incomingByClass.entries()) {
+            const cls = classMap.get(clsId);
+            if (!cls) continue;
+            const prospective = Number(cls.statistics?.currentStudents || 0) + addingCount;
+            classroomStandardWarnings.push(
+                ...evaluateClassroomCapacityAndStaffingWarnings(cls, {
+                    prospectiveStudents: prospective,
+                    customStandards
+                })
+            );
+        }
+
         return res.json({
             success: true,
             data: {
@@ -1129,6 +1189,8 @@ const previewExcelImport = async (req, res) => {
                 classSummary,
                 capacityWarning,
                 capacityExceeded,
+                ageOrTextureMismatchCount,
+                classroomStandardWarnings,
                 ...parsedResult
             }
         });
@@ -2095,12 +2157,21 @@ const transferStudentClassroom = async (req, res) => {
                 );
             }
 
+            const enrollmentWarnings = evaluateStudentEnrollmentWarnings({
+                birthDate: updatedStudent.birthDate,
+                foodTexture: updatedStudent.foodTexture,
+                classroom: targetClassUpdated || toClassroom,
+                customStandards: req.tenant?.config?.preschoolStandards || null
+            });
+
             const responsePayload = {
                 success: true,
                 message: `Đã chuyển học sinh ${studentDoc.fullName} sang lớp ${toClassroom.name} thành công.`,
+                enrollmentWarnings,
                 data: {
                     student: serializeStudent(updatedStudent, req.user.role),
-                    transferHistory: historyEntry
+                    transferHistory: historyEntry,
+                    enrollmentWarnings
                 }
             };
 

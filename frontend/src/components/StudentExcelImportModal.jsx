@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Icon from './Icon';
+import EnrollmentStandardWarnings from './students/EnrollmentStandardWarnings';
 import StudentPagination from './StudentPagination';
 import { downloadExcelTemplate, previewExcelImport, confirmExcelImport } from '../api/students';
 import { getStoredUser } from '../utils/storage';
@@ -675,6 +676,22 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                         <Icon name="alertCircle" size={16} />
                         <span>{previewData.capacityWarning} {previewData.capacityExceeded ? '(Không thể nhập khi vượt quá sĩ số)' : ''}</span>
                       </div>
+                    )}
+                    {((previewData.ageOrTextureMismatchCount || 0) > 0 ||
+                      (previewData.classroomStandardWarnings?.length || 0) > 0) && (
+                      <EnrollmentStandardWarnings
+                        warnings={[
+                          ...(previewData.ageOrTextureMismatchCount > 0
+                            ? [
+                                {
+                                  code: 'BATCH_AGE_MISMATCH',
+                                  message: `Có ${previewData.ageOrTextureMismatchCount} dòng học sinh có độ tuổi lệch quá ±6 tháng so với khối lớp hoặc trẻ < 18 tháng để "Cơm thường" (xem chi tiết từng dòng bên dưới — không tự động chuyển lớp).`
+                                }
+                              ]
+                            : []),
+                          ...(previewData.classroomStandardWarnings || [])
+                        ]}
+                      />
                     )}
                   </div>
 

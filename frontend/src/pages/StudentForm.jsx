@@ -7,6 +7,8 @@ import { ForbiddenPage, NotFoundPage } from "../components/routing/RouteStatusPa
 import Icon from "../components/Icon";
 import StudentExcelImportModal from "../components/StudentExcelImportModal";
 import ParentalConsentFields from "../components/students/ParentalConsentFields";
+import EnrollmentStandardWarnings from "../components/students/EnrollmentStandardWarnings";
+import { evaluateStudentEnrollmentWarnings } from "../utils/preschoolEnrollmentStandards";
 import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
 import { toVietnamDateInput } from "../utils/dateHelpers";
@@ -690,6 +692,20 @@ export default function StudentForm() {
                 ))}
               </select>
             </label>
+            {(() => {
+              const selectedCls = classes.find((c) => String(c._id) === String(form.classroomId)) || null;
+              const liveWarnings = evaluateStudentEnrollmentWarnings({
+                birthDate: form.birthDate,
+                foodTexture: form.foodTexture,
+                classroom: selectedCls,
+                addingCount: editing ? 0 : 1,
+              });
+              return liveWarnings.length > 0 ? (
+                <div className="full-width" style={{ gridColumn: "1 / -1" }}>
+                  <EnrollmentStandardWarnings warnings={liveWarnings} />
+                </div>
+              ) : null;
+            })()}
             {manager && (
               <>
                 <label>

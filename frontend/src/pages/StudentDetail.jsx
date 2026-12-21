@@ -5,6 +5,8 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
 import { ForbiddenPage, NotFoundPage } from '../components/routing/RouteStatusPages';
+import EnrollmentStandardWarnings from '../components/students/EnrollmentStandardWarnings';
+import { evaluateStudentEnrollmentWarnings } from '../utils/preschoolEnrollmentStandards';
 import Icon from '../components/Icon';
 import StudentRfidAssignModal from '../components/timekeeping/StudentRfidAssignModal';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
@@ -638,6 +640,15 @@ export default function StudentDetail() {
       <section className="content-card student-detail">
         {error && <div className="form-error" role="alert">{error}</div>}
         {notice && <div className="timekeeping-notice success" role="status">{notice}</div>}
+        {student && (() => {
+          const currentCls = classes.find((c) => String(c._id) === String(student.classroomId)) || null;
+          const profileWarnings = evaluateStudentEnrollmentWarnings({
+            birthDate: student.birthDate,
+            foodTexture: student.foodTexture || 'regular',
+            classroom: currentCls
+          });
+          return <EnrollmentStandardWarnings warnings={profileWarnings} />;
+        })()}
         {!student && !error && <div className="inline-loader"><span className="loading-orb" />Đang tải hồ sơ học sinh...</div>}
         {student && (
           <>
@@ -1092,6 +1103,20 @@ export default function StudentDetail() {
                         <option value="missed">Tạm hoãn / Chưa tiêm</option>
                       </select>
                     </label>
+                    {transferForm.toClassroomId && (() => {
+                      const targetCls = eligibleClasses.find((c) => String(c._id) === String(transferForm.toClassroomId)) || null;
+                      const transferWarnings = evaluateStudentEnrollmentWarnings({
+                        birthDate: student.birthDate,
+                        foodTexture: student.foodTexture || 'regular',
+                        classroom: targetCls,
+                        addingCount: 1
+                      });
+                      return transferWarnings.length > 0 ? (
+                        <div className="form-wide">
+                          <EnrollmentStandardWarnings warnings={transferWarnings} />
+                        </div>
+                      ) : null;
+                    })()}
                     <label style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a', gridColumn: '1 / -1' }}>
                       Cơ sở tiêm / Ghi chú
                       <div style={{ display: 'flex', gap: '8px', marginTop: '5px', flexWrap: 'wrap' }}>
@@ -1410,6 +1435,20 @@ export default function StudentDetail() {
                         })}
                       </select>
                     </label>
+                    {transferForm.toClassroomId && (() => {
+                      const targetCls = eligibleClasses.find((c) => String(c._id) === String(transferForm.toClassroomId)) || null;
+                      const transferWarnings = evaluateStudentEnrollmentWarnings({
+                        birthDate: student.birthDate,
+                        foodTexture: student.foodTexture || 'regular',
+                        classroom: targetCls,
+                        addingCount: 1
+                      });
+                      return transferWarnings.length > 0 ? (
+                        <div className="form-wide">
+                          <EnrollmentStandardWarnings warnings={transferWarnings} />
+                        </div>
+                      ) : null;
+                    })()}
 
                     <label className="form-wide">
                       Ngày hiệu lực chuyển lớp

@@ -18,6 +18,7 @@ import { getStoredTenant, getStoredUser } from '../utils/storage';
 import { isBranchLockedUser, isGeneralSupervisorTeacher } from '../utils/roleWorkspaceConfig';
 import { isRouteAllowedByTenant, syncStoredTenantModules } from '../utils/tenantModules';
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
+import { evaluateClassroomCapacityAndStaffingWarnings } from '../utils/preschoolEnrollmentStandards';
 import {
   ClassroomTeacherAssignModal,
   ClassroomStaffCell,
@@ -489,6 +490,25 @@ export default function ClassroomManagement() {
                         <div className="classroom-capacity">
                           <span><b>{current}</b> / {item.maxSize} trẻ</span>
                           <i><em style={{ width: `${percent}%` }} /></i>
+                          {(() => {
+                            const capWarns = evaluateClassroomCapacityAndStaffingWarnings(item);
+                            if (!capWarns.length) return null;
+                            return (
+                              <small
+                                title={capWarns.map((w) => w.message).join(' · ')}
+                                style={{
+                                  display: 'block',
+                                  marginTop: 4,
+                                  color: '#B45309',
+                                  fontWeight: 700,
+                                  fontSize: 11.5
+                                }}
+                              >
+                                ⚠ {capWarns[0].code === 'EXCEEDS_MOET_AGE_HEADCOUNT' ? 'Vượt ngưỡng sĩ số TT 52' : 'Thiếu GV theo sĩ số'}
+                                {capWarns.length > 1 ? ` (+${capWarns.length - 1})` : ''}
+                              </small>
+                            );
+                          })()}
                         </div>
                       </td>
                       <td>
