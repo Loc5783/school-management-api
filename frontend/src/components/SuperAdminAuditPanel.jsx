@@ -299,7 +299,7 @@ export default function SuperAdminAuditPanel({
                 </option>
                 {selectableSchools.map((s) => (
                   <option key={s._id} value={s._id}>
-                    [{s.code}] {s.name}
+                    [{s.code}] {s.displayName || s.name}{s.address && !s.hasDuplicateName ? ` — ${s.address}` : ''}
                   </option>
                 ))}
               </select>

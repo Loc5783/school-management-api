@@ -71,6 +71,7 @@ const {
 } = require('../../services/accountIdentityService');
 const { countActiveCampuses, isCampusActive } = require('../../services/campusLockService');
 const { validateLicenseExpiryAgainstStartDate } = require('../../services/tenantLicensePolicyService');
+const { normalizeVietnameseSchoolName } = require('../../utils/tenantNameNormalizer');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
 const BCRYPT_SALT_ROUNDS = 12;
@@ -1057,7 +1058,8 @@ const createSchoolWithAdmin = async (req, res) => {
         [
           {
             code: cleanCode,
-            name: cleanName,
+            name: normalizeVietnameseSchoolName(cleanName),
+            isDemoTenant: Boolean(req.body?.isDemoTenant),
             organizationCode: String(organizationCode || '').trim().toUpperCase().slice(0, 40),
             contactEmail: cleanEmail,
             contactPhone: cleanPhone,
@@ -1171,6 +1173,7 @@ const updateSchoolAndAdmin = async (req, res) => {
       representativeName,
       subscriptionPlan,
       licenseExpiresAt,
+      isDemoTenant,
       status,
       suspendedReason,
       adminUsername,
@@ -1192,6 +1195,7 @@ const updateSchoolAndAdmin = async (req, res) => {
       const beforeSnapshot = {
         name: tenant.name,
         status: tenant.status,
+        isDemoTenant: Boolean(tenant.isDemoTenant),
         subscriptionPlan: tenant.subscriptionPlan,
         licenseExpiresAt: tenant.licenseExpiresAt ? new Date(tenant.licenseExpiresAt).toISOString().slice(0, 10) : null,
         maxCampuses: tenant.quotas?.maxCampuses ?? null,
@@ -1201,9 +1205,12 @@ const updateSchoolAndAdmin = async (req, res) => {
       };
 
       if (name != null) {
-        const cleanName = String(name).trim();
+        const cleanName = normalizeVietnameseSchoolName(String(name).trim());
         if (cleanName.length < 2) throw Object.assign(new Error('Tên trường tối thiểu 2 ký tự'), { statusCode: 422 });
         tenant.name = cleanName;
+      }
+      if (isDemoTenant !== undefined) {
+        tenant.isDemoTenant = Boolean(isDemoTenant);
       }
       if (organizationCode != null) {
         tenant.organizationCode = String(organizationCode).trim().toUpperCase().slice(0, 40);

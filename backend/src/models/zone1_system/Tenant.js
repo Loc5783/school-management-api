@@ -73,6 +73,11 @@ const TenantSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // [P3-12] Đánh dấu trường Dữ liệu thử / Demo / QA để loại khỏi thống kê ARR & quy mô thật mặc định
+  isDemoTenant: {
+    type: Boolean,
+    default: false
+  },
   // Mã hệ thống/cụm trường (ví dụ: 'HOANANG') để nhóm nhiều trường hoặc phân hiệu độc lập
   organizationCode: {
     type: String,

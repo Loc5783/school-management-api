@@ -410,6 +410,7 @@ export default function MultiSchoolManagement() {
   const [copiedKey, setCopiedKey] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [includeDemoSchools, setIncludeDemoSchools] = useState(false);
   const [enteringId, setEnteringId] = useState('');
   const [reportSchoolId, setReportSchoolId] = useState(null);
   const [accountModalSchool, setAccountModalSchool] = useState(null);
@@ -503,7 +504,8 @@ export default function MultiSchoolManagement() {
         page: schoolsPage,
         limit: SCHOOLS_PAGE_SIZE,
         search: debouncedSearch || undefined,
-        status: statusFilter !== 'all' ? statusFilter : undefined
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        includeDemo: includeDemoSchools ? '1' : undefined
       });
       const payload = res.data?.data || {};
       setSummary((prev) => ({ ...prev, ...(payload.summary || {}) }));
@@ -541,7 +543,7 @@ export default function MultiSchoolManagement() {
     } finally {
       setLoading(false);
     }
-  }, [navigate, schoolsPage, debouncedSearch, statusFilter, setActiveSection]);
+  }, [navigate, schoolsPage, debouncedSearch, statusFilter, includeDemoSchools, setActiveSection]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -928,6 +930,7 @@ export default function MultiSchoolManagement() {
       contactEmail: fullSchool.contactEmail || fullSchool.primaryAdmin?.email || '',
       address: fullSchool.address || fullSchool.campuses?.[0]?.address || '',
       subscriptionPlan: fullSchool.subscriptionPlan || 'professional',
+      isDemoTenant: Boolean(fullSchool.isDemoTenant),
       licenseExpiresAt: fullSchool.licenseExpiresAt
         ? new Date(fullSchool.licenseExpiresAt).toISOString().slice(0, 10)
         : '',
@@ -1102,6 +1105,7 @@ export default function MultiSchoolManagement() {
         contactEmail: editForm.contactEmail,
         address: editForm.address,
         subscriptionPlan: editForm.subscriptionPlan,
+        isDemoTenant: Boolean(editForm.isDemoTenant),
         licenseExpiresAt: editForm.licenseExpiresAt || null,
         status: editForm.status,
         suspendedReason: editForm.status === 'suspended' ? String(editForm.suspendedReason || '').trim() : '',
@@ -2282,9 +2286,26 @@ export default function MultiSchoolManagement() {
                         {(topSchools.length ? topSchools : schools).map((s) => (
                           <tr key={s._id}>
                             <td>
-                              <strong style={{ color: '#1B6B32' }}>{s.code}</strong> · <strong>{s.name}</strong>
+                              <strong style={{ color: '#1B6B32' }}>{s.code}</strong> · <strong>{s.displayName || s.name}</strong>
+                              {s.isDemoTenant && (
+                                <span
+                                  style={{
+                                    marginLeft: 6,
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    fontSize: 11,
+                                    fontWeight: 800,
+                                    background: '#FEF3C7',
+                                    color: '#92400E',
+                                    border: '1px solid #FCD34D'
+                                  }}
+                                >
+                                  Dữ liệu thử (Demo)
+                                </span>
+                              )}
                               <small style={{ display: 'block', color: '#64748b' }}>
                                 {s.classCount} lớp · {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
+                                {s.address ? ` · ${s.address}` : ''}
                               </small>
                             </td>
                             <td style={{ minWidth: '155px' }}>
@@ -2498,6 +2519,34 @@ export default function MultiSchoolManagement() {
                     <option value="expired">Quá hạn hợp đồng ({summary.expiredSchools || 0})</option>
                     <option value="suspended">Tạm ngưng ({summary.suspendedSchools || 0})</option>
                   </select>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      border: '1px solid #DFD3B6',
+                      background: includeDemoSchools ? '#FEF3C7' : '#FFFDF7',
+                      fontSize: 12.8,
+                      fontWeight: 700,
+                      color: '#334155',
+                      cursor: 'pointer'
+                    }}
+                    title="Trường đánh dấu Dữ liệu thử / Demo mặc định được ẩn khỏi số liệu kinh doanh thật (ARR, sĩ số, tài khoản)"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={includeDemoSchools}
+                      onChange={(e) => {
+                        setIncludeDemoSchools(e.target.checked);
+                        setSchoolsPage(1);
+                      }}
+                    />
+                    <span>
+                      Hiện cả trường thử nghiệm / Demo ({summary.demoSchoolsTotalInDb || 0})
+                    </span>
+                  </label>
                 </div>
 
                 {loading ? (
@@ -2543,6 +2592,21 @@ export default function MultiSchoolManagement() {
                                     <span className="sa-plan-badge">
                                       {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
                                     </span>
+                                    {s.isDemoTenant && (
+                                      <span
+                                        style={{
+                                          padding: '2px 8px',
+                                          borderRadius: 999,
+                                          fontSize: 11,
+                                          fontWeight: 800,
+                                          background: '#FEF3C7',
+                                          color: '#92400E',
+                                          border: '1px solid #FCD34D'
+                                        }}
+                                      >
+                                        Dữ liệu thử (Demo)
+                                      </span>
+                                    )}
                                     <span
                                       className={`student-status ${
                                         s.status !== 'active' || s.isExpired
@@ -2556,7 +2620,7 @@ export default function MultiSchoolManagement() {
                                       {s.contractStatusLabel || (s.status === 'active' ? 'Hoạt động' : s.status === 'suspended' ? 'Tạm ngưng' : 'Đã đóng')}
                                     </span>
                                   </div>
-                                  <strong className="sa-school-title">{s.name}</strong>
+                                  <strong className="sa-school-title">{s.displayName || s.name}</strong>
                                   {s.status === 'suspended' && s.suspendedReason && (
                                     <small style={{ color: '#be123c', fontWeight: 700 }}>
                                       Lý do tạm ngưng: {s.suspendedReason}
@@ -3917,6 +3981,33 @@ export default function MultiSchoolManagement() {
                       onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
                       placeholder="Nhập địa chỉ trường học"
                     />
+                  </label>
+
+                  <label
+                    className="form-wide"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      border: '1px solid #FCD34D',
+                      background: editForm.isDemoTenant ? '#FEF3C7' : '#FFFDF7',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editForm.isDemoTenant)}
+                      onChange={(e) => setEditForm({ ...editForm, isDemoTenant: e.target.checked })}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span style={{ fontSize: 13, lineHeight: 1.45, color: '#334155' }}>
+                      <strong style={{ display: 'block', color: '#92400E' }}>
+                        Đánh dấu là Trường Dữ liệu thử / Demo (ẩn khỏi số liệu thật)
+                      </strong>
+                      Khi bật cờ này, trường sẽ được loại khỏi Doanh thu ARR, tổng học sinh và tổng tài khoản kinh doanh thật theo mặc định (vẫn có thể bật bộ lọc &ldquo;Hiện cả trường thử nghiệm / Demo&rdquo; để kiểm tra).
+                    </span>
                   </label>
                 </div>
 

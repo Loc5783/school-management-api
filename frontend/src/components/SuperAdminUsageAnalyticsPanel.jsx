@@ -749,8 +749,18 @@ export default function SuperAdminUsageAnalyticsPanel({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
                           <span className="sa-school-code-pill">{s.code}</span>
                           <span className="sa-plan-badge">{PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}</span>
+                          {s.isDemoTenant && (
+                            <span style={{ padding: '2px 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 800, background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}>
+                              Demo
+                            </span>
+                          )}
                         </div>
-                        <strong className="sa-school-title">{s.name}</strong>
+                        <strong className="sa-school-title">{s.displayName || s.name}</strong>
+                        {s.address && (
+                          <small style={{ display: 'block', color: '#475569' }}>
+                            Địa chỉ: {s.address}
+                          </small>
+                        )}
                         <small>
                           Tham gia: {formatDateShort(s.createdAt)}
                           {s.licenseExpiresAt ? ` · Hạn: ${formatDateShort(s.licenseExpiresAt)}` : ''}

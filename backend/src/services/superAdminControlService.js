@@ -23,6 +23,7 @@ const {
   generateSecureTemporaryPassword
 } = require('../utils/passwordPolicy');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { buildSchoolDisambiguationMap } = require('../utils/tenantNameNormalizer');
 const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
@@ -434,11 +435,13 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
   const netAnnualAmount = Math.max(0, subtotalAnnualAmount - discountAmount);
 
   const isTrial = (tenant?.subscriptionPlan || 'professional') === 'trial';
+  const isDemoTenant = Boolean(tenant?.isDemoTenant);
   const isActive = (tenant?.status || 'active') === 'active';
   const licenseState = evaluateTenantLicenseState(tenant);
-  const contractedArr = isActive && !isTrial && !licenseState.isExpired ? netAnnualAmount : 0;
-  const overdueArr = isActive && !isTrial && licenseState.isExpired ? netAnnualAmount : 0;
-  const potentialTrialArr = isActive && isTrial && !licenseState.isExpired ? netAnnualAmount : 0;
+  const contractedArr = isActive && !isTrial && !isDemoTenant && !licenseState.isExpired ? netAnnualAmount : 0;
+  const overdueArr = isActive && !isTrial && !isDemoTenant && licenseState.isExpired ? netAnnualAmount : 0;
+  const potentialTrialArr = isActive && isTrial && !isDemoTenant && !licenseState.isExpired ? netAnnualAmount : 0;
+  const demoExcludedArr = isDemoTenant ? netAnnualAmount : 0;
   const estimatedMrr = Math.round(contractedArr / 12);
 
   return {
@@ -461,8 +464,10 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
     contractedArr,
     overdueArr,
     potentialTrialArr,
+    demoExcludedArr,
     estimatedMrr,
     isTrial,
+    isDemoTenant,
     isExpired: licenseState.isExpired,
     contractStatus: licenseState.contractStatus,
     activeAddons,
@@ -1265,9 +1270,11 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
   }
 
   const alerts = [];
+  const disambiguationMap = buildSchoolDisambiguationMap(tenants);
 
   const schools = tenants.map((t) => {
     const tid = String(t._id);
+    const disambig = disambiguationMap.get(tid) || { hasDuplicateName: false, displayName: t.name };
     const cls = classMap.get(tid) || { classCount: 0, totalCapacity: 0, distinctCampuses: [] };
     const stu = studentMap.get(tid) || { enrolledCount: 0, strictlyEnrolledCount: 0, withdrawnCount: 0 };
     const stf = staffMap.get(tid) || { activeStaffCount: 0, resignedStaffCount: 0 };
@@ -1404,6 +1411,9 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       _id: t._id,
       code: t.code,
       name: t.name,
+      displayName: disambig.displayName || t.name,
+      hasDuplicateName: Boolean(disambig.hasDuplicateName),
+      isDemoTenant: Boolean(t.isDemoTenant),
       organizationCode: t.organizationCode || '',
       contactEmail: t.contactEmail || '',
       contactPhone: t.contactPhone || t.campuses?.[0]?.phone || '',
@@ -1517,106 +1527,120 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     });
   }
 
-  const summary = schools.reduce(
-    (acc, item) => {
-      acc.totalSchools += 1;
-      const isContractActive = item.status === 'active' && !item.isExpired;
-      if (isContractActive) acc.activeSchools += 1;
-      else if (item.isExpired) acc.expiredSchools += 1;
-      else if (item.status === 'suspended') acc.suspendedSchools += 1;
-      if (item.isExpiringSoon) acc.expiringSoonSchools += 1;
-      if (item.subscriptionPlan === 'trial') acc.trialSchools += 1;
-      else if (isContractActive) acc.paidSchools += 1;
-      acc.totalCampuses += item.campusCount;
-      acc.totalClassrooms += item.classCount;
-      acc.totalCapacity += item.totalCapacity;
-      acc.totalStudentQuota += item.quotas?.maxStudents || 0;
-      acc.totalStudents += item.studentCount;
-      acc.totalBillableStudents += isContractActive ? (item.saasBilling?.billableStudents || 0) : 0;
-      acc.totalStaff += item.staffCount;
-      acc.totalStaffPresentToday += item.staffPresentToday;
-      acc.totalAccounts += item.accountStats.totalAccounts || 0;
-      acc.totalActiveAccounts += item.accountStats.activeAccounts || 0;
-      acc.totalInternalAccounts += item.accountStats.internalActiveAccounts || 0;
-      acc.totalParentAccounts += item.accountStats.parentAccounts || 0;
-      acc.totalLogins7d += item.accountStats.logins7dCount || 0;
-      acc.totalWebhookEvents += item.webhook?.totalEvents || 0;
-      acc.totalDevices += item.webhook?.devicesCount || 0;
-      acc.todayStudentRecorded += item.attendance.todayRecorded;
-      acc.todayStudentPresent += item.attendance.todayPresent;
-      acc.totalContractedArr += item.saasBilling?.contractedArr || 0;
-      acc.totalOverdueArr += item.saasBilling?.overdueArr || 0;
-      acc.totalPotentialTrialArr += item.saasBilling?.potentialTrialArr || 0;
-      acc.totalCoreArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.coreAnnualAmount || 0) : 0;
-      acc.totalAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.addonAnnualAmount || 0) : 0;
-      acc.totalPerStudentAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.perStudentAddonAnnualAmount || 0) : 0;
-      acc.totalFlatAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.flatAddonAnnualAmount || 0) : 0;
-      acc.totalDiscountAmount += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.discountAmount || 0) : 0;
-      acc.totalOpenFeedback += item.safety.openParentFeedback;
-      acc.totalFoodSampleAlerts += item.safety.foodSampleAlerts;
-      return acc;
-    },
-    {
-      totalSchools: 0,
-      activeSchools: 0,
-      expiredSchools: 0,
-      expiringSoonSchools: 0,
-      suspendedSchools: 0,
-      trialSchools: 0,
-      paidSchools: 0,
-      totalCampuses: 0,
-      totalClassrooms: 0,
-      totalCapacity: 0,
-      totalStudentQuota: 0,
-      totalStudents: 0,
-      totalBillableStudents: 0,
-      totalStaff: 0,
-      totalStaffPresentToday: 0,
-      totalAccounts: 0,
-      totalActiveAccounts: 0,
-      totalInternalAccounts: 0,
-      totalParentAccounts: 0,
-      totalLogins7d: 0,
-      totalWebhookEvents: 0,
-      totalDevices: 0,
-      superAdminCount,
-      todayStudentRecorded: 0,
-      todayStudentPresent: 0,
-      totalContractedArr: 0,
-      totalOverdueArr: 0,
-      totalPotentialTrialArr: 0,
-      totalCoreArr: 0,
-      totalAddonArr: 0,
-      totalPerStudentAddonArr: 0,
-      totalFlatAddonArr: 0,
-      totalDiscountAmount: 0,
-      totalOpenFeedback: 0,
-      totalFoodSampleAlerts: 0
-    }
-  );
+  // [P3-12] Tổng hợp thống kê đồng nhất theo tập trường đang xem (ẩn hoặc hiện trường Demo)
+  // để Tổng ARR, số tài khoản và số học sinh luôn khớp 100% với tổng cộng từng trường.
+  const demoSchoolsCountTotal = schools.filter((s) => s.isDemoTenant).length;
+  const computeAggregateForSchoolSet = (schoolSet) => {
+    const computedSummary = schoolSet.reduce(
+      (acc, item) => {
+        acc.totalSchools += 1;
+        if (item.isDemoTenant) acc.demoSchools += 1;
+        const isContractActive = item.status === 'active' && !item.isExpired && !item.isDemoTenant;
+        if (isContractActive) acc.activeSchools += 1;
+        else if (item.isExpired && !item.isDemoTenant) acc.expiredSchools += 1;
+        else if (item.status === 'suspended') acc.suspendedSchools += 1;
+        if (item.isExpiringSoon && !item.isDemoTenant) acc.expiringSoonSchools += 1;
+        if (item.subscriptionPlan === 'trial' && !item.isDemoTenant) acc.trialSchools += 1;
+        else if (isContractActive) acc.paidSchools += 1;
+        acc.totalCampuses += item.campusCount;
+        acc.totalClassrooms += item.classCount;
+        acc.totalCapacity += item.totalCapacity;
+        acc.totalStudentQuota += item.quotas?.maxStudents || 0;
+        acc.totalStudents += item.studentCount;
+        acc.totalBillableStudents += isContractActive ? (item.saasBilling?.billableStudents || 0) : 0;
+        acc.totalStaff += item.staffCount;
+        acc.totalStaffPresentToday += item.staffPresentToday;
+        acc.totalAccounts += item.accountStats.totalAccounts || 0;
+        acc.totalActiveAccounts += item.accountStats.activeAccounts || 0;
+        acc.totalInternalAccounts += item.accountStats.internalActiveAccounts || 0;
+        acc.totalParentAccounts += item.accountStats.parentAccounts || 0;
+        acc.totalLogins7d += item.accountStats.logins7dCount || 0;
+        acc.totalWebhookEvents += item.webhook?.totalEvents || 0;
+        acc.totalDevices += item.webhook?.devicesCount || 0;
+        acc.todayStudentRecorded += item.attendance.todayRecorded;
+        acc.todayStudentPresent += item.attendance.todayPresent;
+        acc.totalContractedArr += item.saasBilling?.contractedArr || 0;
+        acc.totalOverdueArr += item.saasBilling?.overdueArr || 0;
+        acc.totalPotentialTrialArr += item.saasBilling?.potentialTrialArr || 0;
+        acc.totalDemoExcludedArr += item.saasBilling?.demoExcludedArr || 0;
+        acc.totalCoreArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.coreAnnualAmount || 0) : 0;
+        acc.totalAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.addonAnnualAmount || 0) : 0;
+        acc.totalPerStudentAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.perStudentAddonAnnualAmount || 0) : 0;
+        acc.totalFlatAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.flatAddonAnnualAmount || 0) : 0;
+        acc.totalDiscountAmount += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.discountAmount || 0) : 0;
+        acc.totalOpenFeedback += item.safety.openParentFeedback;
+        acc.totalFoodSampleAlerts += item.safety.foodSampleAlerts;
+        return acc;
+      },
+      {
+        totalSchools: 0,
+        activeSchools: 0,
+        demoSchools: 0,
+        demoSchoolsTotalInDb: demoSchoolsCountTotal,
+        expiredSchools: 0,
+        expiringSoonSchools: 0,
+        suspendedSchools: 0,
+        trialSchools: 0,
+        paidSchools: 0,
+        totalCampuses: 0,
+        totalClassrooms: 0,
+        totalCapacity: 0,
+        totalStudentQuota: 0,
+        totalStudents: 0,
+        totalBillableStudents: 0,
+        totalStaff: 0,
+        totalStaffPresentToday: 0,
+        totalAccounts: 0,
+        totalActiveAccounts: 0,
+        totalInternalAccounts: 0,
+        totalParentAccounts: 0,
+        totalLogins7d: 0,
+        totalWebhookEvents: 0,
+        totalDevices: 0,
+        superAdminCount,
+        todayStudentRecorded: 0,
+        todayStudentPresent: 0,
+        totalContractedArr: 0,
+        totalOverdueArr: 0,
+        totalPotentialTrialArr: 0,
+        totalDemoExcludedArr: 0,
+        totalCoreArr: 0,
+        totalAddonArr: 0,
+        totalPerStudentAddonArr: 0,
+        totalFlatAddonArr: 0,
+        totalDiscountAmount: 0,
+        totalOpenFeedback: 0,
+        totalFoodSampleAlerts: 0
+      }
+    );
+    computedSummary.estimatedMrr = Math.round(computedSummary.totalContractedArr / 12);
+    computedSummary.avgArrPerPaidSchool = computedSummary.paidSchools > 0
+      ? Math.round(computedSummary.totalContractedArr / computedSummary.paidSchools)
+      : 0;
+    computedSummary.overallStudentQuotaPercent = computedSummary.totalStudentQuota > 0
+      ? Math.min(100, Math.round((computedSummary.totalStudents / computedSummary.totalStudentQuota) * 100))
+      : 0;
+    computedSummary.overallOccupancyPercent = computedSummary.totalCapacity > 0
+      ? Math.min(100, Math.round((computedSummary.totalStudents / computedSummary.totalCapacity) * 100))
+      : 0;
+    computedSummary.overallAttendanceTodayPercent = computedSummary.todayStudentRecorded > 0
+      ? Math.round((computedSummary.todayStudentPresent / computedSummary.todayStudentRecorded) * 100)
+      : 0;
+    return computedSummary;
+  };
 
+  const nonDemoSchools = schools.filter((s) => !s.isDemoTenant);
+  const summary = computeAggregateForSchoolSet(nonDemoSchools);
   const severityRank = { critical: 0, warning: 1, info: 2 };
   alerts.sort((a, b) => (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3));
   const totalAlertCount = alerts.length;
   const cappedAlerts = alerts.slice(0, 50);
-
-  summary.estimatedMrr = Math.round(summary.totalContractedArr / 12);
-  summary.avgArrPerPaidSchool = summary.paidSchools > 0
-    ? Math.round(summary.totalContractedArr / summary.paidSchools)
-    : 0;
-  summary.overallStudentQuotaPercent = summary.totalStudentQuota > 0
-    ? Math.min(100, Math.round((summary.totalStudents / summary.totalStudentQuota) * 100))
-    : 0;
-  summary.overallOccupancyPercent = summary.totalCapacity > 0
-    ? Math.min(100, Math.round((summary.totalStudents / summary.totalCapacity) * 100))
-    : 0;
-  summary.overallAttendanceTodayPercent = summary.todayStudentRecorded > 0
-    ? Math.round((summary.todayStudentPresent / summary.todayStudentRecorded) * 100)
-    : 0;
   summary.alertCount = totalAlertCount;
+  const summaryWithDemo = computeAggregateForSchoolSet(schools);
+  summaryWithDemo.alertCount = totalAlertCount;
 
-  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn nền tảng SaaS (chỉ cộng ARR từ hợp đồng còn hạn)
-  const activeSchoolsList = schools.filter((s) => s.status === 'active' && !s.isExpired);
+  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn nền tảng SaaS (chỉ cộng ARR từ hợp đồng còn hạn & không phải trường Demo)
+  const activeSchoolsList = nonDemoSchools.filter((s) => s.status === 'active' && !s.isExpired);
   const addonAdoption = saasPricingConfig.addonCatalog.map((addon) => {
     let activatedSchoolsCount = 0;
     let paidActivatedCount = 0;
@@ -1673,7 +1697,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
   });
 
   // Top 10 trường tiêu biểu theo giá trị hợp đồng ARR & quy mô học sinh (hiển thị gọn đẹp trên biểu đồ dù có hàng nghìn trường)
-  const topSchools = [...schools]
+  const topSchools = [...nonDemoSchools]
     .sort(
       (a, b) =>
         (b.saasBilling?.netAnnualAmount || 0) - (a.saasBilling?.netAnnualAmount || 0) ||
@@ -1682,7 +1706,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     )
     .slice(0, 10);
 
-  const recentSchools = [...schools]
+  const recentSchools = [...nonDemoSchools]
     .filter((s) => s.status === 'active')
     .sort((a, b) => {
       const aTime = a.accountStats?.lastActivityAt ? new Date(a.accountStats.lastActivityAt).getTime() : 0;
@@ -1738,6 +1762,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     recentSchools,
     moduleCatalog: ALL_MODULE_DEFINITIONS,
     settings,
+    summaryWithDemo,
     allSchools: schools
   };
 
@@ -1766,7 +1791,10 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
  */
 const getPlatformDashboardAndSchools = async (options = {}) => {
   const base = await buildPlatformDashboardBase({ bypassCache: Boolean(options.bypassCache) });
-  const rawList = base.allSchools || [];
+  const includeDemo = options.includeDemo === true || options.includeDemo === 'true' || options.includeDemo === '1';
+  const rawList = includeDemo
+    ? (base.allSchools || [])
+    : (base.allSchools || []).filter((s) => !s.isDemoTenant);
 
   const q = stripVietnameseDiacritics(String(options.search || '').trim().replace(/^@+/, ''));
   const statusFilter = String(options.status || 'all').trim();
@@ -1822,9 +1850,10 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
   const safePage = Math.min(page, totalPages);
   const pagedSchools = filtered.slice((safePage - 1) * limit, safePage * limit);
 
-  const { allSchools: _unusedAll, ...restPayload } = base;
+  const { allSchools: _unusedAll, summaryWithDemo, ...restPayload } = base;
   return {
     ...restPayload,
+    summary: includeDemo ? summaryWithDemo : restPayload.summary,
     schools: pagedSchools,
     pagination: {
       page: safePage,
@@ -1858,11 +1887,21 @@ const searchPlatformSchoolsLookup = async (query = {}) => {
       ];
     }
   }
-  return Tenant.find(filter)
-    .select('_id code name status subscriptionPlan address contactPhone')
+  const rows = await Tenant.find(filter)
+    .select('_id code name status subscriptionPlan address contactPhone isDemoTenant campuses')
     .sort({ status: 1, createdAt: -1 })
     .limit(limit)
     .lean();
+  const disambigMap = buildSchoolDisambiguationMap(rows);
+  return rows.map((t) => {
+    const disambig = disambigMap.get(String(t._id)) || { hasDuplicateName: false, displayName: t.name };
+    return {
+      ...t,
+      displayName: disambig.displayName || t.name,
+      hasDuplicateName: Boolean(disambig.hasDuplicateName),
+      isDemoTenant: Boolean(t.isDemoTenant)
+    };
+  });
 };
 
 /**
