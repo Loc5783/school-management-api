@@ -23,6 +23,7 @@ const {
   generateSecureTemporaryPassword
 } = require('../utils/passwordPolicy');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { evaluateSenderDomainDeliverability } = require('../../../shared/emailDeliverabilityPolicy');
 const { buildSchoolDisambiguationMap } = require('../utils/tenantNameNormalizer');
 const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');
@@ -285,17 +286,22 @@ const DEFAULT_SYSTEM_SETTINGS = {
   updatedBy: 'system'
 };
 
-const sanitizePublicEmailConfig = (rawEmailCfg = {}) => {
+const sanitizePublicEmailConfig = (rawEmailCfg = {}, supportEmail = '') => {
   const port = Number.isInteger(Number(rawEmailCfg?.smtpPort)) ? Number(rawEmailCfg.smtpPort) : 465;
+  const senderEmail = String(rawEmailCfg?.senderEmail || '').trim().toLowerCase();
+  const deliverability = evaluateSenderDomainDeliverability(senderEmail, supportEmail);
   return {
     enabled: Boolean(rawEmailCfg?.enabled),
-    provider: rawEmailCfg?.provider === 'custom_smtp' ? 'custom_smtp' : 'gmail',
+    provider: rawEmailCfg?.provider === 'custom_smtp' || (!deliverability.isPersonalFreemail && deliverability.hasSender)
+      ? 'custom_smtp'
+      : 'gmail',
     smtpHost: String(rawEmailCfg?.smtpHost || 'smtp.gmail.com').trim() || 'smtp.gmail.com',
     smtpPort: port,
     secure: rawEmailCfg?.secure !== undefined ? Boolean(rawEmailCfg.secure) : port === 465,
-    senderEmail: String(rawEmailCfg?.senderEmail || '').trim().toLowerCase(),
+    senderEmail,
     senderName: String(rawEmailCfg?.senderName || 'Hệ thống Quản lý Mầm non Kindexa').trim(),
-    hasAppPassword: Boolean(rawEmailCfg?.appPasswordEncrypted || rawEmailCfg?.hasAppPassword)
+    hasAppPassword: Boolean(rawEmailCfg?.appPasswordEncrypted || rawEmailCfg?.hasAppPassword),
+    deliverability
   };
 };
 
@@ -562,7 +568,7 @@ const getSystemSettings = async ({ bypassCache = false } = {}) => {
       preschoolStandards: { ...DEFAULT_SYSTEM_SETTINGS.preschoolStandards, ...(doc.preschoolStandards || {}) },
       securityPolicy: { ...DEFAULT_SYSTEM_SETTINGS.securityPolicy, ...(doc.securityPolicy || {}) },
       saasPricing: normalizeSaasPricingConfig(doc.saasPricing),
-      emailConfig: sanitizePublicEmailConfig(doc.emailConfig)
+      emailConfig: sanitizePublicEmailConfig(doc.emailConfig, mergedBranding.supportEmail)
     };
   }
 
@@ -928,7 +934,7 @@ const updateSystemSettings = async (payload = {}, actor) => {
   return {
     ...updated,
     saasPricing: saasPricingToSave,
-    emailConfig: sanitizePublicEmailConfig(emailConfigToSave)
+    emailConfig: sanitizePublicEmailConfig(emailConfigToSave, branding.supportEmail)
   };
 };
 
@@ -1512,6 +1518,18 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       createdAt: t.createdAt
     };
   });
+
+  if (settings.emailConfig?.enabled && settings.emailConfig?.deliverability?.isPersonalFreemail) {
+    alerts.push({
+      severity: 'warning',
+      category: 'email_deliverability',
+      schoolId: null,
+      schoolCode: 'EMAIL-DNS',
+      schoolName: 'Máy chủ Email Hệ thống',
+      title: `Email gửi hệ thống đang dùng hộp thư cá nhân (${settings.emailConfig.senderEmail})`,
+      detail: `Khuyến nghị chuyển sang địa chỉ theo tên miền riêng (${settings.emailConfig.deliverability.recommendedSenderEmail}) kèm xác thực SPF, DKIM và DMARC tại mục Cấu hình Nền tảng.`
+    });
+  }
 
   if ((systemHealth.memory?.systemUsedPercent || 0) > 88 || systemHealth.status !== 'healthy') {
     alerts.unshift({

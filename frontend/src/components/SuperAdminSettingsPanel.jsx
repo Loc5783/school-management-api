@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
+import EmailDeliverabilityAdvisor from './superadmin/EmailDeliverabilityAdvisor';
 import { formatFullVnd } from '../utils/currencyFormatters';
 import {
   getSuperAdminSystemSettings,
@@ -315,7 +316,7 @@ export default function SuperAdminSettingsPanel({
 
     const cleanSenderGmail = String(form.emailConfig.senderEmail || '').trim().toLowerCase();
     if (cleanSenderGmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanSenderGmail)) {
-      setNotice({ type: 'error', text: 'Địa chỉ Gmail hệ thống gửi đi chưa đúng định dạng email.' });
+      setNotice({ type: 'error', text: 'Địa chỉ Email hệ thống gửi đi chưa đúng định dạng email.' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -323,7 +324,7 @@ export default function SuperAdminSettingsPanel({
     if (form.emailConfig.enabled && (!cleanSenderGmail || (!form.emailConfig.hasAppPassword && !hasNewAppPass))) {
       setNotice({
         type: 'error',
-        text: 'Để bật dịch vụ gửi Gmail hệ thống, vui lòng nhập đầy đủ Địa chỉ Gmail gửi đi và Mật khẩu ứng dụng 16 ký tự.'
+        text: 'Để bật dịch vụ gửi Email hệ thống, vui lòng nhập đầy đủ Địa chỉ Email gửi đi và Mật khẩu SMTP / App Password.'
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -1006,26 +1007,40 @@ export default function SuperAdminSettingsPanel({
             </div>
           </section>
 
-          {/* KHỐI 5: CẤU HÌNH MÁY CHỦ GMAIL / EMAIL HỆ THỐNG (SMTP DÙNG CHUNG TOÀN NỀN TẢNG) */}
+          {/* KHỐI 5: CẤU HÌNH MÁY CHỦ EMAIL HỆ THỐNG THEO TÊN MIỀN RIÊNG (SMTP · SPF · DKIM · DMARC) */}
           <section className="hn-form-section-card">
             <div className="hn-section-head">
               <span className="hn-section-icon green">
                 <Icon name="mail" size={20} />
               </span>
               <div>
-                <h3>5. Cấu hình Máy chủ Gmail / Email Hệ thống (SMTP)</h3>
+                <h3>5. Cấu hình Máy chủ Email Hệ thống (SMTP Tên miền riêng · SPF / DKIM / DMARC)</h3>
                 <p>
-                  Kênh gửi email tự động cấp hệ thống (gửi mã xác thực 2FA 6 chữ số về Gmail, thông báo bảo mật và cảnh báo quản trị). Mật khẩu ứng dụng được mã hóa AES-256-GCM trên máy chủ.
+                  Kênh gửi email tự động cấp hệ thống (mã OTP 2FA, đặt lại mật khẩu và cảnh báo bảo mật). Khuyến nghị sử dụng hộp thư theo tên miền riêng (VD: <code>no-reply@chaosin3d.io.vn</code>) thay cho Gmail cá nhân. Khóa SMTP được mã hóa AES-256-GCM trên máy chủ.
                 </p>
               </div>
             </div>
 
             <div className="hn-fields-stack">
+              <EmailDeliverabilityAdvisor
+                emailConfig={form.emailConfig}
+                supportEmail={form.branding.supportEmail}
+                onApplyCustomDomainPreset={(patch) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    emailConfig: {
+                      ...prev.emailConfig,
+                      ...patch
+                    }
+                  }))
+                }
+              />
+
               <label className={`hn-switch-card ${form.emailConfig.enabled ? 'is-on' : ''}`}>
                 <div className="hn-switch-copy">
-                  <strong>Bật Dịch vụ Gửi Email / Gmail Tự động Toàn Hệ thống</strong>
+                  <strong>Bật Dịch vụ Gửi Email Tự động Toàn Hệ thống (SMTP)</strong>
                   <span>
-                    Cho phép hệ thống gửi mã bảo mật 6 chữ số (2FA qua Gmail) và thông báo vận hành từ địa chỉ Gmail chính thức bên dưới.
+                    Cho phép hệ thống gửi mã bảo mật 6 chữ số (2FA), liên kết đặt lại mật khẩu và thông báo vận hành từ địa chỉ người gửi chính thức bên dưới.
                   </span>
                 </div>
                 <input
@@ -1045,12 +1060,12 @@ export default function SuperAdminSettingsPanel({
               <div className="hn-grid-2">
                 <div className="hn-field">
                   <label className="hn-field-label" htmlFor="sa-smtp-sender-email">
-                    Địa chỉ Gmail hệ thống gửi đi <span className="hn-field-req">*</span>
+                    Địa chỉ Email hệ thống gửi đi (Khuyến nghị tên miền riêng) <span className="hn-field-req">*</span>
                   </label>
                   <input
                     id="sa-smtp-sender-email"
                     type="email"
-                    placeholder="VD: hethong.kindexa@gmail.com"
+                    placeholder="VD: no-reply@chaosin3d.io.vn"
                     value={form.emailConfig.senderEmail}
                     onChange={(e) =>
                       setForm({
@@ -1059,7 +1074,7 @@ export default function SuperAdminSettingsPanel({
                       })
                     }
                   />
-                  <span className="hn-field-hint">Tài khoản Gmail hoặc Google Workspace dùng làm hộp thư gửi đi</span>
+                  <span className="hn-field-hint">Ưu tiên địa chỉ theo tên miền tổ chức đã cấu hình bản ghi SPF, DKIM và DMARC</span>
                 </div>
 
                 <div className="hn-field">
@@ -1083,7 +1098,7 @@ export default function SuperAdminSettingsPanel({
               <div className="hn-grid-2">
                 <div className="hn-field">
                   <label className="hn-field-label" htmlFor="sa-smtp-app-pwd">
-                    Mật khẩu ứng dụng Gmail (16 ký tự — Google App Password){' '}
+                    Khóa xác thực SMTP / Mật khẩu ứng dụng{' '}
                     {!form.emailConfig.hasAppPassword && <span className="hn-field-req">*</span>}
                   </label>
                   <div className="sa-password-input-wrap">
@@ -1352,7 +1367,7 @@ export default function SuperAdminSettingsPanel({
               </strong>
             </div>
             <div className="hn-summary-row">
-              <span>Máy chủ Gmail SMTP</span>
+              <span>Máy chủ Email SMTP</span>
               <strong style={{ color: savedSnapshot.emailConfig?.enabled ? '#15803d' : '#b45309' }}>
                 {savedSnapshot.emailConfig?.enabled
                   ? `Đang bật (${savedSnapshot.emailConfig.senderEmail || 'SMTP'})`
