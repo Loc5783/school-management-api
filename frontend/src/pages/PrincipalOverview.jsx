@@ -936,7 +936,7 @@ function VicePrincipalOperationsWorkspace({ data, classFilter, setClassFilter, t
           <div className="bgh-section-head">
             <div>
               <span className="bgh-kicker">ĐIỀU HÀNH CHUYÊN MÔN &amp; PHỤ HUYNH</span>
-              <h2>Hồ sơ chuyên môn chờ Phó Hiệu trưởng xử lý</h2>
+              <h2>Hồ sơ chuyên môn chờ {data?.positionLabel || 'Phó Hiệu trưởng'} xử lý</h2>
             </div>
             <span className="bgh-updated-hint">Tập trung điều hành chuyên môn và chăm sóc trẻ hằng ngày</span>
           </div>

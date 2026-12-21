@@ -763,6 +763,23 @@ const updateCampus = async (req, res) => {
         if (!existingUser) {
           throw Object.assign(new Error('Không tìm thấy tài khoản nhân sự để bổ nhiệm phụ trách phân hiệu'), { statusCode: 404 });
         }
+        if (leaderKind === 'vice_principal' && existingUser.role === 'principal') {
+          const existingEmp = await Employee.findOne({ tenantId, userId: existingUser._id })
+            .select('position')
+            .session(session)
+            .lean();
+          const currentPos = existingEmp?.position || existingUser.employeeInfo?.position || 'principal';
+          const wasAlreadyThisCampusVP =
+            String(tenant.campuses[idx].vicePrincipalUserId || '') === String(existingUser._id);
+          if (currentPos === 'principal' && !wasAlreadyThisCampusVP) {
+            throw Object.assign(
+              new Error(
+                `Tài khoản @${existingUser.username} đang giữ chức danh Hiệu trưởng toàn trường (đã mặc định điều hành mọi cơ sở). Hệ thống chặn tự động hạ chức xuống Phó Hiệu trưởng cơ sở.`
+              ),
+              { statusCode: 409 }
+            );
+          }
+        }
         existingUser.role = assignedRole;
         existingUser.campusScope = assignedScope;
         existingUser.set('employeeInfo.position', assignedPosition);

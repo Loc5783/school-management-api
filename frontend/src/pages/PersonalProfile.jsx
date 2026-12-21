@@ -15,7 +15,11 @@ import { getMyPayroll } from '../api/hr';
 import { getMyTimekeeping } from '../api/timekeeping';
 import { clearAuthSession, getStoredTenant, getStoredUser } from '../utils/storage';
 import { isTenantModuleEnabled } from '../utils/tenantModules';
-import { getUserRoleBadgeLabel, POSITION_LABELS } from '../utils/roleWorkspaceConfig';
+import {
+  getSystemRoleGroupLabel,
+  getUserRoleBadgeLabel,
+  POSITION_LABELS
+} from '../utils/roleWorkspaceConfig';
 import {
   BANK_OPTIONS,
   DEGREE_OPTIONS,
@@ -416,6 +420,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
   const isAdmin = currentUser?.role === 'admin';
   const isHr = currentUser?.role === 'hr';
   const roleBadgeLabel = getUserRoleBadgeLabel(currentUser);
+  const systemRoleGroupLabel = getSystemRoleGroupLabel(currentUser?.role, currentUser);
   const positionLabel = employee?.position
     ? POSITION_LABELS[employee.position] || roleBadgeLabel
     : roleBadgeLabel;
@@ -1795,8 +1800,12 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                       <strong>@{currentUser?.username || '—'}</strong>
                     </div>
                     <div className="hn-summary-row">
-                      <span>Vai trò phân quyền</span>
-                      <strong style={{ color: '#1B6B32' }}>{roleBadgeLabel}</strong>
+                      <span>Nhóm quyền hệ thống</span>
+                      <strong style={{ color: '#334155' }}>{systemRoleGroupLabel}</strong>
+                    </div>
+                    <div className="hn-summary-row">
+                      <span>Chức danh bổ nhiệm</span>
+                      <strong style={{ color: '#1B6B32' }}>{positionLabel}</strong>
                     </div>
                     <div className="hn-summary-row">
                       <span>Trạng thái bảo vệ</span>

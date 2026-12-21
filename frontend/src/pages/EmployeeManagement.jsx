@@ -85,12 +85,12 @@ const LOW_MONTHLY_SALARY = 1000000;
 const salaryInMonth = (form) => Number(form.baseSalary || 0) * (form.salaryUnit === 'daily' ? Number(form.standardWorkDays || 26) : 1);
 
 const positionText = {
-  campus_admin: 'Admin Phân hiệu',
+  campus_admin: 'Admin Cơ sở',
   principal: 'Hiệu trưởng',
-  vice_principal: 'Phó phụ trách / Phó hiệu trưởng',
-  general_supervisor: 'Tổng phụ trách',
-  head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
-  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
+  vice_principal: 'Phó Hiệu trưởng',
+  general_supervisor: 'Quản lý chuyên môn',
+  head_teacher: 'Quản lý chuyên môn',
+  youth_leader: 'Quản lý chuyên môn (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
   chief_accountant: 'Kế toán trưởng',
@@ -108,13 +108,13 @@ const positionText = {
 };
 
 const roleText = {
-  admin: 'Quản trị trường',
-  principal: 'Hiệu trưởng',
-  teacher: 'Giáo viên',
-  accountant: 'Kế toán',
-  chef: 'Nhân viên bếp',
-  guard: 'Bảo vệ',
-  hr: 'Nhân sự (HR)'
+  admin: 'Nhóm quyền: Quản trị trường',
+  principal: 'Nhóm quyền: Ban Giám hiệu',
+  teacher: 'Nhóm quyền: Giáo viên',
+  accountant: 'Nhóm quyền: Kế toán',
+  chef: 'Nhóm quyền: Bếp bán trú',
+  guard: 'Nhóm quyền: An ninh & Vận hành',
+  hr: 'Nhóm quyền: Nhân sự (HR)'
 };
 
 const payrollRoleText = {

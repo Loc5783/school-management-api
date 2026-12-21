@@ -19,14 +19,28 @@ const formatDateTime = (val) => {
 };
 
 const ROLE_LABELS = {
-  admin: 'Admin Trường',
-  principal: 'Ban Giám hiệu / Hiệu trưởng',
-  teacher: 'Giáo viên đứng lớp',
-  accountant: 'Kế toán học phí',
-  hr: 'Nhân sự & Tiền lương',
-  chef: 'Đầu bếp & Dinh dưỡng',
-  guard: 'Nhân viên & Bảo vệ',
-  parent: 'Phụ huynh học sinh'
+  admin: 'Nhóm quyền: Quản trị trường',
+  principal: 'Nhóm quyền: Ban Giám hiệu',
+  teacher: 'Nhóm quyền: Giáo viên & Chuyên môn',
+  accountant: 'Nhóm quyền: Tài chính & Kế toán',
+  hr: 'Nhóm quyền: Nhân sự (HR)',
+  chef: 'Nhóm quyền: Bếp & Dinh dưỡng',
+  guard: 'Nhóm quyền: An ninh & Vận hành',
+  parent: 'Nhóm quyền: Phụ huynh học sinh'
+};
+
+const LEADERSHIP_POSITION_LABELS = {
+  campus_admin: 'Admin Cơ sở',
+  office_admin: 'Quản trị trường',
+  principal: 'Hiệu trưởng',
+  vice_principal: 'Phó Hiệu trưởng'
+};
+
+const resolveLeadershipJobLabel = (acc) => {
+  if (acc.role === 'admin') {
+    return acc.campusScope === 'campus' ? 'Admin Cơ sở' : 'Quản trị viên Nhà trường';
+  }
+  return LEADERSHIP_POSITION_LABELS[acc.position] || 'Hiệu trưởng';
 };
 
 const PLAN_LABELS = {
@@ -364,7 +378,7 @@ export default function SuperAdminSchoolReportModal({
                         <tr>
                           <th>Tên đăng nhập</th>
                           <th>Họ và tên</th>
-                          <th>Vai trò</th>
+                          <th>Chức danh &amp; Nhóm quyền</th>
                           <th>Liên hệ</th>
                           <th>Đăng nhập gần nhất</th>
                           <th>Trạng thái</th>
@@ -375,7 +389,12 @@ export default function SuperAdminSchoolReportModal({
                           <tr key={acc._id}>
                             <td><strong>@{acc.username}</strong></td>
                             <td>{acc.fullName}</td>
-                            <td>{ROLE_LABELS[acc.role] || acc.role}</td>
+                            <td>
+                              <strong>{resolveLeadershipJobLabel(acc)}</strong>
+                              <small style={{ display: 'block', color: '#64748b' }}>
+                                {ROLE_LABELS[acc.role] || acc.role}
+                              </small>
+                            </td>
                             <td>{acc.phone || acc.email || '—'}</td>
                             <td>{formatDateTime(acc.lastLogin)}</td>
                             <td>

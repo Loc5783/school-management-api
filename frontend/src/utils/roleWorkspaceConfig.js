@@ -15,12 +15,12 @@
 import { isRouteAllowedByTenant, isTenantModuleEnabled } from './tenantModules';
 
 export const POSITION_LABELS = {
-  campus_admin: 'Quản trị viên Phân hiệu',
+  campus_admin: 'Admin Cơ sở',
   principal: 'Hiệu trưởng',
-  vice_principal: 'Phó phụ trách / Phó Hiệu trưởng',
-  head_teacher: 'Quản lý Chuyên môn / Tổng phụ trách',
-  general_supervisor: 'Quản lý Chuyên môn / Tổng phụ trách',
-  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
+  vice_principal: 'Phó Hiệu trưởng',
+  head_teacher: 'Quản lý chuyên môn',
+  general_supervisor: 'Quản lý chuyên môn',
+  youth_leader: 'Quản lý chuyên môn (Nề nếp & Sự kiện)',
   teacher: 'Giáo viên chủ nhiệm',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
   chief_accountant: 'Kế toán trưởng',
@@ -36,6 +36,29 @@ export const POSITION_LABELS = {
   maintenance: 'Nhân viên Kỹ thuật / Bảo trì',
   driver: 'Tài xế xe đưa đón'
 };
+
+/**
+ * Nhãn Nhóm quyền hệ thống (`User.role`) tách biệt hoàn toàn với Chức danh bổ nhiệm (`position`).
+ * Giúp tránh hiển thị mâu thuẫn kiểu "Vai trò: Hiệu trưởng" trên tài khoản có chức danh "Phó Hiệu trưởng".
+ */
+export const SYSTEM_ROLE_GROUP_LABELS = {
+  admin: 'Quản trị trường',
+  principal: 'Ban Giám hiệu',
+  teacher: 'Giáo viên & Chuyên môn',
+  accountant: 'Tài chính & Kế toán',
+  hr: 'Nhân sự & Hành chính (HR)',
+  chef: 'Bếp ăn Bán trú',
+  guard: 'An ninh & Vận hành',
+  parent: 'Phụ huynh học sinh',
+  superadmin: 'Quản trị Nền tảng SaaS'
+};
+
+export function getSystemRoleGroupLabel(role, account = null) {
+  if (role === 'admin' && account && isBranchLockedUser(account)) {
+    return 'Quản trị Cơ sở';
+  }
+  return SYSTEM_ROLE_GROUP_LABELS[role] || role || 'Nhân sự trường';
+}
 
 export const ACCOUNT_ROLE_BY_POSITION = {
   campus_admin: 'admin',
@@ -367,15 +390,25 @@ export function isBranchLockedUser(userOrAccount) {
   if (userOrAccount.campusContext && typeof userOrAccount.campusContext.isBranchLocked === 'boolean') {
     return userOrAccount.campusContext.isBranchLocked;
   }
+  if (typeof userOrAccount.isCampusAdmin === 'boolean' && userOrAccount.role === 'admin') {
+    return userOrAccount.isCampusAdmin;
+  }
   if (userOrAccount.campusScope === 'all') return false;
   if (userOrAccount.campusScope === 'campus') return true;
+  const campusName = String(
+    userOrAccount.campus || userOrAccount.employeeInfo?.campus || ''
+  )
+    .trim()
+    .toLowerCase();
+  if (campusName === 'cơ sở chính') return false;
   const code = String(
     userOrAccount.campusCode || userOrAccount.employeeInfo?.campusCode || ''
   )
     .trim()
     .toUpperCase();
   if (userOrAccount.role === 'admin') {
-    return Boolean(code && code !== 'CS-CHINH');
+    // Admin trường chính tạo mặc định có campusScope='' -> không khóa cơ sở trừ khi được gán rõ campusScope='campus'
+    return false;
   }
   return Boolean(code && code !== 'CS-CHINH');
 }
@@ -544,8 +577,8 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
   if (role === 'superadmin') return 'Quản trị Nền tảng SaaS';
 
   const pos = getEffectivePosition(userOrAccount);
-  if (role === 'principal' && pos === 'vice_principal' && isBranchLockedUser(userOrAccount)) {
-    return 'Phó phụ trách Phân hiệu';
+  if (role === 'principal' && pos === 'vice_principal') {
+    return 'Phó Hiệu trưởng';
   }
   if (pos && POSITION_LABELS[pos]) {
     return POSITION_LABELS[pos];

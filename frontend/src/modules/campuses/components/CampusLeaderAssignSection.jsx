@@ -5,12 +5,24 @@ import { useEffect, useState } from 'react';
 import { checkAccountAvailability } from '../api/campusAccountApi';
 
 const generateQuickStaffPassword = () => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let out = 'Kd@';
-  for (let i = 0; i < 7; i += 1) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const all = upper + lower + digits;
+  let out = 'Kd#';
+  out += upper.charAt(Math.floor(Math.random() * upper.length));
+  out += lower.charAt(Math.floor(Math.random() * lower.length));
+  out += digits.charAt(Math.floor(Math.random() * digits.length));
+  for (let i = 0; i < 6; i += 1) {
+    out += all.charAt(Math.floor(Math.random() * all.length));
   }
   return out;
+};
+
+const isSchoolWidePrincipalCandidate = (u) => {
+  if (!u || u.role !== 'principal') return false;
+  const pos = u.position || u.employeeInfo?.position || '';
+  return !pos || pos === 'principal';
 };
 
 /**
@@ -186,10 +198,10 @@ export default function CampusLeaderAssignSection({
         )}
       </div>
 
-      {/* 2. Phó phụ trách Phân hiệu */}
+      {/* 2. Phó Hiệu trưởng phụ trách Cơ sở */}
       <div style={{ padding: '11px 13px', borderRadius: 12, background: '#FFFDF6', border: '1px solid #DFD3B6' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-          <strong style={{ fontSize: 13.2, color: '#14532D' }}>2. Phó phụ trách (Chuyên môn &amp; Bán trú)</strong>
+          <strong style={{ fontSize: 13.2, color: '#14532D' }}>2. Phó Hiệu trưởng phụ trách (Chuyên môn &amp; Bán trú)</strong>
           <div style={{ display: 'inline-flex', gap: 6 }}>
             <button
               type="button"
@@ -211,20 +223,25 @@ export default function CampusLeaderAssignSection({
         </div>
 
         {campusModal.vpMode === 'existing' ? (
-          <select
-            value={campusModal.vicePrincipalUserId || ''}
-            onChange={(e) => setCampusModal({ ...campusModal, vicePrincipalUserId: e.target.value })}
-            style={{ width: '100%' }}
-          >
-            <option value="">-- Chưa gán Phó phụ trách --</option>
-            {staffCandidates
-              .filter((u) => u.role !== 'admin')
-              .map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
-                </option>
-              ))}
-          </select>
+          <>
+            <select
+              value={campusModal.vicePrincipalUserId || ''}
+              onChange={(e) => setCampusModal({ ...campusModal, vicePrincipalUserId: e.target.value })}
+              style={{ width: '100%' }}
+            >
+              <option value="">-- Chưa gán Phó Hiệu trưởng riêng cho cơ sở --</option>
+              {staffCandidates
+                .filter((u) => u.role !== 'admin' && !isSchoolWidePrincipalCandidate(u))
+                .map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.profile?.fullName || u.username} (@{u.username}) — {u.campus || 'Cơ sở chính'}
+                  </option>
+                ))}
+            </select>
+            <small style={{ display: 'block', marginTop: 4, fontSize: 11.5, color: '#64748b' }}>
+              Lưu ý: Tài khoản Hiệu trưởng toàn trường mặc định quản lý mọi cơ sở nên được ẩn khỏi ô Phó Hiệu trưởng cơ sở để tránh bị hạ nhầm chức danh.
+            </small>
+          </>
         ) : (
           <div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>

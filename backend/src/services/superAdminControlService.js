@@ -1623,7 +1623,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
   // Phân bố tài khoản theo vai trò trên toàn nền tảng SaaS
   const ROLE_CATALOG = [
     { role: 'admin', label: 'Quản trị viên Nhà trường (School Admin)' },
-    { role: 'principal', label: 'Ban Giám hiệu / Hiệu trưởng' },
+    { role: 'principal', label: 'Ban Giám hiệu (Hiệu trưởng & Phó HT)' },
     { role: 'teacher', label: 'Giáo viên & Bảo mẫu lớp' },
     { role: 'accountant', label: 'Kế toán học phí' },
     { role: 'hr', label: 'Nhân sự & Tiền lương' },
@@ -2075,6 +2075,8 @@ const getSchoolDetailedReport = async (tenantId) => {
       _id: u._id,
       username: u.username,
       role: u.role,
+      position: u.employeeInfo?.position || (u.role === 'principal' ? 'principal' : ''),
+      campusScope: u.campusScope || '',
       status: u.status,
       fullName: u.profile?.fullName || u.username,
       phone: u.profile?.phone || '',
