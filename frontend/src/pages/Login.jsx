@@ -319,7 +319,7 @@ export default function Login() {
           <p className="eyebrow">CHÀO MỪNG TRỞ LẠI</p>
           <h2>Đăng nhập Kindexa</h2>
           <p className="login-intro">
-            Nhập <strong>tên tài khoản</strong> hoặc <strong>Email</strong> kèm mật khẩu — hệ thống tự động nhận diện vai trò và mở đúng không gian làm việc của trường bạn.
+            Nhập <strong>tên tài khoản</strong>, <strong>Email</strong> (hoặc <strong>SĐT Phụ huynh</strong>) kèm mật khẩu — hệ thống tự động nhận diện vai trò và mở đúng không gian làm việc của trường bạn.
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
@@ -340,7 +340,7 @@ export default function Login() {
             </div>
 
             <label className="login-field">
-              <span>Tên tài khoản hoặc Email</span>
+              <span>Tên tài khoản, Email hoặc SĐT Phụ huynh</span>
               <span className="login-input-wrap">
                 <Icon name="users" size={18} />
                 <input
@@ -352,7 +352,7 @@ export default function Login() {
                     setUsername(event.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Tên tài khoản, Email hoặc SĐT"
+                  placeholder="Nhập tên tài khoản, Email hoặc SĐT Phụ huynh"
                   required
                 />
               </span>
@@ -597,6 +597,7 @@ export default function Login() {
 
       <LegalComplianceModal
         isOpen={showLegalModal}
+        initialTab="terms"
         onClose={() => setShowLegalModal(false)}
         systemName={publicMeta.systemName}
         supportEmail={publicMeta.supportEmail}

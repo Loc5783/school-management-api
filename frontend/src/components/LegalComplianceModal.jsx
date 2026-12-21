@@ -16,19 +16,27 @@ const LEGAL_TABS = [
  * @param {object} props
  * @param {boolean} props.isOpen - Trạng thái hiển thị hộp thoại
  * @param {() => void} props.onClose - Hàm đóng hộp thoại
- * @param {'terms'|'privacy'|'security'} [props.initialTab='privacy'] - Tab mở mặc định
+ * @param {'terms'|'privacy'|'security'} [props.initialTab='terms'] - Tab mở mặc định
  * @param {string} [props.systemName] - Tên thương hiệu nền tảng hiện hành
  * @param {string} [props.supportEmail] - Hòm thư hỗ trợ pháp lý & kỹ thuật
  */
 export default function LegalComplianceModal({
   isOpen,
   onClose,
-  initialTab = 'privacy',
+  initialTab = 'terms',
   systemName = 'Kindexa – Nền tảng Quản lý Mầm non Đa cơ sở',
   supportEmail = 'support@kindexa.edu.vn'
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab || 'privacy');
+  const [activeTab, setActiveTab] = useState(initialTab || 'terms');
+  const [prevOpen, setPrevOpen] = useState(isOpen);
   const closeBtnRef = useRef(null);
+
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setActiveTab(initialTab || 'terms');
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return undefined;
