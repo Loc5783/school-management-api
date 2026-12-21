@@ -324,7 +324,7 @@ export default function InternalNotices() {
         canBroadcastNotice ? (
           <button type="button" className="button button-primary" onClick={openComposeModal}>
             <Icon name="send" size={16} />
-            <span>+ Phát thông báo</span>
+            <span>Phát thông báo</span>
           </button>
         ) : null
       }
@@ -357,11 +357,6 @@ export default function InternalNotices() {
               {tab === 'announcements' ? 'Lịch và thông tin mới' : tab === 'timesheets' ? 'Xác nhận bảng công' : 'Nhắc việc & giấy tờ'}
             </h2>
           </div>
-          {canBroadcastNotice && tab === 'announcements' && (
-            <button type="button" className="button button-emerald" onClick={openComposeModal}>
-              + Phát thông báo nội bộ
-            </button>
-          )}
         </div>
 
         {loading ? (
