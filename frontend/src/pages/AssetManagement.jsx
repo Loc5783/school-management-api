@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import SkeletonState from '../components/ui/SkeletonState';
 import { getStoredUser } from '../utils/storage';
 import { getEffectivePosition, isVicePrincipal } from '../utils/roleWorkspaceConfig';
 
@@ -541,7 +542,9 @@ export default function AssetManagement() {
       <section className="asset-console">
         {message && <div className={`asset-feedback ${message.type}`}><Icon name={message.type === 'success' ? 'check' : 'alertCircle'} size={17} /><span>{message.text}</span><button onClick={() => setMessage(null)}>×</button></div>}
 
-        {canViewOrders ? (
+        {loading && assets.length === 0 && requests.length === 0 && orders.length === 0 ? (
+          <SkeletonState label="Đang tải danh mục cơ sở vật chất & đề xuất mua sắm..." cards={4} rows={4} />
+        ) : canViewOrders ? (
           <>
             <section className="asset-overview">
               <div className="asset-overview-copy"><p className="card-kicker">TRUNG TÂM VẬN HÀNH</p><h2>Toàn cảnh tài sản nhà trường</h2><p>Theo dõi tài sản đang sử dụng, việc bảo trì và các đề xuất cần được xử lý kịp thời.</p><div><span><b>{summary.locations}</b> vị trí quản lý</span><i /> <span><b>{assets.length}</b> tài sản đã ghi nhận</span></div></div>

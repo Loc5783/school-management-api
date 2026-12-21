@@ -34,6 +34,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
 import UninvoicedStudentsBanner from '../components/finance/UninvoicedStudentsBanner';
+import SkeletonState from '../components/ui/SkeletonState';
 import CurrencyInput from '../components/ui/CurrencyInput';
 import DatePickerInput from '../components/ui/DatePickerInput';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
@@ -1256,8 +1257,10 @@ export default function FinanceManagement() {
           />
         )}
 
-        {/* 4 Thẻ chỉ số Tổng quan đồng bộ — Bấm vào thẻ nào chuyển ngay sang Tab tương ứng */}
-        {showSharedOverview && (
+        {/* 4 Thẻ chỉ số Tổng quan đồng bộ — hiện Skeleton khi tải lần đầu để không hiện số 0 đ giả [P2-3] */}
+        {showSharedOverview && loading && !report && invoices.length === 0 ? (
+          <SkeletonState label="Đang tổng hợp số liệu học phí & công nợ trong kỳ..." cards={4} rows={2} />
+        ) : showSharedOverview && (
           <section className="finance-kpi-grid" aria-label="Tổng quan tài chính học phí trong kỳ">
             <button
               type="button"

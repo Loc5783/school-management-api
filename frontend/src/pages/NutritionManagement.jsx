@@ -15,6 +15,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
+import SkeletonState from '../components/ui/SkeletonState';
 import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
 import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import {
@@ -2734,7 +2735,7 @@ export default function NutritionManagement() {
         )}
 
         {loading && activeTab !== 'samples' && activeTab !== 'servings' && (
-          <div className="inline-loader">Đang tải dữ liệu bếp ăn...</div>
+          <SkeletonState label="Đang tải dữ liệu bếp ăn & thực đơn..." cards={4} rows={4} />
         )}
 
         {/* =====================================================================

@@ -8,6 +8,7 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
 import RowOverflowMenu from '../components/ui/RowOverflowMenu';
+import SkeletonState from '../components/ui/SkeletonState';
 import {
   validateVietnamesePersonName,
   validateVietnamesePhoneStrict,
@@ -1415,7 +1416,7 @@ export default function EmployeeManagement() {
               })}
             </div>
 
-            {!isVicePrincipalUser && (
+            {!isVicePrincipalUser && (!loading || employees.length > 0) && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12.5, padding: '4px 6px' }}>
                 <span style={{ padding: '4px 10px', borderRadius: 999, background: '#F2FCE2', border: '1px solid #BCE784', fontWeight: 700, color: '#166534' }}>
                   Đang làm: {activeCount}/{employees.length}
@@ -1455,7 +1456,9 @@ export default function EmployeeManagement() {
           <section className="content-card student-list-card">
             <div className="list-toolbar" style={{ paddingBottom: 8 }}>
               <div>
-                <h2 style={{ margin: 0 }}>Danh sách Nhân sự ({filteredEmployees.length})</h2>
+                <h2 style={{ margin: 0 }}>
+                  Danh sách Nhân sự {!loading || employees.length > 0 ? `(${filteredEmployees.length})` : ''}
+                </h2>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 {!isVicePrincipalUser && (
@@ -1502,7 +1505,9 @@ export default function EmployeeManagement() {
                     setEmpPage(1);
                   }}
                 >
-                  <option value="all">Tất cả phân hiệu ({employees.length})</option>
+                  <option value="all">
+                    Tất cả phân hiệu {!loading || employees.length > 0 ? `(${employees.length})` : ''}
+                  </option>
                   {availableFilterCampuses.map((cpName) => {
                     const count = empCountsByCampus.get(cpName.toLowerCase()) || 0;
                     return (
@@ -1636,8 +1641,14 @@ export default function EmployeeManagement() {
               </div>
             )}
 
-            {loading ? (
-              <div className="inline-loader">Đang tải danh sách nhân sự...</div>
+            {loading && employees.length === 0 ? (
+              <div style={{ padding: '16px 22px 22px' }}>
+                <SkeletonState label="Đang tải danh sách hồ sơ nhân sự..." cards={4} rows={5} asCard={false} />
+              </div>
+            ) : loading ? (
+              <div style={{ padding: '16px 22px 22px' }}>
+                <SkeletonState label="Đang làm mới danh sách nhân sự..." cards={0} rows={4} asCard={false} />
+              </div>
             ) : (
               <>
                 <div className="table-wrap">

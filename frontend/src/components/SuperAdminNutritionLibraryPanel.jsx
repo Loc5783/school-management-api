@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import SkeletonState from './ui/SkeletonState';
 import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
@@ -811,37 +812,43 @@ export default function SuperAdminNutritionLibraryPanel() {
         </div>
       )}
 
-      {/* 4 THẺ KPI TỔNG QUAN KHO MÓN ĂN & THỰC ĐƠN MẪU */}
-      <div className="classroom-summary-grid" style={{ marginBottom: 18 }}>
-        <article>
-          <span className="summary-badge green"><Icon name="utensils" size={21} /></span>
-          <div>
-            <small>KHO MÓN ĂN CHUẨN KINDEXA</small>
-            <strong>{dishes.length} món ăn dùng chung</strong>
-          </div>
-        </article>
-        <article>
-          <span className="summary-badge amber"><Icon name="calendar" size={21} /></span>
-          <div>
-            <small>THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH</small>
-            <strong>{templates.length} bộ thực đơn chuẩn</strong>
-          </div>
-        </article>
-        <article>
-          <span className="summary-badge purple"><Icon name="activity" size={21} /></span>
-          <div>
-            <small>BẢNG DINH DƯỠNG 100G</small>
-            <strong>{ingredients.length} nguyên liệu gốc</strong>
-          </div>
-        </article>
-        <article style={{ cursor: 'pointer' }} onClick={() => setLegalModalOpen(true)} title="Bấm xem chi tiết 8 Văn bản quy phạm pháp luật">
-          <span><Icon name="shieldCheck" size={21} /></span>
-          <div>
-            <small>CĂN CỨ PHÁP LÝ NHÀ NƯỚC</small>
-            <strong style={{ color: '#1E6A34', textDecoration: 'underline' }}>8 Văn bản Bộ GD&amp;ĐT · Bộ Y tế</strong>
-          </div>
-        </article>
-      </div>
+      {/* 4 THẺ KPI TỔNG QUAN KHO MÓN ĂN & THỰC ĐƠN MẪU — hiện Skeleton khi đang tải để tránh hiện "0 món ăn" giả [P2-3] */}
+      {loading && dishes.length === 0 ? (
+        <div style={{ marginBottom: 18 }}>
+          <SkeletonState label="Đang tải Kho Món ăn Chuẩn & Thực đơn Tuần Mẫu..." cards={4} rows={3} />
+        </div>
+      ) : (
+        <div className="classroom-summary-grid" style={{ marginBottom: 18 }}>
+          <article>
+            <span className="summary-badge green"><Icon name="utensils" size={21} /></span>
+            <div>
+              <small>KHO MÓN ĂN CHUẨN KINDEXA</small>
+              <strong>{dishes.length} món ăn dùng chung</strong>
+            </div>
+          </article>
+          <article>
+            <span className="summary-badge amber"><Icon name="calendar" size={21} /></span>
+            <div>
+              <small>THỰC ĐƠN TUẦN MẪU MẶC ĐỊNH</small>
+              <strong>{templates.length} bộ thực đơn chuẩn</strong>
+            </div>
+          </article>
+          <article>
+            <span className="summary-badge purple"><Icon name="activity" size={21} /></span>
+            <div>
+              <small>BẢNG DINH DƯỠNG 100G</small>
+              <strong>{ingredients.length} nguyên liệu gốc</strong>
+            </div>
+          </article>
+          <article style={{ cursor: 'pointer' }} onClick={() => setLegalModalOpen(true)} title="Bấm xem chi tiết 8 Văn bản quy phạm pháp luật">
+            <span><Icon name="shieldCheck" size={21} /></span>
+            <div>
+              <small>CĂN CỨ PHÁP LÝ NHÀ NƯỚC</small>
+              <strong style={{ color: '#1E6A34', textDecoration: 'underline' }}>8 Văn bản Bộ GD&amp;ĐT · Bộ Y tế</strong>
+            </div>
+          </article>
+        </div>
+      )}
 
       {/* THANH HEADER MỚI: TÁCH BẠCH RÕ VÙNG CHUYỂN MỤC (TABS) VÀ CỤM NÚT THAO TÁC (ACTIONS) */}
       <section className="na-header-shell" aria-label="Điều hướng và công cụ Kho Món ăn & Thực đơn Mẫu">
@@ -857,7 +864,7 @@ export default function SuperAdminNutritionLibraryPanel() {
             >
               <Icon name="utensils" size={18} />
               <span>Kho Món ăn Chuẩn</span>
-              <span className="na-tab-count">{dishes.length}</span>
+              {(!loading || dishes.length > 0) && <span className="na-tab-count">{dishes.length}</span>}
             </button>
             <button
               type="button"
@@ -868,7 +875,7 @@ export default function SuperAdminNutritionLibraryPanel() {
             >
               <Icon name="calendar" size={18} />
               <span>Thực đơn Tuần Mẫu</span>
-              <span className="na-tab-count">{templates.length}</span>
+              {(!loading || templates.length > 0) && <span className="na-tab-count">{templates.length}</span>}
             </button>
             <button
               type="button"

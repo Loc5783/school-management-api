@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import SkeletonState from '../components/ui/SkeletonState';
 import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
 import {
   validateVietnamesePersonName,
@@ -815,7 +816,7 @@ export default function AccountManagement() {
           onClick={() => setTab('internal')}
         >
           <Icon name="shield" size={16} />
-          Tài khoản Nhân sự ({totalAccountsCount})
+          Tài khoản Nhân sự {!loading || totalAccountsCount > 0 ? `(${totalAccountsCount})` : ''}
         </button>
         {isAdmin && hasStudentsModule && (
           <button
@@ -877,48 +878,52 @@ export default function AccountManagement() {
 
       {activeTab === 'internal' && (
         <div className="account-management-single-column">
-          {/* Thanh 4 chỉ số tổng quan toàn phân hiệu */}
-          <section className="acc-kpi-strip" aria-label="Tổng quan tài khoản phân hiệu">
-            <article className="acc-kpi-card">
-              <div>
-                <small>Tổng tài khoản nội bộ</small>
-                <strong>{totalAccountsCount}</strong>
-                <span className="acc-kpi-sub">
-                  {(summary?.byRole?.admin || 0) > 0
-                    ? `${Math.max(0, totalAccountsCount - (summary?.byRole?.admin || 0))} nhân sự · ${summary?.byRole?.admin || 0} Admin vận hành`
-                    : `${activeAccountsCount} tài khoản đang hoạt động`}
-                </span>
-              </div>
-              <span className="acc-kpi-icon blue"><Icon name="shield" size={20} /></span>
-            </article>
+          {/* Thanh 4 chỉ số tổng quan toàn phân hiệu — hiện Skeleton khi tải lần đầu để tránh số 0 giả [P2-3] */}
+          {loading && accounts.length === 0 && !summary ? (
+            <SkeletonState label="Đang tải tổng quan tài khoản phân hiệu..." cards={4} rows={2} />
+          ) : (
+            <section className="acc-kpi-strip" aria-label="Tổng quan tài khoản phân hiệu">
+              <article className="acc-kpi-card">
+                <div>
+                  <small>Tổng tài khoản nội bộ</small>
+                  <strong>{totalAccountsCount}</strong>
+                  <span className="acc-kpi-sub">
+                    {(summary?.byRole?.admin || 0) > 0
+                      ? `${Math.max(0, totalAccountsCount - (summary?.byRole?.admin || 0))} nhân sự · ${summary?.byRole?.admin || 0} Admin vận hành`
+                      : `${activeAccountsCount} tài khoản đang hoạt động`}
+                  </span>
+                </div>
+                <span className="acc-kpi-icon blue"><Icon name="shield" size={20} /></span>
+              </article>
 
-            <article className="acc-kpi-card">
-              <div>
-                <small>Điều hành, Kế toán & HR</small>
-                <strong>{managementCount}</strong>
-                <span className="acc-kpi-sub">Hiệu trưởng · Kế toán · Nhân sự</span>
-              </div>
-              <span className="acc-kpi-icon violet"><Icon name="chart" size={20} /></span>
-            </article>
+              <article className="acc-kpi-card">
+                <div>
+                  <small>Điều hành, Kế toán & HR</small>
+                  <strong>{managementCount}</strong>
+                  <span className="acc-kpi-sub">Hiệu trưởng · Kế toán · Nhân sự</span>
+                </div>
+                <span className="acc-kpi-icon violet"><Icon name="chart" size={20} /></span>
+              </article>
 
-            <article className="acc-kpi-card">
-              <div>
-                <small>Chuyên môn & Bán trú</small>
-                <strong>{teachingKitchenCount}</strong>
-                <span className="acc-kpi-sub">Tổng phụ trách · Giáo viên · Bếp</span>
-              </div>
-              <span className="acc-kpi-icon amber"><Icon name="students" size={20} /></span>
-            </article>
+              <article className="acc-kpi-card">
+                <div>
+                  <small>Chuyên môn & Bán trú</small>
+                  <strong>{teachingKitchenCount}</strong>
+                  <span className="acc-kpi-sub">Tổng phụ trách · Giáo viên · Bếp</span>
+                </div>
+                <span className="acc-kpi-icon amber"><Icon name="students" size={20} /></span>
+              </article>
 
-            <article className="acc-kpi-card">
-              <div>
-                <small>Nhân viên Vận hành</small>
-                <strong>{opsStaffCount}</strong>
-                <span className="acc-kpi-sub">Bảo vệ · Y tế · Lao công · Kỹ thuật</span>
-              </div>
-              <span className="acc-kpi-icon teal"><Icon name="users" size={20} /></span>
-            </article>
-          </section>
+              <article className="acc-kpi-card">
+                <div>
+                  <small>Nhân viên Vận hành</small>
+                  <strong>{opsStaffCount}</strong>
+                  <span className="acc-kpi-sub">Bảo vệ · Y tế · Lao công · Kỹ thuật</span>
+                </div>
+                <span className="acc-kpi-icon teal"><Icon name="users" size={20} /></span>
+              </article>
+            </section>
+          )}
 
           {/* Gợi ý 1 chạm nếu còn hồ sơ nhân sự chưa có tài khoản đăng nhập */}
           {unlinkedCount > 0 && (
@@ -944,14 +949,18 @@ export default function AccountManagement() {
             <div className="card-heading account-list-header">
               <div>
                 <p className="card-kicker">PHÂN QUYỀN TÁCH BIỆT THEO CHỨC TRÁCH</p>
-                <h2>Danh sách Tài khoản Nhân sự ({pagination.total})</h2>
+                <h2>
+                  Danh sách Tài khoản Nhân sự {!loading || pagination.total > 0 ? `(${pagination.total})` : ''}
+                </h2>
               </div>
-              <div className="account-header-actions">
-                <span className="kx-acc-header-summary">
-                  <Icon name="checkCircle" size={14} />
-                  {activeAccountsCount}/{totalAccountsCount} đang hoạt động
-                </span>
-              </div>
+              {(!loading || totalAccountsCount > 0) && (
+                <div className="account-header-actions">
+                  <span className="kx-acc-header-summary">
+                    <Icon name="checkCircle" size={14} />
+                    {activeAccountsCount}/{totalAccountsCount} đang hoạt động
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Thanh tìm kiếm đa năng */}
