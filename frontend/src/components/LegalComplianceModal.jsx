@@ -266,9 +266,9 @@ export default function LegalComplianceModal({
                 <strong style={{ color: '#1B2A38' }}>2. Xử lý Dữ liệu Cá nhân Nhạy cảm (Sinh trắc học &amp; Y tế học đường):</strong>
                 <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
                   <li>
-                    <strong>Ảnh nhận diện khuôn mặt chấm công/điểm danh:</strong> Chỉ thu thập khi Nhà trường bật phân hệ Thiết bị chấm công
-                    và có xác nhận đồng thuận của Phụ huynh (đối với học sinh) hoặc Người lao động (đối với nhân sự). Ảnh được nén chuyên biệt
-                    (&lt; 200KB) chỉ phục vụ đối khớp danh tính tại cổng trường và tự động dọn khỏi bộ nhớ thiết bị khi hồ sơ ngừng theo học/nghỉ việc.
+                    <strong>Sinh trắc học khuôn mặt (chỉ dành cho Nhân sự) &amp; Thẻ từ điểm danh Học sinh:</strong> Ảnh nhận diện khuôn mặt
+                    chấm công (&lt; 200KB) chỉ thu thập đối với Cán bộ / Giáo viên / Nhân viên khi có xác nhận đồng thuận của người lao động.
+                    Hệ thống <strong>không thu thập sinh trắc học khuôn mặt học sinh</strong>; trẻ mầm non chỉ sử dụng thẻ từ RFID hoặc điểm danh trực tiếp tại lớp.
                   </li>
                   <li>
                     <strong>Thông tin dị ứng thực phẩm, bệnh lý nền &amp; thẻ BHYT:</strong> Chỉ hiển thị giới hạn cho Ban Giám hiệu,
@@ -285,7 +285,7 @@ export default function LegalComplianceModal({
                 <strong style={{ color: '#1B2A38' }}>3. Quyền của Cha/Mẹ/Người giám hộ &amp; Chủ thể dữ liệu:</strong>
                 <p style={{ margin: '4px 0 0' }}>
                   Phụ huynh và nhân sự có quyền tra cứu hồ sơ của con/cá nhân, gửi yêu cầu đính chính thông tin trực tiếp trên Cổng Phụ huynh,
-                  hoặc đề nghị Nhà trường rút lại sự đồng ý sử dụng ảnh sinh trắc học khuôn mặt (chuyển sang điểm danh thủ công/thẻ QR)
+                  hoặc (đối với nhân sự) đề nghị Nhà trường rút lại sự đồng ý sử dụng ảnh khuôn mặt chấm công để chuyển sang chấm công thẻ từ/thủ công
                   theo quy định của Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.
                 </p>
               </div>

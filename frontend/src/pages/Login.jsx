@@ -239,7 +239,7 @@ export default function Login() {
           </div>
           <div className="preview-main-row">
             <b>Chăm sóc trẻ chu đáo &amp; minh bạch</b>
-            <p>Điểm danh QR/Khuôn mặt, thực đơn lưu mẫu 24h, sổ chăm sóc bé và học phí đồng bộ xuyên suốt</p>
+            <p>Điểm danh thẻ từ học sinh, chấm công khuôn mặt nhân sự, thực đơn lưu mẫu 24h, sổ chăm sóc bé và học phí đồng bộ</p>
           </div>
           <div className="preview-metrics-grid">
             <div className="preview-metric-card">

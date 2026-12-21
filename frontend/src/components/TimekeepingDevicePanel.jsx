@@ -1223,7 +1223,7 @@ export default function TimekeepingDevicePanel() {
       mode: 'PUSH_SYNC',
       targetDevice: devOrNull,
       badge: 'ĐẨY ĐỒNG BỘ NHANH (WEB -> MÁY CHẤM CÔNG HIKVISION)',
-      title: `Đẩy nhanh dữ liệu Nhân sự, Học sinh & Khuôn mặt xuống ${scopeName}?`,
+      title: `Đẩy nhanh dữ liệu Nhân sự (Khuôn mặt) & Học sinh (Thẻ từ) xuống ${scopeName}?`,
       description: `Cơ chế Delta Sync song song tự động nhận diện thay đổi trong ${kpi.activeWithCodeCount} hồ sơ (${kpi.withBiometricFaceCount} ảnh quét mặt <200KB) để nạp cực nhanh và không vượt 500 slot/máy.`,
       bullets: [
         'Mặc định Chế độ Nhanh (Delta): Chỉ đẩy hồ sơ mới hoặc người vừa đổi tên/ảnh mặt, bỏ qua ghi thừa qua mạng.',
@@ -1248,7 +1248,7 @@ export default function TimekeepingDevicePanel() {
             fastDelta: !forceFull,
             forceFullSync: Boolean(forceFull)
           });
-          showToast(out?.message || 'Đã đẩy khuôn mặt học sinh & nhân sự xuống máy chấm công thành công!', 'success');
+          showToast(out?.message || 'Đã đẩy dữ liệu thẻ từ học sinh & khuôn mặt nhân sự xuống máy chấm công thành công!', 'success');
         } else {
           const res = await pushSmartSyncToDevice(devOrNull._id, {
             fastDelta: !forceFull,
