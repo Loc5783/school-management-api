@@ -134,8 +134,18 @@ export default function SuperAdminSchoolReportModal({
             {school && (
               <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
                 Gói: <strong>{PLAN_LABELS[school.subscriptionPlan] || 'Gói Toàn diện'}</strong> · Trạng thái:{' '}
-                <strong style={{ color: school.status === 'active' ? '#15803d' : '#b91c1c' }}>
-                  {school.status === 'active' ? 'Đang hoạt động' : 'Tạm ngưng'}
+                <strong
+                  style={{
+                    color:
+                      school.status !== 'active' || school.isExpired
+                        ? '#b91c1c'
+                        : school.isExpiringSoon
+                          ? '#b45309'
+                          : '#15803d'
+                  }}
+                >
+                  {school.contractStatusLabel || (school.status === 'active' ? 'Đang hoạt động' : 'Tạm ngưng')}
+                  {school.contractStatusDetail ? ` (${school.contractStatusDetail})` : ''}
                 </strong>
                 {school.status === 'suspended' && school.suspendedReason ? ` (${school.suspendedReason})` : ''}
                 {school.contactPhone ? ` · SĐT: ${school.contactPhone}` : ''}

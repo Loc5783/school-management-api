@@ -4,6 +4,10 @@ const Tenant = require('../../models/zone1_system/Tenant');
 const Employee = require('../../models/zone2_hr/Employee');
 const RevokedSession = require('../../models/zone1_system/RevokedSession');
 const { getSystemSettings, sanitizeEnabledModules } = require('../../services/superAdminControlService');
+const {
+  evaluateTenantLicenseState,
+  isReadOnlyAllowedRequest
+} = require('../../services/tenantLicensePolicyService');
 const { runWithActorContext } = require('../../utils/requestActorContext');
 const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
 const { resolveUserCampusContext } = require('../../services/campusScopeService');
@@ -239,6 +243,20 @@ const schoolAuthMiddleware = async (req, res, next) => {
         success: false,
         code: 'TENANT_AUTH_REVOKED',
         message: 'Phiên làm việc của trường đã hết hiệu lực bảo mật. Vui lòng đăng nhập lại.'
+      });
+    }
+
+    const licenseState = evaluateTenantLicenseState(tenant);
+    req.licenseState = licenseState;
+    if (
+      licenseState.isReadOnly &&
+      !decoded.isVendorSupport &&
+      !isReadOnlyAllowedRequest(req)
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: 'TENANT_LICENSE_EXPIRED_READONLY',
+        message: `Hợp đồng bản quyền phần mềm của trường (${tenant.code}) đã quá hạn ${licenseState.overdueDays} ngày (vượt thời gian ân hạn 7 ngày). Hệ thống đang ở Chế độ Chỉ xem — bạn vẫn có thể tra cứu dữ liệu và xuất báo cáo, vui lòng liên hệ Quản trị hệ thống để gia hạn.`
       });
     }
 

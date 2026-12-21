@@ -65,6 +65,7 @@ const {
   suggestGloballyAvailableUsername
 } = require('../../services/accountIdentityService');
 const { countActiveCampuses, isCampusActive } = require('../../services/campusLockService');
+const { validateLicenseExpiryAgainstStartDate } = require('../../services/tenantLicensePolicyService');
 
 const TENANT_CODE_REGEX = /^[A-Z0-9_-]{3,20}$/;
 const BCRYPT_SALT_ROUNDS = 12;
@@ -903,9 +904,11 @@ const createSchoolWithAdmin = async (req, res) => {
     const cleanRepName = String(representativeName || adminFullName || '').trim().slice(0, 120);
     const validPlans = ['trial', 'standard', 'professional', 'enterprise'];
     const cleanPlan = validPlans.includes(subscriptionPlan) ? subscriptionPlan : 'professional';
-    const parsedLicenseExpires = licenseExpiresAt ? new Date(licenseExpiresAt) : null;
-    const safeLicenseExpires =
-      parsedLicenseExpires && !Number.isNaN(parsedLicenseExpires.getTime()) ? parsedLicenseExpires : null;
+    const expiryCheck = validateLicenseExpiryAgainstStartDate(licenseExpiresAt, new Date());
+    if (!expiryCheck.isValid) {
+      return res.status(422).json({ success: false, message: expiryCheck.message });
+    }
+    const safeLicenseExpires = expiryCheck.parsedDate;
 
     const effectiveRawQuotas =
       rawQuotas && typeof rawQuotas === 'object'
@@ -1209,10 +1212,14 @@ const updateSchoolAndAdmin = async (req, res) => {
         if (!licenseExpiresAt) {
           tenant.licenseExpiresAt = null;
         } else {
-          const parsedExp = new Date(licenseExpiresAt);
-          if (!Number.isNaN(parsedExp.getTime())) {
-            tenant.licenseExpiresAt = parsedExp;
+          const expiryCheck = validateLicenseExpiryAgainstStartDate(
+            licenseExpiresAt,
+            tenant.createdAt || new Date()
+          );
+          if (!expiryCheck.isValid) {
+            throw Object.assign(new Error(expiryCheck.message), { statusCode: 422 });
           }
+          tenant.licenseExpiresAt = expiryCheck.parsedDate;
         }
       }
       if (status != null) {

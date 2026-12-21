@@ -1866,7 +1866,10 @@ export default function MultiSchoolManagement() {
                     <small>DOANH THU BẢN QUYỀN NĂM (ARR)</small>
                     <strong>{formatCurrency(summary.totalContractedArr || 0)}</strong>
                     <span className="superadmin-kpi-sub">
-                      ~{formatCurrency(summary.estimatedMrr || 0)}/tháng · {summary.totalBillableStudents || 0} HS tính phí (tối thiểu {systemSettings?.saasPricing?.minBillableStudentsPerSchool ?? 30} HS/trường)
+                      ~{formatCurrency(summary.estimatedMrr || 0)}/tháng · {summary.totalBillableStudents || 0} HS tính phí
+                      {summary.totalOverdueArr > 0
+                        ? ` · Quá hạn tách riêng: ${formatCurrency(summary.totalOverdueArr)}`
+                        : ` (tối thiểu ${systemSettings?.saasPricing?.minBillableStudentsPerSchool ?? 30} HS/trường)`}
                     </span>
                   </div>
                 </article>
@@ -1956,8 +1959,17 @@ export default function MultiSchoolManagement() {
                                 Admin trường: <strong>{s.primaryAdmin ? `@${s.primaryAdmin.username}` : 'Chưa có'}</strong> · Mức dùng phân hệ: <strong>{s.usage?.usageScorePercent || 0}%</strong>
                               </small>
                             </div>
-                            <span className={`student-status ${s.status === 'active' ? 'enrolled' : 'withdrawn'}`}>
-                              {s.status === 'active' ? 'Hoạt động' : 'Tạm ngưng'}
+                            <span
+                              className={`student-status ${
+                                s.status !== 'active' || s.isExpired
+                                  ? 'withdrawn'
+                                  : s.isExpiringSoon
+                                    ? 'temporarily_absent'
+                                    : 'enrolled'
+                              }`}
+                              title={s.contractStatusDetail || ''}
+                            >
+                              {s.contractStatusLabel || (s.status === 'active' ? 'Hoạt động' : 'Tạm ngưng')}
                             </span>
                           </div>
 
@@ -2175,11 +2187,16 @@ export default function MultiSchoolManagement() {
                             </td>
                             <td style={{ minWidth: '175px' }}>
                               <div>
-                                <strong style={{ color: '#15803d' }}>
+                                <strong style={{ color: s.isExpired ? '#b91c1c' : '#15803d' }}>
                                   {s.saasBilling?.isTrial
                                     ? 'Dùng thử (0 đ)'
-                                    : `${formatCurrency(s.saasBilling?.contractedArr || s.saasBilling?.netAnnualAmount || 0)}/năm`}
+                                    : `${formatCurrency(s.saasBilling?.contractedArr ?? 0)}/năm`}
                                 </strong>
+                                {s.isExpired && (s.saasBilling?.overdueArr || 0) > 0 && (
+                                  <small style={{ display: 'block', color: '#b91c1c', fontWeight: 700 }}>
+                                    Quá hạn: {formatCurrency(s.saasBilling.overdueArr)}
+                                  </small>
+                                )}
                               </div>
                               <small style={{ color: '#475569' }}>
                                 {s.saasBilling?.activeCoreCount || 7} Core · <strong>+{s.saasBilling?.activeAddonCount || 0} Add-on</strong>
@@ -2192,8 +2209,17 @@ export default function MultiSchoolManagement() {
                               </small>
                             </td>
                             <td>
-                              <span className={`student-status ${s.status === 'active' ? 'enrolled' : 'withdrawn'}`}>
-                                {s.status === 'active' ? 'Hoạt động' : 'Tạm ngưng'}
+                              <span
+                                className={`student-status ${
+                                  s.status !== 'active' || s.isExpired
+                                    ? 'withdrawn'
+                                    : s.isExpiringSoon
+                                      ? 'temporarily_absent'
+                                      : 'enrolled'
+                                }`}
+                                title={s.contractStatusDetail || ''}
+                              >
+                                {s.contractStatusLabel || (s.status === 'active' ? 'Hoạt động' : 'Tạm ngưng')}
                               </span>
                             </td>
                             <td>
@@ -2350,6 +2376,8 @@ export default function MultiSchoolManagement() {
                   >
                     <option value="all">Tất cả trạng thái ({summary.totalSchools || schoolsPagination.total})</option>
                     <option value="active">Đang hoạt động ({summary.activeSchools})</option>
+                    <option value="expiring_soon">Sắp hết hạn ({summary.expiringSoonSchools || 0})</option>
+                    <option value="expired">Quá hạn hợp đồng ({summary.expiredSchools || 0})</option>
                     <option value="suspended">Tạm ngưng ({summary.suspendedSchools || 0})</option>
                   </select>
                 </div>
@@ -2397,8 +2425,17 @@ export default function MultiSchoolManagement() {
                                     <span className="sa-plan-badge">
                                       {PLAN_LABELS[s.subscriptionPlan] || 'Gói Toàn diện'}
                                     </span>
-                                    <span className={`student-status ${s.status === 'active' ? 'enrolled' : 'withdrawn'}`}>
-                                      {s.status === 'active' ? 'Hoạt động' : s.status === 'suspended' ? 'Tạm ngưng' : 'Đã đóng'}
+                                    <span
+                                      className={`student-status ${
+                                        s.status !== 'active' || s.isExpired
+                                          ? 'withdrawn'
+                                          : s.isExpiringSoon
+                                            ? 'temporarily_absent'
+                                            : 'enrolled'
+                                      }`}
+                                      title={s.contractStatusDetail || ''}
+                                    >
+                                      {s.contractStatusLabel || (s.status === 'active' ? 'Hoạt động' : s.status === 'suspended' ? 'Tạm ngưng' : 'Đã đóng')}
                                     </span>
                                   </div>
                                   <strong className="sa-school-title">{s.name}</strong>

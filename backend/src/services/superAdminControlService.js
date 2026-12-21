@@ -51,6 +51,7 @@ const {
   cleanupStaffOperationalAssignments,
   syncEmployeeToKitchenStaffIfApplicable
 } = require('./staffLifecycleSyncService');
+const { evaluateTenantLicenseState } = require('./tenantLicensePolicyService');
 
 const ALL_MODULE_DEFINITIONS = [
   {
@@ -434,8 +435,10 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
 
   const isTrial = (tenant?.subscriptionPlan || 'professional') === 'trial';
   const isActive = (tenant?.status || 'active') === 'active';
-  const contractedArr = isActive && !isTrial ? netAnnualAmount : 0;
-  const potentialTrialArr = isActive && isTrial ? netAnnualAmount : 0;
+  const licenseState = evaluateTenantLicenseState(tenant);
+  const contractedArr = isActive && !isTrial && !licenseState.isExpired ? netAnnualAmount : 0;
+  const overdueArr = isActive && !isTrial && licenseState.isExpired ? netAnnualAmount : 0;
+  const potentialTrialArr = isActive && isTrial && !licenseState.isExpired ? netAnnualAmount : 0;
   const estimatedMrr = Math.round(contractedArr / 12);
 
   return {
@@ -456,9 +459,12 @@ const calculateSchoolSaasBilling = (tenant, actualEnrolledStudents, enabledModul
     subtotalAnnualAmount,
     netAnnualAmount,
     contractedArr,
+    overdueArr,
     potentialTrialArr,
     estimatedMrr,
     isTrial,
+    isExpired: licenseState.isExpired,
+    contractStatus: licenseState.contractStatus,
     activeAddons,
     addonOverrides: rawOverrides.map((o) => ({
       moduleKey: o.moduleKey,
@@ -1313,6 +1319,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     };
 
     const saasBilling = calculateSchoolSaasBilling(t, stu.enrolledCount, enabledModules, saasPricingConfig);
+    const licenseState = evaluateTenantLicenseState(t);
 
     const occupancyPercent = cls.totalCapacity > 0
       ? Math.min(100, Math.round((stu.enrolledCount / cls.totalCapacity) * 100))
@@ -1338,29 +1345,26 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
           detail: 'Đơn vị trường đang mở nhưng chưa có tài khoản Admin active để quản trị nội bộ.'
         });
       }
-      if (t.licenseExpiresAt) {
-        const daysLeft = Math.ceil((new Date(t.licenseExpiresAt).getTime() - startOfToday.getTime()) / (24 * 3600 * 1000));
-        if (daysLeft < 0) {
-          alerts.push({
-            severity: 'critical',
-            category: 'licensing',
-            schoolId: t._id,
-            schoolCode: t.code,
-            schoolName: t.name,
-            title: 'Hợp đồng bản quyền phần mềm đã quá hạn gia hạn',
-            detail: `Đã quá hạn ${Math.abs(daysLeft)} ngày — cần liên hệ nhà trường gia hạn gói bản quyền.`
-          });
-        } else if (daysLeft <= 30) {
-          alerts.push({
-            severity: 'warning',
-            category: 'licensing',
-            schoolId: t._id,
-            schoolCode: t.code,
-            schoolName: t.name,
-            title: `Bản quyền phần mềm sắp đến hạn (${daysLeft} ngày nữa)`,
-            detail: 'Chủ động gửi thông báo nhắc gia hạn hợp đồng năm tiếp theo cho nhà trường.'
-          });
-        }
+      if (licenseState.isExpired) {
+        alerts.push({
+          severity: 'critical',
+          category: 'licensing',
+          schoolId: t._id,
+          schoolCode: t.code,
+          schoolName: t.name,
+          title: 'Hợp đồng bản quyền phần mềm đã quá hạn gia hạn',
+          detail: `${licenseState.detailLabel} — doanh thu đã tách khỏi ARR hoạt động, cần liên hệ nhà trường gia hạn.`
+        });
+      } else if (licenseState.isExpiringSoon) {
+        alerts.push({
+          severity: 'warning',
+          category: 'licensing',
+          schoolId: t._id,
+          schoolCode: t.code,
+          schoolName: t.name,
+          title: `Bản quyền phần mềm sắp đến hạn (${licenseState.daysLeft} ngày nữa)`,
+          detail: 'Chủ động gửi thông báo nhắc gia hạn hợp đồng năm tiếp theo cho nhà trường.'
+        });
       }
       if (stu.enrolledCount >= Math.round(quotas.maxStudents * 0.9)) {
         alerts.push({
@@ -1398,6 +1402,15 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       subscriptionPlan: t.subscriptionPlan || 'professional',
       licenseExpiresAt: t.licenseExpiresAt || null,
       status: t.status,
+      contractStatus: licenseState.contractStatus,
+      contractStatusLabel: licenseState.label,
+      contractStatusDetail: licenseState.detailLabel,
+      isExpired: licenseState.isExpired,
+      isExpiringSoon: licenseState.isExpiringSoon,
+      isInGracePeriod: licenseState.isInGracePeriod,
+      isReadOnly: licenseState.isReadOnly,
+      overdueDays: licenseState.overdueDays,
+      daysLeft: licenseState.daysLeft,
       suspendedReason: t.suspendedReason || '',
       suspendedAt: t.suspendedAt || null,
       suspendedBy: t.suspendedBy || '',
@@ -1497,16 +1510,19 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
   const summary = schools.reduce(
     (acc, item) => {
       acc.totalSchools += 1;
-      if (item.status === 'active') acc.activeSchools += 1;
+      const isContractActive = item.status === 'active' && !item.isExpired;
+      if (isContractActive) acc.activeSchools += 1;
+      else if (item.isExpired) acc.expiredSchools += 1;
       else if (item.status === 'suspended') acc.suspendedSchools += 1;
+      if (item.isExpiringSoon) acc.expiringSoonSchools += 1;
       if (item.subscriptionPlan === 'trial') acc.trialSchools += 1;
-      else if (item.status === 'active') acc.paidSchools += 1;
+      else if (isContractActive) acc.paidSchools += 1;
       acc.totalCampuses += item.campusCount;
       acc.totalClassrooms += item.classCount;
       acc.totalCapacity += item.totalCapacity;
       acc.totalStudentQuota += item.quotas?.maxStudents || 0;
       acc.totalStudents += item.studentCount;
-      acc.totalBillableStudents += item.status === 'active' ? (item.saasBilling?.billableStudents || 0) : 0;
+      acc.totalBillableStudents += isContractActive ? (item.saasBilling?.billableStudents || 0) : 0;
       acc.totalStaff += item.staffCount;
       acc.totalStaffPresentToday += item.staffPresentToday;
       acc.totalAccounts += item.accountStats.totalAccounts || 0;
@@ -1519,12 +1535,13 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       acc.todayStudentRecorded += item.attendance.todayRecorded;
       acc.todayStudentPresent += item.attendance.todayPresent;
       acc.totalContractedArr += item.saasBilling?.contractedArr || 0;
+      acc.totalOverdueArr += item.saasBilling?.overdueArr || 0;
       acc.totalPotentialTrialArr += item.saasBilling?.potentialTrialArr || 0;
-      acc.totalCoreArr += item.status === 'active' && !item.saasBilling?.isTrial ? (item.saasBilling?.coreAnnualAmount || 0) : 0;
-      acc.totalAddonArr += item.status === 'active' && !item.saasBilling?.isTrial ? (item.saasBilling?.addonAnnualAmount || 0) : 0;
-      acc.totalPerStudentAddonArr += item.status === 'active' && !item.saasBilling?.isTrial ? (item.saasBilling?.perStudentAddonAnnualAmount || 0) : 0;
-      acc.totalFlatAddonArr += item.status === 'active' && !item.saasBilling?.isTrial ? (item.saasBilling?.flatAddonAnnualAmount || 0) : 0;
-      acc.totalDiscountAmount += item.status === 'active' && !item.saasBilling?.isTrial ? (item.saasBilling?.discountAmount || 0) : 0;
+      acc.totalCoreArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.coreAnnualAmount || 0) : 0;
+      acc.totalAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.addonAnnualAmount || 0) : 0;
+      acc.totalPerStudentAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.perStudentAddonAnnualAmount || 0) : 0;
+      acc.totalFlatAddonArr += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.flatAddonAnnualAmount || 0) : 0;
+      acc.totalDiscountAmount += isContractActive && !item.saasBilling?.isTrial ? (item.saasBilling?.discountAmount || 0) : 0;
       acc.totalOpenFeedback += item.safety.openParentFeedback;
       acc.totalFoodSampleAlerts += item.safety.foodSampleAlerts;
       return acc;
@@ -1532,6 +1549,8 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     {
       totalSchools: 0,
       activeSchools: 0,
+      expiredSchools: 0,
+      expiringSoonSchools: 0,
       suspendedSchools: 0,
       trialSchools: 0,
       paidSchools: 0,
@@ -1554,6 +1573,7 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
       todayStudentRecorded: 0,
       todayStudentPresent: 0,
       totalContractedArr: 0,
+      totalOverdueArr: 0,
       totalPotentialTrialArr: 0,
       totalCoreArr: 0,
       totalAddonArr: 0,
@@ -1585,8 +1605,8 @@ const buildPlatformDashboardBase = async ({ bypassCache = false } = {}) => {
     : 0;
   summary.alertCount = totalAlertCount;
 
-  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn nền tảng SaaS
-  const activeSchoolsList = schools.filter((s) => s.status === 'active');
+  // Thống kê tỷ lệ mua kèm & doanh thu từng gói Add-on trên toàn nền tảng SaaS (chỉ cộng ARR từ hợp đồng còn hạn)
+  const activeSchoolsList = schools.filter((s) => s.status === 'active' && !s.isExpired);
   const addonAdoption = saasPricingConfig.addonCatalog.map((addon) => {
     let activatedSchoolsCount = 0;
     let paidActivatedCount = 0;
@@ -1745,7 +1765,15 @@ const getPlatformDashboardAndSchools = async (options = {}) => {
 
   let filtered = rawList;
   if (statusFilter && statusFilter !== 'all') {
-    filtered = filtered.filter((s) => s.status === statusFilter);
+    if (statusFilter === 'expired') {
+      filtered = filtered.filter((s) => Boolean(s.isExpired));
+    } else if (statusFilter === 'expiring_soon') {
+      filtered = filtered.filter((s) => Boolean(s.isExpiringSoon));
+    } else if (statusFilter === 'active') {
+      filtered = filtered.filter((s) => s.status === 'active' && !s.isExpired);
+    } else {
+      filtered = filtered.filter((s) => s.status === statusFilter);
+    }
   }
   if (planFilter && planFilter !== 'all') {
     filtered = filtered.filter((s) => (s.subscriptionPlan || 'professional') === planFilter);
@@ -2031,6 +2059,7 @@ const getSchoolDetailedReport = async (tenantId) => {
   const saasPricingConfig = normalizeSaasPricingConfig(settings.saasPricing);
   const actualActiveStudents = (studentSummary.enrolled || 0) + (studentSummary.temporarily_absent || 0);
   const saasBilling = calculateSchoolSaasBilling(tenant, actualActiveStudents, enabledModules, saasPricingConfig);
+  const licenseState = evaluateTenantLicenseState(tenant);
   const availableAddonsToUpsell = saasPricingConfig.addonCatalog.filter(
     (addon) => !enabledModules.includes(addon.moduleKey)
   );
@@ -2057,6 +2086,15 @@ const getSchoolDetailedReport = async (tenantId) => {
       subscriptionPlan: tenant.subscriptionPlan || 'professional',
       licenseExpiresAt: tenant.licenseExpiresAt || null,
       status: tenant.status,
+      contractStatus: licenseState.contractStatus,
+      contractStatusLabel: licenseState.label,
+      contractStatusDetail: licenseState.detailLabel,
+      isExpired: licenseState.isExpired,
+      isExpiringSoon: licenseState.isExpiringSoon,
+      isInGracePeriod: licenseState.isInGracePeriod,
+      isReadOnly: licenseState.isReadOnly,
+      overdueDays: licenseState.overdueDays,
+      daysLeft: licenseState.daysLeft,
       suspendedReason: tenant.suspendedReason || '',
       suspendedAt: tenant.suspendedAt || null,
       suspendedBy: tenant.suspendedBy || '',
