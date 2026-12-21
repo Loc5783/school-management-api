@@ -1,0 +1,263 @@
+/**
+ * @fileoverview Chuẩn hóa toàn diện khoảng cách lề cho toàn bộ nút bấm (Buttons), cột Thao tác bảng,
+ * thanh phân trang và danh sách thẻ con trên giao diện Quản trị (SuperAdmin, Admin trường, HR, Kế toán, Bếp).
+ *
+ * Tuân thủ nghiêm ngặt quy chuẩn AGENTS.md:
+ * - File CSS chuyên biệt <= 350 dòng, tuyệt đối không viết nối vào frontend/src/index.css.
+ * - Khắc phục triệt để các lỗi tràn bảng `.table-wrap` (+15px), nút bấm dính sát lề 0px–4px,
+ *   hoặc cột Thao tác bị cắt khuất trên màn hình 1366x768 & 1920x1080.
+ */
+
+/* ==========================================================================
+ * 1. TÀI CHÍNH, BẢNG LƯƠNG & CHI VẬN HÀNH (/finance, /payroll, /operating-expenses)
+ *    Khắc phục lỗi .table-wrap { width: 100% } + margin: 16px làm tràn +16px qua mép phải
+ *    khiến các nút "Hủy", "Điều chỉnh", "Xem chi tiết" bị cắt sát viền thẻ .finance-panel.
+ * ========================================================================== */
+html body .finance-panel > .table-wrap {
+  width: auto !important;
+  max-width: calc(100% - 32px) !important;
+  margin: 16px 16px 20px !important;
+  box-sizing: border-box !important;
+}
+
+html body .finance-panel > .table-wrap .data-table th:first-child,
+html body .finance-panel > .table-wrap .data-table td:first-child {
+  padding-left: 16px !important;
+}
+
+html body .finance-panel > .table-wrap .data-table th:last-child,
+html body .finance-panel > .table-wrap .data-table td:last-child,
+html body .finance-panel > .table-wrap .data-table .col-actions-sticky {
+  padding-right: 16px !important;
+}
+
+html body .finance-panel > .table-wrap .data-table thead th.col-actions-sticky {
+  background: #f5edd8 !important;
+}
+
+html body .finance-panel > .table-wrap .data-table tbody td.col-actions-sticky {
+  background: #fffdf9 !important;
+}
+
+html body .finance-panel > .table-wrap .data-table tbody tr:hover td.col-actions-sticky {
+  background: #faf3df !important;
+}
+
+/* ==========================================================================
+ * 2. THANH PHÂN TRANG DÙNG CHUNG (/students, /audit-logs, /accounts, /finance)
+ *    Đảm bảo nút "‹ Trang trước" & "Trang sau ›" luôn cách mép khung >= 20px (sửa lỗi sát 4px).
+ * ========================================================================== */
+html body .finance-pagination,
+html body .account-pagination {
+  padding: 14px 20px !important;
+  box-sizing: border-box !important;
+}
+
+html body .student-list-card > .finance-pagination {
+  margin-top: 14px !important;
+  padding: 14px 20px !important;
+  border-radius: 12px !important;
+  border: 1px solid #e5dcc4 !important;
+}
+
+/* ==========================================================================
+ * 3. QUẢN TRỊ TÀI KHOẢN PHỤ HUYNH (/accounts?tab=parents)
+ *    Tạo khoảng đệm 16px cho danh sách button.parent-account (sửa lỗi dính sát viền 0px–1px).
+ * ========================================================================== */
+html body .parent-account-list {
+  display: grid !important;
+  gap: 8px !important;
+  padding: 12px 16px 18px !important;
+  box-sizing: border-box !important;
+  background: #fffdf8 !important;
+}
+
+html body .parent-account-list > .parent-account {
+  width: 100% !important;
+  padding: 12px 14px !important;
+  border: 1px solid #e5dcc4 !important;
+  border-radius: 12px !important;
+  box-sizing: border-box !important;
+  background: #ffffff !important;
+}
+
+html body .parent-account-list > .parent-account:hover {
+  border-color: #82d62e !important;
+  background: #f5fce8 !important;
+}
+
+html body .parent-account-list > .parent-account.active {
+  border-color: #237b3d !important;
+  background: #eefbe3 !important;
+  box-shadow: 0 3px 10px rgba(35, 123, 61, 0.1) !important;
+}
+
+html body .parent-review-card .search-box {
+  min-width: 235px !important;
+  flex: 1 1 235px !important;
+}
+
+html body .parent-review-body {
+  padding: 0 22px 22px !important;
+}
+
+/* ==========================================================================
+ * 4. QUẢN TRỊ KHUNG LỚP HỌC (/classrooms)
+ *    Đồng bộ lề trong 22px cho .classroom-list giống /accounts & /hr để nút "Lưu trữ" không sát viền.
+ * ========================================================================== */
+html body .classroom-list > .card-heading,
+html body .classroom-list > .list-toolbar {
+  padding: 20px 22px 16px !important;
+}
+
+html body .classroom-list > .student-table-wrap,
+html body .classroom-list > .table-wrap {
+  padding: 12px 22px 20px !important;
+  box-sizing: border-box !important;
+}
+
+html body .classroom-list .data-table th:first-child,
+html body .classroom-list .data-table td:first-child {
+  padding-left: 14px !important;
+}
+
+html body .classroom-list .data-table th:last-child,
+html body .classroom-list .data-table td:last-child {
+  padding-right: 16px !important;
+}
+
+/* ==========================================================================
+ * 5. SUPERADMIN MODAL QUẢN LÝ ACCOUNT TRƯỜNG (/multi-school)
+ *    Mở rộng khung modal lên 1340px & ghim cột Thao tác để nút "Đổi MK / Sửa / Khóa" luôn hiển thị đủ.
+ * ========================================================================== */
+html body .sa-school-accounts-modal {
+  width: min(1340px, 96vw) !important;
+  max-width: 1340px !important;
+  padding: 24px 26px !important;
+  box-sizing: border-box !important;
+}
+
+html body .sa-school-accounts-modal .sa-clean-table th,
+html body .sa-school-accounts-modal .sa-clean-table td {
+  padding: 11px 11px !important;
+}
+
+html body .sa-school-accounts-modal .sa-clean-table th:first-child,
+html body .sa-school-accounts-modal .sa-clean-table td:first-child {
+  padding-left: 15px !important;
+}
+
+html body .sa-school-accounts-modal .sa-clean-table th:last-child,
+html body .sa-school-accounts-modal .sa-clean-table td:last-child {
+  position: sticky !important;
+  right: 0 !important;
+  z-index: 2 !important;
+  padding-right: 15px !important;
+}
+
+html body .sa-school-accounts-modal .sa-clean-table thead th:last-child {
+  background: #f5edd8 !important;
+}
+
+html body .sa-school-accounts-modal .sa-clean-table tbody td:last-child {
+  background: #fffdf8 !important;
+  box-shadow: -6px 0 12px rgba(92, 70, 28, 0.05);
+}
+
+html body .sa-school-accounts-modal .sa-clean-table tbody tr:hover td:last-child {
+  background: #faf3df !important;
+}
+
+html body .sa-inline-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-wrap: nowrap !important;
+}
+
+/* ==========================================================================
+ * 6. BẢNG QUẢN TRỊ NHÂN SỰ, LỚP HỌC & TÀI KHOẢN TRÊN LAPTOP (<= 1560px, 1366x768)
+ *    Thu gọn khoảng đệm ô hợp lý và ghim cột Thao tác bên phải để nút không bao giờ bị đẩy khuất.
+ * ========================================================================== */
+@media (max-width: 1560px) {
+  html body .hr-workspace .data-table th,
+  html body .hr-workspace .data-table td,
+  html body .classroom-list .data-table th,
+  html body .classroom-list .data-table td,
+  html body .account-list-card .data-table th,
+  html body .account-list-card .data-table td {
+    padding: 11px 10px !important;
+  }
+
+  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table th:last-child,
+  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table td:last-child {
+    position: sticky !important;
+    right: 0 !important;
+    z-index: 2 !important;
+    padding-right: 16px !important;
+  }
+
+  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table thead th:last-child {
+    background: #f5edd8 !important;
+  }
+
+  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table tbody td:last-child {
+    background: #fffdf7 !important;
+    box-shadow: -6px 0 12px rgba(92, 70, 28, 0.06);
+  }
+
+  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table tbody tr:hover td:last-child {
+    background: #faf3df !important;
+  }
+}
+
+/* ==========================================================================
+ * 7. KHO LƯU TRỮ THỰC ĐƠN BẾP ĂN (/nutrition?tab=menuArchive)
+ *    Cấp khoảng đệm trong 14px cho danh sách tuần lưu trữ & chống gãy dòng nút phân trang Trước/Sau.
+ * ========================================================================== */
+html body .nutrition-archive-layout {
+  grid-template-columns: minmax(300px, 350px) minmax(0, 1fr) !important;
+}
+
+html body .nutrition-archive-list {
+  padding: 12px 14px 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  box-sizing: border-box !important;
+}
+
+html body .nutrition-archive-list > button {
+  border: 1px solid #e6dac0 !important;
+  border-radius: 12px !important;
+  padding: 13px 15px !important;
+  overflow: hidden !important;
+}
+
+html body .nutrition-archive-list > .nutrition-pagination {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 10px 4px 2px !important;
+  gap: 8px !important;
+}
+
+html body .nutrition-archive-list > .nutrition-pagination > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-left: auto !important;
+}
+
+html body .nutrition-pagination button {
+  white-space: nowrap !important;
+  min-height: 34px !important;
+  padding: 0 12px !important;
+}
+
+@media (max-width: 960px) {
+  html body .nutrition-archive-layout {
+    grid-template-columns: 1fr !important;
+  }
+}

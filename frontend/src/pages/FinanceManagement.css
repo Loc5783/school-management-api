@@ -817,11 +817,14 @@
 }
 
 .finance-panel > .table-wrap {
+  width: auto;
+  max-width: calc(100% - 32px);
   margin: 16px 16px 20px;
   border: 1.5px solid #DFD3B6;
   border-radius: 14px;
   background: #FFFDF9;
   overflow-x: auto;
+  box-sizing: border-box;
 }
 
 .finance-panel > .table-wrap .data-table th {
@@ -837,7 +840,12 @@
 
 .finance-panel > .table-wrap .data-table th:first-child,
 .finance-panel > .table-wrap .data-table td:first-child {
-  padding-left: 13px;
+  padding-left: 15px;
+}
+
+.finance-panel > .table-wrap .data-table th:last-child,
+.finance-panel > .table-wrap .data-table td:last-child {
+  padding-right: 15px;
 }
 
 .finance-panel > .table-wrap .data-table .col-actions-sticky .button {

@@ -405,7 +405,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
     >
       <div
         className="account-modal-card sa-school-accounts-modal"
-        style={{ width: 'min(1080px, 96vw)', maxHeight: '92dvh', overflowY: 'auto' }}
+        style={{ width: 'min(1340px, 96vw)', maxHeight: '92dvh', overflowY: 'auto' }}
       >
         {/* TIÊU ĐỀ MODAL — NÚT X CỐ ĐỊNH GÓC TRÊN PHẢI */}
         <div
