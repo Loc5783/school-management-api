@@ -22,6 +22,12 @@ const { expectedDishes } = require('./kitchenSafetyController');
 const KitchenRequest = require('../models/zone5_nutrition/KitchenRequest');
 const Classroom = require('../models/zone3_school/Classroom');
 const { reviewMenuNutrition } = require('../services/menuNutritionReviewService');
+const {
+    resolveActorMenuSelfApprovalEligibility,
+    validateMenuSelfApproval,
+    recordMenuSelfApprovalAudit,
+    computeMenuScheduleReminders
+} = require('../services/menuApprovalPolicyService');
 const Student = require('../models/zone3_school/Student');
 const User = require('../models/zone1_system/User');
 const Employee = require('../models/zone2_hr/Employee');
@@ -671,7 +677,14 @@ const getMenus = async (req, res) => {
         });
 
         const data = req.user.role === 'parent' ? hydratedMenus.map(serializeMenuForParent) : hydratedMenus;
-        res.json({ success: true, count: data.length, data });
+        const scheduleReminders =
+            req.user.role === 'parent'
+                ? []
+                : await computeMenuScheduleReminders({
+                    tenantFilter: buildTenantFilter(req),
+                    classroomIds: readableClassroomIds
+                });
+        res.json({ success: true, count: data.length, data, scheduleReminders });
     } catch (err) {
         logUnexpectedControllerError('Lỗi getMenus:', err);
         res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Không thể tải danh sách thực đơn' });
@@ -1400,25 +1413,31 @@ const submitMenuForApproval = async (req, res) => {
     }
 };
 
-// Mặc định admin được tự duyệt (trường nhỏ 1 người quản trị). Bật MENU_REQUIRE_SEPARATE_APPROVER=true
-// để bắt buộc người duyệt khác người lập cho MỌI vai trò, kể cả admin.
-const canSelfApproveMenu = (user) =>
-    process.env.MENU_REQUIRE_SEPARATE_APPROVER !== 'true' && user?.role === 'admin';
-
 const approveMenu = async (req, res) => {
     try {
         await assertMenuApprover(req);
         const menu = await getMenuForWorkflow(req.params.id, req);
         if (menu.status !== 'pending_approval') return res.status(409).json({ message: 'Chỉ thực đơn đang chờ duyệt mới có thể được công bố' });
-        if (!canSelfApproveMenu(req.user) && String(menu.createdBy) === String(req.user._id)) {
-            return res.status(403).json({ message: 'Người lập thực đơn không thể tự phê duyệt thực đơn của mình (nguyên tắc 4 mắt)' });
+        const tenantFilter = buildTenantFilter(req);
+        const approvalNote = String(req.body?.note || '').trim();
+        const selfApprovalEligibility = await resolveActorMenuSelfApprovalEligibility(req.user, tenantFilter);
+        const selfCheck = validateMenuSelfApproval({
+            user: req.user,
+            eligibility: selfApprovalEligibility,
+            menu,
+            approvalNote
+        });
+        if (!selfCheck.allowed) {
+            return res.status(selfCheck.statusCode || 403).json({
+                code: selfCheck.code,
+                message: selfCheck.message
+            });
         }
         const tenantId = resolveReqTenantId(req);
         menu.allergyWarnings = await hydrateMenuAllergyWarningsForWorkflow(menu, tenantId);
         validatePublishReadiness(menu);
         await applyMenuNutritionReview(menu, req);
 
-        const approvalNote = String(req.body?.note || '').trim();
         if (menu.nutritionReviewWarnings?.length && approvalNote.length < MIN_NUTRITION_JUSTIFICATION_LENGTH) {
             return res.status(422).json({
                 code: 'MENU_NUTRITION_JUSTIFICATION_REQUIRED',
@@ -1429,21 +1448,31 @@ const approveMenu = async (req, res) => {
         const actorName = getActorName(req.user);
 
         let preparedSiblings = [];
+        let selfApprovedSiblingsCount = 0;
         if (menu.sharedGroupKey && req.body?.syncSharedGroup === true) {
             const scopedSibClassIds = getReqCampusContext(req).isBranchLocked
-                ? await getScopedClassroomIds(req, buildTenantFilter(req))
+                ? await getScopedClassroomIds(req, tenantFilter)
                 : null;
             const siblingPendings = await Menu.find({
-                ...buildTenantFilter(req),
+                ...tenantFilter,
                 sharedGroupKey: menu.sharedGroupKey,
                 status: 'pending_approval',
                 _id: { $ne: menu._id },
                 ...(scopedSibClassIds !== null ? { classroomId: { $in: scopedSibClassIds } } : {})
             }).lean();
 
-            const eligibleSiblings = siblingPendings.filter(
-                (sib) => canSelfApproveMenu(req.user) || String(sib.createdBy) !== String(req.user._id)
-            );
+            const eligibleSiblings = siblingPendings.filter((sib) => {
+                const sibSelfCheck = validateMenuSelfApproval({
+                    user: req.user,
+                    eligibility: selfApprovalEligibility,
+                    menu: sib,
+                    approvalNote
+                });
+                if (sibSelfCheck.allowed && sibSelfCheck.isSelfApproval) {
+                    selfApprovedSiblingsCount += 1;
+                }
+                return sibSelfCheck.allowed;
+            });
             if (eligibleSiblings.length > 0) {
                 const allSibConflicts = await checkAllergyAndDiseaseConflicts(
                     eligibleSiblings.map((s) => s.classroomId),
@@ -1504,6 +1533,15 @@ const approveMenu = async (req, res) => {
                 })),
                 { ordered: false }
             );
+        }
+
+        if (selfCheck.isSelfApproval || selfApprovedSiblingsCount > 0) {
+            await recordMenuSelfApprovalAudit({
+                req,
+                menu,
+                approvalNote,
+                siblingCount: selfApprovedSiblingsCount
+            });
         }
 
         await Promise.all([

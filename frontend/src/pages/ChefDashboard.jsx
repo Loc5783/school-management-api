@@ -15,6 +15,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
+import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
 import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel';
@@ -125,6 +126,7 @@ export default function ChefDashboard() {
   const [warnings, setWarnings] = useState([]);
   const [totalEnrolledAllergyStudents, setTotalEnrolledAllergyStudents] = useState(0);
   const [menus, setMenus] = useState([]);
+  const [menuScheduleReminders, setMenuScheduleReminders] = useState([]);
   const [menuConflicts, setMenuConflicts] = useState({});
   const [dishes, setDishes] = useState([]);
   const [inventory, setInventory] = useState([]);
@@ -224,6 +226,7 @@ export default function ChefDashboard() {
           overviewStudents.filter((st) => st.hasTrueAllergy).length
       );
       setMenus(weeklyMenus);
+      setMenuScheduleReminders(menuResponse.data?.scheduleReminders || []);
       setMenuConflicts(conflictMap);
       setDishes(dishResponse.data.data || []);
       setInventory(inventoryResponse.data.data || []);
@@ -527,6 +530,7 @@ export default function ChefDashboard() {
 
         {!state.loading && plan && (
           <>
+            <MenuApprovalReminderBanner reminders={menuScheduleReminders} actionLinkTo="/nutrition" />
             {/* 4 Thẻ chỉ số tổng quan bấm trực tiếp nhảy sang tab tương ứng */}
             <div className="chef-metrics">
               <button

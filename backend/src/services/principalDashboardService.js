@@ -35,6 +35,7 @@ const Menu = require('../models/zone5_nutrition/Menu');
 const MealServing = require('../models/zone5_nutrition/MealServing');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { formatStudentAllergyLabels } = require('../utils/allergenFormatter');
+const { computeMenuScheduleReminders } = require('./menuApprovalPolicyService');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
@@ -702,10 +703,16 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
 
   // Bước 6: Hàng đợi Phê duyệt theo đúng thẩm quyền Hiệu trưởng vs Phó Hiệu trưởng + An ninh cổng
   const StudentLeaveRequest = require('../models/zone3_school/StudentLeaveRequest');
-  const pendingStudentLeaveCount = await StudentLeaveRequest.countDocuments({
-    status: 'pending',
-    ...tenantFilter
-  });
+  const [pendingStudentLeaveCount, menuScheduleReminders] = await Promise.all([
+    StudentLeaveRequest.countDocuments({
+      status: 'pending',
+      ...tenantFilter
+    }),
+    computeMenuScheduleReminders({
+      tenantFilter,
+      classroomIds: classrooms.map((c) => c._id)
+    })
+  ]);
   const pendingRefundAmount = pendingRefunds.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const pendingExpenseAmount = pendingOperatingExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const pendingProcurementAmount = pendingProcurementRequests.reduce(
@@ -913,6 +920,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           )
         : 'Chưa công bố thực đơn tuần này',
       hasApprovedMenuToday: menusToday.length > 0,
+      menuScheduleReminders,
       attendedStudentsToday: attendedToday,
       plannedMealsToday,
       cookedMealsToday,

@@ -16,6 +16,12 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
 import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
+import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
+import {
+  MIN_SELF_APPROVAL_REASON_LENGTH,
+  canRoleSelfApproveMenuWithReason,
+  isMenuCreatedByUserId
+} from '../components/nutrition/menuSelfApprovalPolicy';
 import { extractDishAllergenCodes } from '../utils/allergenFormatter';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
@@ -758,6 +764,7 @@ export default function NutritionManagement() {
     isGeneralSupervisorTeacher(currentUser) ||
     (sessionRole === 'teacher' && currentUser.employeeInfo?.position === 'general_supervisor');
   const isVicePrincipalUser = isVicePrincipal(currentUser);
+  const currentUserId = String(currentUser._id || currentUser.id || '');
   const isRegularTeacher = sessionRole === 'teacher' && !isSupervisor;
   const isParent = sessionRole === 'parent';
   const isExecutiveOrSupervisor = sessionRole === 'principal' || isSupervisor;
@@ -863,8 +870,12 @@ export default function NutritionManagement() {
   const [classrooms, setClassrooms] = useState([]);
   const [classroomLoadError, setClassroomLoadError] = useState('');
   const [selectedClassId, setSelectedClassId] = useState('');
-  const [selectedWeekStart, setSelectedWeekStart] = useState(() => getMonday());
+  const [selectedWeekStart, setSelectedWeekStart] = useState(() => {
+    const queryWeek = searchParams.get('week');
+    return queryWeek ? getMonday(queryWeek) : getMonday();
+  });
   const [weekMenus, setWeekMenus] = useState([]);
+  const [menuScheduleReminders, setMenuScheduleReminders] = useState([]);
   const [allMenusHistory, setAllMenusHistory] = useState([]);
   const [selectedArchivedMenu, setSelectedArchivedMenu] = useState(null);
   const [menuArchiveClassId, setMenuArchiveClassId] = useState('');
@@ -1042,6 +1053,7 @@ export default function NutritionManagement() {
             : Promise.resolve({ data: { data: [] } })
         ]);
         setWeekMenus(res.data?.data || []);
+        setMenuScheduleReminders(res.data?.scheduleReminders || []);
         setPendingLateCancels(pendingCancelRes.data?.data || []);
         setSelectedSharedGroupIdx(0);
         if (allergyOverviewRes.data?.data) {
@@ -2729,6 +2741,12 @@ export default function NutritionManagement() {
          * ===================================================================== */}
         {activeTab === 'menus' && !loading && (
           <div className="nt-stack">
+            {!isRegularTeacher && !isParent && (
+              <MenuApprovalReminderBanner
+                reminders={menuScheduleReminders}
+                onSelectWeek={(wk) => setSelectedWeekStart(getMonday(wk))}
+              />
+            )}
             <section className="nt-week-control-card">
               <div className="nt-week-top-row">
                 <div className="nt-week-picker-group">
@@ -2781,7 +2799,10 @@ export default function NutritionManagement() {
                       Lập / Đổi thực đơn tuần
                     </button>
                   )}
-                  {canApproveMenus && pendingWeekMenus.length > 1 && (
+                  {canApproveMenus &&
+                    pendingWeekMenus.filter(
+                      (m) => !isMenuCreatedByUserId(m, currentUserId)
+                    ).length > 1 && (
                     <button
                       type="button"
                       className="button button-approve-solid"
@@ -2791,7 +2812,7 @@ export default function NutritionManagement() {
                       <Icon name="check" size={16} />
                       {workflowBusyAction === 'approve_all'
                         ? 'Đang duyệt toàn trường...'
-                        : `Phê duyệt đồng loạt (${pendingWeekMenus.length} lớp chờ duyệt)`}
+                        : `Phê duyệt đồng loạt (${pendingWeekMenus.filter((m) => !isMenuCreatedByUserId(m, currentUserId)).length} lớp chờ duyệt)`}
                     </button>
                   )}
                 </div>
@@ -3296,15 +3317,36 @@ export default function NutritionManagement() {
 
                     {currentMenu.status === 'pending_approval' && canApproveMenus && (
                       <>
-                        <button
-                          type="button"
-                          className="button button-approve-solid"
-                          disabled={Boolean(workflowBusyAction)}
-                          onClick={() => handleMenuWorkflow('approve')}
-                        >
-                          <Icon name="check" size={16} />
-                          {workflowBusyAction === 'approve' ? 'Đang duyệt...' : 'Phê duyệt & Công bố'}
-                        </button>
+                        {isMenuCreatedByUserId(currentMenu, currentUserId) &&
+                        !canRoleSelfApproveMenuWithReason(sessionRole, isVicePrincipalUser) ? (
+                          <span
+                            className="status-badge"
+                            style={{
+                              background: '#FEF3C7',
+                              color: '#92400E',
+                              border: '1px solid #F59E0B',
+                              padding: '6px 12px',
+                              fontWeight: 700
+                            }}
+                            title="Nguyên tắc 4 mắt: Người lập thực đơn không tự phê duyệt thực đơn của mình"
+                          >
+                            Bạn là người lập · Chờ cấp lãnh đạo khác phê duyệt
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button button-approve-solid"
+                            disabled={Boolean(workflowBusyAction)}
+                            onClick={() => handleMenuWorkflow('approve')}
+                          >
+                            <Icon name="check" size={16} />
+                            {workflowBusyAction === 'approve'
+                              ? 'Đang duyệt...'
+                              : isMenuCreatedByUserId(currentMenu, currentUserId)
+                                ? 'Tự duyệt kèm giải trình'
+                                : 'Phê duyệt & Công bố'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="button button-secondary"
@@ -5287,6 +5329,23 @@ export default function NutritionManagement() {
               </div>
               <div className="nt-modal-body">
                 <div className="form-grid">
+                  {isMenuCreatedByUserId(currentMenu, currentUserId) && (
+                    <div
+                      className="full-width"
+                      role="alert"
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        background: '#FFFBEB',
+                        border: '1px solid #F59E0B',
+                        color: '#92400E',
+                        fontSize: 13
+                      }}
+                    >
+                      <strong>Kiểm soát tự phê duyệt (Trường 1 cấp lãnh đạo):</strong> Bạn đang phê duyệt thực đơn do chính mình lập. Hệ thống bắt buộc ghi lý do giải trình tối thiểu{' '}
+                      <strong>{MIN_SELF_APPROVAL_REASON_LENGTH} ký tự</strong> và tự động lưu vào Nhật ký Kiểm toán.
+                    </div>
+                  )}
                   {currentMenu.nutritionReviewWarnings?.length > 0 && (
                     <div className="full-width" role="alert">
                       <strong>Thực đơn còn {currentMenu.nutritionReviewWarnings.length} lưu ý dinh dưỡng — bắt buộc ghi giải trình để công bố:</strong>
@@ -5298,17 +5357,32 @@ export default function NutritionManagement() {
                     </div>
                   )}
                   <label className="full-width">
-                    {currentMenu.nutritionReviewWarnings?.length > 0
-                      ? 'Giải trình chuyên môn cho các lưu ý dinh dưỡng (bắt buộc, ít nhất 10 ký tự — gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh)'
-                      : 'Ghi chú phê duyệt & lưu ý chuyên môn (gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh — không bắt buộc)'}
+                    {isMenuCreatedByUserId(currentMenu, currentUserId)
+                      ? `Lý do kiêm nhiệm tự phê duyệt thực đơn (bắt buộc tối thiểu ${MIN_SELF_APPROVAL_REASON_LENGTH} ký tự — ghi Nhật ký Kiểm toán)`
+                      : currentMenu.nutritionReviewWarnings?.length > 0
+                        ? 'Giải trình chuyên môn cho các lưu ý dinh dưỡng (bắt buộc, ít nhất 10 ký tự — gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh)'
+                        : 'Ghi chú phê duyệt & lưu ý chuyên môn (gửi đồng bộ xuống Bếp, Giáo viên & Cổng Phụ huynh — không bắt buộc)'}
                     <textarea
                       rows={3}
                       maxLength={500}
-                      required={currentMenu.nutritionReviewWarnings?.length > 0}
-                      minLength={currentMenu.nutritionReviewWarnings?.length > 0 ? 10 : undefined}
+                      required={
+                        isMenuCreatedByUserId(currentMenu, currentUserId) ||
+                        currentMenu.nutritionReviewWarnings?.length > 0
+                      }
+                      minLength={
+                        isMenuCreatedByUserId(currentMenu, currentUserId)
+                          ? MIN_SELF_APPROVAL_REASON_LENGTH
+                          : currentMenu.nutritionReviewWarnings?.length > 0
+                            ? 10
+                            : undefined
+                      }
                       value={approveNoteText}
                       onChange={(e) => setApproveNoteText(e.target.value)}
-                      placeholder="Ví dụ: Đạt định mức dinh dưỡng Bộ GD&ĐT, lưu ý tách khay riêng cho bé dị ứng Giáp xác và Sữa bò."
+                      placeholder={
+                        isMenuCreatedByUserId(currentMenu, currentUserId)
+                          ? 'VD: Trường chưa có Bếp trưởng phụ trách nhập liệu nên Hiệu trưởng trực tiếp lập và thẩm định thực đơn tuần này.'
+                          : 'Ví dụ: Đạt định mức dinh dưỡng Bộ GD&ĐT, lưu ý tách khay riêng cho bé dị ứng Giáp xác và Sữa bò.'
+                      }
                     />
                   </label>
                 </div>

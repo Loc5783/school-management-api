@@ -5,6 +5,7 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
+import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import { getExecutiveSummary } from '../api/reports';
 import { getSchoolCampuses } from '../api/multiSchool';
 import { getStoredTenant, getStoredUser } from '../utils/storage';
@@ -261,19 +262,35 @@ export default function PrincipalOverview() {
         />
       ) : summaryData ? (
         isVPMode ? (
-          <VicePrincipalOperationsWorkspace
-            data={summaryData}
-            classFilter={vpClassFilter}
-            setClassFilter={setVpClassFilter}
-            tenant={tenant}
-          />
+          <>
+            {isTenantModuleEnabled('nutrition', tenant) && (
+              <MenuApprovalReminderBanner
+                reminders={summaryData?.boardingAndKitchen?.menuScheduleReminders || []}
+                actionLinkTo="/nutrition"
+              />
+            )}
+            <VicePrincipalOperationsWorkspace
+              data={summaryData}
+              classFilter={vpClassFilter}
+              setClassFilter={setVpClassFilter}
+              tenant={tenant}
+            />
+          </>
         ) : (
-          <ExecutivePrincipalReportWorkspace
-            data={summaryData}
-            activeView={principalView}
-            setActiveView={setPrincipalView}
-            tenant={tenant}
-          />
+          <>
+            {isTenantModuleEnabled('nutrition', tenant) && (
+              <MenuApprovalReminderBanner
+                reminders={summaryData?.boardingAndKitchen?.menuScheduleReminders || []}
+                actionLinkTo="/nutrition"
+              />
+            )}
+            <ExecutivePrincipalReportWorkspace
+              data={summaryData}
+              activeView={principalView}
+              setActiveView={setPrincipalView}
+              tenant={tenant}
+            />
+          </>
         )
       ) : null}
     </AppShell>
