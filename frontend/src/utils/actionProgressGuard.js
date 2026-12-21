@@ -530,18 +530,33 @@ export function installGlobalActionProgressGuard() {
         enqueueButtonSync(m.target);
       } else if (m.type === 'characterData') {
         const parentBtn = m.target.parentElement?.closest?.('button');
-        if (parentBtn) enqueueButtonSync(parentBtn);
+        if (parentBtn && (parentBtn.disabled || parentBtn.dataset?.hnBusy === 'true')) {
+          enqueueButtonSync(parentBtn);
+        }
       } else if (m.type === 'childList') {
         if (m.target.tagName === 'BUTTON') {
-          enqueueButtonSync(m.target);
+          if (m.target.disabled || m.target.dataset?.hnBusy === 'true') {
+            enqueueButtonSync(m.target);
+          }
         } else {
           const parentBtn = m.target.closest?.('button');
           if (parentBtn) {
-            enqueueButtonSync(parentBtn);
+            if (parentBtn.disabled || parentBtn.dataset?.hnBusy === 'true') {
+              enqueueButtonSync(parentBtn);
+            }
           } else {
             for (let j = 0; j < m.addedNodes.length; j += 1) {
               const node = m.addedNodes[j];
-              if (node.nodeType === 1) scanButtonsInSubtree(node);
+              if (node.nodeType === 1) {
+                if (node.tagName === 'BUTTON') {
+                  if (node.disabled || node.getAttribute('aria-busy') === 'true') enqueueButtonSync(node);
+                } else if (node.querySelector) {
+                  const busyBtns = node.querySelectorAll('button[disabled], button[aria-busy="true"]');
+                  for (let k = 0; k < busyBtns.length; k += 1) {
+                    enqueueButtonSync(busyBtns[k]);
+                  }
+                }
+              }
             }
           }
         }
@@ -551,12 +566,13 @@ export function installGlobalActionProgressGuard() {
 
   if (document.body) {
     scanButtonsInSubtree(document.body);
+    // Chỉ theo dõi disabled & aria-busy (bỏ theo dõi 'class' toàn cục tránh kích hoạt khi hover bảng/menu)
     observer.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['disabled', 'aria-busy', 'class']
+      attributeFilter: ['disabled', 'aria-busy']
     });
   }
 }

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import useDebouncedValue from '../hooks/useDebouncedValue';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -83,28 +84,34 @@ export default function StudentList() {
     };
   }, [canReviewProfileRequests]);
 
+  const debouncedSearch = useDebouncedValue(filters.search, 280);
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, search: debouncedSearch }),
+    [filters, debouncedSearch]
+  );
+
   // Cập nhật query string mượt mà (replace: true) để không sinh rác lịch sử trình duyệt khi gõ tìm kiếm
   useEffect(() => {
     const nextParams = new URLSearchParams();
-    if (filters.search.trim()) nextParams.set('search', filters.search.trim());
-    if (filters.campus && filters.campus !== 'all') nextParams.set('campus', filters.campus);
-    if (filters.ageGroup && filters.ageGroup !== 'all') nextParams.set('ageGroup', filters.ageGroup);
-    if (filters.classroomId) nextParams.set('classroomId', filters.classroomId);
-    if (filters.status && filters.status !== 'all') nextParams.set('status', filters.status);
-    if (filters.schoolYear.trim()) nextParams.set('schoolYear', filters.schoolYear.trim());
-    if (filters.page > 1) nextParams.set('page', String(filters.page));
+    if (effectiveFilters.search.trim()) nextParams.set('search', effectiveFilters.search.trim());
+    if (effectiveFilters.campus && effectiveFilters.campus !== 'all') nextParams.set('campus', effectiveFilters.campus);
+    if (effectiveFilters.ageGroup && effectiveFilters.ageGroup !== 'all') nextParams.set('ageGroup', effectiveFilters.ageGroup);
+    if (effectiveFilters.classroomId) nextParams.set('classroomId', effectiveFilters.classroomId);
+    if (effectiveFilters.status && effectiveFilters.status !== 'all') nextParams.set('status', effectiveFilters.status);
+    if (effectiveFilters.schoolYear.trim()) nextParams.set('schoolYear', effectiveFilters.schoolYear.trim());
+    if (effectiveFilters.page > 1) nextParams.set('page', String(effectiveFilters.page));
 
     if (nextParams.toString() !== searchParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [filters, searchParams, setSearchParams]);
+  }, [effectiveFilters, searchParams, setSearchParams]);
 
   const load = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
     try {
-      const response = await listStudents(filters);
+      const response = await listStudents(effectiveFilters);
       setItems(response.data.data || []);
-      setPagination(response.data.pagination || { page: filters.page, total: 0, totalPages: 1, limit: PAGE_SIZE });
+      setPagination(response.data.pagination || { page: effectiveFilters.page, total: 0, totalPages: 1, limit: PAGE_SIZE });
       setState({ loading: false, initialized: true, error: '' });
     } catch (err) {
       setState((prev) => ({
@@ -113,7 +120,7 @@ export default function StudentList() {
         error: err.response?.data?.message || 'Không thể tải danh sách học sinh.'
       }));
     }
-  }, [filters]);
+  }, [effectiveFilters]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

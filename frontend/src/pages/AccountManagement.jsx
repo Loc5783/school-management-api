@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useDebouncedValue from '../hooks/useDebouncedValue';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -216,6 +217,8 @@ export default function AccountManagement() {
     [storedTenant, quickFilterKey]
   );
 
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 280);
+
   const load = useCallback(async () => {
     const requestId = ++accountRequestRef.current;
     setLoading(true);
@@ -229,7 +232,7 @@ export default function AccountManagement() {
         ...(activeQuickFilter.position ? { position: activeQuickFilter.position } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(!isBranchLocked && campusFilter ? { campus: campusFilter } : {}),
-        ...(searchQuery.trim() ? { search: searchQuery.trim() } : {})
+        ...(debouncedSearchQuery.trim() ? { search: debouncedSearchQuery.trim() } : {})
       });
       if (requestId !== accountRequestRef.current) return;
       setAccounts(response.data?.data || []);
@@ -254,7 +257,7 @@ export default function AccountManagement() {
         setLoading(false);
       }
     }
-  }, [page, activeQuickFilter, statusFilter, campusFilter, isBranchLocked, searchQuery]);
+  }, [page, activeQuickFilter, statusFilter, campusFilter, isBranchLocked, debouncedSearchQuery]);
 
   useEffect(() => {
     if (activeTab !== 'internal') return;

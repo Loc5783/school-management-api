@@ -132,6 +132,7 @@ const {
     evaluateWeekMenuCompatibility,
     generateSmartWeeklyMenu
 } = require('../services/pediatricNutritionScienceService');
+const { enrichDishCached } = require('../services/dishProfileCacheService');
 const {
     DAY_MS,
     STORAGE_GROUP_REGULATIONS,
@@ -1645,7 +1646,7 @@ const assertMenuFoodCompatibility = async (preparedDays = [], targetAgeGroup = '
         ...(req ? buildSharedOrTenantDishFilter(req) : {})
     }).lean();
 
-    const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishScientificProfile(d)]));
+    const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishCached(d, enrichDishScientificProfile)]));
     const report = evaluateWeekMenuCompatibility(preparedDays, dishLookup, targetAgeGroup);
 
     if (!report.valid && report.hardBlocks.length > 0) {
@@ -2228,7 +2229,7 @@ const getDishes = async (req, res) => {
         }
 
         const rawDishes = await Dish.find(query).sort({ isSystemTemplate: 1, category: 1, name: 1 }).lean();
-        const dishes = rawDishes.map(enrichDishScientificProfile);
+        const dishes = rawDishes.map((d) => enrichDishCached(d, enrichDishScientificProfile));
         res.json({ success: true, count: dishes.length, data: dishes });
     } catch (err) {
         res.status(500).json({ message: 'Không thể lấy danh sách món ăn' });
@@ -2242,7 +2243,7 @@ const getDishById = async (req, res) => {
         }
         const dish = await Dish.findOne({ _id: req.params.id, ...buildSharedOrTenantDishFilter(req) }).lean();
         if (!dish) return res.status(404).json({ message: 'Không tìm thấy món ăn' });
-        res.json({ success: true, data: enrichDishScientificProfile(dish) });
+        res.json({ success: true, data: enrichDishCached(dish, enrichDishScientificProfile) });
     } catch (err) {
         res.status(500).json({ message: 'Lỗi server' });
     }
@@ -5590,7 +5591,7 @@ const checkMenuCompatibilityDryRun = async (req, res) => {
                 status: 'active'
             }).lean()
             : [];
-        const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishScientificProfile(d)]));
+        const dishLookup = new Map(dishes.map((d) => [String(d._id), enrichDishCached(d, enrichDishScientificProfile)]));
         const report = evaluateWeekMenuCompatibility(days, dishLookup, targetAgeGroup);
         return res.json({ success: true, data: report });
     } catch (error) {

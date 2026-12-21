@@ -906,24 +906,37 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     if (!user) return undefined;
     const notificationsEnabled = isTenantModuleEnabled('notifications', tenant);
     const chatEnabled = ['parent', 'teacher'].includes(user.role) && isTenantModuleEnabled('chat', tenant);
-    const refresh = () => {
+    let lastPolledAt = 0;
+    const refresh = (force = false) => {
       if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (!force && now - lastPolledAt < 8000) return;
+      lastPolledAt = now;
       if (notificationsEnabled) void loadNotifications();
       // Khi người dùng đang mở trực tiếp màn hình Tin nhắn (/messages), trang đó đã tự đồng bộ hội thoại riêng
       if (chatEnabled && !window.location.pathname.startsWith('/messages')) {
         void loadUnreadChat();
       }
     };
-    refresh();
-    const timer = window.setInterval(refresh, 15000);
-    window.addEventListener('chat:updated', refresh);
-    window.addEventListener('hoanang:notifications-updated', refresh);
-    window.addEventListener('focus', refresh);
+    const forceRefresh = () => refresh(true);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastPolledAt >= 20000) {
+        refresh(true);
+      }
+    };
+    refresh(true);
+    // Giãn chu kỳ polling nền sang 45 giây và tự tạm dừng khi ẩn tab để giảm tải API lặp lại
+    const timer = window.setInterval(() => refresh(false), 45000);
+    window.addEventListener('chat:updated', forceRefresh);
+    window.addEventListener('hoanang:notifications-updated', forceRefresh);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleVisibilityChange);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('chat:updated', refresh);
-      window.removeEventListener('hoanang:notifications-updated', refresh);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('chat:updated', forceRefresh);
+      window.removeEventListener('hoanang:notifications-updated', forceRefresh);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleVisibilityChange);
     };
   }, [user, tenant, loadNotifications, loadUnreadChat]);
 

@@ -8,6 +8,11 @@ const { runWithActorContext } = require('../../utils/requestActorContext');
 const { findPlatformLockedCampusForUser, buildCampusLockedMessage } = require('../../services/campusLockService');
 const { resolveUserCampusContext } = require('../../services/campusScopeService');
 const legacyAuthMiddleware = require('../../middlewares/authMiddleware');
+const {
+  loadSchoolAuthContext,
+  loadLinkedEmployeeCached,
+  invalidateSchoolAuthCache
+} = require('../services/schoolAuthCacheService');
 
 /**
  * Ánh xạ đường dẫn API của trường sang quy tắc Module do SuperAdmin cấp phép.
@@ -177,14 +182,8 @@ const schoolAuthMiddleware = async (req, res, next) => {
       });
     }
 
-    // Tối ưu hiệu năng Hot-Path: Chạy song song kiểm tra thu hồi phiên, đọc User (ẩn passwordHash),
-    // đọc Tenant và đọc Cấu hình Hệ thống trong 1 nhịp Promise.all thay vì 4 lượt tuần tự
-    const [isRevoked, user, tenant, sysSettings] = await Promise.all([
-      decoded.jti ? RevokedSession.exists({ jti: decoded.jti }) : Promise.resolve(null),
-      User.findById(decoded.sub).select('-passwordHash'),
-      decoded.tenantId ? Tenant.findById(decoded.tenantId) : Promise.resolve(null),
-      getSystemSettings()
-    ]);
+    // Tối ưu hiệu năng Hot-Path: Đọc song song kết hợp bộ đệm ngắn hạn (20s) có thu hồi tức thì qua Mongoose Hooks
+    const { isRevoked, user, tenant, sysSettings } = await loadSchoolAuthContext(decoded);
 
     if (isRevoked) {
       return res.status(401).json({
@@ -290,9 +289,16 @@ const schoolAuthMiddleware = async (req, res, next) => {
       user.role !== 'superadmin' &&
       (!user.employeeInfo?.campusCode || !user.employeeInfo?.campus || (Array.isArray(tenant.campuses) && tenant.campuses.length > 1))
     ) {
-      linkedEmployee = await Employee.findOne({ tenantId: tenant._id, userId: user._id })
-        .select('_id employeeCode campus campusCode position status')
-        .lean();
+      linkedEmployee = await loadLinkedEmployeeCached({ tenantId: tenant._id, userId: user._id });
+    }
+
+    // Tự động xóa cache của người dùng/trường hiện tại ngay sau các thao tác ghi (POST/PUT/PATCH/DELETE) trên phân hệ quản trị
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      if (/^\/api(\/v1)?\/(auth|system|hr|super-admin)/.test(req.baseUrl || '')) {
+        res.once('finish', () => {
+          invalidateSchoolAuthCache({ userId: user._id, tenantId: tenant._id, jti: decoded.jti });
+        });
+      }
     }
 
     // Bind authoritative context (ignore any spoofed X-Tenant-Id header)

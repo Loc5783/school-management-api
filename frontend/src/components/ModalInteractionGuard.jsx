@@ -150,15 +150,23 @@ export default function ModalInteractionGuard() {
     document.addEventListener('keydown', handleEscapeKeyDown);
 
     let isScrollLocked = false;
+    let hadOpenModal = false;
     let savedBodyPaddingRight = '';
+
+    const nodeTouchesModalBackdrop = (node) => {
+      if (!(node instanceof Element)) return false;
+      return node.matches(MODAL_BACKDROP_SELECTOR) || Boolean(node.querySelector(MODAL_BACKDROP_SELECTOR));
+    };
 
     const syncModalIsolation = () => {
       const rootEl = document.getElementById('root');
-      const allBackdrops = Array.from(document.body.querySelectorAll(MODAL_BACKDROP_SELECTOR)).filter(
-        (el) => window.getComputedStyle(el).display !== 'none'
-      );
+      const candidateBackdrops = document.body.querySelectorAll(MODAL_BACKDROP_SELECTOR);
+      const allBackdrops = candidateBackdrops.length
+        ? Array.from(candidateBackdrops).filter((el) => window.getComputedStyle(el).display !== 'none')
+        : [];
 
       if (allBackdrops.length > 0) {
+        hadOpenModal = true;
         if (!isScrollLocked) {
           const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
           savedBodyPaddingRight = document.body.style.paddingRight;
@@ -168,40 +176,49 @@ export default function ModalInteractionGuard() {
           isScrollLocked = true;
         }
 
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
+        if (document.documentElement.style.overflow !== 'hidden') {
+          document.documentElement.style.overflow = 'hidden';
+        }
+        if (document.body.style.overflow !== 'hidden') {
+          document.body.style.overflow = 'hidden';
+        }
 
         // Xác định Modal nằm trên cùng theo z-index và thứ tự DOM
-        const sortedBackdrops = allBackdrops
-          .map((el, domIndex) => ({
-            el,
-            domIndex,
-            zIndex: Number.parseInt(window.getComputedStyle(el).zIndex, 10) || 0
-          }))
-          .sort((a, b) => (a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.domIndex - b.domIndex));
+        const sortedBackdrops =
+          allBackdrops.length === 1
+            ? [{ el: allBackdrops[0], domIndex: 0, zIndex: 0 }]
+            : allBackdrops
+                .map((el, domIndex) => ({
+                  el,
+                  domIndex,
+                  zIndex: Number.parseInt(window.getComputedStyle(el).zIndex, 10) || 0
+                }))
+                .sort((a, b) => (a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.domIndex - b.domIndex));
 
         const topBackdrop = sortedBackdrops[sortedBackdrops.length - 1].el;
         const isTopModalOutsideRoot = Boolean(rootEl && !rootEl.contains(topBackdrop));
 
         // Chỉ khóa pointer-events trên #root khi Modal nằm ngoài #root (qua createPortal) để không bao giờ gây đơ click
         if (isTopModalOutsideRoot) {
-          document.documentElement.setAttribute('data-hn-modal-open', 'true');
-          rootEl.inert = true;
-          rootEl.setAttribute('aria-hidden', 'true');
+          if (document.documentElement.getAttribute('data-hn-modal-open') !== 'true') {
+            document.documentElement.setAttribute('data-hn-modal-open', 'true');
+          }
+          if (!rootEl.inert) rootEl.inert = true;
+          if (rootEl.getAttribute('aria-hidden') !== 'true') rootEl.setAttribute('aria-hidden', 'true');
         } else {
           document.documentElement.removeAttribute('data-hn-modal-open');
           if (rootEl) {
-            rootEl.inert = false;
+            if (rootEl.inert) rootEl.inert = false;
             rootEl.removeAttribute('aria-hidden');
           }
         }
 
         for (const item of sortedBackdrops) {
           if (item.el === topBackdrop) {
-            item.el.inert = false;
+            if (item.el.inert) item.el.inert = false;
             item.el.removeAttribute('aria-hidden');
           } else {
-            item.el.inert = true;
+            if (!item.el.inert) item.el.inert = true;
             item.el.setAttribute('aria-hidden', 'true');
           }
         }
@@ -211,7 +228,8 @@ export default function ModalInteractionGuard() {
         if (activeEl && activeEl !== document.body && !topBackdrop.contains(activeEl)) {
           activeEl.blur?.();
         }
-      } else {
+      } else if (hadOpenModal || isScrollLocked || document.documentElement.hasAttribute('data-hn-modal-open')) {
+        hadOpenModal = false;
         document.documentElement.removeAttribute('data-hn-modal-open');
         document.documentElement.style.overflow = '';
         document.body.style.overflow = '';
@@ -222,7 +240,7 @@ export default function ModalInteractionGuard() {
         }
 
         if (rootEl) {
-          rootEl.inert = false;
+          if (rootEl.inert) rootEl.inert = false;
           rootEl.removeAttribute('aria-hidden');
         }
       }
@@ -230,13 +248,31 @@ export default function ModalInteractionGuard() {
 
     syncModalIsolation();
 
-    let resyncTimer = null;
-    const observer = new MutationObserver(() => {
-      syncModalIsolation();
-      // Chạy thêm 1 nhịp kiểm chứng sau khi toàn bộ React passive useEffect cleanups đã chạy xong,
-      // ngăn triệt để việc một component cũ ghi đè ngược overflow='hidden' hoặc #root.inert=true.
-      if (resyncTimer) window.clearTimeout(resyncTimer);
-      resyncTimer = window.setTimeout(syncModalIsolation, 0);
+    let rafId = 0;
+    const scheduleModalSync = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        syncModalIsolation();
+      });
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      // Bỏ qua O(1) các biến động DOM thông thường (gõ chữ, nhảy đồng hồ, cập nhật bảng) nếu không đụng tới lớp phủ Modal
+      if (!hadOpenModal && !isScrollLocked) {
+        let hasModalMutation = false;
+        for (let i = 0; i < mutations.length && !hasModalMutation; i += 1) {
+          const m = mutations[i];
+          for (let j = 0; j < m.addedNodes.length; j += 1) {
+            if (nodeTouchesModalBackdrop(m.addedNodes[j])) {
+              hasModalMutation = true;
+              break;
+            }
+          }
+        }
+        if (!hasModalMutation) return;
+      }
+      scheduleModalSync();
     });
 
     observer.observe(document.body, {
@@ -249,7 +285,7 @@ export default function ModalInteractionGuard() {
       document.removeEventListener('input', clearAutoValidityCapture, true);
       document.removeEventListener('change', clearAutoValidityCapture, true);
       document.removeEventListener('keydown', handleEscapeKeyDown);
-      if (resyncTimer) window.clearTimeout(resyncTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
       observer.disconnect();
       document.documentElement.removeAttribute('data-hn-modal-open');
       document.documentElement.style.overflow = '';

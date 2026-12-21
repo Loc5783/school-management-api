@@ -150,7 +150,36 @@ export default function FeedbackToastBridge() {
       if (!rafId) rafId = window.requestAnimationFrame(() => scan());
     };
 
-    const observer = new MutationObserver(scheduleScan);
+    // Chỉ kích hoạt quét DOM khi biến động thực sự chạm vào phần tử thông báo/lỗi (FEEDBACK_SELECTOR),
+    // tránh quét lại toàn bộ document trên mỗi ký tự người dùng gõ trong ô input hoặc khi render bảng lớn.
+    const handleMutations = (mutations) => {
+      for (let i = 0; i < mutations.length; i += 1) {
+        const m = mutations[i];
+        if (m.type === 'characterData') {
+          if (m.target.parentElement?.closest?.(FEEDBACK_SELECTOR)) {
+            scheduleScan();
+            return;
+          }
+        } else if (m.type === 'childList') {
+          if (m.target instanceof Element && m.target.closest(FEEDBACK_SELECTOR)) {
+            scheduleScan();
+            return;
+          }
+          for (let j = 0; j < m.addedNodes.length; j += 1) {
+            const node = m.addedNodes[j];
+            if (
+              node instanceof Element &&
+              (node.matches(FEEDBACK_SELECTOR) || Boolean(node.querySelector(FEEDBACK_SELECTOR)))
+            ) {
+              scheduleScan();
+              return;
+            }
+          }
+        }
+      }
+    };
+
+    const observer = new MutationObserver(handleMutations);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     scheduleScan();
 

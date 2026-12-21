@@ -366,12 +366,22 @@ const listParents = async (req, res) => {
       syncSummary = await previewOrExecuteSchoolParentSync({ tenantId: targetTenantId, dryRun: true });
     }
 
-    const parents = await User.find(filter)
-      .select('username status profile parentInfo createdAt lastLogin')
-      .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
-      .sort({ createdAt: -1 })
-      .limit(500)
-      .lean();
+    const hasExplicitPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = hasExplicitPagination
+      ? Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50))
+      : 200;
+
+    const [parents, total] = await Promise.all([
+      User.find(filter)
+        .select('username status profile parentInfo createdAt lastLogin')
+        .populate('parentInfo.requestedClassroomId', 'name fullName ageGroup')
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter)
+    ]);
 
     const allStudentIds = [
       ...new Set(
@@ -388,6 +398,12 @@ const listParents = async (req, res) => {
 
     return res.json({
       data: parents.map((p) => serializeParent(p, studentMap)),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit))
+      },
       ...(syncSummary ? { syncSummary } : {})
     });
   } catch (error) {
