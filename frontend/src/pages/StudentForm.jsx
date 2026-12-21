@@ -3,6 +3,7 @@ import { confirmAction } from "../utils/confirmDialog";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import PageBackBar from "../components/PageBackBar";
+import { ForbiddenPage, NotFoundPage } from "../components/routing/RouteStatusPages";
 import Icon from "../components/Icon";
 import StudentExcelImportModal from "../components/StudentExcelImportModal";
 import ParentalConsentFields from "../components/students/ParentalConsentFields";
@@ -119,6 +120,7 @@ export default function StudentForm() {
   const [isDirty, setIsDirty] = useState(false);
   const [classes, setClasses] = useState([]);
   const [loadingInitial, setLoadingInitial] = useState(Boolean(id));
+  const [accessBlockStatus, setAccessBlockStatus] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showExcelModal, setShowExcelModal] = useState(false);
@@ -178,12 +180,14 @@ export default function StudentForm() {
   };
 
   useEffect(() => {
-    Promise.all([
-      api.get("/classrooms"),
-      editing ? getStudent(id) : Promise.resolve(null),
-    ])
-      .then(([classRes, studentRes]) => {
-        setClasses(classRes.data.data || []);
+    let cancelled = false;
+    (async () => {
+      try {
+        const studentRes = editing ? await getStudent(id) : null;
+        const classRes = await api.get("/classrooms").catch(() => ({ data: { data: [] } }));
+        if (cancelled) return;
+        setAccessBlockStatus(0);
+        setClasses(classRes.data?.data || []);
         if (!studentRes) return;
         const data = studentRes.data.data;
         const cleanAllergies = getEffectiveStudentAllergies(data);
@@ -276,9 +280,20 @@ export default function StudentForm() {
           emergencyPhone: data.emergencyContact?.phone || p1.phone || "",
         }));
         setIsDirty(false);
-      })
-      .catch(() => setError("Không thể tải dữ liệu biểu mẫu học sinh."))
-      .finally(() => setLoadingInitial(false));
+      } catch (err) {
+        if (cancelled) return;
+        const httpStatus = err.response?.status || 0;
+        if (httpStatus === 403 || httpStatus === 404) {
+          setAccessBlockStatus(httpStatus);
+        }
+        setError(err.response?.data?.message || "Không thể tải dữ liệu biểu mẫu học sinh.");
+      } finally {
+        if (!cancelled) setLoadingInitial(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [id, editing]);
 
   const set = (key, value) => {
@@ -532,6 +547,15 @@ export default function StudentForm() {
             Đang tải dữ liệu hồ sơ học sinh...
           </div>
         </section>
+      ) : accessBlockStatus === 403 ? (
+        <ForbiddenPage
+          title="Bạn không có quyền chỉnh sửa hồ sơ học sinh này"
+          customMessage={error || "Học sinh thuộc lớp khác ngoài phạm vi phân công của bạn."}
+          backTo={listFallbackPath}
+          backLabel="Về danh sách học sinh"
+        />
+      ) : accessBlockStatus === 404 ? (
+        <NotFoundPage customMessage={error || "Không tìm thấy hồ sơ học sinh yêu cầu."} />
       ) : (
         <form className="content-card student-form" onSubmit={submit}>
           <div className="card-heading" style={{ padding: "0 0 18px" }}>

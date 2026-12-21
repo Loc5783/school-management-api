@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import AppShell, { PersistentAppShell } from './components/AppShell';
+import { ForbiddenPage, NotFoundPage } from './components/routing/RouteStatusPages';
 import Icon from './components/Icon';
 import ModalInteractionGuard from './components/ModalInteractionGuard';
 import ConfirmDialogHost from './components/ConfirmDialogHost';
@@ -197,7 +198,7 @@ function ModuleGateRoute({ moduleKey, children }) {
 function ParentRoute({ children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
-  return user.role === 'parent' ? children : <Navigate to={getRoleHomePath(user)} replace />;
+  return user.role === 'parent' ? children : <ForbiddenPage />;
 }
 
 function SuperAdminRoute({ children }) {
@@ -205,7 +206,7 @@ function SuperAdminRoute({ children }) {
   const user = getStoredSuperAdminUser() || getStoredUser();
   if (!superToken) return <Navigate to="/login" replace />;
   if (user.role !== 'superadmin' && !localStorage.getItem('superadmin_token')) {
-    return <Navigate to={getRoleHomePath(user)} replace />;
+    return <ForbiddenPage />;
   }
   return children;
 }
@@ -216,7 +217,7 @@ function DashboardRoute({ children }) {
   if (['admin', 'principal', 'teacher'].includes(user.role)) {
     return children;
   }
-  return <Navigate to={getRoleHomePath(user)} replace />;
+  return <ForbiddenPage />;
 }
 
 function StudentManagementRoute({ children }) {
@@ -225,7 +226,7 @@ function StudentManagementRoute({ children }) {
   if (['admin', 'principal', 'teacher', 'hr'].includes(user.role)) {
     return children;
   }
-  return <Navigate to={getRoleHomePath(user)} replace />;
+  return <ForbiddenPage />;
 }
 
 function ChatRoute({ children }) {
@@ -233,7 +234,7 @@ function ChatRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   return ['parent', 'teacher'].includes(user.role)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 function PickupRoute({ children }) {
@@ -241,11 +242,11 @@ function PickupRoute({ children }) {
   const location = useLocation();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   if (user.role === 'guard' && isNonSecuritySupportStaff(user)) {
-    return <Navigate to={getRoleHomePath(user)} replace />;
+    return <ForbiddenPage />;
   }
   if (user.role === 'teacher') {
     if (!isTenantModuleEnabled('pickups')) {
-      return <Navigate to={getRoleHomePath(user)} replace />;
+      return <ForbiddenPage />;
     }
     const searchParams = new URLSearchParams(location.search);
     const classroomId = searchParams.get('classroomId');
@@ -259,7 +260,7 @@ function PickupRoute({ children }) {
   }
   return ['admin', 'parent', 'principal', 'guard'].includes(user.role)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 function SalariedStaffRoute({ children }) {
@@ -267,7 +268,7 @@ function SalariedStaffRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   return ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'].includes(user.role)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 function InternalAccountRoute({ children }) {
@@ -275,7 +276,7 @@ function InternalAccountRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   return ['admin', 'principal', 'teacher', 'accountant', 'chef', 'guard', 'hr'].includes(user.role)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 function ClassroomRoute({ children }) {
@@ -283,7 +284,7 @@ function ClassroomRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   return ['admin', 'principal'].includes(user.role) || isGeneralSupervisorTeacher(user)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 const isKitchenHelperStaff = (userOrAccount) =>
@@ -297,31 +298,33 @@ function AssetAccessRoute({ children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   if (isKitchenHelperStaff(user)) {
-    return <Navigate to={getRoleHomePath(user)} replace />;
+    return <ForbiddenPage />;
   }
   return ['admin', 'principal', 'teacher', 'chef', 'accountant', 'hr'].includes(user.role)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 function RoleRoute({ roles, children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
-  return roles.includes(user.role) ? children : <Navigate to={getRoleHomePath(user)} replace />;
+  return roles.includes(user.role) ? children : <ForbiddenPage />;
 }
 
 /**
  * Bảo vệ các phân hệ Tài chính, Sổ quỹ & Duyệt bảng lương tổng:
- * Chỉ Hiệu trưởng (`principal`), Kế toán (`accountant`), Quản trị trường (`admin`) hoặc HR (với `/payroll`) được truy cập;
- * Phó Hiệu trưởng (`vice_principal`) tập trung chuyên môn & bán trú nên được điều hướng về trang chính.
+ * Chỉ Hiệu trưởng (`principal`), Kế toán (`accountant`), Quản trị trường (`admin`) được truy cập;
+ * Phó Hiệu trưởng (`vice_principal`) hoặc vai trò ngoài danh sách sẽ thấy rõ thông báo 403 thay vì bị đẩy âm thầm.
  */
 function ExecutiveFinanceOrRoleRoute({ roles, children }) {
   const user = getStoredUser();
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   if (isVicePrincipal(user)) {
-    return <Navigate to={getRoleHomePath(user)} replace />;
+    return (
+      <ForbiddenPage customMessage="Phó Hiệu trưởng phụ trách chuyên môn & bán trú, không có quyền truy cập chức năng Tài chính, Sổ quỹ hoặc Duyệt bảng lương tổng." />
+    );
   }
-  return roles.includes(user.role) ? children : <Navigate to={getRoleHomePath(user)} replace />;
+  return roles.includes(user.role) ? children : <ForbiddenPage />;
 }
 
 function ProfileRequestsRoute({ children }) {
@@ -329,7 +332,7 @@ function ProfileRequestsRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   if (user.role === 'admin') return <Navigate to="/accounts?tab=profile-requests" replace />;
   if (user.role === 'principal') return children;
-  return <Navigate to={getRoleHomePath(user)} replace />;
+  return <ForbiddenPage />;
 }
 
 function GuardAccessRoute({ children }) {
@@ -337,7 +340,7 @@ function GuardAccessRoute({ children }) {
   if (!localStorage.getItem('token')) return <Navigate to="/login" replace />;
   return ['admin', 'guard', 'principal'].includes(user.role) || isGeneralSupervisorTeacher(user)
     ? children
-    : <Navigate to={getRoleHomePath(user)} replace />;
+    : <ForbiddenPage />;
 }
 
 /**
@@ -357,6 +360,7 @@ function App() {
     <BrowserRouter>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
+          <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Navigate to="/login" replace />} />
           <Route path="/multi-school" element={<SuperAdminRoute><MultiSchoolManagement /></SuperAdminRoute>} />
@@ -447,8 +451,9 @@ function App() {
             <Route path="/parent-settings" element={<ParentRoute><ParentSettings /></ParentRoute>} />
             <Route path="/parent-care" element={<ParentRoute><ModuleGateRoute moduleKey="daily_care"><ParentCare /></ModuleGateRoute></ParentRoute>} />
             <Route path="/messages" element={<ChatRoute><ModuleGateRoute moduleKey="chat"><Messages /></ModuleGateRoute></ChatRoute>} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
-          <Route path="*" element={<HomeRedirect />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
       <ModalInteractionGuard />

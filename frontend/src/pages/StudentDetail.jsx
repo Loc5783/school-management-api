@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import PageBackBar from '../components/PageBackBar';
+import { ForbiddenPage, NotFoundPage } from '../components/routing/RouteStatusPages';
 import Icon from '../components/Icon';
 import StudentRfidAssignModal from '../components/timekeeping/StudentRfidAssignModal';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
@@ -86,6 +87,7 @@ export default function StudentDetail() {
   const [refreshing, setRefreshing] = useState(false);
   const [transferError, setTransferError] = useState('');
   const [indeterminateOp, setIndeterminateOp] = useState(null);
+  const [accessBlockStatus, setAccessBlockStatus] = useState(0);
 
   // Lifecycle, operation identity, and route tracking refs
   const transferringRef = useRef(false);
@@ -139,6 +141,7 @@ export default function StudentDetail() {
     setShowTransferModal(false);
     setStatusReasonModal(null);
     setTransferError('');
+    setAccessBlockStatus(0);
     setIndeterminateOp(null);
     setRefreshing(false);
     setTransferKey(generateClientId());
@@ -155,8 +158,11 @@ export default function StudentDetail() {
     const requestedGen = routeGenRef.current;
 
     try {
-      const [studentRes, historyRes, classRes] = await Promise.all([
-        getStudent(requestedId),
+      // [P1-2] Tải hồ sơ gốc của học sinh TRƯỚC: nếu ngoài phạm vi lớp (403) hoặc không tồn tại (404)
+      // thì dừng ngay lập tức, tuyệt đối không gọi thêm các API phụ (lịch sử chuyển lớp, danh sách lớp...).
+      const studentRes = await getStudent(requestedId);
+
+      const [historySettled, classSettled] = await Promise.allSettled([
         getStudentTransferHistory(requestedId),
         canTransfer ? api.get('/classrooms') : Promise.resolve({ data: { data: [] } })
       ]);
@@ -172,19 +178,25 @@ export default function StudentDetail() {
       }
 
       const data = studentRes.data?.data;
+      setAccessBlockStatus(0);
+      setError('');
       setStudent(data);
       if (data?.status) {
         setStatus(transitions[data.status]?.[0] || data.status);
       }
-      setTransferHistory(historyRes.data?.data || []);
-      if (canTransfer && classRes.data?.data) {
-        setClasses(classRes.data.data);
+      const resolvedHistory =
+        historySettled.status === 'fulfilled' ? historySettled.value?.data?.data || [] : [];
+      const resolvedClasses =
+        classSettled.status === 'fulfilled' ? classSettled.value?.data?.data || [] : [];
+      setTransferHistory(resolvedHistory);
+      if (canTransfer) {
+        setClasses(resolvedClasses);
       }
 
       return {
         student: data,
-        transferHistory: historyRes.data?.data || [],
-        classes: classRes.data?.data || []
+        transferHistory: resolvedHistory,
+        classes: resolvedClasses
       };
     } catch (err) {
       const isCurrent =
@@ -194,6 +206,11 @@ export default function StudentDetail() {
         activeRouteIdRef.current === requestedId;
 
       if (isCurrent) {
+        const httpStatus = err.response?.status || 0;
+        if (httpStatus === 403 || httpStatus === 404) {
+          setAccessBlockStatus(httpStatus);
+          setStudent(null);
+        }
         setError(err.response?.data?.message || 'Không thể tải hồ sơ học sinh.');
       }
       throw err;
@@ -606,6 +623,18 @@ export default function StudentDetail() {
         ]}
       />
 
+      {accessBlockStatus === 403 ? (
+        <ForbiddenPage
+          title="Bạn không có quyền xem hồ sơ học sinh này"
+          customMessage={error || 'Học sinh thuộc lớp khác ngoài phạm vi phân công của bạn.'}
+          backTo={backToListUrl}
+          backLabel="Về danh sách học sinh"
+        />
+      ) : accessBlockStatus === 404 ? (
+        <NotFoundPage
+          customMessage={error || 'Không tìm thấy hồ sơ học sinh hoặc mã hồ sơ không còn hiệu lực.'}
+        />
+      ) : (
       <section className="content-card student-detail">
         {error && <div className="form-error" role="alert">{error}</div>}
         {notice && <div className="timekeeping-notice success" role="status">{notice}</div>}
@@ -1440,6 +1469,7 @@ export default function StudentDetail() {
           </>
         )}
       </section>
+      )}
     </AppShell>
   );
 }
