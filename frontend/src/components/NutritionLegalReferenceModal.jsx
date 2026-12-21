@@ -12,10 +12,10 @@ import {
 import { useModalIsolation } from '../utils/nutritionHelpers';
 import '../styles/nutritionAccessibleUi.css';
 
-const TABS = [
+const buildLegalTabs = (docCount) => [
   { key: 'standards', icon: 'chart', label: 'Định mức Kcal & P–L–G (2 Khung Pháp lý)' },
   { key: 'micronutrients', icon: 'flask', label: 'Định mức Vi chất & Muối Natri (Bộ Y tế)' },
-  { key: 'documents', icon: 'scale', label: '8 Văn bản Quy phạm Pháp luật' }
+  { key: 'documents', icon: 'scale', label: `${docCount} Văn bản Quy phạm Pháp luật` }
 ];
 
 const TH_STYLE = {
@@ -117,7 +117,7 @@ export default function NutritionLegalReferenceModal({ isOpen, onClose, customLe
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
-            {TABS.map((t) => {
+            {buildLegalTabs(docs.length).map((t) => {
               const active = activeTab === t.key;
               return (
                 <button

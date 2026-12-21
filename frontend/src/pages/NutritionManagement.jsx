@@ -24,6 +24,7 @@ import {
   isMenuCreatedByUserId
 } from '../components/nutrition/menuSelfApprovalPolicy';
 import { extractDishAllergenCodes } from '../utils/allergenFormatter';
+import { NUTRITION_LEGAL_DOCUMENTS_CLIENT } from '../utils/nutritionAnalytics';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
@@ -2616,7 +2617,7 @@ export default function NutritionManagement() {
             type="button"
             className="button button-secondary"
             onClick={() => setLegalModalOpen(true)}
-            title="Tra cứu 8 Văn bản quy phạm pháp luật Bộ GD&ĐT, Bộ Y tế & Viện Dinh dưỡng"
+            title={`Tra cứu ${NUTRITION_LEGAL_DOCUMENTS_CLIENT.length} Văn bản quy phạm pháp luật Bộ GD&ĐT, Bộ Y tế & Viện Dinh dưỡng`}
             style={{ borderColor: '#15803D', color: '#14532D', background: '#F0FDF4', fontWeight: 800 }}
           >
             <Icon name="scale" size={16} /> Căn cứ Pháp lý
@@ -3637,7 +3638,7 @@ export default function NutritionManagement() {
                       className="nt-inline-law-btn"
                       onClick={() => setLegalModalOpen(true)}
                     >
-                      Hồ sơ 8 văn bản pháp quy →
+                      Hồ sơ {NUTRITION_LEGAL_DOCUMENTS_CLIENT.length} văn bản pháp quy →
                     </button>
                   </div>
                   <table className="finance-table" style={{ fontSize: 12.5 }}>

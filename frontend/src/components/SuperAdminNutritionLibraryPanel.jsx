@@ -6,6 +6,7 @@ import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
+import { NUTRITION_LEGAL_DOCUMENTS_CLIENT } from '../utils/nutritionAnalytics';
 import {
   getPlatformNutritionLibrary,
   reseedPlatformNutritionDefaults,
@@ -840,11 +841,17 @@ export default function SuperAdminNutritionLibraryPanel() {
               <strong>{ingredients.length} nguyên liệu gốc</strong>
             </div>
           </article>
-          <article style={{ cursor: 'pointer' }} onClick={() => setLegalModalOpen(true)} title="Bấm xem chi tiết 8 Văn bản quy phạm pháp luật">
+          <article
+            style={{ cursor: 'pointer' }}
+            onClick={() => setLegalModalOpen(true)}
+            title={`Bấm xem chi tiết ${legalDocs.length || NUTRITION_LEGAL_DOCUMENTS_CLIENT.length} Văn bản quy phạm pháp luật`}
+          >
             <span><Icon name="shieldCheck" size={21} /></span>
             <div>
               <small>CĂN CỨ PHÁP LÝ NHÀ NƯỚC</small>
-              <strong style={{ color: '#1E6A34', textDecoration: 'underline' }}>8 Văn bản Bộ GD&amp;ĐT · Bộ Y tế</strong>
+              <strong style={{ color: '#1E6A34', textDecoration: 'underline' }}>
+                {legalDocs.length || NUTRITION_LEGAL_DOCUMENTS_CLIENT.length} Văn bản Bộ GD&amp;ĐT · Bộ Y tế
+              </strong>
             </div>
           </article>
         </div>
