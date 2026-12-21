@@ -207,7 +207,7 @@ export default function StaffOperationalWorkspace() {
           desc: 'Theo dõi kế hoạch sự kiện, lễ hội và thông báo toàn phân hiệu'
         },
         {
-          to: '/assets',
+          to: '/facilities',
           icon: 'settings',
           tone: '#059669',
           bg: '#ecfdf5',

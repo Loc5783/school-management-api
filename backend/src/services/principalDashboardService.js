@@ -764,7 +764,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
           label: 'Đề xuất mua sắm chờ duyệt',
           count: pendingProcurementRequests.length,
           amount: pendingProcurementAmount,
-          to: '/assets',
+          to: '/facilities',
           tone: 'blue',
           desc: 'Học cụ, thiết bị & vật tư các bộ phận'
         },

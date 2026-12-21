@@ -723,8 +723,8 @@ export default function Dashboard() {
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/assets', tenant) && (
-                <Link to="/assets" className="quick-action">
+              {isRouteAllowedByTenant('/facilities', tenant) && (
+                <Link to="/facilities" className="quick-action">
                   <span className="quick-icon green"><Icon name="settings" /></span>
                   <span>
                     <strong style={{ fontSize: '15px', color: '#0f172a' }}>Đề xuất vật tư &amp; học cụ</strong>
@@ -766,8 +766,8 @@ export default function Dashboard() {
                   <Icon name="chevronRight" size={18} />
                 </Link>
               )}
-              {isRouteAllowedByTenant('/assets', tenant) && (
-                <Link to="/assets" className="quick-action">
+              {isRouteAllowedByTenant('/facilities', tenant) && (
+                <Link to="/facilities" className="quick-action">
                   <span className="quick-icon green"><Icon name="settings" /></span>
                   <span>
                     <strong style={{ fontSize: '15px', color: '#0f172a' }}>Đề xuất mua sắm lớp</strong>

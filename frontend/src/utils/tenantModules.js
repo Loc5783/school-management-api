@@ -132,6 +132,7 @@ export const ROUTE_MODULE_MAP = Object.freeze({
   '/nutrition': ['nutrition'],
   '/guard': ['guard'],
   '/pickups': ['pickups'],
+  '/facilities': ['procurement'],
   '/assets': ['procurement'],
   '/principal': ['reports'],
   '/dashboard': ['reports'],

@@ -1591,7 +1591,7 @@ const createSupplierDelivery = async (req, res) => {
             title: `Nhà cung cấp giao hàng tại cổng: ${item.supplierName}`,
             message: `Bảo vệ vừa ghi nhận ${item.supplierName}${poLabel} vào giao: ${item.itemsDescription.slice(0, 140)}. Người nhận: ${item.recipientName}.`,
             type: 'info',
-            link: user.role === 'chef' ? '/nutrition' : '/assets',
+            link: user.role === 'chef' ? '/nutrition' : '/facilities',
             createdBy: req.user._id,
             metadata: { supplierDeliveryId: item._id, purchaseOrderId: item.purchaseOrderId || null }
           }))

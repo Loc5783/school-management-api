@@ -78,23 +78,25 @@ const attachFrontendStatic = (app) => {
 
   const assetsPath = path.join(distPath, 'assets');
   if (fs.existsSync(assetsPath)) {
-    // Các tệp bundle có hash của Vite được lưu bộ nhớ đệm dài hạn (1 năm)
+    // [P1-1] Tắt redirect thư mục (`redirect: false`) để tránh Express 301 `/assets` -> `/assets/` làm kẹt điều hướng SPA
     app.use('/assets', express.static(assetsPath, {
       maxAge: '1y',
       immutable: true,
-      index: false
+      index: false,
+      redirect: false
     }));
   }
 
   // Các tệp tĩnh gốc khác (favicon, manifest, ảnh trong public/)
   app.use(express.static(distPath, {
     index: false,
-    maxAge: 0
+    maxAge: 0,
+    redirect: false
   }));
 
   const indexFilePath = path.join(distPath, 'index.html');
 
-  // SPA Fallback tương thích Express 5: trả index.html cho các điều hướng trang SPA ngoài nhánh /api,
+  // SPA Fallback tương thích Express 5: trả index.html cho mọi điều hướng trang SPA (kể cả `/facilities` hay link cũ `/assets`),
   // đồng thời trả 404 thật (chống "Soft-200") nếu đường dẫn là tệp tĩnh có phần mở rộng nhưng không tồn tại.
   const STATIC_FILE_EXT_REGEX = /\.[a-z0-9]{1,8}$/i;
   app.use((req, res, next) => {
@@ -104,8 +106,10 @@ const attachFrontendStatic = (app) => {
     if (req.path === '/api' || req.path.startsWith('/api/')) {
       return next();
     }
+    const isMissingHashedAssetFile =
+      req.path.startsWith('/assets/') && STATIC_FILE_EXT_REGEX.test(req.path);
     if (
-      req.path.startsWith('/assets/') ||
+      isMissingHashedAssetFile ||
       req.path.startsWith('/uploads/') ||
       (STATIC_FILE_EXT_REGEX.test(req.path) && !req.path.endsWith('.html'))
     ) {

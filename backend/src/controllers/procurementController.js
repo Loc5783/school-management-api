@@ -261,7 +261,7 @@ const createProcurementRequest = async (req, res) => {
                         title: `Đề xuất mua sắm mới từ ${requesterName}`,
                         message: `${requesterName} gửi đề xuất mua sắm (${summaryItems}) dự kiến ${Number(totalEstimatedCost || 0).toLocaleString('vi-VN')}đ.`,
                         type: 'system',
-                        link: '/assets',
+                        link: '/facilities',
                         createdBy: req.user._id,
                         metadata: { procurementRequestId: request._id, totalEstimatedCost }
                     }))
@@ -392,7 +392,7 @@ const approveProcurementRequest = async (req, res) => {
             recipientId: request.requesterId,
             title: status === 'rejected' ? 'Đề xuất mua sắm bị từ chối' : 'Đề xuất mua sắm đã được duyệt',
             message: status === 'rejected' ? (request.rejectionReason || 'Đề xuất chưa được phê duyệt.') : approvedMessage,
-            type: 'system', link: '/assets', createdBy: req.user._id
+            type: 'system', link: '/facilities', createdBy: req.user._id
         });
 
         // Khi đề xuất được phê duyệt ngân sách Cấp 2 -> thông báo cho Kế toán lập đơn đặt hàng (PO)
@@ -412,7 +412,7 @@ const approveProcurementRequest = async (req, res) => {
                             title: 'Đề xuất mua sắm đã duyệt ngân sách Cấp 2',
                             message: `Đề xuất mua sắm của ${request.requesterName || 'nhân sự'} (dự kiến ${Number(request.totalEstimatedCost || 0).toLocaleString('vi-VN')}đ) đã được ${approverName} duyệt Cấp 2. Kế toán có thể lập Đơn đặt hàng.`,
                             type: 'system',
-                            link: '/assets',
+                            link: '/facilities',
                             createdBy: req.user._id,
                             metadata: { procurementRequestId: request._id, status: 'approved_l2' }
                         }))
