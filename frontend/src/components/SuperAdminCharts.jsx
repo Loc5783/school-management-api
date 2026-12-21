@@ -69,10 +69,13 @@ export function PlatformGrowthTimelineChart({ timeline = [], metric = 'schools' 
     );
   }
 
-  const maxVal = Math.max(
+  const rawMax = Math.max(
     1,
     ...timeline.map((item) => Math.max(meta.getCumulative(item), meta.getNew(item)))
   );
+  // [P2-12] Làm tròn đỉnh trục Y lên bội số của 4 để 5 vạch chia [0, 0.25, 0.5, 0.75, 1] luôn là số nguyên cách đều (0, 2, 4, 6, 8 thay vì 0, 2, 3, 5, 6)
+  const axisStep = Math.max(1, Math.ceil(rawMax / 4));
+  const maxVal = axisStep * 4;
 
   const svgWidth = 680;
   const svgHeight = 250;
