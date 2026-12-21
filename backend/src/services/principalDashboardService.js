@@ -33,7 +33,8 @@ const TuitionRefundRequest = require('../models/zone4_finance/TuitionRefundReque
 const OperatingExpenseRequest = require('../models/zone4_finance/OperatingExpenseRequest');
 const Menu = require('../models/zone5_nutrition/Menu');
 const MealServing = require('../models/zone5_nutrition/MealServing');
-const { getEffectiveStudentAllergies, hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { formatStudentAllergyLabels } = require('../utils/allergenFormatter');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
@@ -696,9 +697,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       studentId: st._id,
       studentName: st.fullName,
       className: classNameMap.get(String(st.classroomId)) || st.className || 'Chưa xếp lớp',
-      allergens: getEffectiveStudentAllergies(st)
-        .map((a) => (a.allergen === 'Khác' && a.note ? a.note : a.allergen))
-        .filter(Boolean)
+      allergens: formatStudentAllergyLabels(st)
     }));
 
   // Bước 6: Hàng đợi Phê duyệt theo đúng thẩm quyền Hiệu trưởng vs Phó Hiệu trưởng + An ninh cổng

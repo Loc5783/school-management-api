@@ -19,7 +19,8 @@ const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfi
 const PrincipalTask = require('../models/zone1_system/PrincipalTask');
 const { getStaffingSnapshot } = require('../services/staffingService');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
-const { getEffectiveStudentAllergies, hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
+const { formatStudentAllergyLabels } = require('../utils/allergenFormatter');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
   recordMatchesCampus,
@@ -241,9 +242,7 @@ const getPrincipalAlerts = async (req, res) => {
         studentId: st._id,
         studentName: st.fullName,
         classroomId: st.classroomId,
-        allergens: getEffectiveStudentAllergies(st)
-          .map((a) => (a.allergen === 'Khác' && a.note ? a.note : a.allergen))
-          .filter(Boolean)
+        allergens: formatStudentAllergyLabels(st)
       }));
 
     // Sai lệch suất ăn hoặc thiếu suất ăn

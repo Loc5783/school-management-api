@@ -9,6 +9,7 @@ import {
   normalizeAllergiesDeclaration,
   normalizeMedicalDeclaration
 } from '../utils/healthDeclarationNormalizer';
+import { formatSingleAllergyDisplay } from '../utils/allergenFormatter';
 
 const labels = {
   fullName: 'Họ và tên',
@@ -76,13 +77,10 @@ const formatChangeValue = (key, value) => {
   if (key === 'allergies' && Array.isArray(value)) {
     const clean = normalizeAllergiesDeclaration(value).allergies;
     if (!clean.length) return 'Đã xác nhận không có dị ứng';
-    const sevMap = { mild: 'nhẹ', moderate: 'vừa', severe: 'nặng', anaphylaxis: 'nguy cơ sốc phản vệ' };
     return clean
-      .map((a) => {
-        const detail = [a.note, sevMap[a.severity]].filter(Boolean).join(', ');
-        return `${a.allergen || 'Dị ứng'}${detail ? ` (${detail})` : ''}`;
-      })
-      .join(', ');
+      .map((a) => formatSingleAllergyDisplay(a, { includeSeverity: true }))
+      .filter(Boolean)
+      .join(' · ');
   }
   if (key === 'disease' && typeof value === 'object') {
     const cleanDisease = normalizeMedicalDeclaration(value).disease;

@@ -11,7 +11,7 @@ import Icon from "../components/Icon";
 import NutritionBalanceWidget from "../components/NutritionBalanceWidget";
 import NutritionLegalReferenceModal from "../components/NutritionLegalReferenceModal";
 import { summarizeDayNutrition, summarizeWeekNutrition } from "../utils/nutritionAnalytics";
-import { ALLERGEN_LABELS_VI, cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
+import { cleanFoodLabel, useModalIsolation } from "../utils/nutritionHelpers";
 import { HOA_NANG_ASSETS } from "../constants/kindexaDesignTokens";
 import { getStoredTenant } from "../utils/storage";
 import { isTenantModuleEnabled } from "../utils/tenantModules";
@@ -26,6 +26,11 @@ import {
   normalizeMedicalDeclaration,
   resolveStudentHealthStatuses,
 } from "../utils/healthDeclarationNormalizer";
+import {
+  formatSingleAllergyDisplay,
+  formatStudentAllergyLabels,
+  isStandardAllergenCode,
+} from "../utils/allergenFormatter";
 
 const attendanceText = {
   present: "Có mặt",
@@ -92,10 +97,6 @@ const formatMenuDayTitle = (day) => {
     month: "2-digit",
   });
   return dayLabel ? `${dayLabel} · ${shortDate}` : shortDate;
-};
-const formatAllergenLabel = (allergen) => {
-  const raw = String(allergen || "").trim();
-  return ALLERGEN_LABELS_VI[raw.toLowerCase()] || raw;
 };
 const vnDateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Ho_Chi_Minh",
@@ -401,16 +402,25 @@ export default function ParentPortal() {
     const cleanChildAllergies = getEffectiveStudentAllergies(child);
     const cleanChildDisease = getEffectiveStudentDisease(child);
     const sevMap = {};
+    const stdAllergens = [];
+    const customVerbatim = [];
     cleanChildAllergies.forEach((item) => {
-      if (item?.allergen) sevMap[item.allergen] = item.severity || "moderate";
+      if (isStandardAllergenCode(item?.allergen) && !item?.note) {
+        const code = item.allergen.toLowerCase();
+        stdAllergens.push(code);
+        sevMap[code] = item.severity || "moderate";
+      } else if (item?.allergen || item?.note) {
+        customVerbatim.push(item);
+      }
     });
     setProfileForm({
       fullName: child.fullName || "", birthDate: dateInput(child.birthDate), gender: child.gender || "male",
       address: child.address || "", nationality: child.nationality || "Việt Nam", ethnicity: child.ethnicity || "",
       birthPlace: child.birthPlace || "",
       healthInsuranceCode: child.healthInsuranceCode || "", bloodType: child.bloodType || "",
-      allergens: cleanChildAllergies.map((item) => item.allergen).filter(Boolean),
+      allergens: stdAllergens,
       allergenSeverities: sevMap,
+      preservedVerbatimAllergies: customVerbatim,
       diseaseName: cleanChildDisease?.name || "", diseaseDescription: cleanChildDisease?.description || cleanChildDisease?.note || "",
       emergencyName: child.emergencyContact?.name || "", emergencyPhone: child.emergencyContact?.phone || "",
       emergencyRelationship: child.emergencyContact?.relationship || "",
@@ -432,12 +442,13 @@ export default function ParentPortal() {
         birthPlace: profileForm.birthPlace,
         healthInsuranceCode: (profileForm.healthInsuranceCode || "").trim().toUpperCase(),
         bloodType: profileForm.bloodType || "",
-        allergies: normalizeAllergiesDeclaration(
-          (profileForm.allergens || []).map((allergen) => ({
+        allergies: normalizeAllergiesDeclaration([
+          ...(profileForm.preservedVerbatimAllergies || []),
+          ...(profileForm.allergens || []).map((allergen) => ({
             allergen,
             severity: profileForm.allergenSeverities?.[allergen] || "moderate",
-          }))
-        ).allergies,
+          })),
+        ]).allergies,
         disease: normalizeMedicalDeclaration({
           name: profileForm.diseaseName,
           description: profileForm.diseaseDescription,
@@ -991,10 +1002,7 @@ export default function ParentPortal() {
                       const cleanDietary = normalizeDietaryDeclaration(child);
                       const statuses = resolveStudentHealthStatuses(child);
                       const items = [
-                        ...cleanAllergies.map((item) => {
-                          const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
-                          return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
-                        }),
+                        ...cleanAllergies.map((item) => formatSingleAllergyDisplay(item, { includeSeverity: true })),
                         ...cleanDietary.dietaryRestrictions.map(
                           (code) =>
                             ({
@@ -1556,7 +1564,7 @@ export default function ParentPortal() {
                       fontWeight: 600
                     }}
                   >
-                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({getEffectiveStudentAllergies(child).map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng vào những ngày có món trùng dị nguyên.
+                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({formatStudentAllergyLabels(child).join(", ")}) và bố trí khay ăn thay thế an toàn riêng vào những ngày có món trùng dị nguyên.
                   </div>
                 ) : null}
                 <div className="parent-menu-days">

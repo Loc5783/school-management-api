@@ -13,12 +13,15 @@ import {
   HEALTH_DECLARATION_STATUS,
   getEffectiveStudentAllergies,
   getEffectiveStudentDisease,
-  isNegativeHealthValue,
   normalizeAllergiesDeclaration,
   normalizeDietaryDeclaration,
   normalizeMedicalDeclaration,
   resolveStudentHealthStatuses,
 } from "../utils/healthDeclarationNormalizer";
+import {
+  formatSingleAllergyDisplay,
+  isStandardAllergenCode,
+} from "../utils/allergenFormatter";
 
 import { getStoredUser } from "../utils/storage";
 const ALLERGEN_OPTIONS = [
@@ -33,19 +36,6 @@ const ALLERGEN_OPTIONS = [
   { value: "tree_nut", label: "Hạt cây (hạnh nhân, điều...)" },
   { value: "mollusc", label: "Nhuyễn thể (nghêu, sò, mực...)" },
 ];
-
-const ALLERGEN_ALIASES = {
-  gluten: ["gluten", "lúa mì", "bột mì"],
-  crustacean: ["giáp xác", "tôm", "cua"],
-  fish: ["cá", "cá hồi", "cá quả", "cá lóc"],
-  egg: ["trứng"],
-  milk: ["sữa", "sữa bò", "lactose"],
-  peanut: ["đậu phộng", "lạc"],
-  soy: ["đậu nành"],
-  sesame: ["mè", "vừng"],
-  tree_nut: ["hạt cây", "hạnh nhân", "hạt điều", "óc chó"],
-  mollusc: ["nhuyễn thể", "nghêu", "ngao", "sò", "ốc", "mực"],
-};
 
 const SEVERITY_OPTIONS = [
   { value: "mild", label: "Nhẹ (Mẩn đỏ nhẹ)" },
@@ -94,6 +84,7 @@ const empty = {
   notes: "",
   allergens: [],
   allergenSeverities: {},
+  preservedVerbatimAllergies: [],
   allergyNote: "",
   dietaryRestrictions: [],
   dietaryNote: "",
@@ -114,18 +105,6 @@ const empty = {
 };
 
 const toDate = (value) => toVietnamDateInput(value);
-
-const normalizeAllergen = (value) => {
-  if (isNegativeHealthValue(value)) return "";
-  const normalized = String(value || "").trim().toLowerCase();
-  if (!normalized) return "";
-  if (ALLERGEN_OPTIONS.some((opt) => opt.value === normalized)) return normalized;
-  return (
-    Object.entries(ALLERGEN_ALIASES).find(([, aliases]) =>
-      aliases.some((alias) => normalized === alias || normalized.includes(alias)),
-    )?.[0] || ""
-  );
-};
 
 const labelAllergen = (value) =>
   ALLERGEN_OPTIONS.find((item) => item.value === value)?.label || value;
@@ -204,23 +183,27 @@ export default function StudentForm() {
         const cleanDisease = getEffectiveStudentDisease(data);
         const cleanDietary = normalizeDietaryDeclaration(data);
         const healthStatuses = resolveStudentHealthStatuses(data);
-        const normalized = cleanAllergies.map((item) => ({
-          ...item,
-          code: normalizeAllergen(item.allergen),
-        }));
-        const standardCodes = [
-          ...new Set(normalized.map((item) => item.code).filter(Boolean)),
-        ];
+        const standardCodes = [];
         const severityMap = {};
-        normalized.forEach((item) => {
-          if (item.code) {
-            severityMap[item.code] = item.severity || "moderate";
+        const preservedVerbatimAllergies = [];
+        const otherNotes = [];
+        cleanAllergies.forEach((item) => {
+          const rawAl = String(item.allergen || "").trim();
+          if (isStandardAllergenCode(rawAl) && !item.note) {
+            const code = rawAl.toLowerCase();
+            if (!standardCodes.includes(code)) standardCodes.push(code);
+            severityMap[code] = item.severity || "moderate";
+          } else if (/^kh[aá]c$|^other$/i.test(rawAl) && item.note) {
+            otherNotes.push(item.note);
+            severityMap.other = item.severity || "moderate";
+          } else {
+            preservedVerbatimAllergies.push({
+              allergen: rawAl,
+              severity: item.severity || "moderate",
+              note: item.note || "",
+            });
           }
         });
-        const otherNotes = normalized
-          .filter((item) => !item.code)
-          .map((item) => [item.allergen !== "Khác" ? item.allergen : "", item.note].filter(Boolean).join(": "))
-          .filter(Boolean);
         const existingParents = Array.isArray(data.parents) ? data.parents : [];
         const p1 = existingParents[0] || {};
         const p2 = existingParents[1] || {};
@@ -231,6 +214,7 @@ export default function StudentForm() {
         const existingDietList = cleanDietary.dietaryRestrictions;
         const hasExistingSpecialDiet =
           standardCodes.length > 0 ||
+          preservedVerbatimAllergies.length > 0 ||
           otherNotes.length > 0 ||
           existingDietList.length > 0 ||
           Boolean(cleanDietary.dietaryNote) ||
@@ -252,6 +236,7 @@ export default function StudentForm() {
           admissionDate: toDate(data.admissionDate),
           allergens: standardCodes,
           allergenSeverities: severityMap,
+          preservedVerbatimAllergies,
           allergyNote: otherNotes.join("; "),
           dietaryRestrictions: existingDietList,
           dietaryNote: cleanDietary.dietaryNote,
@@ -377,10 +362,13 @@ export default function StudentForm() {
       }
       if (manager || !editing) {
         if (!editing && manager) data.status = form.status;
-        const rawFormAllergies = form.allergens.map((allergen) => ({
-          allergen,
-          severity: form.allergenSeverities?.[allergen] || "moderate",
-        }));
+        const rawFormAllergies = [
+          ...(form.preservedVerbatimAllergies || []),
+          ...form.allergens.map((allergen) => ({
+            allergen,
+            severity: form.allergenSeverities?.[allergen] || "moderate",
+          })),
+        ];
         if (form.allergyNote.trim()) {
           rawFormAllergies.push({
             allergen: "Khác",
@@ -771,6 +759,7 @@ export default function StudentForm() {
                             ...prev,
                             allergens: [],
                             allergenSeverities: {},
+                            preservedVerbatimAllergies: [],
                             allergyNote: "",
                             dietaryRestrictions: [],
                             dietaryNote: "",
@@ -851,6 +840,37 @@ export default function StudentForm() {
                           );
                         })}
                       </div>
+                      {Array.isArray(form.preservedVerbatimAllergies) && form.preservedVerbatimAllergies.length > 0 && (
+                        <div style={{ marginBottom: 10, padding: "10px 12px", borderRadius: 10, background: "#FFFBEB", border: "1px solid #FCD34D" }}>
+                          <strong style={{ display: "block", fontSize: 12.5, color: "#92400E", marginBottom: 6 }}>
+                            Khai báo nguyên văn từ hồ sơ phụ huynh (được giữ nguyên 100% chất gây dị ứng):
+                          </strong>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            {form.preservedVerbatimAllergies.map((entry, idx) => (
+                              <span
+                                key={`${entry.allergen}-${idx}`}
+                                style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 999, background: "#FFFFFF", border: "1px solid #F59E0B", fontSize: 12.5, fontWeight: 700, color: "#78350F" }}
+                              >
+                                <span>{formatSingleAllergyDisplay(entry, { includeSeverity: true })}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsDirty(true);
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      preservedVerbatimAllergies: (prev.preservedVerbatimAllergies || []).filter((_, i) => i !== idx),
+                                    }));
+                                  }}
+                                  style={{ border: "none", background: "#FEE2E2", color: "#991B1B", borderRadius: "50%", width: 18, height: 18, cursor: "pointer", fontWeight: 800, lineHeight: 1, padding: 0 }}
+                                  title="Gỡ khai báo này"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <label className="student-allergy-note">
                         Dị nguyên thực phẩm / thuốc đặc hiệu khác (nếu ngoài 10 nhóm trên)
                         <textarea

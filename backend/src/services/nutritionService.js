@@ -25,8 +25,13 @@ const {
     isNegativeHealthValue,
     normalizeAllergiesDeclaration,
     normalizeMedicalDeclaration,
-    normalizeDietaryDeclaration
+    normalizeDietaryDeclaration,
+    stripVietnameseDiacritics
 } = require('../utils/healthDeclarationNormalizer');
+const {
+    resolveAllergenGroups,
+    formatSingleAllergyDisplay
+} = require('../utils/allergenFormatter');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -399,51 +404,55 @@ const extractStudentDietaryProfile = (student = {}) => {
 
     for (const al of cleanStudentAllergies) {
         if (!al) continue;
-        const code = normalizeAllergen(al.allergen);
+        const rawAllergen = String(al.allergen || '').trim();
         const noteStr = isNegativeHealthValue(al.note) ? '' : String(al.note || '').trim();
-        if (!code) continue;
+        const isOther = /^kh[aá]c$|^other$/i.test(rawAllergen);
 
-        if (code === 'other') {
-            const wasDietary = classifyFreeTextDietary(noteStr || al.allergen);
-            // Nếu ghi chú dưới mục "Khác" thực chất là kiêng khem/độ thô (ăn chay, không thịt lợn, ăn xay...) -> chuyển sang chế độ ăn riêng, KHÔNG đếm nhầm là dị ứng!
+        if (isOther) {
+            const wasDietary = classifyFreeTextDietary(noteStr || rawAllergen);
             if (!wasDietary && noteStr) {
-                const subCode = normalizeAllergen(noteStr);
+                const matchedGroups = resolveAllergenGroups(noteStr);
+                const codes = matchedGroups.length > 0 ? matchedGroups : ['other'];
                 trueAllergies.push({
                     allergen: noteStr,
-                    allergenCode: ALLERGEN_CODES.includes(subCode) ? subCode : 'other',
-                    allergenLabel: ALLERGEN_LABELS_VI[subCode] || `Dị ứng khác (${noteStr})`,
+                    allergenCodes: codes,
+                    allergenCode: codes[0],
+                    allergenLabel: formatSingleAllergyDisplay({ allergen: 'Khác', note: noteStr }),
                     severity: al.severity || 'moderate',
-                    note: noteStr
+                    note: '',
+                    rawTerm: noteStr
                 });
             }
         } else {
             if (noteStr) classifyFreeTextDietary(noteStr);
+            const matchedGroups = resolveAllergenGroups(`${rawAllergen} ${noteStr}`.trim());
+            const codes = matchedGroups.length > 0 ? matchedGroups : ['other'];
             trueAllergies.push({
-                allergen: al.allergen,
-                allergenCode: code,
-                allergenLabel: ALLERGEN_LABELS_VI[code] || al.allergen,
+                allergen: rawAllergen,
+                allergenCodes: codes,
+                allergenCode: codes[0],
+                allergenLabel: formatSingleAllergyDisplay({ allergen: rawAllergen, note: noteStr }),
                 severity: al.severity || 'moderate',
-                note: noteStr
+                note: '',
+                rawTerm: `${rawAllergen} ${noteStr}`.trim()
             });
         }
     }
 
-    // Khử trùng lặp nhãn dị ứng khi cùng một bé khai báo cả "Tôm" và "Cua" (cùng mã crustacean -> "Tôm, cua (Giáp xác)") (GV-01)
+    // Khử trùng lặp chỉ khi nhãn hiển thị nguyên văn + nhóm hoàn toàn trùng nhau (tuyệt đối không gộp làm mất chữ "Cá biển" hay "mực") [P0-2]
     const dedupedAllergiesMap = new Map();
     for (const entry of trueAllergies) {
-        const dedupKey = entry.allergenCode && entry.allergenCode !== 'other'
-            ? entry.allergenCode
-            : String(entry.allergenLabel || entry.allergen || '').trim().toLowerCase();
+        const dedupKey = stripVietnameseDiacritics(entry.allergenLabel || entry.allergen);
         const existing = dedupedAllergiesMap.get(dedupKey);
         if (!existing) {
             dedupedAllergiesMap.set(dedupKey, { ...entry });
         } else {
-            if (entry.severity === 'severe' || (entry.severity === 'moderate' && existing.severity === 'mild')) {
+            if (entry.severity === 'anaphylaxis' || (entry.severity === 'severe' && existing.severity !== 'anaphylaxis')) {
                 existing.severity = entry.severity;
+            } else if (entry.severity === 'moderate' && existing.severity === 'mild') {
+                existing.severity = 'moderate';
             }
-            if (entry.note && !existing.note.includes(entry.note)) {
-                existing.note = existing.note ? `${existing.note}; ${entry.note}` : entry.note;
-            }
+            existing.allergenCodes = [...new Set([...(existing.allergenCodes || []), ...(entry.allergenCodes || [])])];
         }
     }
 
@@ -513,9 +522,11 @@ const findReplacementSafetyIssue = (
     const repFlags = new Set(repDoc?.dietaryFlags || []);
     const repText = normalizeText(`${repDoc?.name || ''} ${(repDoc?.ingredients || []).map((i) => i.ingredientName || '').join(' ')}`);
     for (const al of profile.trueAllergies || []) {
-        const code = al.allergenCode;
-        if ((code !== 'other' && repAllergens.has(code)) || (code === 'other' && al.note && repText.includes(normalizeText(al.note)))) {
-            return `Món thay thế "${repDoc.name}" cũng chứa dị nguyên ${al.allergenLabel || ALLERGEN_LABELS_VI[code] || code} của trẻ`;
+        const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
+        const hitCode = codes.find((c) => c && c !== 'other' && repAllergens.has(c));
+        const rawLookup = al.rawTerm || al.note || al.allergen || '';
+        if (hitCode || (codes.includes('other') && rawLookup && repText.includes(normalizeText(rawLookup)))) {
+            return `Món thay thế "${repDoc.name}" cũng chứa dị nguyên ${al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || hitCode} của trẻ`;
         }
     }
     const rules = new Set(profile.dietaryRestrictions || []);
@@ -805,19 +816,29 @@ const checkAllergyAndDiseaseConflicts = async (classroomIdOrIds, days = [], tena
                     });
                 };
 
-                // 1. Đối chiếu Dị nguyên chuẩn & Dị nguyên đặc hiệu (tách riêng Cá vs Tôm cua chính xác 100%)
+                // 1. Đối chiếu Dị nguyên chuẩn & Đa nhóm dị nguyên (VD: "Hải sản (tôm, cua, mực)" -> cả crustacean & mollusc) [P0-2]
                 for (const al of profile.trueAllergies) {
-                    const code = al.allergenCode;
-                    const isHit =
-                        (code !== 'other' && dishAllergens.includes(code)) ||
-                        (code === 'other' && al.note && dishFullText.includes(normalizeText(al.note)));
-                    if (isHit) {
-                        pushConflict({
-                            code,
-                            label: al.allergenLabel || ALLERGEN_LABELS_VI[code] || al.allergen,
-                            severity: al.severity || 'moderate',
-                            warningType: 'allergy'
+                    const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
+                    const matchedStdCodes = codes.filter((c) => c && c !== 'other' && dishAllergens.includes(c));
+                    if (matchedStdCodes.length > 0) {
+                        matchedStdCodes.forEach((hitCode) => {
+                            pushConflict({
+                                code: hitCode,
+                                label: al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || al.allergen,
+                                severity: al.severity || 'moderate',
+                                warningType: 'allergy'
+                            });
                         });
+                    } else if (codes.includes('other')) {
+                        const rawLookup = al.rawTerm || al.note || al.allergen || '';
+                        if (rawLookup && dishFullText.includes(normalizeText(rawLookup))) {
+                            pushConflict({
+                                code: 'other',
+                                label: al.allergenLabel || al.allergen,
+                                severity: al.severity || 'moderate',
+                                warningType: 'allergy'
+                            });
+                        }
                     }
                 }
 
@@ -998,25 +1019,28 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
         if (hasMedical) totalMedicalNoteStudents += 1;
 
         profile.trueAllergies.forEach((al) => {
-            const code = al.allergenCode;
-            if (!allergenBucket.has(code)) {
-                allergenBucket.set(code, {
-                    allergenCode: code,
-                    allergenLabel: al.allergenLabel,
-                    students: []
-                });
-            }
-            const bucket = allergenBucket.get(code);
-            if (!bucket.students.some((x) => String(x.studentId) === String(st._id))) {
-                bucket.students.push({
-                    studentId: st._id,
-                    studentName: st.fullName,
-                    classroomId: st.classroomId,
-                    className,
-                    severity: al.severity || 'moderate',
-                    requiresMedicalReview: ['severe', 'anaphylaxis'].includes(al.severity)
-                });
-            }
+            const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
+            codes.filter(Boolean).forEach((code) => {
+                if (!allergenBucket.has(code)) {
+                    allergenBucket.set(code, {
+                        allergenCode: code,
+                        allergenLabel: ALLERGEN_LABELS_VI[code] || al.allergenLabel,
+                        students: []
+                    });
+                }
+                const bucket = allergenBucket.get(code);
+                if (!bucket.students.some((x) => String(x.studentId) === String(st._id))) {
+                    bucket.students.push({
+                        studentId: st._id,
+                        studentName: st.fullName,
+                        classroomId: st.classroomId,
+                        className,
+                        verbatimLabel: al.allergenLabel,
+                        severity: al.severity || 'moderate',
+                        requiresMedicalReview: ['severe', 'anaphylaxis'].includes(al.severity)
+                    });
+                }
+            });
         });
 
         profile.dietaryRestrictions.forEach((dCode) => {
@@ -1184,12 +1208,17 @@ const evaluateDayStudentMealConflicts = (
             };
 
             for (const al of profile.trueAllergies) {
-                const code = al.allergenCode;
-                const isHit =
-                    (code !== 'other' && dishAllergens.includes(code)) ||
-                    (code === 'other' && al.note && dishFullText.includes(normalizeText(al.note)));
-                if (isHit) {
-                    recordHit(code, al.allergenLabel || ALLERGEN_LABELS_VI[code] || al.allergen, al.severity || 'moderate', 'allergy', '');
+                const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
+                const matchedStdCodes = codes.filter((c) => c && c !== 'other' && dishAllergens.includes(c));
+                if (matchedStdCodes.length > 0) {
+                    matchedStdCodes.forEach((hitCode) => {
+                        recordHit(hitCode, al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || al.allergen, al.severity || 'moderate', 'allergy', '');
+                    });
+                } else if (codes.includes('other')) {
+                    const rawLookup = al.rawTerm || al.note || al.allergen || '';
+                    if (rawLookup && dishFullText.includes(normalizeText(rawLookup))) {
+                        recordHit('other', al.allergenLabel || al.allergen, al.severity || 'moderate', 'allergy', '');
+                    }
                 }
             }
 

@@ -34,7 +34,7 @@ import {
   reviewMealCancellation
 } from '../api/nutrition';
 import { buildKitchenIngredientPlan, displayIngredientQuantity } from '../utils/kitchenIngredientPlan';
-import { ALLERGEN_LABELS_VI } from '../utils/nutritionAnalytics';
+import { formatSingleAllergyDisplay, SEVERITY_LABELS_VI } from '../utils/allergenFormatter';
 import { kitchenErrorMessage } from '../utils/kitchenErrorMessage';
 import { confirmAction } from '../utils/confirmDialog';
 import { getSchoolCampuses } from '../api/multiSchool';
@@ -43,16 +43,7 @@ import { isBranchLockedUser } from '../utils/roleWorkspaceConfig';
 import { buildCampusOptions } from '../utils/preschoolOptions';
 import './ChefDashboard.css';
 
-const SEVERITY_LABELS_VI = {
-  mild: 'Mức nhẹ',
-  moderate: 'Trung bình',
-  severe: 'Nghiêm trọng'
-};
-
-const formatAllergenLabelVi = (raw) => {
-  const key = String(raw || '').trim().toLowerCase();
-  return ALLERGEN_LABELS_VI[key] || raw || 'Dị nguyên';
-};
+const formatAllergenLabelVi = (raw) => formatSingleAllergyDisplay(raw) || 'Dị nguyên';
 
 const SERVING_MEAL_LABELS_VI = {
   breakfast: 'bữa sáng',
@@ -392,7 +383,7 @@ export default function ChefDashboard() {
               <td>${esc(st.className)}</td>
               <td>${esc(
                 (st.allergies || [])
-                  .map((a) => `${a.allergenLabel || formatAllergenLabelVi(a.allergen)} (${SEVERITY_LABELS_VI[a.severity] || a.severity})`)
+                  .map((a) => `${a.allergenLabel || formatAllergenLabelVi(a)} · Mức độ: ${SEVERITY_LABELS_VI[a.severity] || a.severity}`)
                   .join('; ') || st.dietarySummary || 'Chế độ ăn riêng'
               )}</td>
               <td>${esc(st.medicalNote || st.dietaryNote || 'Tách khay riêng trước khi chia lớp')}</td>
@@ -684,9 +675,8 @@ export default function ChefDashboard() {
                                   {student.allergies
                                     .map((allergy) =>
                                       [
-                                        allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen),
-                                        SEVERITY_LABELS_VI[allergy.severity] || allergy.severity,
-                                        allergy.note
+                                        allergy.allergenLabel || formatAllergenLabelVi(allergy),
+                                        `Mức độ: ${SEVERITY_LABELS_VI[allergy.severity] || allergy.severity}`
                                       ]
                                         .filter(Boolean)
                                         .join(' · ')
@@ -875,9 +865,8 @@ export default function ChefDashboard() {
                                   {student.allergies
                                     .map((allergy) =>
                                       [
-                                        allergy.allergenLabel || formatAllergenLabelVi(allergy.allergen),
-                                        SEVERITY_LABELS_VI[allergy.severity] || allergy.severity,
-                                        allergy.note
+                                        allergy.allergenLabel || formatAllergenLabelVi(allergy),
+                                        `Mức độ: ${SEVERITY_LABELS_VI[allergy.severity] || allergy.severity}`
                                       ]
                                         .filter(Boolean)
                                         .join(' · ')

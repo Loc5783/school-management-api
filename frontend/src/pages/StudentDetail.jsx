@@ -30,6 +30,7 @@ import {
   normalizeDietaryDeclaration,
   resolveStudentHealthStatuses
 } from '../utils/healthDeclarationNormalizer';
+import { formatSingleAllergyDisplay } from '../utils/allergenFormatter';
 
 const labels = { pending_admission: 'Chờ nhập học', enrolled: 'Đang theo học', temporarily_absent: 'Tạm nghỉ', withdrawn: 'Đã thôi học', transferred: 'Đã chuyển trường', graduated: 'Đã tốt nghiệp' };
 const transitions = { pending_admission: ['enrolled', 'withdrawn'], enrolled: ['temporarily_absent', 'withdrawn', 'transferred', 'graduated'], temporarily_absent: ['enrolled', 'withdrawn', 'transferred'], withdrawn: [], transferred: [], graduated: [] };
@@ -695,28 +696,8 @@ export default function StudentDetail() {
                       <b>Dị ứng thực phẩm / thuốc:</b>{' '}
                       {cleanAllergies.length
                         ? cleanAllergies
-                          .map((item) => {
-                            const labelMap = {
-                              gluten: 'Gluten / lúa mì',
-                              crustacean: 'Giáp xác (tôm, cua)',
-                              fish: 'Cá',
-                              egg: 'Trứng',
-                              milk: 'Sữa bò / Lactose',
-                              peanut: 'Đậu phộng / lạc',
-                              soy: 'Đậu nành',
-                              sesame: 'Mè / vừng',
-                              tree_nut: 'Hạt cây',
-                              mollusc: 'Nhuyễn thể'
-                            };
-                            const sevLabel = {
-                              mild: 'Nhẹ',
-                              moderate: 'Vừa',
-                              severe: 'NẶNG',
-                              anaphylaxis: 'NGUY CƠ SỐC PHẢN VỆ'
-                            }[item.severity] || 'Vừa';
-                            const nameText = labelMap[String(item.allergen || '').toLowerCase()] || item.allergen;
-                            return `${nameText} [${sevLabel}]${item.note ? ` (${item.note})` : ''}`;
-                          })
+                          .map((item) => formatSingleAllergyDisplay(item, { includeSeverity: true }))
+                          .filter(Boolean)
                           .join(' · ')
                         : healthStatuses.allergyStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
                           ? 'Đã xác nhận không dị ứng'

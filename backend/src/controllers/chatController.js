@@ -33,7 +33,7 @@ const PARENT_RELATION_LABELS = {
     mother: 'Mẹ',
     guardian: 'Người giám hộ'
 };
-const { getEffectiveStudentAllergies } = require('../utils/healthDeclarationNormalizer');
+const { formatStudentAllergyLabels } = require('../utils/allergenFormatter');
 
 const ALLERGEN_LABELS = {
     gluten: 'Gluten / lúa mì',
@@ -58,20 +58,7 @@ const fail = (res, error, fallback) => {
     return res.status(500).json({ message: fallback });
 };
 
-const formatAllergyLabels = (allergies = []) => {
-    const cleanList = getEffectiveStudentAllergies({ allergies });
-    if (!cleanList.length) return [];
-    return cleanList
-        .map((item) => {
-            const raw = String(item?.allergen || '').trim();
-            const note = String(item?.note || '').trim();
-            const base = ALLERGEN_LABELS[raw.toLowerCase()] || raw;
-            if (base && note && base !== 'Khác') return `${base} (${note})`;
-            if (base === 'Khác' && note) return note;
-            return base || note;
-        })
-        .filter(Boolean);
-};
+const formatAllergyLabels = (allergies = []) => formatStudentAllergyLabels(allergies);
 
 const resolveParentRelationForStudent = (parentUser, studentDoc) => {
     if (!parentUser || !studentDoc || !Array.isArray(studentDoc.parents)) {

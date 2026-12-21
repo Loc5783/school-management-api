@@ -764,42 +764,53 @@ const getClassroomDietaryAlerts = async (req, res) => {
             ]
         }).select('fullName allergies dietaryRestrictions dietaryNote foodTexture mealProvisionMode disease').lean();
 
-        const alerts = students.map((student) => {
-            const profile = extractStudentDietaryProfile(student);
-            return {
-                studentId: student._id,
-                studentName: student.fullName,
-                mealProvisionMode: student.mealProvisionMode || 'school_kitchen',
-                allergies: profile.trueAllergies.map((al) => ({
-                    allergen: al.allergenCode !== 'other' ? al.allergenCode : al.allergen,
-                    allergenLabel: al.allergenLabel,
-                    severity: al.severity || 'moderate',
-                    note: al.note || ''
-                })),
-                dietaryRestrictions: profile.dietaryRestrictions.map((code) => ({
-                    code,
-                    label: DIETARY_RESTRICTION_LABELS_VI[code] || code
-                })),
-                foodTexture: profile.foodTexture,
-                foodTextureLabel: FOOD_TEXTURE_LABELS_VI[profile.foodTexture] || 'Cơm thường',
-                dietaryNote: profile.dietaryNote,
-                medicalReviewRequired: Boolean(
-                    profile.medicalCondition ||
-                    profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity))
-                ),
-                medicalNote: profile.medicalCondition || '',
-                dietarySummary: [
-                    ...profile.dietaryRestrictions.map((c) => DIETARY_RESTRICTION_LABELS_VI[c] || c),
-                    profile.foodTexture !== 'regular' ? FOOD_TEXTURE_LABELS_VI[profile.foodTexture] : '',
-                    profile.dietaryNote
-                ]
-                    .filter(Boolean)
-                    .join(' · ')
-            };
-        });
+        const alerts = students
+            .map((student) => {
+                const profile = extractStudentDietaryProfile(student);
+                const hasAny =
+                    profile.trueAllergies.length > 0 ||
+                    profile.dietaryRestrictions.length > 0 ||
+                    profile.foodTexture !== 'regular' ||
+                    Boolean(profile.dietaryNote) ||
+                    Boolean(profile.medicalCondition) ||
+                    student.mealProvisionMode === 'bring_own_meal';
+                if (!hasAny) return null;
+                return {
+                    studentId: student._id,
+                    studentName: student.fullName,
+                    mealProvisionMode: student.mealProvisionMode || 'school_kitchen',
+                    allergies: profile.trueAllergies.map((al) => ({
+                        allergen: al.allergenCode !== 'other' ? al.allergenCode : al.allergen,
+                        allergenCodes: al.allergenCodes || [al.allergenCode],
+                        allergenLabel: al.allergenLabel,
+                        severity: al.severity || 'moderate',
+                        note: al.note || ''
+                    })),
+                    dietaryRestrictions: profile.dietaryRestrictions.map((code) => ({
+                        code,
+                        label: DIETARY_RESTRICTION_LABELS_VI[code] || code
+                    })),
+                    foodTexture: profile.foodTexture,
+                    foodTextureLabel: FOOD_TEXTURE_LABELS_VI[profile.foodTexture] || 'Cơm thường',
+                    dietaryNote: profile.dietaryNote,
+                    medicalReviewRequired: Boolean(
+                        profile.medicalCondition ||
+                        profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity))
+                    ),
+                    medicalNote: profile.medicalCondition || '',
+                    dietarySummary: [
+                        ...profile.dietaryRestrictions.map((c) => DIETARY_RESTRICTION_LABELS_VI[c] || c),
+                        profile.foodTexture !== 'regular' ? FOOD_TEXTURE_LABELS_VI[profile.foodTexture] : '',
+                        profile.dietaryNote
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')
+                };
+            })
+            .filter(Boolean);
         const blockedAllergens = [...new Set(
             alerts.flatMap((al) => (al.allergies || [])
-                .map((allergy) => normalizeAllergen(allergy.allergen))
+                .flatMap((allergy) => allergy.allergenCodes || [normalizeAllergen(allergy.allergen)])
                 .filter((allergen) => ALLERGEN_CODES.includes(allergen)))
         )];
 

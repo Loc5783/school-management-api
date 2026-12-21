@@ -1,0 +1,219 @@
+'use strict';
+
+/**
+ * @fileoverview Bộ chuẩn hóa Nhóm dị nguyên & Định dạng Hiển thị Dị ứng dùng chung 1 nguồn
+ * cho toàn bộ Backend và Frontend — [P0-2].
+ *
+ * Nguyên tắc cốt lõi:
+ * 1. Luôn giữ NGUYÊN VĂN lời khai của phụ huynh / hồ sơ gốc, kèm nhóm dị nguyên đã chuẩn hóa:
+ *    - "Cá biển" -> "Cá biển [Nhóm: Cá]"
+ *    - "Hải sản (tôm, cua, mực)" -> "Hải sản (tôm, cua, mực) [Nhóm: Giáp xác, Nhuyễn thể]"
+ * 2. Một chuỗi khai báo có thể khớp ĐỒNG THỜI nhiều nhóm dị nguyên (VD: vừa Giáp xác vừa Nhuyễn thể);
+ *    tuyệt đối không dừng ở nhóm đầu tiên làm rơi mất chất gây dị ứng (như "mực").
+ */
+
+const {
+  cleanDeclarationString,
+  getEffectiveStudentAllergies,
+  isNegativeHealthValue,
+  stripVietnameseDiacritics
+} = require('./healthDeclarationNormalizer');
+
+const ALLERGEN_CODES = Object.freeze([
+  'gluten',
+  'crustacean',
+  'fish',
+  'egg',
+  'milk',
+  'peanut',
+  'soy',
+  'sesame',
+  'tree_nut',
+  'mollusc'
+]);
+
+const ALLERGEN_GROUP_LABELS_VI = Object.freeze({
+  gluten: 'Gluten / lúa mì',
+  crustacean: 'Giáp xác',
+  fish: 'Cá',
+  egg: 'Trứng',
+  milk: 'Sữa bò / Lactose',
+  peanut: 'Đậu phộng / lạc',
+  soy: 'Đậu nành',
+  sesame: 'Mè / vừng',
+  tree_nut: 'Hạt cây',
+  mollusc: 'Nhuyễn thể'
+});
+
+const SEVERITY_LABELS_VI = Object.freeze({
+  mild: 'Nhẹ',
+  moderate: 'Vừa',
+  severe: 'Nặng',
+  anaphylaxis: 'Nguy cơ sốc phản vệ'
+});
+
+// Từ khóa nhận diện từng nhóm dị nguyên (đối chiếu theo ranh giới từ an toàn, không khớp nhầm chuỗi con)
+const GROUP_ALIASES = Object.freeze({
+  gluten: ['gluten', 'wheat', 'lúa mì', 'lua mi', 'bột mì', 'bot mi', 'lúa mạch', 'lua mach', 'yến mạch', 'celiac'],
+  crustacean: ['crustacean', 'shrimp', 'prawn', 'crab', 'lobster', 'giáp xác', 'giap xac', 'tôm', 'tom', 'cua', 'ghẹ', 'ghe', 'tép', 'tep', 'bề bề'],
+  fish: ['fish', 'cá', 'ca bien', 'cá biển', 'cá hồi', 'ca hoi', 'cá quả', 'cá lóc', 'cá thu', 'cá basa', 'cá trắm', 'cá chép', 'cá rô', 'cá ngừ', 'lươn'],
+  egg: ['egg', 'eggs', 'trứng', 'trung', 'lòng đỏ', 'lòng trắng'],
+  milk: ['milk', 'dairy', 'lactose', 'casein', 'whey', 'sữa bò', 'sua bo', 'sữa tươi', 'sua tuoi', 'phô mai', 'bơ sữa', 'sữa', 'sua'],
+  peanut: ['peanut', 'peanuts', 'đậu phộng', 'dau phong', 'lạc', 'lac', 'bơ đậu phộng'],
+  soy: ['soy', 'soya', 'soybean', 'đậu nành', 'dau nanh', 'đậu tương', 'đậu phụ', 'tào phớ'],
+  sesame: ['sesame', 'mè', 'vừng', 'vung', 'dầu mè'],
+  tree_nut: ['tree_nut', 'tree nut', 'hạt cây', 'hat cay', 'óc chó', 'oc cho', 'hạnh nhân', 'hanh nhan', 'hạt điều', 'hat dieu', 'mắc ca', 'macca', 'hạt dẻ', 'hạt thông', 'hạt phỉ'],
+  mollusc: ['mollusc', 'mollusk', 'nhuyễn thể', 'nhuyen the', 'nghêu', 'ngheu', 'ngao', 'sò', 'so', 'ốc', 'oc', 'mực', 'muc', 'bạch tuộc', 'bach tuoc', 'hàu', 'hau', 'vẹm', 'hải sản có vỏ']
+});
+
+const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const hasWordMatch = (haystackLower, haystackAscii, alias) => {
+  const aliasLower = alias.toLowerCase();
+  const boundary = '(^|[\\s,;/()\\[\\].+-])';
+  const endBoundary = '($|[\\s,;/()\\[\\].+-])';
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(aliasLower)) {
+    return new RegExp(`${boundary}${escapeRegex(aliasLower)}${endBoundary}`, 'i').test(haystackLower);
+  }
+  const target = /^[a-z0-9_ ]+$/.test(aliasLower) ? haystackAscii : haystackLower;
+  // Tránh khớp từ đơn ngắn không dấu 'ca' / 'so' / 'oc' / 'me' dễ đụng âm tiết tiếng Việt khác
+  if (['ca', 'so', 'oc', 'me'].includes(aliasLower)) {
+    return new RegExp(`${boundary}${escapeRegex(alias)}${endBoundary}`, 'i').test(haystackLower);
+  }
+  return new RegExp(`${boundary}${escapeRegex(aliasLower)}${endBoundary}`, 'i').test(target);
+};
+
+/**
+ * Kiểm tra chuỗi có phải mã dị nguyên chuẩn nội bộ (`fish`, `crustacean`...) hay không.
+ * @param {unknown} raw
+ * @returns {boolean}
+ */
+const isStandardAllergenCode = (raw) =>
+  ALLERGEN_CODES.includes(cleanDeclarationString(raw).toLowerCase());
+
+/**
+ * Bóc tách TẤT CẢ các nhóm dị nguyên chuẩn xuất hiện trong một chuỗi khai báo.
+ * Ví dụ:
+ * - `"Cá biển"` -> `['fish']`
+ * - `"Hải sản (tôm, cua, mực)"` -> `['crustacean', 'mollusc']`
+ * - `"Hải sản"` (không ghi chi tiết con gì) -> `['crustacean', 'mollusc', 'fish']`
+ *
+ * @param {unknown} rawText
+ * @returns {Array<string>}
+ */
+const resolveAllergenGroups = (rawText) => {
+  const cleaned = cleanDeclarationString(rawText);
+  if (!cleaned || isNegativeHealthValue(cleaned)) return [];
+
+  const lower = cleaned.toLowerCase();
+  if (ALLERGEN_CODES.includes(lower)) return [lower];
+  if (lower === 'other' || lower === 'khác' || lower === 'khac') return [];
+
+  const ascii = stripVietnameseDiacritics(lower);
+  const matched = [];
+
+  for (const code of ALLERGEN_CODES) {
+    // Tránh nhận nhầm "sữa hạt óc chó" là sữa bò (`milk`) khi chuỗi ghi rõ "sữa hạt / sữa đậu"
+    if (code === 'milk' && /sữa\s+(hạt|đậu|gạo|yến mạch|hạnh nhân|óc chó)/i.test(lower) && !/sữa\s+bò|lactose|dairy/i.test(lower)) {
+      continue;
+    }
+    const aliases = GROUP_ALIASES[code] || [];
+    if (aliases.some((alias) => lower === alias.toLowerCase() || hasWordMatch(lower, ascii, alias))) {
+      matched.push(code);
+    }
+  }
+
+  // Nếu phụ huynh chỉ ghi chung "Hải sản" / "Seafood" mà chưa liệt kê tôm/cua/mực/cá cụ thể -> bao phủ cả 3 nhóm hải sản để Bếp an toàn
+  if (matched.length === 0 && /\b(hai san|seafood|shellfish)\b/.test(ascii)) {
+    if (/\bshellfish\b/.test(ascii)) return ['crustacean', 'mollusc'];
+    return ['crustacean', 'mollusc', 'fish'];
+  }
+
+  return matched;
+};
+
+/**
+ * Định dạng hiển thị thống nhất cho 1 mục dị ứng:
+ * Luôn giữ nguyên văn lời khai của phụ huynh kèm `[Nhóm: ...]` đã chuẩn hóa.
+ *
+ * @param {string|object} entry
+ * @param {{ includeSeverity?: boolean }} [options]
+ * @returns {string}
+ */
+const formatSingleAllergyDisplay = (entry, options = {}) => {
+  const { includeSeverity = false } = options;
+  if (!entry) return '';
+
+  const obj = typeof entry === 'string' ? { allergen: entry } : entry;
+  const rawAllergen = cleanDeclarationString(obj.allergen);
+  const rawNote = cleanDeclarationString(obj.note);
+  const cleanNote = isNegativeHealthValue(rawNote) ? '' : rawNote;
+
+  if ((!rawAllergen || isNegativeHealthValue(rawAllergen)) && !cleanNote) return '';
+
+  const isOtherPlaceholder = /^kh[aá]c$|^other$/i.test(rawAllergen);
+  const isCode = isStandardAllergenCode(rawAllergen);
+
+  let baseText = '';
+  if (isCode) {
+    const code = rawAllergen.toLowerCase();
+    const groupLabel = ALLERGEN_GROUP_LABELS_VI[code] || rawAllergen;
+    baseText = cleanNote ? `${cleanNote} [Nhóm: ${groupLabel}]` : groupLabel;
+  } else {
+    const verbatimCore = isOtherPlaceholder ? cleanNote : rawAllergen;
+    const extraDetail = !isOtherPlaceholder && cleanNote ? ` (${cleanNote})` : '';
+    const verbatimFull = `${verbatimCore}${extraDetail}`.trim();
+    if (!verbatimFull) return '';
+
+    const groups = resolveAllergenGroups(`${verbatimCore} ${cleanNote}`.trim());
+    if (groups.length > 0) {
+      const groupText = groups.map((g) => ALLERGEN_GROUP_LABELS_VI[g]).join(', ');
+      const sameAsGroup =
+        groups.length === 1 &&
+        stripVietnameseDiacritics(verbatimCore) === stripVietnameseDiacritics(groupText);
+      baseText = sameAsGroup ? verbatimFull : `${verbatimFull} [Nhóm: ${groupText}]`;
+    } else {
+      baseText = `${verbatimFull} [Nhóm: Khác]`;
+    }
+  }
+
+  if (!includeSeverity) return baseText;
+  const sevKey = String(obj.severity || 'moderate').trim();
+  const sevLabel = SEVERITY_LABELS_VI[sevKey] || SEVERITY_LABELS_VI.moderate;
+  return `${baseText} · Mức độ: ${sevLabel}`;
+};
+
+/**
+ * Định dạng danh sách dị ứng của một học sinh thành mảng chuỗi thống nhất dùng chung cho mọi trang.
+ * @param {Array<object>|object} studentOrAllergies
+ * @param {{ includeSeverity?: boolean }} [options]
+ * @returns {Array<string>}
+ */
+const formatStudentAllergyLabels = (studentOrAllergies, options = {}) => {
+  const studentObj = Array.isArray(studentOrAllergies)
+    ? { allergies: studentOrAllergies }
+    : (studentOrAllergies || {});
+  const effective = getEffectiveStudentAllergies(studentObj);
+  const seen = new Set();
+  const result = [];
+
+  for (const item of effective) {
+    const formatted = formatSingleAllergyDisplay(item, options);
+    if (!formatted) continue;
+    const dedupKey = stripVietnameseDiacritics(formatted);
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    result.push(formatted);
+  }
+  return result;
+};
+
+module.exports = {
+  ALLERGEN_CODES,
+  ALLERGEN_GROUP_LABELS_VI,
+  SEVERITY_LABELS_VI,
+  isStandardAllergenCode,
+  resolveAllergenGroups,
+  formatSingleAllergyDisplay,
+  formatStudentAllergyLabels
+};
