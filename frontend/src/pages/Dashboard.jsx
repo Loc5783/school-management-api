@@ -92,7 +92,7 @@ export default function Dashboard() {
     title: isPrincipal
       ? 'Tổng quan hiệu trưởng'
       : isSupervisor
-        ? 'Bàn làm việc Tổng phụ trách'
+        ? 'Bàn làm việc Quản lý chuyên môn'
         : isTeacher
           ? 'Tổng quan Lớp học của tôi'
           : 'Tổng quan',

@@ -1408,7 +1408,7 @@ export default function SuperAdminSettingsPanel({
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Icon name="classes" size={15} /> Quản lý Trường &amp; Account ({effectiveTotalSchools})
+                  <Icon name="classes" size={15} /> Quản lý Trường &amp; Tài khoản ({effectiveTotalSchools})
                 </span>
                 <Icon name="chevronRight" size={15} />
               </button>

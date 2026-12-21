@@ -93,11 +93,11 @@ const ADMIN_SIDEBAR_STORAGE_KEY = 'admin_sidebar_open_groups';
 const adminNavSections = [
   {
     id: 'admin-campus-system',
-    label: 'KHUNG TRƯỜNG & PHÂN HIỆU',
+    label: 'KHUNG TRƯỜNG & CƠ SỞ',
     icon: 'settings',
     theme: 'system',
     items: [
-      { to: '/campuses', label: 'Cơ sở & Phân hiệu Nhà trường', icon: 'settings' },
+      { to: '/campuses', label: 'Quản lý Cơ sở Nhà trường', icon: 'settings' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'grid' },
       { to: '/students', label: 'Hồ sơ Học sinh Toàn trường', icon: 'students' },
       { to: '/facilities', label: 'Cơ sở Vật chất & Tài sản', icon: 'clipboardCheck' },
@@ -376,11 +376,11 @@ const accountantNavSections = [
 const generalSupervisorNavSections = [
   {
     id: 'supervisor-overview',
-    label: 'TỔNG PHỤ TRÁCH & CHUYÊN MÔN',
+    label: 'QUẢN LÝ CHUYÊN MÔN',
     icon: 'grid',
     theme: 'system',
     items: [
-      { to: '/dashboard', label: 'Bàn làm việc Tổng phụ trách', icon: 'grid' },
+      { to: '/dashboard', label: 'Bàn làm việc Quản lý chuyên môn', icon: 'grid' },
       { to: '/classrooms', label: 'Quản lý Khung Lớp học', icon: 'classes' },
     ],
   },
@@ -1305,7 +1305,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
     .trim()
     .toUpperCase();
   const sidebarCampusSubline = isBranchLocked
-    ? `Phân hiệu: ${userCampusName || userCampusCode || 'Cơ sở trực thuộc'}`
+    ? `Cơ sở: ${userCampusName || userCampusCode || 'Cơ sở trực thuộc'}`
     : user?.role === 'parent'
       ? tenant?.code || ''
       : `Toàn trường · ${tenant?.code || 'Kindexa'}`;
@@ -1429,9 +1429,9 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             items: sec.items
               .filter((it) => it.to !== '/accounting/report')
               .map((it) => {
-                if (it.to === '/campuses') return { ...it, label: 'Thông tin Phân hiệu' };
-                if (it.to === '/students') return { ...it, label: 'Hồ sơ Học sinh Phân hiệu' };
-                if (it.to === '/internal-notices') return { ...it, label: 'Thông báo Phân hiệu' };
+                if (it.to === '/campuses') return { ...it, label: 'Thông tin Cơ sở' };
+                if (it.to === '/students') return { ...it, label: 'Hồ sơ Học sinh Cơ sở' };
+                if (it.to === '/internal-notices') return { ...it, label: 'Thông báo Cơ sở' };
                 return it;
               })
           }))

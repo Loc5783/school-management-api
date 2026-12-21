@@ -1634,7 +1634,7 @@ export default function MultiSchoolManagement() {
     },
     {
       id: 'schools',
-      label: 'Quản lý Trường & Account',
+      label: 'Quản lý Trường & Tài khoản',
       icon: 'classes',
       theme: 'student',
       badge: summary.totalSchools || 0,
@@ -2102,7 +2102,7 @@ export default function MultiSchoolManagement() {
                               <Icon name="plus" size={14} /> Mở phân hiệu ({s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3})
                             </button>
                             <button type="button" className="button button-secondary" onClick={() => setAccountModalSchool(s)}>
-                              Quản lý Account ({s.accountStats?.totalAccounts || 0})
+                              Quản lý Tài khoản ({s.accountStats?.totalAccounts || 0})
                             </button>
                             <button type="button" className="button button-secondary" onClick={() => openEditModal(s)}>
                               Cấu hình gói
@@ -2437,7 +2437,7 @@ export default function MultiSchoolManagement() {
                 <article>
                   <span className="summary-badge green"><Icon name="users" size={21} /></span>
                   <div>
-                    <small>ACCOUNT NỘI BỘ CÁC TRƯỜNG</small>
+                    <small>TÀI KHOẢN NỘI BỘ CÁC TRƯỜNG</small>
                     <strong>
                       {summary.totalInternalAccounts || 0} tài khoản nhân sự
                     </strong>
@@ -2457,7 +2457,7 @@ export default function MultiSchoolManagement() {
               <section className="content-card student-list-card">
                 <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: 12 }}>
                   <div>
-                    <p className="card-kicker">QUẢN TRỊ ĐƠN VỊ TRƯỜNG ĐỘC LẬP, ACCOUNT TỪNG TRƯỜNG &amp; ĐỒNG BỘ WEBHOOK</p>
+                    <p className="card-kicker">QUẢN TRỊ ĐƠN VỊ TRƯỜNG ĐỘC LẬP, TÀI KHOẢN TỪNG TRƯỜNG &amp; ĐỒNG BỘ WEBHOOK</p>
                     <h2>
                       Danh sách Trường học trên Nền tảng ({schoolsPagination.total ?? filteredSchools.length} trường)
                     </h2>
@@ -2622,7 +2622,7 @@ export default function MultiSchoolManagement() {
                                     className="button sa-account-manage-btn"
                                     onClick={() => setAccountModalSchool(s)}
                                   >
-                                    <Icon name="users" size={14} /> Quản lý Account ({activeAcc} hoạt động{totalAcc > activeAcc ? ` / ${totalAcc} cấp` : ''})
+                                    <Icon name="users" size={14} /> Quản lý Tài khoản ({activeAcc} hoạt động{totalAcc > activeAcc ? ` / ${totalAcc} cấp` : ''})
                                   </button>
                                 </div>
                               </td>
@@ -2661,7 +2661,7 @@ export default function MultiSchoolManagement() {
                                 >
                                   <Icon name="mapPin" size={12} />
                                   <span>
-                                    {s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3} phân hiệu
+                                    {s.activeCampusCount ?? (s.campusCount || 1)}/{s.quotas?.maxCampuses || 3} cơ sở
                                     {s.lockedCampusCount > 0 ? ` (${s.lockedCampusCount} khóa)` : ''}
                                   </span>
                                   <span className="sa-campus-pill-plus">+ Mở</span>
@@ -2684,7 +2684,7 @@ export default function MultiSchoolManagement() {
                                     className="button button-secondary sa-btn-open-campus"
                                     onClick={() => setQuickCampusSchool(s)}
                                   >
-                                    <Icon name="plus" size={13} /> Mở phân hiệu
+                                    <Icon name="plus" size={13} /> Mở cơ sở
                                   </button>
                                   <button type="button" className="button button-secondary" onClick={() => openEditModal(s)}>
                                     Cấu hình gói

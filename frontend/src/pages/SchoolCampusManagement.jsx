@@ -699,7 +699,7 @@ export default function SchoolCampusManagement() {
                         ) : (
                           <>
                             <div>
-                              <strong>Admin PH:</strong>{' '}
+                              <strong>Admin Cơ sở:</strong>{' '}
                               {cp.campusAdmin ? (
                                 <span style={{ color: '#166534', fontWeight: 700 }}>
                                   {cp.campusAdmin.fullName} (@{cp.campusAdmin.username})
@@ -709,7 +709,7 @@ export default function SchoolCampusManagement() {
                               )}
                             </div>
                             <div>
-                              <strong>Phó phụ trách:</strong>{' '}
+                              <strong>Phó Hiệu trưởng:</strong>{' '}
                               {cp.vicePrincipal ? (
                                 <span style={{ color: '#166534', fontWeight: 700 }}>
                                   {cp.vicePrincipal.fullName} (@{cp.vicePrincipal.username})

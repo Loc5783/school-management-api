@@ -2649,7 +2649,7 @@ export default function NutritionManagement() {
               </span>
               <span>→</span>
               <span className={`nt-step-pill ${canApproveMenus ? 'is-mine' : ''}`}>
-                2. BGH / Tổng phụ trách duyệt
+                2. BGH / Quản lý chuyên môn duyệt
               </span>
               <span>→</span>
               <span className="nt-step-pill">

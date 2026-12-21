@@ -418,7 +418,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className="sa-school-code-pill">{schoolMeta?.code || school?.code}</span>
               <span className="card-kicker" style={{ margin: 0 }}>
-                QUẢN LÝ ACCOUNT RIÊNG CỦA TRƯỜNG · CÁCH LY DỮ LIỆU ĐỘC LẬP
+                QUẢN LÝ TÀI KHOẢN RIÊNG CỦA TRƯỜNG · CÁCH LY DỮ LIỆU ĐỘC LẬP
               </span>
             </div>
             <h2 style={{ margin: '6px 0 3px' }}>{schoolMeta?.name || school?.name}</h2>
@@ -740,7 +740,7 @@ export default function SuperAdminSchoolAccountsModal({ school, onClose, onChang
             className="button button-primary"
             onClick={() => openCreateForm('admin')}
           >
-            <Icon name="plus" size={15} /> Cấp thêm Account cho trường
+            <Icon name="plus" size={15} /> Cấp thêm Tài khoản cho trường
           </button>
         </div>
 

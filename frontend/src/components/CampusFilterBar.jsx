@@ -87,7 +87,7 @@ export default function CampusFilterBar({
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#14532D' }}>
           <Icon name="mapPin" size={14} />
-          <span>Phân hiệu: {only.name}</span>
+          <span>Cơ sở: {only.name}</span>
           {only.code && only.code !== only.name && (
             <code style={{ fontSize: 11.5, padding: '1px 7px', borderRadius: 999, background: '#DCFCE7', color: '#166534' }}>
               {only.code}
@@ -121,7 +121,7 @@ export default function CampusFilterBar({
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#14532D', marginRight: 2 }}>
           <Icon name="building" size={15} />
-          <span>Phân hiệu:</span>
+          <span>Cơ sở:</span>
         </span>
         {uniqueNames.length > 1 && (
           <button

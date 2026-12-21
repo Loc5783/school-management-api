@@ -772,7 +772,7 @@ export default function AccountManagement() {
 
   return (
     <AppShell
-      title={isBranchLocked ? 'Tài khoản Nhân sự Phân hiệu' : 'Tài khoản & Phân quyền Vai trò'}
+      title={isBranchLocked ? 'Tài khoản Nhân sự Cơ sở' : 'Tài khoản & Phân quyền Vai trò'}
       actions={
         activeTab === 'internal' ? (
           <button
@@ -909,7 +909,7 @@ export default function AccountManagement() {
                 <div>
                   <small>Chuyên môn & Bán trú</small>
                   <strong>{teachingKitchenCount}</strong>
-                  <span className="acc-kpi-sub">Tổng phụ trách · Giáo viên · Bếp</span>
+                  <span className="acc-kpi-sub">Quản lý chuyên môn · Giáo viên · Bếp</span>
                 </div>
                 <span className="acc-kpi-icon amber"><Icon name="students" size={20} /></span>
               </article>

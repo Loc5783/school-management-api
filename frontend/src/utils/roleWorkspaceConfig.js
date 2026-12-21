@@ -115,7 +115,7 @@ export const PROVISIONING_ROLE_GROUPS = [
     icon: 'chart',
     tone: 'violet',
     title: 'Ban Giám hiệu & Quản lý Chuyên môn',
-    shortDesc: 'Hiệu trưởng, Phó Hiệu trưởng & Quản lý chuyên môn / Tổng phụ trách toàn trường',
+    shortDesc: 'Hiệu trưởng, Phó Hiệu trưởng & Quản lý chuyên môn toàn trường',
     homeLabel: 'Tự động mở không gian Lãnh đạo / Điều phối theo chức vụ',
     positions: [
       {
@@ -125,11 +125,11 @@ export const PROVISIONING_ROLE_GROUPS = [
         hqAdminOnly: true,
         label: 'Hiệu trưởng (Toàn trường)',
         homeLabel: 'Báo cáo Toàn trường & Phê duyệt (/principal)',
-        duty: 'Lãnh đạo toàn trường: xem báo cáo hợp nhất các phân hiệu & phê duyệt lương, hoàn phí, chi vận hành.',
+        duty: 'Lãnh đạo toàn trường: xem báo cáo hợp nhất các cơ sở & phê duyệt lương, hoàn phí, chi vận hành.',
         allowedModules: [
           'Báo cáo Tổng hợp Tài chính, Sĩ số, Quỹ lương toàn trường',
           'Phê duyệt Bảng lương tháng, Hoàn học phí & Chi vận hành',
-          'Điều phối & xem dữ liệu tất cả Phân hiệu trực thuộc'
+          'Điều phối & xem dữ liệu tất cả Cơ sở trực thuộc'
         ],
         isolatedNote: 'Chỉ Admin Tổng (Cơ sở chính) được bổ nhiệm Hiệu trưởng.'
       },
@@ -138,36 +138,36 @@ export const PROVISIONING_ROLE_GROUPS = [
         role: 'admin',
         adminOnly: true,
         hqAdminOnly: true,
-        label: 'Admin Phân hiệu',
-        homeLabel: 'Quản trị Phân hiệu (/campuses)',
-        duty: 'Quản trị hệ thống riêng của 1 Phân hiệu: lớp học, hồ sơ học sinh, cấp tài khoản nhân sự & máy chấm công trong cơ sở đó.',
+        label: 'Admin Cơ sở',
+        homeLabel: 'Quản trị Cơ sở (/campuses)',
+        duty: 'Quản trị hệ thống riêng của 1 Cơ sở: lớp học, hồ sơ học sinh, cấp tài khoản nhân sự & máy chấm công trong cơ sở đó.',
         allowedModules: [
-          'Quản lý Lớp học, Học sinh & Điểm danh trong Phân hiệu',
-          'Cấp tài khoản nhân sự & phụ huynh thuộc Phân hiệu',
-          'Kết nối Máy chấm công & Thông báo nội bộ Phân hiệu'
+          'Quản lý Lớp học, Học sinh & Điểm danh trong Cơ sở',
+          'Cấp tài khoản nhân sự & phụ huynh thuộc Cơ sở',
+          'Kết nối Máy chấm công & Thông báo nội bộ Cơ sở'
         ],
-        isolatedNote: 'Cách ly 100% trong Phân hiệu được gán; không xem cơ sở khác hoặc khóa kỳ kế toán.'
+        isolatedNote: 'Cách ly 100% trong Cơ sở được gán; không xem cơ sở khác hoặc khóa kỳ kế toán.'
       },
       {
         value: 'vice_principal',
         role: 'principal',
         adminOnly: false,
-        label: 'Phó phụ trách / Phó Hiệu trưởng',
+        label: 'Phó Hiệu trưởng',
         homeLabel: 'Điều hành Chuyên môn & Bán trú (/principal)',
-        duty: 'Điều hành chuyên môn & bán trú tại Phân hiệu: lớp học, điểm danh, thực đơn – lưu mẫu 24h, duyệt nghỉ phép & sự cố.',
+        duty: 'Điều hành chuyên môn & bán trú tại Cơ sở: lớp học, điểm danh, thực đơn – lưu mẫu 24h, duyệt nghỉ phép & sự cố.',
         allowedModules: [
           'Điều hành Lớp học, Điểm danh & Đón trả trẻ tại cơ sở',
           'Giám sát Thực đơn, Suất ăn & Lưu mẫu 24h',
           'Duyệt đơn nghỉ phép & Tiếp nhận phản hồi Phụ huynh'
         ],
-        isolatedNote: 'Ẩn Sổ quỹ thu-chi và Bảng lương tổng; khóa phạm vi theo Phân hiệu được giao.'
+        isolatedNote: 'Ẩn Sổ quỹ thu-chi và Bảng lương tổng; khóa phạm vi theo Cơ sở được giao.'
       },
       {
         value: 'head_teacher',
         role: 'teacher',
         adminOnly: false,
-        label: 'Quản lý Chuyên môn / Tổng phụ trách',
-        homeLabel: 'Bàn làm việc Tổng phụ trách (/dashboard)',
+        label: 'Quản lý chuyên môn',
+        homeLabel: 'Bàn làm việc Quản lý chuyên môn (/dashboard)',
         duty: 'Điều phối chuyên môn khối lớp, phê duyệt thực đơn bán trú tuần cùng Ban Giám hiệu, theo dõi nề nếp chuyên cần & sự kiện nhà trường.',
         allowedModules: [
           'Phê duyệt & công bố Thực đơn tuần, kiểm tra Lưu mẫu 24h',
@@ -181,7 +181,7 @@ export const PROVISIONING_ROLE_GROUPS = [
     allowedModules: [
       'Hiệu trưởng: Báo cáo Toàn trường & Phê duyệt Tài chính – Lương',
       'Phó Hiệu trưởng: Điều hành Chuyên môn lớp học & Bán trú 24h',
-      'Quản lý Chuyên môn / Tổng phụ trách: Nề nếp, Chuyên cần khối & Sự kiện',
+      'Quản lý chuyên môn: Nề nếp, Chuyên cần khối & Sự kiện',
       'Tự động phân tách đúng giao diện & quyền hạn theo vị trí bổ nhiệm'
     ],
     isolatedNote: 'Phân quyền chặt theo cấp bậc: HR được phép bổ nhiệm tối đa tới Phó Hiệu trưởng; vị trí Hiệu trưởng chỉ do Admin trường cấp.'
@@ -239,7 +239,7 @@ export const PROVISIONING_ROLE_GROUPS = [
         value: 'accountant',
         role: 'accountant',
         label: 'Kế toán học phí & Thu ngân',
-        duty: 'Phát hành hóa đơn học phí theo lớp, gạch nợ thu tiền, xử lý hoàn tiền ăn nghỉ phép & ghi chứng từ chi.'
+        duty: 'Phát hành phiếu học phí theo lớp, gạch nợ thu tiền, xử lý hoàn tiền ăn nghỉ phép & ghi chứng từ chi.'
       }
     ],
     allowedModules: [
@@ -521,8 +521,8 @@ export function filterRoleGroupsByTenantModules(
             value: currentEditingPosition,
             role: 'teacher',
             adminOnly: false,
-            label: 'Quản lý Chuyên môn / Tổng phụ trách',
-            homeLabel: 'Bàn làm việc Tổng phụ trách (/dashboard)',
+            label: 'Quản lý chuyên môn',
+            homeLabel: 'Bàn làm việc Quản lý chuyên môn (/dashboard)',
             duty: 'Theo dõi chuyên cần các lớp, duyệt thực đơn bán trú, điều phối sự kiện & nề nếp toàn trường.'
           }
         ];
@@ -571,7 +571,7 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
     return 'Kỹ thuật viên Nhà cung cấp';
   }
   if (role === 'admin') {
-    return isBranchLockedUser(userOrAccount) ? 'Admin Phân hiệu' : 'Quản trị viên Nhà trường';
+    return isBranchLockedUser(userOrAccount) ? 'Admin Cơ sở' : 'Quản trị viên Nhà trường';
   }
   if (role === 'parent') return 'Phụ huynh học sinh';
   if (role === 'superadmin') return 'Quản trị Nền tảng SaaS';

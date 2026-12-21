@@ -50,10 +50,10 @@ const STATUS_BADGE_CLASS = {
 
 const POSITION_TEXT = {
   principal: 'Hiệu trưởng',
-  vice_principal: 'Phó hiệu trưởng',
-  general_supervisor: 'Tổng phụ trách',
-  youth_leader: 'Tổng phụ trách (Nề nếp & Sự kiện)',
-  head_teacher: 'Quản lý Chuyên môn / Tổ trưởng',
+  vice_principal: 'Phó Hiệu trưởng',
+  general_supervisor: 'Quản lý chuyên môn',
+  youth_leader: 'Quản lý chuyên môn (Nề nếp & Sự kiện)',
+  head_teacher: 'Quản lý chuyên môn',
   teacher: 'Giáo viên đứng lớp',
   assistant_teacher: 'Giáo viên phụ lớp / Bảo mẫu',
   chief_accountant: 'Kế toán trưởng',

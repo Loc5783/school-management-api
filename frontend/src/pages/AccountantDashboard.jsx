@@ -291,7 +291,7 @@ export default function AccountantDashboard() {
 
         <div className="accounting-metrics">
           <article className="content-card"><small>PHẢI THU HỌC PHÍ</small><strong>{state.finance ? money(state.finance.totalAmount) : '—'}</strong><span>{state.finance?.totalInvoices ?? '—'} phiếu học phí</span><Link to={`/finance?tab=report&period=${period}`}>Xem báo cáo →</Link></article>
-          <article className="content-card"><small>ĐÃ GHI NHẬN THU</small><strong>{state.finance ? money(state.finance.totalPaid) : '—'}</strong><span>Đã thu trong kỳ {period}</span><Link to={`/finance?tab=invoices&period=${period}`}>Xem hóa đơn →</Link></article>
+          <article className="content-card"><small>ĐÃ GHI NHẬN THU</small><strong>{state.finance ? money(state.finance.totalPaid) : '—'}</strong><span>Đã thu trong kỳ {period}</span><Link to={`/finance?tab=invoices&period=${period}`}>Xem phiếu học phí →</Link></article>
           <article className="content-card"><small>CÒN PHẢI THU</small><strong>{state.finance ? money(state.finance.totalRemaining) : '—'}</strong><span>Công nợ học phí kỳ {period}</span><Link to={`/finance?tab=debts&period=${period}`}>Xem công nợ →</Link></article>
           <article className="content-card accounting-metric-warning"><small>NỢ QUÁ HẠN</small><strong>{state.debts ? money(state.debts.summary?.overdueDebt) : '—'}</strong><span>{state.debts?.summary?.invoices ?? '—'} phiếu còn nợ</span><Link to={`/finance?tab=debts&period=${period}`}>Xem danh sách →</Link></article>
         </div>
@@ -303,7 +303,7 @@ export default function AccountantDashboard() {
         {(state.errors.finance || state.errors.debts) && <p className="accounting-error" role="alert">{state.errors.finance && `Báo cáo thu: ${state.errors.finance}. `}{state.errors.debts && `Công nợ: ${state.errors.debts}.`}</p>}
         <section className="content-card accounting-section">
           <div className="accounting-section-heading"><div><p className="card-kicker">THU HỌC PHÍ</p><h2>Đối chiếu theo lớp</h2></div><Link className="button button-primary" to={`/finance?period=${period}`}>Mở sổ học phí kỳ {period}</Link></div>
-          {state.finance?.byClass?.length ? <div className="accounting-table-wrap"><table><thead><tr><th>Lớp</th><th>Hóa đơn</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th></tr></thead><tbody>{state.finance.byClass.map((item) => <tr key={item._id}><td>{item.className}</td><td>{item.totalStudents}</td><td>{money(item.totalAmount)}</td><td>{money(item.paidAmount)}</td><td>{money(item.totalAmount - item.paidAmount)}</td></tr>)}</tbody></table></div> : <p className="accounting-empty">{state.errors.finance ? 'Chưa tải được báo cáo thu.' : 'Chưa có hóa đơn trong kỳ này.'}</p>}
+          {state.finance?.byClass?.length ? <div className="accounting-table-wrap"><table><thead><tr><th>Lớp</th><th>Phiếu học phí</th><th>Phải thu</th><th>Đã thu</th><th>Còn lại</th></tr></thead><tbody>{state.finance.byClass.map((item) => <tr key={item._id}><td>{item.className}</td><td>{item.totalStudents}</td><td>{money(item.totalAmount)}</td><td>{money(item.paidAmount)}</td><td>{money(item.totalAmount - item.paidAmount)}</td></tr>)}</tbody></table></div> : <p className="accounting-empty">{state.errors.finance ? 'Chưa tải được báo cáo thu.' : 'Chưa có phiếu học phí trong kỳ này.'}</p>}
         </section>
         {hasProcurement && (
           <section className="content-card accounting-section">
