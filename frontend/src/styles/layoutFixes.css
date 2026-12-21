@@ -224,3 +224,27 @@ html body .kx-inline-checkbox-label input[type='checkbox'] {
     min-width: 0 !important;
   }
 }
+
+/* 10. [P2-13] Thanh tiến độ 0% bắt buộc để trống hoàn toàn (gỡ min-width: 2px gây vạch xanh giả ở 0%) */
+html body .table-progress i,
+html body .finance-progress i,
+html body .finance-progress-fill,
+html body .bgh-table-progress > div > i,
+html body .bgh-mini-progress > i,
+html body .nutrition-finance-progress span,
+html body .superadmin-progress-fill {
+  min-width: 0 !important;
+}
+
+html body :is(
+  .table-progress i,
+  .finance-progress i,
+  .finance-progress-fill,
+  .bgh-table-progress > div > i,
+  .bgh-mini-progress > i,
+  .nutrition-finance-progress span,
+  .superadmin-progress-fill
+)[style*='width: 0%'] {
+  width: 0 !important;
+  opacity: 0 !important;
+}

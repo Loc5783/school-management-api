@@ -127,7 +127,7 @@
 .nutrition-finance-cost-row strong, .nutrition-finance-breakdown strong { color: #165B2B; }
 .nutrition-finance-breakdown small { margin-left: 5px; color: #94a3b8; font-size: 11px; }
 .nutrition-finance-progress { height: 9px; margin: 14px 0 11px; overflow: hidden; border-radius: 99px; background: #e9eff9; }
-.nutrition-finance-progress span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: linear-gradient(90deg, #38bdf8, #237B3D); }
+.nutrition-finance-progress span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: linear-gradient(90deg, #38bdf8, #237B3D); }
 .nutrition-finance-ok, .nutrition-finance-warning { margin: 0; font-size: 12px; font-weight: 600; }
 .nutrition-finance-ok { color: #047857; }.nutrition-finance-warning { color: #b91c1c; }
 .nutrition-finance-table-panel table { border-collapse: collapse; }
