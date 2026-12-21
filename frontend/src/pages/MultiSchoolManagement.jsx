@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '../utils/confirmDialog';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
 import { HoaNangBrandMark } from '../components/KindexaBrandAssets';
@@ -323,10 +323,37 @@ const makeEmptyCreateForm = (standards = {}, allModuleKeys = []) => ({
   enabledModules: allModuleKeys.length ? [...allModuleKeys] : DEFAULT_MODULE_CATALOG.map((m) => m.key)
 });
 
+const VALID_SUPERADMIN_SECTIONS = new Set([
+  'overview',
+  'analytics',
+  'schools',
+  'nutrition_library',
+  'audit',
+  'settings',
+  'profile'
+]);
+
 export default function MultiSchoolManagement() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [superUser, setSuperUser] = useState(() => getStoredSuperAdminUser() || getStoredUser());
-  const [activeSection, setActiveSection] = useState('overview');
+  const rawTabParam = searchParams.get('tab') || '';
+  const activeSection = VALID_SUPERADMIN_SECTIONS.has(rawTabParam) ? rawTabParam : 'overview';
+  const setActiveSection = useCallback(
+    (nextSection, { replace = false } = {}) => {
+      const target = VALID_SUPERADMIN_SECTIONS.has(nextSection) ? nextSection : 'overview';
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (target === 'overview') next.delete('tab');
+          else next.set('tab', target);
+          return next;
+        },
+        { replace }
+      );
+    },
+    [setSearchParams]
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [summary, setSummary] = useState({
@@ -514,7 +541,7 @@ export default function MultiSchoolManagement() {
     } finally {
       setLoading(false);
     }
-  }, [navigate, schoolsPage, debouncedSearch, statusFilter]);
+  }, [navigate, schoolsPage, debouncedSearch, statusFilter, setActiveSection]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
