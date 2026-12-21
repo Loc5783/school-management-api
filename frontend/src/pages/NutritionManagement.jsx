@@ -3394,6 +3394,7 @@ export default function NutritionManagement() {
                           {entry.actorName ? ` · ${entry.actorName}` : ''}
                           {entry.occurredAt
                             ? ` (${new Date(entry.occurredAt).toLocaleString('vi-VN', {
+                                timeZone: 'Asia/Ho_Chi_Minh',
                                 hour12: false,
                                 hour: '2-digit',
                                 minute: '2-digit',
@@ -4323,7 +4324,7 @@ export default function NutritionManagement() {
                         <tbody>
                           {transactionPagination.rows.map((tx) => (
                             <tr key={tx._id}>
-                              <td>{new Date(tx.createdAt).toLocaleString('vi-VN')}</td>
+                              <td>{new Date(tx.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</td>
                               <td>
                                 <strong>
                                   {{
@@ -4400,7 +4401,7 @@ export default function NutritionManagement() {
                     <tbody>
                       {reconciliationPagination.rows.map((rec) => (
                         <tr key={rec._id}>
-                          <td>{new Date(rec.createdAt).toLocaleString('vi-VN')}</td>
+                          <td>{new Date(rec.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</td>
                           <td>
                             <strong>{cleanFoodLabel(rec.ingredientName)}</strong>
                             <div className="finance-subtext">{rec.batchNumber}</div>
@@ -6516,7 +6517,7 @@ export default function NutritionManagement() {
                       <option value="">-- Chọn phiếu đã xuất --</option>
                       {exportTransactions.map((tx) => (
                         <option key={tx._id} value={tx._id}>
-                          {new Date(tx.createdAt).toLocaleString('vi-VN')} — {cleanFoodLabel(tx.ingredientName)} ({Math.abs(tx.quantity)}{' '}
+                          {new Date(tx.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })} — {cleanFoodLabel(tx.ingredientName)} ({Math.abs(tx.quantity)}{' '}
                           {formatUnitVi(tx.unit, tx.ingredientName)})
                         </option>
                       ))}

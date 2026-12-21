@@ -159,7 +159,7 @@ export default function KitchenReconciliationPanel({ date, role, campus = '' }) 
           {report.closing && (
             <div className="kr-closed" style={{ flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
-                <strong>Đã chốt lúc {new Date(report.closing.closedAt).toLocaleString('vi-VN')}</strong>
+                <strong>Đã chốt lúc {new Date(report.closing.closedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</strong>
                 <span>
                   Suất nấu chưa giao còn lại: {report.closing.leftoverCookedCount} · Đã hủy:{' '}
                   {report.closing.disposedCookedCount}
@@ -333,7 +333,7 @@ export default function KitchenReconciliationPanel({ date, role, campus = '' }) 
                     <tbody>
                       {(report?.closing?.stockTransactions || report?.stockTransactions || []).map((item) => (
                         <tr key={item.transactionId}>
-                          <td>{new Date(item.createdAt).toLocaleString('vi-VN')}</td>
+                          <td>{new Date(item.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</td>
                           <td>{movementLabels[item.type] || item.type}</td>
                           <td>{item.ingredientName}</td>
                           <td>

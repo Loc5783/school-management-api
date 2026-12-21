@@ -31,7 +31,12 @@ import {
   formatIdCardIssuePlaceLabel,
   getDepartmentLabel
 } from '../utils/preschoolOptions';
-import { getVietnamToday, toVietnamDateInput } from '../utils/dateHelpers';
+import {
+  formatVietnamDate,
+  formatVietnamShortDateTime,
+  getVietnamToday,
+  toVietnamDateInput
+} from '../utils/dateHelpers';
 import './PersonalProfile.css';
 
 const GENDER_LABELS = {
@@ -79,9 +84,7 @@ const toInputDate = (val) => toVietnamDateInput(val);
 
 const formatDisplayDate = (val) => {
   if (!val) return 'Chưa cập nhật';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return 'Chưa cập nhật';
-  return d.toLocaleDateString('vi-VN');
+  return formatVietnamDate(val, 'Chưa cập nhật');
 };
 
 const calculateAge = (birthDateStr) => {
@@ -1028,12 +1031,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                       <span>Đăng nhập gần nhất</span>
                       <strong>
                         {currentUser?.lastLogin
-                          ? new Date(currentUser.lastLogin).toLocaleString('vi-VN', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })
+                          ? formatVietnamShortDateTime(currentUser.lastLogin, 'Phiên hiện tại')
                           : 'Phiên hiện tại'}
                       </strong>
                     </div>

@@ -140,7 +140,7 @@ export default function CashbookReconciliationModal({
               .map((entry) => (
                 <p key={entry.revision}>
                   Lần {entry.revision} · {entry.changedByName} ·{' '}
-                  {new Date(entry.changedAt).toLocaleString('vi-VN')} ·{' '}
+                  {new Date(entry.changedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })} ·{' '}
                   {entry.changeReason || 'Lập lần đầu'}
                 </p>
               ))}

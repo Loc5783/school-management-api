@@ -31,35 +31,28 @@ import {
   updateChatMessage
 } from '../api/chat';
 import { getStoredUser } from '../utils/storage';
+import {
+  addDaysYmd,
+  formatVietnamClock,
+  formatVietnamDate,
+  getVietnamToday,
+  toVietnamDateInput
+} from '../utils/dateHelpers';
 
-const timeLabel = (value) =>
-  value
-    ? new Date(value).toLocaleTimeString('vi-VN', {
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-    : '';
+const timeLabel = (value) => (value ? formatVietnamClock(value, '') : '');
 
 const dateGroupLabel = (value) => {
   if (!value) return '';
+  const dayKey = toVietnamDateInput(value);
+  if (!dayKey) return '';
+  const todayKey = getVietnamToday();
+  if (dayKey === todayKey) return 'Hôm nay';
+  if (dayKey === addDaysYmd(todayKey, -1)) return 'Hôm qua';
+
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  const now = new Date();
-  const sameDay =
-    d.getDate() === now.getDate() &&
-    d.getMonth() === now.getMonth() &&
-    d.getFullYear() === now.getFullYear();
-  if (sameDay) return 'Hôm nay';
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    d.getDate() === yesterday.getDate() &&
-    d.getMonth() === yesterday.getMonth() &&
-    d.getFullYear() === yesterday.getFullYear();
-  if (isYesterday) return 'Hôm qua';
-
   return d.toLocaleDateString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
     weekday: 'short',
     day: '2-digit',
     month: '2-digit',
@@ -69,17 +62,12 @@ const dateGroupLabel = (value) => {
 
 const shortRelativeTime = (value) => {
   if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const now = new Date();
-  const sameDay =
-    d.getDate() === now.getDate() &&
-    d.getMonth() === now.getMonth() &&
-    d.getFullYear() === now.getFullYear();
-  if (sameDay) {
-    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const dayKey = toVietnamDateInput(value);
+  if (!dayKey) return '';
+  if (dayKey === getVietnamToday()) {
+    return formatVietnamClock(value, '');
   }
-  return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  return formatVietnamDate(value, '').slice(0, 5);
 };
 
 const errorText = (error, fallback) => error?.response?.data?.message || fallback;

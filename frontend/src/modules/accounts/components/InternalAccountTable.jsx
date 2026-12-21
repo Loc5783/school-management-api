@@ -14,23 +14,12 @@ import {
   getWorkspaceSummaryForAccount,
   isBranchLockedUser
 } from '../../../utils/roleWorkspaceConfig';
+import { formatVietnamShortDateTime } from '../../../utils/dateHelpers';
 import '../styles/accountTable.css';
 
-/**
- * Định dạng thời gian đăng nhập gần nhất ngắn gọn (`HH:mm dd/MM`).
- * @param {string|Date|null|undefined} lastLogin
- * @returns {string}
- */
 function formatCompactLastLogin(lastLogin) {
   if (!lastLogin) return 'Chưa ĐN';
-  const parsed = new Date(lastLogin);
-  if (Number.isNaN(parsed.getTime())) return 'Chưa ĐN';
-  return parsed.toLocaleString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit'
-  });
+  return formatVietnamShortDateTime(lastLogin, 'Chưa ĐN');
 }
 
 /**

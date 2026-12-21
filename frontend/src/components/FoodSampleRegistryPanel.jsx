@@ -396,6 +396,8 @@ const getVietnamTodayStr = () =>
 const formatDateTimeVN = (val) => {
   if (!val) return '—';
   return new Date(val).toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour12: false,
     hour: '2-digit',
     minute: '2-digit',
     day: '2-digit',

@@ -964,7 +964,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <div>
                                 <span className="student-status enrolled">
-                                  ✓ Đã đón {item.departedAt ? new Date(item.departedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                                  ✓ Đã đón {item.departedAt ? new Date(item.departedAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
                                 </span>
                                 {item.departedConfirmedBy && (
                                   <small style={{ display: 'block', color: '#64748b', marginTop: '3px' }}>
@@ -1264,7 +1264,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                   <small>{record.status === 'confirmed' ? 'Giờ đón' : 'Dự kiến'}</small>
                   <strong>
                     {record.status === 'confirmed' && record.confirmedAt
-                      ? new Date(record.confirmedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                      ? new Date(record.confirmedAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })
                       : (record.expectedPickupTime || '—')}
                   </strong>
                 </div>

@@ -1,21 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import { formatVietnamDateTime } from '../utils/dateHelpers';
 import { getSuperAdminSchoolReport } from '../api/multiSchool';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(val) || 0))} đ`;
 
 const formatDateTime = (val) => {
   if (!val) return 'Chưa ghi nhận';
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
+  return formatVietnamDateTime(val, '—');
 };
 
 const ROLE_LABELS = {

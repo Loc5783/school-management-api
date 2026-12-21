@@ -15,6 +15,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
+import { formatVietnamClock, formatVietnamDateTime } from '../utils/dateHelpers';
 import MenuApprovalReminderBanner from '../components/nutrition/MenuApprovalReminderBanner';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import KitchenSafetyPanel from '../components/KitchenSafetyPanel';
@@ -237,7 +238,7 @@ export default function ChefDashboard() {
       setState({
         loading: false,
         error: '',
-        updatedAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+        updatedAt: formatVietnamClock(new Date())
       });
     } catch (error) {
       if (currentRequest !== requestId.current) return;
@@ -429,7 +430,7 @@ export default function ChefDashboard() {
       <div style="display:flex;justify-content:space-between;align-items:flex-start">
         <div>
           <h1>PHIẾU CHỐT SUẤT NẤU, CHIA KHAY LỚP &amp; CẢNH BÁO DỊ ỨNG</h1>
-          <div class="meta">Ngày phục vụ: <strong>${esc(dateLabel)}</strong> · In lúc: ${esc(new Date().toLocaleString('vi-VN'))}</div>
+          <div class="meta">Ngày phục vụ: <strong>${esc(dateLabel)}</strong> · In lúc: ${esc(formatVietnamDateTime(new Date()))}</div>
         </div>
         <button onclick="window.print()" style="padding:8px 16px;font-weight:700;cursor:pointer">In phiếu dán Bếp</button>
       </div>

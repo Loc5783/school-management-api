@@ -241,7 +241,7 @@ export default function AccountingReport() {
                   [...periodState.history].reverse().map((entry, index) => (
                     <p key={`${entry.revision}-${index}`}>
                       {entry.action === 'closed' ? 'Khóa kỳ' : 'Mở lại'} · {entry.actorName} ·{' '}
-                      {new Date(entry.at).toLocaleString('vi-VN')} · {entry.reason}
+                      {new Date(entry.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })} · {entry.reason}
                     </p>
                   ))
                 ) : (

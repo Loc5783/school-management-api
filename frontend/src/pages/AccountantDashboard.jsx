@@ -231,7 +231,7 @@ export default function AccountantDashboard() {
             </div>
             {latestHistory ? (
               <small style={{ display: 'block', marginTop: 6, color: '#475569' }}>
-                {latestHistory.action === 'closed' ? 'Khóa sổ bởi' : 'Mở lại bởi'} <strong>{latestHistory.actorName}</strong> ({new Date(latestHistory.at).toLocaleString('vi-VN')}) · {latestHistory.reason}
+                {latestHistory.action === 'closed' ? 'Khóa sổ bởi' : 'Mở lại bởi'} <strong>{latestHistory.actorName}</strong> ({new Date(latestHistory.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}) · {latestHistory.reason}
               </small>
             ) : (
               <small style={{ display: 'block', marginTop: 6, color: '#475569' }}>

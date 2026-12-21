@@ -321,13 +321,13 @@ export const openPrintDisposalMinutesWindow = (spoilageRows = [], schoolTitle = 
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
-  const todayStr = new Date().toLocaleDateString('vi-VN');
+  const todayStr = new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' });
   const rowsHtml = spoilageRows
     .map(
       (tx, idx) => `
       <tr>
         <td style="text-align:center">${idx + 1}</td>
-        <td>${esc(new Date(tx.createdAt).toLocaleString('vi-VN'))}</td>
+        <td>${esc(new Date(tx.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }))}</td>
         <td><strong>${esc(cleanFoodLabel(tx.ingredientName))}</strong><br/><small>Mã lô: ${esc(tx.batchNumber || '—')}</small></td>
         <td style="text-align:center"><strong>${Math.abs(Number(tx.quantity) || 0)} ${esc(formatUnitVi(tx.unit, tx.ingredientName))}</strong></td>
         <td>${esc(tx.storageLocation || '—')}</td>

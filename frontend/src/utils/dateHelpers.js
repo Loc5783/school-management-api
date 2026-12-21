@@ -1,5 +1,16 @@
+import timeFormatter from '../../../shared/vietnamTimeFormatter.js';
+
+export const {
+  VIETNAM_TIMEZONE,
+  extractVietnamDateParts,
+  formatVietnamDate,
+  formatVietnamClock,
+  formatVietnamDateTime,
+  formatVietnamShortDateTime
+} = timeFormatter;
+
 const VN_YMD_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Ho_Chi_Minh',
+  timeZone: VIETNAM_TIMEZONE,
   year: 'numeric',
   month: '2-digit',
   day: '2-digit'

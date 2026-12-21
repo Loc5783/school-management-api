@@ -4,7 +4,7 @@ import { generateClientId, getStoredTenant, getStoredUser } from '../utils/stora
 import MonthPickerInput from './ui/MonthPickerInput';
 
 const roles = { admin: 'Quản trị', principal: 'Hiệu trưởng', teacher: 'Giáo viên', accountant: 'Kế toán', chef: 'Nhà bếp', guard: 'Bảo vệ', hr: 'Nhân sự' };
-const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { hour12: false }) : '';
+const when = (value) => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '';
 const freshForm = () => ({ category: 'meeting', title: '', message: '', eventAt: '', location: '', employeeIds: [], roles: [], requestId: generateClientId() });
 const previousMonth = () => { const date = new Date(); return `${date.getFullYear() - (date.getMonth() === 0 ? 1 : 0)}-${String(date.getMonth() || 12).padStart(2, '0')}`; };
 

@@ -1139,7 +1139,7 @@ function EmployeeDetailModalBody({
                           <div className="hr-timeline-head">
                             <strong style={{ fontSize: 14, color: '#0f172a' }}>{title}</strong>
                             <small style={{ color: '#64748b', fontWeight: 600 }}>
-                              @{record.actorUsername} · {new Date(record.occurredAt).toLocaleString('vi-VN')}
+                              @{record.actorUsername} · {new Date(record.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}
                             </small>
                           </div>
                           {record.reason && (

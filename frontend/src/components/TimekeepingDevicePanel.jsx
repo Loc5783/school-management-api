@@ -3938,7 +3938,7 @@ export default function TimekeepingDevicePanel() {
                     <tbody>
                       {webhookLogs.map((log) => (
                         <tr key={log._id}>
-                          <td>{new Date(log.createdAt).toLocaleString('vi-VN')}</td>
+                          <td>{new Date(log.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</td>
                           <td><strong>{log.deviceCode || 'WEBHOOK'}</strong></td>
                           <td>{log.hikvisionSummary?.employeeNoString || '—'}</td>
                           <td>{log.processingStatus}</td>
@@ -4103,7 +4103,7 @@ export default function TimekeepingDevicePanel() {
                     <tbody>
                       {syncLogs.map((l) => (
                         <tr key={l._id}>
-                          <td>{new Date(l.startedAt).toLocaleString('vi-VN')}</td>
+                          <td>{new Date(l.startedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })}</td>
                           <td>{l.status}</td>
                           <td>{l.eventsFetched || 0}</td>
                           <td>{l.eventsIngested || 0}</td>
