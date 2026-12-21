@@ -3027,13 +3027,19 @@ const getLeaveOverview = async (req, res) => {
         const year = Number(req.query.year || new Date().getFullYear());
         const date = String(req.query.date || getWorkDate());
         if (!Number.isInteger(year) || year < 2000 || year > 2100 || !isValidWorkDate(date)) return res.status(422).json({ message: 'Năm hoặc ngày theo dõi không hợp lệ' });
+        const includeEmployees = req.query.includeEmployees !== '0' && req.query.includeEmployees !== 'false';
         const targetCampus = resolveEffectiveReadCampus(req);
         const empFilter = targetCampus
             ? mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
             : { ...tenantFilter };
+        const shouldLoadEmployees = includeEmployees || Boolean(targetCampus);
         const [employees, requests, staffing, scopedClassIds] = await Promise.all([
-            Employee.find(empFilter).select('_id employeeCode fullName payrollRole status campus campusCode').lean(),
-            LeaveRequest.find({ startDate: { $lte: new Date(`${year}-12-31T23:59:59.999Z`) }, endDate: { $gte: new Date(`${year}-01-01T00:00:00.000Z`) }, ...tenantFilter }).select('employeeId employeeName leaveType startDate endDate totalDays workDates status approvedByName approvedAt').lean(),
+            shouldLoadEmployees
+                ? Employee.find(empFilter).select(includeEmployees ? '_id employeeCode fullName payrollRole status campus campusCode' : '_id').lean()
+                : Promise.resolve([]),
+            includeEmployees
+                ? LeaveRequest.find({ startDate: { $lte: new Date(`${year}-12-31T23:59:59.999Z`) }, endDate: { $gte: new Date(`${year}-01-01T00:00:00.000Z`) }, ...tenantFilter }).select('employeeId employeeName leaveType startDate endDate totalDays workDates status approvedByName approvedAt').lean()
+                : Promise.resolve([]),
             getStaffingSnapshot(date, req),
             getScopedClassroomIds(req, tenantFilter)
         ]);
@@ -3048,20 +3054,24 @@ const getLeaveOverview = async (req, res) => {
         const filteredUncoveredDuties = (staffing.duties || []).filter(
             (shift) => shift.uncovered && (!targetCampus || empIdSet.has(String(shift.employeeId)))
         );
-        const byEmployee = new Map(employees.map((employee) => [String(employee._id), { ...employee, approvedDays: 0, pendingDays: 0, byType: {}, legacyDays: 0 }]));
-        for (const request of requests) {
-            const row = byEmployee.get(String(request.employeeId));
-            if (!row || !['pending', 'approved'].includes(request.status)) continue;
-            const days = leaveDatesInYear(request, year).length;
-            if (request.status === 'approved') {
-                row.approvedDays += days;
-                row.byType[request.leaveType] = (row.byType[request.leaveType] || 0) + days;
-                if (!request.workDates?.length) row.legacyDays += days;
-            } else row.pendingDays += days;
+        let employeeRows = [];
+        if (includeEmployees) {
+            const byEmployee = new Map(employees.map((employee) => [String(employee._id), { ...employee, approvedDays: 0, pendingDays: 0, byType: {}, legacyDays: 0 }]));
+            for (const request of requests) {
+                const row = byEmployee.get(String(request.employeeId));
+                if (!row || !['pending', 'approved'].includes(request.status)) continue;
+                const days = leaveDatesInYear(request, year).length;
+                if (request.status === 'approved') {
+                    row.approvedDays += days;
+                    row.byType[request.leaveType] = (row.byType[request.leaveType] || 0) + days;
+                    if (!request.workDates?.length) row.legacyDays += days;
+                } else row.pendingDays += days;
+            }
+            employeeRows = [...byEmployee.values()];
         }
         return res.json({
             data: {
-                year, date, employees: [...byEmployee.values()],
+                year, date, employees: employeeRows,
                 impact: {
                     teacherShortages: filteredShortages, missingTeacherTotal: filteredMissingTotal,
                     uncoveredShifts: filteredUncoveredDuties.map((shift) => ({ _id: shift._id, name: shift.name, employeeName: shift.employeeName }))
