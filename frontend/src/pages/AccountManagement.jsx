@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
 import AccountHandoverTab from '../components/AccountHandoverTab';
 import ParentAccountPanel from '../components/ParentAccountPanel';
 import StudentProfileChangeRequests from './StudentProfileChangeRequests';
@@ -56,15 +57,18 @@ const QUICK_ROLE_FILTERS = [
 ];
 
 const evaluatePasswordStrength = (pwd) => {
-  if (!pwd) return { level: 'none', text: 'Chưa nhập mật khẩu' };
-  if (pwd.length < 8) return { level: 'weak', text: `Cần thêm ${8 - pwd.length} ký tự (tối thiểu 8 ký tự)` };
+  if (!pwd) return { level: 'none', text: 'Để trống = hệ thống tự sinh mật khẩu tạm ngẫu nhiên 12 ký tự' };
+  const policy = validatePasswordPolicy(pwd);
+  if (!policy.isValid) {
+    return { level: 'weak', text: policy.message };
+  }
   const hasUpper = /[A-Z]/.test(pwd);
   const hasDigit = /[0-9]/.test(pwd);
   const hasSpecial = /[^A-Za-z0-9]/.test(pwd);
-  if (pwd.length >= 9 && hasUpper && hasDigit && hasSpecial) {
-    return { level: 'strong', text: 'Mật khẩu mạnh, an toàn bàn giao' };
+  if (pwd.length >= 12 && hasUpper && hasDigit && hasSpecial) {
+    return { level: 'strong', text: 'Mật khẩu mạnh, đạt chuẩn an toàn bàn giao' };
   }
-  return { level: 'medium', text: 'Hợp lệ (nên có thêm chữ hoa & ký tự đặc biệt)' };
+  return { level: 'medium', text: 'Đạt chuẩn (>= 10 ký tự; bắt buộc đổi ở lần đăng nhập đầu)' };
 };
 
 const EMPTY_AVAILABILITY_STATE = {
@@ -507,9 +511,16 @@ export default function AccountManagement() {
 
   const generateQuickPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    let pass = 'Kd@';
-    for (let i = 0; i < 6; i += 1) {
-      pass += chars.charAt(Math.floor(Math.random() * chars.length));
+    const randomArr = new Uint32Array(9);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(randomArr);
+    }
+    let pass = 'Kd#';
+    for (let i = 0; i < 9; i += 1) {
+      const idx = window.crypto?.getRandomValues
+        ? randomArr[i] % chars.length
+        : Math.floor(Math.random() * chars.length);
+      pass += chars.charAt(idx);
     }
     setForm((current) => ({ ...current, password: pass }));
     setShowPassword(true);
@@ -1569,22 +1580,21 @@ export default function AccountManagement() {
 
                   <label className="form-wide" style={{ marginTop: 12, display: 'block' }}>
                     {editingAccount
-                      ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên mật khẩu hiện tại)'
-                      : 'Mật khẩu khởi tạo bàn giao (tối thiểu 8 ký tự) *'}
+                      ? 'Đặt lại mật khẩu tạm mới (để trống nếu giữ nguyên mật khẩu hiện tại)'
+                      : `Mật khẩu tạm bàn giao (để trống để tự sinh ngẫu nhiên 12 ký tự, hoặc nhập >= ${MIN_PASSWORD_LENGTH} ký tự)`}
                     <div className="password-field-group">
                       <input
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="new-password"
                         value={form.password}
                         onChange={(e) => setForm((c) => ({ ...c, password: e.target.value }))}
-                        minLength={editingAccount && !form.password ? 0 : 8}
+                        minLength={!form.password ? 0 : MIN_PASSWORD_LENGTH}
                         maxLength="72"
                         placeholder={
                           editingAccount
                             ? 'Để trống nếu không đổi mật khẩu'
-                            : 'Nhập tối thiểu 8 ký tự hoặc bấm Tạo mật khẩu mạnh'
+                            : 'Để trống = tự sinh mật khẩu tạm ngẫu nhiên (bắt đổi lần đầu)'
                         }
-                        required={!editingAccount}
                       />
                       <button
                         type="button"

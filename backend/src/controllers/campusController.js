@@ -665,8 +665,13 @@ const updateCampus = async (req, res) => {
         const assignedScope = isMainCampus && isCampusAdminRole ? 'all' : 'campus';
 
         if (newAccountPayload && typeof newAccountPayload === 'object' && newAccountPayload.username) {
+          const {
+            validatePasswordPolicy,
+            generateSecureTemporaryPassword
+          } = require('../utils/passwordPolicy');
           const cleanUname = normalizeLoginUsername(newAccountPayload.username);
-          const cleanPass = String(newAccountPayload.password || '');
+          const manualPass = typeof newAccountPayload.password === 'string' ? newAccountPayload.password.trim() : '';
+          const cleanPass = manualPass || generateSecureTemporaryPassword(12);
           const cleanFull = String(newAccountPayload.fullName || '').trim();
           const cleanMail = normalizeAccountEmail(newAccountPayload.email);
           const cleanPhone = String(newAccountPayload.phone || '').trim();
@@ -674,8 +679,12 @@ const updateCampus = async (req, res) => {
           if (!cleanUname || cleanUname.length < 3) {
             throw Object.assign(new Error('Tên đăng nhập người phụ trách phải từ 3 ký tự trở lên'), { statusCode: 422 });
           }
-          if (cleanPass.length < 8) {
-            throw Object.assign(new Error('Mật khẩu tài khoản phụ trách phân hiệu tối thiểu 8 ký tự'), { statusCode: 422 });
+          const campusPwdCheck = validatePasswordPolicy(cleanPass, {
+            username: cleanUname,
+            email: cleanMail
+          });
+          if (!campusPwdCheck.isValid) {
+            throw Object.assign(new Error(campusPwdCheck.message), { statusCode: 422 });
           }
           if (!cleanFull) {
             throw Object.assign(new Error('Vui lòng nhập họ tên người phụ trách phân hiệu'), { statusCode: 422 });

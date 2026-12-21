@@ -5,18 +5,25 @@ const {
   sendLoginMfaEmailCodeHandler,
   verifySuperAdminMfaLoginHandler
 } = require('../../services/superAdmin2faService');
-const { changeMyPassword } = require('../../controllers/authController');
+const { changeMyPassword, toggleMySchoolTwoFactor } = require('../../controllers/authController');
+const {
+  requestPasswordResetHandler,
+  confirmPasswordResetHandler
+} = require('../../services/passwordResetService');
 const { getMyProfile, updateMyProfile } = require('../../controllers/personalProfileController');
 const schoolAuthMiddleware = require('../middlewares/schoolAuthMiddleware');
 const { authLimiter } = require('../middlewares/rateLimiterMiddleware');
 
 router.post('/login', authLimiter, login);
+router.post('/forgot-password', authLimiter, requestPasswordResetHandler);
+router.post('/reset-password', authLimiter, confirmPasswordResetHandler);
 router.post('/mfa/send-email', authLimiter, sendLoginMfaEmailCodeHandler);
 router.post('/verify-mfa', authLimiter, verifySuperAdminMfaLoginHandler);
 router.get('/me', schoolAuthMiddleware, getMe);
 router.get('/me/profile', schoolAuthMiddleware, getMyProfile);
 router.put('/me/profile', schoolAuthMiddleware, updateMyProfile);
 router.post('/me/password', schoolAuthMiddleware, authLimiter, changeMyPassword);
+router.post('/me/2fa/toggle', schoolAuthMiddleware, authLimiter, toggleMySchoolTwoFactor);
 router.post('/logout', schoolAuthMiddleware, logout);
 
 

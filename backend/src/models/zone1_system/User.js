@@ -201,6 +201,11 @@ const UserSchema = new mongoose.Schema({
     deliveredAt: { type: Date, default: null },
     deliveredByName: { type: String, trim: true, default: '' },
     passwordChangedByUser: { type: Boolean, default: false }
+  },
+  // Cài đặt bảo mật cá nhân (hỗ trợ khuyến nghị / bật 2FA qua Email cho Admin trường & Kế toán — [P0-6])
+  securitySettings: {
+    twoFactorEnabled: { type: Boolean, default: false },
+    twoFactorMethod: { type: String, enum: ['email'], default: 'email' }
   }
 }, {
   timestamps: true,

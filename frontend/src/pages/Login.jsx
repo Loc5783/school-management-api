@@ -4,6 +4,7 @@ import api from '../api/axiosConfig';
 import { getPublicSystemMeta, sendSuperAdminLoginMfaEmail } from '../api/multiSchool';
 import Icon from '../components/Icon';
 import LegalComplianceModal from '../components/LegalComplianceModal';
+import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 import { HOA_NANG_ASSETS } from '../constants/kindexaDesignTokens';
 import { getHomePathForUser } from '../utils/roleWorkspaceConfig';
 import '../styles/loginResponsive.css';
@@ -32,6 +33,7 @@ export default function Login() {
   const [mfaSendingEmail, setMfaSendingEmail] = useState(false);
   const [mfaOtpCode, setMfaOtpCode] = useState('');
   const [showLegalModal, setShowLegalModal] = useState(false);
+  const [showForgotModal, setShowForgotModal] = useState(false);
   const [publicMeta, setPublicMeta] = useState({
     systemName: 'Kindexa',
     supportEmail: 'support@kindexa.edu.vn'
@@ -381,9 +383,29 @@ export default function Login() {
 
             <div className="login-options">
               <span style={{ fontSize: '12.3px', color: '#475569', fontWeight: 600 }}>
-                Tự động nhận diện trường &amp; vai trò (không cần mã trường)
+                Tự động nhận diện trường &amp; vai trò
               </span>
-              <a href={`mailto:${publicMeta.supportEmail}`} style={{ color: '#237B3D' }}>Cần hỗ trợ?</a>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(true)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: '#237B3D',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    textDecoration: 'underline',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Quên mật khẩu?
+                </button>
+                <a href={`mailto:${publicMeta.supportEmail}`} style={{ color: '#475569', fontSize: '12.3px' }}>
+                  Hỗ trợ
+                </a>
+              </div>
             </div>
 
             {mfaChallengeToken && (
@@ -573,6 +595,11 @@ export default function Login() {
         onClose={() => setShowLegalModal(false)}
         systemName={publicMeta.systemName}
         supportEmail={publicMeta.supportEmail}
+      />
+      <ForgotPasswordModal
+        isOpen={showForgotModal}
+        initialIdentifier={username}
+        onClose={() => setShowForgotModal(false)}
       />
     </main>
   );

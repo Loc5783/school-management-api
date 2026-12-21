@@ -5,6 +5,8 @@ import Icon from './Icon';
 import { HoaNangBrandMark } from './KindexaBrandAssets';
 import RoleFeatureGuideModal from './RoleFeatureGuideModal';
 import LegalComplianceModal from './LegalComplianceModal';
+import FirstLoginPasswordModal from './auth/FirstLoginPasswordModal';
+import TwoFactorRecommendationBanner from './auth/TwoFactorRecommendationBanner';
 import AppErrorBoundary from './ErrorBoundary';
 import api from '../api/axiosConfig';
 import { getUnreadChat } from '../api/chat';
@@ -2003,6 +2005,7 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
             </span>
           </div>
         )}
+        <TwoFactorRecommendationBanner user={user} />
         <div className="page-content">
           {isPersistentLayout ? (
             <AppShellSlotContext.Provider value={slotContextValue}>
@@ -2070,6 +2073,13 @@ function ShellFrame({ title, subtitle, actions, children, isPersistentLayout = f
         <LegalComplianceModal
           isOpen={showLegalModal}
           onClose={() => setShowLegalModal(false)}
+        />
+        <FirstLoginPasswordModal
+          user={user}
+          onCompleted={(updatedUser) => {
+            setUser(updatedUser);
+          }}
+          onLogout={logout}
         />
       </main>
     </div>

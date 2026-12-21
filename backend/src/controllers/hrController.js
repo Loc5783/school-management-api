@@ -1658,8 +1658,15 @@ const createEmployee = async (req, res) => {
 
             // Hỗ trợ luồng 1 bước: Tạo đồng thời Tài khoản đăng nhập & Hồ sơ Nhân sự ngay trong cùng 1 form
             if (!linkedUser && body.createAccount === true) {
+                const {
+                    validatePasswordPolicy,
+                    generateSecureTemporaryPassword
+                } = require('../utils/passwordPolicy');
                 const cleanUsername = typeof body.accountUsername === 'string' ? body.accountUsername.trim() : '';
-                const cleanPassword = typeof body.accountPassword === 'string' && body.accountPassword ? body.accountPassword : '123456';
+                const cleanPassword =
+                    typeof body.accountPassword === 'string' && body.accountPassword.trim()
+                        ? body.accountPassword.trim()
+                        : generateSecureTemporaryPassword(12);
                 const requestedAccountRole = typeof body.accountRole === 'string' && body.accountRole.trim()
                     ? body.accountRole.trim()
                     : String(data.payrollRole || 'teacher').trim();
@@ -1668,8 +1675,12 @@ const createEmployee = async (req, res) => {
                 if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 50 || /\s/.test(cleanUsername)) {
                     throw httpError('Tên đăng nhập phải từ 3–50 ký tự và không chứa khoảng trắng', 422);
                 }
-                if (cleanPassword.length < 6) {
-                    throw httpError('Mật khẩu tài khoản phải có ít nhất 6 ký tự', 422);
+                const hrPwdCheck = validatePasswordPolicy(cleanPassword, {
+                    username: cleanUsername,
+                    email: data.email || ''
+                });
+                if (!hrPwdCheck.isValid) {
+                    throw httpError(hrPwdCheck.message, 422);
                 }
                 if (!allowedAccountRoles.includes(requestedAccountRole)) {
                     throw httpError('Vai trò tài khoản đăng nhập không hợp lệ', 422);

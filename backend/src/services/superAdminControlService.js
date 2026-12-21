@@ -16,6 +16,12 @@ const os = require('os');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { hashPassword } = require('../utils/passwordHash');
+const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
+const {
+  MIN_PASSWORD_LENGTH,
+  validatePasswordPolicy,
+  generateSecureTemporaryPassword
+} = require('../utils/passwordPolicy');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');
@@ -255,7 +261,7 @@ const DEFAULT_SYSTEM_SETTINGS = {
   },
   securityPolicy: {
     sessionTimeoutHours: 8,
-    minPasswordLength: 8,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
     antiBotShieldEnabled: true
   },
   saasPricing: {
@@ -729,8 +735,8 @@ const updateSystemSettings = async (payload = {}, actor) => {
     }
     if (sp.minPasswordLength != null) {
       const len = Number(sp.minPasswordLength);
-      if (!Number.isInteger(len) || len < 6 || len > 32) {
-        throw Object.assign(new Error('Độ dài mật khẩu tối thiểu phải từ 6 đến 32 ký tự'), { statusCode: 422 });
+      if (!Number.isInteger(len) || len < MIN_PASSWORD_LENGTH || len > 32) {
+        throw Object.assign(new Error(`Độ dài mật khẩu tối thiểu phải từ ${MIN_PASSWORD_LENGTH} đến 32 ký tự`), { statusCode: 422 });
       }
       securityPolicy.minPasswordLength = len;
     }
@@ -2692,10 +2698,11 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
   }
 
   const settings = await getSystemSettings();
-  const minPassLen = settings.securityPolicy?.minPasswordLength || 6;
+  const minPassLen = Math.max(MIN_PASSWORD_LENGTH, Number(settings.securityPolicy?.minPasswordLength) || MIN_PASSWORD_LENGTH);
 
   const cleanUsername = String(payload.username || '').trim();
-  const rawPassword = String(payload.password || '');
+  const manualPassword = typeof payload.password === 'string' ? payload.password.trim() : '';
+  const rawPassword = manualPassword || generateSecureTemporaryPassword(12);
   const cleanRole = String(payload.role || 'admin').trim();
   const cleanFullName = String(payload.profile?.fullName ?? payload.fullName ?? '').trim();
   const cleanPhone = String(payload.profile?.phone ?? payload.phone ?? '').trim();
@@ -2707,11 +2714,13 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
       { statusCode: 422 }
     );
   }
-  if (rawPassword.length < minPassLen || rawPassword.length > 72) {
-    throw Object.assign(
-      new Error(`Mật khẩu khởi tạo phải từ ${minPassLen} đến 72 ký tự`),
-      { statusCode: 422 }
-    );
+  const pwdCheck = validatePasswordPolicy(rawPassword, {
+    username: cleanUsername,
+    email: cleanEmail,
+    minLength: minPassLen
+  });
+  if (!pwdCheck.isValid) {
+    throw Object.assign(new Error(pwdCheck.message), { statusCode: 422 });
   }
   if (!ALLOWED_SUPERADMIN_CREATE_ROLES.includes(cleanRole)) {
     throw Object.assign(new Error('Vai trò tài khoản cấp cho trường không hợp lệ'), { statusCode: 422 });
@@ -2763,6 +2772,16 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
             fullName: cleanFullName,
             phone: cleanPhone,
             email: cleanEmail
+          },
+          handoverSlip: {
+            issuedAt: new Date(),
+            issuedBy: null,
+            issuedByName: `SuperAdmin (@${actor?.username || 'superadmin'})`,
+            issueType: 'new_account',
+            encryptedPassword: encryptHandoverPassword(tenant._id, rawPassword),
+            deliveredAt: null,
+            deliveredByName: '',
+            passwordChangedByUser: false
           },
           status: 'active',
           authVersion: 0
@@ -2834,6 +2853,8 @@ const createSchoolAccountBySuperAdmin = async (schoolId, payload = {}, actor) =>
         status: createdUser.status,
         profile: createdUser.profile,
         employeeCode,
+        temporaryPassword: rawPassword,
+        mustChangePassword: true,
         createdAt: createdUser.createdAt
       }
     };
@@ -2859,7 +2880,7 @@ const updateSchoolAccountBySuperAdmin = async (schoolId, accountId, payload = {}
   }
 
   const settings = await getSystemSettings();
-  const minPassLen = settings.securityPolicy?.minPasswordLength || 6;
+  const minPassLen = Math.max(MIN_PASSWORD_LENGTH, Number(settings.securityPolicy?.minPasswordLength) || MIN_PASSWORD_LENGTH);
 
   const updatedResult = await runSafeTransaction(async (session) => {
     const sessionOpt = session ? { session } : undefined;

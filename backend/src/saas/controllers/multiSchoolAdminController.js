@@ -22,6 +22,7 @@ const User = require('../../models/zone1_system/User');
 const Student = require('../../models/zone3_school/Student');
 const Employee = require('../../models/zone2_hr/Employee');
 const { validateVietnamesePhone } = require('../../utils/vietnameseSearch');
+const { validatePasswordPolicy, generateSecureTemporaryPassword } = require('../../utils/passwordPolicy');
 const {
   buildSuperAdminUserDto,
   issueSuperAdminMfaChallenge,
@@ -267,12 +268,9 @@ const getSuperAdminMe = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
   }
   const dto = buildSuperAdminUserDto(freshAdmin);
-  const hasLiveTenant = Boolean(await Tenant.exists({ status: 'active', subscriptionPlan: { $ne: 'trial' } }));
-  const strictEnforce = process.env.SUPERADMIN_ENFORCE_2FA === 'true';
-  // Mặc định chỉ cảnh báo khuyến nghị bật 2FA cho Quản trị Tổng, không chặn cứng thao tác quản trị.
-  dto.twoFactorRecommended = hasLiveTenant && !dto.twoFactorEnabled;
-  dto.twoFactorRequired = strictEnforce && hasLiveTenant;
-  dto.twoFactorSetupRequired = dto.twoFactorRequired && !dto.twoFactorEnabled;
+  dto.twoFactorRequired = true;
+  dto.twoFactorRecommended = !dto.twoFactorEnabled;
+  dto.twoFactorSetupRequired = !dto.twoFactorEnabled;
   return res.status(200).json({
     success: true,
     data: dto
@@ -396,29 +394,13 @@ const switchSuperAdmin2faMethodHandler = async (req, res) => {
   }
 };
 
-const disableSuperAdmin2fa = async (req, res) => {
-  try {
-    const { currentPassword, totpCode } = req.body || {};
-    if (!currentPassword || typeof currentPassword !== 'string') {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại để tắt xác thực 2 lớp' });
-    }
-    const admin = await PlatformAdmin.findById(req.platformAdmin._id);
-    if (!admin || admin.status !== 'active') {
-      return res.status(401).json({ success: false, message: 'Phiên Quản trị Tổng không hợp lệ' });
-    }
-    const ok = await bcrypt.compare(currentPassword, admin.passwordHash);
-    if (!ok) {
-      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác' });
-    }
-    const updatedUser = await disableAdmin2fa(admin, totpCode);
-    return res.status(200).json({
-      success: true,
-      message: 'Đã tắt Xác thực 2 lớp (2FA) cho tài khoản Quản trị Tổng',
-      data: { twoFactorEnabled: false, user: updatedUser }
-    });
-  } catch (err) {
-    return res.status(err.statusCode || 400).json({ success: false, message: err.message || 'Không thể tắt 2FA' });
-  }
+const disableSuperAdmin2fa = async (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    code: 'SUPERADMIN_2FA_MANDATORY',
+    message:
+      'Theo chính sách bảo mật hệ thống, tài khoản Admin Tổng bắt buộc duy trì Xác thực 2 lớp (2FA). Bạn có thể chuyển đổi giữa Authenticator và Email OTP thay vì tắt hẳn 2FA.'
+  });
 };
 
 /**
@@ -437,10 +419,16 @@ const changeSuperAdminPassword = async (req, res) => {
         message: 'Vui lòng nhập mật khẩu hiện tại của Admin Tổng'
       });
     }
-    if (typeof newPassword !== 'string' || newPassword.length < minLen) {
+    const superAdminPwdCheck = validatePasswordPolicy(newPassword, {
+      username: String(newUsername || req.platformAdmin?.username || '').trim(),
+      email: req.platformAdmin?.email || '',
+      minLength: minLen,
+      isSuperAdmin: true
+    });
+    if (!superAdminPwdCheck.isValid) {
       return res.status(422).json({
         success: false,
-        message: `Mật khẩu mới của Admin Tổng phải từ ${minLen} ký tự trở lên`
+        message: superAdminPwdCheck.message
       });
     }
 
@@ -859,7 +847,8 @@ const createSchoolWithAdmin = async (req, res) => {
       ? `admin_${cleanCode.toLowerCase().replace(/[^a-z0-9]/g, '')}`
       : 'admin_school';
     const cleanAdminUser = normalizeLoginUsername(String(adminUsername || defaultSchoolAdminUser), { stripLeadingAt: true });
-    const cleanAdminPass = String(adminPassword || '');
+    const rawAdminPassInput = typeof adminPassword === 'string' ? adminPassword.trim() : '';
+    const cleanAdminPass = rawAdminPassInput || generateSecureTemporaryPassword(12);
 
     if (!TENANT_CODE_REGEX.test(cleanCode)) {
       return res.status(422).json({
@@ -879,10 +868,17 @@ const createSchoolWithAdmin = async (req, res) => {
         message: 'Tên đăng nhập tài khoản Admin trường chỉ gồm chữ không dấu, số, dấu chấm/gạch (3–50 ký tự)'
       });
     }
-    if (cleanAdminPass.length < minPassLen) {
+    const effectiveMinLen = Math.max(10, minPassLen);
+    const adminPassPolicy = validatePasswordPolicy(cleanAdminPass, {
+      username: cleanAdminUser,
+      email: String(adminEmail || contactEmail || ''),
+      schoolCode: cleanCode,
+      minLength: effectiveMinLen
+    });
+    if (!adminPassPolicy.isValid) {
       return res.status(422).json({
         success: false,
-        message: `Mật khẩu tài khoản Admin trường phải từ ${minPassLen} ký tự trở lên`
+        message: `Mật khẩu tài khoản Admin trường: ${adminPassPolicy.message}`
       });
     }
     const cleanEmail = String(contactEmail || '').trim().toLowerCase();

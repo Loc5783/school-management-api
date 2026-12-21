@@ -27,24 +27,19 @@ const PlatformAdmin = require('../models/zone1_system/PlatformAdmin');
 const Tenant = require('../models/zone1_system/Tenant');
 const Student = require('../models/zone3_school/Student');
 const { encryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
+const { generateSecureTemporaryPassword } = require('../utils/passwordPolicy');
 
-const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '12345678';
-const getConfiguredDefaultParentPassword = () => process.env.DEFAULT_PARENT_PASSWORD || DEFAULT_PARENT_PASSWORD;
-const isRandomParentPasswordEnabled = () => process.env.PARENT_RANDOM_INITIAL_PASSWORD === 'true';
-const PARENT_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+const DEFAULT_PARENT_PASSWORD = process.env.DEFAULT_PARENT_PASSWORD || '';
+const getConfiguredDefaultParentPassword = () =>
+  process.env.DEFAULT_PARENT_PASSWORD || generateSecureTemporaryPassword(12);
+const isRandomParentPasswordEnabled = () => process.env.PARENT_RANDOM_INITIAL_PASSWORD !== 'false';
 
 /**
- * Sinh mật khẩu khởi tạo ngẫu nhiên 8 ký tự (loại bỏ các ký tự dễ nhìn nhầm 0/O, 1/l/I) để in trên Phiếu bàn giao.
+ * Sinh mật khẩu tạm thời ngẫu nhiên 12 ký tự (bắt buộc đổi ở lần đăng nhập đầu — [P0-6]).
  *
  * @returns {string}
  */
-const generateRandomParentPassword = () => {
-  let out = '';
-  for (let i = 0; i < 8; i++) {
-    out += PARENT_PASSWORD_ALPHABET[crypto.randomInt(0, PARENT_PASSWORD_ALPHABET.length)];
-  }
-  return out;
-};
+const generateRandomParentPassword = () => generateSecureTemporaryPassword(12);
 const BCRYPT_SALT_ROUNDS = 12;
 const PHONE_ACCOUNT_REGEX = /^0\d{9,10}$/;
 const EMAIL_ACCOUNT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

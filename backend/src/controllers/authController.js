@@ -4,6 +4,8 @@ const Classroom = require('../models/zone3_school/Classroom');
 const mongoose = require('mongoose');
 const Permission = require('../models/zone1_system/Permission');
 const { hashPassword, comparePassword } = require('../utils/passwordHash');
+const { validatePasswordPolicy } = require('../utils/passwordPolicy');
+const AuditLog = require('../models/zone1_system/AuditLog');
 const { generateToken } = require('../utils/jwt');
 const {
   buildFlexibleUserLoginOr,
@@ -43,15 +45,23 @@ const getRegistrationClassrooms = async (req, res) => {
 const changeMyPassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
-    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 72) {
-      return res.status(422).json({ message: 'Nhập mật khẩu hiện tại và mật khẩu mới từ 8 đến 72 ký tự' });
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof newPassword !== 'string') {
+      return res.status(422).json({ message: 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới (từ 10 đến 72 ký tự).' });
     }
     if (currentPassword === newPassword) return res.status(422).json({ message: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
     const tenantScope = req.tenantId || req.user?.tenantId
       ? { tenantId: req.tenantId || req.user.tenantId }
       : { tenantId: { $in: [null, undefined] } };
-    const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('username role tenantId passwordHash authVersion');
+    const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('username role tenantId profile.email passwordHash authVersion');
     if (!account || !await comparePassword(currentPassword, account.passwordHash)) return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
+
+    const policyCheck = validatePasswordPolicy(newPassword, {
+      username: account.username,
+      email: account.profile?.email || ''
+    });
+    if (!policyCheck.isValid) {
+      return res.status(422).json({ message: policyCheck.message });
+    }
     const nextAuthVersion = (account.authVersion || 0) + 1;
     const changed = await User.updateOne({ _id: account._id, ...tenantScope, authVersion: account.authVersion || 0 }, {
       $set: {
@@ -242,12 +252,65 @@ const updateUserPermissions = async (req, res) => {
   }
 };
 
+const toggleMySchoolTwoFactor = async (req, res) => {
+  try {
+    const { currentPassword, enabled } = req.body || {};
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại để xác nhận cài đặt 2FA.' });
+    }
+    const tenantScope = req.tenantId || req.user?.tenantId
+      ? { tenantId: req.tenantId || req.user.tenantId }
+      : { tenantId: { $in: [null, undefined] } };
+    const account = await User.findOne({ _id: req.user._id, ...tenantScope }).select('username role tenantId profile passwordHash securitySettings');
+    if (!account || !(await comparePassword(currentPassword, account.passwordHash))) {
+      return res.status(401).json({ success: false, message: 'Mật khẩu hiện tại không chính xác.' });
+    }
+    const nextEnabled = Boolean(enabled);
+    const cleanEmail = String(account.profile?.email || '').trim().toLowerCase();
+    if (nextEnabled && (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
+      return res.status(422).json({
+        success: false,
+        message: 'Vui lòng cập nhật địa chỉ Email cá nhân trong Hồ sơ trước khi bật Xác thực 2 lớp (2FA).'
+      });
+    }
+    await User.updateOne(
+      { _id: account._id, ...tenantScope },
+      { $set: { 'securitySettings.twoFactorEnabled': nextEnabled, 'securitySettings.twoFactorMethod': 'email' } }
+    );
+    await AuditLog.create({
+      ...(account.tenantId ? { tenantId: account.tenantId } : {}),
+      actorId: account._id,
+      actorUsername: account.username,
+      actorName: account.profile?.fullName || account.username,
+      actorRole: account.role || '',
+      action: 'ACCOUNT_2FA_UPDATED',
+      targetType: 'User',
+      targetId: account._id,
+      before: { twoFactorEnabled: Boolean(account.securitySettings?.twoFactorEnabled) },
+      after: { twoFactorEnabled: nextEnabled, twoFactorMethod: 'email' },
+      reason: nextEnabled ? 'Người dùng bật Xác thực 2 lớp (2FA) qua Email' : 'Người dùng tắt Xác thực 2 lớp (2FA)'
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: nextEnabled
+        ? `Đã bật Xác thực 2 lớp (2FA) gửi mã OTP tới ${cleanEmail}.`
+        : 'Đã tắt Xác thực 2 lớp (2FA) cho tài khoản.',
+      data: { twoFactorEnabled: nextEnabled, twoFactorMethod: 'email' }
+    });
+  } catch (err) {
+    logUnexpectedControllerError('Toggle 2FA failed:', err);
+    return res.status(500).json({ success: false, message: 'Không thể cập nhật cài đặt Xác thực 2 lớp.' });
+  }
+};
+
 module.exports = {
   register,
   getRegistrationClassrooms,
   login,
   getMe,
   changeMyPassword,
+  toggleMySchoolTwoFactor,
   getAllPermissions,
   updateUserPermissions
 };

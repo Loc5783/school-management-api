@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
+import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
 import ManualTimekeepingPanel from '../components/ManualTimekeepingPanel';
 import StaffLeaveRequestPanel from '../components/StaffLeaveRequestPanel';
 import PersonalSchedulePanel from '../components/PersonalSchedulePanel';
@@ -377,8 +378,12 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
     if (savingPwdLockRef.current || savingPwd) return;
     setPwdError('');
 
-    if (pwdForm.newPassword.length < 8) {
-      setPwdError('Mật khẩu mới cần có ít nhất 8 ký tự để đảm bảo an toàn.');
+    const policy = validatePasswordPolicy(pwdForm.newPassword, {
+      username: (profileData?.user || storedUser)?.username || '',
+      email: (profileData?.user || storedUser)?.profile?.email || ''
+    });
+    if (!policy.isValid) {
+      setPwdError(policy.message);
       return;
     }
     if (pwdForm.newPassword !== pwdForm.confirmPassword) {
@@ -1685,9 +1690,9 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                           type={showPwd.next ? 'text' : 'password'}
                           autoComplete="new-password"
                           required
-                          minLength={8}
+                          minLength={MIN_PASSWORD_LENGTH}
                           maxLength={72}
-                          placeholder="Tối thiểu 8 ký tự"
+                          placeholder={`Tối thiểu ${MIN_PASSWORD_LENGTH} ký tự`}
                           style={{ paddingRight: 72 }}
                           value={pwdForm.newPassword}
                           onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
@@ -1725,7 +1730,7 @@ export default function PersonalProfile({ defaultTab = 'overview' }) {
                           type={showPwd.confirm ? 'text' : 'password'}
                           autoComplete="new-password"
                           required
-                          minLength={8}
+                          minLength={MIN_PASSWORD_LENGTH}
                           placeholder="Nhập lại đúng mật khẩu mới"
                           style={{ paddingRight: 72 }}
                           value={pwdForm.confirmPassword}

@@ -102,6 +102,8 @@ const ACTION_TITLES = {
   ADHOC_PICKER_HANDOVER_VERIFIED: 'Xác thực Phụ huynh & bàn giao trẻ cho người đón khác',
   SUPPLEMENTARY_MORNING_CHECKIN_ON_PICKUP: 'Bổ sung điểm danh sáng kèm lý do khi trả trẻ',
   MENU_SELF_APPROVED_WITH_REASON: 'Tự phê duyệt thực đơn tuần kèm giải trình trách nhiệm',
+  PASSWORD_RESET_COMPLETED: 'Khôi phục mật khẩu qua mã xác nhận Email',
+  ACCOUNT_2FA_UPDATED: 'Cập nhật cài đặt Xác thực 2 lớp (2FA) tài khoản',
 
   // Tài chính & Cài đặt trường & Máy chấm công
   FEE_SCHEDULE_IMPORTED: 'Nhập biểu phí thu đầu năm / định kỳ từ Excel',

@@ -83,13 +83,16 @@ const resolveAdminAvailable2faMethods = (admin) => {
 
 const buildSuperAdminUserDto = (admin) => {
   const availableMethods = resolveAdminAvailable2faMethods(admin);
+  const twoFactorEnabled = Boolean(admin.twoFactorEnabled);
   return {
     _id: admin._id,
     username: admin.username,
     email: admin.email || '',
     role: 'superadmin',
     platformRole: admin.role,
-    twoFactorEnabled: Boolean(admin.twoFactorEnabled),
+    twoFactorEnabled,
+    twoFactorRequired: true,
+    twoFactorSetupRequired: !twoFactorEnabled,
     twoFactorMethod: admin.twoFactorMethod || 'totp',
     totpEnabled: availableMethods.includes('totp'),
     emailOtpEnabled: availableMethods.includes('email'),

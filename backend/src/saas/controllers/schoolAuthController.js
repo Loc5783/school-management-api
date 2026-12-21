@@ -41,6 +41,11 @@ const {
   scoreUserIdentifierMatch
 } = require('../../services/accountIdentityService');
 const { resolveUserCampusContext } = require('../../services/campusScopeService');
+const {
+  checkLoginLockoutStatus,
+  recordFailedLoginAttempt,
+  clearFailedLoginAttempts
+} = require('../../services/loginAttemptShieldService');
 
 /**
  * Tạo điều kiện đối chiếu đăng nhập linh hoạt cho TẤT CẢ vai trò trong trường:
@@ -200,6 +205,9 @@ const buildSchoolUserPayload = async (user, tenant) => {
       profile: user.profile,
       employeeInfo,
       mustChangePassword: Boolean(user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser),
+      twoFactorEnabled: Boolean(user.securitySettings?.twoFactorEnabled),
+      twoFactorRecommended:
+        ['admin', 'accountant'].includes(user.role) && !user.securitySettings?.twoFactorEnabled,
       tenantId: tenant._id,
       schoolCode: tenant.code
     }
@@ -237,6 +245,17 @@ const login = async (req, res) => {
       });
     }
 
+    const lockoutStatus = await checkLoginLockoutStatus(username, schoolCode);
+    if (lockoutStatus.isLocked) {
+      const retryMins = Math.max(1, Math.ceil(lockoutStatus.retryAfterSeconds / 60));
+      return res.status(429).json({
+        success: false,
+        code: 'ACCOUNT_TEMPORARILY_LOCKED',
+        retryAfterSeconds: lockoutStatus.retryAfterSeconds,
+        message: `Tài khoản tạm khóa đăng nhập do nhập sai mật khẩu quá 5 lần liên tiếp. Vui lòng thử lại sau khoảng ${retryMins} phút hoặc bấm "Quên mật khẩu".`
+      });
+    }
+
     const cleanUsername = normalizeLoginUsername(username, { stripLeadingAt: true });
     const cleanLogin = cleanUsername || username.trim();
     const candidateAdminNames = [...new Set([
@@ -265,6 +284,7 @@ const login = async (req, res) => {
       if (platformAdmin) {
         const isAdminMatch = await bcrypt.compare(password, platformAdmin.passwordHash);
         if (isAdminMatch) {
+          await clearFailedLoginAttempts(username, schoolCode);
           if (platformAdmin.status !== 'active') {
             return res.status(401).json({
               success: false,
@@ -322,6 +342,7 @@ const login = async (req, res) => {
             return bTime - aTime;
           });
           const chosen = activeEntries[0];
+          await clearFailedLoginAttempts(username, schoolCode);
           const lockedCampusAtLogin = await findPlatformLockedCampusForUser(chosen.user, chosen.tenant);
           if (lockedCampusAtLogin) {
             return res.status(403).json({ success: false, code: 'CAMPUS_LOCKED', message: buildCampusLockedMessage(lockedCampusAtLogin) });
@@ -363,6 +384,7 @@ const login = async (req, res) => {
             message: buildAccountBlockedMessage(legacyUser)
           });
         }
+        await clearFailedLoginAttempts(username, schoolCode);
         legacyUser.lastLogin = now;
         await legacyUser.save();
 
@@ -384,6 +406,14 @@ const login = async (req, res) => {
         });
       }
 
+      const failState = await recordFailedLoginAttempt(username, schoolCode, req.ip);
+      if (failState.isLocked) {
+        return res.status(429).json({
+          success: false,
+          code: 'ACCOUNT_TEMPORARILY_LOCKED',
+          message: 'Tài khoản tạm khóa đăng nhập 15 phút do nhập sai mật khẩu quá 5 lần liên tiếp. Vui lòng thử lại sau hoặc bấm "Quên mật khẩu".'
+        });
+      }
       return res.status(401).json({
         success: false,
         message: 'Tên đăng nhập hoặc mật khẩu không chính xác'
@@ -436,6 +466,7 @@ const login = async (req, res) => {
           }
 
           const payload = await buildSchoolUserPayload(schoolUser, tenant);
+          await clearFailedLoginAttempts(username, schoolCode);
           return res.status(200).json(payload);
         }
       }
@@ -455,6 +486,7 @@ const login = async (req, res) => {
     if (platformAdminFallback) {
       const isFallbackAdminMatch = await bcrypt.compare(password, platformAdminFallback.passwordHash);
       if (isFallbackAdminMatch) {
+        await clearFailedLoginAttempts(username, schoolCode);
         if (platformAdminFallback.status !== 'active') {
           return res.status(401).json({
             success: false,
@@ -467,6 +499,15 @@ const login = async (req, res) => {
         }
         return res.status(200).json(buildSuperAdminPayload(platformAdminFallback));
       }
+    }
+
+    const scopedFailState = await recordFailedLoginAttempt(username, schoolCode, req.ip);
+    if (scopedFailState.isLocked) {
+      return res.status(429).json({
+        success: false,
+        code: 'ACCOUNT_TEMPORARILY_LOCKED',
+        message: 'Tài khoản tạm khóa đăng nhập 15 phút do nhập sai mật khẩu quá 5 lần liên tiếp. Vui lòng thử lại sau hoặc bấm "Quên mật khẩu".'
+      });
     }
 
     if (!tenant) {
@@ -504,6 +545,10 @@ const getMe = async (req, res) => {
     user.id = user._id;
     user.employeeInfo = await resolveEnrichedEmployeeInfo(user);
     user.position = user.employeeInfo?.position || user.position || '';
+    user.mustChangePassword = Boolean(user.handoverSlip?.issueType && !user.handoverSlip?.passwordChangedByUser);
+    user.twoFactorEnabled = Boolean(user.securitySettings?.twoFactorEnabled);
+    user.twoFactorRecommended =
+      ['admin', 'accountant'].includes(user.role) && !user.securitySettings?.twoFactorEnabled;
     const campusCtx = resolveUserCampusContext(user, req.tenant || null, user.employeeInfo);
     user.campusScope = campusCtx.campusScope;
     user.campusContext = {

@@ -10,6 +10,10 @@ const Employee = require('../models/zone2_hr/Employee');
 const BiometricFaceProfile = require('../models/zone2_hr/BiometricFaceProfile');
 const Classroom = require('../models/zone3_school/Classroom');
 const { hashPassword } = require('../utils/passwordHash');
+const {
+  validatePasswordPolicy,
+  generateSecureTemporaryPassword
+} = require('../utils/passwordPolicy');
 const { encryptHandoverPassword, decryptHandoverPassword } = require('../utils/handoverCredentialCrypto');
 const {
   normalizeLoginUsername,
@@ -246,7 +250,8 @@ const getHrRoleAssignmentForbiddenMessage = (actor, role, requestedPosition = ''
 
 const validateInternalAccount = ({ username, password, profile, role, position = '' }, actor, actorCampusCtx = null) => {
   if (typeof username !== 'string' || !usernamePattern.test(username.trim())) return 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)';
-  if (typeof password !== 'string' || password.length < 8 || password.length > 72) return 'Mật khẩu phải có từ 8 đến 72 ký tự';
+  const pwdCheck = validatePasswordPolicy(password, { username, email: profile?.email || '' });
+  if (!pwdCheck.isValid) return pwdCheck.message;
   if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) return 'Họ và tên phải có từ 1 đến 120 ký tự';
   if (profile?.email && (typeof profile.email !== 'string' || profile.email.length > 254 || !emailPattern.test(profile.email.trim()))) return 'Email không hợp lệ';
   if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) return 'Số điện thoại không hợp lệ';
@@ -464,9 +469,15 @@ const createParentAccount = async (req, res) => {
     }
 
     const effectivePassword =
-      typeof password === 'string' && password.trim() ? password.trim() : DEFAULT_PARENT_PASSWORD;
-    if (effectivePassword.length < 6 || effectivePassword.length > 72) {
-      return res.status(422).json({ message: 'Mật khẩu phụ huynh phải có từ 6 đến 72 ký tự (mặc định 12345678)' });
+      typeof password === 'string' && password.trim()
+        ? password.trim()
+        : generateSecureTemporaryPassword(12);
+    const parentPwdCheck = validatePasswordPolicy(effectivePassword, {
+      username: resolvedUsername,
+      email: normEmail || ''
+    });
+    if (!parentPwdCheck.isValid) {
+      return res.status(422).json({ message: parentPwdCheck.message });
     }
 
     if (!Array.isArray(studentIds) || studentIds.some((id) => !mongoose.isValidObjectId(id))) {
@@ -1139,7 +1150,11 @@ const createInternalAccount = async (req, res) => {
     const targetTenantId = tenantContext.isSaaS ? tenantContext.tenantId : null;
 
     const body = safeBodyOf(req);
-    const { username, password, profile = {}, role, existingEmployeeId, position, campus, departmentCode, departmentName } = body;
+    const { username, profile = {}, role, existingEmployeeId, position, campus, departmentCode, departmentName } = body;
+    const password =
+      typeof body.password === 'string' && body.password.trim()
+        ? body.password.trim()
+        : generateSecureTemporaryPassword(12);
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
       return res.status(422).json({ success: false, message: 'Hồ sơ tài khoản không hợp lệ' });
     }
@@ -1579,8 +1594,14 @@ const updateInternalAccount = async (req, res) => {
     if (username !== undefined && (typeof username !== 'string' || !usernamePattern.test(username.trim()))) {
       return res.status(422).json({ success: false, message: 'Tên đăng nhập không hợp lệ' });
     }
-    if (password !== undefined && (typeof password !== 'string' || password.length < 8 || password.length > 72)) {
-      return res.status(422).json({ success: false, message: 'Mật khẩu phải có từ 8 đến 72 ký tự' });
+    if (password !== undefined) {
+      const updPwdCheck = validatePasswordPolicy(password, {
+        username: username !== undefined ? username : account.username,
+        email: profile?.email !== undefined ? profile.email : (account.profile?.email || '')
+      });
+      if (!updPwdCheck.isValid) {
+        return res.status(422).json({ success: false, message: updPwdCheck.message });
+      }
     }
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
       return res.status(422).json({ success: false, message: 'Hồ sơ tài khoản không hợp lệ' });
@@ -2741,16 +2762,15 @@ const reissueHandoverPassword = async (req, res) => {
 
     const body = safeBodyOf(req);
     const requestedPassword = typeof body.password === 'string' ? body.password.trim() : '';
-    const defaultPwdForRole =
-      target.role === 'parent' && body.useRandomPassword !== true
-        ? DEFAULT_PARENT_PASSWORD
-        : generateRandomReadablePassword();
-    const nextPlainPassword = requestedPassword || defaultPwdForRole;
-    const minPwdLength = target.role === 'parent' ? 6 : 8;
-    if (nextPlainPassword.length < minPwdLength || nextPlainPassword.length > 72) {
+    const nextPlainPassword = requestedPassword || generateSecureTemporaryPassword(12);
+    const reissuePwdCheck = validatePasswordPolicy(nextPlainPassword, {
+      username: target.username,
+      email: target.profile?.email || ''
+    });
+    if (!reissuePwdCheck.isValid) {
       return res.status(422).json({
         success: false,
-        message: `Mật khẩu bàn giao mới phải có từ ${minPwdLength} đến 72 ký tự`
+        message: reissuePwdCheck.message
       });
     }
 
