@@ -2,8 +2,13 @@
  * @fileoverview Bảng Danh sách Tài khoản Nhân sự 5 cột chống tràn ngang (`InternalAccountTable.jsx`).
  * Gom thông tin định danh, liên hệ, chức danh, tài khoản/trạng thái và cụm thao tác gọn trong 1 khung nhìn.
  */
+import { useState } from 'react';
 import Icon from '../../../components/Icon';
 import AccountStatusBadge from '../../../components/AccountStatusBadge';
+import {
+  formatMaskedEmail,
+  formatMaskedPhone
+} from '../../../utils/privacyMask';
 import {
   getEffectivePosition,
   getWorkspaceSummaryForAccount,
@@ -68,7 +73,19 @@ export default function InternalAccountTable({
   onOpenEdit,
   onOpenAccessModal
 }) {
+  const [revealAllContacts, setRevealAllContacts] = useState(false);
+  const [revealedIds, setRevealedIds] = useState(() => new Set());
   const guardCtx = { currentUserId, isHqAdmin, isBranchLocked, currentRole };
+
+  const toggleRowReveal = (accountId) => {
+    const key = String(accountId);
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   return (
     <div className="table-wrap kx-acc-table-wrap">
@@ -83,7 +100,36 @@ export default function InternalAccountTable({
         <thead>
           <tr>
             <th>Nhân sự &amp; Đơn vị</th>
-            <th>Liên hệ</th>
+            <th>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span>Liên hệ</span>
+                <button
+                  type="button"
+                  data-no-progress="true"
+                  onClick={() => {
+                    setRevealAllContacts((prev) => !prev);
+                    setRevealedIds(new Set());
+                  }}
+                  title={revealAllContacts ? 'Ẩn SĐT & Email (***)' : 'Hiện đầy đủ SĐT & Email'}
+                  style={{
+                    border: '1px solid #DFD3B6',
+                    background: revealAllContacts ? '#FEF3C7' : '#FFFDF6',
+                    color: '#334155',
+                    borderRadius: 6,
+                    padding: '2px 6px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    fontWeight: 700
+                  }}
+                >
+                  <Icon name={revealAllContacts ? 'eyeOff' : 'eye'} size={12} />
+                  <span>{revealAllContacts ? 'Ẩn' : 'Hiện'}</span>
+                </button>
+              </span>
+            </th>
             <th>Chức danh &amp; Quyền</th>
             <th>Tài khoản &amp; Trạng thái</th>
             <th className="th-actions">Thao tác</th>
@@ -97,6 +143,7 @@ export default function InternalAccountTable({
               const wsSummary = getWorkspaceSummaryForAccount(account);
               const phone = account.profile?.phone || '';
               const email = account.profile?.email || '';
+              const isRowRevealed = revealAllContacts || revealedIds.has(String(account._id));
               const isProtected = checkIsTargetProtected(account, guardCtx);
               const isDisabled = saving || accessSubmitting || isProtected;
 
@@ -148,13 +195,33 @@ export default function InternalAccountTable({
                   <td>
                     <div className="kx-acc-contact">
                       {phone ? (
-                        <span className="kx-acc-phone">{phone}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span className="kx-acc-phone">{formatMaskedPhone(phone, isRowRevealed, 'Chưa có SĐT')}</span>
+                          {!revealAllContacts && (
+                            <button
+                              type="button"
+                              data-no-progress="true"
+                              onClick={() => toggleRowReveal(account._id)}
+                              title={isRowRevealed ? 'Ẩn lại SĐT & Email dòng này' : 'Xem nhanh SĐT & Email dòng này'}
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#475569',
+                                padding: 2,
+                                cursor: 'pointer',
+                                display: 'inline-flex'
+                              }}
+                            >
+                              <Icon name={isRowRevealed ? 'eyeOff' : 'eye'} size={13} />
+                            </button>
+                          )}
+                        </span>
                       ) : (
                         <span className="acc-contact-missing">Chưa có SĐT</span>
                       )}
                       {email ? (
-                        <span className="kx-acc-email" title={email}>
-                          {email}
+                        <span className="kx-acc-email" title={isRowRevealed ? email : undefined}>
+                          {formatMaskedEmail(email, isRowRevealed)}
                         </span>
                       ) : (
                         <span className="acc-contact-missing">Chưa có Email</span>

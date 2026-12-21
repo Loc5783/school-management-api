@@ -258,14 +258,14 @@ export const PROVISIONING_ROLE_GROUPS = [
     icon: 'users',
     tone: 'rose',
     title: 'Nhân sự & Hành chính (HR)',
-    shortDesc: 'Hồ sơ hợp đồng, bổ nhiệm/thăng chức, cấp tài khoản, phân ca, chấm công & lương',
+    shortDesc: 'Hồ sơ hợp đồng, bổ nhiệm/thăng chức, cấp tài khoản, phân ca & bảng chấm công',
     homeLabel: 'Quản trị Nhân sự (/hr)',
     positions: [
       {
         value: 'hr',
         role: 'hr',
-        label: 'Trưởng bộ phận Nhân sự - Tiền lương',
-        duty: 'Quản lý hợp đồng lao động, thăng chức/luân chuyển nhân sự, cấp tài khoản, phân công ca/dạy thay, tổng hợp công & lập lương.'
+        label: 'Trưởng bộ phận Nhân sự (HR)',
+        duty: 'Quản lý hợp đồng lao động, thăng chức/luân chuyển nhân sự, cấp tài khoản, phân công ca/dạy thay & đối soát bảng chấm công.'
       },
       {
         value: 'office_admin',
@@ -277,10 +277,10 @@ export const PROVISIONING_ROLE_GROUPS = [
     allowedModules: [
       'Hồ sơ Nhân sự, Bổ nhiệm chức vụ & Cấp tài khoản NV',
       'Phân công Giáo viên / Ca trực & Quản lý đơn nghỉ',
-      'Bảng chấm công toàn trường & Lập bảng lương',
+      'Bảng chấm công toàn trường & Xử lý đơn bù công',
       'Điều chuyển lớp học sinh & Thông báo nội bộ'
     ],
-    isolatedNote: 'Không thay đổi tài khoản Hiệu trưởng/Admin, không can thiệp sổ quỹ thu học phí của Kế toán.'
+    isolatedNote: 'Không xem/lập bảng lương (do Kế toán phụ trách), không thay đổi tài khoản Hiệu trưởng/Admin.'
   },
   {
     groupKey: 'chef',
@@ -589,7 +589,7 @@ export function getUserRoleBadgeLabel(userOrAccount, isVendorSupport = false) {
     teacher: 'Giáo viên đứng lớp',
     accountant: 'Kế toán học phí',
     chef: 'Đầu bếp / Dinh dưỡng',
-    hr: 'Nhân sự & Tiền lương',
+    hr: 'Nhân sự & Hành chính (HR)',
     guard: 'Bảo vệ & An ninh'
   }[role] || 'Nhân sự nhà trường';
 }
@@ -650,7 +650,7 @@ export function getWorkspaceSummaryForAccount(account) {
   if (account.role === 'hr') {
     return {
       badgeLabel,
-      workspaceLabel: 'Hồ sơ NS, Phân ca, Chấm công & Lương',
+      workspaceLabel: 'Hồ sơ NS, Phân ca & Bảng chấm công',
       tone: 'rose',
       groupKey: 'hr'
     };

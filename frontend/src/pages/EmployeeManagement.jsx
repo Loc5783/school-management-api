@@ -1723,7 +1723,11 @@ export default function EmployeeManagement() {
                                       data-no-progress="true"
                                       className={`hr-row-eye-btn ${revealedRowIds.has(String(item._id)) ? 'active' : ''}`}
                                       onClick={() => toggleRowSensitive(item)}
-                                      title={revealedRowIds.has(String(item._id)) ? 'Ẩn lại lương & SĐT dòng này' : 'Xem nhanh lương & SĐT dòng này'}
+                                      title={
+                                        hideSalaryForViewer
+                                          ? (revealedRowIds.has(String(item._id)) ? 'Ẩn lại SĐT & CCCD dòng này' : 'Xem nhanh SĐT & CCCD dòng này')
+                                          : (revealedRowIds.has(String(item._id)) ? 'Ẩn lại lương & SĐT dòng này' : 'Xem nhanh lương & SĐT dòng này')
+                                      }
                                     >
                                       <Icon name={revealedRowIds.has(String(item._id)) ? 'eyeOff' : 'eye'} size={15} />
                                     </button>

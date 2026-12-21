@@ -1598,7 +1598,25 @@ const getEmployeeHistory = async (req, res) => {
             action: { $in: ['EMPLOYEE_CREATED', 'EMPLOYEE_UPDATED', 'EMPLOYEE_RESIGNED'] }
         })
             .select('action actorUsername before after reason occurredAt').sort({ occurredAt: -1 }).limit(100).lean();
-        res.json({ data: history, createdAt: employee.createdAt });
+        const hideSalaryHistory = req.user?.role === 'hr' || (await isVicePrincipal(req));
+        const stripSalaryFields = (obj) => {
+            if (!obj || typeof obj !== 'object') return obj;
+            const copy = { ...obj };
+            delete copy.baseSalary;
+            delete copy.positionAllowance;
+            delete copy.lunchAllowance;
+            delete copy.salaryConfig;
+            delete copy.lowMonthlySalaryConfirmed;
+            return copy;
+        };
+        const safeHistory = hideSalaryHistory
+            ? history.map((entry) => ({
+                ...entry,
+                before: stripSalaryFields(entry.before),
+                after: stripSalaryFields(entry.after)
+            }))
+            : history;
+        res.json({ data: safeHistory, createdAt: employee.createdAt });
     } catch (error) {
         const status = error.statusCode || (error.name === 'InvalidTenantContextError' ? 403 : 500);
         res.status(status).json({ message: 'Không thể tải lịch sử hồ sơ' });
@@ -1614,6 +1632,9 @@ const createEmployee = async (req, res) => {
             return res.status(422).json({ message: 'Cấu hình lương (salaryConfig) phải là đối tượng hợp lệ' });
         }
         const data = pickEmployeeFields(body);
+        if (req.user?.role === 'hr') {
+            delete data.salaryConfig;
+        }
         normalizeProfileDates(data);
         await ensureReqTenantLoaded(req, tenantContext.tenantId);
 
@@ -1795,7 +1816,11 @@ const createEmployee = async (req, res) => {
             }], { session });
             return created;
         });
-        res.status(201).json({ message: 'Tạo nhân viên thành công', data: employee });
+        const createdRaw = employee?.toObject ? employee.toObject() : { ...employee };
+        res.status(201).json({
+            message: 'Tạo nhân viên thành công',
+            data: employeeView(createdRaw, req.user.role, { isVicePrincipalCaller: await isVicePrincipal(req) })
+        });
     } catch (error) {
         const status = resolveHrErrorStatus(error);
         const message = error.code === 11000
@@ -2200,7 +2225,11 @@ const updateEmployee = async (req, res) => {
                 logUnexpectedControllerError('Không gửi được cảnh báo giáo viên nghỉ/rời lớp:', err)
             );
         }
-        res.json({ message: 'Cập nhật nhân viên thành công', data: employee });
+        const updatedRaw = employee?.toObject ? employee.toObject() : { ...employee };
+        res.json({
+            message: 'Cập nhật nhân viên thành công',
+            data: employeeView(updatedRaw, req.user.role, { isVicePrincipalCaller: await isVicePrincipal(req) })
+        });
     } catch (error) {
         const status = resolveHrErrorStatus(error);
         const message = error.code === 11000
