@@ -214,14 +214,27 @@ const StudentSchema = new mongoose.Schema({
         enum: ['school_kitchen', 'bring_own_meal'],
         default: 'school_kitchen'
     },
-    // Xác nhận đồng thuận xử lý dữ liệu trẻ em của Cha/Mẹ/Người giám hộ (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP)
+    // Xác nhận đồng thuận xử lý dữ liệu trẻ em của Cha/Mẹ/Người giám hộ (Luật 91/2025/QH15 & Nghị định 356/2025/NĐ-CP — [P0-7])
     parentalConsent: {
         consented: { type: Boolean, default: false },
+        guardianName: { type: String, trim: true, maxlength: 120, default: '' },
+        guardianRelationship: {
+            type: String,
+            enum: ['father', 'mother', 'guardian', ''],
+            default: ''
+        },
+        consentMethod: {
+            type: String,
+            trim: true,
+            default: ''
+        },
         consentedAt: { type: Date, default: null },
+        evidenceFileUrl: { type: String, trim: true, maxlength: 1000, default: '' },
+        recordedByUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        recordedByName: { type: String, trim: true, maxlength: 120, default: '' },
         consentedByUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
         consentedByName: { type: String, trim: true, default: '' },
-        policyVersion: { type: String, trim: true, default: 'LUAT91-2025-ND356-2025' },
-        consentMethod: { type: String, trim: true, default: 'school_verified_form' }
+        policyVersion: { type: String, trim: true, default: 'LUAT91-2025-ND356-2025' }
     },
     disease: {
         name: String,

@@ -260,40 +260,10 @@ const validatePayload = (data, creating = false) => {
     }
 };
 
-const normalizeParentalConsentInput = (rawConsent, actorUser, existingConsent = null) => {
-    if (rawConsent === undefined) return existingConsent || undefined;
-    const isBoolTrue = rawConsent === true || rawConsent === 'true';
-    const isObjTrue = Boolean(rawConsent && typeof rawConsent === 'object' && rawConsent.consented === true);
-    const consented = isBoolTrue || isObjTrue;
-    if (!consented) {
-        return {
-            consented: false,
-            consentedAt: null,
-            consentedByUserId: null,
-            consentedByName: '',
-            policyVersion: 'LUAT91-2025-ND356-2025',
-            consentMethod: 'school_verified_form'
-        };
-    }
-    if (existingConsent?.consented && existingConsent?.consentedAt) {
-        return {
-            consented: true,
-            consentedAt: existingConsent.consentedAt,
-            consentedByUserId: existingConsent.consentedByUserId || actorUser?._id || null,
-            consentedByName: existingConsent.consentedByName || actorName(actorUser),
-            policyVersion: (typeof rawConsent === 'object' && rawConsent.policyVersion) || existingConsent.policyVersion || 'LUAT91-2025-ND356-2025',
-            consentMethod: (typeof rawConsent === 'object' && rawConsent.consentMethod) || existingConsent.consentMethod || 'school_verified_form'
-        };
-    }
-    return {
-        consented: true,
-        consentedAt: new Date(),
-        consentedByUserId: actorUser?._id || null,
-        consentedByName: actorName(actorUser),
-        policyVersion: (typeof rawConsent === 'object' && rawConsent.policyVersion) || 'LUAT91-2025-ND356-2025',
-        consentMethod: (typeof rawConsent === 'object' && rawConsent.consentMethod) || 'school_verified_form'
-    };
-};
+const {
+    normalizeParentalConsentInput,
+    buildExcelRowParentalConsent
+} = require('../services/parentalConsentService');
 const VALID_AGE_GROUPS = new Set(['6-12m', '1-2', '2-3', '3-4', '4-5', '5-6']);
 const QUOTA_COUNTED_STUDENT_STATUSES = new Set(['enrolled', 'temporarily_absent']);
 
@@ -502,7 +472,9 @@ const createStudent = async (req, res) => {
 
             const resolvedConsent = normalizeParentalConsentInput(
                 req.body?.parentalConsent ?? req.body?.guardianConsentConfirmed,
-                req.user
+                req.user,
+                null,
+                data.parents || []
             );
             const studentPayload = {
                 ...data,
@@ -664,7 +636,8 @@ const updateStudent = async (req, res) => {
                 updates.parentalConsent = normalizeParentalConsentInput(
                     updates.parentalConsent ?? req.body?.guardianConsentConfirmed,
                     req.user,
-                    currentInTx.parentalConsent
+                    currentInTx.parentalConsent,
+                    updates.parents || currentInTx.parents || []
                 );
             }
             if (Object.hasOwn(updates, 'studentCode')) {
@@ -1334,6 +1307,7 @@ const confirmExcelImport = async (req, res) => {
                 allergies: parsedData.allergies || [],
                 disease: parsedData.disease || {},
                 healthDeclarations: parsedData.healthDeclarations || undefined,
+                parentalConsent: rawItem.parentalConsent || parsedData.parentalConsent || undefined,
                 address: parsedData.address,
                 nationality: parsedData.nationality,
                 ethnicity: parsedData.ethnicity,
@@ -1590,18 +1564,8 @@ const confirmExcelImport = async (req, res) => {
                     ...(data.healthDeclarations ? { healthDeclarations: data.healthDeclarations } : {}),
                     classroomId: data.classroomId,
                     className: data.className,
-                    ...(req.body?.parentalConsent || req.body?.guardianConsentConfirmed
-                        ? {
-                            parentalConsent: {
-                                consented: true,
-                                consentedAt: now,
-                                consentedByUserId: req.user._id,
-                                consentedByName: actorFullName,
-                                policyVersion: 'LUAT91-2025-ND356-2025',
-                                consentMethod: 'excel_batch_verified'
-                            }
-                        }
-                        : {}),
+                    // [P0-7] Nhập từ Excel mặc định consented: false ("Chưa thu bằng chứng"), không gán tên người nhập file làm người đồng ý
+                    parentalConsent: buildExcelRowParentalConsent(data, req.user),
                     status: 'enrolled',
                     schoolYear: data.schoolYear || deriveSchoolYear(effectiveAdmissionDate),
                     admissionDate: effectiveAdmissionDate,

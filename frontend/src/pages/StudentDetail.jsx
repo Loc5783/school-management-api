@@ -739,11 +739,59 @@ export default function StudentDetail() {
                           ? 'Đã xác nhận không có bệnh lý lưu ý'
                           : 'Chưa khai báo'}
                     </p>
-                    <p style={{ fontSize: '15px', color: student.parentalConsent?.consented ? '#166534' : '#334155', fontWeight: 600 }}>
+                    <p
+                      style={{
+                        fontSize: '15px',
+                        color:
+                          student.parentalConsent?.consented &&
+                          student.parentalConsent?.consentMethod !== 'excel_batch_verified'
+                            ? '#166534'
+                            : '#92400E',
+                        fontWeight: 600
+                      }}
+                    >
                       <b>Đồng thuận xử lý dữ liệu (NĐ 356/2025):</b>{' '}
-                      {student.parentalConsent?.consented
-                        ? `✓ Đã xác nhận${student.parentalConsent.consentedAt ? ` lúc ${new Date(student.parentalConsent.consentedAt).toLocaleString('vi-VN')}` : ''}${student.parentalConsent.consentedByName ? ` (${student.parentalConsent.consentedByName})` : ''}`
-                        : 'Chưa ghi nhận thời điểm xác nhận trên máy chủ'}
+                      {(() => {
+                        const pc = student.parentalConsent || {};
+                        if (!pc.consented) {
+                          return 'Chưa thu bằng chứng đồng thuận của Cha/Mẹ/Người giám hộ';
+                        }
+                        if (pc.consentMethod === 'excel_batch_verified' && !pc.guardianName) {
+                          return `⚠ Ghi nhận gộp theo lô Excel cũ${pc.consentedByName ? ` (Người nhập: ${pc.consentedByName})` : ''} — Cần bổ sung phiếu ký của Cha/Mẹ`;
+                        }
+                        const relLabel =
+                          { father: 'Bố', mother: 'Mẹ', guardian: 'Người giám hộ' }[pc.guardianRelationship] ||
+                          'Phụ huynh';
+                        const methodLabel =
+                          {
+                            paper_enrollment_form: 'Phiếu nhập học bản giấy có chữ ký',
+                            parent_portal_online: 'Xác nhận trực tuyến trên Cổng Phụ huynh',
+                            electronic_signature: 'Biên bản / Chữ ký điện tử',
+                            school_verified_form: 'Phiếu xác nhận tại trường',
+                            excel_signed_evidence: 'Đối chiếu phiếu ký gốc'
+                          }[pc.consentMethod] || 'Phiếu xác nhận';
+                        const timeText = pc.consentedAt
+                          ? new Intl.DateTimeFormat('vi-VN', {
+                              timeZone: 'Asia/Ho_Chi_Minh',
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            }).format(new Date(pc.consentedAt))
+                          : '';
+                        const guardianText = pc.guardianName
+                          ? `${relLabel} ${pc.guardianName}`
+                          : (pc.consentedByName || 'Phụ huynh');
+                        return (
+                          <>
+                            ✓ Người đồng ý: <strong>{guardianText}</strong> · Hình thức: {methodLabel}
+                            {timeText ? ` · Thời điểm: ${timeText}` : ''}
+                            {pc.recordedByName ? ` · Nhân sự ghi nhận: ${pc.recordedByName}` : ''}
+                            {pc.evidenceFileUrl ? ` · Bằng chứng: ${pc.evidenceFileUrl}` : ''}
+                          </>
+                        );
+                      })()}
                     </p>
                     <p style={{ fontSize: '15.5px', color: '#0f172a' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
                   </article>

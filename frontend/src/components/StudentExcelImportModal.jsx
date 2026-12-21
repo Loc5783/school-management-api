@@ -331,7 +331,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
       }
       const payload = {
         classroomId: selectedClassId,
-        parentalConsent: true,
+        parentalConsent: false,
         students: previewData.rows
       };
 
@@ -799,7 +799,7 @@ export default function StudentExcelImportModal({ isOpen, onClose, defaultClassr
                           style={{ marginTop: '3px', accentColor: '#237B3D' }}
                         />
                         <span>
-                          <strong>Xác nhận Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP:</strong> Nhà trường cam kết toàn bộ hồ sơ trẻ em &amp; phụ huynh trong tệp Excel đã có sự đồng ý hợp pháp của Cha/Mẹ/Người giám hộ để quản lý điểm danh, y tế bán trú và cấp tài khoản Cổng Phụ huynh (lưu thời điểm xác nhận lên máy chủ).
+                          <strong>Xác nhận Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP:</strong> Nhà trường cam kết nhập danh sách đúng mục đích quản lý giáo dục mầm non. Các hồ sơ nhập từ Excel mặc định mang trạng thái <strong>&quot;Chưa thu bằng chứng đồng thuận&quot;</strong> (không tự gán tên người nhập file làm người đồng ý); nhà trường hoặc phụ huynh sẽ ghi nhận từng phiếu đồng thuận của Cha/Mẹ trên hồ sơ trẻ.
                         </span>
                       </label>
                     </div>

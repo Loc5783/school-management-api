@@ -5,6 +5,7 @@ import AppShell from "../components/AppShell";
 import PageBackBar from "../components/PageBackBar";
 import Icon from "../components/Icon";
 import StudentExcelImportModal from "../components/StudentExcelImportModal";
+import ParentalConsentFields from "../components/students/ParentalConsentFields";
 import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
 import { toVietnamDateInput } from "../utils/dateHelpers";
@@ -124,7 +125,13 @@ export default function StudentForm() {
   const [excelImported, setExcelImported] = useState(false);
   const editing = Boolean(id);
   const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
-  const [hadExistingConsent, setHadExistingConsent] = useState(false);
+  const [consentDetails, setConsentDetails] = useState({
+    guardianName: "",
+    guardianRelationship: "mother",
+    consentMethod: "paper_enrollment_form",
+    consentedDate: "",
+    evidenceFileUrl: ""
+  });
   const [hasSpecialDietOrAllergy, setHasSpecialDietOrAllergy] = useState(false);
   const [confirmedNoAllergy, setConfirmedNoAllergy] = useState(false);
   const [confirmedNoMedical, setConfirmedNoMedical] = useState(false);
@@ -207,9 +214,22 @@ export default function StudentForm() {
         const existingParents = Array.isArray(data.parents) ? data.parents : [];
         const p1 = existingParents[0] || {};
         const p2 = existingParents[1] || {};
-        if (data.parentalConsent?.consented) {
+        if (data.parentalConsent?.consented && data.parentalConsent?.consentMethod !== "excel_batch_verified") {
           setGuardianConsentConfirmed(true);
-          setHadExistingConsent(true);
+          setConsentDetails({
+            guardianName: data.parentalConsent.guardianName || p1.fullName || "",
+            guardianRelationship: data.parentalConsent.guardianRelationship || p1.relationship || "mother",
+            consentMethod: data.parentalConsent.consentMethod || "paper_enrollment_form",
+            consentedDate: data.parentalConsent.consentedAt ? toDate(data.parentalConsent.consentedAt) : "",
+            evidenceFileUrl: data.parentalConsent.evidenceFileUrl || ""
+          });
+        } else {
+          setGuardianConsentConfirmed(false);
+          setConsentDetails((prev) => ({
+            ...prev,
+            guardianName: p1.fullName || "",
+            guardianRelationship: p1.relationship || "mother"
+          }));
         }
         const existingDietList = cleanDietary.dietaryRestrictions;
         const hasExistingSpecialDiet =
@@ -409,18 +429,29 @@ export default function StudentForm() {
           phone: form.emergencyPhone.trim() || fallbackParent?.phone || "",
         };
       }
-      if (!editing && !guardianConsentConfirmed) {
-        setError(
-          "Vui lòng tích xác nhận Nhà trường đã nhận được sự đồng ý của Cha/Mẹ/Người giám hộ về xử lý dữ liệu trẻ em theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định 356/2025/NĐ-CP."
-        );
-        setSaving(false);
-        return;
-      }
       if (guardianConsentConfirmed) {
+        const effectiveGuardian =
+          String(consentDetails.guardianName || form.parent1FullName || form.parent2FullName || "").trim();
+        if (!effectiveGuardian) {
+          setError("Vui lòng nhập họ tên Cha/Mẹ hoặc Người giám hộ đã ký đồng thuận xử lý dữ liệu của trẻ.");
+          setSaving(false);
+          return;
+        }
         data.parentalConsent = {
           consented: true,
-          policyVersion: "LUAT91-2025-ND356-2025",
-          consentMethod: "school_verified_form",
+          guardianName: effectiveGuardian,
+          guardianRelationship: consentDetails.guardianRelationship || form.parent1Relationship || "mother",
+          consentMethod: consentDetails.consentMethod || "paper_enrollment_form",
+          ...(consentDetails.consentedDate
+            ? { consentedAt: new Date(`${consentDetails.consentedDate}T09:00:00+07:00`).toISOString() }
+            : {}),
+          evidenceFileUrl: String(consentDetails.evidenceFileUrl || "").trim(),
+          policyVersion: "LUAT91-2025-ND356-2025"
+        };
+      } else {
+        data.parentalConsent = {
+          consented: false,
+          policyVersion: "LUAT91-2025-ND356-2025"
         };
       }
       if (editing) {
@@ -1084,39 +1115,17 @@ export default function StudentForm() {
                 onChange={(e) => set("notes", e.target.value)}
               />
             </label>
-            {(!editing || !hadExistingConsent) && (
-              <label
-                className="form-wide"
-                style={{
-                  display: "flex",
-                  flexDirection: "row",
-                  alignItems: "flex-start",
-                  gap: "10px",
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  background: "#EFFBD9",
-                  border: "1px solid #C5E4B3",
-                  fontSize: "13px",
-                  lineHeight: 1.55,
-                  color: "#1E293B",
-                  cursor: "pointer"
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={guardianConsentConfirmed}
-                  onChange={(e) => {
-                    setGuardianConsentConfirmed(e.target.checked);
-                    if (e.target.checked && error) setError("");
-                  }}
-                  style={{ width: "auto", marginTop: "3px", accentColor: "#237B3D" }}
-                />
-                <span>
-                  <strong>Xác nhận đồng thuận dữ liệu trẻ em &amp; phụ huynh (Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định 356/2025/NĐ-CP &amp; Luật Trẻ em 2016):</strong>{" "}
-                  Nhà trường xác nhận đã thông báo mục đích xử lý dữ liệu (điểm danh, chăm sóc bán trú, cảnh báo dị ứng, đón trả trẻ) và nhận được sự đồng ý của Cha/Mẹ/Người giám hộ; hệ thống lưu trữ thời điểm xác nhận và người ghi nhận trên máy chủ phục vụ kiểm chứng pháp lý.
-                </span>
-              </label>
-            )}
+            <ParentalConsentFields
+              consented={guardianConsentConfirmed}
+              onToggleConsented={(checked) => {
+                setGuardianConsentConfirmed(checked);
+                if (error) setError("");
+              }}
+              details={consentDetails}
+              onChangeDetails={setConsentDetails}
+              fallbackGuardianName={form.parent1FullName || form.parent2FullName || ""}
+              fallbackRelationship={form.parent1Relationship || "mother"}
+            />
           </div>
           <div className="form-actions">
             <button
@@ -1129,7 +1138,7 @@ export default function StudentForm() {
             </button>
             <button
               className="button button-primary"
-              disabled={saving || loadingInitial || (!editing && !guardianConsentConfirmed)}
+              disabled={saving || loadingInitial}
             >
               {loadingInitial ? "Đang tải hồ sơ..." : saving ? "Đang lưu..." : "Lưu hồ sơ học sinh"}
             </button>
