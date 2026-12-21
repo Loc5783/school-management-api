@@ -6,6 +6,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import AdHocPickerFields from './pickup/AdHocPickerFields';
+import {
+  EMPTY_ADHOC_PICKER_DRAFT,
+  validateAdHocPickerDraft
+} from './pickup/adHocPickerValidation';
 import {
   MORNING_AND_LATE_NOTE_CHIPS,
   formatClockHHhMM,
@@ -185,8 +190,8 @@ export function PresentStudentCard({
         : [];
 
   const [selectedPickerKey, setSelectedPickerKey] = useState(pickerCandidates[0]?.key || '__custom__');
-  const [customPickerName, setCustomPickerName] = useState('');
-  const [customPickerRel, setCustomPickerRel] = useState('Người thân');
+  const [adHocDraft, setAdHocDraft] = useState(EMPTY_ADHOC_PICKER_DRAFT);
+  const [adHocError, setAdHocError] = useState('');
 
   const menuBtnRef = useRef(null);
   const portalMenuRef = useRef(null);
@@ -251,11 +256,23 @@ export function PresentStudentCard({
 
   const submitHandover = async () => {
     const chosen = pickerCandidates.find((c) => c.key === selectedPickerKey) || null;
-    if (!chosen && !customPickerName.trim()) return;
+    if (!chosen) {
+      const errMsg = validateAdHocPickerDraft(adHocDraft);
+      if (errMsg) {
+        setAdHocError(errMsg);
+        return;
+      }
+    }
+    setAdHocError('');
     await onCheckoutStudent(student, record, {
       chosenOption: chosen,
-      customFullName: customPickerName.trim(),
-      customRelationship: customPickerRel.trim() || 'Người thân'
+      isAdHocPicker: !chosen,
+      customFullName: adHocDraft.fullName.trim(),
+      customPhone: adHocDraft.phone.trim(),
+      customRelationship: (adHocDraft.relationship || 'Người thân').trim(),
+      parentVerified: Boolean(adHocDraft.parentVerified),
+      parentVerificationMethod: adHocDraft.parentVerificationMethod || 'phone_call',
+      parentVerificationNote: adHocDraft.parentVerificationNote.trim()
     });
     setHandoverOpen(false);
   };
@@ -504,20 +521,19 @@ export function PresentStudentCard({
             </button>
           </div>
           {selectedPickerKey === '__custom__' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 6 }}>
-              <input
-                placeholder="Họ tên người đón *"
-                value={customPickerName}
-                onChange={(e) => setCustomPickerName(e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: 7, border: '1px solid #D9CEB4', fontSize: 12 }}
+            <>
+              <AdHocPickerFields
+                compact
+                value={adHocDraft}
+                onChange={(next) => {
+                  setAdHocDraft(next);
+                  if (adHocError) setAdHocError('');
+                }}
               />
-              <input
-                placeholder="Quan hệ (Ông/Bà/Cô...)"
-                value={customPickerRel}
-                onChange={(e) => setCustomPickerRel(e.target.value)}
-                style={{ padding: '6px 8px', borderRadius: 7, border: '1px solid #D9CEB4', fontSize: 12 }}
-              />
-            </div>
+              {adHocError && (
+                <small style={{ color: '#B91C1C', fontWeight: 700, fontSize: 11.5 }}>{adHocError}</small>
+              )}
+            </>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button
@@ -530,7 +546,7 @@ export function PresentStudentCard({
             <button
               type="button"
               className="akb-picker-chip selected"
-              disabled={selectedPickerKey === '__custom__' && !customPickerName.trim()}
+              disabled={selectedPickerKey === '__custom__' && Boolean(validateAdHocPickerDraft(adHocDraft))}
               onClick={submitHandover}
             >
               ✓ Xác nhận trả trẻ

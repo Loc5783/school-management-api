@@ -45,6 +45,12 @@ const {
   getWorkDateRange,
   isValidWorkDate
 } = require('../utils/dateHelpers');
+const {
+  computePickupRosterSummary,
+  validateMorningAttendanceBeforePickup,
+  validateAdHocPickerInput,
+  recordPickupSafetyAuditLogs
+} = require('../services/pickupSafetyGuardService');
 
 const PARENT_RELATIONSHIP_LABEL = {
   father: 'Bố',
@@ -661,12 +667,7 @@ const getClassroomPickupRoster = async (req, res) => {
       data: {
         classroom,
         pickupDate,
-        summary: {
-          totalStudents: roster.length,
-          presentCount,
-          departedCount,
-          waitingCount: Math.max(0, (presentCount || roster.length) - departedCount)
-        },
+        summary: computePickupRosterSummary(roster),
         roster
       }
     });
@@ -740,34 +741,36 @@ const directHandover = async (req, res) => {
         throw fail('Học sinh đã được xác nhận đón về trước đó trong ngày hôm nay', 409);
       }
 
-      // Kiểm tra trạng thái điểm danh sáng nay: chặn trả nhầm trẻ đang nghỉ phép/vắng trừ khi giáo viên xác nhận bé có đi học thực tế
+      // [P0-5] Bắt buộc trẻ phải có điểm danh có mặt sáng nay (hoặc ghi nhận qua cổng đến trường);
+      // nếu chưa điểm danh / đang ghi vắng mặt thì API chặn 409 trừ khi có bổ sung điểm danh kèm lý do hợp lệ.
       const { start, end } = getWorkDateRange(pickupDate, DEFAULT_SCHOOL_TIMEZONE);
-      const todayAttendance = await StudentAttendance.findOne({
-        ...tenantFilter,
-        studentId: student._id,
-        $or: [
-          { attendanceDateKey: pickupDate },
-          { attendDate: { $gte: start, $lt: end } }
-        ]
-      })
-        .select('status checkInTime')
-        .session(session)
-        .lean();
+      const [todayAttendance, arrivalGateEvent] = await Promise.all([
+        StudentAttendance.findOne({
+          ...tenantFilter,
+          studentId: student._id,
+          $or: [
+            { attendanceDateKey: pickupDate },
+            { attendDate: { $gte: start, $lt: end } }
+          ]
+        })
+          .select('status checkInTime note')
+          .session(session)
+          .lean(),
+        StudentGateEvent.exists({
+          ...tenantFilter,
+          studentId: student._id,
+          gateDate: pickupDate,
+          direction: 'arrival'
+        }).session(session)
+      ]);
 
-      const forceAbsentHandover = req.body?.forceAbsentHandover === true;
+      const supplementaryCheck = validateMorningAttendanceBeforePickup({
+        todayAttendance,
+        hasArrivalGateEvent: Boolean(arrivalGateEvent),
+        supplementaryAttendance: req.body?.supplementaryAttendance || null
+      });
 
-      if (
-        todayAttendance &&
-        ['absent', 'absent_permission', 'absent_no_permission'].includes(todayAttendance.status) &&
-        !forceAbsentHandover
-      ) {
-        throw fail(
-          'Học sinh đang được điểm danh Vắng mặt / Nghỉ có phép hôm nay. Nếu bé có đến lớp thực tế, vui lòng xác nhận bàn giao.',
-          409
-        );
-      }
-
-      // Bước 1: Xác định thông tin người đón từ danh sách Bố/Mẹ/Ủy quyền, lịch đặt trước hoặc nhập tay
+      // Bước 1: Xác định thông tin người đón từ danh sách Bố/Mẹ/Ủy quyền, lịch đặt trước hoặc "Nhập người đón khác"
       const options = buildStudentPickerOptions(student);
       const scheduledRecord = await PickupRecord.findOne({
         ...tenantFilter,
@@ -776,21 +779,43 @@ const directHandover = async (req, res) => {
         status: 'scheduled'
       }).session(session);
 
+      const explicitAdHoc =
+        req.body?.isAdHocPicker === true ||
+        String(pickerKey).trim() === '__CUSTOM__' ||
+        String(pickerKey).trim() === '__custom__';
+
       let chosen = null;
-      if (pickerId && isValidObjectId(pickerId)) {
-        chosen = options.find((opt) => opt.pickerId === String(pickerId)) || null;
+      let adHocPickerData = null;
+
+      if (!explicitAdHoc) {
+        if (pickerId && isValidObjectId(pickerId)) {
+          chosen = options.find((opt) => opt.pickerId === String(pickerId)) || null;
+        }
+        if (!chosen && pickerKey) {
+          chosen = options.find((opt) => opt.key === String(pickerKey)) || null;
+        }
+        if (!chosen && pickerFullName) {
+          const cleanLookupName = String(pickerFullName).trim().toLowerCase();
+          chosen = options.find((opt) => opt.fullName.toLowerCase() === cleanLookupName) || null;
+        }
       }
-      if (!chosen && pickerKey) {
-        chosen = options.find((opt) => opt.key === String(pickerKey)) || null;
-      }
-      if (!chosen && pickerFullName) {
-        const cleanName = String(pickerFullName).trim();
-        if (cleanName.length < 2) throw fail('Vui lòng nhập họ tên người đón hợp lệ');
+
+      if (!chosen && (explicitAdHoc || pickerFullName)) {
+        adHocPickerData = validateAdHocPickerInput(
+          {
+            ...req.body,
+            pickerFullName,
+            pickerPhone,
+            pickerRelationship
+          },
+          req.user
+        );
         chosen = {
           pickerId: '',
-          fullName: cleanName,
-          phone: String(pickerPhone || '').trim(),
-          relationship: String(pickerRelationship || 'Người thân').trim()
+          fullName: adHocPickerData.fullName,
+          phone: adHocPickerData.phone,
+          relationship: adHocPickerData.relationship,
+          isAdHoc: true
         };
       }
       if (!chosen && scheduledRecord?.picker?.fullName) {
@@ -830,17 +855,30 @@ const directHandover = async (req, res) => {
       const resolvedClassName = String(student.currentClassName || student.className || '').trim() || 'Lớp học';
       const resolvedStudentCode = String(student.studentCode || '').trim() || 'HS';
 
+      const effectiveNote = adHocPickerData
+        ? [
+            cleanNote,
+            `[Xác thực PH - ${adHocPickerData.parentVerification.methodLabel}]: ${adHocPickerData.parentVerification.note}`
+          ]
+            .filter(Boolean)
+            .join(' | ')
+            .slice(0, 500)
+        : cleanNote;
+
       // Bước 3: Nếu phụ huynh đã đặt lịch trước hôm nay thì cập nhật bản ghi đó (thay mới hoàn toàn picker nếu đổi người đón), ngược lại tạo mới
       let savedRecord = null;
       if (scheduledRecord) {
         if (!chosen.preserveScheduledPicker) {
-          scheduledRecord.authorizationMethod = 'registered';
+          scheduledRecord.authorizationMethod = adHocPickerData ? 'parent_verified_adhoc' : 'registered';
           scheduledRecord.picker = {
             pickerId: resolvedPickerObjectId,
             fullName: chosen.fullName,
             phone: chosen.phone || '',
             relationship: chosen.relationship || 'Phụ huynh'
           };
+          if (adHocPickerData) {
+            scheduledRecord.parentVerification = adHocPickerData.parentVerification;
+          }
         }
         scheduledRecord.classroomId = scheduledRecord.classroomId || student.classroomId;
         scheduledRecord.className = String(scheduledRecord.className || '').trim() || resolvedClassName;
@@ -848,7 +886,7 @@ const directHandover = async (req, res) => {
         scheduledRecord.confirmedBy = req.user._id;
         scheduledRecord.confirmedByName = staffDisplayName;
         scheduledRecord.confirmedAt = now;
-        scheduledRecord.confirmationNote = cleanNote;
+        scheduledRecord.confirmationNote = effectiveNote;
         await scheduledRecord.save(sessionOpt);
         savedRecord = scheduledRecord;
       } else {
@@ -864,9 +902,10 @@ const directHandover = async (req, res) => {
               requesterName: chosen.fullName,
               pickupDate,
               expectedPickupTime: '',
-              note: cleanNote,
+              note: effectiveNote,
               pickupCode: createPickupCode(),
-              authorizationMethod: 'registered',
+              authorizationMethod: adHocPickerData ? 'parent_verified_adhoc' : 'registered',
+              ...(adHocPickerData ? { parentVerification: adHocPickerData.parentVerification } : {}),
               picker: {
                 pickerId: resolvedPickerObjectId,
                 fullName: chosen.fullName,
@@ -877,7 +916,7 @@ const directHandover = async (req, res) => {
               confirmedBy: req.user._id,
               confirmedByName: staffDisplayName,
               confirmedAt: now,
-              confirmationNote: cleanNote
+              confirmationNote: effectiveNote
             }
           ],
           sessionOpt
@@ -910,18 +949,26 @@ const directHandover = async (req, res) => {
 
       const skipAfternoonSnack = Boolean(req.body?.skipAfternoonSnack);
       const resolvedPickerLabel = `${chosen.fullName}${chosen.relationship ? ` (${chosen.relationship})` : ''}`;
+      const supplementaryNote = supplementaryCheck.requiresSupplementaryWrite
+        ? `[Bổ sung điểm danh]: ${supplementaryCheck.reason}`
+        : '';
+
       if (todayAttendance) {
         const attSet = {
           checkOutTime: now,
           pickerName: resolvedPickerLabel,
           ...(skipAfternoonSnack ? { skipAfternoonSnack: true } : {})
         };
-        if (['absent', 'absent_permission', 'absent_no_permission'].includes(todayAttendance.status) && forceAbsentHandover) {
-          attSet.status = 'present';
-          attSet.checkInTime = todayAttendance.checkInTime || createDateTime(pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE);
+        if (supplementaryCheck.requiresSupplementaryWrite) {
+          attSet.status = supplementaryCheck.nextStatus;
+          attSet.checkInTime =
+            todayAttendance.checkInTime ||
+            createDateTime(pickupDate, supplementaryCheck.checkInClock || '07:45', DEFAULT_SCHOOL_TIMEZONE);
+          attSet.note = [todayAttendance.note, supplementaryNote].filter(Boolean).join(' | ').slice(0, 500);
         }
         await StudentAttendance.updateOne({ _id: todayAttendance._id }, { $set: attSet }, sessionOpt);
       } else if (student.classroomId) {
+        const resolvedCheckInClock = supplementaryCheck.checkInClock || '07:45';
         await StudentAttendance.findOneAndUpdate(
           {
             ...tenantFilter,
@@ -930,11 +977,12 @@ const directHandover = async (req, res) => {
           },
           {
             $set: {
-              status: 'present',
+              status: supplementaryCheck.nextStatus || 'present',
               checkOutTime: now,
               pickerName: resolvedPickerLabel,
               recordedBy: req.user._id,
               recordedByName: staffDisplayName,
+              ...(supplementaryNote ? { note: supplementaryNote.slice(0, 500) } : {}),
               ...(skipAfternoonSnack ? { skipAfternoonSnack: true } : {})
             },
             $setOnInsert: {
@@ -945,13 +993,23 @@ const directHandover = async (req, res) => {
               className: student.currentClassName || student.className || 'Chưa phân lớp',
               attendDate: start,
               attendanceDateKey: pickupDate,
-              checkInTime: createDateTime(pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE),
+              checkInTime: createDateTime(pickupDate, resolvedCheckInClock, DEFAULT_SCHOOL_TIMEZONE),
               attendanceMethod: 'manual'
             }
           },
           { upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
         );
       }
+
+      await recordPickupSafetyAuditLogs({
+        tenantId,
+        actorUser: req.user,
+        student,
+        pickupRecord: savedRecord,
+        supplementaryCheck,
+        adHocPickerData,
+        sessionOpt
+      });
 
       // Bước 5: Gửi thông báo cho toàn bộ tài khoản Phụ huynh của bé (cả Bố & Mẹ)
       if (parentUsers.length > 0) {
@@ -1464,14 +1522,26 @@ const confirmPickupRecord = async (req, res) => {
       const departure = await StudentGateEvent.findOne({ ...tenantFilter, studentId: record.studentId, gateDate: record.pickupDate, direction: 'departure' }).session(session);
       if (departure) throw fail('Học sinh đã được ghi nhận rời trường trong ngày này', 409);
       const { start, end } = getWorkDateRange(record.pickupDate, DEFAULT_SCHOOL_TIMEZONE);
-      const todayAtt = await StudentAttendance.findOne({
-        ...tenantFilter,
-        studentId: record.studentId,
-        $or: [{ attendanceDateKey: record.pickupDate }, { attendDate: { $gte: start, $lt: end } }]
-      }).select('status').session(session);
-      if (todayAtt && ['absent', 'absent_permission'].includes(todayAtt.status) && req.body?.forceAbsentHandover !== true) {
-        throw fail('Học sinh đang được điểm danh Vắng mặt hôm nay. Vui lòng kiểm tra lại điểm danh hoặc xác nhận bàn giao ngoại lệ.', 409);
-      }
+      const [todayAtt, arrivalGateEvt] = await Promise.all([
+        StudentAttendance.findOne({
+          ...tenantFilter,
+          studentId: record.studentId,
+          $or: [{ attendanceDateKey: record.pickupDate }, { attendDate: { $gte: start, $lt: end } }]
+        })
+          .select('status checkInTime note')
+          .session(session),
+        StudentGateEvent.exists({
+          ...tenantFilter,
+          studentId: record.studentId,
+          gateDate: record.pickupDate,
+          direction: 'arrival'
+        }).session(session)
+      ]);
+      const confirmSupplementaryCheck = validateMorningAttendanceBeforePickup({
+        todayAttendance: todayAtt,
+        hasArrivalGateEvent: Boolean(arrivalGateEvt),
+        supplementaryAttendance: req.body?.supplementaryAttendance || null
+      });
       const resolvedClassName = String(record.className || student.currentClassName || student.className || '').trim() || 'Lớp học';
       const resolvedStudentCode = String(student.studentCode || '').trim() || 'HS';
       record.classroomId = resolvedClassroomId;
@@ -1480,17 +1550,24 @@ const confirmPickupRecord = async (req, res) => {
       await record.save(sessionOpt);
       await StudentGateEvent.create([{ ...(tenantId ? { tenantId } : {}), studentId: record.studentId, studentName: record.studentName, studentCode: resolvedStudentCode, classroomId: resolvedClassroomId, className: resolvedClassName, gateDate: record.pickupDate, direction: 'departure', occurredAt: record.confirmedAt, method: 'pickup', note: record.confirmationNote, pickupRecordId: record._id, recordedBy: req.user._id, recordedByName: actorName(req.user) }], sessionOpt);
       const confirmPickerLabel = `${record.picker.fullName}${record.picker.relationship ? ` (${record.picker.relationship})` : ''}`;
+      const confirmSupNote = confirmSupplementaryCheck.requiresSupplementaryWrite
+        ? `[Bổ sung điểm danh]: ${confirmSupplementaryCheck.reason}`
+        : '';
       if (todayAtt) {
         const confirmAttSet = {
           checkOutTime: record.confirmedAt,
           pickerName: confirmPickerLabel
         };
-        if (['absent', 'absent_permission'].includes(todayAtt.status) && req.body?.forceAbsentHandover === true) {
-          confirmAttSet.status = 'present';
-          confirmAttSet.checkInTime = createDateTime(record.pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE);
+        if (confirmSupplementaryCheck.requiresSupplementaryWrite) {
+          confirmAttSet.status = confirmSupplementaryCheck.nextStatus;
+          confirmAttSet.checkInTime =
+            todayAtt.checkInTime ||
+            createDateTime(record.pickupDate, confirmSupplementaryCheck.checkInClock || '07:45', DEFAULT_SCHOOL_TIMEZONE);
+          confirmAttSet.note = [todayAtt.note, confirmSupNote].filter(Boolean).join(' | ').slice(0, 500);
         }
         await StudentAttendance.updateOne({ _id: todayAtt._id }, { $set: confirmAttSet }, sessionOpt);
       } else if (record.classroomId) {
+        const resolvedClock = confirmSupplementaryCheck.checkInClock || '07:45';
         await StudentAttendance.findOneAndUpdate(
           {
             ...tenantFilter,
@@ -1499,11 +1576,12 @@ const confirmPickupRecord = async (req, res) => {
           },
           {
             $set: {
-              status: 'present',
+              status: confirmSupplementaryCheck.nextStatus || 'present',
               checkOutTime: record.confirmedAt,
               pickerName: confirmPickerLabel,
               recordedBy: req.user._id,
-              recordedByName: actorName(req.user)
+              recordedByName: actorName(req.user),
+              ...(confirmSupNote ? { note: confirmSupNote.slice(0, 500) } : {})
             },
             $setOnInsert: {
               ...(tenantId ? { tenantId } : {}),
@@ -1513,13 +1591,22 @@ const confirmPickupRecord = async (req, res) => {
               className: record.className || 'Chưa phân lớp',
               attendDate: start,
               attendanceDateKey: record.pickupDate,
-              checkInTime: createDateTime(record.pickupDate, '07:30', DEFAULT_SCHOOL_TIMEZONE),
+              checkInTime: createDateTime(record.pickupDate, resolvedClock, DEFAULT_SCHOOL_TIMEZONE),
               attendanceMethod: 'manual'
             }
           },
           { upsert: true, setDefaultsOnInsert: true, ...(sessionOpt || {}) }
         );
       }
+      await recordPickupSafetyAuditLogs({
+        tenantId,
+        actorUser: req.user,
+        student: { ...student.toObject(), fullName: record.studentName },
+        pickupRecord: record,
+        supplementaryCheck: confirmSupplementaryCheck,
+        adHocPickerData: null,
+        sessionOpt
+      });
       const linkedParents = await User.find({
         ...tenantFilter,
         role: 'parent',

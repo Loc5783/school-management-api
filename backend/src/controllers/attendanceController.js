@@ -1075,6 +1075,12 @@ const updateAttendance = async (req, res) => {
                 });
             }
         }
+        const effectiveStatusForCheckout = updates.status || record.status;
+        if (updates.checkOutTime && !['present', 'late'].includes(effectiveStatusForCheckout)) {
+            return res.status(409).json({
+                message: 'Không thể ghi nhận giờ trả trẻ khi học sinh chưa được điểm danh có mặt trong ngày.'
+            });
+        }
 
         // Ghi giờ đến tự động khi cô chuyển trạng thái sang có mặt / đi muộn mà chưa có checkInTime
         if (updates.status && !Object.hasOwn(req.body, 'checkInTime')) {

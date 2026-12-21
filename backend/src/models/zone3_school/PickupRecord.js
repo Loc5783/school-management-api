@@ -23,7 +23,19 @@ const PickupRecordSchema = new mongoose.Schema({
     vehicleType: { type: String, trim: true, maxlength: 80, default: '' },
     vehiclePlate: { type: String, trim: true, uppercase: true, maxlength: 20, default: '' }
   },
-  authorizationMethod: { type: String, enum: ['registered', 'otp'], default: 'registered' },
+  authorizationMethod: {
+    type: String,
+    enum: ['registered', 'otp', 'parent_verified_adhoc'],
+    default: 'registered'
+  },
+  parentVerification: {
+    verified: { type: Boolean, default: false },
+    method: { type: String, trim: true, maxlength: 40, default: '' },
+    note: { type: String, trim: true, maxlength: 300, default: '' },
+    verifiedAt: { type: Date, default: null },
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    verifiedByName: { type: String, trim: true, maxlength: 120, default: '' }
+  },
   otpChallengeId: { type: mongoose.Schema.Types.ObjectId, ref: 'PickupOtpChallenge', default: null },
   pickupCode: { type: String, trim: true, uppercase: true, maxlength: 32 },
   note: { type: String, trim: true, maxlength: 500, default: '' },

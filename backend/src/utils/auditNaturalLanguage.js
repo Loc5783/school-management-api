@@ -99,6 +99,9 @@ const ACTION_TITLES = {
   STUDENT_PROFILE_CHANGE_REQUESTED: 'Phụ huynh gửi yêu cầu chỉnh sửa hồ sơ học sinh',
   STUDENT_PROFILE_CHANGE_APPROVED: 'Duyệt yêu cầu cập nhật hồ sơ học sinh từ phụ huynh',
   STUDENT_PROFILE_CHANGE_REJECTED: 'Từ chối yêu cầu cập nhật hồ sơ học sinh',
+  ADHOC_PICKER_HANDOVER_VERIFIED: 'Xác thực Phụ huynh & bàn giao trẻ cho người đón khác',
+  SUPPLEMENTARY_MORNING_CHECKIN_ON_PICKUP: 'Bổ sung điểm danh sáng kèm lý do khi trả trẻ',
+  MENU_SELF_APPROVED_WITH_REASON: 'Tự phê duyệt thực đơn tuần kèm giải trình trách nhiệm',
 
   // Tài chính & Cài đặt trường & Máy chấm công
   FEE_SCHEDULE_IMPORTED: 'Nhập biểu phí thu đầu năm / định kỳ từ Excel',

@@ -5,6 +5,13 @@ import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import StudentPagination from '../components/StudentPagination';
+import AdHocPickerFields from '../components/pickup/AdHocPickerFields';
+import {
+  EMPTY_ADHOC_PICKER_DRAFT,
+  validateAdHocPickerDraft
+} from '../components/pickup/adHocPickerValidation';
+import SupplementaryAttendanceModal from '../components/pickup/SupplementaryAttendanceModal';
+import { createBulkAttendance } from '../api/attendance';
 import api from '../api/axiosConfig';
 import { getStoredUser } from '../utils/storage';
 import { PICKER_RELATION_OPTIONS, VEHICLE_TYPE_OPTIONS, formatPickerRelationLabel } from '../utils/preschoolOptions';
@@ -98,6 +105,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   const [selectedPickerByStudent, setSelectedPickerByStudent] = useState({});
   const [customPickerByStudent, setCustomPickerByStudent] = useState({});
   const [handoverStudentId, setHandoverStudentId] = useState('');
+  const [supplementaryModalStudent, setSupplementaryModalStudent] = useState(null);
   const recordsReqRef = useRef(0);
   const studentsRef = useRef(students);
 
@@ -298,14 +306,15 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
   }, [selected]);
 
   // Khóa cuộn trang bên ngoài và hỗ trợ phím Esc cho cả 3 hộp thoại Modal trong màn hình Đón trả trẻ
-  const hasActiveModal = Boolean(confirmationRecord || showOtpModal || pickerToRemove != null);
+  const hasActiveModal = Boolean(confirmationRecord || showOtpModal || pickerToRemove != null || supplementaryModalStudent);
   useEffect(() => {
     if (!hasActiveModal) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleEsc = (e) => {
-      if (e.key !== 'Escape' || state.saving) return;
-      if (confirmationRecord) setConfirmationRecord(null);
+      if (e.key !== 'Escape' || state.saving || handoverStudentId) return;
+      if (supplementaryModalStudent) setSupplementaryModalStudent(null);
+      else if (confirmationRecord) setConfirmationRecord(null);
       else if (showOtpModal) setShowOtpModal(false);
       else if (pickerToRemove != null) setPickerToRemove(null);
     };
@@ -314,29 +323,33 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [hasActiveModal, confirmationRecord, showOtpModal, pickerToRemove, state.saving]);
+  }, [hasActiveModal, confirmationRecord, showOtpModal, pickerToRemove, supplementaryModalStudent, state.saving, handoverStudentId]);
 
-  const handleDirectHandover = async (rosterItem) => {
+  const handleDirectHandover = async (rosterItem, supplementaryAttendance = null) => {
     const sid = String(rosterItem.studentId);
     if (handoverStudentId) return;
-    const optionsList = Array.isArray(rosterItem?.pickerOptions) ? rosterItem.pickerOptions : [];
-    const chosenKey = selectedPickerByStudent[sid] || optionsList[0]?.key || CUSTOM_PICKER_KEY;
-    const chosenOption = optionsList.find((opt) => opt.key === chosenKey);
-    const customInfo = customPickerByStudent[sid] || { fullName: '', relationship: 'Người thân', phone: '' };
 
-    if (chosenKey === CUSTOM_PICKER_KEY && !String(customInfo.fullName || '').trim()) {
-      setState((old) => ({ ...old, error: `Vui lòng nhập họ tên người đón cho bé ${rosterItem.fullName}.`, success: '' }));
+    // [P0-5] Không cho phép trả trẻ khi bé chưa được điểm danh sáng (hoặc đang ghi vắng):
+    // bắt buộc mở hộp thoại bổ sung điểm danh kèm lý do trước.
+    if (!rosterItem.isPresentToday && !supplementaryAttendance?.confirmed) {
+      setSupplementaryModalStudent(rosterItem);
       return;
     }
 
-    // Cảnh báo an toàn nếu buổi sáng bé đang được ghi nhận Vắng mặt / Nghỉ có phép nhưng buổi chiều bấm Trả trẻ
-    let confirmedAbsentOverride = false;
-    if (rosterItem.attendanceStatus === 'absent' || rosterItem.attendanceStatus === 'absent_permission') {
-      const ok = (await confirmAction(
-        `Lưu ý: Bé ${rosterItem.fullName} sáng nay đang được ghi nhận "${attendanceBadgeText[rosterItem.attendanceStatus]}". Bạn có chắc chắn bé có mặt tại lớp và xác nhận trả trẻ không?`
-      ));
-      if (!ok) return;
-      confirmedAbsentOverride = true;
+    const optionsList = Array.isArray(rosterItem?.pickerOptions) ? rosterItem.pickerOptions : [];
+    const chosenKey = selectedPickerByStudent[sid] || optionsList[0]?.key || CUSTOM_PICKER_KEY;
+    const chosenOption = optionsList.find((opt) => opt.key === chosenKey);
+    const customInfo = {
+      ...EMPTY_ADHOC_PICKER_DRAFT,
+      ...(customPickerByStudent[sid] || {})
+    };
+
+    if (chosenKey === CUSTOM_PICKER_KEY || !chosenOption) {
+      const adHocErr = validateAdHocPickerDraft(customInfo);
+      if (adHocErr) {
+        setState((old) => ({ ...old, error: `${rosterItem.fullName}: ${adHocErr}`, success: '' }));
+        return;
+      }
     }
 
     setHandoverStudentId(sid);
@@ -345,7 +358,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
       const payload = {
         studentId: rosterItem.studentId,
         pickupDate,
-        ...(confirmedAbsentOverride ? { forceAbsentHandover: true } : {}),
+        ...(supplementaryAttendance?.confirmed ? { supplementaryAttendance } : {}),
         ...(chosenOption
           ? {
               pickerKey: chosenOption.key,
@@ -355,18 +368,61 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
               pickerRelationship: chosenOption.relationship
             }
           : {
+              isAdHocPicker: true,
+              pickerKey: CUSTOM_PICKER_KEY,
               pickerFullName: String(customInfo.fullName || '').trim(),
               pickerPhone: String(customInfo.phone || '').trim(),
-              pickerRelationship: String(customInfo.relationship || 'Người thân').trim()
+              pickerRelationship: String(customInfo.relationship || 'Người thân').trim(),
+              parentVerified: Boolean(customInfo.parentVerified),
+              parentVerificationMethod: customInfo.parentVerificationMethod || 'phone_call',
+              parentVerificationNote: String(customInfo.parentVerificationNote || '').trim()
             })
       };
       const res = await directHandoverPickup(payload);
+      setSupplementaryModalStudent(null);
       await Promise.all([loadRoster(activeClassId), loadRecords()]);
       setState((old) => ({ ...old, success: res.data?.message || `Đã xác nhận trả bé ${rosterItem.fullName}.` }));
     } catch (error) {
       setState((old) => ({
         ...old,
         error: error.response?.data?.message || 'Không thể xác nhận trả trẻ.',
+        success: ''
+      }));
+    } finally {
+      setHandoverStudentId('');
+    }
+  };
+
+  const handleSaveSupplementaryAttendanceOnly = async (supData) => {
+    if (!supplementaryModalStudent || !activeClassId || handoverStudentId) return;
+    const sid = String(supplementaryModalStudent.studentId);
+    setHandoverStudentId(sid);
+    setState((old) => ({ ...old, error: '', success: '' }));
+    try {
+      const checkInIso = new Date(`${pickupDate}T${supData.checkInTime || '07:45'}:00+07:00`).toISOString();
+      await createBulkAttendance({
+        classroomId: activeClassId,
+        attendDate: pickupDate,
+        records: [
+          {
+            studentId: supplementaryModalStudent.studentId,
+            status: supData.status || 'present',
+            checkInTime: checkInIso,
+            note: `[Bổ sung điểm danh]: ${supData.reason}`
+          }
+        ]
+      });
+      const studentName = supplementaryModalStudent.fullName;
+      setSupplementaryModalStudent(null);
+      await loadRoster(activeClassId);
+      setState((old) => ({
+        ...old,
+        success: `Đã bổ sung điểm danh sáng cho bé ${studentName}. Nút Trả trẻ đã được mở khóa.`
+      }));
+    } catch (error) {
+      setState((old) => ({
+        ...old,
+        error: error.response?.data?.message || 'Không thể lưu điểm danh bổ sung.',
         success: ''
       }));
     } finally {
@@ -890,44 +946,15 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                 <option value={CUSTOM_PICKER_KEY}>+ Nhập người đón khác...</option>
                               </select>
                               {isCustom && (
-                                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr 1fr', gap: '6px' }}>
-                                  <input
-                                    placeholder="Họ tên người đón *"
-                                    value={customVal.fullName}
-                                    onChange={(e) =>
-                                      setCustomPickerByStudent((prev) => ({
-                                        ...prev,
-                                        [sid]: { ...customVal, fullName: e.target.value }
-                                      }))
-                                    }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
-                                  />
-                                  <select
-                                    value={customVal.relationship || 'Người thân'}
-                                    onChange={(e) =>
-                                      setCustomPickerByStudent((prev) => ({
-                                        ...prev,
-                                        [sid]: { ...customVal, relationship: e.target.value }
-                                      }))
-                                    }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
-                                  >
-                                    {PICKER_RELATION_OPTIONS.map((rel) => (
-                                      <option key={rel} value={rel}>{rel}</option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    placeholder="SĐT người đón"
-                                    value={customVal.phone || ''}
-                                    onChange={(e) =>
-                                      setCustomPickerByStudent((prev) => ({
-                                        ...prev,
-                                        [sid]: { ...customVal, phone: e.target.value }
-                                      }))
-                                    }
-                                    style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #DFD3B6' }}
-                                  />
-                                </div>
+                                <AdHocPickerFields
+                                  value={customVal}
+                                  onChange={(nextDraft) =>
+                                    setCustomPickerByStudent((prev) => ({
+                                      ...prev,
+                                      [sid]: nextDraft
+                                    }))
+                                  }
+                                />
                               )}
                             </div>
                           )}
@@ -958,7 +985,7 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                                 </button>
                               )}
                             </div>
-                          ) : (
+                          ) : item.isPresentToday ? (
                             <button
                               type="button"
                               className="button button-emerald"
@@ -968,6 +995,22 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                               <Icon name="check" size={16} />
                               {isSubmittingThis ? 'Đang lưu...' : 'Trả trẻ'}
                             </button>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                              <button
+                                type="button"
+                                className="button button-soft-amber"
+                                disabled={!isTodaySelected || Boolean(handoverStudentId)}
+                                onClick={() => setSupplementaryModalStudent(item)}
+                                title="Cần bổ sung điểm danh có mặt kèm lý do trước khi được trả trẻ"
+                              >
+                                <Icon name="alertTriangle" size={15} />
+                                Bổ sung điểm danh
+                              </button>
+                              <small style={{ color: '#92400E', fontSize: 11.5, fontWeight: 600 }}>
+                                Khóa trả trẻ khi chưa điểm danh
+                              </small>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1467,6 +1510,21 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
         </div>,
         document.body
       )}
+
+      <SupplementaryAttendanceModal
+        studentItem={supplementaryModalStudent}
+        pickupDateLabel={dateText(pickupDate)}
+        submitting={Boolean(handoverStudentId)}
+        onClose={() => {
+          if (!handoverStudentId) setSupplementaryModalStudent(null);
+        }}
+        onConfirmAttendanceOnly={handleSaveSupplementaryAttendanceOnly}
+        onConfirmAndHandover={(supData) => {
+          if (supplementaryModalStudent) {
+            void handleDirectHandover(supplementaryModalStudent, supData);
+          }
+        }}
+      />
     </>
   );
 

@@ -465,13 +465,23 @@ export default function AttendanceDetail() {
     setStudentBusy(sid, true);
     setNotice(null);
     try {
-      const { chosenOption, customFullName, customRelationship, skipAfternoonSnack } = pickerPayload;
+      const {
+        chosenOption,
+        isAdHocPicker,
+        customFullName,
+        customPhone,
+        customRelationship,
+        parentVerified,
+        parentVerificationMethod,
+        parentVerificationNote,
+        skipAfternoonSnack
+      } = pickerPayload;
       if (hasPickups && isToday) {
         await directHandoverPickup({
           studentId: student._id,
           pickupDate: attendDate,
           skipAfternoonSnack: Boolean(skipAfternoonSnack),
-          ...(chosenOption
+          ...(chosenOption && !isAdHocPicker
             ? {
               pickerKey: chosenOption.key,
               pickerId: chosenOption.pickerId || undefined,
@@ -480,8 +490,14 @@ export default function AttendanceDetail() {
               pickerRelationship: chosenOption.relationship || 'Phụ huynh'
             }
             : {
+              isAdHocPicker: true,
+              pickerKey: '__CUSTOM__',
               pickerFullName: customFullName,
-              pickerRelationship: customRelationship || 'Người thân'
+              pickerPhone: customPhone || '',
+              pickerRelationship: customRelationship || 'Người thân',
+              parentVerified: Boolean(parentVerified),
+              parentVerificationMethod: parentVerificationMethod || 'phone_call',
+              parentVerificationNote: parentVerificationNote || ''
             })
         });
       } else if (record?._id) {
