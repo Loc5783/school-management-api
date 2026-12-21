@@ -340,6 +340,20 @@ export default function AttendanceClassList() {
                           {cls.campus}
                         </span>
                       )}
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          padding: '2px 9px',
+                          borderRadius: 999,
+                          background: '#F1F5F9',
+                          border: '1px solid #CBD5E1',
+                          color: '#1E293B',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        Sĩ số: {total}/{cls.maxSize || 25}
+                      </span>
                       {ov?.pendingLeaveCount > 0 && (
                         <span
                           style={{
@@ -360,9 +374,19 @@ export default function AttendanceClassList() {
                       )}
                     </div>
 
-                    <p style={{ fontSize: '13.5px', color: '#475569', margin: '4px 0 8px' }}>
+                    <p
+                      style={{
+                        fontSize: '13.5px',
+                        color: '#475569',
+                        margin: '4px 0 8px',
+                        whiteSpace: 'normal',
+                        overflow: 'visible',
+                        textOverflow: 'clip',
+                        lineHeight: 1.45
+                      }}
+                    >
                       {cls.fullName || (cls.ageGroup ? formatAgeGroupLabel(cls.ageGroup) : 'Chưa gắn khối tuổi')}
-                      {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''} · Sĩ số: <b>{total}</b>/{cls.maxSize || 25}
+                      {cls.schoolYear ? ` · NH ${cls.schoolYear}` : ''}
                     </p>
 
                     {/* Nhãn trạng thái 3 cột thu gọn ngay trên từng thẻ lớp */}
