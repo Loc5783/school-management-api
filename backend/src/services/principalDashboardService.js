@@ -33,6 +33,7 @@ const TuitionRefundRequest = require('../models/zone4_finance/TuitionRefundReque
 const OperatingExpenseRequest = require('../models/zone4_finance/OperatingExpenseRequest');
 const Menu = require('../models/zone5_nutrition/Menu');
 const MealServing = require('../models/zone5_nutrition/MealServing');
+const { getEffectiveStudentAllergies, hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
@@ -155,7 +156,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       .sort({ campus: 1, ageGroup: 1, name: 1 })
       .lean(),
     Student.find({ ...tenantFilter })
-      .select('fullName studentCode classroomId className campus status admissionDate enrollmentDate exitDate allergies')
+      .select('fullName studentCode classroomId className campus status admissionDate enrollmentDate exitDate allergies dietaryRestrictions dietaryNote foodTexture disease')
       .lean(),
     StudentAttendance.find({
       ...tenantFilter,
@@ -431,7 +432,7 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     let clsAllergyCount = 0;
 
     for (const st of clsStudents) {
-      if (Array.isArray(st.allergies) && st.allergies.length > 0) {
+      if (hasRealAllergy(st)) {
         clsAllergyCount += 1;
       }
       const att = attendanceByStudentId.get(String(st._id));
@@ -690,12 +691,14 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
   const heldInspectionsCount = inspectionsToday.filter((ins) => ins.stage === 'held').length;
 
   const allergyStudents = enrolledStudents
-    .filter((st) => Array.isArray(st.allergies) && st.allergies.length > 0)
+    .filter((st) => classNameMap.has(String(st.classroomId)) && hasRealAllergy(st))
     .map((st) => ({
       studentId: st._id,
       studentName: st.fullName,
       className: classNameMap.get(String(st.classroomId)) || st.className || 'Chưa xếp lớp',
-      allergens: st.allergies.map((a) => a?.allergen || a).filter(Boolean)
+      allergens: getEffectiveStudentAllergies(st)
+        .map((a) => (a.allergen === 'Khác' && a.note ? a.note : a.allergen))
+        .filter(Boolean)
     }));
 
   // Bước 6: Hàng đợi Phê duyệt theo đúng thẩm quyền Hiệu trưởng vs Phó Hiệu trưởng + An ninh cổng

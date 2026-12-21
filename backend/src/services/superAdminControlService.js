@@ -16,6 +16,7 @@ const os = require('os');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { hashPassword } = require('../utils/passwordHash');
+const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { checkAccountIdentityConflict } = require('./accountIdentityService');
 const Tenant = require('../models/zone1_system/Tenant');
 const User = require('../models/zone1_system/User');
@@ -1842,7 +1843,7 @@ const getSchoolDetailedReport = async (tenantId) => {
 
   const [
     classrooms,
-    studentsByClass,
+    activeClassStudents,
     studentsStatusBreakdown,
     staffRoleBreakdown,
     userRoleBreakdown,
@@ -1858,29 +1859,9 @@ const getSchoolDetailedReport = async (tenantId) => {
       .populate('homeroomTeacherId', 'username profile.fullName')
       .sort({ campus: 1, name: 1 })
       .lean(),
-    Student.aggregate([
-      { $match: { tenantId: tid, status: { $in: ['enrolled', 'temporarily_absent'] } } },
-      {
-        $group: {
-          _id: '$classroomId',
-          studentCount: { $sum: 1 },
-          allergyCount: {
-            $sum: {
-              $cond: [
-                {
-                  $gt: [
-                    { $size: { $cond: [{ $isArray: '$allergies' }, '$allergies', []] } },
-                    0
-                  ]
-                },
-                1,
-                0
-              ]
-            }
-          }
-        }
-      }
-    ]),
+    Student.find({ tenantId: tid, status: { $in: ['enrolled', 'temporarily_absent'] } })
+      .select('classroomId allergies')
+      .lean(),
     Student.aggregate([
       { $match: { tenantId: tid } },
       { $group: { _id: '$status', count: { $sum: 1 } } }
@@ -1955,7 +1936,14 @@ const getSchoolDetailedReport = async (tenantId) => {
       .lean()
   ]);
 
-  const classStudentMap = new Map(studentsByClass.map((s) => [String(s._id), s]));
+  const classStudentMap = new Map();
+  for (const st of activeClassStudents) {
+    const key = String(st.classroomId || '');
+    const prev = classStudentMap.get(key) || { _id: st.classroomId, studentCount: 0, allergyCount: 0 };
+    prev.studentCount += 1;
+    if (hasRealAllergy(st)) prev.allergyCount += 1;
+    classStudentMap.set(key, prev);
+  }
   const classroomReport = classrooms.map((cls) => {
     const stat = classStudentMap.get(String(cls._id)) || { studentCount: 0, allergyCount: 0 };
     const cap = cls.maxSize || cls.capacity || 25;

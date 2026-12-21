@@ -21,6 +21,12 @@ const { enrichDishScientificProfile } = require('./pediatricNutritionScienceServ
 const { resolveIngredientStoragePolicy, evaluateLotShelfLifeCompliance } = require('./foodStorageRegulationService');
 const { MORNING_REPORT_CUTOFF_MINUTES_VN, getVietnamClockParts } = require('./mealReportingService');
 const { getVietnameseLunarDate } = require('../utils/vietnameseLunarCalendar');
+const {
+    isNegativeHealthValue,
+    normalizeAllergiesDeclaration,
+    normalizeMedicalDeclaration,
+    normalizeDietaryDeclaration
+} = require('../utils/healthDeclarationNormalizer');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
 const ALLERGEN_CODES = [
@@ -299,6 +305,7 @@ const normalizeText = (text) => {
 const escapeWordRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const normalizeAllergen = (value) => {
+    if (isNegativeHealthValue(value)) return '';
     const normalized = normalizeText(value);
     if (!normalized) return '';
     if (ALLERGEN_CODES.includes(normalized)) return normalized;
@@ -330,16 +337,17 @@ const normalizeAllergen = (value) => {
  */
 const extractStudentDietaryProfile = (student = {}) => {
     const trueAllergies = [];
-    const dietarySet = new Set(Array.isArray(student.dietaryRestrictions) ? student.dietaryRestrictions : []);
-    let resolvedTexture = ['regular', 'soft_rice', 'porridge_pureed'].includes(student.foodTexture)
-        ? student.foodTexture
-        : 'regular';
+    const cleanDietary = normalizeDietaryDeclaration(student);
+    const cleanDisease = normalizeMedicalDeclaration(student.disease).disease;
+    const { allergies: cleanStudentAllergies } = normalizeAllergiesDeclaration(student.allergies);
+    const dietarySet = new Set(cleanDietary.dietaryRestrictions);
+    let resolvedTexture = cleanDietary.foodTexture;
     const extraTextParts = [];
 
-    if (student.dietaryNote) extraTextParts.push(String(student.dietaryNote));
-    if (student.disease?.name) extraTextParts.push(String(student.disease.name));
-    if (student.disease?.description) extraTextParts.push(String(student.disease.description));
-    if (student.disease?.note) extraTextParts.push(String(student.disease.note));
+    if (cleanDietary.dietaryNote) extraTextParts.push(String(cleanDietary.dietaryNote));
+    if (cleanDisease?.name) extraTextParts.push(String(cleanDisease.name));
+    if (cleanDisease?.description) extraTextParts.push(String(cleanDisease.description));
+    if (cleanDisease?.note) extraTextParts.push(String(cleanDisease.note));
 
     const classifyFreeTextDietary = (rawText) => {
         const txt = normalizeText(rawText);
@@ -389,10 +397,10 @@ const extractStudentDietaryProfile = (student = {}) => {
 
     extraTextParts.forEach(classifyFreeTextDietary);
 
-    for (const al of student.allergies || []) {
+    for (const al of cleanStudentAllergies) {
         if (!al) continue;
         const code = normalizeAllergen(al.allergen);
-        const noteStr = String(al.note || '').trim();
+        const noteStr = isNegativeHealthValue(al.note) ? '' : String(al.note || '').trim();
         if (!code) continue;
 
         if (code === 'other') {
@@ -443,8 +451,8 @@ const extractStudentDietaryProfile = (student = {}) => {
         trueAllergies: [...dedupedAllergiesMap.values()],
         dietaryRestrictions: [...dietarySet],
         foodTexture: resolvedTexture,
-        dietaryNote: String(student.dietaryNote || '').trim(),
-        medicalCondition: String(student.disease?.name || '').trim()
+        dietaryNote: cleanDietary.dietaryNote,
+        medicalCondition: String(cleanDisease?.name || '').trim()
     };
 };
 
@@ -966,16 +974,28 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
     let totalDietaryStudents = 0;
     let totalMedicalNoteStudents = 0;
 
-    const formattedStudents = students.map((st) => {
+    const formattedStudents = [];
+    for (const st of students) {
         const cls = classMap.get(String(st.classroomId));
         const className = cls?.name || st.className || 'Chưa rõ lớp';
         const profile = extractStudentDietaryProfile(st);
 
-        if (profile.trueAllergies.length > 0) totalAllergicStudents += 1;
+        const hasAllergy = profile.trueAllergies.length > 0;
+        const hasDietary =
+            profile.dietaryRestrictions.length > 0 ||
+            profile.foodTexture !== 'regular' ||
+            Boolean(profile.dietaryNote) ||
+            st.mealProvisionMode === 'bring_own_meal';
+        const hasMedical = Boolean(profile.medicalCondition);
+
+        // Bỏ qua học sinh có dữ liệu cũ ghi "Không" sau khi đã chuẩn hóa về rỗng [P0-1]
+        if (!hasAllergy && !hasDietary && !hasMedical) continue;
+
+        if (hasAllergy) totalAllergicStudents += 1;
         if (profile.dietaryRestrictions.length > 0 || profile.foodTexture !== 'regular' || profile.dietaryNote) {
             totalDietaryStudents += 1;
         }
-        if (profile.medicalCondition) totalMedicalNoteStudents += 1;
+        if (hasMedical) totalMedicalNoteStudents += 1;
 
         profile.trueAllergies.forEach((al) => {
             const code = al.allergenCode;
@@ -1064,9 +1084,8 @@ const getSchoolAllergiesOverview = async (tenantId = null, classroomIds = null) 
             });
         }
         classBucket.get(String(st.classroomId)).students.push(entry);
-
-        return entry;
-    });
+        formattedStudents.push(entry);
+    }
 
     return {
         totalAllergicStudents,

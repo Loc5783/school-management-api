@@ -3,6 +3,12 @@
  * Tách riêng khỏi file React Component để đảm bảo chuẩn Fast Refresh (only-export-components).
  */
 
+import {
+  getEffectiveStudentAllergies,
+  hasRealDietaryRestriction,
+  isNegativeHealthValue
+} from './healthDeclarationNormalizer';
+
 export const QUICK_HEALTH_CHIPS = [
   'Sốt nhẹ',
   'Ho/Sổ mũi',
@@ -54,9 +60,10 @@ const ALLERGEN_GROUP_ALIASES = {
 
 const resolveAllergenDisplayLabel = (item) => {
   const raw = typeof item === 'string' ? item : item?.allergen;
-  const note = typeof item === 'object' ? String(item?.note || '').trim() : '';
+  const rawNote = typeof item === 'object' ? String(item?.note || '').trim() : '';
+  const note = isNegativeHealthValue(rawNote) ? '' : rawNote;
   const cleaned = String(raw || '').trim();
-  if (!cleaned) return note;
+  if (!cleaned || isNegativeHealthValue(cleaned)) return note;
 
   const lower = cleaned.toLowerCase();
   if (lower === 'khác' || lower === 'other') {
@@ -101,12 +108,15 @@ export const formatClockInputHHMM = (value) => {
 };
 
 export const summarizeAllergies = (student) => {
-  const list = Array.isArray(student?.allergies) ? student.allergies : [];
-  const uniqueLabels = [...new Set(list.map(resolveAllergenDisplayLabel).filter(Boolean))];
+  const hasExplicitArray = Array.isArray(student?.allergies);
+  const cleanList = getEffectiveStudentAllergies(student);
+  const uniqueLabels = [...new Set(cleanList.map(resolveAllergenDisplayLabel).filter(Boolean))];
   const labels = uniqueLabels.slice(0, 3);
   if (labels.length > 0) return labels.join(', ');
-  if (student?.hasAllergyAlert) return 'Có lưu ý dị ứng';
-  if (student?.hasDietaryAlert) return 'Chế độ ăn riêng';
+  if (!hasExplicitArray && student?.hasAllergyAlert) return 'Có lưu ý dị ứng';
+  if (hasRealDietaryRestriction(student) || (!hasExplicitArray && student?.hasDietaryAlert)) {
+    return 'Chế độ ăn riêng';
+  }
   return '';
 };
 

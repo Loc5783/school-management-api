@@ -22,6 +22,14 @@ import { getVietnamToday } from '../utils/dateHelpers';
 import api from '../api/axiosConfig';
 import { generateClientId, getStoredUser } from '../utils/storage';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
+import {
+  HEALTH_DECLARATION_STATUS,
+  getEffectiveStudentAllergies,
+  getEffectiveStudentDisease,
+  hasRealDietaryRestriction,
+  normalizeDietaryDeclaration,
+  resolveStudentHealthStatuses
+} from '../utils/healthDeclarationNormalizer';
 
 const labels = { pending_admission: 'Chờ nhập học', enrolled: 'Đang theo học', temporarily_absent: 'Tạm nghỉ', withdrawn: 'Đã thôi học', transferred: 'Đã chuyển trường', graduated: 'Đã tốt nghiệp' };
 const transitions = { pending_admission: ['enrolled', 'withdrawn'], enrolled: ['temporarily_absent', 'withdrawn', 'transferred', 'graduated'], temporarily_absent: ['enrolled', 'withdrawn', 'transferred'], withdrawn: [], transferred: [], graduated: [] };
@@ -669,78 +677,97 @@ export default function StudentDetail() {
                 </dl>
               </article>
 
-              <article style={(student.allergies?.length || student.dietaryRestrictions?.length || (student.foodTexture && student.foodTexture !== 'regular')) ? { borderColor: '#f59e0b', background: '#fffbeb' } : undefined}>
-                <h3>Y tế, Dị ứng &amp; Chế độ ăn đặc thù</h3>
-                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
-                  <b>Bảo hiểm y tế:</b> {student.healthInsuranceCode || 'Chưa cập nhật'} · <b>Nhóm máu:</b> {student.bloodType || 'Chưa rõ'}
-                </p>
-                <p style={{ fontSize: '15.5px', color: student.allergies?.length ? '#9a3412' : '#0f172a', fontWeight: student.allergies?.length ? 700 : 500 }}>
-                  <b>Dị ứng thực phẩm / thuốc:</b>{' '}
-                  {student.allergies?.length
-                    ? student.allergies
-                      .map((item) => {
-                        const labelMap = {
-                          gluten: 'Gluten / lúa mì',
-                          crustacean: 'Giáp xác (tôm, cua)',
-                          fish: 'Cá',
-                          egg: 'Trứng',
-                          milk: 'Sữa bò / Lactose',
-                          peanut: 'Đậu phộng / lạc',
-                          soy: 'Đậu nành',
-                          sesame: 'Mè / vừng',
-                          tree_nut: 'Hạt cây',
-                          mollusc: 'Nhuyễn thể'
-                        };
-                        const sevLabel = {
-                          mild: 'Nhẹ',
-                          moderate: 'Vừa',
-                          severe: 'NẶNG',
-                          anaphylaxis: 'NGUY CƠ SỐC PHẢN VỆ'
-                        }[item.severity] || 'Vừa';
-                        const nameText = labelMap[String(item.allergen || '').toLowerCase()] || item.allergen;
-                        return `${nameText} [${sevLabel}]${item.note ? ` (${item.note})` : ''}`;
-                      })
-                      .join(' · ')
-                    : 'Không ghi nhận dị ứng'}
-                </p>
-                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
-                  <b>Chế độ ăn kiêng riêng:</b>{' '}
-                  {student.dietaryRestrictions?.length
-                    ? student.dietaryRestrictions
-                      .map((code) => ({
-                        vegetarian: 'Ăn chay trường',
-                        vegetarian_lunar: 'Ăn chay Rằm / Mùng 1',
-                        no_pork: 'Chế độ ăn không thịt lợn',
-                        no_beef: 'Chế độ ăn không thịt bò',
-                        no_seafood: 'Chế độ ăn không hải sản',
-                        no_allium: 'Kiêng hành, tỏi, hẹ',
-                        low_sugar_no_spicy: 'Hạn chế đường, không cay',
-                        g6pd_deficiency: 'Thiếu men G6PD'
-                      }[code] || code))
-                      .join(' · ')
-                    : 'Không có'}
-                  {student.dietaryNote ? ` (${student.dietaryNote})` : ''}
-                </p>
-                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
-                  <b>Độ mềm thức ăn:</b>{' '}
-                  {{
-                    regular: 'Cơm thường',
-                    soft_rice: 'Cơm nát / Thức ăn hầm mềm',
-                    porridge_pureed: 'Ăn cháo / Đồ xay nhuyễn riêng'
-                  }[student.foodTexture || 'regular'] || 'Cơm thường'}
-                </p>
-                <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
-                  <b>Bệnh lý lưu ý:</b> {student.disease?.name || 'Không ghi nhận'}
-                  {student.disease?.description ? ` — ${student.disease.description}` : ''}
-                </p>
-                <p style={{ fontSize: '15px', color: student.parentalConsent?.consented ? '#166534' : '#334155', fontWeight: 600 }}>
-                  <b>Đồng thuận xử lý dữ liệu (NĐ 356/2025):</b>{' '}
-                  {student.parentalConsent?.consented
-                    ? `✓ Đã xác nhận${student.parentalConsent.consentedAt ? ` lúc ${new Date(student.parentalConsent.consentedAt).toLocaleString('vi-VN')}` : ''}${student.parentalConsent.consentedByName ? ` (${student.parentalConsent.consentedByName})` : ''}`
-                    : 'Chưa ghi nhận thời điểm xác nhận trên máy chủ'}
-                </p>
-                <p style={{ fontSize: '15.5px', color: '#0f172a' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
-              </article>
+              {(() => {
+                const cleanAllergies = getEffectiveStudentAllergies(student);
+                const cleanDisease = getEffectiveStudentDisease(student);
+                const cleanDietary = normalizeDietaryDeclaration(student);
+                const healthStatuses = resolveStudentHealthStatuses(student);
+                const hasAnySpecialAlert =
+                  cleanAllergies.length > 0 || hasRealDietaryRestriction(student);
+
+                return (
+                  <article style={hasAnySpecialAlert ? { borderColor: '#f59e0b', background: '#fffbeb' } : undefined}>
+                    <h3>Y tế, Dị ứng &amp; Chế độ ăn đặc thù</h3>
+                    <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
+                      <b>Bảo hiểm y tế:</b> {student.healthInsuranceCode || 'Chưa cập nhật'} · <b>Nhóm máu:</b> {student.bloodType || 'Chưa rõ'}
+                    </p>
+                    <p style={{ fontSize: '15.5px', color: cleanAllergies.length ? '#9a3412' : '#0f172a', fontWeight: cleanAllergies.length ? 700 : 500 }}>
+                      <b>Dị ứng thực phẩm / thuốc:</b>{' '}
+                      {cleanAllergies.length
+                        ? cleanAllergies
+                          .map((item) => {
+                            const labelMap = {
+                              gluten: 'Gluten / lúa mì',
+                              crustacean: 'Giáp xác (tôm, cua)',
+                              fish: 'Cá',
+                              egg: 'Trứng',
+                              milk: 'Sữa bò / Lactose',
+                              peanut: 'Đậu phộng / lạc',
+                              soy: 'Đậu nành',
+                              sesame: 'Mè / vừng',
+                              tree_nut: 'Hạt cây',
+                              mollusc: 'Nhuyễn thể'
+                            };
+                            const sevLabel = {
+                              mild: 'Nhẹ',
+                              moderate: 'Vừa',
+                              severe: 'NẶNG',
+                              anaphylaxis: 'NGUY CƠ SỐC PHẢN VỆ'
+                            }[item.severity] || 'Vừa';
+                            const nameText = labelMap[String(item.allergen || '').toLowerCase()] || item.allergen;
+                            return `${nameText} [${sevLabel}]${item.note ? ` (${item.note})` : ''}`;
+                          })
+                          .join(' · ')
+                        : healthStatuses.allergyStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
+                          ? 'Đã xác nhận không dị ứng'
+                          : 'Chưa khai báo'}
+                    </p>
+                    <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
+                      <b>Chế độ ăn kiêng riêng:</b>{' '}
+                      {cleanDietary.dietaryRestrictions.length
+                        ? cleanDietary.dietaryRestrictions
+                          .map((code) => ({
+                            vegetarian: 'Ăn chay trường',
+                            vegetarian_lunar: 'Ăn chay Rằm / Mùng 1',
+                            no_pork: 'Chế độ ăn không thịt lợn',
+                            no_beef: 'Chế độ ăn không thịt bò',
+                            no_seafood: 'Chế độ ăn không hải sản',
+                            no_allium: 'Kiêng hành, tỏi, hẹ',
+                            low_sugar_no_spicy: 'Hạn chế đường, không cay',
+                            g6pd_deficiency: 'Thiếu men G6PD'
+                          }[code] || code))
+                          .join(' · ')
+                        : cleanDietary.status === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
+                          ? 'Đã xác nhận không kiêng riêng'
+                          : 'Không có'}
+                      {cleanDietary.dietaryNote ? ` (${cleanDietary.dietaryNote})` : ''}
+                    </p>
+                    <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
+                      <b>Độ mềm thức ăn:</b>{' '}
+                      {{
+                        regular: 'Cơm thường',
+                        soft_rice: 'Cơm nát / Thức ăn hầm mềm',
+                        porridge_pureed: 'Ăn cháo / Đồ xay nhuyễn riêng'
+                      }[cleanDietary.foodTexture || 'regular'] || 'Cơm thường'}
+                    </p>
+                    <p style={{ fontSize: '15.5px', color: '#0f172a' }}>
+                      <b>Bệnh lý lưu ý:</b>{' '}
+                      {cleanDisease
+                        ? `${cleanDisease.name}${cleanDisease.description ? ` — ${cleanDisease.description}` : ''}`
+                        : healthStatuses.medicalStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
+                          ? 'Đã xác nhận không có bệnh lý lưu ý'
+                          : 'Chưa khai báo'}
+                    </p>
+                    <p style={{ fontSize: '15px', color: student.parentalConsent?.consented ? '#166534' : '#334155', fontWeight: 600 }}>
+                      <b>Đồng thuận xử lý dữ liệu (NĐ 356/2025):</b>{' '}
+                      {student.parentalConsent?.consented
+                        ? `✓ Đã xác nhận${student.parentalConsent.consentedAt ? ` lúc ${new Date(student.parentalConsent.consentedAt).toLocaleString('vi-VN')}` : ''}${student.parentalConsent.consentedByName ? ` (${student.parentalConsent.consentedByName})` : ''}`
+                        : 'Chưa ghi nhận thời điểm xác nhận trên máy chủ'}
+                    </p>
+                    <p style={{ fontSize: '15.5px', color: '#0f172a' }}><b>Ghi chú của lớp:</b> {student.notes || '—'}</p>
+                  </article>
+                );
+              })()}
 
               {role !== 'hr' && (
                 <article>

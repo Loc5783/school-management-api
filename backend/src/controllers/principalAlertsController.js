@@ -19,6 +19,7 @@ const StudentProfileChangeRequest = require('../models/zone3_school/StudentProfi
 const PrincipalTask = require('../models/zone1_system/PrincipalTask');
 const { getStaffingSnapshot } = require('../services/staffingService');
 const { getWorkDate, startOfWorkDate } = require('../utils/dateHelpers');
+const { getEffectiveStudentAllergies, hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { buildTenantFilter } = require('../services/tenantFilterService');
 const {
   recordMatchesCampus,
@@ -232,13 +233,18 @@ const getPrincipalAlerts = async (req, res) => {
       }).select('name allergyWarnings').lean()
     ]);
 
-    // Học sinh có dị ứng
-    const studentsWithAllergies = activeStudents.filter((st) => Array.isArray(st.allergies) && st.allergies.length > 0).map((st) => ({
-      studentId: st._id,
-      studentName: st.fullName,
-      classroomId: st.classroomId,
-      allergens: st.allergies.map((a) => a.allergen || a).filter(Boolean)
-    }));
+    // Học sinh có dị ứng thật trong các lớp đang hoạt động [P0-1]
+    const activeClassIdSet = new Set(activeClasses.map((c) => String(c._id)));
+    const studentsWithAllergies = activeStudents
+      .filter((st) => activeClassIdSet.has(String(st.classroomId)) && hasRealAllergy(st))
+      .map((st) => ({
+        studentId: st._id,
+        studentName: st.fullName,
+        classroomId: st.classroomId,
+        allergens: getEffectiveStudentAllergies(st)
+          .map((a) => (a.allergen === 'Khác' && a.note ? a.note : a.allergen))
+          .filter(Boolean)
+      }));
 
     // Sai lệch suất ăn hoặc thiếu suất ăn
     const mealDiscrepancies = [];

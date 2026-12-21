@@ -40,6 +40,11 @@ const {
     unlinkRemovedParentsFromStudent
 } = require('../services/schoolEntityCascadeService');
 const { isValidWorkDate, getWorkDate } = require('../utils/dateHelpers');
+const {
+    normalizeAllergiesDeclaration,
+    normalizeMedicalDeclaration,
+    normalizeDietaryDeclaration
+} = require('../utils/healthDeclarationNormalizer');
 
 const VALID_DIETARY_RESTRICTIONS = new Set([
     'vegetarian',
@@ -54,10 +59,10 @@ const VALID_DIETARY_RESTRICTIONS = new Set([
 const VALID_FOOD_TEXTURES = new Set(['regular', 'soft_rice', 'porridge_pureed']);
 const VALID_MEAL_PROVISION_MODES = new Set(['school_kitchen', 'bring_own_meal']);
 
-const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'attendanceCardId', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact', 'admissionDate'];
-const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact'];
+const ADMIN_MUTABLE = ['studentCode', 'identityCode', 'attendanceCardId', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'classroomId', 'schoolYear', 'parents', 'authorizedPickers', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'healthDeclarations', 'emergencyContact', 'admissionDate'];
+const TEACHER_CREATE_FIELDS = ['studentCode', 'identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'notes', 'parents', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'healthDeclarations', 'emergencyContact'];
 const TEACHER_MUTABLE = ['nickname', 'avatar', 'notes', 'healthInsuranceCode', 'bloodType', 'dietaryNote', 'foodTexture', 'mealProvisionMode'];
-const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'emergencyContact', 'authorizedPickers'];
+const PARENT_MUTABLE = ['identityCode', 'healthInsuranceCode', 'bloodType', 'fullName', 'nickname', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'avatar', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'mealProvisionMode', 'parentalConsent', 'disease', 'healthDeclarations', 'emergencyContact', 'authorizedPickers'];
 const VALID_BLOOD_TYPES = new Set(['', 'A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
 const SORTS = new Set(['fullName', 'studentCode', 'birthDate', 'admissionDate', 'createdAt', 'updatedAt']);
 const mutableFieldsFor = (role, creating = false) => role === 'teacher'
@@ -217,7 +222,31 @@ const validatePayload = (data, creating = false) => {
         )];
     }
     if (data.dietaryNote != null) {
-        data.dietaryNote = String(data.dietaryNote || '').trim().slice(0, 500);
+        const normDietNote = normalizeDietaryDeclaration({ dietaryNote: data.dietaryNote });
+        data.dietaryNote = normDietNote.dietaryNote;
+    }
+    if (data.allergies != null) {
+        if (!Array.isArray(data.allergies) && typeof data.allergies !== 'string') {
+            throw httpError('Danh sách dị ứng không hợp lệ', 422);
+        }
+        const normAllergy = normalizeAllergiesDeclaration(data.allergies, {
+            declaredStatus: data.healthDeclarations?.allergyStatus
+        });
+        data.allergies = normAllergy.allergies;
+        data.healthDeclarations = {
+            ...(data.healthDeclarations || {}),
+            allergyStatus: normAllergy.status
+        };
+    }
+    if (data.disease != null) {
+        const normDisease = normalizeMedicalDeclaration(data.disease, {
+            declaredStatus: data.healthDeclarations?.medicalStatus
+        });
+        data.disease = normDisease.disease;
+        data.healthDeclarations = {
+            ...(data.healthDeclarations || {}),
+            medicalStatus: normDisease.status
+        };
     }
     if (data.foodTexture != null) {
         const cleanTex = String(data.foodTexture || '').trim();
@@ -1304,6 +1333,7 @@ const confirmExcelImport = async (req, res) => {
                 emergencyContact: parsedData.emergencyContact || {},
                 allergies: parsedData.allergies || [],
                 disease: parsedData.disease || {},
+                healthDeclarations: parsedData.healthDeclarations || undefined,
                 address: parsedData.address,
                 nationality: parsedData.nationality,
                 ethnicity: parsedData.ethnicity,
@@ -1557,6 +1587,7 @@ const confirmExcelImport = async (req, res) => {
                     emergencyContact: data.emergencyContact,
                     allergies: data.allergies,
                     disease: data.disease,
+                    ...(data.healthDeclarations ? { healthDeclarations: data.healthDeclarations } : {}),
                     classroomId: data.classroomId,
                     className: data.className,
                     ...(req.body?.parentalConsent || req.body?.guardianConsentConfirmed

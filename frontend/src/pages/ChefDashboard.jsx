@@ -226,7 +226,10 @@ export default function ChefDashboard() {
 
       setPlan(nextPlan);
       setWarnings(presentAlerts);
-      setTotalEnrolledAllergyStudents(overviewStudents.length);
+      setTotalEnrolledAllergyStudents(
+        allergiesResponse?.data?.data?.totalAllergicStudents ??
+          overviewStudents.filter((st) => st.hasTrueAllergy).length
+      );
       setMenus(weeklyMenus);
       setMenuConflicts(conflictMap);
       setDishes(dishResponse.data.data || []);

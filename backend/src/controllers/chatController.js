@@ -33,6 +33,7 @@ const PARENT_RELATION_LABELS = {
     mother: 'Mẹ',
     guardian: 'Người giám hộ'
 };
+const { getEffectiveStudentAllergies } = require('../utils/healthDeclarationNormalizer');
 
 const ALLERGEN_LABELS = {
     gluten: 'Gluten / lúa mì',
@@ -58,8 +59,9 @@ const fail = (res, error, fallback) => {
 };
 
 const formatAllergyLabels = (allergies = []) => {
-    if (!Array.isArray(allergies) || !allergies.length) return [];
-    return allergies
+    const cleanList = getEffectiveStudentAllergies({ allergies });
+    if (!cleanList.length) return [];
+    return cleanList
         .map((item) => {
             const raw = String(item?.allergen || '').trim();
             const note = String(item?.note || '').trim();

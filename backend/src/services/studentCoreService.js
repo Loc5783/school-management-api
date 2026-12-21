@@ -2,6 +2,14 @@ const StudentCodeCounter = require('../models/zone3_school/StudentCodeCounter');
 const mongoose = require('mongoose');
 const { generateNextStudentCodeBySchoolYear } = require('./personCodeService');
 const { runSafeTransaction } = require('../utils/safeTransaction');
+const {
+    normalizeDietaryDeclaration,
+    getEffectiveStudentAllergies,
+    getEffectiveStudentDisease,
+    hasRealAllergy,
+    hasRealDietaryRestriction,
+    resolveStudentHealthStatuses
+} = require('../utils/healthDeclarationNormalizer');
 
 const STUDENT_STATUSES = Object.freeze([
     'pending_admission', 'enrolled', 'temporarily_absent', 'withdrawn', 'transferred', 'graduated'
@@ -73,12 +81,9 @@ const serializeStudent = (student, role, mode = 'detail') => {
             return {
                 ...base,
                 schoolYear: raw.schoolYear || '',
-                hasAllergyAlert: Boolean((raw.allergies || []).length > 0),
-                hasDietaryAlert: Boolean(
-                    (raw.dietaryRestrictions || []).length > 0 ||
-                    (raw.foodTexture && raw.foodTexture !== 'regular') ||
-                    raw.dietaryNote
-                ),
+                hasAllergyAlert: hasRealAllergy(raw),
+                hasDietaryAlert: hasRealDietaryRestriction(raw),
+                healthDeclarations: resolveStudentHealthStatuses(raw),
                 parentalConsented: Boolean(raw.parentalConsent?.consented),
                 primaryParentName: firstParent?.fullName || raw.emergencyContact?.name || '',
                 primaryParentPhone: firstParent?.phone || raw.emergencyContact?.phone || ''
@@ -107,19 +112,19 @@ const serializeStudent = (student, role, mode = 'detail') => {
                 .filter((pk) => pk && pk.isActive !== false)
                 .forEach((pk) => pushCandidate(pk.fullName, pk.relationship, pk.phone));
 
+            const cleanAllergies = getEffectiveStudentAllergies(raw);
             return {
                 ...base,
-                allergies: (raw.allergies || []).map((a) => ({
+                allergies: cleanAllergies.map((a) => ({
                     allergen: a.allergen,
-                    severity: a.severity || 'moderate'
+                    severity: a.severity || 'moderate',
+                    ...(a.note ? { note: a.note } : {})
                 })),
                 dietaryRestrictions: Array.isArray(raw.dietaryRestrictions) ? raw.dietaryRestrictions : [],
                 foodTexture: raw.foodTexture || 'regular',
-                hasAllergyAlert: Boolean((raw.allergies || []).length > 0),
-                hasDietaryAlert: Boolean(
-                    (raw.dietaryRestrictions || []).length > 0 ||
-                    (raw.foodTexture && raw.foodTexture !== 'regular')
-                ),
+                hasAllergyAlert: cleanAllergies.length > 0,
+                hasDietaryAlert: hasRealDietaryRestriction(raw),
+                healthDeclarations: resolveStudentHealthStatuses(raw),
                 pickupCandidates: pickupCandidates.slice(0, 6)
             };
         }
@@ -153,6 +158,10 @@ const serializeStudent = (student, role, mode = 'detail') => {
             }))
         };
     }
+    const cleanAllergies = getEffectiveStudentAllergies(raw);
+    const cleanDisease = getEffectiveStudentDisease(raw) || {};
+    const cleanDietary = normalizeDietaryDeclaration(raw);
+    const resolvedHealthStatuses = resolveStudentHealthStatuses(raw);
     if (role === 'parent') {
         return {
             ...base,
@@ -165,12 +174,13 @@ const serializeStudent = (student, role, mode = 'detail') => {
             bloodType: raw.bloodType || '',
             vaccinations: raw.vaccinations || [],
             growthRecords: raw.growthRecords || [],
-            allergies: raw.allergies || [],
-            dietaryRestrictions: raw.dietaryRestrictions || [],
-            dietaryNote: raw.dietaryNote || '',
-            foodTexture: raw.foodTexture || 'regular',
+            allergies: cleanAllergies,
+            dietaryRestrictions: cleanDietary.dietaryRestrictions,
+            dietaryNote: cleanDietary.dietaryNote,
+            foodTexture: cleanDietary.foodTexture,
+            healthDeclarations: resolvedHealthStatuses,
             parentalConsent: raw.parentalConsent || { consented: false },
-            disease: raw.disease || {},
+            disease: cleanDisease,
             emergencyContact: raw.emergencyContact || {},
             authorizedPickers: (raw.authorizedPickers || []).map((item) => ({
                 _id: item._id,
@@ -188,12 +198,13 @@ const serializeStudent = (student, role, mode = 'detail') => {
             bloodType: raw.bloodType || '',
             vaccinations: raw.vaccinations || [],
             growthRecords: raw.growthRecords || [],
-            allergies: raw.allergies || [],
-            dietaryRestrictions: raw.dietaryRestrictions || [],
-            dietaryNote: raw.dietaryNote || '',
-            foodTexture: raw.foodTexture || 'regular',
+            allergies: cleanAllergies,
+            dietaryRestrictions: cleanDietary.dietaryRestrictions,
+            dietaryNote: cleanDietary.dietaryNote,
+            foodTexture: cleanDietary.foodTexture,
+            healthDeclarations: resolvedHealthStatuses,
             parentalConsent: raw.parentalConsent || { consented: false },
-            disease: raw.disease || {}, emergencyContact: raw.emergencyContact || {}, notes: raw.notes || '',
+            disease: cleanDisease, emergencyContact: raw.emergencyContact || {}, notes: raw.notes || '',
             authorizedPickers: (raw.authorizedPickers || []).filter((item) => item.isActive !== false).map((item) => ({
                 fullName: item.fullName || '', phone: item.phone || '', relationship: item.relationship || '', photoURL: item.photoURL || '', vehicleType: item.vehicleType || '', vehiclePlate: item.vehiclePlate || ''
             }))
@@ -204,10 +215,11 @@ const serializeStudent = (student, role, mode = 'detail') => {
         address: raw.address || '', nationality: raw.nationality || '', ethnicity: raw.ethnicity || '', birthPlace: raw.birthPlace || '',
         healthInsuranceCode: raw.healthInsuranceCode || '', bloodType: raw.bloodType || '',
         vaccinations: raw.vaccinations || [], growthRecords: raw.growthRecords || [],
-        notes: raw.notes || '', parents: raw.parents || [], authorizedPickers: raw.authorizedPickers || [], allergies: raw.allergies || [],
-        dietaryRestrictions: raw.dietaryRestrictions || [], dietaryNote: raw.dietaryNote || '', foodTexture: raw.foodTexture || 'regular',
+        notes: raw.notes || '', parents: raw.parents || [], authorizedPickers: raw.authorizedPickers || [], allergies: cleanAllergies,
+        dietaryRestrictions: cleanDietary.dietaryRestrictions, dietaryNote: cleanDietary.dietaryNote, foodTexture: cleanDietary.foodTexture,
+        healthDeclarations: resolvedHealthStatuses,
         parentalConsent: raw.parentalConsent || { consented: false },
-        disease: raw.disease || {}, emergencyContact: raw.emergencyContact || {}, attendanceCardId: raw.attendanceCardId || '',
+        disease: cleanDisease, emergencyContact: raw.emergencyContact || {}, attendanceCardId: raw.attendanceCardId || '',
         faceProfileId: raw.faceProfileId || '', schoolYear: raw.schoolYear, statusHistory: raw.statusHistory || [],
         createdBy: raw.createdBy || null, updatedBy: raw.updatedBy || null
     };

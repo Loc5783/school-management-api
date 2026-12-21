@@ -1,5 +1,10 @@
 const ExcelJS = require('exceljs');
 const crypto = require('crypto');
+const {
+  HEALTH_DECLARATION_STATUS,
+  normalizeAllergiesDeclaration,
+  normalizeMedicalDeclaration
+} = require('../utils/healthDeclarationNormalizer');
 const Student = require('../models/zone3_school/Student');
 const Employee = require('../models/zone2_hr/Employee');
 const User = require('../models/zone1_system/User');
@@ -651,11 +656,16 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     }
     : {};
 
-  // 8. Dị ứng & Bệnh lý
-  const allergies = allergiesText
-    ? allergiesText.split(/[,;]/).map((s) => s.trim()).filter(Boolean).map((allergen) => ({ allergen, severity: 'moderate', note: '' }))
-    : [];
-  const disease = diseaseText ? { name: diseaseText.slice(0, 200), description: diseaseText, medication: '', note: '' } : {};
+  // 8. Dị ứng & Bệnh lý — dùng chung bộ chuẩn hóa để loại bỏ "Không", "Ko", "N/A", "-"... và phân biệt với để trống [P0-1]
+  const normalizedAllergy = normalizeAllergiesDeclaration(allergiesText);
+  const normalizedMedical = normalizeMedicalDeclaration(diseaseText);
+  const allergies = normalizedAllergy.allergies;
+  const disease = normalizedMedical.disease;
+  const healthDeclarations = {
+    allergyStatus: normalizedAllergy.status,
+    medicalStatus: normalizedMedical.status,
+    dietaryStatus: HEALTH_DECLARATION_STATUS.UNREPORTED
+  };
 
   const parsedData = {
     rowNumber,
@@ -688,6 +698,7 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     allergies,
     diseaseText,
     disease,
+    healthDeclarations,
     address,
     nationality: nationality || 'Việt Nam',
     ethnicity,
@@ -1372,6 +1383,7 @@ const parseAndValidateExcelBuffer = async (buffer, classroomId, user, options = 
       contactPhone: r.contactPhone || '',
       allergiesText: r.allergiesText || '',
       diseaseText: r.diseaseText || '',
+      healthDeclarations: r.healthDeclarations || null,
       address: r.address,
       nationality: r.nationality,
       ethnicity: r.ethnicity,

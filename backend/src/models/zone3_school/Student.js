@@ -11,6 +11,12 @@ const {
     VEHICLE_TYPE_ENUM,
     normalizeVehicleType
 } = require('../../constants/preschoolEnums');
+const {
+    HEALTH_DECLARATION_STATUS,
+    normalizeAllergiesDeclaration,
+    normalizeMedicalDeclaration,
+    normalizeDietaryDeclaration
+} = require('../../utils/healthDeclarationNormalizer');
 
 const StudentStatusHistorySchema = new mongoose.Schema({
     fromStatus: String,
@@ -223,6 +229,24 @@ const StudentSchema = new mongoose.Schema({
         medication: String,
         note: String
     },
+    // Trạng thái khai báo Y tế / Dị ứng / Chế độ ăn: phân biệt rõ 'unreported' (Chưa khai báo) với 'confirmed_none' (Đã xác nhận không có)
+    healthDeclarations: {
+        allergyStatus: {
+            type: String,
+            enum: Object.values(HEALTH_DECLARATION_STATUS),
+            default: HEALTH_DECLARATION_STATUS.UNREPORTED
+        },
+        medicalStatus: {
+            type: String,
+            enum: Object.values(HEALTH_DECLARATION_STATUS),
+            default: HEALTH_DECLARATION_STATUS.UNREPORTED
+        },
+        dietaryStatus: {
+            type: String,
+            enum: Object.values(HEALTH_DECLARATION_STATUS),
+            default: HEALTH_DECLARATION_STATUS.UNREPORTED
+        }
+    },
     // Sổ theo dõi tiêm chủng của học sinh
     vaccinations: {
         type: [{
@@ -396,6 +420,38 @@ StudentSchema.pre('validate', function () {
     if (this.emergencyContact && this.emergencyContact.relationship) {
         this.emergencyContact.relationship = normalizePickerRelation(this.emergencyContact.relationship);
     }
+
+    // Chuẩn hóa Dị ứng, Bệnh lý & Chế độ ăn: loại bỏ giá trị phủ định ("Không", "Ko", "N/A", "-"...) và không gán mức độ khi rỗng [P0-1]
+    const currentStatuses = this.healthDeclarations || {};
+    const normAllergy = normalizeAllergiesDeclaration(this.allergies, {
+        declaredStatus: currentStatuses.allergyStatus
+    });
+    this.allergies = normAllergy.allergies;
+
+    const normMedical = normalizeMedicalDeclaration(this.disease, {
+        declaredStatus: currentStatuses.medicalStatus
+    });
+    this.disease = normMedical.disease;
+
+    const normDietary = normalizeDietaryDeclaration(
+        {
+            dietaryRestrictions: this.dietaryRestrictions,
+            dietaryNote: this.dietaryNote,
+            foodTexture: this.foodTexture,
+            mealProvisionMode: this.mealProvisionMode
+        },
+        { declaredStatus: currentStatuses.dietaryStatus }
+    );
+    this.dietaryRestrictions = normDietary.dietaryRestrictions;
+    this.dietaryNote = normDietary.dietaryNote;
+    this.foodTexture = normDietary.foodTexture;
+    this.mealProvisionMode = normDietary.mealProvisionMode;
+
+    this.healthDeclarations = {
+        allergyStatus: normAllergy.status,
+        medicalStatus: normMedical.status,
+        dietaryStatus: normDietary.status
+    };
 });
 
 // Middleware tự động gán className theo đúng phạm vi trường (tenantId) trước khi lưu

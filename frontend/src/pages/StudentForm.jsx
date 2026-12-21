@@ -9,6 +9,16 @@ import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
 import { toVietnamDateInput } from "../utils/dateHelpers";
 import { ETHNICITY_OPTIONS, SCHOOL_YEAR_OPTIONS } from "../utils/preschoolOptions";
+import {
+  HEALTH_DECLARATION_STATUS,
+  getEffectiveStudentAllergies,
+  getEffectiveStudentDisease,
+  isNegativeHealthValue,
+  normalizeAllergiesDeclaration,
+  normalizeDietaryDeclaration,
+  normalizeMedicalDeclaration,
+  resolveStudentHealthStatuses,
+} from "../utils/healthDeclarationNormalizer";
 
 import { getStoredUser } from "../utils/storage";
 const ALLERGEN_OPTIONS = [
@@ -106,6 +116,7 @@ const empty = {
 const toDate = (value) => toVietnamDateInput(value);
 
 const normalizeAllergen = (value) => {
+  if (isNegativeHealthValue(value)) return "";
   const normalized = String(value || "").trim().toLowerCase();
   if (!normalized) return "";
   if (ALLERGEN_OPTIONS.some((opt) => opt.value === normalized)) return normalized;
@@ -136,6 +147,8 @@ export default function StudentForm() {
   const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
   const [hadExistingConsent, setHadExistingConsent] = useState(false);
   const [hasSpecialDietOrAllergy, setHasSpecialDietOrAllergy] = useState(false);
+  const [confirmedNoAllergy, setConfirmedNoAllergy] = useState(false);
+  const [confirmedNoMedical, setConfirmedNoMedical] = useState(false);
 
   const storedUser = (() => {
     try {
@@ -187,7 +200,11 @@ export default function StudentForm() {
         setClasses(classRes.data.data || []);
         if (!studentRes) return;
         const data = studentRes.data.data;
-        const normalized = (data.allergies || []).map((item) => ({
+        const cleanAllergies = getEffectiveStudentAllergies(data);
+        const cleanDisease = getEffectiveStudentDisease(data);
+        const cleanDietary = normalizeDietaryDeclaration(data);
+        const healthStatuses = resolveStudentHealthStatuses(data);
+        const normalized = cleanAllergies.map((item) => ({
           ...item,
           code: normalizeAllergen(item.allergen),
         }));
@@ -211,15 +228,17 @@ export default function StudentForm() {
           setGuardianConsentConfirmed(true);
           setHadExistingConsent(true);
         }
-        const existingDietList = Array.isArray(data.dietaryRestrictions) ? data.dietaryRestrictions : [];
+        const existingDietList = cleanDietary.dietaryRestrictions;
         const hasExistingSpecialDiet =
           standardCodes.length > 0 ||
           otherNotes.length > 0 ||
           existingDietList.length > 0 ||
-          Boolean(String(data.dietaryNote || "").trim()) ||
-          (data.foodTexture && data.foodTexture !== "regular") ||
-          (data.mealProvisionMode && data.mealProvisionMode !== "school_kitchen");
+          Boolean(cleanDietary.dietaryNote) ||
+          (cleanDietary.foodTexture && cleanDietary.foodTexture !== "regular") ||
+          (cleanDietary.mealProvisionMode && cleanDietary.mealProvisionMode !== "school_kitchen");
         setHasSpecialDietOrAllergy(hasExistingSpecialDiet);
+        setConfirmedNoAllergy(healthStatuses.allergyStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE);
+        setConfirmedNoMedical(healthStatuses.medicalStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE);
         setForm((old) => ({
           ...old,
           ...data,
@@ -234,12 +253,12 @@ export default function StudentForm() {
           allergens: standardCodes,
           allergenSeverities: severityMap,
           allergyNote: otherNotes.join("; "),
-          dietaryRestrictions: Array.isArray(data.dietaryRestrictions) ? data.dietaryRestrictions : [],
-          dietaryNote: data.dietaryNote || "",
-          foodTexture: data.foodTexture || "regular",
-          mealProvisionMode: data.mealProvisionMode || "school_kitchen",
-          diseaseName: data.disease?.name || "",
-          diseaseDescription: data.disease?.description || "",
+          dietaryRestrictions: existingDietList,
+          dietaryNote: cleanDietary.dietaryNote,
+          foodTexture: cleanDietary.foodTexture || "regular",
+          mealProvisionMode: cleanDietary.mealProvisionMode || "school_kitchen",
+          diseaseName: cleanDisease?.name || "",
+          diseaseDescription: cleanDisease?.description || "",
           parent1Name: p1.fullName || "",
           parent1Phone: p1.phone || "",
           parent1Email: p1.email || "",
@@ -358,24 +377,43 @@ export default function StudentForm() {
       }
       if (manager || !editing) {
         if (!editing && manager) data.status = form.status;
-        data.allergies = form.allergens.map((allergen) => ({
+        const rawFormAllergies = form.allergens.map((allergen) => ({
           allergen,
           severity: form.allergenSeverities?.[allergen] || "moderate",
         }));
         if (form.allergyNote.trim()) {
-          data.allergies.push({
+          rawFormAllergies.push({
             allergen: "Khác",
             severity: form.allergenSeverities?.other || "moderate",
             note: form.allergyNote.trim(),
           });
         }
-        data.dietaryRestrictions = Array.isArray(form.dietaryRestrictions) ? form.dietaryRestrictions : [];
-        data.dietaryNote = String(form.dietaryNote || "").trim();
-        data.foodTexture = form.foodTexture || "regular";
-        data.mealProvisionMode = form.mealProvisionMode || "school_kitchen";
-        data.disease = {
-          name: form.diseaseName.trim(),
-          description: form.diseaseDescription.trim(),
+        const normAllergy = normalizeAllergiesDeclaration(rawFormAllergies, {
+          explicitConfirmedNone: confirmedNoAllergy,
+        });
+        const normDiet = normalizeDietaryDeclaration({
+          dietaryRestrictions: form.dietaryRestrictions,
+          dietaryNote: form.dietaryNote,
+          foodTexture: form.foodTexture,
+          mealProvisionMode: form.mealProvisionMode,
+        });
+        const normMedical = normalizeMedicalDeclaration(
+          {
+            name: form.diseaseName,
+            description: form.diseaseDescription,
+          },
+          { explicitConfirmedNone: confirmedNoMedical }
+        );
+        data.allergies = normAllergy.allergies;
+        data.dietaryRestrictions = normDiet.dietaryRestrictions;
+        data.dietaryNote = normDiet.dietaryNote;
+        data.foodTexture = normDiet.foodTexture;
+        data.mealProvisionMode = normDiet.mealProvisionMode;
+        data.disease = normMedical.disease;
+        data.healthDeclarations = {
+          allergyStatus: normAllergy.status,
+          medicalStatus: normMedical.status,
+          dietaryStatus: normDiet.status,
         };
         const fallbackParent = builtParents[0];
         data.emergencyContact = {
@@ -750,6 +788,20 @@ export default function StudentForm() {
                       ? "Đang bật khai báo dị ứng thực phẩm & chế độ ăn riêng cho Bếp bán trú"
                       : "Mặc định ăn suất tiêu chuẩn theo lớp — bật nếu trẻ có dị ứng hoặc kiêng ăn"}
                   </small>
+                  {!showAllergyAndDietSection && (
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 600, color: "#166534", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={confirmedNoAllergy}
+                        onChange={(e) => {
+                          setIsDirty(true);
+                          setConfirmedNoAllergy(e.target.checked);
+                        }}
+                        style={{ width: 16, height: 16, margin: 0 }}
+                      />
+                      <span>Đã xác nhận với phụ huynh: Trẻ không có dị ứng thực phẩm / thuốc</span>
+                    </label>
+                  )}
                 </div>
 
                 {showAllergyAndDietSection && (

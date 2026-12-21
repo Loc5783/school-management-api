@@ -10,6 +10,10 @@
  * - Khoảng đệm thoáng đãng (18px–24px), không có phần tử nào bị dính sát viền thẻ, đồng bộ 100% tông Hoa Nắng.
  */
 import { confirmAction } from '../utils/confirmDialog';
+import { isNegativeHealthValue } from '../utils/healthDeclarationNormalizer';
+
+const filterRealAllergyLabels = (list) =>
+  Array.isArray(list) ? list.filter((label) => label && !isNegativeHealthValue(label)) : [];
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -606,7 +610,7 @@ export default function Messages() {
   const showThreadPagination = activeTab !== 'contacts' && threadTotalPages > 1;
   const showContactPagination = activeTab === 'contacts' && contactTotalPages > 1;
   const assignedClassNames = contactMeta.classrooms.map((c) => c.name).join(', ');
-  const activeAllergies = selected?.student?.allergies || [];
+  const activeAllergies = filterRealAllergyLabels(selected?.student?.allergies);
   const otherPhone = selected?.otherUser?.profile?.phone || '';
 
   return (
@@ -843,8 +847,8 @@ export default function Messages() {
                       {item.className ? ` · Lớp ${item.className}` : ''}
                     </span>
                     <span className="hn-chat-thread-preview">
-                      {item.allergies?.length > 0
-                        ? `Lưu ý dị ứng: ${item.allergies.join(', ')}`
+                      {filterRealAllergyLabels(item.allergies).length > 0
+                        ? `Lưu ý dị ứng: ${filterRealAllergyLabels(item.allergies).join(', ')}`
                         : item.phone
                           ? `SĐT: ${item.phone} · Bấm để nhắn tin`
                           : 'Bấm để mở khung trò chuyện 1-1'}
@@ -1287,9 +1291,9 @@ export default function Messages() {
                             Bé: <b>{item.studentName}</b>
                             {item.className ? ` · Lớp ${item.className}` : ''}
                           </small>
-                          {item.allergies?.length > 0 && (
+                          {filterRealAllergyLabels(item.allergies).length > 0 && (
                             <span className="hn-launchpad-allergy">
-                              Dị ứng: {item.allergies.join(', ')}
+                              Dị ứng: {filterRealAllergyLabels(item.allergies).join(', ')}
                             </span>
                           )}
                         </div>

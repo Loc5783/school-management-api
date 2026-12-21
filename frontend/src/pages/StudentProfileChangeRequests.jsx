@@ -5,6 +5,10 @@ import Icon from '../components/Icon';
 import api from '../api/axiosConfig';
 import { confirmAction } from '../utils/confirmDialog';
 import { formatPickerRelationLabel } from '../utils/preschoolOptions';
+import {
+  normalizeAllergiesDeclaration,
+  normalizeMedicalDeclaration
+} from '../utils/healthDeclarationNormalizer';
 
 const labels = {
   fullName: 'Họ và tên',
@@ -70,24 +74,25 @@ const formatChangeValue = (key, value) => {
       .join('; ');
   }
   if (key === 'allergies' && Array.isArray(value)) {
-    if (!value.length) return 'Không có dị ứng';
+    const clean = normalizeAllergiesDeclaration(value).allergies;
+    if (!clean.length) return 'Đã xác nhận không có dị ứng';
     const sevMap = { mild: 'nhẹ', moderate: 'vừa', severe: 'nặng', anaphylaxis: 'nguy cơ sốc phản vệ' };
-    return value
+    return clean
       .map((a) => {
-        if (typeof a === 'string') return a;
-        const detail = [a.note || a.reaction, sevMap[a.severity]].filter(Boolean).join(', ');
-        return `${a.allergen || a.name || 'Dị ứng'}${detail ? ` (${detail})` : ''}`;
+        const detail = [a.note, sevMap[a.severity]].filter(Boolean).join(', ');
+        return `${a.allergen || 'Dị ứng'}${detail ? ` (${detail})` : ''}`;
       })
       .join(', ');
   }
   if (key === 'disease' && typeof value === 'object') {
+    const cleanDisease = normalizeMedicalDeclaration(value).disease;
     const parts = [
-      value.name,
-      value.description,
-      value.medication ? `Thuốc: ${value.medication}` : '',
-      value.note
+      cleanDisease.name,
+      cleanDisease.description,
+      cleanDisease.medication ? `Thuốc: ${cleanDisease.medication}` : '',
+      cleanDisease.note
     ].filter(Boolean);
-    return parts.length ? parts.join(' · ') : 'Không có bệnh lý đặc biệt';
+    return parts.length ? parts.join(' · ') : 'Đã xác nhận không có bệnh lý đặc biệt';
   }
   if (key === 'emergencyContact' && typeof value === 'object') {
     return [value.name, formatPickerRelationLabel(value.relationship), value.phone].filter(Boolean).join(' · ') || 'Chưa khai báo';

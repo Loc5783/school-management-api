@@ -16,6 +16,16 @@ import { HOA_NANG_ASSETS } from "../constants/kindexaDesignTokens";
 import { getStoredTenant } from "../utils/storage";
 import { isTenantModuleEnabled } from "../utils/tenantModules";
 import { ETHNICITY_OPTIONS, PICKER_RELATION_OPTIONS, formatPickerRelationLabel } from "../utils/preschoolOptions";
+import {
+  HEALTH_DECLARATION_STATUS,
+  getEffectiveStudentAllergies,
+  getEffectiveStudentDisease,
+  isNegativeHealthValue,
+  normalizeAllergiesDeclaration,
+  normalizeDietaryDeclaration,
+  normalizeMedicalDeclaration,
+  resolveStudentHealthStatuses,
+} from "../utils/healthDeclarationNormalizer";
 
 const attendanceText = {
   present: "Có mặt",
@@ -388,8 +398,10 @@ export default function ParentPortal() {
   };
   const beginProfileEdit = () => {
     setProfileNotice("");
+    const cleanChildAllergies = getEffectiveStudentAllergies(child);
+    const cleanChildDisease = getEffectiveStudentDisease(child);
     const sevMap = {};
-    (child.allergies || []).forEach((item) => {
+    cleanChildAllergies.forEach((item) => {
       if (item?.allergen) sevMap[item.allergen] = item.severity || "moderate";
     });
     setProfileForm({
@@ -397,9 +409,9 @@ export default function ParentPortal() {
       address: child.address || "", nationality: child.nationality || "Việt Nam", ethnicity: child.ethnicity || "",
       birthPlace: child.birthPlace || "",
       healthInsuranceCode: child.healthInsuranceCode || "", bloodType: child.bloodType || "",
-      allergens: (child.allergies || []).map((item) => item.allergen).filter(Boolean),
+      allergens: cleanChildAllergies.map((item) => item.allergen).filter(Boolean),
       allergenSeverities: sevMap,
-      diseaseName: child.disease?.name || "", diseaseDescription: child.disease?.description || child.disease?.note || "",
+      diseaseName: cleanChildDisease?.name || "", diseaseDescription: cleanChildDisease?.description || cleanChildDisease?.note || "",
       emergencyName: child.emergencyContact?.name || "", emergencyPhone: child.emergencyContact?.phone || "",
       emergencyRelationship: child.emergencyContact?.relationship || "",
     });
@@ -420,11 +432,16 @@ export default function ParentPortal() {
         birthPlace: profileForm.birthPlace,
         healthInsuranceCode: (profileForm.healthInsuranceCode || "").trim().toUpperCase(),
         bloodType: profileForm.bloodType || "",
-        allergies: (profileForm.allergens || []).map((allergen) => ({
-          allergen,
-          severity: profileForm.allergenSeverities?.[allergen] || "moderate",
-        })),
-        disease: { name: profileForm.diseaseName, description: profileForm.diseaseDescription },
+        allergies: normalizeAllergiesDeclaration(
+          (profileForm.allergens || []).map((allergen) => ({
+            allergen,
+            severity: profileForm.allergenSeverities?.[allergen] || "moderate",
+          }))
+        ).allergies,
+        disease: normalizeMedicalDeclaration({
+          name: profileForm.diseaseName,
+          description: profileForm.diseaseDescription,
+        }).disease,
         emergencyContact: { name: profileForm.emergencyName, phone: profileForm.emergencyPhone, relationship: profileForm.emergencyRelationship },
         },
       });
@@ -969,30 +986,37 @@ export default function ParentPortal() {
                 <div className="parent-health-box">
                   <small>Dị ứng &amp; Chế độ ăn đặc thù</small>
                   <strong>
-                    {[
-                      ...(child.allergies || []).map((item) => {
-                        const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
-                        return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
-                      }),
-                      ...(child.dietaryRestrictions || []).map(
-                        (code) =>
-                          ({
-                            vegetarian: "Ăn chay trường",
-                            vegetarian_lunar: "Ăn chay Rằm/Mùng 1",
-                            no_pork: "Không ăn thịt lợn",
-                            no_beef: "Không ăn thịt bò",
-                            no_seafood: "Không ăn hải sản",
-                            no_allium: "Kiêng hành tỏi",
-                            low_sugar_no_spicy: "Ít đường, không cay",
-                            g6pd_deficiency: "Thiếu men G6PD",
-                          }[code] || code)
-                      ),
-                      child.foodTexture && child.foodTexture !== "regular"
-                        ? { soft_rice: "Ăn cơm nát/mềm", porridge_pureed: "Ăn cháo/xay nhuyễn" }[child.foodTexture]
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || "Không có dữ liệu dị ứng / kiêng khem"}
+                    {(() => {
+                      const cleanAllergies = getEffectiveStudentAllergies(child);
+                      const cleanDietary = normalizeDietaryDeclaration(child);
+                      const statuses = resolveStudentHealthStatuses(child);
+                      const items = [
+                        ...cleanAllergies.map((item) => {
+                          const sev = { mild: "Nhẹ", moderate: "Vừa", severe: "Nặng", anaphylaxis: "Sốc phản vệ" }[item.severity] || "";
+                          return `${formatAllergenLabel(item.allergen)}${sev ? ` [${sev}]` : ""}${item.note ? ` (${item.note})` : ""}`;
+                        }),
+                        ...cleanDietary.dietaryRestrictions.map(
+                          (code) =>
+                            ({
+                              vegetarian: "Ăn chay trường",
+                              vegetarian_lunar: "Ăn chay Rằm/Mùng 1",
+                              no_pork: "Không ăn thịt lợn",
+                              no_beef: "Không ăn thịt bò",
+                              no_seafood: "Không ăn hải sản",
+                              no_allium: "Kiêng hành tỏi",
+                              low_sugar_no_spicy: "Ít đường, không cay",
+                              g6pd_deficiency: "Thiếu men G6PD",
+                            }[code] || code)
+                        ),
+                        cleanDietary.foodTexture !== "regular"
+                          ? { soft_rice: "Ăn cơm nát/mềm", porridge_pureed: "Ăn cháo/xay nhuyễn" }[cleanDietary.foodTexture]
+                          : "",
+                      ].filter(Boolean);
+                      if (items.length > 0) return items.join(" · ");
+                      return statuses.allergyStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
+                        ? "Đã xác nhận không dị ứng / kiêng khem"
+                        : "Chưa khai báo dị ứng / kiêng khem";
+                    })()}
                   </strong>
                 </div>
 
@@ -1000,16 +1024,18 @@ export default function ParentPortal() {
                   <small>Bệnh lý cần lưu ý &amp; Ghi chú nhà trường</small>
                   <strong>
                     {(() => {
-                      const isNoneVal = (val) => /^(không|khong|không có|khong co|none|-|—)$/i.test(String(val || "").trim());
-                      const dName = String(child.disease?.name || "").trim();
-                      const dDesc = String(child.disease?.description || child.disease?.note || "").trim();
+                      const cleanDisease = getEffectiveStudentDisease(child);
+                      const statuses = resolveStudentHealthStatuses(child);
                       const noteVal = String(child.notes || "").trim();
                       const parts = [
-                        dName && !isNoneVal(dName) ? dName : "",
-                        dDesc && !isNoneVal(dDesc) && dDesc.toLowerCase() !== dName.toLowerCase() ? dDesc : "",
-                        noteVal && !isNoneVal(noteVal) ? `Ghi chú: ${noteVal}` : ""
+                        cleanDisease?.name || "",
+                        cleanDisease?.description || "",
+                        noteVal && !isNegativeHealthValue(noteVal) ? `Ghi chú: ${noteVal}` : ""
                       ].filter(Boolean);
-                      return parts.length ? parts.join(" · ") : "Không có bệnh lý hoặc ghi chú đặc biệt";
+                      if (parts.length > 0) return parts.join(" · ");
+                      return statuses.medicalStatus === HEALTH_DECLARATION_STATUS.CONFIRMED_NONE
+                        ? "Đã xác nhận không có bệnh lý đặc biệt"
+                        : "Chưa khai báo bệnh lý";
                     })()}
                   </strong>
                 </div>
@@ -1517,7 +1543,7 @@ export default function ParentPortal() {
                   >
                     Nhà trường đã ghi nhận bé sử dụng hộp đồ ăn riêng do gia đình chuẩn bị và tự động loại trừ khỏi suất nấu của Bếp bán trú.
                   </div>
-                ) : child.allergies?.length > 0 ? (
+                ) : getEffectiveStudentAllergies(child).length > 0 ? (
                   <div
                     style={{
                       margin: "0 22px 14px",
@@ -1530,7 +1556,7 @@ export default function ParentPortal() {
                       fontWeight: 600
                     }}
                   >
-                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({child.allergies.map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng vào những ngày có món trùng dị nguyên.
+                    ✓ Nhà trường đã ghi nhận lưu ý dị ứng của bé ({getEffectiveStudentAllergies(child).map((a) => formatAllergenLabel(a.allergen)).join(", ")}) và bố trí khay ăn thay thế an toàn riêng vào những ngày có món trùng dị nguyên.
                   </div>
                 ) : null}
                 <div className="parent-menu-days">

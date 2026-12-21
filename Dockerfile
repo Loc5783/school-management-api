@@ -6,6 +6,7 @@
 # --- Tầng 1: Build bản Production tĩnh cho Frontend (React 19 + Vite 8) ---
 FROM node:22-alpine AS frontend-build
 WORKDIR /build/frontend
+COPY shared/ /build/shared/
 COPY frontend/package*.json ./
 RUN npm ci
 
@@ -34,6 +35,7 @@ WORKDIR /app
 COPY --chown=node:node --from=backend-deps /build/backend/node_modules ./node_modules
 COPY --chown=node:node backend/package*.json backend/.env.example backend/server.js backend/app.js ./
 COPY --chown=node:node backend/src ./src
+COPY --chown=node:node shared ./shared
 COPY --chown=node:node local-lan-connector ./local-lan-connector
 COPY --chown=node:node backend/docker-entrypoint.sh ./docker-entrypoint.sh
 

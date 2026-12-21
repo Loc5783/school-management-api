@@ -25,8 +25,13 @@ const {
   normalizePickerRelation,
   normalizeVehicleType
 } = require('../constants/preschoolEnums');
+const {
+  normalizeAllergiesDeclaration,
+  normalizeMedicalDeclaration,
+  normalizeDietaryDeclaration
+} = require('../utils/healthDeclarationNormalizer');
 
-const PARENT_CHANGE_FIELDS = new Set(['fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'healthInsuranceCode', 'bloodType', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'disease', 'emergencyContact', 'authorizedPickers']);
+const PARENT_CHANGE_FIELDS = new Set(['fullName', 'birthDate', 'gender', 'address', 'nationality', 'ethnicity', 'birthPlace', 'healthInsuranceCode', 'bloodType', 'allergies', 'dietaryRestrictions', 'dietaryNote', 'foodTexture', 'disease', 'healthDeclarations', 'emergencyContact', 'authorizedPickers']);
 const VALID_DIETARY_RESTRICTIONS = new Set(['vegetarian', 'vegetarian_lunar', 'no_pork', 'no_beef', 'no_seafood', 'no_allium', 'low_sugar_no_spicy', 'g6pd_deficiency']);
 const VALID_FOOD_TEXTURES = new Set(['regular', 'soft_rice', 'porridge_pureed']);
 const actorName = (user) => user?.profile?.fullName || user?.username || 'Người dùng';
@@ -60,26 +65,31 @@ const cleanChanges = (body = {}) => {
   }
   if (changes.allergies != null) {
     if (!Array.isArray(changes.allergies)) throw error('Danh sách dị ứng không hợp lệ');
-    changes.allergies = changes.allergies
-      .filter((item) => item && String(item.allergen || item || '').trim())
-      .map((item) => {
-        if (typeof item === 'string') {
-          return { allergen: item.trim(), severity: 'moderate', note: '' };
-        }
-        const sev = String(item.severity || '').trim();
-        return {
-          allergen: String(item.allergen || '').trim(),
-          severity: ['mild', 'moderate', 'severe', 'anaphylaxis'].includes(sev) ? sev : 'moderate',
-          note: String(item.note || item.reaction || '').trim()
-        };
-      });
+    const normAllergy = normalizeAllergiesDeclaration(changes.allergies, {
+      declaredStatus: changes.healthDeclarations?.allergyStatus
+    });
+    changes.allergies = normAllergy.allergies;
+    changes.healthDeclarations = {
+      ...(changes.healthDeclarations || {}),
+      allergyStatus: normAllergy.status
+    };
+  }
+  if (changes.disease != null) {
+    const normMedical = normalizeMedicalDeclaration(changes.disease, {
+      declaredStatus: changes.healthDeclarations?.medicalStatus
+    });
+    changes.disease = normMedical.disease;
+    changes.healthDeclarations = {
+      ...(changes.healthDeclarations || {}),
+      medicalStatus: normMedical.status
+    };
   }
   if (changes.dietaryRestrictions != null) {
     if (!Array.isArray(changes.dietaryRestrictions)) throw error('Chế độ ăn kiêng không hợp lệ');
     changes.dietaryRestrictions = [...new Set(changes.dietaryRestrictions.map((x) => String(x || '').trim()).filter((x) => VALID_DIETARY_RESTRICTIONS.has(x)))];
   }
   if (changes.dietaryNote != null) {
-    changes.dietaryNote = String(changes.dietaryNote || '').trim().slice(0, 500);
+    changes.dietaryNote = normalizeDietaryDeclaration({ dietaryNote: changes.dietaryNote }).dietaryNote;
   }
   if (changes.foodTexture != null) {
     const tex = String(changes.foodTexture || '').trim();
