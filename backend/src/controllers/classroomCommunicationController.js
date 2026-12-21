@@ -32,6 +32,7 @@ const {
     recordMatchesCampus
 } = require('../services/campusScopeService');
 const { DEFAULT_SCHOOL_TIMEZONE, getWorkDate, isValidWorkDate } = require('../utils/dateHelpers');
+const { resolveHomeroomTeacherNamesByClass } = require('../services/classroomHomeroomLookupService');
 
 const SUPERVISOR_POSITIONS = new Set(['head_teacher', 'youth_leader', 'general_supervisor']);
 
@@ -173,8 +174,8 @@ const listClassroomTargets = async (req, res) => {
 
         const classObjectIds = classrooms.map((cls) => cls._id);
 
-        // Bước 1: Tải song song danh sách học sinh đang học và bản ghi sổ chăm sóc trong ngày của các lớp
-        const [activeStudents, careReportsForDate] = await Promise.all([
+        // Bước 1: Tải song song danh sách học sinh đang học, sổ chăm sóc trong ngày và tên GVCN từng lớp
+        const [activeStudents, careReportsForDate, homeroomNameByClass] = await Promise.all([
             Student.find({
                 classroomId: { $in: classObjectIds },
                 status: { $in: ['enrolled', 'temporarily_absent'] },
@@ -188,7 +189,8 @@ const listClassroomTargets = async (req, res) => {
                 ...tenantFilter
             })
                 .select('_id classroomId dateKey recordedByName sentAt updatedAt studentNotes')
-                .lean()
+                .lean(),
+            resolveHomeroomTeacherNamesByClass(classrooms, tenantFilter)
         ]);
 
         // Bước 2: Đếm số tài khoản Phụ huynh đang hoạt động theo từng lớp (gom 1 truy vấn duy nhất)
@@ -256,20 +258,31 @@ const listClassroomTargets = async (req, res) => {
             const isSubject =
                 !isHomeroom && !isSupport && teacherEntries.some((t) => String(t.teacherId) === callerId);
 
+            const homeroomTeacherName = homeroomNameByClass.get(cid) || '';
+            const homeroomDisplayLabel = homeroomTeacherName
+                ? `GVCN: ${homeroomTeacherName}`
+                : 'Chưa phân công GVCN';
+
             let assignmentRole = 'management';
-            let assignmentLabel = isSupervisor ? 'Tổng phụ trách' : 'Ban Giám hiệu';
+            let assignmentLabel = homeroomDisplayLabel;
             if (isHomeroom) {
                 assignmentRole = 'homeroom';
-                assignmentLabel = 'Chủ nhiệm';
+                assignmentLabel = homeroomTeacherName ? `GVCN: ${homeroomTeacherName}` : 'Chủ nhiệm';
             } else if (isSupport) {
                 assignmentRole = 'support';
-                assignmentLabel = 'Phụ lớp / Bảo mẫu';
+                assignmentLabel = homeroomTeacherName
+                    ? `GVCN: ${homeroomTeacherName} · Phụ lớp`
+                    : 'Phụ lớp / Bảo mẫu';
             } else if (isSubject) {
                 assignmentRole = 'subject';
-                assignmentLabel = 'GV bộ môn';
+                assignmentLabel = homeroomTeacherName
+                    ? `GVCN: ${homeroomTeacherName} · GV bộ môn`
+                    : 'GV bộ môn';
             } else if (!schoolWide && req.user?.role === 'teacher') {
                 assignmentRole = 'replacement';
-                assignmentLabel = 'Dạy thay hôm nay';
+                assignmentLabel = homeroomTeacherName
+                    ? `GVCN: ${homeroomTeacherName} · Dạy thay`
+                    : 'Dạy thay hôm nay';
             }
 
             return {
@@ -284,6 +297,7 @@ const listClassroomTargets = async (req, res) => {
                 enrolledCount: stats.enrolledCount,
                 temporarilyAbsentCount: stats.temporarilyAbsentCount,
                 activeParentCount,
+                homeroomTeacherName,
                 assignmentRole,
                 assignmentLabel,
                 hasCareReportForDate: Boolean(report),

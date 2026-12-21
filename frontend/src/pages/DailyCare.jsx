@@ -231,6 +231,7 @@ export default function DailyCare() {
         fullName: cls.fullName || '',
         ageGroup: cls.ageGroup || '',
         campus: cls.campus || '',
+        homeroomTeacherName: cls.homeroomTeacherName || '',
         assignmentLabel: cls.assignmentLabel || '',
         studentCount: Number(cls.studentCount ?? cls.statistics?.currentStudents ?? 0),
         activeParentCount:
@@ -246,7 +247,8 @@ export default function DailyCare() {
       (cls) =>
         cls.name.toLowerCase().includes(q) ||
         cls.fullName.toLowerCase().includes(q) ||
-        cls.campus.toLowerCase().includes(q)
+        cls.campus.toLowerCase().includes(q) ||
+        cls.homeroomTeacherName.toLowerCase().includes(q)
     );
   }, [classrooms, classSearch]);
 
@@ -898,7 +900,7 @@ export default function DailyCare() {
                               <small>
                                 {cls.studentCount} học sinh
                                 {cls.ageGroup ? ` · ${formatAgeGroupLabel(cls.ageGroup)}` : ''}
-                                {cls.assignmentLabel ? ` · ${cls.assignmentLabel}` : ''}
+                                {` · ${cls.homeroomTeacherName ? `GVCN: ${cls.homeroomTeacherName}` : cls.assignmentLabel || 'Chưa phân công GVCN'}`}
                               </small>
                             </span>
                             <span className={`dc-chip-tag ${hasReportForDate ? 'is-done' : ''}`}>
@@ -1304,6 +1306,7 @@ export default function DailyCare() {
                               <small>
                                 {cls.studentCount} học sinh
                                 {cls.ageGroup ? ` · ${formatAgeGroupLabel(cls.ageGroup)}` : ''}
+                                {cls.homeroomTeacherName ? ` · GVCN: ${cls.homeroomTeacherName}` : ''}
                               </small>
                             </span>
                             {cls.studentCount === 0 && (
