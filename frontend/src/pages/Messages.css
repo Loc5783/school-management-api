@@ -1,0 +1,31 @@
+/**
+ * @fileoverview [P2-2] Giới hạn chiều cao khung Trung tâm Tin nhắn trên màn hình máy tính,
+ * tách cuộn độc lập cho cột Danh bạ bên trái và giữ nội dung hướng dẫn / khung chat bên phải luôn nằm ngay tầm mắt đầu khung.
+ */
+
+@media (min-width: 961px) {
+  html body .hn-smart-chat-layout {
+    height: clamp(560px, calc(100dvh - 155px), 840px) !important;
+    max-height: calc(100dvh - 140px) !important;
+    min-height: 540px !important;
+  }
+
+  html body .hn-smart-chat-sidebar,
+  html body .hn-smart-chat-room {
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+  }
+
+  html body .hn-chat-card-list {
+    min-height: 0 !important;
+    overflow-y: auto !important;
+  }
+
+  html body .hn-chat-smart-launchpad {
+    justify-content: flex-start !important;
+    overflow-y: auto !important;
+    min-height: 0 !important;
+    padding: 28px 28px !important;
+  }
+}
