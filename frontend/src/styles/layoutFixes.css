@@ -119,3 +119,45 @@
     flex-shrink: 0;
   }
 }
+
+/* 7. [P2-4] Lưới thẻ KPI tự co theo số lượng thẻ thực tế (chống thừa cột phải ở An ninh cổng,
+ *    3 thẻ trong lưới 4 ở Tổng quan Giáo viên và rớt 3+1 thẻ ở Báo cáo tổng hợp màn 1440px) */
+html body .guard-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+  gap: 14px !important;
+}
+
+html body .guard-quick-actions > div:last-child {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)) !important;
+  gap: 10px !important;
+}
+
+html body .stat-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)) !important;
+  gap: 16px !important;
+}
+
+html body .report-metric-grid,
+html body .attendance-summary-grid,
+html body .finance-summary-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)) !important;
+  gap: 14px !important;
+}
+
+@media (max-width: 520px) {
+  html body .guard-metrics,
+  html body .stat-grid,
+  html body .report-metric-grid,
+  html body .attendance-summary-grid,
+  html body .finance-summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  html body .guard-quick-actions > div:last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
