@@ -185,8 +185,8 @@ export default function ClassroomTeacherAssignModal({
 
         <div className="kx-picker-panel">
           <div className="kx-picker-toolbar">
-            <div className="kx-picker-search">
-              <Icon name="search" size={16} />
+            <div className="search-box kx-picker-search">
+              <Icon name="search" size={17} />
               <input
                 type="text"
                 value={keyword}
@@ -196,8 +196,8 @@ export default function ClassroomTeacherAssignModal({
               {keyword && (
                 <button
                   type="button"
+                  className="kx-picker-clear"
                   onClick={() => setKeyword('')}
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16, color: '#64748b' }}
                   aria-label="Xóa từ khóa tìm kiếm"
                 >
                   ×

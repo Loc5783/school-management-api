@@ -90,31 +90,70 @@
   gap: 8px;
 }
 
-.kx-picker-search {
+html body .kx-picker-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: #ffffff;
-  border: 1.5px solid #d5c49c;
-  border-radius: 10px;
-  padding: 0 12px;
-  min-height: 40px;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  background-color: #fffdf7 !important;
+  border: 1.5px solid #cebb8e !important;
+  border-radius: 12px !important;
+  padding: 0 14px !important;
+  min-height: 44px;
 }
 
-.kx-picker-search:focus-within {
-  border-color: #1e6f36;
-  box-shadow: 0 0 0 3px rgba(30, 111, 54, 0.12);
+html body .kx-picker-search svg {
+  flex-shrink: 0;
+  color: #5c5340;
 }
 
-.kx-picker-search input {
-  flex: 1;
-  border: none !important;
+html body .kx-picker-search:focus-within {
+  background-color: #ffffff !important;
+  border-color: #1e6f36 !important;
+  box-shadow: 0 0 0 3px rgba(30, 111, 54, 0.14) !important;
+}
+
+html body .kx-picker-search input {
+  flex: 1 1 auto;
+  width: 100% !important;
+  min-width: 0;
+  height: 40px !important;
+  min-height: 40px !important;
+  margin: 0 !important;
+  padding: 0 2px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
   background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
   outline: none !important;
   font-size: 13.5px;
-  min-height: 36px;
+}
+
+.kx-picker-clear {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px !important;
   padding: 0 !important;
+  border: none;
+  border-radius: 50%;
+  background: #ebe2cb;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kx-picker-clear:hover {
+  background: #fee2e2;
+  color: #991b1b;
 }
 
 .kx-picker-filters {
@@ -197,35 +236,12 @@
   font-weight: 700;
 }
 
-.kx-meta-tag.specialty-teacher {
-  background: #f1f5f9;
-  color: #334155;
-}
-
-.kx-meta-tag.specialty-assistant {
-  background: #e0f2fe;
-  color: #0369a1;
-}
-
-.kx-meta-tag.status-homeroom {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.kx-meta-tag.status-support {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
-.kx-meta-tag.status-busy {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.kx-meta-tag.status-free {
-  background: #f0fdf4;
-  color: #15803d;
-}
+.kx-meta-tag.specialty-teacher { background: #f1f5f9; color: #334155; }
+.kx-meta-tag.specialty-assistant { background: #e0f2fe; color: #0369a1; }
+.kx-meta-tag.status-homeroom { background: #dcfce7; color: #166534; }
+.kx-meta-tag.status-support { background: #dbeafe; color: #1e40af; }
+.kx-meta-tag.status-busy { background: #fef3c7; color: #92400e; }
+.kx-meta-tag.status-free { background: #f0fdf4; color: #15803d; }
 
 .kx-candidate-actions {
   display: flex;

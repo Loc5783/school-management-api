@@ -10,7 +10,7 @@
 
 /* 1. Toàn bộ ô nhập liệu độc lập trên mọi trang & trong mọi Portal Modal (kể cả lazy-loaded routes) */
 html body :is(
-  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.kx-picker-search input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
   select:not([style*='transparent']),
   textarea:not([style*='transparent'])
 ) {
@@ -26,7 +26,7 @@ html body :is(input, textarea)::placeholder {
 
 /* 2. Trạng thái Hover mềm mại */
 html body :is(
-  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.kx-picker-search input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
   select:not([style*='transparent']),
   textarea:not([style*='transparent'])
 ):hover:not(:disabled) {
@@ -36,7 +36,7 @@ html body :is(
 
 /* 3. Trạng thái Focus (Đang gõ / chọn) chuẩn Xanh Rừng Kindexa */
 html body :is(
-  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='color']):not([type='hidden']):not(.hn-switch-input):not([style*='transparent']):not(.search-box input):not(.kx-picker-search input):not(.akb-search-box input):not(.login-input-wrap input):not(.audit-search-input-wrap input):not(.wmb-search-box input):not(.hn-chat-live-search input):not(.chat-search input),
   select:not([style*='transparent']),
   textarea:not([style*='transparent'])
 ):focus {
@@ -60,6 +60,7 @@ html body :is(
 /* 5. Các hộp bọc Tìm kiếm / Đăng nhập có Icon lồng bên trong */
 html body :is(
   .search-box,
+  .kx-picker-search,
   .akb-search-box,
   .login-input-wrap,
   .audit-search-input-wrap,
@@ -73,6 +74,7 @@ html body :is(
 
 html body :is(
   .search-box,
+  .kx-picker-search,
   .akb-search-box,
   .login-input-wrap,
   .audit-search-input-wrap,
@@ -87,6 +89,7 @@ html body :is(
 
 html body :is(
   .search-box input,
+  .kx-picker-search input,
   .akb-search-box input,
   .login-input-wrap input,
   .audit-search-input-wrap input,
@@ -95,7 +98,9 @@ html body :is(
   .chat-search input
 ) {
   background: transparent !important;
+  background-color: transparent !important;
   border: 0 !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 
