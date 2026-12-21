@@ -9,6 +9,7 @@ const StaffReplacement = require('../models/zone2_hr/StaffReplacement');
 const User = require('../models/zone1_system/User');
 const Notification = require('../models/zone1_system/Notification');
 const credentialService = require('../services/credentialService');
+const { summarizeClassroomStaffAssignment } = require('../utils/auditNaturalLanguage');
 const { inTransaction, audit } = credentialService;
 const {
   buildTenantFilter,
@@ -477,7 +478,9 @@ const assignClassroomStaff = async (req, res) => {
       classroom.teachingWeekdays = [...new Set(teachingWeekdays)];
 
       await classroom.save({ session });
-      await credentialService.audit(currentActor, 'CLASSROOM_STAFF_ASSIGNED', Classroom.modelName, classroom._id, before, classroom.toObject(), session);
+      const afterObj = classroom.toObject();
+      const assignmentSummary = summarizeClassroomStaffAssignment(before, afterObj);
+      await credentialService.audit(currentActor, 'CLASSROOM_STAFF_ASSIGNED', Classroom.modelName, classroom._id, before, afterObj, session, assignmentSummary);
       return classroom;
     });
 

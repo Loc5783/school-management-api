@@ -501,15 +501,55 @@ const describeAccessAction = (row) => {
   return { title: baseTitle, subtitle, filterItems };
 };
 
+/**
+ * [P3-7] Tóm tắt chi tiết thay đổi phân công giáo viên lớp học: ghi rõ lớp nào, GVCN từ ai sang ai, GV phụ từ ai sang ai.
+ * @param {object} before
+ * @param {object} after
+ * @returns {string}
+ */
+const summarizeClassroomStaffAssignment = (before = {}, after = {}) => {
+  const className = after?.name || before?.name || after?.code || before?.code || '';
+  const extractTeam = (doc) => {
+    const list = Array.isArray(doc?.teachers) ? doc.teachers : [];
+    const homeroom = list.find((t) => t?.role === 'homeroom')?.teacherName || 'Chưa phân công';
+    const supports = list
+      .filter((t) => t?.role === 'support' && t?.teacherName)
+      .map((t) => t.teacherName);
+    return {
+      homeroom,
+      supportText: supports.length > 0 ? supports.join(', ') : 'Không có'
+    };
+  };
+  const prev = extractTeam(before);
+  const next = extractTeam(after);
+  const segments = [];
+  if (prev.homeroom !== next.homeroom || prev.supportText === next.supportText) {
+    segments.push(`GV chủ nhiệm: ${prev.homeroom} → ${next.homeroom}`);
+  }
+  if (prev.supportText !== next.supportText) {
+    segments.push(`GV phụ lớp: ${prev.supportText} → ${next.supportText}`);
+  }
+  return `${className ? `Lớp ${className} — ` : ''}${segments.join(' · ')}`.trim();
+};
+
 const describeChangeAction = (row, rawChangedFieldNames = []) => {
-  const title = ACTION_TITLES[row.action] || row.targetLabel || `Cập nhật dữ liệu ${formatCategoryLabel(row.category)}`;
+  const baseTitle = ACTION_TITLES[row.action] || row.targetLabel || `Cập nhật dữ liệu ${formatCategoryLabel(row.category)}`;
+  const assignedClassName =
+    row.action === 'CLASSROOM_STAFF_ASSIGNED'
+      ? (row.after?.name || row.before?.name || '')
+      : '';
+  const title = assignedClassName
+    ? `Phân công giáo viên phụ trách lớp ${assignedClassName}`
+    : baseTitle;
   const translatedFields = rawChangedFieldNames
     .slice(0, 4)
     .map((f) => formatFieldLabel(f));
 
   const parts = [];
   if (row.reason) {
-    parts.push(`Ghi chú: ${row.reason}`);
+    parts.push(row.reason.startsWith('Lớp ') ? row.reason : `Ghi chú: ${row.reason}`);
+  } else if (row.action === 'CLASSROOM_STAFF_ASSIGNED' && (row.before || row.after)) {
+    parts.push(summarizeClassroomStaffAssignment(row.before || {}, row.after || {}));
   }
   if (translatedFields.length > 0) {
     const extraCount = rawChangedFieldNames.length > 4 ? ` (+${rawChangedFieldNames.length - 4} mục khác)` : '';
@@ -580,6 +620,7 @@ module.exports = {
   formatOperationLabel,
   formatFieldLabel,
   formatAuditFieldValue,
+  summarizeClassroomStaffAssignment,
   enrichAuditNaturalLanguage
 };
 

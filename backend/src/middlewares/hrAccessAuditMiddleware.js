@@ -50,6 +50,8 @@ const extractShallowIds = (body) => {
       const candidate = typeof val === 'object' && val._id ? val._id : val;
       if (mongoose.isValidObjectId(candidate)) {
         ids.add(String(candidate));
+        // [P3-7] Chỉ lấy 1 mã định danh chính duy nhất trên mỗi bản ghi (tránh cộng dồn cả Employee._id lẫn Employee.userId làm 10 nhân sự thành 20 hồ sơ)
+        break;
       }
     }
   };

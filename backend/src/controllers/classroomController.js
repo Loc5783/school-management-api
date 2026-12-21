@@ -17,6 +17,7 @@ const Employee = require('../models/zone2_hr/Employee');
 const StaffHandover = require('../models/zone2_hr/StaffHandover');
 const Asset = require('../models/zone6_procurement/Asset');
 const credentialService = require('../services/credentialService');
+const { summarizeClassroomStaffAssignment } = require('../utils/auditNaturalLanguage');
 const { runSafeTransaction } = require('../utils/safeTransaction');
 const { cascadeClassroomRename, cleanupOnClassroomArchive } = require('../services/schoolEntityCascadeService');
 const {
@@ -655,15 +656,18 @@ const assignHomeroomTeacher = async (req, res) => {
 
       await classroom.save(sessionOpt);
 
-      // 5. Audit log inside the SAME transaction session
+      // 5. Audit log inside the SAME transaction session (ghi rõ lớp nào, từ giáo viên nào sang giáo viên nào) [P3-7]
+      const afterObj = classroom.toObject();
+      const assignmentSummary = summarizeClassroomStaffAssignment(before, afterObj);
       await credentialService.audit(
         currentActor,
         'CLASSROOM_STAFF_ASSIGNED',
         'Classroom',
         classroom._id,
         before,
-        classroom.toObject(),
-        session
+        afterObj,
+        session,
+        assignmentSummary
       );
 
       return classroom;
