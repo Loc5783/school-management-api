@@ -442,12 +442,15 @@ let bootstrapInFlightPromise = null;
  * 220 Món ăn Mầm non Chuẩn 3 Miền và 12 Bộ Thực đơn Tuần Mẫu Mặc định Chuẩn Pháp lý.
  */
 const runPlatformNutritionSeed = async ({ force = false } = {}) => {
-    const [existingIngCount, existingSysDishCount, existingTemplateCount, sampleUpgradedIng] = await Promise.all([
+    const [existingIngCount, existingSysDishCount, existingTemplateCount, sampleUpgradedIng, legacyUnsafeClaimDish] = await Promise.all([
         IngredientMaster.countDocuments({ tenantId: null, isSystemStandard: true }),
         Dish.countDocuments({ tenantId: null, isSystemTemplate: true }),
         MenuTemplate.countDocuments({}),
         IngredientMaster.findOne({ tenantId: null, isSystemStandard: true, code: 'NL_GAO_TE' })
             .select('calciumMgPer100g legalSourceCode')
+            .lean(),
+        Dish.findOne({ tenantId: null, isSystemTemplate: true, code: 'HN_PS_27', name: /An toàn đa dị ứng/i })
+            .select('_id')
             .lean()
     ]);
 
@@ -455,7 +458,8 @@ const runPlatformNutritionSeed = async ({ force = false } = {}) => {
         existingIngCount >= DEFAULT_STANDARD_INGREDIENTS.length &&
         existingSysDishCount >= DEFAULT_PLATFORM_DISHES.length &&
         existingTemplateCount >= DEFAULT_MENU_TEMPLATES.length &&
-        Number(sampleUpgradedIng?.calciumMgPer100g) > 0;
+        Number(sampleUpgradedIng?.calciumMgPer100g) > 0 &&
+        !legacyUnsafeClaimDish;
 
     if (!force && alreadyUpToDate) {
         libraryBootstrapDone = true;

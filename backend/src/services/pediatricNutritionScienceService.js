@@ -25,6 +25,7 @@ const {
     MEAL_SCHEDULE_MODES,
     resolveNutritionStandard
 } = require('../constants/nutritionLegalStandards');
+const { extractDishAllergenCodes } = require('../utils/allergenFormatter');
 const DAY_LABELS_VI = {
     monday: 'Thứ Hai',
     tuesday: 'Thứ Ba',
@@ -1547,18 +1548,23 @@ const generateSmartWeeklyMenu = ({
         : [];
 
     const suggestedSubstitutions = [];
-    for (const alCode of new Set(activeSchoolAllergens)) {
+    const activeAllergenSet = new Set(activeSchoolAllergens);
+    for (const alCode of activeAllergenSet) {
         const conflictingDishes = [...usedDishesMap.values()].filter((d) =>
-            (d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode)
+            extractDishAllergenCodes(d).includes(alCode)
         );
-        // Gợi ý món thay thế RIÊNG cho từng món gốc, cùng nhóm món với chính món đó
-        // (trước đây lấy nhóm món của món xung đột đầu tiên cho mọi bữa -> có thể đổi món canh sang đồ uống).
+        // [P0-4] Gợi ý món thay thế RIÊNG cho từng món gốc, cùng nhóm món và chặn mọi món chứa chất dị ứng đang xét
+        // (kể cả khi món đó có cờ `isAllergyAlternative: true`, ưu tiên món tránh đồng thời mọi dị nguyên của trường).
         conflictingDishes.forEach((sourceDish) => {
             const targetCategory = sourceDish.category;
-            const isSafe = (d) => !(d.allergens || []).map((x) => String(x).toLowerCase()).includes(alCode);
+            const isSafeForCurrent = (d) => !extractDishAllergenCodes(d).includes(alCode);
+            const isSafeForAllSchool = (d) =>
+                extractDishAllergenCodes(d).every((code) => !activeAllergenSet.has(code));
             const safeAlternative =
-                ageEligibleDishes.find((d) => d.isAllergyAlternative && d.category === targetCategory && isSafe(d)) ||
-                ageEligibleDishes.find((d) => d.category === targetCategory && isSafe(d));
+                ageEligibleDishes.find((d) => d.isAllergyAlternative && d.category === targetCategory && isSafeForAllSchool(d)) ||
+                ageEligibleDishes.find((d) => d.isAllergyAlternative && d.category === targetCategory && isSafeForCurrent(d)) ||
+                ageEligibleDishes.find((d) => d.category === targetCategory && isSafeForAllSchool(d)) ||
+                ageEligibleDishes.find((d) => d.category === targetCategory && isSafeForCurrent(d));
             suggestedSubstitutions.push({
                 allergen: alCode,
                 dishId: sourceDish._id,

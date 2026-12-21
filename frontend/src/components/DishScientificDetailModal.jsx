@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
 import {
@@ -196,12 +197,7 @@ export default function DishScientificDetailModal({
                     {REGION_LABELS_VI[enriched.region] || enriched.region}
                   </span>
                 )}
-                {enriched.isAllergyAlternative && (
-                  <span className="na-badge na-badge-green">
-                    <Icon name="shieldCheck" size={14} />
-                    Khay An toàn Thay thế Dị ứng
-                  </span>
-                )}
+                <DishAllergyBadges dish={enriched} />
                 <span className="na-badge na-badge-slate">
                   {enriched.primaryProteinGroup === 'none' && (!dish?.ingredients || dish.ingredients.length === 0)
                 ? 'Chưa phân nhóm nguyên liệu (nhập tay)'

@@ -18,6 +18,7 @@ const {
   isNegativeHealthValue,
   stripVietnameseDiacritics
 } = require('./healthDeclarationNormalizer');
+const { createDishAllergySafetyHelpers } = require('./dishAllergySafety');
 
 const ALLERGEN_CODES = Object.freeze([
   'gluten',
@@ -208,6 +209,11 @@ const formatStudentAllergyLabels = (studentOrAllergies, options = {}) => {
   return result;
 };
 
+const dishAllergySafetyHelpers = createDishAllergySafetyHelpers({
+  ALLERGEN_CODES,
+  resolveAllergenGroups
+});
+
 module.exports = {
   ALLERGEN_CODES,
   ALLERGEN_GROUP_LABELS_VI,
@@ -215,5 +221,6 @@ module.exports = {
   isStandardAllergenCode,
   resolveAllergenGroups,
   formatSingleAllergyDisplay,
-  formatStudentAllergyLabels
+  formatStudentAllergyLabels,
+  ...dishAllergySafetyHelpers
 };

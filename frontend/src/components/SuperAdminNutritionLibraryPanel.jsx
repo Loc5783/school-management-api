@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DishAllergyBadges from './nutrition/DishAllergyBadges';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
@@ -1088,11 +1089,7 @@ export default function SuperAdminNutritionLibraryPanel() {
                               {REGION_LABELS_VI[dish.region] || dish.region}
                             </span>
                           )}
-                          {dish.isAllergyAlternative && (
-                            <span className="na-badge na-badge-green">
-                              <Icon name="shieldCheck" size={14} /> Khay Dị ứng
-                            </span>
-                          )}
+                          <DishAllergyBadges dish={dish} />
                         </div>
                         <h3 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: '#0F172A', lineHeight: 1.35 }}>
                           {dish.name}

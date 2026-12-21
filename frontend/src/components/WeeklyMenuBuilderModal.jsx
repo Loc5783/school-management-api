@@ -14,6 +14,11 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import DishAllergyBadges from './nutrition/DishAllergyBadges';
+import {
+  evaluateDishConflictForStudent,
+  extractDishAllergenCodes
+} from '../utils/allergenFormatter';
 import NutritionBalanceWidget from './NutritionBalanceWidget';
 import DishScientificDetailModal from './DishScientificDetailModal';
 import NutritionLegalReferenceModal from './NutritionLegalReferenceModal';
@@ -526,8 +531,8 @@ export default function WeeklyMenuBuilderModal({
     const allergenDishesMap = new Map();
     for (const id of selectedDishIdSet) {
       const dish = dishById.get(id);
-      if (!dish || !Array.isArray(dish.allergens)) continue;
-      for (const alCode of dish.allergens) {
+      if (!dish) continue;
+      for (const alCode of extractDishAllergenCodes(dish)) {
         if (!allergenDishesMap.has(alCode)) allergenDishesMap.set(alCode, []);
         allergenDishesMap.get(alCode).push(dish);
       }
@@ -564,12 +569,23 @@ export default function WeeklyMenuBuilderModal({
           dishes: [sourceDish],
           students: affectedStudents,
           hasSevere,
-          safeReplacementOptions: mergedDishes.filter(
-            (d) =>
-              String(d._id) !== String(sourceDish._id) &&
-              (REPLACEMENT_CATEGORY_GROUP[d.category] || d.category) === sourceGroup &&
-              !(d.allergens || []).some((code) => avoidAllergens.has(code))
-          )
+          safeReplacementOptions: mergedDishes.filter((d) => {
+            if (String(d._id) === String(sourceDish._id)) return false;
+            if ((REPLACEMENT_CATEGORY_GROUP[d.category] || d.category) !== sourceGroup) return false;
+            const candidateCodes = extractDishAllergenCodes(d);
+            if (candidateCodes.some((code) => avoidAllergens.has(code))) return false;
+            // [P0-4] Chặn thêm chất dị ứng nguyên văn ngoài 10 nhóm chuẩn (VD: "đậu đỏ") kể cả trên món có cờ thay thế
+            const hasRawTermHit = affectedStudents.some((st) => {
+              const rawEntries = [
+                ...(Array.isArray(st.allergies) ? st.allergies : []),
+                ...(st.rawAllergen || st.allergenDisplay
+                  ? [{ allergen: st.rawAllergen || st.allergenDisplay, note: st.note || '' }]
+                  : [])
+              ];
+              return rawEntries.length > 0 && evaluateDishConflictForStudent(d, rawEntries).hasConflict;
+            });
+            return !hasRawTermHit;
+          })
         });
       });
     }
@@ -1238,11 +1254,7 @@ export default function WeeklyMenuBuilderModal({
                   <div className="wmb-dish-meta">
                     <span className="wmb-dish-kcal">{dish.calories || 0} Kcal</span>
                     <span>· {CATEGORY_SHORT_LABELS[dish.category] || dish.category}</span>
-                    {Array.isArray(dish.allergens) && dish.allergens.length > 0 && (
-                      <span className="wmb-dish-allergen">
-                        Dị nguyên: {dish.allergens.map((a) => allergenLabels[a] || a).join(', ')}
-                      </span>
-                    )}
+                    <DishAllergyBadges dish={dish} size="compact" />
                   </div>
                 </div>
                 <div className="wmb-dish-actions">

@@ -15,6 +15,8 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import { HoaNangEmptyState } from '../components/KindexaBrandAssets';
 import Icon from '../components/Icon';
+import DishAllergyBadges from '../components/nutrition/DishAllergyBadges';
+import { extractDishAllergenCodes } from '../utils/allergenFormatter';
 import MealServingOperationsPanel from '../components/MealServingOperationsPanel';
 import ClassKitchenReportBar from '../components/ClassKitchenReportBar';
 import FoodSampleRegistryPanel from '../components/FoodSampleRegistryPanel';
@@ -4544,20 +4546,7 @@ export default function NutritionManagement() {
                                   {REGION_LABELS_VI[dish.region] || dish.region}
                                 </span>
                               )}
-                              {dish.isAllergyAlternative && (
-                                <span
-                                  style={{
-                                    fontSize: 10,
-                                    fontWeight: 800,
-                                    padding: '2px 7px',
-                                    borderRadius: 999,
-                                    background: '#FEF3C7',
-                                    color: '#92400E'
-                                  }}
-                                >
-                                  Khay dị ứng
-                                </span>
-                              )}
+                              <DishAllergyBadges dish={dish} size="compact" />
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
                               <strong>{cleanFoodLabel(dish.name)}</strong>
@@ -4599,12 +4588,15 @@ export default function NutritionManagement() {
                           <td style={{ minWidth: 195, maxWidth: 235 }}>
                             <NutritionBalanceWidget variant="compact" mode="dish" nutrition={dish} />
                           </td>
-                          <td style={{ maxWidth: 145 }}>
-                            {dish.allergens?.length > 0 ? (
-                              dish.allergens.map((a) => ALLERGEN_LABELS[a] || a).join(', ')
-                            ) : (
-                              <span className="finance-subtext">An toàn</span>
-                            )}
+                          <td style={{ maxWidth: 165 }}>
+                            {(() => {
+                              const resolvedCodes = extractDishAllergenCodes(dish);
+                              return resolvedCodes.length > 0 ? (
+                                resolvedCodes.map((a) => ALLERGEN_LABELS[a] || a).join(', ')
+                              ) : (
+                                <span className="finance-subtext">Không có 10 dị nguyên phổ biến</span>
+                              );
+                            })()}
                           </td>
                           <td>
                             <div className="classroom-actions" style={{ flexWrap: 'wrap', gap: 6 }}>

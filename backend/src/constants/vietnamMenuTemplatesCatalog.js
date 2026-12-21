@@ -9,7 +9,7 @@
  *   2. `standard_moet`: Chuẩn Công lập Bộ GD&ĐT theo VBHN `01/VBHN-BGDĐT` & TT `51/2020/TT-BGDĐT`
  *      (Mẫu giáo: Trưa + Xế = 615–726 Kcal; Nhà trẻ: Trưa + Xế chính + Phụ = 600–651 Kcal).
  * - Đủ 3 Miền Bắc – Trung – Nam, đủ các khối Nhũ nhi (6–18m), Nhà trẻ (18–36m), Mẫu giáo (3–6t),
- *   và đủ 5 chế độ dinh dưỡng khoa học (kể cả Thực đơn An toàn Đa dị ứng).
+ *   và đủ 5 chế độ dinh dưỡng khoa học (kể cả Thực đơn Khay Thay thế không Hải sản · Sữa bò · Trứng · Hạt cây).
  */
 
 const VIETNAM_MENU_TEMPLATES = [
@@ -240,7 +240,7 @@ const VIETNAM_MENU_TEMPLATES = [
     },
     {
         code: 'TPL_AN_TOAN_DA_DI_UNG',
-        name: '12. Thực đơn Khay Riêng An toàn Đa Dị ứng (Không Hải sản · Không Sữa bò · Không Trứng · Không Hạt)',
+        name: '12. Thực đơn Khay Thay thế (Không Hải sản · Không Sữa bò · Không Trứng · Không Hạt cây)',
         targetAgeGroup: 'all',
         dietaryRegime: 'gentle_digestion',
         season: 'all_year',

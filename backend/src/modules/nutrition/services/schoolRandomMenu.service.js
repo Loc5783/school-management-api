@@ -23,7 +23,9 @@ const {
   AGE_NUTRITION_PROFILES,
   generateSmartWeeklyMenu
 } = require('../../../services/pediatricNutritionScienceService');
-const { ALLERGEN_CODES, normalizeAllergen } = require('../../../services/nutritionService');
+const { ALLERGEN_CODES } = require('../../../services/nutritionService');
+const { getEffectiveStudentAllergies } = require('../../../utils/healthDeclarationNormalizer');
+const { resolveAllergenGroups } = require('../../../utils/allergenFormatter');
 const { buildTenantFilter, resolveTenantContext } = require('../../../services/tenantFilterService');
 const {
   resolveEffectiveReadCampus,
@@ -165,8 +167,8 @@ const generateSchoolRandomWeeklyMenu = async (req, input) => {
   const detectedSchoolAllergenCodes = [
     ...new Set(
       enrolledStudents.flatMap((st) =>
-        (st.allergies || [])
-          .map((a) => normalizeAllergen(a?.allergen || ''))
+        getEffectiveStudentAllergies(st)
+          .flatMap((a) => resolveAllergenGroups(`${a?.allergen || ''} ${a?.note || ''}`))
           .filter((code) => ALLERGEN_CODES.includes(code))
       )
     )

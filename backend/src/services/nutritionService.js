@@ -30,7 +30,9 @@ const {
 } = require('../utils/healthDeclarationNormalizer');
 const {
     resolveAllergenGroups,
-    formatSingleAllergyDisplay
+    formatSingleAllergyDisplay,
+    extractDishAllergenCodes,
+    stripAllergenNegationClauses
 } = require('../utils/allergenFormatter');
 
 // Danh mục dị nguyên chuẩn hoá để dữ liệu món ăn và hồ sơ học sinh đối chiếu chính xác
@@ -518,15 +520,29 @@ const findReplacementSafetyIssue = (
     profile = {},
     { isLunarFastingDay = false, mealType = '', treatSeaweedAsSeafood = false } = {}
 ) => {
-    const repAllergens = new Set((repDoc?.allergens || []).map(normalizeAllergen).filter(Boolean));
+    // [P0-4] Quét dị nguyên từ cả mã `allergens`, nguyên liệu VÀ tên món (đã bỏ mệnh đề phủ định),
+    // tuyệt đối KHÔNG miễn trừ cho các món gắn cờ `isAllergyAlternative: true` (VD: HN_PS_02 chứa hạt cây).
+    const repAllergens = new Set([
+        ...(repDoc?.allergens || []).map(normalizeAllergen).filter(Boolean),
+        ...extractDishAllergenCodes(repDoc)
+    ]);
     const repFlags = new Set(repDoc?.dietaryFlags || []);
-    const repText = normalizeText(`${repDoc?.name || ''} ${(repDoc?.ingredients || []).map((i) => i.ingredientName || '').join(' ')}`);
+    const repPositiveText = normalizeText(
+        `${stripAllergenNegationClauses(repDoc?.name || '')} ${(repDoc?.ingredients || [])
+            .map((i) => stripAllergenNegationClauses(i?.ingredientName || ''))
+            .join(' ')}`
+    );
     for (const al of profile.trueAllergies || []) {
         const codes = Array.isArray(al.allergenCodes) && al.allergenCodes.length ? al.allergenCodes : [al.allergenCode];
         const hitCode = codes.find((c) => c && c !== 'other' && repAllergens.has(c));
-        const rawLookup = al.rawTerm || al.note || al.allergen || '';
-        if (hitCode || (codes.includes('other') && rawLookup && repText.includes(normalizeText(rawLookup)))) {
-            return `Món thay thế "${repDoc.name}" cũng chứa dị nguyên ${al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || hitCode} của trẻ`;
+        const rawLookup = normalizeText(al.rawTerm || al.note || al.allergen || '');
+        const rawWordHit =
+            rawLookup &&
+            rawLookup.length >= 3 &&
+            !ALLERGEN_CODES.includes(rawLookup) &&
+            new RegExp(`(^|[\\s,;/()+-])${rawLookup.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}($|[\\s,;/()+-])`, 'i').test(repPositiveText);
+        if (hitCode || rawWordHit) {
+            return `Món thay thế "${repDoc.name}" cũng chứa dị nguyên ${al.allergenLabel || ALLERGEN_LABELS_VI[hitCode] || rawLookup || hitCode} của trẻ`;
         }
     }
     const rules = new Set(profile.dietaryRestrictions || []);
