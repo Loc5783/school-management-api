@@ -84,7 +84,7 @@ const positionByRole = {
   hr: 'hr'
 };
 const validPositionsByRole = {
-  admin: ['office_admin'],
+  admin: ['office_admin', 'campus_admin'],
   principal: ['principal', 'vice_principal'],
   teacher: ['teacher', 'head_teacher', 'assistant_teacher', 'youth_leader', 'general_supervisor'],
   accountant: ['accountant', 'chief_accountant'],
@@ -103,6 +103,9 @@ const resolveSafeEmployeeSchemaPosition = (requestedPos) => {
   if (Array.isArray(allowedEnum) && allowedEnum.length > 0 && !allowedEnum.includes(requestedPos)) {
     if (requestedPos === 'general_supervisor') {
       return allowedEnum.includes('youth_leader') ? 'youth_leader' : 'head_teacher';
+    }
+    if (requestedPos === 'campus_admin') {
+      return 'office_admin';
     }
   }
   return requestedPos;

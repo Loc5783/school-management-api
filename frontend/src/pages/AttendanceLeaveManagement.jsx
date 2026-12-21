@@ -43,7 +43,7 @@ export default function AttendanceLeaveManagement() {
   const [submitting, setSubmitting] = useState(false);
 
   const role = getStoredUser().role;
-  const canReview = ['admin', 'principal'].includes(role);
+  const canReview = ['admin', 'principal', 'teacher'].includes(role);
 
   const load = useCallback(async (targetStatus = status, targetSearch = searchQuery) => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
