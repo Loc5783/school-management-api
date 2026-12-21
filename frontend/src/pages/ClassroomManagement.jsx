@@ -5,6 +5,7 @@ import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
 import EmptyStateCard from '../components/ui/EmptyStateCard';
+import RowOverflowMenu from '../components/ui/RowOverflowMenu';
 import {
   archiveClassroom,
   assignHomeroomTeacher,
@@ -525,14 +526,35 @@ export default function ClassroomManagement() {
                         </span>
                       </td>
                       {canAssignTeacher && (
-                        <td>
+                        <td className="kx-col-actions">
                           <div className="classroom-actions">
-                            <button type="button" className="button button-secondary" onClick={() => openTeacherAssignment(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Gán giáo viên</button>
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              onClick={() => openTeacherAssignment(item)}
+                              disabled={item.status === 'archived' || Boolean(archivingId)}
+                            >
+                              Gán giáo viên
+                            </button>
                             {canManage && (
-                              <>
-                                <button type="button" className="button button-secondary" onClick={() => edit(item)} disabled={item.status === 'archived' || Boolean(archivingId)}>Sửa</button>
-                                <button type="button" className="button button-danger" onClick={() => requestArchive(item)} disabled={item.status === 'archived' || archivingId === item._id}>{archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ'}</button>
-                              </>
+                              <RowOverflowMenu
+                                label={`Thao tác khác cho lớp ${item.name}`}
+                                items={[
+                                  {
+                                    key: 'edit',
+                                    label: 'Chỉnh sửa thông tin lớp',
+                                    disabled: item.status === 'archived' || Boolean(archivingId),
+                                    onClick: () => edit(item)
+                                  },
+                                  {
+                                    key: 'archive',
+                                    label: archivingId === item._id ? 'Đang lưu trữ...' : 'Lưu trữ lớp học',
+                                    danger: true,
+                                    disabled: item.status === 'archived' || archivingId === item._id,
+                                    onClick: () => requestArchive(item)
+                                  }
+                                ]}
+                              />
                             )}
                           </div>
                         </td>

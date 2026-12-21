@@ -176,9 +176,98 @@ html body .sa-inline-actions {
 }
 
 /* ==========================================================================
- * 6. BẢNG QUẢN TRỊ NHÂN SỰ, LỚP HỌC & TÀI KHOẢN TRÊN LAPTOP (<= 1560px, 1366x768)
- *    Thu gọn khoảng đệm ô hợp lý và ghim cột Thao tác bên phải để nút không bao giờ bị đẩy khuất.
+ * 6. BẢNG QUẢN TRỊ NHÂN SỰ, LỚP HỌC & TÀI KHOẢN ([P2-1]: Cột có min-width rõ ràng,
+ *    cuộn ngang mượt, gom nút phụ vào menu "⋯", bỏ sticky đè khuất cột Đội ngũ & Trạng thái ở 1440px)
  * ========================================================================== */
+html body :is(.hr-workspace .student-list-card, .classroom-list) > :is(.table-wrap, .student-table-wrap) {
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+html body .classroom-list .data-table {
+  min-width: 980px;
+}
+
+html body .classroom-list .data-table th:nth-child(1),
+html body .classroom-list .data-table td:nth-child(1) { min-width: 155px; }
+html body .classroom-list .data-table th:nth-child(5),
+html body .classroom-list .data-table td:nth-child(5) { min-width: 120px; }
+html body .classroom-list .data-table th:nth-child(6),
+html body .classroom-list .data-table td:nth-child(6) { min-width: 210px; }
+html body .classroom-list .data-table th:nth-child(7),
+html body .classroom-list .data-table td:nth-child(7) { min-width: 132px; white-space: nowrap; }
+
+html body .hr-workspace .student-list-card .data-table {
+  min-width: 1020px;
+}
+
+html body .hr-workspace .student-list-card .data-table th:nth-child(2),
+html body .hr-workspace .student-list-card .data-table td:nth-child(2) { min-width: 215px; }
+html body .hr-workspace .student-list-card .data-table th:nth-child(4),
+html body .hr-workspace .student-list-card .data-table td:nth-child(4) { min-width: 185px; }
+html body .hr-workspace .student-list-card .data-table th:nth-last-child(2),
+html body .hr-workspace .student-list-card .data-table td:nth-last-child(2) { min-width: 132px; white-space: nowrap; }
+
+html body .kx-row-more-btn {
+  min-width: 34px !important;
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  font-weight: 800 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+html body .kx-row-more-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1px solid #d9ccb0;
+  box-shadow: 0 14px 32px rgba(24, 45, 32, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+html body .kx-row-more-item {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+html body .kx-row-more-item:hover:not(:disabled) {
+  background: #eef9df;
+  color: #1b6b32;
+}
+
+html body .kx-row-more-item.is-danger {
+  color: #be123c;
+}
+
+html body .kx-row-more-item.is-danger:hover:not(:disabled) {
+  background: #fff1f2;
+  color: #9f1239;
+}
+
+html body .kx-row-more-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 @media (max-width: 1560px) {
   html body .hr-workspace .data-table th,
   html body .hr-workspace .data-table td,
@@ -187,27 +276,6 @@ html body .sa-inline-actions {
   html body .account-list-card .data-table th,
   html body .account-list-card .data-table td {
     padding: 11px 10px !important;
-  }
-
-  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table th:last-child,
-  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table td:last-child {
-    position: sticky !important;
-    right: 0 !important;
-    z-index: 2 !important;
-    padding-right: 16px !important;
-  }
-
-  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table thead th:last-child {
-    background: #f5edd8 !important;
-  }
-
-  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table tbody td:last-child {
-    background: #fffdf7 !important;
-    box-shadow: -6px 0 12px rgba(92, 70, 28, 0.06);
-  }
-
-  html body :is(.hr-workspace .student-list-card, .classroom-list, .account-list-card) .data-table tbody tr:hover td:last-child {
-    background: #faf3df !important;
   }
 }
 

@@ -7,6 +7,7 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import RowOverflowMenu from '../components/ui/RowOverflowMenu';
 import {
   validateVietnamesePersonName,
   validateVietnamesePhoneStrict,
@@ -1732,31 +1733,32 @@ export default function EmployeeManagement() {
                               </span>
                             </td>
                             {canViewHrDetail && (
-                              <td>
+                              <td className="kx-col-actions">
                                 <div className="classroom-actions" style={{ alignItems: 'center' }}>
-                                  {!isVicePrincipalUser && !showSensitiveTable && (
-                                    <button
-                                      type="button"
-                                      data-no-progress="true"
-                                      className={`hr-row-eye-btn ${revealedRowIds.has(String(item._id)) ? 'active' : ''}`}
-                                      onClick={() => toggleRowSensitive(item)}
-                                      title={
-                                        hideSalaryForViewer
-                                          ? (revealedRowIds.has(String(item._id)) ? 'Ẩn lại SĐT & CCCD dòng này' : 'Xem nhanh SĐT & CCCD dòng này')
-                                          : (revealedRowIds.has(String(item._id)) ? 'Ẩn lại lương & SĐT dòng này' : 'Xem nhanh lương & SĐT dòng này')
-                                      }
-                                    >
-                                      <Icon name={revealedRowIds.has(String(item._id)) ? 'eyeOff' : 'eye'} size={15} />
-                                    </button>
-                                  )}
                                   <button type="button" className="button button-secondary" onClick={() => openProfileHistory(item)}>
                                     Chi tiết
                                   </button>
-                                  {canOperateHr && item.status !== 'resigned' && !isExecutiveOrProtectedForHr(item) && (
-                                    <button type="button" className="button button-secondary department-edit" onClick={() => openEmployeeForm(item)}>
-                                      Sửa
-                                    </button>
-                                  )}
+                                  <RowOverflowMenu
+                                    label={`Thao tác khác cho ${item.fullName || 'nhân sự'}`}
+                                    items={[
+                                      !isVicePrincipalUser && !showSensitiveTable
+                                        ? {
+                                            key: 'toggle-sensitive',
+                                            label: hideSalaryForViewer
+                                              ? (revealedRowIds.has(String(item._id)) ? 'Ẩn lại SĐT & CCCD dòng này' : 'Xem nhanh SĐT & CCCD dòng này')
+                                              : (revealedRowIds.has(String(item._id)) ? 'Ẩn lại lương & SĐT dòng này' : 'Xem nhanh lương & SĐT dòng này'),
+                                            onClick: () => toggleRowSensitive(item)
+                                          }
+                                        : null,
+                                      canOperateHr && item.status !== 'resigned' && !isExecutiveOrProtectedForHr(item)
+                                        ? {
+                                            key: 'edit',
+                                            label: 'Chỉnh sửa hồ sơ nhân sự',
+                                            onClick: () => openEmployeeForm(item)
+                                          }
+                                        : null
+                                    ]}
+                                  />
                                 </div>
                               </td>
                             )}
