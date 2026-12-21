@@ -612,9 +612,15 @@ export const summarizeWeekNutrition = (days = [], dishById = null) => {
   };
 };
 
+const formatDeltaPctVi = (delta) => {
+  const rounded = Math.round(delta * 10) / 10;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${String(rounded.toFixed(1)).replace('.', ',')}%`;
+};
+
 /**
  * Đánh giá tỷ lệ sinh năng lượng P:L:G (Đạm 4 kcal/g · Béo 9 kcal/g · Tinh bột 4 kcal/g)
- * đối chiếu với 2 khung pháp lý bán trú mầm non Việt Nam (`standard_moet` vs `full_boarding_breakfast`).
+ * đối chiếu trực tiếp với khoảng khuyến nghị bán trú mầm non Việt Nam (`standard_moet` vs `full_boarding_breakfast`).
  */
 export const evaluateMacroBalanceClient = (
   { calories = 0, protein = 0, fat = 0, carbs = 0 } = {},
@@ -647,6 +653,7 @@ export const evaluateMacroBalanceClient = (
       proteinPct,
       fatPct,
       carbsPct,
+      deviations: [],
       standard,
       legalCitation: 'Bảng TPTP Việt Nam — Viện Dinh dưỡng (Bộ Y tế, 2017) & VBHN 01/VBHN-BGDĐT',
       status: displayCal > 0 ? 'balanced' : 'empty',
@@ -663,6 +670,7 @@ export const evaluateMacroBalanceClient = (
       proteinPct: 0,
       fatPct: 0,
       carbsPct: 0,
+      deviations: [],
       standard,
       legalCitation: standard.legalCitation,
       status: 'empty',
@@ -670,21 +678,88 @@ export const evaluateMacroBalanceClient = (
     };
   }
 
-  const calOk = displayCal >= standard.minCalories * 0.9 && displayCal <= standard.maxCalories * 1.12;
-  const pOk = proteinPct >= standard.proteinPctRange[0] && proteinPct <= standard.proteinPctRange[1];
-  const fOk = fatPct >= standard.fatPctRange[0] && fatPct <= standard.fatPctRange[1];
-  const cOk = carbsPct >= standard.carbsPctRange[0] && carbsPct <= standard.carbsPctRange[1];
+  const deviations = [];
+  if (displayCal < standard.minCalories) {
+    const diff = displayCal - standard.minCalories;
+    deviations.push({
+      metric: 'calories',
+      direction: 'low',
+      delta: diff,
+      badgeText: `Thiếu ${Math.abs(diff)} Kcal (${diff} Kcal)`
+    });
+  } else if (displayCal > standard.maxCalories) {
+    const diff = displayCal - standard.maxCalories;
+    deviations.push({
+      metric: 'calories',
+      direction: 'high',
+      delta: diff,
+      badgeText: `Vượt +${diff} Kcal`
+    });
+  }
 
+  if (proteinPct < standard.proteinPctRange[0]) {
+    const diff = round1(proteinPct - standard.proteinPctRange[0]);
+    deviations.push({
+      metric: 'protein',
+      direction: 'low',
+      delta: diff,
+      badgeText: `Đạm thấp ${formatDeltaPctVi(diff)}`
+    });
+  } else if (proteinPct > standard.proteinPctRange[1]) {
+    const diff = round1(proteinPct - standard.proteinPctRange[1]);
+    deviations.push({
+      metric: 'protein',
+      direction: 'high',
+      delta: diff,
+      badgeText: `Đạm cao ${formatDeltaPctVi(diff)}`
+    });
+  }
+
+  if (fatPct < standard.fatPctRange[0]) {
+    const diff = round1(fatPct - standard.fatPctRange[0]);
+    deviations.push({
+      metric: 'fat',
+      direction: 'low',
+      delta: diff,
+      badgeText: `Béo thấp ${formatDeltaPctVi(diff)}`
+    });
+  } else if (fatPct > standard.fatPctRange[1]) {
+    const diff = round1(fatPct - standard.fatPctRange[1]);
+    deviations.push({
+      metric: 'fat',
+      direction: 'high',
+      delta: diff,
+      badgeText: `Béo cao ${formatDeltaPctVi(diff)}`
+    });
+  }
+
+  if (carbsPct < standard.carbsPctRange[0]) {
+    const diff = round1(carbsPct - standard.carbsPctRange[0]);
+    deviations.push({
+      metric: 'carbs',
+      direction: 'low',
+      delta: diff,
+      badgeText: `Bột thấp ${formatDeltaPctVi(diff)}`
+    });
+  } else if (carbsPct > standard.carbsPctRange[1]) {
+    const diff = round1(carbsPct - standard.carbsPctRange[1]);
+    deviations.push({
+      metric: 'carbs',
+      direction: 'high',
+      delta: diff,
+      badgeText: `Bột cao ${formatDeltaPctVi(diff)}`
+    });
+  }
+
+  const calOk = displayCal >= standard.minCalories && displayCal <= standard.maxCalories;
   let status = 'balanced';
-  let statusLabel = `Đạt chuẩn (${standard.minCalories}–${standard.maxCalories} Kcal)`;
+  let statusLabel = `Trong khoảng khuyến nghị (${standard.minCalories}–${standard.maxCalories} Kcal)`;
   if (!calOk) {
-    status = displayCal < standard.minCalories * 0.9 ? 'low_energy' : 'high_energy';
-    statusLabel = displayCal < standard.minCalories * 0.9
-      ? `Thấp hơn định mức (${standard.minCalories}–${standard.maxCalories} Kcal)`
-      : `Cao hơn khuyến nghị (${standard.minCalories}–${standard.maxCalories} Kcal)`;
-  } else if (!pOk || !fOk || !cOk) {
+    status = displayCal < standard.minCalories ? 'low_energy' : 'high_energy';
+    statusLabel = deviations.map((d) => d.badgeText).join(' · ');
+  } else if (deviations.length > 0) {
     status = 'adjust_macro';
-    statusLabel = 'Đạt Kcal · Cân đối lại tỷ lệ P-L-G';
+    statusLabel = `Đủ Kcal · Lệch: ${deviations.map((d) => d.badgeText).join(', ')}`;
   }
 
   return {
@@ -695,12 +770,29 @@ export const evaluateMacroBalanceClient = (
     proteinPct,
     fatPct,
     carbsPct,
+    deviations,
     standard,
     legalCitation: standard.legalCitation,
     status,
     statusLabel
   };
 };
+
+/**
+ * Đếm số ngày trong tuần có ít nhất 1 chỉ số (Kcal hoặc Đạm/Béo/Bột) nằm ngoài khoảng khuyến nghị.
+ */
+export const countDaysWithNutritionDeviations = (
+  days = [],
+  dishById = null,
+  targetGroup = 'preschool',
+  mealScheduleMode = 'full_boarding_breakfast'
+) =>
+  (days || []).reduce((count, day) => {
+    const dayNut = summarizeDayNutrition(day, dishById);
+    if (!dayNut || dayNut.calories <= 0) return count;
+    const evalDay = evaluateMacroBalanceClient(dayNut, targetGroup, 'daily', mealScheduleMode);
+    return count + (evalDay.deviations.length > 0 ? 1 : 0);
+  }, 0);
 
 const readBuilderSlotDishIds = (day, slotKey) => {
   if (!day) return [];

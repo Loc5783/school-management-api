@@ -109,7 +109,7 @@ const VIETNAM_MENU_TEMPLATES = [
         isDefault: true,
         legalCitationSummary: 'Thông tư 51/2020/TT-BGDĐT & Mục III VBHN 01/VBHN-BGDĐT (50–55% nhu cầu cả ngày = 615–726 Kcal)',
         description: 'Thiết kế đúng chuẩn kiểm định trường công lập (trẻ ăn sáng tại gia đình): gồm 01 Bữa chính trưa đủ 4 món (Cơm + Mặn + Xào + Canh + Tráng miệng) và 01 Bữa phụ chiều đạt chuẩn 615–726 Kcal/ngày.',
-        nutritionGoalNote: 'Đạt chuẩn pháp lý 625–720 Kcal/ngày · Tỷ lệ vàng P 13–20% · L 25–35% · G 52–60% (TT 51/2020/TT-BGDĐT).',
+        nutritionGoalNote: 'Trong khoảng khuyến nghị 625–720 Kcal/ngày · Tỷ lệ P 13–20% · L 25–35% · G 52–60% (TT 51/2020/TT-BGDĐT).',
         plan: {
             monday: { breakfast: [], morningSnack: [], mainDishes: ['HN_TM_09'], stirFryDishes: ['HN_RX_01'], soupDishes: ['HN_CA_01'], desserts: ['HN_TR_01'], afternoonSnack: ['HN_BX_01'] },
             tuesday: { breakfast: [], morningSnack: [], mainDishes: ['HN_TM_03'], stirFryDishes: ['HN_RX_06'], soupDishes: ['HN_CA_19'], desserts: ['HN_TR_02'], afternoonSnack: ['HN_PS_08'] },

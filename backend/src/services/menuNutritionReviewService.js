@@ -44,10 +44,12 @@ const reviewMenuNutrition = (menu = {}, ageGroup = 'preschool') => {
             blockers.push(`${label}: ${Math.round(kcal)} Kcal, vượt 150% mức tối đa ${standard.maxCalories} Kcal (kiểm tra định lượng hoặc số liệu dinh dưỡng của món)`);
             return;
         }
-        if (kcal < standard.minCalories * KCAL_LOW_FACTOR) {
-            warnings.push(`${label}: ${Math.round(kcal)} Kcal thấp hơn chuẩn ${standard.minCalories}–${standard.maxCalories} Kcal`);
-        } else if (kcal > standard.maxCalories * KCAL_HIGH_FACTOR) {
-            warnings.push(`${label}: ${Math.round(kcal)} Kcal vượt chuẩn ${standard.minCalories}–${standard.maxCalories} Kcal`);
+        if (kcal < standard.minCalories) {
+            const diff = Math.round(standard.minCalories - kcal);
+            warnings.push(`${label}: ${Math.round(kcal)} Kcal thấp hơn khoảng khuyến nghị ${standard.minCalories}–${standard.maxCalories} Kcal (thiếu ${diff} Kcal)`);
+        } else if (kcal > standard.maxCalories) {
+            const diff = Math.round(kcal - standard.maxCalories);
+            warnings.push(`${label}: ${Math.round(kcal)} Kcal vượt khoảng khuyến nghị ${standard.minCalories}–${standard.maxCalories} Kcal (vượt +${diff} Kcal)`);
         }
         const p = Number(day.totalProtein) || 0;
         const f = Number(day.totalFat) || 0;
@@ -62,7 +64,15 @@ const reviewMenuNutrition = (menu = {}, ageGroup = 'preschool') => {
             ];
             const off = ratios.filter(([, v, range]) => Array.isArray(range) && (v < range[0] || v > range[1]));
             if (off.length) {
-                warnings.push(`${label}: tỷ lệ ${off.map(([n, v, r]) => `${n} ${v}% (chuẩn ${r[0]}–${r[1]}%)`).join(', ')}`);
+                const detail = off
+                    .map(([n, v, r]) => {
+                        const delta = v < r[0]
+                            ? `-${Math.round((r[0] - v) * 10) / 10}%`
+                            : `+${Math.round((v - r[1]) * 10) / 10}%`;
+                        return `${n} ${v}% (lệch ${delta} so với ${r[0]}–${r[1]}%)`;
+                    })
+                    .join(', ');
+                warnings.push(`${label}: tỷ lệ ${detail}`);
             }
         }
     });

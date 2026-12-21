@@ -1078,6 +1078,20 @@ const checkDishStockAvailability = (dish, virtualStockByBucket, headcount = 30, 
     };
 };
 
+const isInfantSpecificDish = (dish = {}) => {
+    const code = String(dish.code || '').trim().toUpperCase();
+    const name = String(dish.name || '');
+    if (code.startsWith('HN_NN_')) return true;
+    if (/nhũ nhi|mầm cháo|6\s*[-–]\s*12|6\s*[-–]\s*18|sữa công thức|bột gạo.*mịn|rây mịn/i.test(name)) {
+        return true;
+    }
+    const dishAges = Array.isArray(dish.ageGroup) ? dish.ageGroup.filter(Boolean) : [];
+    if (dishAges.length > 0 && dishAges.every((a) => a === '6-12m' || a === '1-2')) {
+        return true;
+    }
+    return false;
+};
+
 /**
  * Kiểm tra món ăn có phù hợp độ tuổi mục tiêu hay không.
  */
@@ -1099,17 +1113,23 @@ const isDishEligibleForAge = (dish, targetAgeGroup = 'preschool') => {
 
     if (targetAgeGroup === 'nursery') {
         if (tags.has('whole_nut_choking_risk')) return false;
-        return dishAges.some((a) => ['6-12m', '1-2', '2-3', 'all'].includes(a));
+        if (/^HN_NN_/i.test(String(enriched.code || '')) || /bột gạo.*mịn|sữa công thức|\(nhũ nhi\)/i.test(enriched.name || '')) {
+            return false;
+        }
+        return dishAges.some((a) => ['1-2', '2-3', 'all'].includes(a));
     }
 
     if (targetAgeGroup === 'preschool') {
-        // Không chọn món đặc thù "Cơm nát ... (Khối Nhà trẻ)" cho lớp Mẫu giáo lớn nếu có lựa chọn cơm thường
+        // Tuyệt đối không đưa món Nhũ nhi (6-12m / rây mịn / sữa công thức) hoặc Cơm nát Nhà trẻ vào thực đơn Mẫu giáo
+        if (isInfantSpecificDish(enriched)) return false;
         if (/khối nhà trẻ|cơm nát/i.test(enriched.name || '')) return false;
-        return true;
+        return dishAges.some((a) => ['3-4', '4-5', '5-6', 'all'].includes(a));
     }
 
+    // Chế độ thực đơn chung toàn trường ('all'): loại trừ món chuyên biệt nhũ nhi và cơm nát riêng nhà trẻ
+    if (isInfantSpecificDish(enriched)) return false;
     if (/khối nhà trẻ|cơm nát/i.test(enriched.name || '')) return false;
-    return true;
+    return dishAges.some((a) => ['2-3', '3-4', '4-5', '5-6', 'all'].includes(a));
 };
 
 /**
@@ -1262,9 +1282,10 @@ const generateSmartWeeklyMenu = ({
 
     let ageEligibleDishes = activeDishes.filter((d) => isDishEligibleForAge(d, targetAgeGroup));
     if (ageEligibleDishes.length < 7) {
-        // Dự phòng an toàn nếu kho riêng của trường có quá ít món gắn nhãn tuổi
+        // Dự phòng an toàn nếu kho riêng của trường có quá ít món gắn nhãn tuổi (vẫn chặn cứng món sai lứa tuổi nhũ nhi/mật ong)
         ageEligibleDishes = activeDishes.filter((d) => {
             if (targetAgeGroup === 'infant' && (d.foodSafetyTags || []).includes('honey_botulism_risk')) return false;
+            if ((targetAgeGroup === 'preschool' || targetAgeGroup === 'all') && isInfantSpecificDish(d)) return false;
             return true;
         });
     }
@@ -1294,12 +1315,13 @@ const generateSmartWeeklyMenu = ({
             { key: 'afternoonSnack', cats: ['snack', 'beverage'], required: true }
         ];
 
-    // Chạy tối ưu 18 phương án ngẫu nhiên độc lập, giữ lại phương án có điểm cân bằng Kcal + P:L:G + Đa dạng + Tồn kho cao nhất
-    const TRIAL_COUNT = 10;
+    // Chạy tối ưu 16 phương án ngẫu nhiên độc lập, giữ lại phương án có điểm cân bằng Kcal + P:L:G + Đa dạng + Tồn kho cao nhất
+    const TRIAL_COUNT = 16;
     let bestCandidateResult = null;
 
     for (let trial = 0; trial < TRIAL_COUNT; trial += 1) {
         const virtualStock = new Map(inventoryPool.stockByNameGrams);
+        const usedIdsGlobal = new Set();
         const usedIdsBySlot = {
             breakfast: new Set(),
             morningSnack: new Set(),
@@ -1352,12 +1374,14 @@ const generateSmartWeeklyMenu = ({
                     if (lunchPreferred.length > 0) pool = lunchPreferred;
                 }
 
-                // Tránh lặp món trong tuần trên cả 7 nhóm bữa nếu kho còn lựa chọn khác
+                // Hạn chế tối đa lặp món xuyên suốt cả tuần trên TOÀN BỘ các bữa (không để món phụ sáng Thứ Hai lặp ở xế Thứ Tư)
+                const unusedGlobal = pool.filter((d) => !usedIdsGlobal.has(String(d._id)));
                 const usedSetForSlot = usedIdsBySlot[slot.key] || null;
-
-                if (usedSetForSlot) {
-                    const unused = pool.filter((d) => !usedSetForSlot.has(String(d._id)));
-                    if (unused.length > 0) pool = unused;
+                if (unusedGlobal.length > 0) {
+                    pool = unusedGlobal;
+                } else if (usedSetForSlot) {
+                    const unusedInSlot = pool.filter((d) => !usedSetForSlot.has(String(d._id)));
+                    if (unusedInSlot.length > 0) pool = unusedInSlot;
                 }
 
                 // Kiểm tra tương kỵ tức thì với các món đã chọn trước đó trong cùng ngày
@@ -1436,6 +1460,10 @@ const generateSmartWeeklyMenu = ({
 
                 const chosen = pickWeightedTopCandidate(finalPool, rng, 4);
                 if (chosen) {
+                    if (usedIdsGlobal.has(String(chosen._id))) {
+                        totalPenalty += 90;
+                    }
+                    usedIdsGlobal.add(String(chosen._id));
                     dayChosen[slot.key] = [chosen];
                     totalSelectedMeals += 1;
 
@@ -1470,10 +1498,29 @@ const generateSmartWeeklyMenu = ({
             const dayCompat = evaluateDayFoodCompatibility(dayChosen, targetAgeGroup);
             totalPenalty += dayCompat.hardBlocks.length * 1000 + dayCompat.cautions.length * 45;
 
-            const dayKcal = Object.values(dayChosen)
-                .flat()
-                .reduce((s, d) => s + (Number(d.calories) || 0), 0);
+            const dayDishesFlat = Object.values(dayChosen).flat();
+            const dayKcal = dayDishesFlat.reduce((s, d) => s + (Number(d.calories) || 0), 0);
             totalPenalty += Math.abs(dayKcal - targetDailyKcal) * 0.35;
+            if (dayKcal < legalStandard.minCalories) {
+                totalPenalty += (legalStandard.minCalories - dayKcal) * 1.4;
+            } else if (dayKcal > legalStandard.maxCalories) {
+                totalPenalty += (dayKcal - legalStandard.maxCalories) * 1.4;
+            }
+            const dayP = dayDishesFlat.reduce((s, d) => s + (Number(d.protein) || 0), 0);
+            const dayF = dayDishesFlat.reduce((s, d) => s + (Number(d.fat) || 0), 0);
+            const dayC = dayDishesFlat.reduce((s, d) => s + (Number(d.carbs) || 0), 0);
+            const macroKcal = dayP * 4 + dayF * 9 + dayC * 4;
+            if (macroKcal > 0) {
+                const pPct = (dayP * 400) / macroKcal;
+                const fPct = (dayF * 900) / macroKcal;
+                const cPct = (dayC * 400) / macroKcal;
+                if (pPct < legalStandard.proteinPctRange[0]) totalPenalty += (legalStandard.proteinPctRange[0] - pPct) * 12;
+                if (pPct > legalStandard.proteinPctRange[1]) totalPenalty += (pPct - legalStandard.proteinPctRange[1]) * 12;
+                if (fPct < legalStandard.fatPctRange[0]) totalPenalty += (legalStandard.fatPctRange[0] - fPct) * 12;
+                if (fPct > legalStandard.fatPctRange[1]) totalPenalty += (fPct - legalStandard.fatPctRange[1]) * 12;
+                if (cPct < legalStandard.carbsPctRange[0]) totalPenalty += (legalStandard.carbsPctRange[0] - cPct) * 12;
+                if (cPct > legalStandard.carbsPctRange[1]) totalPenalty += (cPct - legalStandard.carbsPctRange[1]) * 12;
+            }
 
             weekPlan[dayKey] = dayChosen;
         }
@@ -1724,6 +1771,7 @@ module.exports = {
     DIETARY_REGIME_PROFILES,
     createSeededRng,
     enrichDishScientificProfile,
+    isDishEligibleForAge,
     evaluateDayFoodCompatibility,
     evaluateWeekMenuCompatibility,
     buildAvailableInventoryPool,

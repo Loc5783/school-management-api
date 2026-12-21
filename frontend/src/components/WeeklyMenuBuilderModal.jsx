@@ -35,6 +35,7 @@ import {
   REGION_OPTIONS_VI,
   TARGET_AGE_LABELS_VI,
   isWeeklyDayCompleteForMode,
+  countDaysWithNutritionDeviations,
   summarizeDayNutrition,
   summarizeWeekNutrition
 } from '../utils/nutritionAnalytics';
@@ -1743,6 +1744,12 @@ export default function WeeklyMenuBuilderModal({
               <div className="wmb-drawer" style={{ background: '#FFFDF8' }}>
                 <NutritionBalanceWidget
                   nutrition={liveWeekNutrition}
+                  outOfRangeDaysCount={countDaysWithNutritionDeviations(
+                    menuForm?.days || [],
+                    dishById,
+                    applyScope,
+                    mealScheduleMode
+                  )}
                   mealScheduleMode={mealScheduleMode}
                   onOpenLegalReference={() => setLegalModalOpen(true)}
                   targetGroup={applyScope}

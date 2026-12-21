@@ -13,6 +13,7 @@ const NutritionBalanceWidget = ({
   mode = 'daily',
   variant = 'detailed',
   title = '',
+  outOfRangeDaysCount = 0,
   showLegalFooter = true,
   onOpenLegalReference = null
 }) => {
@@ -46,24 +47,33 @@ const NutritionBalanceWidget = ({
     proteinPct,
     fatPct,
     carbsPct,
+    deviations = [],
     standard,
     legalCitation,
     status,
     statusLabel
   } = evalData;
 
-  const badgeTone = status === 'balanced'
+  const hasDeviations = mode === 'daily' && deviations.length > 0;
+  const hasDailyOutliersInWeek = mode === 'daily' && !hasDeviations && outOfRangeDaysCount > 0;
+  const effectiveStatusLabel = hasDailyOutliersInWeek
+    ? `TB tuần trong khoảng khuyến nghị · Còn ${outOfRangeDaysCount} ngày lệch chỉ số`
+    : statusLabel;
+
+  const badgeTone = status === 'balanced' && !hasDailyOutliersInWeek
     ? { bg: '#DCFCE7', color: '#14532D', border: '#86EFAC' }
     : status === 'empty'
       ? { bg: '#F1F5F9', color: '#334155', border: '#CBD5E1' }
       : { bg: '#FEF3C7', color: '#78350F', border: '#FCD34D' };
 
+  const isMetricOff = (metricKey) => deviations.some((d) => d.metric === metricKey);
+
   if (variant === 'compact') {
     return (
       <div
         style={{
-          background: '#F8FAFC',
-          border: '1.5px solid #CBD5E1',
+          background: hasDeviations ? '#FFFBEB' : '#F8FAFC',
+          border: hasDeviations ? '1.5px solid #F59E0B' : '1.5px solid #CBD5E1',
           borderRadius: 10,
           padding: '10px 12px',
           display: 'flex',
@@ -72,15 +82,24 @@ const NutritionBalanceWidget = ({
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 800, fontSize: 15, color: '#14532D' }}>
-            <Icon name="zap" size={16} /> {calories} Kcal
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontWeight: 800,
+              fontSize: 15,
+              color: isMetricOff('calories') ? '#B45309' : '#14532D'
+            }}
+          >
+            <Icon name={isMetricOff('calories') ? 'alertTriangle' : 'zap'} size={16} /> {calories} Kcal
           </span>
           <div style={{ display: 'flex', gap: 8, fontSize: 13.5, color: '#0F172A', fontWeight: 700 }}>
-            <span title="Chất đạm (Protein)">Đạm {protein}g</span>
+            <span title="Chất đạm (Protein)" style={{ color: isMetricOff('protein') ? '#B45309' : undefined }}>Đạm {protein}g</span>
             <span style={{ color: '#64748B' }}>•</span>
-            <span title="Chất béo (Lipid)">Béo {fat}g</span>
+            <span title="Chất béo (Lipid)" style={{ color: isMetricOff('fat') ? '#B45309' : undefined }}>Béo {fat}g</span>
             <span style={{ color: '#64748B' }}>•</span>
-            <span title="Tinh bột (Glucid)">Bột {carbs}g</span>
+            <span title="Tinh bột (Glucid)" style={{ color: isMetricOff('carbs') ? '#B45309' : undefined }}>Bột {carbs}g</span>
           </div>
         </div>
 
@@ -113,9 +132,32 @@ const NutritionBalanceWidget = ({
             )}
             {mode === 'daily' && (
               <span style={{ color: status === 'balanced' ? '#14532D' : '#92400E', fontWeight: 800 }}>
-                {status === 'balanced' ? 'Đạt chuẩn Pháp lý' : `Mục tiêu ${standard.minCalories}–${standard.maxCalories} Kcal`}
+                {status === 'balanced'
+                  ? 'Trong khoảng khuyến nghị'
+                  : `Khuyến nghị ${standard.minCalories}–${standard.maxCalories} Kcal`}
               </span>
             )}
+          </div>
+        )}
+
+        {hasDeviations && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            {deviations.map((dev) => (
+              <span
+                key={dev.metric}
+                style={{
+                  fontSize: 12,
+                  fontWeight: 800,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  background: '#FEF3C7',
+                  color: '#92400E',
+                  border: '1px solid #F59E0B'
+                }}
+              >
+                ⚠ {dev.badgeText}
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -162,7 +204,7 @@ const NutritionBalanceWidget = ({
             border: `1.5px solid ${badgeTone.border}`
           }}
         >
-          {statusLabel}
+          {effectiveStatusLabel}
         </span>
       </div>
 

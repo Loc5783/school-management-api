@@ -36,6 +36,7 @@ import {
   REGION_LABELS_VI,
   REGION_OPTIONS_VI,
   computeDishNutritionClient,
+  countDaysWithNutritionDeviations,
   isWeeklyDayCompleteForMode,
   summarizeDayNutrition,
   summarizeWeekNutrition
@@ -3415,6 +3416,12 @@ export default function NutritionManagement() {
                 {/* Biểu đồ Cân đối Năng lượng & Tỷ lệ P:L:G trung bình tuần chuẩn Bộ GD&ĐT */}
                 <NutritionBalanceWidget
                   nutrition={summarizeWeekNutrition(currentMenu.days || [], dishByIdMap)}
+                  outOfRangeDaysCount={countDaysWithNutritionDeviations(
+                    currentMenu.days || [],
+                    dishByIdMap,
+                    currentMenu.menuScope || 'preschool',
+                    currentMenu.mealScheduleMode || 'full_boarding_breakfast'
+                  )}
                   targetGroup={currentMenu.menuScope || 'preschool'}
                   mealScheduleMode={currentMenu.mealScheduleMode || 'full_boarding_breakfast'}
                   onOpenLegalReference={() => setLegalModalOpen(true)}
