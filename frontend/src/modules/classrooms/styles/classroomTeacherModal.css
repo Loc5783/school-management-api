@@ -1,0 +1,313 @@
+/* Khung Hộp thoại & Danh sách Chọn nhanh Nhân sự Lớp học */
+
+.kx-staff-modal {
+  width: min(760px, 95vw) !important;
+  max-height: min(88vh, 780px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 24px !important;
+  overflow-y: auto;
+}
+
+.kx-staff-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.kx-staff-modal-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.kx-staff-modal-title-row h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #143321;
+}
+
+.kx-staff-class-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f3ede0;
+  border: 1px solid #dfd3b8;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.kx-modal-close-x {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 10px;
+  border: 1px solid #dccfa8;
+  background: #faf3e0;
+  color: #334155;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.kx-modal-close-x:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.kx-modal-close-x:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kx-picker-panel {
+  border-radius: 14px;
+  background: #faf4e4;
+  border: 1px solid #e2d5b5;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kx-picker-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kx-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1.5px solid #d5c49c;
+  border-radius: 10px;
+  padding: 0 12px;
+  min-height: 40px;
+}
+
+.kx-picker-search:focus-within {
+  border-color: #1e6f36;
+  box-shadow: 0 0 0 3px rgba(30, 111, 54, 0.12);
+}
+
+.kx-picker-search input {
+  flex: 1;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: 13.5px;
+  min-height: 36px;
+  padding: 0 !important;
+}
+
+.kx-picker-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kx-filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kx-filter-tab {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #d8c9a3;
+  background: #fffdf7;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kx-filter-tab.active {
+  background: #14532d;
+  border-color: #14532d;
+  color: #ffffff;
+}
+
+.kx-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.kx-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: #fffdf8;
+  border: 1.5px solid #e4d8bc;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.kx-candidate-row.is-homeroom {
+  background: #ecfdf3;
+  border-color: #22c55e;
+}
+
+.kx-candidate-row.is-support {
+  background: #eff6ff;
+  border-color: #60a5fa;
+}
+
+.kx-candidate-meta-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.kx-meta-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.kx-meta-tag.specialty-teacher {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.kx-meta-tag.specialty-assistant {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.kx-meta-tag.status-homeroom {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.kx-meta-tag.status-support {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.kx-meta-tag.status-busy {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.kx-meta-tag.status-free {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.kx-candidate-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kx-assign-btn {
+  min-height: 33px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.kx-assign-btn.homeroom {
+  border: 1.5px solid #16a34a;
+  background: #ffffff;
+  color: #15803d;
+}
+
+.kx-assign-btn.homeroom:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.kx-assign-btn.homeroom.active {
+  background: #15803d;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+.kx-assign-btn.homeroom:disabled {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.kx-assign-btn.support {
+  border: 1.5px solid #3b82f6;
+  background: #ffffff;
+  color: #1d4ed8;
+}
+
+.kx-assign-btn.support:hover {
+  background: #dbeafe;
+}
+
+.kx-assign-btn.support.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.kx-staff-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.kx-staff-footer-summary {
+  font-size: 13px;
+  color: #334155;
+}
+
+@media (max-width: 680px) {
+  .kx-candidate-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .kx-candidate-actions {
+    justify-content: flex-end;
+  }
+}

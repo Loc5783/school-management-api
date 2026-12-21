@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppShell from '../components/AppShell';
-import AccountStatusBadge from '../components/AccountStatusBadge';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import SkeletonState from '../components/ui/SkeletonState';
@@ -21,6 +20,7 @@ import { isRouteAllowedByTenant, syncStoredTenantModules } from '../utils/tenant
 import { AGE_GROUP_OPTIONS, buildCampusOptions, formatAgeGroupLabel, SCHOOL_YEAR_OPTIONS } from '../utils/preschoolOptions';
 import {
   ClassroomTeacherAssignModal,
+  ClassroomStaffCell,
   ClassroomContinuityAlertBar,
   getTeacherContinuityOverview,
   reconcileTeacherContinuity
@@ -439,7 +439,7 @@ export default function ClassroomManagement() {
                   <th>Chương trình</th>
                   <th>Năm học</th>
                   <th>Sĩ số</th>
-                  <th>Giáo viên chủ nhiệm</th>
+                  <th>Đội ngũ đứng lớp</th>
                   <th>Trạng thái</th>
                   {canAssignTeacher && <th>Thao tác</th>}
                 </tr>
@@ -448,30 +448,6 @@ export default function ClassroomManagement() {
                 {filteredItems.map((item) => {
                   const current = Number(item.statistics?.currentStudents || 0);
                   const percent = Math.min(100, Math.round((current / Math.max(1, Number(item.maxSize || 1))) * 100));
-                  const homeroom = item.teachers?.find((assignment) => assignment.role === 'homeroom');
-                  const homeroomId = String(
-                    homeroom?.teacherId?._id ||
-                      homeroom?.teacherId ||
-                      item.homeroomTeacherId?._id ||
-                      item.homeroomTeacherId ||
-                      ''
-                  );
-                  const fallbackTeacherName =
-                    item.homeroomTeacherId?.profile?.fullName ||
-                    item.homeroomTeacherId?.username ||
-                    '';
-                  const homeroomDisplayName = homeroom?.teacherName || fallbackTeacherName;
-                  const rawHomeroomStatus =
-                    item.homeroomTeacherId?.status ||
-                    homeroom?.teacherStatus ||
-                    homeroom?.status ||
-                    (item.status === 'active' &&
-                    teacherCandidatesLoaded &&
-                    homeroomId &&
-                    !activeTeacherIdSet.has(homeroomId)
-                      ? 'inactive'
-                      : 'active');
-                  const supportAssignments = (item.teachers || []).filter((t) => t.role === 'support');
                   const classContinuity = continuityByClassId.get(String(item._id)) || null;
                   return (
                     <tr key={item._id}>
@@ -516,59 +492,12 @@ export default function ClassroomManagement() {
                         </div>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                          <span className={homeroomDisplayName ? 'classroom-subject' : 'classroom-muted'}>
-                            {homeroomDisplayName || (homeroomId ? 'Giáo viên đã ngừng hoạt động' : 'Chưa phân công')}
-                          </span>
-                          {homeroomId && ['suspended', 'inactive', 'locked'].includes(rawHomeroomStatus) && (
-                            <AccountStatusBadge status={rawHomeroomStatus} compact />
-                          )}
-                        </div>
-                        {supportAssignments.length > 0 && (
-                          <small className="finance-subtext" style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                            <span>Phụ lớp:</span>
-                            {supportAssignments.map((t, idx) => {
-                              const supId = String(t.teacherId?._id || t.teacherId || '');
-                              const supStatus =
-                                t.teacherId?.status ||
-                                t.teacherStatus ||
-                                t.status ||
-                                (item.status === 'active' &&
-                                teacherCandidatesLoaded &&
-                                supId &&
-                                !activeTeacherIdSet.has(supId)
-                                  ? 'inactive'
-                                  : 'active');
-                              return (
-                                <span key={supId || idx} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                  <span>{t.teacherName || 'Giáo viên'}</span>
-                                  {['suspended', 'inactive', 'locked'].includes(supStatus) && (
-                                    <AccountStatusBadge status={supStatus} compact />
-                                  )}
-                                  {idx < supportAssignments.length - 1 ? <span>,</span> : null}
-                                </span>
-                              );
-                            })}
-                          </small>
-                        )}
-                        {classContinuity &&
-                          classContinuity.continuityStatus !== 'healthy' &&
-                          classContinuity.continuityStatus !== 'unassigned_empty' && (
-                            <div>
-                              <span
-                                className={`kx-inline-continuity-tag ${
-                                  classContinuity.severity === 'critical' ? 'critical' : 'warning'
-                                }`}
-                              >
-                                {classContinuity.statusHeadline}
-                              </span>
-                              {classContinuity.activeSubstitutes?.length > 0 && (
-                                <span className="kx-inline-continuity-tag sub" style={{ marginLeft: 6 }}>
-                                  Dạy thay: {classContinuity.activeSubstitutes.map((s) => s.name).join(', ')}
-                                </span>
-                              )}
-                            </div>
-                          )}
+                        <ClassroomStaffCell
+                          classroom={item}
+                          teacherCandidatesLoaded={teacherCandidatesLoaded}
+                          activeTeacherIdSet={activeTeacherIdSet}
+                          classContinuity={classContinuity}
+                        />
                       </td>
                       <td>
                         <span className={`student-status ${item.status === 'archived' ? 'withdrawn' : 'enrolled'}`}>
@@ -613,7 +542,7 @@ export default function ClassroomManagement() {
                 <h2>{editingId ? `Sửa ${form.name}` : 'Thông tin lớp học'}</h2>
                 <p>Nhập thông tin vận hành của lớp Nhà trẻ (từ 6 tháng tuổi) hoặc Mẫu giáo.</p>
               </div>
-              <button className="button button-secondary" type="button" onClick={closeForm} disabled={saving}>Đóng</button>
+              <button className="kx-modal-close-x" type="button" onClick={closeForm} disabled={saving} aria-label="Đóng hộp thoại">×</button>
             </div>
             {error && <p className="form-error classroom-modal-error">{error}</p>}
             <div
@@ -736,7 +665,7 @@ export default function ClassroomManagement() {
                 <h2 id="archive-classroom-title">Xác nhận lưu trữ lớp &ldquo;{archiveTarget.name}&rdquo;</h2>
                 <p>Phân hiệu: <strong>{archiveTarget.campus || DEFAULT_CAMPUS}</strong> · Năm học: <strong>{archiveTarget.schoolYear}</strong></p>
               </div>
-              <button className="button button-secondary" type="button" onClick={() => setArchiveTarget(null)} disabled={Boolean(archivingId)}>Đóng</button>
+              <button className="kx-modal-close-x" type="button" onClick={() => setArchiveTarget(null)} disabled={Boolean(archivingId)} aria-label="Đóng hộp thoại">×</button>
             </div>
 
             {Number(archiveTarget.statistics?.currentStudents || 0) > 0 ? (

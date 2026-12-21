@@ -3,6 +3,7 @@
  */
 
 export { default as ClassroomTeacherAssignModal } from './components/ClassroomTeacherAssignModal';
+export { default as ClassroomStaffCell } from './components/ClassroomStaffCell';
 export { default as ClassroomContinuityAlertBar } from './components/ClassroomContinuityAlertBar';
 export {
   getTeacherContinuityOverview,
