@@ -869,13 +869,13 @@ export default function PickupManagement({ embedded = false, classroomId = '', f
                 placeholder="Tìm tên bé hoặc mã học sinh..."
               />
             </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', cursor: 'pointer' }}>
+            <label className="kx-inline-checkbox-label">
               <input
                 type="checkbox"
                 checked={onlyPresentStudents}
                 onChange={(e) => setOnlyPresentStudents(e.target.checked)}
               />
-              Ưu tiên hiện trẻ có mặt hôm nay
+              <span>Ưu tiên hiện trẻ có mặt hôm nay</span>
             </label>
             {rosterData?.summary?.presentCount === 0 && rosterData?.summary?.totalStudents > 0 && (
               <small style={{ color: '#b45309', fontWeight: 600 }}>

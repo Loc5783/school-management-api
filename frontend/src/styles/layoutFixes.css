@@ -161,3 +161,28 @@ html body .finance-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
+
+/* 8. [P2-6] Đặt ô checkbox và nhãn chữ trên cùng một dòng ngang trong thanh bộ lọc */
+html body .kx-inline-checkbox-label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: #1E293B !important;
+  cursor: pointer;
+  margin: 0 !important;
+  white-space: nowrap;
+}
+
+html body .kx-inline-checkbox-label input[type='checkbox'] {
+  width: 17px !important;
+  height: 17px !important;
+  min-height: 17px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex: 0 0 17px !important;
+  display: inline-block !important;
+  accent-color: #237B3D;
+}
