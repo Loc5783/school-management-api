@@ -21,6 +21,7 @@ import KitchenReconciliationPanel from '../components/KitchenReconciliationPanel
 import DailyIngredientProcurementPanel from '../components/DailyIngredientProcurementPanel';
 import KitchenTeamPanel from '../components/KitchenTeamPanel';
 import KitchenEquipmentPanel from '../components/KitchenEquipmentPanel';
+import ChefAllergyRosterCard from '../components/kitchen/ChefAllergyRosterCard';
 import {
   getDailyServingPlan,
   getDishes,
@@ -200,6 +201,7 @@ export default function ChefDashboard() {
         .filter((st) => presentIds.has(String(st.studentId)))
         .map((st) => ({
           ...st,
+          attendanceState: 'present',
           className: classNameById.get(String(st.classroomId)) || st.className || '',
           medicalReviewRequired: Boolean(st.medicalNote)
         }));
@@ -375,11 +377,24 @@ export default function ChefDashboard() {
       )
       .join('');
 
-    const allergyRowsHtml = warnings.length
+    const printRoster = plan.allNonEmptyClassesAttended
       ? warnings
+      : (plan.expectedAllergyStudents || warnings);
+    const incompletePrintRow = !plan.allNonEmptyClassesAttended
+      ? `<tr><td colspan="4" style="background:#fef3c7;color:#92400e;font-weight:700">⚠ ${esc(
+          plan.allergyCardStatus?.message || `Chưa đủ dữ liệu: còn ${plan.totalUnmarkedStudents || 0} trẻ chưa điểm danh`
+        )} — Dưới đây là danh sách dị ứng/chế độ ăn dự kiến theo sĩ số:</td></tr>`
+      : '';
+    const allergyRowsHtml = printRoster.length
+      ? incompletePrintRow +
+        printRoster
           .map(
             (st) => `<tr>
-              <td><strong>${esc(st.studentName)}</strong></td>
+              <td><strong>${esc(st.studentName)}</strong>${
+                !plan.allNonEmptyClassesAttended
+                  ? `<br/><small>(${['present', 'late'].includes(st.attendanceState) ? 'Đã có mặt' : 'Dự kiến - Chưa điểm danh'})</small>`
+                  : ''
+              }</td>
               <td>${esc(st.className)}</td>
               <td>${esc(
                 (st.allergies || [])
@@ -390,7 +405,7 @@ export default function ChefDashboard() {
             </tr>`
           )
           .join('')
-      : '<tr><td colspan="4" style="text-align:center">Không có trẻ có mặt hôm nay cần tách khay dị ứng.</td></tr>';
+      : incompletePrintRow || '<tr><td colspan="4" style="text-align:center">Không có cảnh báo dị ứng hôm nay (tất cả lớp có học sinh đã điểm danh xong).</td></tr>';
 
     const win = window.open('', '_blank', 'width=920,height=760');
     if (!win) return;
@@ -548,15 +563,23 @@ export default function ChefDashboard() {
 
               <button
                 type="button"
-                className="chef-metric chef-metric-alert chef-metric-btn"
+                className={`chef-metric chef-metric-alert chef-metric-btn ${
+                  !plan.allNonEmptyClassesAttended ? 'is-incomplete-warning' : ''
+                }`}
                 onClick={() => setActiveTab('today')}
               >
                 <small>KHAY THAY THẾ DỊ ỨNG</small>
-                <strong>{plan.totalAllergyTrays || 0}</strong>
-                <span>
-                  {warnings.length > 0
-                    ? `${warnings.length} trẻ cần lưu ý ăn uống hôm nay`
-                    : 'Không có cảnh báo dị ứng hôm nay'}
+                <strong>
+                  {!plan.allNonEmptyClassesAttended
+                    ? (plan.totalAllergyTrays || plan.totalProjectedAllergyTrays || (plan.expectedAllergyStudents || []).length || 0)
+                    : (plan.totalAllergyTrays || 0)}
+                </strong>
+                <span className={!plan.allNonEmptyClassesAttended ? 'chef-metric-warning-span' : undefined}>
+                  {!plan.allNonEmptyClassesAttended
+                    ? (plan.allergyCardStatus?.message || `Chưa đủ dữ liệu: còn ${plan.totalUnmarkedStudents || 0} trẻ chưa điểm danh`)
+                    : warnings.length > 0
+                      ? `${warnings.length} trẻ cần lưu ý ăn uống hôm nay`
+                      : 'Không có cảnh báo dị ứng hôm nay'}
                 </span>
               </button>
 
@@ -642,65 +665,12 @@ export default function ChefDashboard() {
                   </div>
                 )}
 
-                {warnings.length > 0 && (
-                  <section className="content-card chef-warnings" style={{ borderColor: '#F59E0B' }}>
-                    <div className="chef-section-heading">
-                      <div>
-                        <p className="card-kicker">ƯU TIÊN AN TOÀN TRƯỚC KHI CHẾ BIẾN</p>
-                        <h2>Cảnh báo dị ứng &amp; chế độ ăn hôm nay ({warnings.length} trẻ có mặt)</h2>
-                      </div>
-                      <span>
-                        {warnings.length} trẻ có mặt{totalEnrolledAllergyStudents > 0 ? ` / ${totalEnrolledAllergyStudents} hồ sơ toàn trường` : ''}
-                      </span>
-                    </div>
-                    <div className="chef-warning-list">
-                      {warnings.map((student) => {
-                        const dietaryTags = [
-                          ...(student.dietaryRestrictions || []).map((d) => d.label || d.code),
-                          student.foodTexture && student.foodTexture !== 'regular' ? student.foodTextureLabel : '',
-                          student.dietaryNote || ''
-                        ]
-                          .filter(Boolean)
-                          .join(' · ');
-                        return (
-                          <article key={`top-${student.classroomId}-${student.studentId}`}>
-                            <div>
-                              <strong>{student.studentName}</strong>
-                              <small>{student.className}</small>
-                            </div>
-                            <div>
-                              {student.allergies?.length > 0 && (
-                                <p>
-                                  <b>Dị ứng:</b>{' '}
-                                  {student.allergies
-                                    .map((allergy) =>
-                                      [
-                                        allergy.allergenLabel || formatAllergenLabelVi(allergy),
-                                        `Mức độ: ${SEVERITY_LABELS_VI[allergy.severity] || allergy.severity}`
-                                      ]
-                                        .filter(Boolean)
-                                        .join(' · ')
-                                    )
-                                    .join('; ')}
-                                </p>
-                              )}
-                              {(student.dietarySummary || dietaryTags) && (
-                                <p>
-                                  <b>Chế độ ăn / Độ thô:</b> {student.dietarySummary || dietaryTags}
-                                </p>
-                              )}
-                              {student.medicalReviewRequired && student.medicalNote && (
-                                <p>
-                                  <b>Cần xác nhận với y tế trường:</b> {student.medicalNote}
-                                </p>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
+                <ChefAllergyRosterCard
+                  plan={plan}
+                  presentWarnings={warnings}
+                  expectedWarnings={plan.expectedAllergyStudents || warnings}
+                  totalEnrolledAllergyStudents={totalEnrolledAllergyStudents}
+                />
 
                 <section className="content-card chef-classes">
                   <div className="chef-section-heading">
@@ -830,75 +800,6 @@ export default function ChefDashboard() {
                       );
                     })}
                   </div>
-                </section>
-
-                <section className="content-card chef-warnings">
-                  <div className="chef-section-heading">
-                    <div>
-                      <p className="card-kicker">CẦN XEM TRƯỚC KHI NẤU</p>
-                      <h2>Cảnh báo dị ứng &amp; chế độ ăn hôm nay</h2>
-                    </div>
-                    <span>
-                      {warnings.length} trẻ có mặt{totalEnrolledAllergyStudents > 0 ? ` / ${totalEnrolledAllergyStudents} hồ sơ toàn trường` : ''}
-                    </span>
-                  </div>
-                  {warnings.length ? (
-                    <div className="chef-warning-list">
-                      {warnings.map((student) => {
-                        const dietaryTags = [
-                          ...(student.dietaryRestrictions || []).map((d) => d.label || d.code),
-                          student.foodTexture && student.foodTexture !== 'regular' ? student.foodTextureLabel : '',
-                          student.dietaryNote || ''
-                        ]
-                          .filter(Boolean)
-                          .join(' · ');
-                        return (
-                          <article key={`${student.classroomId}-${student.studentId}`}>
-                            <div>
-                              <strong>{student.studentName}</strong>
-                              <small>{student.className}</small>
-                            </div>
-                            <div>
-                              {student.allergies?.length > 0 && (
-                                <p>
-                                  <b>Dị ứng:</b>{' '}
-                                  {student.allergies
-                                    .map((allergy) =>
-                                      [
-                                        allergy.allergenLabel || formatAllergenLabelVi(allergy),
-                                        `Mức độ: ${SEVERITY_LABELS_VI[allergy.severity] || allergy.severity}`
-                                      ]
-                                        .filter(Boolean)
-                                        .join(' · ')
-                                    )
-                                    .join('; ')}
-                                </p>
-                              )}
-                              {(student.dietarySummary || dietaryTags) && (
-                                <p>
-                                  <b>Chế độ ăn / Độ thô:</b> {student.dietarySummary || dietaryTags}
-                                </p>
-                              )}
-                              {student.medicalReviewRequired && student.medicalNote && (
-                                <p>
-                                  <b>Cần xác nhận với y tế trường:</b> {student.medicalNote}
-                                </p>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="chef-empty">
-                      {totalEnrolledAllergyStudents > 0
-                        ? `Chưa có trẻ thuộc diện dị ứng được điểm danh có mặt (toàn trường có ${totalEnrolledAllergyStudents} hồ sơ lưu ý).`
-                        : 'Không có lưu ý dị ứng trong số trẻ có mặt hôm nay.'}
-                    </p>
-                  )}
-                  <p className="chef-safety-note">
-                    Lưu ý bệnh lý cần xác nhận với Y tế trường &amp; Ban Giám hiệu trước khi đổi chế độ ăn.
-                  </p>
                 </section>
               </div>
             )}

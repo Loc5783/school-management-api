@@ -1,0 +1,52 @@
+/* Cảnh báo Bếp khi chưa điểm danh xong & Thẻ trẻ dị ứng dự kiến theo sĩ số [P0-3] */
+
+.chef-metric-alert.is-incomplete-warning {
+  border: 2px solid #d97706 !important;
+  background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 100%) !important;
+}
+
+.chef-metric-alert.is-incomplete-warning strong {
+  color: #b45309 !important;
+}
+
+.chef-metric-alert .chef-metric-warning-span {
+  color: #b45309 !important;
+  font-weight: 800;
+}
+
+.chef-incomplete-banner {
+  margin: 14px 23px 0;
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.chef-incomplete-banner strong {
+  color: #78350f;
+}
+
+.chef-att-state-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.chef-att-state-pill.present {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.chef-att-state-pill.unmarked {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}

@@ -1417,6 +1417,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         const absentStudents = [];
         const unmarkedStudents = [];
         const presentAllergyStudents = [];
+        const expectedAllergyStudents = [];
         const bringOwnMealPresentStudents = [];
         const approvedLeaveStudents = [];
         let lateStudents = 0;
@@ -1432,9 +1433,44 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                 profile.trueAllergies.length > 0 ||
                 profile.dietaryRestrictions.length > 0 ||
                 profile.foodTexture !== 'regular';
+            const hasAnyKitchenHealthAlert =
+                hasDeclaredSpecialDiet ||
+                Boolean(profile.dietaryNote) ||
+                Boolean(profile.medicalCondition);
 
             if (approvedLeave) {
                 approvedLeaveStudents.push({ ...compactStudent, reason: approvedLeave.reason });
+            }
+
+            const isMarkedAbsent =
+                attendance && !['present', 'late'].includes(attendance.status);
+            if (hasAnyKitchenHealthAlert && !isMarkedAbsent && !( !attendance && approvedLeave )) {
+                const todayHits = conflictsByStudent.get(sid) || [];
+                expectedAllergyStudents.push({
+                    studentId: student._id,
+                    studentName: student.fullName,
+                    classroomId: classroom._id,
+                    className: classroom.name || classroom.fullName || 'Chưa rõ',
+                    attendanceState: !attendance ? 'unmarked' : attendance.status,
+                    mealProvisionMode: student.mealProvisionMode || 'school_kitchen',
+                    hasTrueAllergy: profile.trueAllergies.length > 0,
+                    allergies: profile.trueAllergies,
+                    allergens: profile.trueAllergies.map((a) => a.allergenLabel),
+                    dietaryRestrictions: profile.dietaryRestrictions.map((c) => ({
+                        code: c,
+                        label: DIETARY_RESTRICTION_LABELS_VI[c] || c
+                    })),
+                    foodTexture: profile.foodTexture,
+                    foodTextureLabel: FOOD_TEXTURE_LABELS_VI[profile.foodTexture] || 'Cơm thường',
+                    dietaryNote: profile.dietaryNote,
+                    medicalNote: profile.medicalCondition,
+                    medicalReviewRequired: Boolean(
+                        profile.medicalCondition ||
+                        profile.trueAllergies.some((a) => ['severe', 'anaphylaxis'].includes(a.severity))
+                    ),
+                    hasTodayMenuConflict: todayHits.length > 0,
+                    todayConflicts: todayHits
+                });
             }
 
             if (!attendance) {
@@ -1690,6 +1726,7 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
             bringOwnMealCount: bringOwnMealPresentStudents.length,
             bringOwnMealStudents: bringOwnMealPresentStudents,
             presentAllergyStudents,
+            expectedAllergyStudents,
             mealBreakdown,
             activeCancellations: approvedCancellations.map((c) => ({
                 _id: c._id,
@@ -1738,19 +1775,78 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         };
     }).sort((left, right) => left.className.localeCompare(right.className, 'vi'));
 
+    const totalEnrolledStudents = classBreakdown.reduce((sum, item) => sum + item.totalEnrolledStudents, 0);
+    const totalStudentsPresent = classBreakdown.reduce((sum, item) => sum + item.actualPresentStudents, 0);
+    const totalAbsentStudents = classBreakdown.reduce((sum, item) => sum + item.absentCount, 0);
+    const totalUnmarkedStudents = classBreakdown.reduce((sum, item) => sum + item.unmarkedCount, 0);
+    const totalAllergyTrays = classBreakdown.reduce((sum, item) => sum + item.allergyTraysCount, 0);
+    const totalProjectedAllergyTrays = classBreakdown.reduce(
+        (sum, item) =>
+            sum +
+            (item.mealBreakdown?.[item.projectedRepresentativeMealKey || 'lunch']?.projectedAllergyTraysCount || 0),
+        0
+    );
+
+    // [P0-3] Chỉ được phép báo "Không có cảnh báo" khi TẤT CẢ các lớp có học sinh đều đã điểm danh xong 100%
+    const nonEmptyClasses = classBreakdown.filter((item) => item.totalEnrolledStudents > 0);
+    const unmarkedClassesCount = nonEmptyClasses.filter((item) => item.unmarkedCount > 0).length;
+    const allNonEmptyClassesAttended =
+        nonEmptyClasses.length > 0 && unmarkedClassesCount === 0 && totalUnmarkedStudents === 0;
+    const allExpectedAllergyStudents = classBreakdown.flatMap((item) => item.expectedAllergyStudents || []);
+    const presentAllergyAlertCount = allExpectedAllergyStudents.filter((st) =>
+        ['present', 'late'].includes(st.attendanceState)
+    ).length;
+
+    let allergyCardStatus;
+    if (nonEmptyClasses.length === 0) {
+        allergyCardStatus = {
+            state: 'no_enrolled_students',
+            isWarning: true,
+            isSafeToDeclareNoAlert: false,
+            message: 'Chưa đủ dữ liệu: chưa có lớp nào có học sinh xếp lớp'
+        };
+    } else if (!allNonEmptyClassesAttended) {
+        allergyCardStatus = {
+            state: 'incomplete_attendance',
+            isWarning: true,
+            isSafeToDeclareNoAlert: false,
+            message: `Chưa đủ dữ liệu: còn ${totalUnmarkedStudents} trẻ chưa điểm danh`
+        };
+    } else if (presentAllergyAlertCount > 0 || totalAllergyTrays > 0) {
+        allergyCardStatus = {
+            state: 'has_alerts',
+            isWarning: true,
+            isSafeToDeclareNoAlert: false,
+            message: `${presentAllergyAlertCount || totalAllergyTrays} trẻ cần lưu ý ăn uống hôm nay`
+        };
+    } else {
+        allergyCardStatus = {
+            state: 'verified_safe',
+            isWarning: false,
+            isSafeToDeclareNoAlert: true,
+            message: 'Không có cảnh báo dị ứng hôm nay'
+        };
+    }
+
     return {
         date: targetDate,
         dateKey,
         morningCutoffTime: '08:30',
         cancelCutoffTime: '16:00',
-        totalEnrolledStudents: classBreakdown.reduce((sum, item) => sum + item.totalEnrolledStudents, 0),
-        totalStudentsPresent: classBreakdown.reduce((sum, item) => sum + item.actualPresentStudents, 0),
-        totalAbsentStudents: classBreakdown.reduce((sum, item) => sum + item.absentCount, 0),
-        totalUnmarkedStudents: classBreakdown.reduce((sum, item) => sum + item.unmarkedCount, 0),
+        totalEnrolledStudents,
+        totalStudentsPresent,
+        totalAbsentStudents,
+        totalUnmarkedStudents,
+        unmarkedClassesCount,
+        nonEmptyClassesCount: nonEmptyClasses.length,
+        allNonEmptyClassesAttended,
+        totalProjectedAllergyTrays,
+        expectedAllergyStudents: allExpectedAllergyStudents,
+        allergyCardStatus,
         totalRecommendedServings: classBreakdown.reduce((sum, item) => sum + item.recommendedServings, 0),
         totalProjectedServings: classBreakdown.reduce((sum, item) => sum + item.projectedServings, 0),
         totalStandardServings: classBreakdown.reduce((sum, item) => sum + item.standardServingsCount, 0),
-        totalAllergyTrays: classBreakdown.reduce((sum, item) => sum + item.allergyTraysCount, 0),
+        totalAllergyTrays,
         // Số suất đã trừ tính theo BỮA TRƯA (lớp cắt cả bữa trưa có bữa đại diện là bữa xế -> không được ra 0)
         totalExcludedServings: classBreakdown.reduce((sum, item) => sum + (item.mealBreakdown?.lunch?.excludedTotalCount || 0), 0),
         // Tổng theo đúng từng bữa: tổng "đại diện" ở trên cộng lẫn bữa xế của lớp đã cắt trưa với bữa trưa của lớp khác,
