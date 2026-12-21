@@ -485,7 +485,7 @@ export default function ChefDashboard() {
         </div>
       }
     >
-      <main className="chef-dashboard">
+      <div className="chef-dashboard">
         <CampusFilterBar
           campuses={campusesList.length ? campusesList : buildCampusOptions(tenant, campusesList)}
           selectedCampus={branchLocked && lockedCampusName ? lockedCampusName : selectedCampus}
@@ -966,7 +966,7 @@ export default function ChefDashboard() {
             )}
           </>
         )}
-      </main>
+      </div>
     </AppShell>
   );
 }

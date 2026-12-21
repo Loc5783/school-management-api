@@ -323,13 +323,14 @@ export default function Login() {
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
-            {/* Trường Honeypot ẩn chống Bot tự động điền form đăng nhập */}
+            {/* Trường Honeypot ẩn chống Bot tự động điền form đăng nhập [P2-9] */}
             <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', overflow: 'hidden' }}>
-              <label>
+              <label aria-hidden="true">
                 Website
                 <input
                   type="text"
                   name="_hp_website"
+                  aria-hidden="true"
                   tabIndex={-1}
                   autoComplete="off"
                   value={hpWebsite}
