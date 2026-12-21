@@ -545,7 +545,7 @@ export default function SchoolCampusManagement() {
                 onClick={() => switchTab('overview')}
               >
                 <Icon name="shield" size={15} />
-                <span>Gói phần mềm &amp; Webhook</span>
+                <span>Gói phần mềm &amp; Tích hợp thiết bị</span>
               </button>
             )}
           </div>

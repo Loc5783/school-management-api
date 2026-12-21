@@ -228,7 +228,7 @@ export default function SuperAdminAuditPanel({
       <section className="content-card student-list-card" style={{ marginBottom: 20 }}>
         <div className="list-toolbar">
           <div>
-            <p className="card-kicker">TRUNG TÂM GIÁM SÁT NHẬT KÝ ĐA TẦNG (PER-SCHOOL & SYSTEM LOGS)</p>
+            <p className="card-kicker">TRUNG TÂM GIÁM SÁT NHẬT KÝ ĐA TẦNG (NHẬT KÝ TRƯỜNG &amp; HỆ THỐNG)</p>
             <h2>{LOG_TYPE_TITLES[logType] || 'Nhật ký hoạt động'} ({pagination.total} bản ghi)</h2>
             <p>
               Chọn từng trường cụ thể và khoảng ngày để tra cứu nhật ký cấp phát tài khoản nhân sự, thao tác nghiệp vụ hoặc lịch sử gói tin máy chấm công đẩy về.

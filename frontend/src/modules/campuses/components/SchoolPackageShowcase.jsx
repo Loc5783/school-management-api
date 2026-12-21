@@ -212,7 +212,7 @@ export default function SchoolPackageShowcase({
           <div className="kx-pkg-section-head">
             <h4>
               <Icon name="sparkles" size={17} />
-              <span>Các Gói Mở rộng Chuyên sâu (Add-on Modules)</span>
+              <span>Các Gói Mở rộng Chuyên sâu</span>
             </h4>
             <span className="kx-pkg-section-pill">
               Đang bật {catalog.enabledAddonCount} / {catalog.addonItems.length} gói Add-on
@@ -237,7 +237,7 @@ export default function SchoolPackageShowcase({
           <div className="kx-pkg-section-head">
             <h4>
               <Icon name="shieldCheck" size={17} />
-              <span>Gói Nền tảng Cốt lõi (Core Platform)</span>
+              <span>Gói Nền tảng Cốt lõi</span>
             </h4>
             <span className="kx-pkg-section-pill">
               Tích hợp sẵn {catalog.enabledCoreCount} / {catalog.coreItems.length} phân hệ nền
@@ -262,7 +262,7 @@ export default function SchoolPackageShowcase({
           <div className="kx-pkg-webhook-head">
             <div>
               <p className="card-kicker" style={{ color: '#0F766E' }}>
-                TÍCH HỢP PHẦN CỨNG CHẤM CÔNG (ISAPI / WEBHOOK)
+                TÍCH HỢP THIẾT BỊ MÁY CHẤM CÔNG TỰ ĐỘNG
               </p>
               <h4>Địa chỉ nhận dữ liệu đẩy thời gian thực từ Máy chấm công</h4>
             </div>

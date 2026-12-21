@@ -526,7 +526,7 @@ export default function ChefDashboard() {
           </div>
         )}
         {state.loading && (
-          <SkeletonState label="Đang đối chiếu điểm danh LIVE, thực đơn tuần và nhân sự Tổ Bếp..." cards={4} rows={4} />
+          <SkeletonState label="Đang đối chiếu điểm danh trực tiếp, thực đơn tuần và nhân sự Tổ Bếp..." cards={4} rows={4} />
         )}
 
         {!state.loading && plan && (
