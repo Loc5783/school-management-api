@@ -504,7 +504,8 @@ function ExecutivePrincipalReportWorkspace({ data, activeView, setActiveView, te
               {hr.shortageClassCount > 0 ? `${hr.shortageClassCount} lớp thiếu GV` : 'Đủ giáo viên lớp'}
             </strong>
             <p className="bgh-kpi-foot">
-              Đã điểm danh xong: <b>{stu.classesCompletedAttendance || 0}/{stu.totalClassrooms || 0}</b> lớp học
+              Đã điểm danh xong: <b>{stu.classesCompletedAttendance || 0}/{stu.enrolledClassroomsCount ?? stu.totalClassrooms ?? 0}</b> lớp có học sinh
+              {stu.emptyClassroomsCount > 0 ? ` · ${stu.emptyClassroomsCount} lớp chưa có học sinh` : ''}
             </p>
           </article>
         )}
@@ -1003,8 +1004,9 @@ function VicePrincipalOperationsWorkspace({ data, classFilter, setClassFilter, t
             <i style={{ width: `${Math.min(100, stu.todayAttendanceRate || 0)}%` }} />
           </div>
           <p className="bgh-kpi-foot">
-            Đã chốt điểm danh: <b>{stu.classesCompletedAttendance || 0}/{stu.totalClassrooms || 0}</b> lớp · Chưa điểm danh:{' '}
+            Đã chốt điểm danh: <b>{stu.classesCompletedAttendance || 0}/{stu.enrolledClassroomsCount ?? stu.totalClassrooms ?? 0}</b> lớp · Chưa điểm danh:{' '}
             <b>{stu.notCheckedInToday || 0}</b> bé
+            {stu.emptyClassroomsCount > 0 ? ` · ${stu.emptyClassroomsCount} lớp chưa có HS` : ''}
           </p>
         </article>
 
@@ -1015,7 +1017,7 @@ function VicePrincipalOperationsWorkspace({ data, classFilter, setClassFilter, t
               <span className="bgh-kpi-icon violet"><Icon name="students" size={19} /></span>
             </div>
             <strong>
-              {stu.classesWithDailyCare || 0} / {stu.totalClassrooms || 0} lớp đã ghi sổ
+              {stu.classesWithDailyCare || 0} / {stu.enrolledClassroomsCount ?? stu.totalClassrooms ?? 0} lớp đã ghi sổ
             </strong>
             <p className="bgh-kpi-foot">
               Cập nhật bữa ăn, giấc ngủ trưa &amp; theo dõi sức khỏe trẻ tại lớp
@@ -1280,28 +1282,40 @@ function ClassOperationsTable({ classes, showTeacherLink, tenant }) {
                     </small>
                   </td>
                   <td style={{ minWidth: 155 }}>
-                    <div className="bgh-table-progress">
-                      <div><i style={{ width: `${cls.attendanceRate}%` }} /></div>
-                      <span>
-                        <b>{cls.attendedToday}</b>/{cls.enrolled} ({cls.attendanceRate}%)
-                      </span>
-                    </div>
-                    {cls.notCheckedInToday > 0 && (
-                      <small style={{ color: '#b45309', fontWeight: 600 }}>
-                        Còn {cls.notCheckedInToday} bé chưa điểm danh
-                      </small>
+                    {cls.enrolled === 0 ? (
+                      <span className="bgh-badge neutral">Chưa có học sinh</span>
+                    ) : (
+                      <>
+                        <div className="bgh-table-progress">
+                          <div><i style={{ width: `${cls.attendanceRate}%` }} /></div>
+                          <span>
+                            <b>{cls.attendedToday}</b>/{cls.enrolled} ({cls.attendanceRate}%)
+                          </span>
+                        </div>
+                        {cls.notCheckedInToday > 0 && (
+                          <small style={{ color: '#b45309', fontWeight: 600 }}>
+                            Còn {cls.notCheckedInToday} bé chưa điểm danh
+                          </small>
+                        )}
+                      </>
                     )}
                   </td>
                   {hasPickups && (
                     <td>
-                      <span style={{ fontSize: 13 }}>
-                        Đã về: <b>{cls.pickedUpToday}</b> · Ở lớp: <b>{cls.waitingPickupToday}</b>
-                      </span>
+                      {cls.enrolled === 0 ? (
+                        <span style={{ fontSize: 12.5, color: '#64748b' }}>Chưa có học sinh</span>
+                      ) : (
+                        <span style={{ fontSize: 13 }}>
+                          Đã về: <b>{cls.pickedUpToday}</b> · Ở lớp: <b>{cls.waitingPickupToday}</b>
+                        </span>
+                      )}
                     </td>
                   )}
                   {hasDailyCare && (
                     <td>
-                      {cls.hasDailyCareToday ? (
+                      {cls.enrolled === 0 ? (
+                        <span className="bgh-badge neutral">Chưa có học sinh</span>
+                      ) : cls.hasDailyCareToday ? (
                         <div>
                           <span className="bgh-badge emerald">✓ Đã ghi sổ hôm nay</span>
                           {cls.careSummary?.recordedByName && (
@@ -1317,15 +1331,21 @@ function ClassOperationsTable({ classes, showTeacherLink, tenant }) {
                   )}
                   {hasNutrition && (
                     <td>
-                      <span style={{ fontSize: 13 }}>
-                        {cls.mealServing
-                          ? `Thực nấu: ${cls.mealServing.cookedCount} suất`
-                          : 'Chưa chốt suất'}
-                      </span>
-                      {cls.allergyCount > 0 && (
-                        <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>
-                          Lưu ý {cls.allergyCount} bé dị ứng
-                        </small>
+                      {cls.enrolled === 0 ? (
+                        <span style={{ fontSize: 12.5, color: '#64748b' }}>Chưa có học sinh</span>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: 13 }}>
+                            {cls.mealServing
+                              ? `Thực nấu: ${cls.mealServing.cookedCount} suất`
+                              : 'Chưa chốt suất'}
+                          </span>
+                          {cls.allergyCount > 0 && (
+                            <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>
+                              Lưu ý {cls.allergyCount} bé dị ứng
+                            </small>
+                          )}
+                        </>
                       )}
                     </td>
                   )}

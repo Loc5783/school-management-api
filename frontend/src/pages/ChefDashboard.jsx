@@ -437,7 +437,7 @@ export default function ChefDashboard() {
         <div>Suất trưa cần nấu: <strong>${lunchTotalOf(plan, date > today())} suất</strong></div>
         <div>Suất thường: <strong>${plan.totalStandardServings ?? plan.totalRecommendedServings}</strong></div>
         <div>Khay dị ứng riêng: <strong>${plan.totalAllergyTrays || 0}</strong></div>
-        <div>Lớp đã chốt: <strong>${plan.confirmedClassesCount || 0}/${(plan.classBreakdown || []).length}</strong></div>
+        <div>Lớp đã chốt: <strong>${plan.confirmedClassesCount || 0}/${plan.nonEmptyClassesCount ?? (plan.classBreakdown || []).length}</strong></div>
       </div>
       <h2>1. Bảng Chia Suất Theo Từng Lớp</h2>
       <table>
@@ -554,14 +554,16 @@ export default function ChefDashboard() {
               >
                 <small>LỚP ĐÃ CHỐT BÁO BẾP</small>
                 <strong>
-                  {plan.confirmedClassesCount || 0}/{(plan.classBreakdown || []).length}
+                  {plan.confirmedClassesCount || 0}/{plan.nonEmptyClassesCount ?? (plan.classBreakdown || []).length}
                 </strong>
                 <span>
-                  {(plan.totalLateAdditions || 0) > 0
-                    ? `+${plan.totalLateAdditions} bé đi muộn bổ sung`
-                    : plan.totalUnmarkedStudents > 0
-                      ? `Còn ${plan.totalUnmarkedStudents} trẻ chưa điểm danh`
-                      : 'Tất cả lớp đã điểm danh đủ'}
+                  {(plan.nonEmptyClassesCount ?? 0) === 0
+                    ? 'Chưa có học sinh xếp lớp'
+                    : (plan.totalLateAdditions || 0) > 0
+                      ? `+${plan.totalLateAdditions} bé đi muộn bổ sung`
+                      : plan.totalUnmarkedStudents > 0
+                        ? `Còn ${plan.totalUnmarkedStudents} trẻ chưa điểm danh`
+                        : 'Tất cả lớp có học sinh đã điểm danh đủ'}
                 </span>
               </button>
 
@@ -700,11 +702,13 @@ export default function ChefDashboard() {
                         <div>
                           <strong>{item.className}</strong>
                           <small style={{ display: 'block', marginTop: 3 }}>
-                            {item.morningReport?.status === 'teacher_confirmed'
-                              ? `Đã chốt Bếp · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
-                              : item.attendanceComplete
-                                ? `Điểm danh đủ · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
-                                : `Còn ${item.unmarkedCount} trẻ chưa điểm danh`}
+                            {item.totalEnrolledStudents === 0
+                              ? 'Chưa có học sinh'
+                              : item.morningReport?.status === 'teacher_confirmed'
+                                ? `Đã chốt Bếp · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
+                                : item.attendanceComplete
+                                  ? `Điểm danh đủ · ${item.standardServingsCount} thường${item.allergyTraysCount > 0 ? ` + ${item.allergyTraysCount} khay riêng` : ''}`
+                                  : `Còn ${item.unmarkedCount} trẻ chưa điểm danh`}
                           </small>
                           {representativeNoteOf(item, date > today()) && (
                             <small style={{ color: '#9D174D', fontWeight: 800, display: 'block' }}>

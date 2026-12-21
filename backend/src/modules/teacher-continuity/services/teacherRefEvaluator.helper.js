@@ -163,20 +163,23 @@ const resolveClassroomContinuityVerdict = ({
   effectivePresentCount,
   missingCount
 }) => {
-  if (validTeachers.length === 0 && activeSubstitutes.length === 0) {
-    if (liveStudents > 0) {
-      return {
-        continuityStatus: CONTINUITY_STATUS.UNASSIGNED_CRITICAL,
-        severity: CONTINUITY_SEVERITY.CRITICAL,
-        statusHeadline: `Lớp có ${liveStudents} học sinh nhưng trống hoàn toàn giáo viên`,
-        fallbackGuidance: 'Tổng phụ trách & Ban Giám hiệu tạm thời tiếp nhận điểm danh/đơn nghỉ; cần gán GV ngay.'
-      };
-    }
+  if (liveStudents <= 0) {
     return {
       continuityStatus: CONTINUITY_STATUS.UNASSIGNED_EMPTY,
       severity: orphanRefs.length > 0 ? CONTINUITY_SEVERITY.WARNING : CONTINUITY_SEVERITY.INFO,
-      statusHeadline: 'Lớp chưa phân công giáo viên (0 học sinh)',
-      fallbackGuidance: 'Phân công GV Chủ nhiệm trước khi xếp học sinh vào lớp.'
+      statusHeadline: 'Chưa có học sinh',
+      fallbackGuidance: validTeachers.length > 0
+        ? 'Lớp chưa có học sinh đang theo học (không tính vào mẫu số lớp vận hành).'
+        : 'Phân công GV Chủ nhiệm trước khi xếp học sinh vào lớp.'
+    };
+  }
+
+  if (validTeachers.length === 0 && activeSubstitutes.length === 0) {
+    return {
+      continuityStatus: CONTINUITY_STATUS.UNASSIGNED_CRITICAL,
+      severity: CONTINUITY_SEVERITY.CRITICAL,
+      statusHeadline: `Lớp có ${liveStudents} học sinh nhưng trống hoàn toàn giáo viên`,
+      fallbackGuidance: 'Tổng phụ trách & Ban Giám hiệu tạm thời tiếp nhận điểm danh/đơn nghỉ; cần gán GV ngay.'
     };
   }
 

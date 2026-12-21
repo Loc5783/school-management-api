@@ -1,10 +1,15 @@
 const Classroom = require('../models/zone3_school/Classroom');
+const Student = require('../models/zone3_school/Student');
 const Employee = require('../models/zone2_hr/Employee');
 const LeaveRequest = require('../models/zone2_hr/LeaveRequest');
 const StaffShift = require('../models/zone2_hr/StaffShift');
 const StaffReplacement = require('../models/zone2_hr/StaffReplacement');
 const { getWorkDate, addWorkDays } = require('../utils/dateHelpers');
 const { buildTenantFilter } = require('./tenantFilterService');
+const {
+  EMPTY_CLASSROOM_LABEL,
+  hasEnrolledStudentsInClass
+} = require('../utils/classroomOperationalStatsHelper');
 
 const weekdayOf = (date) => new Date(`${date}T00:00:00.000Z`).getUTCDay();
 const worksOn = (shift, date) => shift.status === 'active' && shift.validFrom <= date && shift.validUntil >= date && shift.weekdays.includes(weekdayOf(date));
@@ -22,18 +27,25 @@ const isUnlinkedTeachingEmployee = (emp) =>
 
 const getStaffingSnapshot = async (date, context) => {
   const tenantFilter = buildTenantFilter(context, { throwOnInvalid: true });
-  const [classes, employees, leaves, shifts, replacements] = await Promise.all([
-    Classroom.find({ status: 'active', ...tenantFilter }).select('name schoolYear teachers homeroomTeacherId requiredTeachers teachingWeekdays tenantId').lean(),
+  const [classes, employees, leaves, shifts, replacements, studentCounts] = await Promise.all([
+    Classroom.find({ status: 'active', ...tenantFilter }).select('name schoolYear teachers homeroomTeacherId requiredTeachers teachingWeekdays statistics tenantId').lean(),
     Employee.find({ status: { $ne: 'resigned' }, ...tenantFilter }).select('fullName employeeCode payrollRole position status userId tenantId').populate({ path: 'userId', match: tenantFilter, select: 'role status tenantId' }).lean(),
     LeaveRequest.find({ status: 'approved', ...tenantFilter }).select('employeeId startDate endDate workDates status tenantId').lean(),
     StaffShift.find({ status: 'active', validFrom: { $lte: date }, validUntil: { $gte: date }, ...tenantFilter }).lean(),
-    StaffReplacement.find({ date, status: 'active', ...tenantFilter }).lean()
+    StaffReplacement.find({ date, status: 'active', ...tenantFilter }).lean(),
+    Student.aggregate([
+      { $match: { ...tenantFilter, status: { $in: ['enrolled', 'temporarily_absent'] }, classroomId: { $ne: null } } },
+      { $group: { _id: '$classroomId', count: { $sum: 1 } } }
+    ])
   ]);
+  const studentCountByClassId = new Map(studentCounts.map((r) => [String(r._id), r.count]));
   const byUserId = new Map(employees.filter((employee) => employee.userId?._id).map((employee) => [String(employee.userId._id), employee]));
   const byEmployeeId = new Map(employees.map((employee) => [String(employee._id), employee]));
   const away = new Set(leaves.filter((leave) => leaveOn(leave, date)).map((leave) => String(leave.employeeId)));
   const available = (employee) => Boolean(employee && employee.status === 'active' && (!employee.userId || employee.userId?.status === 'active') && !away.has(String(employee._id)));
   const classrooms = classes.map((classroom) => {
+    const studentCount = studentCountByClassId.get(String(classroom._id)) ?? 0;
+    const hasEnrolledStudents = hasEnrolledStudentsInClass(studentCount);
     const schoolDay = (classroom.teachingWeekdays || [1, 2, 3, 4, 5]).includes(weekdayOf(date));
     const ids = [...new Set([classroom.homeroomTeacherId, ...(classroom.teachers || []).filter((entry) => entry.role !== 'subject').map((entry) => entry.teacherId)].filter(Boolean).map(String))];
     const assigned = ids
@@ -44,15 +56,24 @@ const getStaffingSnapshot = async (date, context) => {
       .map((entry) => byEmployeeId.get(String(entry.replacementEmployeeId))).filter(available);
     const present = [...new Map([...assigned.filter(available), ...covering].map((employee) => [String(employee._id), employee])).values()];
     const required = Math.max(1, classroom.requiredTeachers || 1, assigned.length > 1 ? assigned.length : 1);
-    const missingTeachers = schoolDay ? Math.max(0, required - present.length) : 0;
-    const quotaStatus = !schoolDay ? 'off' : missingTeachers > 0 ? 'shortage' : (present.length > required ? 'surplus' : 'sufficient');
+    const missingTeachers = hasEnrolledStudents && schoolDay ? Math.max(0, required - present.length) : 0;
+    const quotaStatus = !hasEnrolledStudents
+      ? 'empty'
+      : !schoolDay
+        ? 'off'
+        : missingTeachers > 0
+          ? 'shortage'
+          : (present.length > required ? 'surplus' : 'sufficient');
     const homeroomEmp = classroom.homeroomTeacherId
       ? (byUserId.get(String(classroom.homeroomTeacherId)) || byEmployeeId.get(String(classroom.homeroomTeacherId)) || null)
       : null;
     return {
       _id: classroom._id, name: classroom.name, schoolYear: classroom.schoolYear, requiredTeachers: required, teachingWeekdays: classroom.teachingWeekdays || [1, 2, 3, 4, 5], schoolDay,
+      studentCount,
+      hasEnrolledStudents,
+      emptyStatusLabel: hasEnrolledStudents ? '' : EMPTY_CLASSROOM_LABEL,
       homeroomTeacherId: classroom.homeroomTeacherId || null,
-      homeroomAbsent: Boolean(schoolDay && (!homeroomEmp || !available(homeroomEmp))),
+      homeroomAbsent: Boolean(hasEnrolledStudents && schoolDay && (!homeroomEmp || !available(homeroomEmp))),
       unassigned: assigned.length === 0,
       supportTeacherIds: (classroom.teachers || []).filter((entry) => entry.role === 'support').map((entry) => entry.teacherId),
       assigned: assigned.map((employee) => ({ _id: employee._id, name: employee.fullName, absent: !available(employee) })),

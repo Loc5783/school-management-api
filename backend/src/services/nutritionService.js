@@ -1784,7 +1784,9 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
                     checkInAt: s.checkInAt
                 }))
             },
-            attendanceComplete: unmarkedStudents.length === 0,
+            hasEnrolledStudents: classStudents.length > 0,
+            emptyStatusLabel: classStudents.length > 0 ? '' : 'Chưa có học sinh',
+            attendanceComplete: classStudents.length > 0 && unmarkedStudents.length === 0,
             presentStudentIds: presentStudents.map((student) => student.studentId),
             absentStudents,
             unmarkedStudents
@@ -1895,7 +1897,8 @@ const calculateDailyServingPlan = async (date, classroomIds = null, tenantId = n
         }, {}),
         totalBringOwnMealStudents: classBreakdown.reduce((sum, item) => sum + item.bringOwnMealCount, 0),
         totalLateAdditions: classBreakdown.reduce((sum, item) => sum + (item.morningReport?.lateAdditionsCount || 0), 0),
-        confirmedClassesCount: classBreakdown.filter((item) => item.morningReport?.status === 'teacher_confirmed').length,
+        confirmedClassesCount: nonEmptyClasses.filter((item) => item.morningReport?.status === 'teacher_confirmed').length,
+        emptyClassesCount: classBreakdown.length - nonEmptyClasses.length,
         pendingLateCancellationsCount: classBreakdown.reduce((sum, item) => sum + (item.pendingCancellations?.length || 0), 0),
         classBreakdown
     };

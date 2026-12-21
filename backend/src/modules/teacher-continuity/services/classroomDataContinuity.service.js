@@ -66,6 +66,8 @@ const analyzeClassroomContinuity = async ({
       date: dateKey,
       summary: {
         totalClassrooms: 0,
+        enrolledClassroomsCount: 0,
+        emptyClassroomsCount: 0,
         criticalUnassignedCount: 0,
         missingHomeroomCoveredCount: 0,
         absentTeacherClassCount: 0,
@@ -263,17 +265,22 @@ const analyzeClassroomContinuity = async ({
       c.continuityStatus !== CONTINUITY_STATUS.UNASSIGNED_EMPTY
   );
 
+  const enrolledClassrooms = enrichedClassrooms.filter((c) => c.studentCount > 0);
+  const emptyClassroomsCount = enrichedClassrooms.length - enrolledClassrooms.length;
+
   return {
     date: dateKey,
     summary: {
       totalClassrooms: enrichedClassrooms.length,
-      criticalUnassignedCount: enrichedClassrooms.filter(
+      enrolledClassroomsCount: enrolledClassrooms.length,
+      emptyClassroomsCount,
+      criticalUnassignedCount: enrolledClassrooms.filter(
         (c) => c.continuityStatus === CONTINUITY_STATUS.UNASSIGNED_CRITICAL
       ).length,
-      missingHomeroomCoveredCount: enrichedClassrooms.filter(
+      missingHomeroomCoveredCount: enrolledClassrooms.filter(
         (c) => c.continuityStatus === CONTINUITY_STATUS.MISSING_HOMEROOM_COVERED
       ).length,
-      absentTeacherClassCount: enrichedClassrooms.filter((c) =>
+      absentTeacherClassCount: enrolledClassrooms.filter((c) =>
         [
           CONTINUITY_STATUS.HOMEROOM_ABSENT_TODAY,
           CONTINUITY_STATUS.SUPPORT_ABSENT_TODAY,
@@ -281,7 +288,7 @@ const analyzeClassroomContinuity = async ({
         ].includes(c.continuityStatus)
       ).length,
       orphanReferenceClassCount: enrichedClassrooms.filter((c) => c.hasOrphanData).length,
-      healthyCount: enrichedClassrooms.filter((c) => c.continuityStatus === CONTINUITY_STATUS.HEALTHY).length
+      healthyCount: enrolledClassrooms.filter((c) => c.continuityStatus === CONTINUITY_STATUS.HEALTHY).length
     },
     alerts,
     classrooms: enrichedClassrooms

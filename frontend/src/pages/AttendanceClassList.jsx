@@ -367,42 +367,59 @@ export default function AttendanceClassList() {
 
                     {/* Nhãn trạng thái 3 cột thu gọn ngay trên từng thẻ lớp */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 800,
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          background: unmarked > 0 ? '#FFEDD5' : '#F1F5F9',
-                          color: unmarked > 0 ? '#C2410C' : '#64748B'
-                        }}
-                      >
-                        Chưa điểm danh: {unmarked}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 800,
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          background: '#DCFCE7',
-                          color: '#15803D'
-                        }}
-                      >
-                        Đi học: {arrived}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 800,
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          background: absent > 0 ? '#FEE2E2' : '#F1F5F9',
-                          color: absent > 0 ? '#B91C1C' : '#64748B'
-                        }}
-                      >
-                        Nghỉ học: {absent}
-                      </span>
+                      {total === 0 ? (
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 800,
+                            padding: '2px 9px',
+                            borderRadius: 999,
+                            background: '#F1F5F9',
+                            color: '#475569'
+                          }}
+                        >
+                          Chưa có học sinh
+                        </span>
+                      ) : (
+                        <>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: unmarked > 0 ? '#FFEDD5' : '#F1F5F9',
+                              color: unmarked > 0 ? '#C2410C' : '#64748B'
+                            }}
+                          >
+                            Chưa điểm danh: {unmarked}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: '#DCFCE7',
+                              color: '#15803D'
+                            }}
+                          >
+                            Đi học: {arrived}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: absent > 0 ? '#FEE2E2' : '#F1F5F9',
+                              color: absent > 0 ? '#B91C1C' : '#64748B'
+                            }}
+                          >
+                            Nghỉ học: {absent}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     <div

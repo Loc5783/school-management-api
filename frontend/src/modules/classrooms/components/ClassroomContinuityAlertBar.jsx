@@ -51,7 +51,10 @@ export default function ClassroomContinuityAlertBar({
           </div>
           <span className="kx-continuity-pill ok">
             <Icon name="check" size={14} />
-            <span>{summary.healthyCount}/{summary.totalClassrooms} lớp ổn định</span>
+            <span>
+              {summary.healthyCount}/{summary.enrolledClassroomsCount ?? summary.totalClassrooms} lớp có học sinh ổn định
+              {summary.emptyClassroomsCount > 0 ? ` · ${summary.emptyClassroomsCount} lớp chưa có học sinh` : ''}
+            </span>
           </span>
         </div>
       </section>

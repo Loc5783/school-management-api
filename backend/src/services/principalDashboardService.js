@@ -36,6 +36,11 @@ const MealServing = require('../models/zone5_nutrition/MealServing');
 const { hasRealAllergy } = require('../utils/healthDeclarationNormalizer');
 const { formatStudentAllergyLabels } = require('../utils/allergenFormatter');
 const { computeMenuScheduleReminders } = require('./menuApprovalPolicyService');
+const {
+  EMPTY_CLASSROOM_LABEL,
+  hasEnrolledStudentsInClass,
+  summarizeClassroomEnrollmentBuckets
+} = require('../utils/classroomOperationalStatsHelper');
 const FoodInspection = require('../models/zone5_nutrition/FoodInspection');
 const Inventory = require('../models/zone5_nutrition/Inventory');
 const ProcurementRequest = require('../models/zone6_procurement/ProcurementRequest');
@@ -496,6 +501,8 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
       campus: cls.campus || 'Cơ sở chính',
       homeroomTeacherName: homeroom?.teacherName || populatedHomeroomName || 'Chưa phân công',
       enrolled: clsStudents.length,
+      hasEnrolledStudents: hasEnrolledStudentsInClass(clsStudents.length),
+      emptyStatusLabel: hasEnrolledStudentsInClass(clsStudents.length) ? '' : EMPTY_CLASSROOM_LABEL,
       capacity: cap,
       attendedToday: clsAttended,
       presentToday: clsPresent,
@@ -531,10 +538,11 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
   const attendedToday = presentToday + lateToday;
   const todayAttendanceRate = totalEnrolled > 0 ? Math.round((attendedToday / totalEnrolled) * 100) : 0;
   const occupancyRate = totalCapacity > 0 ? Math.round((totalEnrolled / totalCapacity) * 100) : 0;
+  const enrollmentBuckets = summarizeClassroomEnrollmentBuckets(classBreakdown, (c) => c.enrolled);
   const classesCompletedAttendance = classBreakdown.filter(
     (c) => c.enrolled > 0 && c.notCheckedInToday === 0
   ).length;
-  const classesWithDailyCare = classBreakdown.filter((c) => c.hasDailyCareToday).length;
+  const classesWithDailyCare = classBreakdown.filter((c) => c.enrolled > 0 && c.hasDailyCareToday).length;
 
   // Bước 3: Tổng hợp Nhân sự & Quỹ lương
   const activeStaffCount = staffEmployees.filter((e) => e.status === 'active').length;
@@ -865,6 +873,8 @@ const buildPrincipalDashboardSummary = async (req, options = {}) => {
     studentsAndAttendance: {
       totalEnrolled,
       totalClassrooms: classrooms.length,
+      enrolledClassroomsCount: enrollmentBuckets.enrolledClassroomsCount,
+      emptyClassroomsCount: enrollmentBuckets.emptyClassroomsCount,
       totalCapacity,
       occupancyRate,
       newAdmissionsInMonth,
