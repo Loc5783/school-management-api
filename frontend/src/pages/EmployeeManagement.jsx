@@ -7,6 +7,11 @@ import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import Icon from '../components/Icon';
 import CurrencyInput from '../components/ui/CurrencyInput';
+import {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress
+} from '../utils/vietnamInputValidators';
 import StudentPagination from '../components/StudentPagination';
 import StaffingPanel from '../components/StaffingPanel';
 import StudentTransferPanel from '../components/StudentTransferPanel';
@@ -643,20 +648,32 @@ export default function EmployeeManagement() {
     if (saving) return;
     setSaving(true);
     try {
-      if (!String(form.fullName || '').trim() || !String(form.phone || '').trim()) {
+      const empNameCheck = validateVietnamesePersonName(form.fullName, { fieldLabel: 'Họ và tên nhân sự' });
+      if (!empNameCheck.valid) {
         setModalSection('identity');
-        setFormError('Vui lòng nhập đầy đủ Họ và tên kèm Số điện thoại ở mục 1.');
+        setFormError(empNameCheck.message);
         return;
+      }
+      const empPhoneCheck = validateVietnamesePhoneStrict(form.phone, {
+        required: true,
+        fieldLabel: 'Số điện thoại nhân sự'
+      });
+      if (!empPhoneCheck.valid) {
+        setModalSection('identity');
+        setFormError(empPhoneCheck.message);
+        return;
+      }
+      if (String(form.address || '').trim()) {
+        const empAddrCheck = validateVietnameseAddress(form.address, { fieldLabel: 'Địa chỉ nhân sự' });
+        if (!empAddrCheck.valid) {
+          setModalSection('identity');
+          setFormError(empAddrCheck.message);
+          return;
+        }
       }
       if (!String(form.position || '').trim()) {
         setModalSection(!editingEmployee && form.accountMode === 'create_new' ? 'identity' : 'work');
         setFormError('Vui lòng chọn rõ Chức vụ / Vị trí bổ nhiệm cho nhân sự.');
-        return;
-      }
-      const cleanPhoneDigits = String(form.phone || '').replace(/\D/g, '');
-      if (!/^[0-9+().\s-]{8,20}$/.test(String(form.phone || '').trim()) || cleanPhoneDigits.length < 9 || cleanPhoneDigits.length > 15) {
-        setModalSection('identity');
-        setFormError('Số điện thoại nhân sự không hợp lệ (cần từ 9–15 chữ số).');
         return;
       }
       const cleanIdCard = String(form.idCard || '').trim();

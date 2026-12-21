@@ -11,6 +11,11 @@ import {
   SchoolComparisonBarChart
 } from '../components/SuperAdminCharts';
 import { formatCompactVnd } from '../utils/currencyFormatters';
+import {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress
+} from '../utils/vietnamInputValidators';
 import SuperAdminSchoolReportModal from '../components/SuperAdminSchoolReportModal';
 import SuperAdminSchoolAccountsModal from '../components/SuperAdminSchoolAccountsModal';
 import SuperAdminUsageAnalyticsPanel from '../components/SuperAdminUsageAnalyticsPanel';
@@ -728,9 +733,48 @@ export default function MultiSchoolManagement() {
       setCreateError('Mã trường chỉ gồm chữ in hoa, số, gạch nối/dưới (3–20 ký tự, VD: BINHMINH-HN).');
       return;
     }
-    if (cleanPhone && !/^(0\d{9,10}|\+84\d{9,10})$/.test(cleanPhone.replace(/[\s.\-()]/g, ''))) {
+    const phoneCheck = validateVietnamesePhoneStrict(cleanPhone, {
+      allowLandlineOrHotline: true,
+      fieldLabel: 'Số điện thoại liên hệ trường'
+    });
+    if (!phoneCheck.valid) {
       setCreateModalTab('info');
-      setCreateError('Số điện thoại liên hệ không hợp lệ (nhập 10–11 chữ số bắt đầu bằng 0 hoặc +84, hoặc để trống).');
+      setCreateError(phoneCheck.message);
+      return;
+    }
+    const addrCheck = validateVietnameseAddress(createForm.address || '', {
+      fieldLabel: 'Địa chỉ trường',
+      maxLength: 300
+    });
+    if (!addrCheck.valid) {
+      setCreateModalTab('info');
+      setCreateError(addrCheck.message);
+      return;
+    }
+    const repCheck = validateVietnamesePersonName(createForm.representativeName || '', {
+      required: false,
+      fieldLabel: 'Tên người đại diện trường'
+    });
+    if (!repCheck.valid) {
+      setCreateModalTab('info');
+      setCreateError(repCheck.message);
+      return;
+    }
+    const adminNameCheck = validateVietnamesePersonName(createForm.adminFullName || '', {
+      required: false,
+      fieldLabel: 'Họ tên Admin trường'
+    });
+    if (!adminNameCheck.valid) {
+      setCreateModalTab('admin');
+      setCreateError(adminNameCheck.message);
+      return;
+    }
+    const adminPhoneCheck = validateVietnamesePhoneStrict(createForm.adminPhone || '', {
+      fieldLabel: 'SĐT Admin trường'
+    });
+    if (!adminPhoneCheck.valid) {
+      setCreateModalTab('admin');
+      setCreateError(adminPhoneCheck.message);
       return;
     }
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -902,6 +946,53 @@ export default function MultiSchoolManagement() {
       setEditModalTab('info');
       setEditError('Tên trường học phải có tối thiểu 2 ký tự.');
       return;
+    }
+    const editPhoneCheck = validateVietnamesePhoneStrict(editForm.contactPhone || '', {
+      allowLandlineOrHotline: true,
+      fieldLabel: 'Số điện thoại liên hệ trường'
+    });
+    if (!editPhoneCheck.valid) {
+      setEditModalTab('info');
+      setEditError(editPhoneCheck.message);
+      return;
+    }
+    const editAddrCheck = validateVietnameseAddress(editForm.address || '', {
+      fieldLabel: 'Địa chỉ trường',
+      maxLength: 300
+    });
+    if (!editAddrCheck.valid) {
+      setEditModalTab('info');
+      setEditError(editAddrCheck.message);
+      return;
+    }
+    const editRepCheck = validateVietnamesePersonName(editForm.representativeName || '', {
+      required: false,
+      fieldLabel: 'Tên người đại diện trường'
+    });
+    if (!editRepCheck.valid) {
+      setEditModalTab('info');
+      setEditError(editRepCheck.message);
+      return;
+    }
+    if (String(editForm.adminFullName || '').trim()) {
+      const editAdminNameCheck = validateVietnamesePersonName(editForm.adminFullName, {
+        fieldLabel: 'Họ tên Admin trường'
+      });
+      if (!editAdminNameCheck.valid) {
+        setEditModalTab('admin');
+        setEditError(editAdminNameCheck.message);
+        return;
+      }
+    }
+    if (String(editForm.adminPhone || '').trim()) {
+      const editAdminPhoneCheck = validateVietnamesePhoneStrict(editForm.adminPhone, {
+        fieldLabel: 'SĐT Admin trường'
+      });
+      if (!editAdminPhoneCheck.valid) {
+        setEditModalTab('admin');
+        setEditError(editAdminPhoneCheck.message);
+        return;
+      }
     }
     const cleanEditEmail = String(editForm.contactEmail || '').trim();
     if (cleanEditEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEditEmail)) {

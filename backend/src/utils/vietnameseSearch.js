@@ -55,27 +55,17 @@ const buildVietnameseSearchRegex = (rawQuery = '') => {
   return pattern;
 };
 
+const { validateVietnamesePhoneStrict } = require('./vietnamInputValidators');
+
 /**
- * Kiểm tra số điện thoại liên hệ Việt Nam hợp lệ (cho phép bỏ trống nếu trường không bắt buộc).
- * Chấp nhận 10–11 chữ số bắt đầu bằng `0` hoặc `+84` (sau khi bỏ khoảng trắng, dấu gạch ngang, dấu chấm).
+ * Kiểm tra số điện thoại liên hệ Việt Nam chuẩn (mặc định di động 10 số 03/05/07/08/09, tùy chọn cố định/tổng đài).
  *
  * @param {string} rawPhone
+ * @param {{ required?: boolean, allowLandlineOrHotline?: boolean, fieldLabel?: string }} [options]
  * @returns {{ valid: boolean, cleaned: string, message?: string }}
  */
-const validateVietnamesePhone = (rawPhone = '') => {
-  const trimmed = String(rawPhone || '').trim();
-  if (!trimmed) return { valid: true, cleaned: '' };
-
-  const compact = trimmed.replace(/[\s.\-()]/g, '');
-  if (!/^(0\d{9,10}|\+84\d{9,10})$/.test(compact)) {
-    return {
-      valid: false,
-      cleaned: trimmed,
-      message: 'Số điện thoại không hợp lệ (nhập 10–11 chữ số bắt đầu bằng 0 hoặc +84, VD: 0912345678)'
-    };
-  }
-  return { valid: true, cleaned: trimmed.slice(0, 25) };
-};
+const validateVietnamesePhone = (rawPhone = '', options = {}) =>
+  validateVietnamesePhoneStrict(rawPhone, options);
 
 module.exports = {
   stripVietnameseDiacritics,

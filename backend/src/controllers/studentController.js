@@ -157,7 +157,22 @@ const adjustHeadcount = async (classroomId, delta, session = null, options = {})
     return updatedClassroom;
 };
 const validatePayload = (data, creating = false) => {
+    const {
+        validateVietnamesePersonName,
+        validateVietnamesePhoneStrict,
+        validateVietnameseAddress
+    } = require('../utils/vietnamInputValidators');
     if (creating && (!String(data.fullName || '').trim() || !data.birthDate || !data.gender || !data.classroomId)) throw httpError('Vui lòng nhập họ tên, ngày sinh, giới tính và lớp học', 422);
+    if (data.fullName !== undefined) {
+        const stuNameCheck = validateVietnamesePersonName(data.fullName, { fieldLabel: 'Họ và tên học sinh' });
+        if (!stuNameCheck.valid) throw httpError(stuNameCheck.message, 422);
+        data.fullName = stuNameCheck.normalized;
+    }
+    if (data.address !== undefined && data.address !== null && String(data.address).trim() !== '') {
+        const stuAddrCheck = validateVietnameseAddress(data.address, { fieldLabel: 'Địa chỉ học sinh', maxLength: 500 });
+        if (!stuAddrCheck.valid) throw httpError(stuAddrCheck.message, 422);
+        data.address = stuAddrCheck.cleaned;
+    }
     if (data.birthDate) {
         if (!isStrictValidCalendarDate(data.birthDate)) throw httpError('Ngày sinh không hợp lệ (ngày không tồn tại trên lịch)', 422);
         const bd = new Date(data.birthDate);
@@ -184,9 +199,9 @@ const validatePayload = (data, creating = false) => {
     for (const contact of [...(data.parents || []), data.emergencyContact || {}]) {
         if (contact.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) throw httpError('Email không hợp lệ', 422);
         if (contact.phone) {
-            const normalizedPhone = normalizeParentPhoneUsername(contact.phone) || String(contact.phone).replace(/[.\s()-]/g, '').trim();
-            if (!/^(0|\+84)\d{9,10}$/.test(normalizedPhone)) throw httpError('Số điện thoại không hợp lệ', 422);
-            contact.phone = normalizedPhone;
+            const phoneCheck = validateVietnamesePhoneStrict(contact.phone, { fieldLabel: 'Số điện thoại liên hệ' });
+            if (!phoneCheck.valid) throw httpError(phoneCheck.message, 422);
+            contact.phone = phoneCheck.cleaned;
         }
     }
     if (Array.isArray(data.parents)) {
@@ -195,6 +210,9 @@ const validatePayload = (data, creating = false) => {
             if (!String(p?.fullName || '').trim() || !hasContact) {
                 throw httpError('Thông tin phụ huynh cần có đầy đủ Họ tên và ít nhất Số điện thoại hoặc Email', 422);
             }
+            const pNameCheck = validateVietnamesePersonName(p.fullName, { fieldLabel: 'Họ tên phụ huynh' });
+            if (!pNameCheck.valid) throw httpError(pNameCheck.message, 422);
+            p.fullName = pNameCheck.normalized;
             const rawRel = String(p.relationship || '').trim().toLowerCase();
             if (rawRel === 'father' || /^(bố|cha|ba)$/i.test(rawRel)) {
                 p.relationship = 'father';
@@ -210,7 +228,14 @@ const validatePayload = (data, creating = false) => {
         for (const picker of data.authorizedPickers) {
             if (!String(picker?.fullName || '').trim()) throw httpError('Mỗi người được phép đón cần có họ tên', 422);
             if (String(picker.fullName).trim().length > 120 || String(picker.relationship || '').trim().length > 80) throw httpError('Thông tin người được phép đón quá dài', 422);
-            if (picker.phone && !/^(0|\+84)\d{9,10}$/.test(String(picker.phone).replace(/[.\s-]/g, ''))) throw httpError('Số điện thoại người đón không hợp lệ', 422);
+            const pickerNameCheck = validateVietnamesePersonName(picker.fullName, { fieldLabel: 'Họ tên người đón' });
+            if (!pickerNameCheck.valid) throw httpError(pickerNameCheck.message, 422);
+            picker.fullName = pickerNameCheck.normalized;
+            if (picker.phone) {
+                const pickerPhoneCheck = validateVietnamesePhoneStrict(picker.phone, { fieldLabel: 'Số điện thoại người đón' });
+                if (!pickerPhoneCheck.valid) throw httpError(pickerPhoneCheck.message, 422);
+                picker.phone = pickerPhoneCheck.cleaned;
+            }
             if (picker.photoURL && (!/^https?:\/\//i.test(picker.photoURL) || String(picker.photoURL).length > 1000)) throw httpError('Đường dẫn ảnh người đón không hợp lệ', 422);
             if (String(picker.vehicleType || '').length > 80 || String(picker.vehiclePlate || '').length > 20) throw httpError('Thông tin phương tiện người đón quá dài', 422);
         }

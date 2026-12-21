@@ -5,6 +5,10 @@ import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell';
 import Icon from '../components/Icon';
 import { MIN_PASSWORD_LENGTH, validatePasswordPolicy } from '../utils/passwordPolicy';
+import {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict
+} from '../utils/vietnamInputValidators';
 import AccountHandoverTab from '../components/AccountHandoverTab';
 import ParentAccountPanel from '../components/ParentAccountPanel';
 import StudentProfileChangeRequests from './StudentProfileChangeRequests';
@@ -566,9 +570,21 @@ export default function AccountManagement() {
     const cleanUsername = form.username.trim().replace(/^@+/, '');
     const cleanPhone = form.phone.trim();
     const cleanEmail = form.email.trim().toLowerCase();
+    const nameCheck = validateVietnamesePersonName(form.fullName, { fieldLabel: 'Họ và tên nhân sự' });
+    if (!nameCheck.valid) {
+      setModalError(nameCheck.message);
+      return;
+    }
     if (!editingAccount && !cleanPhone) {
       setModalError('Vui lòng nhập Số điện thoại liên hệ của nhân sự để phục vụ liên lạc nội bộ và hỗ trợ tài khoản.');
       return;
+    }
+    if (cleanPhone) {
+      const phoneCheck = validateVietnamesePhoneStrict(cleanPhone, { fieldLabel: 'Số điện thoại liên hệ' });
+      if (!phoneCheck.valid) {
+        setModalError(phoneCheck.message);
+        return;
+      }
     }
     if (availability.username.checked && !availability.username.available) {
       setModalError(availability.username.message || 'Tên tài khoản này đã tồn tại trên hệ thống.');

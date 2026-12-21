@@ -1,6 +1,11 @@
 const { logUnexpectedControllerError } = require('../utils/controllerErrorLogger');
 const crypto = require('crypto');
 const { buildVietnameseSearchRegex } = require('../utils/vietnameseSearch');
+const {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress
+} = require('../utils/vietnamInputValidators');
 const mongoose = require('mongoose');
 const AuditLog = require('../models/zone1_system/AuditLog');
 const Tenant = require('../models/zone1_system/Tenant');
@@ -252,9 +257,20 @@ const validateInternalAccount = ({ username, password, profile, role, position =
   if (typeof username !== 'string' || !usernamePattern.test(username.trim())) return 'Tên đăng nhập chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang (3-50 ký tự)';
   const pwdCheck = validatePasswordPolicy(password, { username, email: profile?.email || '' });
   if (!pwdCheck.isValid) return pwdCheck.message;
-  if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) return 'Họ và tên phải có từ 1 đến 120 ký tự';
+  const nameCheck = validateVietnamesePersonName(profile?.fullName, { fieldLabel: 'Họ và tên tài khoản' });
+  if (!nameCheck.valid) return nameCheck.message;
+  profile.fullName = nameCheck.normalized;
   if (profile?.email && (typeof profile.email !== 'string' || profile.email.length > 254 || !emailPattern.test(profile.email.trim()))) return 'Email không hợp lệ';
-  if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) return 'Số điện thoại không hợp lệ';
+  if (profile?.phone) {
+    const phoneCheck = validateVietnamesePhoneStrict(profile.phone, { fieldLabel: 'Số điện thoại' });
+    if (!phoneCheck.valid) return phoneCheck.message;
+    profile.phone = phoneCheck.cleaned;
+  }
+  if (profile?.address) {
+    const addrCheck = validateVietnameseAddress(profile.address, { fieldLabel: 'Địa chỉ' });
+    if (!addrCheck.valid) return addrCheck.message;
+    profile.address = addrCheck.cleaned;
+  }
   if (!internalRoles.includes(role) || !canAssignStaffRole(actor, role, position, actorCampusCtx)) return 'Bạn không có quyền gán vai trò này';
   return null;
 };
@@ -439,14 +455,20 @@ const createParentAccount = async (req, res) => {
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
       return res.status(422).json({ message: 'Hồ sơ phụ huynh không hợp lệ' });
     }
-    if (typeof profile?.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120) {
-      return res.status(422).json({ message: 'Họ và tên phụ huynh phải có từ 1 đến 120 ký tự' });
+    const parentNameCheck = validateVietnamesePersonName(profile?.fullName, { fieldLabel: 'Họ và tên phụ huynh' });
+    if (!parentNameCheck.valid) {
+      return res.status(422).json({ message: parentNameCheck.message });
     }
+    profile.fullName = parentNameCheck.normalized;
     if (profile?.email && (typeof profile.email !== 'string' || profile.email.length > 254 || !emailPattern.test(profile.email.trim()))) {
       return res.status(422).json({ message: 'Email phụ huynh không hợp lệ' });
     }
-    if (profile?.phone && (typeof profile.phone !== 'string' || !phonePattern.test(profile.phone.trim()))) {
-      return res.status(422).json({ message: 'Số điện thoại phụ huynh không hợp lệ' });
+    if (profile?.phone) {
+      const parentPhoneCheck = validateVietnamesePhoneStrict(profile.phone, { fieldLabel: 'Số điện thoại phụ huynh' });
+      if (!parentPhoneCheck.valid) {
+        return res.status(422).json({ message: parentPhoneCheck.message });
+      }
+      profile.phone = parentPhoneCheck.cleaned;
     }
 
     const normPhone = normalizeParentPhoneUsername(profile?.phone);
@@ -1606,11 +1628,29 @@ const updateInternalAccount = async (req, res) => {
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
       return res.status(422).json({ success: false, message: 'Hồ sơ tài khoản không hợp lệ' });
     }
-    if (profile.fullName !== undefined && (typeof profile.fullName !== 'string' || !profile.fullName.trim() || profile.fullName.length > 120)) {
-      return res.status(422).json({ success: false, message: 'Họ và tên phải có từ 1 đến 120 ký tự' });
+    if (profile.fullName !== undefined) {
+      const updNameCheck = validateVietnamesePersonName(profile.fullName, { fieldLabel: 'Họ và tên tài khoản' });
+      if (!updNameCheck.valid) {
+        return res.status(422).json({ success: false, message: updNameCheck.message });
+      }
+      profile.fullName = updNameCheck.normalized;
     }
-    if (profile.phone !== undefined && (typeof profile.phone !== 'string' || (profile.phone && !phonePattern.test(profile.phone.trim())))) {
-      return res.status(422).json({ success: false, message: 'Số điện thoại không hợp lệ' });
+    if (profile.phone !== undefined) {
+      if (typeof profile.phone !== 'string') {
+        return res.status(422).json({ success: false, message: 'Số điện thoại không hợp lệ' });
+      }
+      const updPhoneCheck = validateVietnamesePhoneStrict(profile.phone, { fieldLabel: 'Số điện thoại' });
+      if (!updPhoneCheck.valid) {
+        return res.status(422).json({ success: false, message: updPhoneCheck.message });
+      }
+      profile.phone = updPhoneCheck.cleaned;
+    }
+    if (profile.address !== undefined && profile.address !== null) {
+      const updAddrCheck = validateVietnameseAddress(profile.address, { fieldLabel: 'Địa chỉ' });
+      if (!updAddrCheck.valid) {
+        return res.status(422).json({ success: false, message: updAddrCheck.message });
+      }
+      profile.address = updAddrCheck.cleaned;
     }
     if (profile.email !== undefined && (typeof profile.email !== 'string' || (profile.email && (profile.email.length > 254 || !emailPattern.test(profile.email.trim()))))) {
       return res.status(422).json({ success: false, message: 'Email không hợp lệ' });

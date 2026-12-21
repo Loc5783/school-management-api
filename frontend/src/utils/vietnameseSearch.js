@@ -31,22 +31,15 @@ export const matchesVietnameseKeyword = (keyword = '', fields = []) => {
   return fields.some((field) => normalizeVietnameseSearch(field).includes(cleanNeedle));
 };
 
+import { validateVietnamesePhoneStrict } from './vietnamInputValidators';
+
 /**
- * Kiểm tra số điện thoại Việt Nam (cho phép bỏ trống nếu không bắt buộc).
+ * Kiểm tra số điện thoại Việt Nam chuẩn 10 số di động (cho phép bỏ trống nếu không bắt buộc).
  *
  * @param {string} rawPhone
- * @returns {{ valid: boolean, message?: string }}
+ * @param {{ required?: boolean, allowLandlineOrHotline?: boolean, fieldLabel?: string }} [options]
+ * @returns {{ valid: boolean, cleaned?: string, message?: string }}
  */
-export const validateVietnamesePhoneClient = (rawPhone = '') => {
-  const trimmed = String(rawPhone || '').trim();
-  if (!trimmed) return { valid: true };
-  const compact = trimmed.replace(/[\s.\-()]/g, '');
-  if (!/^(0\d{9,10}|\+84\d{9,10})$/.test(compact)) {
-    return {
-      valid: false,
-      message: 'Số điện thoại không hợp lệ (nhập 10–11 chữ số bắt đầu bằng 0 hoặc +84, VD: 0912345678).'
-    };
-  }
-  return { valid: true };
-};
+export const validateVietnamesePhoneClient = (rawPhone = '', options = {}) =>
+  validateVietnamesePhoneStrict(rawPhone, options);
 

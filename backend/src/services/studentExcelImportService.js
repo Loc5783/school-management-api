@@ -5,6 +5,11 @@ const {
   normalizeAllergiesDeclaration,
   normalizeMedicalDeclaration
 } = require('../utils/healthDeclarationNormalizer');
+const {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress
+} = require('../utils/vietnamInputValidators');
 const Student = require('../models/zone3_school/Student');
 const Employee = require('../models/zone2_hr/Employee');
 const User = require('../models/zone1_system/User');
@@ -539,11 +544,17 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     errors.push(`Mã định danh học sinh vượt quá 40 ký tự (hiện tại: ${identityCode.length} ký tự)`);
   }
 
-  // 2. Họ và tên
+  // 2. Họ và tên (kiểm tra tối thiểu 2 từ, chặn tên 1 chữ/vô nghĩa & chuẩn hóa kẹt CapsLock)
+  let cleanStudentFullName = fullName;
   if (!fullName) {
     errors.push('Họ và tên không được để trống');
-  } else if (fullName.length > 120) {
-    errors.push(`Họ và tên vượt quá độ dài tối đa 120 ký tự (hiện tại: ${fullName.length} ký tự)`);
+  } else {
+    const stuNameCheck = validateVietnamesePersonName(fullName, { fieldLabel: 'Họ và tên học sinh' });
+    if (!stuNameCheck.valid) {
+      errors.push(stuNameCheck.message);
+    } else {
+      cleanStudentFullName = stuNameCheck.normalized;
+    }
   }
 
   // 3. Ngày sinh
@@ -569,8 +580,11 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     }
   }
 
-  // 5. Độ dài các trường văn bản tùy chọn
-  if (address.length > 500) errors.push(`Địa chỉ vượt quá độ dài tối đa 500 ký tự (hiện tại: ${address.length} ký tự)`);
+  // 5. Độ dài & ý nghĩa các trường văn bản tùy chọn
+  if (address) {
+    const addrCheck = validateVietnameseAddress(address, { fieldLabel: 'Địa chỉ', maxLength: 500 });
+    if (!addrCheck.valid) errors.push(addrCheck.message);
+  }
   if (nationality.length > 80) errors.push(`Quốc tịch vượt quá độ dài tối đa 80 ký tự (hiện tại: ${nationality.length} ký tự)`);
   if (ethnicity.length > 80) errors.push(`Dân tộc vượt quá độ dài tối đa 80 ký tự (hiện tại: ${ethnicity.length} ký tự)`);
   if (birthPlace.length > 120) errors.push(`Nơi sinh vượt quá độ dài tối đa 120 ký tự (hiện tại: ${birthPlace.length} ký tự)`);
@@ -597,12 +611,28 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     }
   }
 
-  // 7. Kiểm tra thông tin Phụ huynh 1 & Phụ huynh 2
-  const phoneRegex = /^(0|\+84)\d{9,10}$/;
+  // 7. Kiểm tra thông tin Phụ huynh 1 & Phụ huynh 2 (SĐT di động Việt Nam chuẩn 10 số & Họ tên >= 2 từ)
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  let cleanP1Phone = parent1Phone;
+  let cleanP1Name = parent1Name;
+  let cleanP2Phone = parent2Phone;
+  let cleanP2Name = parent2Name;
 
-  if (parent1Phone && !phoneRegex.test(parent1Phone)) {
-    errors.push(`SĐT phụ huynh 1 "${parent1Phone}" không hợp lệ`);
+  if (parent1Phone) {
+    const p1PhoneCheck = validateVietnamesePhoneStrict(parent1Phone, { fieldLabel: 'SĐT phụ huynh 1' });
+    if (!p1PhoneCheck.valid) {
+      errors.push(p1PhoneCheck.message);
+    } else {
+      cleanP1Phone = p1PhoneCheck.cleaned;
+    }
+  }
+  if (parent1Name) {
+    const p1NameCheck = validateVietnamesePersonName(parent1Name, { fieldLabel: 'Họ tên phụ huynh 1' });
+    if (!p1NameCheck.valid) {
+      errors.push(p1NameCheck.message);
+    } else {
+      cleanP1Name = p1NameCheck.normalized;
+    }
   }
   if (parent1Email && !emailRegex.test(parent1Email)) {
     errors.push(`Hòm thư phụ huynh 1 "${parent1Email}" không đúng định dạng email`);
@@ -614,8 +644,21 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     errors.push('Vui lòng nhập Số điện thoại hoặc Email phụ huynh 1 khi đã khai báo Họ tên phụ huynh 1');
   }
 
-  if (parent2Phone && !phoneRegex.test(parent2Phone)) {
-    errors.push(`SĐT phụ huynh 2 "${parent2Phone}" không hợp lệ`);
+  if (parent2Phone) {
+    const p2PhoneCheck = validateVietnamesePhoneStrict(parent2Phone, { fieldLabel: 'SĐT phụ huynh 2' });
+    if (!p2PhoneCheck.valid) {
+      errors.push(p2PhoneCheck.message);
+    } else {
+      cleanP2Phone = p2PhoneCheck.cleaned;
+    }
+  }
+  if (parent2Name) {
+    const p2NameCheck = validateVietnamesePersonName(parent2Name, { fieldLabel: 'Họ tên phụ huynh 2' });
+    if (!p2NameCheck.valid) {
+      errors.push(p2NameCheck.message);
+    } else {
+      cleanP2Name = p2NameCheck.normalized;
+    }
   }
   if (parent2Email && !emailRegex.test(parent2Email)) {
     errors.push(`Hòm thư phụ huynh 2 "${parent2Email}" không đúng định dạng email`);
@@ -628,19 +671,19 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
   }
 
   const parents = [];
-  if (parent1Name && (parent1Phone || parent1Email)) {
+  if (cleanP1Name && (cleanP1Phone || parent1Email)) {
     parents.push({
-      fullName: parent1Name,
-      phone: parent1Phone || '',
+      fullName: cleanP1Name,
+      phone: cleanP1Phone || '',
       ...(parent1Email ? { email: parent1Email.toLowerCase() } : {}),
       relationship: normalizeRelationship(parent1RelRaw, 'father'),
       isPrimary: true
     });
   }
-  if (parent2Name && (parent2Phone || parent2Email)) {
+  if (cleanP2Name && (cleanP2Phone || parent2Email)) {
     parents.push({
-      fullName: parent2Name,
-      phone: parent2Phone || '',
+      fullName: cleanP2Name,
+      phone: cleanP2Phone || '',
       ...(parent2Email ? { email: parent2Email.toLowerCase() } : {}),
       relationship: normalizeRelationship(parent2RelRaw, 'mother'),
       isPrimary: parents.length === 0
@@ -674,7 +717,7 @@ const validateStudentRowStrict = (item, rowNumber, _now = new Date(), is1904 = f
     resolvedClassName: item.resolvedClassName || '',
     studentCode,
     identityCode,
-    fullName,
+    fullName: cleanStudentFullName,
     birthDate: birthDateFormatted,
     birthDateStr: birthDateFormatted,
     birthDateObj,

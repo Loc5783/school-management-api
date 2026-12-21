@@ -12,6 +12,11 @@ import { evaluateStudentEnrollmentWarnings } from "../utils/preschoolEnrollmentS
 import { createStudent, getStudent, updateStudent } from "../api/students";
 import api from "../api/axiosConfig";
 import { toVietnamDateInput } from "../utils/dateHelpers";
+import {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress,
+} from "../utils/vietnamInputValidators";
 import { ETHNICITY_OPTIONS, SCHOOL_YEAR_OPTIONS } from "../utils/preschoolOptions";
 import {
   HEALTH_DECLARATION_STATUS,
@@ -317,17 +322,64 @@ export default function StudentForm() {
     event.preventDefault();
     if (saving || loadingInitial) return;
 
-    // Ngăn chặn mất dữ liệu phụ huynh âm thầm nếu người dùng chỉ điền Tên mà quên SĐT/Email (hoặc ngược lại)
+    // Kiểm duyệt Họ tên học sinh, Địa chỉ & Họ tên / SĐT Phụ huynh chuẩn 10 số Việt Nam [P1-12]
     if (manager || !editing) {
+      const stuNameCheck = validateVietnamesePersonName(form.fullName, { fieldLabel: "Họ và tên học sinh" });
+      if (!stuNameCheck.valid) {
+        setError(stuNameCheck.message);
+        return;
+      }
+      if (String(form.address || "").trim()) {
+        const stuAddrCheck = validateVietnameseAddress(form.address, { fieldLabel: "Địa chỉ học sinh", maxLength: 500 });
+        if (!stuAddrCheck.valid) {
+          setError(stuAddrCheck.message);
+          return;
+        }
+      }
       const p1HasAny = Boolean(form.parent1Name.trim() || form.parent1Phone.trim() || form.parent1Email.trim());
       if (p1HasAny && (!form.parent1Name.trim() || (!form.parent1Phone.trim() && !form.parent1Email.trim()))) {
         setError("Phụ huynh 1: Vui lòng nhập Họ tên kèm Số điện thoại hoặc Email (hoặc để trống cả nhóm).");
         return;
       }
+      if (form.parent1Name.trim()) {
+        const p1NameCheck = validateVietnamesePersonName(form.parent1Name, { fieldLabel: "Họ tên Phụ huynh 1" });
+        if (!p1NameCheck.valid) {
+          setError(p1NameCheck.message);
+          return;
+        }
+      }
+      if (form.parent1Phone.trim()) {
+        const p1PhoneCheck = validateVietnamesePhoneStrict(form.parent1Phone, { fieldLabel: "SĐT Phụ huynh 1" });
+        if (!p1PhoneCheck.valid) {
+          setError(p1PhoneCheck.message);
+          return;
+        }
+      }
       const p2HasAny = Boolean(form.parent2Name.trim() || form.parent2Phone.trim() || form.parent2Email.trim());
       if (p2HasAny && (!form.parent2Name.trim() || (!form.parent2Phone.trim() && !form.parent2Email.trim()))) {
         setError("Phụ huynh 2: Vui lòng nhập Họ tên kèm Số điện thoại hoặc Email (hoặc để trống cả nhóm).");
         return;
+      }
+      if (form.parent2Name.trim()) {
+        const p2NameCheck = validateVietnamesePersonName(form.parent2Name, { fieldLabel: "Họ tên Phụ huynh 2" });
+        if (!p2NameCheck.valid) {
+          setError(p2NameCheck.message);
+          return;
+        }
+      }
+      if (form.parent2Phone.trim()) {
+        const p2PhoneCheck = validateVietnamesePhoneStrict(form.parent2Phone, { fieldLabel: "SĐT Phụ huynh 2" });
+        if (!p2PhoneCheck.valid) {
+          setError(p2PhoneCheck.message);
+          return;
+        }
+      }
+      if (form.emergencyPhone.trim()) {
+        const emPhoneCheck = validateVietnamesePhoneStrict(form.emergencyPhone, { fieldLabel: "SĐT liên hệ khẩn cấp" });
+        if (!emPhoneCheck.valid) {
+          setError(emPhoneCheck.message);
+          return;
+        }
       }
     }
 

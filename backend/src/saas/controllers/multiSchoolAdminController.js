@@ -22,6 +22,11 @@ const User = require('../../models/zone1_system/User');
 const Student = require('../../models/zone3_school/Student');
 const Employee = require('../../models/zone2_hr/Employee');
 const { validateVietnamesePhone } = require('../../utils/vietnameseSearch');
+const {
+  validateVietnamesePersonName,
+  validateVietnamesePhoneStrict,
+  validateVietnameseAddress
+} = require('../../utils/vietnamInputValidators');
 const { validatePasswordPolicy, generateSecureTemporaryPassword } = require('../../utils/passwordPolicy');
 const {
   buildSuperAdminUserDto,
@@ -890,18 +895,45 @@ const createSchoolWithAdmin = async (req, res) => {
       });
     }
 
-    const phoneCheck = validateVietnamesePhone(contactPhone || adminPhone || '');
+    const phoneCheck = validateVietnamesePhoneStrict(contactPhone || adminPhone || '', {
+      allowLandlineOrHotline: true,
+      fieldLabel: 'Số điện thoại liên hệ trường'
+    });
     if (!phoneCheck.valid) {
       return res.status(422).json({ success: false, message: phoneCheck.message });
     }
-    const adminPhoneCheck = validateVietnamesePhone(adminPhone || '');
+    const adminPhoneCheck = validateVietnamesePhoneStrict(adminPhone || '', {
+      fieldLabel: 'SĐT Admin trường'
+    });
     if (!adminPhoneCheck.valid) {
-      return res.status(422).json({ success: false, message: `SĐT Admin trường: ${adminPhoneCheck.message}` });
+      return res.status(422).json({ success: false, message: adminPhoneCheck.message });
+    }
+    const addrCheck = validateVietnameseAddress(address || '', {
+      fieldLabel: 'Địa chỉ trường',
+      maxLength: 300
+    });
+    if (!addrCheck.valid) {
+      return res.status(422).json({ success: false, message: addrCheck.message });
+    }
+    const repCheck = validateVietnamesePersonName(representativeName || '', {
+      required: false,
+      fieldLabel: 'Tên người đại diện trường'
+    });
+    if (!repCheck.valid) {
+      return res.status(422).json({ success: false, message: repCheck.message });
+    }
+    const adminNameCheck = validateVietnamesePersonName(adminFullName || '', {
+      required: false,
+      fieldLabel: 'Họ tên Admin trường'
+    });
+    if (!adminNameCheck.valid) {
+      return res.status(422).json({ success: false, message: adminNameCheck.message });
     }
 
     const cleanPhone = phoneCheck.cleaned;
-    const cleanAddress = String(address || '').trim().slice(0, 300);
-    const cleanRepName = String(representativeName || adminFullName || '').trim().slice(0, 120);
+    const cleanAddress = addrCheck.cleaned;
+    const cleanRepName = repCheck.normalized || adminNameCheck.normalized || '';
+    const cleanAdminFullName = adminNameCheck.normalized || cleanRepName || `Quản trị viên ${cleanName}`;
     const validPlans = ['trial', 'standard', 'professional', 'enterprise'];
     const cleanPlan = validPlans.includes(subscriptionPlan) ? subscriptionPlan : 'professional';
     const expiryCheck = validateLicenseExpiryAgainstStartDate(licenseExpiresAt, new Date());
@@ -1054,8 +1086,8 @@ const createSchoolWithAdmin = async (req, res) => {
             role: 'admin',
             permissions: permissionIds,
             profile: {
-              fullName: String(adminFullName || cleanRepName || '').trim() || `Quản trị viên ${cleanName}`,
-              phone: String(adminPhone || cleanPhone || '').trim(),
+              fullName: cleanAdminFullName,
+              phone: adminPhoneCheck.cleaned || cleanPhone || '',
               email: cleanAdminEmail
             },
             status: 'active',
@@ -1184,7 +1216,10 @@ const updateSchoolAndAdmin = async (req, res) => {
         tenant.contactEmail = cleanEmail;
       }
       if (contactPhone != null) {
-        const phoneCheck = validateVietnamesePhone(contactPhone);
+        const phoneCheck = validateVietnamesePhoneStrict(contactPhone, {
+          allowLandlineOrHotline: true,
+          fieldLabel: 'Số điện thoại liên hệ trường'
+        });
         if (!phoneCheck.valid) {
           throw Object.assign(new Error(phoneCheck.message), { statusCode: 422 });
         }
@@ -1194,13 +1229,27 @@ const updateSchoolAndAdmin = async (req, res) => {
         }
       }
       if (address != null) {
-        tenant.address = String(address).trim().slice(0, 300);
+        const addrCheck = validateVietnameseAddress(address, {
+          fieldLabel: 'Địa chỉ trường',
+          maxLength: 300
+        });
+        if (!addrCheck.valid) {
+          throw Object.assign(new Error(addrCheck.message), { statusCode: 422 });
+        }
+        tenant.address = addrCheck.cleaned;
         if (Array.isArray(tenant.campuses) && tenant.campuses[0] && !tenant.campuses[0].address) {
           tenant.campuses[0].address = tenant.address;
         }
       }
       if (representativeName != null) {
-        tenant.representativeName = String(representativeName).trim().slice(0, 120);
+        const repCheck = validateVietnamesePersonName(representativeName, {
+          required: false,
+          fieldLabel: 'Tên người đại diện trường'
+        });
+        if (!repCheck.valid) {
+          throw Object.assign(new Error(repCheck.message), { statusCode: 422 });
+        }
+        tenant.representativeName = repCheck.normalized;
         if (Array.isArray(tenant.campuses) && tenant.campuses[0] && !tenant.campuses[0].managerName) {
           tenant.campuses[0].managerName = tenant.representativeName;
         }
@@ -1358,12 +1407,20 @@ const updateSchoolAndAdmin = async (req, res) => {
             }
           }
           if (adminFullName != null && String(adminFullName).trim()) {
-            adminUser.profile.fullName = String(adminFullName).trim().slice(0, 120);
+            const adminNameCheck = validateVietnamesePersonName(adminFullName, {
+              fieldLabel: 'Họ tên Admin trường'
+            });
+            if (!adminNameCheck.valid) {
+              throw Object.assign(new Error(adminNameCheck.message), { statusCode: 422 });
+            }
+            adminUser.profile.fullName = adminNameCheck.normalized;
           }
           if (adminPhone != null) {
-            const adminPhoneCheck = validateVietnamesePhone(adminPhone);
+            const adminPhoneCheck = validateVietnamesePhoneStrict(adminPhone, {
+              fieldLabel: 'SĐT Admin trường'
+            });
             if (!adminPhoneCheck.valid) {
-              throw Object.assign(new Error(`SĐT Admin trường: ${adminPhoneCheck.message}`), { statusCode: 422 });
+              throw Object.assign(new Error(adminPhoneCheck.message), { statusCode: 422 });
             }
             adminUser.profile.phone = adminPhoneCheck.cleaned;
           }

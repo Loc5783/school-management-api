@@ -287,11 +287,40 @@ const normalizeProfileDates = (data) => {
     if (Object.hasOwn(data, 'employeeCode') && data.employeeCode !== null && data.employeeCode !== undefined && typeof data.employeeCode !== 'string') {
         throw httpError('Mã nhân viên không hợp lệ', 422);
     }
-    if (Object.hasOwn(data, 'fullName') && data.fullName !== null && data.fullName !== undefined && typeof data.fullName !== 'string') {
-        throw httpError('Họ và tên nhân viên không hợp lệ', 422);
+    const {
+        validateVietnamesePersonName,
+        validateVietnamesePhoneStrict,
+        validateVietnameseAddress
+    } = require('../utils/vietnamInputValidators');
+    if (Object.hasOwn(data, 'fullName')) {
+        if (data.fullName === null || data.fullName === undefined || typeof data.fullName !== 'string') {
+            throw httpError('Họ và tên nhân viên không hợp lệ', 422);
+        }
+        const empNameCheck = validateVietnamesePersonName(data.fullName, { fieldLabel: 'Họ và tên nhân viên' });
+        if (!empNameCheck.valid) {
+            throw httpError(empNameCheck.message, 422);
+        }
+        data.fullName = empNameCheck.normalized;
     }
-    if (Object.hasOwn(data, 'phone') && data.phone !== null && data.phone !== undefined && typeof data.phone !== 'string') {
-        throw httpError('Số điện thoại không hợp lệ', 422);
+    if (Object.hasOwn(data, 'phone')) {
+        if (data.phone !== null && data.phone !== undefined && typeof data.phone !== 'string') {
+            throw httpError('Số điện thoại không hợp lệ', 422);
+        }
+        const empPhoneCheck = validateVietnamesePhoneStrict(data.phone || '', { fieldLabel: 'Số điện thoại nhân viên' });
+        if (!empPhoneCheck.valid) {
+            throw httpError(empPhoneCheck.message, 422);
+        }
+        data.phone = empPhoneCheck.cleaned;
+    }
+    if (Object.hasOwn(data, 'address') && data.address !== null && data.address !== undefined) {
+        if (typeof data.address !== 'string') {
+            throw httpError('Địa chỉ nhân viên không hợp lệ', 422);
+        }
+        const empAddrCheck = validateVietnameseAddress(data.address, { fieldLabel: 'Địa chỉ nhân viên' });
+        if (!empAddrCheck.valid) {
+            throw httpError(empAddrCheck.message, 422);
+        }
+        data.address = empAddrCheck.cleaned;
     }
     if (Object.hasOwn(data, 'email') && data.email !== null && data.email !== undefined && typeof data.email !== 'string') {
         throw httpError('Email không hợp lệ', 422);
