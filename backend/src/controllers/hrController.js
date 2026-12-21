@@ -3000,19 +3000,50 @@ const getPayrollByMonth = async (req, res) => {
         const tenantFilter = buildTenantFilter(req, { throwOnInvalid: true });
         await ensureReqTenantLoaded(req, req.tenantId || req.user?.tenantId);
         const targetCampus = resolveEffectiveReadCampus(req);
+        const empScopeFilter = targetCampus
+            ? mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
+            : { ...tenantFilter };
+        const activeStaffEmployees = await Employee.find({
+            ...empScopeFilter,
+            status: { $ne: 'resigned' }
+        })
+            .select('_id position salaryConfig userId')
+            .populate({ path: 'userId', select: 'role status', match: tenantFilter })
+            .lean();
+        // Loại trừ tài khoản Admin vận hành trường (không chấm công & không tính bảng lương)
+        const payrollEligibleStaff = activeStaffEmployees.filter(
+            (emp) => emp.userId?.role !== 'admin' && emp.position !== 'campus_admin'
+        );
+
         const payrollQuery = { month: numMonth, year: numYear, ...tenantFilter };
         if (targetCampus) {
-            const scopedEmployees = await Employee.find(
-                mergeFilterWithCampus({ ...tenantFilter }, buildCampusMongoCondition(targetCampus))
-            )
-                .select('_id')
-                .lean();
-            payrollQuery.employeeId = { $in: scopedEmployees.map((e) => e._id) };
+            payrollQuery.employeeId = { $in: activeStaffEmployees.map((e) => e._id) };
         }
         const payrolls = await Payroll.find(payrollQuery)
             .populate({ path: 'employeeId', select: 'employeeCode fullName position campus campusCode', match: tenantFilter })
             .sort({ payrollRole: 1, employeeName: 1 });
-        const salaryReviewCount = payrolls.filter((payroll) => payroll.baseSalary > 0 && payroll.baseSalary < REVIEW_MONTHLY_SALARY_BELOW).length;
+
+        const unconfiguredSalaryIds = new Set();
+        const lowUnverifiedSalaryIds = new Set();
+        for (const emp of payrollEligibleStaff) {
+            const base = Number(emp.salaryConfig?.baseSalary || 0);
+            if (!(base > 0)) {
+                unconfiguredSalaryIds.add(String(emp._id));
+            } else if (isUnverifiedLowMonthlySalary(emp.salaryConfig)) {
+                lowUnverifiedSalaryIds.add(String(emp._id));
+            }
+        }
+        for (const payroll of payrolls) {
+            if (payroll.baseSalary > 0 && payroll.baseSalary < REVIEW_MONTHLY_SALARY_BELOW) {
+                const eid = payroll.employeeId?._id || payroll.employeeId;
+                if (eid) lowUnverifiedSalaryIds.add(String(eid));
+            }
+        }
+        const reviewIdSet = new Set([...unconfiguredSalaryIds, ...lowUnverifiedSalaryIds]);
+        const salaryReviewCount = reviewIdSet.size;
+        const unconfiguredSalaryCount = unconfiguredSalaryIds.size;
+        const lowUnverifiedSalaryCount = lowUnverifiedSalaryIds.size;
+
         const totalNet = payrolls.reduce((sum, p) => sum + p.netSalary, 0);
         const byRole = payrolls.reduce((summary, payroll) => {
             const role = payroll.payrollRole || payrollRoleFromPosition(payroll.position);
@@ -3024,7 +3055,18 @@ const getPayrollByMonth = async (req, res) => {
         }, {});
         res.json({
             message: 'Lấy bảng lương thành công',
-            data: { payrolls, summary: { totalEmployees: payrolls.length, totalNet, byRole: Object.values(byRole), salaryReviewCount } }
+            data: {
+                payrolls,
+                summary: {
+                    totalEmployees: payrolls.length,
+                    eligibleStaffCount: payrollEligibleStaff.length,
+                    totalNet,
+                    byRole: Object.values(byRole),
+                    salaryReviewCount,
+                    unconfiguredSalaryCount,
+                    lowUnverifiedSalaryCount
+                }
+            }
         });
     } catch (error) {
         res.status(500).json({ message: 'Lỗi máy chủ', error: error.message });

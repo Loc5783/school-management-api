@@ -22,6 +22,7 @@ const { expectedDishes } = require('./kitchenSafetyController');
 const KitchenRequest = require('../models/zone5_nutrition/KitchenRequest');
 const Classroom = require('../models/zone3_school/Classroom');
 const { reviewMenuNutrition } = require('../services/menuNutritionReviewService');
+const { reconcileKitchenStaffWithHr } = require('../services/kitchenHrSyncService');
 const {
     resolveActorMenuSelfApprovalEligibility,
     validateMenuSelfApproval,
@@ -4383,7 +4384,9 @@ const logEquipmentMaintenance = async (req, res) => {
 
 const getKitchenStaffList = async (req, res) => {
     try {
-        const staffList = await KitchenStaff.find(buildTenantFilter(req)).sort({ position: 1, fullName: 1 }).lean();
+        const tenantFilter = buildTenantFilter(req);
+        const tenantId = req.tenantId || req.user?.tenantId || null;
+        const { staffList } = await reconcileKitchenStaffWithHr({ tenantFilter, tenantId });
         const nowDate = new Date();
         const data = staffList.map((s) => withKitchenStaffCompliance(s, nowDate));
         res.json({
@@ -4532,241 +4535,20 @@ const syncKitchenStaffFromHr = async (req, res) => {
     try {
         const tenantFilter = buildTenantFilter(req);
         const tenantId = req.tenantId || req.user?.tenantId || null;
+        const { syncedCount, updatedCount, staffList } = await reconcileKitchenStaffWithHr({
+            tenantFilter,
+            tenantId
+        });
 
-        // Bước 1: Đọc danh sách Tổ Bếp hiện tại, toàn bộ Nhân sự khối Bếp (kể cả đã nghỉ việc) và toàn bộ Tài khoản role chef
-        const [existingStaff, baseKitchenEmployees, baseChefUsers] = await Promise.all([
-            KitchenStaff.find(tenantFilter)
-                .select('_id userId staffCode fullName phone position status')
-                .lean(),
-            Employee.find({
-                ...tenantFilter,
-                $or: [
-                    { position: { $in: ['head_chef', 'chef', 'kitchen_helper'] } },
-                    { departmentCode: 'KITCHEN' }
-                ]
-            })
-                .select('userId employeeCode fullName phone position departmentCode status')
-                .lean(),
-            User.find({
-                ...tenantFilter,
-                role: 'chef'
-            })
-                .select('_id username role status profile employeeInfo')
-                .lean()
-        ]);
-
-        // Bổ sung 1 lượt truy vấn gộp ($in) nếu có thành viên Tổ Bếp cũ đã chuyển bộ phận/đổi role để vẫn đồng bộ được trạng thái
-        const seenEmpCodes = new Set(baseKitchenEmployees.map((e) => String(e.employeeCode || '').toUpperCase()).filter(Boolean));
-        const seenEmpUserIds = new Set(baseKitchenEmployees.map((e) => (e.userId ? String(e.userId) : '')).filter(Boolean));
-        const seenUserIds = new Set(baseChefUsers.map((u) => String(u._id)));
-
-        const extraStaffUserIds = existingStaff
-            .map((s) => (s.userId ? String(s.userId) : ''))
-            .filter((uid) => uid && (!seenEmpUserIds.has(uid) || !seenUserIds.has(uid)));
-        const extraEmpLinkedUserIds = baseKitchenEmployees
-            .map((e) => (e.userId ? String(e.userId) : ''))
-            .filter((uid) => uid && !seenUserIds.has(uid));
-        const missingUserIdsToFetch = [...new Set([...extraStaffUserIds, ...extraEmpLinkedUserIds])].filter(
-            (uid) => !seenUserIds.has(uid)
-        );
-        const missingCodesToFetch = existingStaff
-            .map((s) => String(s.staffCode || '').toUpperCase())
-            .filter((code) => code && !seenEmpCodes.has(code));
-        const missingEmpUserIdsToFetch = existingStaff
-            .map((s) => (s.userId ? String(s.userId) : ''))
-            .filter((uid) => uid && !seenEmpUserIds.has(uid));
-
-        const [extraEmployees, extraUsers] = await Promise.all([
-            missingCodesToFetch.length > 0 || missingEmpUserIdsToFetch.length > 0
-                ? Employee.find({
-                    ...tenantFilter,
-                    $or: [
-                        ...(missingCodesToFetch.length > 0 ? [{ employeeCode: { $in: missingCodesToFetch } }] : []),
-                        ...(missingEmpUserIdsToFetch.length > 0 ? [{ userId: { $in: missingEmpUserIdsToFetch } }] : [])
-                    ]
-                })
-                    .select('userId employeeCode fullName phone position departmentCode status')
-                    .lean()
-                : Promise.resolve([]),
-            missingUserIdsToFetch.length > 0
-                ? User.find({
-                    ...tenantFilter,
-                    _id: { $in: missingUserIdsToFetch }
-                })
-                    .select('_id username role status profile employeeInfo')
-                    .lean()
-                : Promise.resolve([])
-        ]);
-
-        const allEmployees = [...baseKitchenEmployees, ...extraEmployees];
-        const allUsers = [...baseChefUsers, ...extraUsers];
-
-        const empByUserId = new Map();
-        const empByCode = new Map();
-        for (const emp of allEmployees) {
-            if (emp.userId) empByUserId.set(String(emp.userId), emp);
-            const code = String(emp.employeeCode || '').trim().toUpperCase();
-            if (code) empByCode.set(code, emp);
-        }
-        const userById = new Map(allUsers.map((u) => [String(u._id), u]));
-
-        let hasHeadChef = existingStaff.some((s) => s.position === 'head_chef' && s.status !== 'inactive' && s.status !== 'resigned');
-
-        const mapHrPosToKitchenPos = (pos, currentKitchenPos = '') => {
-            if (pos === 'head_chef') {
-                hasHeadChef = true;
-                return 'head_chef';
-            }
-            if (pos === 'chef') {
-                if (currentKitchenPos === 'head_chef' || currentKitchenPos === 'sous_chef') {
-                    return currentKitchenPos;
-                }
-                if (!hasHeadChef) {
-                    hasHeadChef = true;
-                    return 'head_chef';
-                }
-                return 'sous_chef';
-            }
-            if (pos === 'cleaner') return 'cleaner';
-            if (pos === 'kitchen_helper') return 'prep_cook';
-            return currentKitchenPos || 'prep_cook';
-        };
-
-        // Bước 2: Cập nhật đồng bộ các bản ghi KitchenStaff đã tồn tại (họ tên, SĐT, chức vụ, trạng thái inactive nếu resigned/inactive)
-        const bulkUpdateOps = [];
-        const usedUserIds = new Set();
-        const usedCodes = new Set();
-
-        for (const staff of existingStaff) {
-            const staffUid = staff.userId ? String(staff.userId) : '';
-            const staffCode = String(staff.staffCode || '').trim().toUpperCase();
-            if (staffUid) usedUserIds.add(staffUid);
-            if (staffCode) usedCodes.add(staffCode);
-
-            const matchedEmp = (staffUid && empByUserId.get(staffUid)) || (staffCode && empByCode.get(staffCode)) || null;
-            const resolvedUid = staffUid || (matchedEmp?.userId ? String(matchedEmp.userId) : '');
-            if (resolvedUid) usedUserIds.add(resolvedUid);
-            const matchedUser = resolvedUid ? userById.get(resolvedUid) : null;
-
-            if (!matchedEmp && !matchedUser) continue;
-
-            const nextFullName = String(matchedEmp?.fullName || matchedUser?.profile?.fullName || staff.fullName || '').trim() || staff.fullName;
-            const syncedPhone = String(matchedEmp?.phone || matchedUser?.profile?.phone || '').trim();
-            const nextPhone = syncedPhone || staff.phone || 'Chưa cập nhật';
-            const nextPosition = matchedEmp?.position
-                ? mapHrPosToKitchenPos(matchedEmp.position, staff.position)
-                : (matchedUser?.employeeInfo?.position
-                    ? mapHrPosToKitchenPos(matchedUser.employeeInfo.position, staff.position)
-                    : staff.position);
-
-            let nextStatus = staff.status || 'active';
-            const isEmpResigned = Boolean(matchedEmp && matchedEmp.status === 'resigned');
-            const isUserInactive = Boolean(matchedUser && matchedUser.status !== 'active');
-            if (isEmpResigned || isUserInactive) {
-                nextStatus = 'inactive';
-            } else if (matchedEmp?.status === 'on_leave') {
-                nextStatus = 'on_leave';
-            } else {
-                nextStatus = 'active';
-            }
-
-            const setFields = {};
-            if (nextFullName !== staff.fullName) setFields.fullName = nextFullName;
-            if (nextPhone !== staff.phone) setFields.phone = nextPhone;
-            if (nextPosition !== staff.position) setFields.position = nextPosition;
-            if (nextStatus !== staff.status) setFields.status = nextStatus;
-            if (!staff.userId && matchedEmp?.userId) setFields.userId = matchedEmp.userId;
-
-            if (Object.keys(setFields).length > 0) {
-                bulkUpdateOps.push({
-                    updateOne: {
-                        filter: { _id: staff._id, ...tenantFilter },
-                        update: { $set: setFields }
-                    }
-                });
-            }
-        }
-
-        if (bulkUpdateOps.length > 0) {
-            await KitchenStaff.bulkWrite(bulkUpdateOps, { ordered: false });
-        }
-
-        // Bước 3: Thêm mới các nhân sự bếp đang làm việc (chưa resigned & tài khoản nếu có phải đang active)
-        const docsToInsert = [];
-        let autoSeq = existingStaff.length + 1;
-
-        const allocateUniqueCode = (preferred) => {
-            const candidate = String(preferred || '').trim().toUpperCase();
-            if (candidate && !usedCodes.has(candidate)) {
-                usedCodes.add(candidate);
-                return candidate;
-            }
-            while (usedCodes.has(`BEP-${String(autoSeq).padStart(2, '0')}`)) {
-                autoSeq += 1;
-            }
-            const generated = `BEP-${String(autoSeq).padStart(2, '0')}`;
-            usedCodes.add(generated);
-            autoSeq += 1;
-            return generated;
-        };
-
-        for (const emp of baseKitchenEmployees) {
-            if (emp.status === 'resigned') continue;
-            const uid = emp.userId ? String(emp.userId) : '';
-            if (uid) {
-                const linkedUsr = userById.get(uid);
-                if (linkedUsr && linkedUsr.status !== 'active') continue;
-            }
-            const empCode = String(emp.employeeCode || '').trim().toUpperCase();
-            if ((uid && usedUserIds.has(uid)) || (empCode && usedCodes.has(empCode))) continue;
-            if (uid) usedUserIds.add(uid);
-
-            docsToInsert.push({
-                ...(tenantId ? { tenantId } : {}),
-                ...(emp.userId ? { userId: emp.userId } : {}),
-                fullName: emp.fullName || 'Nhân viên Bếp',
-                staffCode: allocateUniqueCode(empCode),
-                phone: String(emp.phone || '').trim() || 'Chưa cập nhật',
-                position: mapHrPosToKitchenPos(emp.position),
-                shift: 'full_day',
-                status: emp.status === 'on_leave' ? 'on_leave' : 'active'
-            });
-        }
-
-        // Bước 4: Bổ sung các tài khoản có role `chef` đang active chưa có hồ sơ Employee tương ứng
-        for (const usr of baseChefUsers) {
-            if (usr.status !== 'active') continue;
-            const uid = String(usr._id);
-            if (usedUserIds.has(uid)) continue;
-            usedUserIds.add(uid);
-
-            const posHint = usr.employeeInfo?.position || 'chef';
-            docsToInsert.push({
-                ...(tenantId ? { tenantId } : {}),
-                userId: usr._id,
-                fullName: usr.profile?.fullName || usr.username || 'Cán bộ Bếp',
-                staffCode: allocateUniqueCode(''),
-                phone: String(usr.profile?.phone || '').trim() || 'Chưa cập nhật',
-                position: mapHrPosToKitchenPos(posHint),
-                shift: 'full_day',
-                status: 'active'
-            });
-        }
-
-        if (docsToInsert.length > 0) {
-            await KitchenStaff.insertMany(docsToInsert, { ordered: false });
-        }
-
-        const updatedList = await KitchenStaff.find(tenantFilter).sort({ position: 1, fullName: 1 }).lean();
         return res.json({
             success: true,
-            syncedCount: docsToInsert.length,
-            updatedCount: bulkUpdateOps.length,
-            count: updatedList.length,
-            message: docsToInsert.length > 0 || bulkUpdateOps.length > 0
-                ? `Đã đồng bộ Tổ Bếp thành công (thêm mới ${docsToInsert.length}, cập nhật ${bulkUpdateOps.length} nhân sự).`
+            syncedCount,
+            updatedCount,
+            count: staffList.length,
+            message: syncedCount > 0 || updatedCount > 0
+                ? `Đã đồng bộ Tổ Bếp thành công (thêm mới ${syncedCount}, cập nhật ${updatedCount} nhân sự).`
                 : 'Tất cả nhân sự bếp và tài khoản Bếp của trường đều đã đồng bộ mới nhất trong Tổ Bếp.',
-            data: updatedList.map((s) => withKitchenStaffCompliance(s))
+            data: staffList.map((s) => withKitchenStaffCompliance(s))
         });
     } catch (err) {
         return res.status(500).json({ message: toVietnameseValidationMessage(err, 'Không thể đồng bộ nhân sự bếp từ hồ sơ trường') });
