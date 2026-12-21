@@ -722,7 +722,7 @@ export default function SuperAdminSettingsPanel({
                     <span className="hn-input-suffix-tag">đ/HS/năm</span>
                   </div>
                   <span className="hn-field-hint">
-                    Hiển thị: <strong>{formatFullVnd(form.saasPricing.basePricePerStudentYear || 0)}</strong>/HS/năm · Khuyến nghị: 80.000 đ – 120.000 đ (tối thiểu 10.000 đ)
+                    Hiển thị: <strong>{formatFullVnd(form.saasPricing.basePricePerStudentYear || 0)}</strong>/HS/năm · Khuyến nghị: 180.000 đ – 250.000 đ (chuẩn 200.000 đ, tối thiểu 10.000 đ)
                   </span>
                 </div>
 
