@@ -33,6 +33,7 @@ import {
 import AppShell from '../components/AppShell';
 import CampusFilterBar from '../components/CampusFilterBar';
 import ExecutiveFinanceBar from '../components/ExecutiveFinanceBar';
+import UninvoicedStudentsBanner from '../components/finance/UninvoicedStudentsBanner';
 import CurrencyInput from '../components/ui/CurrencyInput';
 import DatePickerInput from '../components/ui/DatePickerInput';
 import MonthPickerInput from '../components/ui/MonthPickerInput';
@@ -1245,6 +1246,14 @@ export default function FinanceManagement() {
               </button>
             </div>
           </section>
+        )}
+
+        {showSharedOverview && (
+          <UninvoicedStudentsBanner
+            coverage={report?.coverage}
+            period={filters.period}
+            onIssueClick={canManageInvoices ? () => changeTab('create') : null}
+          />
         )}
 
         {/* 4 Thẻ chỉ số Tổng quan đồng bộ — Bấm vào thẻ nào chuyển ngay sang Tab tương ứng */}

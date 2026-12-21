@@ -338,10 +338,37 @@ const getFinanceReport = async (req, res) => {
             ...(scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {}),
             ...tenantFilter
         };
-        // Tất cả hóa đơn trong kỳ thuộc phạm vi phân hiệu
-        const invoices = await TuitionFee.find(invoiceMatch)
-            .select('totalAmount paidAmount status')
-            .lean();
+        const studentMatch = {
+            status: 'enrolled',
+            ...(scopedClassIds !== null ? { classroomId: { $in: scopedClassIds } } : {}),
+            ...tenantFilter
+        };
+
+        // Truy vấn song song hóa đơn trong kỳ, học sinh đang theo học & thống kê theo lớp (tránh N+1) [P1-13]
+        const [invoices, enrolledStudents, byClass] = await Promise.all([
+            TuitionFee.find(invoiceMatch)
+                .select('studentId totalAmount paidAmount status')
+                .lean(),
+            Student.find(studentMatch)
+                .select('_id studentCode fullName classroomId className')
+                .sort({ className: 1, fullName: 1 })
+                .lean(),
+            TuitionFee.aggregate([
+                { $match: invoiceMatch },
+                {
+                    $group: {
+                        _id: '$classroomId',
+                        className: { $first: '$className' },
+                        totalStudents: { $sum: 1 },
+                        totalAmount: { $sum: '$totalAmount' },
+                        paidAmount: { $sum: '$paidAmount' },
+                        paidCount: {
+                            $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] }
+                        }
+                    }
+                }
+            ])
+        ]);
 
         const totalInvoices = invoices.length;
         const totalAmount = invoices.reduce((sum, inv) => sum + inv.totalAmount, 0);
@@ -352,22 +379,13 @@ const getFinanceReport = async (req, res) => {
         const partialCount = invoices.filter(inv => inv.status === 'partial').length;
         const unpaidCount = invoices.filter(inv => inv.status === 'unpaid').length;
 
-        // Chi tiết theo lớp
-        const byClass = await TuitionFee.aggregate([
-            { $match: invoiceMatch },
-            {
-                $group: {
-                    _id: '$classroomId',
-                    className: { $first: '$className' },
-                    totalStudents: { $sum: 1 },
-                    totalAmount: { $sum: '$totalAmount' },
-                    paidAmount: { $sum: '$paidAmount' },
-                    paidCount: {
-                        $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] }
-                    }
-                }
-            }
-        ]);
+        const invoicedStudentIds = new Set(
+            invoices.map((inv) => (inv.studentId ? String(inv.studentId) : '')).filter(Boolean)
+        );
+        const uninvoicedList = enrolledStudents.filter((stu) => !invoicedStudentIds.has(String(stu._id)));
+        const totalEnrolledStudents = enrolledStudents.length;
+        const uninvoicedStudentsCount = uninvoicedList.length;
+        const invoicedStudentsCount = Math.max(0, totalEnrolledStudents - uninvoicedStudentsCount);
 
         res.json({
             message: 'Lấy báo cáo tài chính thành công',
@@ -378,7 +396,19 @@ const getFinanceReport = async (req, res) => {
                 totalPaid,
                 totalRemaining,
                 statusCounts: { paid: paidCount, partial: partialCount, unpaid: unpaidCount },
-                byClass
+                byClass,
+                coverage: {
+                    totalEnrolledStudents,
+                    invoicedStudentsCount,
+                    uninvoicedStudentsCount,
+                    uninvoicedStudents: uninvoicedList.slice(0, 300).map((s) => ({
+                        _id: s._id,
+                        studentCode: s.studentCode || '',
+                        fullName: s.fullName || '',
+                        classroomId: s.classroomId || null,
+                        className: s.className || 'Chưa xếp lớp'
+                    }))
+                }
             }
         });
     } catch (err) {

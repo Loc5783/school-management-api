@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell';
+import UninvoicedStudentsBanner from '../components/finance/UninvoicedStudentsBanner';
 import {
   closeAccountingPeriod,
   getAccountingPeriod,
@@ -285,6 +286,8 @@ export default function AccountantDashboard() {
             </div>
           )}
         </section>
+
+        <UninvoicedStudentsBanner coverage={state.finance?.coverage} period={period} />
 
         <div className="accounting-metrics">
           <article className="content-card"><small>PHẢI THU HỌC PHÍ</small><strong>{state.finance ? money(state.finance.totalAmount) : '—'}</strong><span>{state.finance?.totalInvoices ?? '—'} phiếu học phí</span><Link to={`/finance?tab=report&period=${period}`}>Xem báo cáo →</Link></article>
